@@ -122,7 +122,10 @@ def test_main_prints_the_fit_and_each_jobs_share_of_the_budget(
     assert out[1] == "BROWSER_FILE_EXTRA_SECONDS = {}"
     assert out[2].startswith(f"{hints.BROWSER_JOBS[0]}: ")
     assert "%); " in out[2] and " estimated " in out[2] and " actual " in out[2]
-    assert len(out) == 2 + len(hints.BROWSER_JOBS)
+    # Then each pull-request job (#2788), Chromium alone.
+    pr_start = 2 + len(hints.BROWSER_JOBS)
+    assert out[pr_start].startswith(f"{hints.BROWSER_PR_JOBS[0]}: ")
+    assert len(out) == pr_start + len(hints.BROWSER_PR_JOBS)
 
 
 def test_main_fails_without_measured_tests(tmp_path, monkeypatch, capsys):

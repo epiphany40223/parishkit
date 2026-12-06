@@ -215,6 +215,10 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         "sync": "${{ steps.paths.outputs.sync }}",
         # ... and for the sync-image job (#2209).
         "sync_image": "${{ steps.paths.outputs.sync_image }}",
+        # The browser engines' matrix and its engines (#2788), which narrow
+        # the browser group on a pull request but never skip it.
+        "browser_jobs": "${{ steps.browser.outputs.browser_jobs }}",
+        "browser_engines": "${{ steps.browser.outputs.browser_engines }}",
     }
     assert set(HEAVY.values()) == set(paths.GROUPS)
     for name, group in HEAVY.items():

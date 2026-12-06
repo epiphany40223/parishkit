@@ -7,7 +7,8 @@ Each JOB.log is one stewardship-browser-engine job's log, as
 every test's ``CI_PROGRESS ... END <node> elapsed=Ns`` seconds, fits
 quality_sharding's BROWSER_ENGINE_SECONDS and BROWSER_FILE_EXTRA_SECONDS to
 them, and prints both as Python to paste into quality_sharding. It then
-replays the checked-in BROWSER_JOBS on the same tests: each partition's
+replays the checked-in BROWSER_JOBS, then the pull requests' Chromium-only
+BROWSER_PR_JOBS (#2788), on the same tests: each partition's
 estimate beside the seconds its tests actually took, and each job's total
 as a share of quality_browser.JOB_SECONDS. Paste the fit first, then rerun
 to replay it. Hints only place whole files; they never select tests.
@@ -22,6 +23,7 @@ from pathlib import Path
 from .quality_browser import JOB_SECONDS
 from .quality_sharding import (
     BROWSER_JOBS,
+    BROWSER_PR_JOBS,
     browser_estimate,
     browser_label,
     browser_partition,
@@ -147,7 +149,7 @@ def replay(measured, jobs=BROWSER_JOBS):
 
 
 def main():
-    """Print the refitted hints and the replay of BROWSER_JOBS."""
+    """Print the refitted hints and the replay of BROWSER_JOBS and BROWSER_PR_JOBS."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("logs", nargs="+", type=Path, help="browser job logs")
     parser.add_argument(
@@ -166,7 +168,7 @@ def main():
     engines, extras = fit_hints(file_totals(measured), args.threshold)
     print(f"BROWSER_ENGINE_SECONDS = {engines!r}")
     print(f"BROWSER_FILE_EXTRA_SECONDS = {extras!r}")
-    for job, rows in replay(measured):
+    for job, rows in replay(measured, BROWSER_JOBS + BROWSER_PR_JOBS):
         total = sum(actual for _, _, actual in rows)
         parts = ", ".join(
             f"{label} estimated {estimate:,.0f} s, actual {actual:,.0f} s"

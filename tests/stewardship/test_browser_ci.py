@@ -24,11 +24,15 @@ from parishkit.stewardship.quality_pytest import (
     running_path,
 )
 from parishkit.stewardship.quality_sharding import (
+    ALL_ENGINES_LABEL,
     BROWSER_ENGINE_SECONDS,
     BROWSER_ENGINES,
     BROWSER_FILE_EXTRA_SECONDS,
     BROWSER_JOBS,
+    BROWSER_PR_JOBS,
     browser_estimate,
+    browser_job_engines,
+    browser_jobs,
     browser_partition,
     parse_browser_partition,
     parse_browser_runs,
@@ -189,12 +193,20 @@ def test_invalid_browser_job_rejected(value):
     ]
 
 
-def test_browser_jobs_run_every_partition_exactly_once():
-    """Together the jobs run each engine's partitions 1..COUNT once, one COUNT each."""
-    runs = [run for job in BROWSER_JOBS for run in parse_browser_runs(job)]
+@pytest.mark.parametrize(
+    "jobs,engines",
+    [(BROWSER_JOBS, set(BROWSER_ENGINES)), (BROWSER_PR_JOBS, {"chromium"})],
+)
+def test_browser_jobs_run_every_partition_exactly_once(jobs, engines):
+    """Together the jobs run each engine's partitions 1..COUNT once, one COUNT each.
+
+    The full run's jobs cover every engine; a pull request's (#2788) cover
+    Chromium alone, one partition per job rather than idle pairs.
+    """
+    runs = [run for job in jobs for run in parse_browser_runs(job)]
     assert len(runs) == len(set(runs))
     counts = {engine: count for engine, _, count in runs}
-    assert set(counts) == set(BROWSER_ENGINES)
+    assert set(counts) == engines
     assert sorted(runs) == sorted(
         (engine, index, count)
         for engine, count in counts.items()
@@ -485,11 +497,34 @@ def test_browser_workflow_contract():
     """Parallel jobs preserve all engines and the always-running protected gate."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     job = jobs["stewardship-browser-engine"]
-    # Exactly BROWSER_JOBS, whose coverage the test above proves.
+    # Exactly validate's plan: BROWSER_JOBS or BROWSER_PR_JOBS, whose
+    # coverage the test above proves (#2788).
     assert job["strategy"] == {
         "fail-fast": False,
-        "matrix": {"runs": list(BROWSER_JOBS)},
+        "matrix": {"runs": "${{ fromJSON(needs.validate.outputs.browser_jobs) }}"},
     }
+    assert job["needs"] == "validate"
+    validate = jobs["validate"]
+    assert validate["outputs"]["browser_jobs"] == (
+        "${{ steps.browser.outputs.browser_jobs }}"
+    )
+    assert validate["outputs"]["browser_engines"] == (
+        "${{ steps.browser.outputs.browser_engines }}"
+    )
+    (plan,) = [step for step in validate["steps"] if step.get("id") == "browser"]
+    # Unconditional: every run, a dispatch above all, gets a plan to check.
+    assert "if" not in plan
+    assert plan["env"] == {
+        "EVENT": "${{ github.event_name }}",
+        "ALL_ENGINES": (
+            "${{ contains(github.event.pull_request.labels.*.name, "
+            f"'{ALL_ENGINES_LABEL}') }}}}"
+        ),
+    }
+    assert plan["run"] == (
+        "python -m parishkit.stewardship.quality_browser --plan "
+        '"$EVENT" --all-engines "$ALL_ENGINES" --output "$GITHUB_OUTPUT"'
+    )
     assert job["timeout-minutes"] == 60
     assert job["env"] == {"BROWSER_RUNS": "${{ matrix.runs }}", "HOME": "/root"}
     # The job's start is recorded first, so setup time counts (#2050).
@@ -514,7 +549,7 @@ def test_browser_workflow_contract():
     gate = jobs["stewardship-browser"]
     assert gate["needs"] == ["validate", "stewardship-browser-engine"]
     assert gate["if"] == "${{ always() && github.event_name != 'push' }}"
-    assert len(gate["steps"]) == 1
+    assert len(gate["steps"]) == 2
     assert gate["steps"][0]["env"] == {
         "BROWSER_RESULT": "${{ needs.stewardship-browser-engine.result }}",
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
@@ -526,6 +561,115 @@ def test_browser_workflow_contract():
         "REF": "${{ github.ref }}",
     }
     assert_gate_truth_table(gate["steps"][0], GATES["stewardship-browser"])
+
+
+@pytest.mark.parametrize(
+    "event",
+    ["workflow_dispatch", "push", "schedule", "merge_group", "", "PULL_REQUEST"],
+)
+@pytest.mark.parametrize("all_engines", [False, True])
+def test_only_a_pull_request_narrows_the_browser_engines(event, all_engines):
+    """Every run but a pull request's tests every engine, as today (#2788).
+
+    Release evidence reads only dispatched full runs, so they must keep the
+    full matrix whatever the label says.
+    """
+    assert browser_jobs(event, all_engines) == BROWSER_JOBS
+    assert browser_job_engines(BROWSER_JOBS) == BROWSER_ENGINES
+
+
+def test_a_pull_request_tests_chromium_unless_labelled():
+    """A pull request runs Chromium's quarters; the label restores every engine."""
+    assert browser_jobs("pull_request") == BROWSER_PR_JOBS
+    assert browser_job_engines(BROWSER_PR_JOBS) == ("chromium",)
+    assert browser_jobs("pull_request", all_engines=True) == BROWSER_JOBS
+    # Fewer jobs than the seven paired ones a full run spends on Chromium.
+    assert len(BROWSER_PR_JOBS) < len(BROWSER_JOBS) - 4
+
+
+@pytest.mark.parametrize(
+    "event,all_engines,jobs,engines",
+    [
+        ("pull_request", "false", BROWSER_PR_JOBS, "chromium"),
+        ("pull_request", "true", BROWSER_JOBS, "chromium firefox webkit"),
+        ("workflow_dispatch", "false", BROWSER_JOBS, "chromium firefox webkit"),
+    ],
+)
+def test_main_plan_writes_the_matrix_and_engines(
+    monkeypatch, tmp_path, capsys, event, all_engines, jobs, engines
+):
+    """--plan appends the matrix JSON and its engines to GitHub's step output."""
+    output = tmp_path / "output"
+    output.write_text("browser=true\n")
+    argv = ["quality_browser", "--plan", event, "--all-engines", all_engines]
+    monkeypatch.setattr(sys, "argv", [*argv, "--output", str(output)])
+    monkeypatch.setattr(quality_browser, "run_job", Mock(side_effect=AssertionError))
+    quality_browser.main()
+    lines = output.read_text().splitlines()
+    assert lines[0] == "browser=true"
+    assert lines[1] == f"browser_jobs={json.dumps(list(jobs))}"
+    assert json.loads(lines[1].partition("=")[2]) == list(jobs)
+    assert lines[2] == f"browser_engines={engines}"
+    assert len(lines) == 3
+    assert f"CI_BROWSER_PLAN {event}: {len(jobs)} job(s)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--plan", "pull_request"],  # No --output.
+        ["--plan", "pull_request", "--runs", "chromium:1/1", "--output", "o"],
+        ["--plan", "pull_request", "--all-engines", "yes", "--output", "o"],
+        ["--runs", "chromium:1/1", "--all-engines", "true"],
+        ["--runs", "chromium:1/1", "--output", "o"],
+        [],
+    ],
+)
+def test_main_rejects_incomplete_or_mixed_modes(monkeypatch, tmp_path, argv):
+    """A plan needs its output and never runs partitions; one mode is required.
+
+    The plan's options mean nothing to --runs, so they are refused there.
+    """
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["quality_browser", *argv])
+    monkeypatch.setattr(quality_browser, "run_job", Mock(side_effect=AssertionError))
+    with pytest.raises(SystemExit) as caught:
+        quality_browser.main()
+    assert caught.value.code == 2
+    assert not (tmp_path / "o").exists()
+
+
+def test_browser_gate_requires_every_engine_outside_a_pull_request():
+    """The gate's second step fails a dispatch whose plan lacks an engine (#2788).
+
+    A pull request passes with any plan (its first step already judged the
+    jobs); every other event passes only with all three engines planned.
+    """
+    step = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"][
+        "stewardship-browser"
+    ]["steps"][1]
+    assert step["env"] == {
+        "EVENT": "${{ github.event_name }}",
+        "ENGINES": "${{ needs.validate.outputs.browser_engines }}",
+    }
+    # Runs whenever the first step passed; nothing may let it be bypassed.
+    assert not {"if", "continue-on-error"} & set(step)
+    full = " ".join(BROWSER_ENGINES)
+    plans = [full, "chromium", "chromium firefox", "", "firefox webkit chromium"]
+    for event in ["pull_request", "workflow_dispatch", "push", ""]:
+        for engines in plans:
+            completed = subprocess.run(
+                ["bash", "-e", "-c", step["run"]],
+                env={"PATH": "/usr/bin:/bin", "EVENT": event, "ENGINES": engines},
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            passes = event == "pull_request" or engines == full
+            assert (completed.returncode == 0) is passes, (event, engines)
+            if event == "pull_request" and engines != full:
+                assert ALL_ENGINES_LABEL in completed.stdout
 
 
 def preflight_browser_image():
@@ -967,7 +1111,7 @@ def test_partition_limit_reserves_later_shares(remaining, later, count, expected
     assert quality_browser.partition_limit(remaining, later, count) == expected
 
 
-@pytest.mark.parametrize("job", BROWSER_JOBS)
+@pytest.mark.parametrize("job", BROWSER_JOBS + BROWSER_PR_JOBS)
 def test_webkit_runs_last_in_its_job(job):
     """WebKit, the slowest engine, inherits what the faster partition leaves."""
     engines = [engine for engine, _, _ in parse_browser_runs(job)]
