@@ -42,7 +42,7 @@ jobs:
     enabled: true
     # cwd is the working directory used for the command.
     cwd: /opt/parishkit
-    # timeout is a duration like 30s, 14m, 12h, or 7d.
+    # timeout is a duration like 30s, 14m or 12h, from 1s to 1d (default 1h).
     timeout: 15m
     # command is argv-style: one list item per shell word, with no shell
     # expansion. Use absolute config paths for cron stability.
