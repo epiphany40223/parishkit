@@ -274,7 +274,7 @@ CI pin tests updated.
   - [x] 5.1c **The structural tests** (about 650; needs 5.1b): the
     structural-test harness with its allowlists and failing examples, and
     the old-syntax check of `runtime` and `__main__.py`. Tier S.
-- [ ] 5.2 **Process decisions** (about 1,200; needs 5.1): `supervise` with
+- [x] 5.2 **Process decisions** (about 1,200; needs 5.1): `supervise` with
   a recording `Syscalls`: the group-target rules, the TERM, grace, KILL
   and reap schedule, the bounded reap and its report, counting handlers,
   the launch order, cleanup. R-PROC-3 to 6, 8, 9, 19 (decisions). Tier L.
@@ -293,7 +293,19 @@ CI pin tests updated.
   started with `SIGCHLD` ignored included), Podman's helpers leaving the
   client's group, and the audit events the tier L guard relies on.
   R-PROC-1, 2, 7, 13, 14, 16, 18, 21, R-PROC-3 to 6, 8, 19 (in real
-  processes). Tiers P, S.
+  processes). Tiers P, S. Left by 5.2's review for 5.3:
+  - `running()` reads `/proc`, which the structural rules give only to
+    `host` and `runtime`: adjust that rule, or read through the host;
+  - `Call` gains the environment, terminal calls and output files, and
+    `Ended` carries the output;
+  - a step that hands the terminal back after every call's end, stops
+    and abandons included;
+  - `reap` never blocks (and raises if the leader has not ended), and the
+    real `wait` drains the wakeup descriptor;
+  - `spawn` when `posix_spawn` succeeds but opening the pidfd fails:
+    define the behaviour consistently with R-PROC-4 (a child without a
+    pidfd is signalled, by PID or group, only if R-PROC-4 allows it),
+    for 5.3's reviewer to check.
 - [ ] 5.4 **Durability** (about 1,400; needs 5.3, whose job runs its
   process tests): `durable` and the fake
   filesystem's power-cut model, with tests of the model itself, and the
@@ -317,7 +329,10 @@ CI pin tests updated.
   host command's flow (one at a time, its state checks), built into the
   image as a host file. R-OTH-1, 2, 4, 7, R-PROC-10, R-LCK-12 (listing the
   one-offs), 16 (the leftover refusal), R-REF-10 (Podman's absent statuses), R-REF-11.
-  Tiers L, S.
+  As the first entry point that runs `supervise`, it says again on
+  standard error, after cleanup, the messages the install log failed to
+  take (`report_failures`), saying the log is incomplete, with its exit
+  status unchanged, and tests that. Tiers L, S.
 - [ ] 6.2 **Backup and restore** (about 1,200; needs 6.1): online backup,
   re-checks where the image's user can write, publishing by link, the
   restore one-off the installer uses. R-DUR-21, 22, R-OTH-11, 12. Tiers

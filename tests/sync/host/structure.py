@@ -106,6 +106,12 @@ ALLOWED = {
         )
     ),
     "paths": set(words("path:/ pathlib.PurePosixPath")),
+    # Signal numbers only, which the spec allows: every action goes
+    # through the injected Syscalls. (type(signal.SIGKILL) gets through,
+    # but reaches only the Signals class, no capability.)
+    "supervise": set(
+        words("import:signal signal.SIGHUP signal.SIGINT signal.SIGKILL signal.SIGTERM")
+    ),
     # runtime runs before any module of the package may be imported, so it
     # reads the kernel's name itself and writes its own refusal.
     "runtime": set(

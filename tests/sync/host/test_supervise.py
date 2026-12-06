@@ -1,0 +1,682 @@
+"""supervise's decisions, against a recording Syscalls (tier L).
+
+The fake models process groups on a fake clock: a leader and its members,
+each ending on its own after a time, on TERM, on KILL, or never (stuck in
+the kernel). A member's end wakes no wait, as with a pidfd; a scheduled
+signal calls the installed handler and wakes the wait, as the wakeup
+descriptor does. Nothing here starts a process or sends a signal: the
+guard holds every test to that.
+"""
+
+import contextlib
+import signal
+from dataclasses import dataclass, field
+
+import pytest
+
+from parishkit.sync.host import supervise
+from parishkit.sync.host.supervise import Call, Ended, Interrupted, Refused, Unfinished
+
+START = 1000.0
+ME = 100  # the tool's own PID and group
+
+
+@dataclass
+class Process:
+    """A fake process: ``runs_for`` seconds then ends with ``status`` (None
+    runs until signalled); ``on_term`` ends it on TERM; ``on_kill=False``
+    is a process stuck in the kernel."""
+
+    runs_for: float | None = None
+    status: int = 0
+    on_term: bool = True
+    on_kill: bool = True
+    ended: int | None = None
+
+
+@dataclass
+class Group:
+    """A fake process group: the leader a spawn started, and the members it
+    started in its group."""
+
+    leader: Process
+    members: list
+    started: float
+    reaped: bool = False
+
+    def everyone(self):
+        return [self.leader, *self.members]
+
+
+@dataclass
+class Fake(supervise.Syscalls):
+    """Records every call supervise makes, in order."""
+
+    programs: list = field(default_factory=list)
+    signals_at: list = field(default_factory=list)
+    during_spawn: int | None = None
+    next_pid: int = 4242
+    pgrp: int = ME
+    moved: dict = field(default_factory=dict)
+    moves_on_term: dict = field(default_factory=dict)
+    clock: float = START
+    events: list = field(default_factory=list)
+    groups: dict = field(default_factory=dict)
+    handler: object = None
+    waits: int = 0
+
+    def program(self, leader=None, *members):
+        """Queue what the next spawn starts."""
+        self.programs.append((leader or Process(runs_for=1), list(members)))
+
+    def prepare(self, handler):
+        self.events.append(("prepare",))
+        self.handler = handler
+
+    def spawn(self, call):
+        """Start the next queued program as a group, delivering a signal
+        meanwhile if one is set to arrive during the start."""
+        self.events.append(("spawn", call.argv))
+        leader, members = self.programs.pop(0) if self.programs else (Process(1), [])
+        pid = self.next_pid
+        self.next_pid += 1
+        self.groups[pid] = Group(leader, members, self.clock)
+        if self.during_spawn is not None:
+            # A signal arriving while the child is being started.
+            self.handler(self.during_spawn)
+            self.during_spawn = None
+        return pid, f"pidfd:{pid}"
+
+    def _settle(self):
+        """End every process whose time has come."""
+        for group in self.groups.values():
+            for process in group.everyone():
+                due = process.runs_for is not None and (
+                    self.clock >= group.started + process.runs_for
+                )
+                if process.ended is None and due:
+                    process.ended = process.status
+
+    def _group(self, child):
+        group = self.groups[child.pid]
+        assert not group.reaped, "asked about a reaped child"
+        return group
+
+    def wait(self, children, deadline):
+        """Advance the clock to the first of: a leader's end, a scheduled
+        signal (delivered to the handler) or the deadline.
+
+        An ended leader's pidfd stays readable, so waiting on one returns
+        at once, as a real selector would.
+        """
+        self.waits += 1
+        assert self.waits < 10_000, "supervise is spinning"
+        wakes = [deadline]
+        for child in children:
+            group = self._group(child)
+            leader = group.leader
+            if leader.ended is not None:
+                return
+            if leader.runs_for is not None:
+                wakes.append(group.started + leader.runs_for)
+        wakes += [when for when, _ in self.signals_at]
+        self.clock = max(self.clock, min(wakes))
+        for when, signum in list(self.signals_at):
+            if when <= self.clock:
+                self.signals_at.remove((when, signum))
+                self.events.append(("arrives", signum, self.clock))
+                self.handler(signum)
+        self._settle()
+
+    def ended(self, child):
+        self._settle()
+        return self._group(child).leader.ended
+
+    def running(self, child):
+        self._settle()
+        return any(p.ended is None for p in self._group(child).everyone())
+
+    def reap(self, child):
+        """Reap a leader, which must have ended with nothing left running
+        in its group (R-PROC-6)."""
+        group = self._group(child)
+        assert group.leader.ended is not None, "reaping a running leader blocks"
+        assert not self.running(child), "reaped while its group still runs"
+        group.reaped = True
+        self.events.append(("reap", child.pid, self.clock))
+        return group.leader.ended
+
+    def killpg(self, pgid, signum):
+        """Record a group signal and end the members it ends."""
+        self.events.append(("killpg", pgid, signum, self.clock))
+        if signum == signal.SIGTERM and pgid in self.moves_on_term:
+            self.moved[pgid] = self.moves_on_term[pgid]
+        group = self.groups.get(pgid)
+        if group is None:
+            return
+        for process in group.everyone():
+            if process.ended is None:
+                if signum == signal.SIGTERM and process.on_term:
+                    process.ended = -signal.SIGTERM
+                elif signum == signal.SIGKILL and process.on_kill:
+                    process.ended = -signal.SIGKILL
+
+    def getpid(self):
+        return ME
+
+    def getpgrp(self):
+        return self.pgrp
+
+    def getpgid(self, pid):
+        return self.moved.get(pid, pid)
+
+    def now(self):
+        return self.clock
+
+    def kinds(self, *kinds):
+        return [event for event in self.events if event[0] in kinds]
+
+    def signals(self):
+        return [event[1:] for event in self.kinds("killpg")]
+
+
+@pytest.fixture
+def fake():
+    return Fake()
+
+
+@pytest.fixture
+def reports():
+    return []
+
+
+@pytest.fixture
+def supervisor(fake, reports):
+    sup = supervise.Supervisor(fake, reports.append)
+    sup.prepare()
+    return sup
+
+
+def call(what="podman pull", limit=5, grace=2):
+    return Call(what, ("/usr/bin/podman", "pull"), limit, grace)
+
+
+TERM, KILL = signal.SIGTERM, signal.SIGKILL
+
+
+# A call that ends in time.
+
+
+def test_a_call_that_ends_in_time_is_reaped_and_never_signalled(fake, supervisor):
+    fake.program(Process(runs_for=1, status=3))
+    assert supervisor.run(call()) == Ended(3, 1.0)
+    assert fake.kinds("spawn", "killpg", "reap") == [
+        ("spawn", ("/usr/bin/podman", "pull")),
+        ("reap", 4242, START + 1),
+    ]
+    assert supervisor.exit_status() == 0
+
+
+def test_a_leader_that_leaves_members_running_has_its_group_stopped(
+    fake, supervisor, reports
+):
+    # A call that ends in time stops what it left (PS-R-015) rather than
+    # letting it run to the limit; the leader is reaped only after.
+    fake.program(Process(runs_for=1), Process())
+    ended = supervisor.run(call(limit=60))
+    assert ended == Ended(0, 1.0)
+    assert fake.signals() == [(4242, TERM, START + 1), (4242, KILL, START + 1)]
+    assert fake.kinds("reap") == [("reap", 4242, START + 1)]
+    assert reports == ["podman pull ended, but left processes running; stopping them"]
+
+
+# The stop: TERM, the grace, KILL to the group, then the reap (R-PROC-3).
+
+
+def test_a_call_past_its_limit_gets_term_then_kill_then_is_reaped(
+    fake, supervisor, reports
+):
+    fake.program(Process())
+    ended = supervisor.run(call())
+    assert ended == Ended(-TERM, 5.0, timed_out=True)
+    # TERM emptied the group; KILL still goes, reaching nothing.
+    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 5)]
+    assert fake.kinds("reap") == [("reap", 4242, START + 5)]
+    assert reports == [
+        "podman pull did not finish within its limit (5.0 s); stopping it after 5.0 s"
+    ]
+
+
+def test_kill_comes_a_grace_after_term_and_not_before(fake, supervisor):
+    fake.program(Process(on_term=False))
+    ended = supervisor.run(call())
+    assert ended == Ended(-KILL, 7.0, timed_out=True)
+    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 7)]
+
+
+def test_a_member_that_ignores_term_gets_kill_after_its_leader_ended(fake, supervisor):
+    fake.program(Process(), Process(on_term=False))
+    supervisor.run(call())
+    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 7)]
+    # The leader is reaped only once nothing in its group runs (R-PROC-6).
+    assert fake.kinds("reap") == [("reap", 4242, START + 7)]
+
+
+def test_a_group_that_empties_during_the_grace_is_seen_at_once(fake, supervisor):
+    # Its last member's end wakes no wait, so the group is polled: KILL
+    # and the reap follow within a poll, not at the grace's end.
+    fake.program(Process(), Process(runs_for=5.5, on_term=False))
+    supervisor.run(call())
+    (term, kill) = fake.signals()
+    assert term == (4242, TERM, START + 5)
+    assert START + 5.5 <= kill[2] <= START + 5.5 + supervise.POLL
+    assert kill[1] == KILL
+
+
+def test_the_timeout_is_reported_before_the_stop(fake):
+    # The record comes first (PS-R-014), whatever the stop then does.
+    sup = supervise.Supervisor(fake, lambda text: fake.events.append(("report",)))
+    sup.prepare()
+    fake.program(Process())
+    sup.run(call())
+    assert [event[0] for event in fake.kinds("report", "killpg")] == [
+        "report",
+        "killpg",
+        "killpg",
+    ]
+
+
+def failing_report(text):
+    raise OSError(28, "No space left on device")
+
+
+@pytest.mark.parametrize(
+    "leader, members",
+    [(Process(), []), (Process(runs_for=1), [Process()])],
+    ids=["timeout", "leftover members"],
+)
+def test_a_report_that_fails_still_lets_the_stop_run(fake, leader, members):
+    # A full disk under the log costs a message, never the stop (PS-R-014).
+    sup = supervise.Supervisor(fake, failing_report)
+    sup.prepare()
+    fake.program(leader, *members)
+    ended = sup.run(call())
+    assert [event[1] for event in fake.signals()] == [TERM, KILL]
+    assert fake.kinds("reap") != []
+    assert sup.children[0].state == "reaped"
+    ((text, error),) = sup.report_failures
+    assert text.startswith("podman pull")
+    assert error.errno == 28
+    assert ended.timed_out == (members == [])
+    assert sup.exit_status() == 0
+
+
+STOP_PATHS = {
+    "timeout, TERM obeyed": dict(leader=Process()),
+    "timeout, TERM ignored": dict(leader=Process(on_term=False)),
+    "timeout, a member ignores TERM": dict(
+        leader=Process(), members=[Process(on_term=False)]
+    ),
+    "leftover members": dict(leader=Process(runs_for=1), members=[Process()]),
+    "interrupt": dict(leader=Process(), signals_at=[(START + 2, signal.SIGINT)]),
+    "interrupt during the start": dict(leader=Process(), during_spawn=signal.SIGHUP),
+}
+
+
+@pytest.mark.parametrize("path", STOP_PATHS)
+def test_every_stop_ends_with_kill_to_the_group_before_the_reap(fake, path):
+    # Also what keeps a program under a lock holder from outliving it.
+    setting = STOP_PATHS[path]
+    fake.program(setting["leader"], *setting.get("members", []))
+    fake.signals_at = list(setting.get("signals_at", []))
+    fake.during_spawn = setting.get("during_spawn")
+    sup = supervise.Supervisor(fake, lambda text: None)
+    sup.prepare()
+    with contextlib.suppress(Interrupted):
+        sup.run(call())
+    sent = fake.kinds("killpg", "reap")
+    assert [event[1] for event in sent] == [4242] * len(sent)
+    assert sent[0][:3] == ("killpg", 4242, TERM)
+    assert sent[-2][:3] == ("killpg", 4242, KILL)
+    assert sent[-1][0] == "reap"
+
+
+# The bounded reap (R-PROC-19).
+
+
+def test_a_group_that_kill_cannot_empty_is_reported_and_left_unreaped(
+    fake, supervisor, reports
+):
+    fake.program(Process(), Process(on_term=False, on_kill=False))
+    with pytest.raises(Unfinished, match="podman pull") as raised:
+        supervisor.run(call())
+    assert raised.value.what == "podman pull"
+    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 7)]
+    assert fake.kinds("reap") == []
+    child = supervisor.children[0]
+    assert child.state == "abandoned"
+    assert reports[-1] == (
+        "podman pull could not be stopped: it did not end after KILL. It "
+        "started 9.0 s ago, with a limit of 5.0 s; its processes are left as "
+        "they are"
+    )
+    assert supervisor.exit_status() == supervise.UNFINISHED_STATUS == 1
+
+
+def test_an_abandoned_group_is_never_signalled_again(fake, supervisor):
+    fake.program(Process(on_term=False, on_kill=False))
+    with pytest.raises(Unfinished):
+        supervisor.run(call())
+    sent = len(fake.signals())
+    child = supervisor.children[0]
+    with pytest.raises(Refused):
+        supervisor.signal_group(child, KILL)
+    # Cleanup's own calls run, and still nothing reaches the old group.
+    fake.program(Process(runs_for=1))
+    failed = supervisor.cleanup([lambda: supervisor.run(call("podman rm"))])
+    assert failed == []
+    assert len(fake.signals()) == sent
+
+
+def test_an_unfinished_run_exits_1_even_when_interrupted(fake, supervisor):
+    fake.program(Process(on_term=False, on_kill=False))
+    fake.signals_at = [(START + 1, signal.SIGINT)]
+    with pytest.raises(Unfinished):
+        supervisor.run(call())
+    assert supervisor.exit_status() == 1
+
+
+# Who may be signalled (R-PROC-4, R-PROC-5, R-PROC-6).
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"next_pid": 1},
+        {"next_pid": 0},
+        {"next_pid": -1},
+        # Not our group, so only the PID check can refuse it.
+        {"next_pid": ME, "pgrp": 7},
+        {"pgrp": 4242},
+        {"moved": {4242: 4243}},
+    ],
+    ids=["group 1", "group 0", "group -1", "our PID", "our group", "moved"],
+)
+def test_a_group_the_rules_forbid_is_refused_before_any_signal(fake, setting):
+    for name, value in setting.items():
+        setattr(fake, name, value)
+    fake.program(Process())
+    reports = []
+    sup = supervise.Supervisor(fake, reports.append)
+    sup.prepare()
+    # Refused, then reported and left: the run does not finish.
+    with pytest.raises(Unfinished) as raised:
+        sup.run(call())
+    assert isinstance(raised.value.__cause__, Refused)
+    assert fake.signals() == []
+    assert sup.children[0].state == "abandoned"
+    assert "may not be signalled" in reports[-1]
+    assert sup.exit_status() == 1
+
+
+def test_a_leader_that_leaves_its_group_mid_stop_is_left_and_reported(
+    fake, supervisor, reports
+):
+    fake.program(Process(on_term=False))
+    fake.moves_on_term = {4242: 4243}
+    with pytest.raises(Unfinished):
+        supervisor.run(call())
+    # TERM went; KILL is refused, and nothing is signalled after.
+    assert fake.signals() == [(4242, TERM, START + 5)]
+    assert supervisor.children[0].state == "abandoned"
+    assert reports[-1].startswith(
+        "podman pull could not be stopped: it may not be signalled "
+        "(podman pull no longer leads its group)."
+    )
+    assert supervisor.exit_status() == 1
+
+
+def test_a_child_this_supervisor_did_not_start_is_refused(fake, supervisor):
+    # Even one with the PID of a child it did start (and has reaped).
+    fake.program(Process(runs_for=1))
+    supervisor.run(call())
+    stranger = supervise.Child(4242, "pidfd:4242", call(), START)
+    with pytest.raises(Refused, match="not started here"):
+        supervisor.signal_group(stranger, TERM)
+    assert fake.signals() == []
+
+
+def test_a_reaped_child_is_never_signalled(fake, supervisor):
+    fake.program(Process(runs_for=1))
+    supervisor.run(call())
+    child = supervisor.children[0]
+    assert child.state == "reaped"
+    with pytest.raises(Refused, match="reaped"):
+        supervisor.signal_group(child, TERM)
+    assert fake.signals() == []
+
+
+def test_a_reap_that_fails_still_counts_as_reaped(fake, supervisor):
+    # The kernel may have reaped it before the error (R-PROC-5).
+    def failing_reap(child):
+        raise OSError("waitid failed")
+
+    fake.reap = failing_reap
+    fake.program(Process(runs_for=1))
+    with pytest.raises(OSError):
+        supervisor.run(call())
+    with pytest.raises(Refused, match="reaped"):
+        supervisor.signal_group(supervisor.children[0], TERM)
+    assert fake.signals() == []
+
+
+def test_only_the_childs_own_group_is_signalled(fake, supervisor):
+    fake.program(Process())
+    fake.signals_at = [(START + 1, signal.SIGTERM)]
+    with pytest.raises(Interrupted):
+        supervisor.run(call())
+    child = supervisor.children[0]
+    assert child.pid == 4242
+    assert {event[1] for event in fake.kinds("killpg")} == {child.pid}
+
+
+# Interrupts (R-PROC-2, R-PROC-9).
+
+
+@pytest.mark.parametrize("signum", supervise.INTERRUPTS)
+def test_an_interrupt_mid_call_stops_it_and_exits_128_plus_the_signal(
+    fake, supervisor, signum
+):
+    fake.program(Process())
+    fake.signals_at = [(START + 2, signum)]
+    with pytest.raises(Interrupted) as raised:
+        supervisor.run(call(limit=60))
+    assert raised.value.signum == signum
+    assert fake.signals() == [(4242, TERM, START + 2), (4242, KILL, START + 2)]
+    assert fake.kinds("reap") == [("reap", 4242, START + 2)]
+    assert supervisor.exit_status() == 128 + signum
+
+
+def test_later_signals_are_counted_and_do_not_cut_the_grace(fake, supervisor):
+    fake.program(Process(on_term=False))
+    fake.signals_at = [
+        (START + 2, signal.SIGINT),
+        (START + 3, signal.SIGTERM),
+        (START + 3.5, signal.SIGHUP),
+    ]
+    with pytest.raises(Interrupted):
+        supervisor.run(call(limit=60))
+    assert fake.signals() == [(4242, TERM, START + 2), (4242, KILL, START + 4)]
+    assert supervisor.interrupts.first == signal.SIGINT
+    assert supervisor.interrupts.count == 3
+    assert supervisor.exit_status() == 130
+
+
+def test_an_interrupt_during_a_timeout_stop_ends_the_run_after_it(fake, supervisor):
+    fake.program(Process(on_term=False))
+    fake.signals_at = [(START + 6, signal.SIGTERM)]
+    with pytest.raises(Interrupted):
+        supervisor.run(call())
+    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 7)]
+    assert supervisor.exit_status() == 143
+
+
+def test_the_handler_only_counts():
+    interrupts = supervise.Interrupts()
+    assert interrupts.handle(signal.SIGINT, None) is None
+    interrupts.handle(signal.SIGTERM)
+    assert interrupts.first == signal.SIGINT
+    assert interrupts.count == 2
+
+
+# The launch order (R-PROC-8).
+
+
+def test_the_handlers_are_installed_before_any_child_starts(fake):
+    sup = supervise.Supervisor(fake, lambda text: None)
+    with pytest.raises(RuntimeError, match="prepare"):
+        sup.run(call())
+    assert fake.events == []
+    sup.prepare()
+    assert fake.handler == sup.interrupts.handle
+    sup.run(call())
+    assert fake.events[0] == ("prepare",)
+
+
+def test_a_signal_during_the_start_stops_that_child_once_recorded(fake, supervisor):
+    fake.program(Process(runs_for=1))
+    supervisor.run(call("first"))
+    fake.program(Process())
+    fake.during_spawn = signal.SIGINT
+    with pytest.raises(Interrupted):
+        supervisor.run(call("second"))
+    assert [child.call.what for child in supervisor.children] == ["first", "second"]
+    # Only the new child's group, at once; never the earlier, reaped one.
+    assert fake.signals() == [(4243, TERM, START + 1), (4243, KILL, START + 1)]
+    assert fake.kinds("reap")[-1] == ("reap", 4243, START + 1)
+
+
+def test_an_interrupted_run_starts_nothing_more(fake, supervisor):
+    supervisor.interrupts.handle(signal.SIGHUP)
+    with pytest.raises(Interrupted):
+        supervisor.run(call())
+    assert fake.kinds("spawn") == []
+
+
+# Cleanup (R-PROC-9).
+
+
+def test_every_cleanup_step_is_tried_even_after_one_fails(supervisor):
+    tried = []
+
+    def failing():
+        tried.append("failing")
+        raise OSError("disk full")
+
+    failed = supervisor.cleanup(
+        [lambda: tried.append("first"), failing, lambda: tried.append("last")]
+    )
+    assert tried == ["first", "failing", "last"]
+    assert [(step, str(error)) for step, error in failed] == [(failing, "disk full")]
+
+
+def test_cleanup_calls_run_to_their_end_after_an_interrupt(fake, supervisor):
+    fake.program(Process())
+    fake.signals_at = [(START + 1, signal.SIGINT)]
+    with pytest.raises(Interrupted):
+        supervisor.run(call(limit=60))
+    sent = len(fake.signals())
+    fake.program(Process(runs_for=3))
+    fake.signals_at = [(START + 2, signal.SIGINT)]
+    results = []
+    supervisor.cleanup([lambda: results.append(supervisor.run(call("podman rm")))])
+    # A second Ctrl-C during cleanup is counted; the call is not stopped.
+    assert results == [Ended(0, 3.0)]
+    assert len(fake.signals()) == sent
+    assert supervisor.interrupts.count == 2
+    assert supervisor.exit_status() == 130
+
+
+def test_a_first_signal_during_cleanup_stops_no_call_but_sets_the_status(
+    fake, supervisor
+):
+    fake.program(Process(runs_for=3))
+    fake.signals_at = [(START + 1, signal.SIGTERM)]
+    results = []
+    supervisor.cleanup([lambda: results.append(supervisor.run(call("podman rm")))])
+    assert results == [Ended(0, 3.0)]
+    assert fake.signals() == []
+    assert supervisor.exit_status(0) == 143
+
+
+def test_a_cleanup_call_keeps_its_limit(fake, supervisor):
+    supervisor.interrupts.handle(signal.SIGINT)
+    fake.program(Process())
+    results = []
+    supervisor.cleanup([lambda: results.append(supervisor.run(call("podman rm")))])
+    assert results == [Ended(-TERM, 5.0, timed_out=True)]
+    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 5)]
+
+
+def test_after_cleanup_signals_act_again(supervisor, fake):
+    supervisor.cleanup([])
+    supervisor.interrupts.handle(signal.SIGINT)
+    with pytest.raises(Interrupted):
+        supervisor.run(call())
+    assert fake.kinds("spawn") == []
+
+
+# Exit statuses and calls.
+
+
+def test_the_exit_status_without_signals_or_leftovers_is_the_runs_own(supervisor):
+    assert supervisor.exit_status() == 0
+    assert supervisor.exit_status(4) == 4
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"what": ""},
+        {"argv": ["/usr/bin/podman"]},
+        {"argv": ()},
+        {"argv": ("/usr/bin/podman", 3)},
+        {"argv": ("/usr/bin/podman", "")},
+        {"limit": 0},
+        {"limit": -1},
+        {"limit": float("nan")},
+        {"limit": float("inf")},
+        {"limit": True},
+        {"limit": "5"},
+        {"grace": 0},
+        {"grace": None},
+    ],
+)
+def test_a_call_with_bad_fields_is_refused(fields):
+    good = {"what": "podman pull", "argv": ("/usr/bin/podman",), "limit": 5, "grace": 2}
+    with pytest.raises(ValueError):
+        Call(**(good | fields))
+
+
+def test_a_good_call_is_accepted():
+    assert call(limit=0.5, grace=1).limit == 0.5
+
+
+def test_the_abstract_syscalls_does_nothing():
+    # Each operation must be implemented by syscalls or a fake.
+    base = supervise.Syscalls()
+    for name, arguments in [
+        ("prepare", (None,)),
+        ("spawn", (None,)),
+        ("wait", ([], 0)),
+        ("ended", (None,)),
+        ("running", (None,)),
+        ("reap", (None,)),
+        ("killpg", (2, 15)),
+        ("getpid", ()),
+        ("getpgrp", ()),
+        ("getpgid", (2,)),
+        ("now", ()),
+    ]:
+        with pytest.raises(NotImplementedError):
+            getattr(base, name)(*arguments)
