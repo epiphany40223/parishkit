@@ -9,6 +9,10 @@ from .conftest import NOW
 from .keyboard import tab_to_next
 from .waits import eventually, hidden, recorded, visible
 
+# A classic Admin page (admin-base.html, ui-v1.css) for the checks of
+# ui-v1.css's own components; Home is a converted page since #2757.
+CLASSIC_PAGE = "/logs"
+
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
@@ -530,10 +534,13 @@ HEADING_SIZES = """() => {
 
 
 def test_section_and_card_headings_take_the_heading_tokens(page, component_origin):
-    """Every section and card heading is drawn at its heading token (#732)."""
+    """Every section and card heading is drawn at its heading token (#732).
+
+    The tokens are ui-v1.css's, so a classic page carries the probe; a
+    converted page (Home since #2757) takes the family's sizes instead."""
     from parishkit.stewardship.web.design_tokens import HEADINGS
 
-    page.goto(component_origin + "/home")
+    page.goto(component_origin + CLASSIC_PAGE)
     sizes = page.evaluate(HEADING_SIZES)
     rem = sizes.pop("root")
     expected = {
@@ -559,7 +566,7 @@ def test_session_dialog_is_the_shared_dialog_card(page, component_origin):
     from ..test_classic_bridge import BLOCKS, block
 
     page.clock.install(time=NOW)
-    page.goto(component_origin + "/home")
+    page.goto(component_origin + CLASSIC_PAGE)
     page.clock.fast_forward(56 * 60 * 1000)
     dialog = page.locator("dialog.session-dialog")
     expect(dialog).to_be_visible()

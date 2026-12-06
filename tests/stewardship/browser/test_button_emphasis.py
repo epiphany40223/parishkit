@@ -73,7 +73,7 @@ PAGES = [
     ACCESS,
     SYSTEM_HEALTH,
     CENSUS,
-    "/campaign-settings",
+    "/share-settings",
     "/setup",
     "/setup-parish",
     "/setup-mail",
@@ -95,8 +95,10 @@ def test_one_green_button_per_group(page, component_origin, path):
 
 def test_the_sweep_finds_what_it_describes(page, component_origin):
     """Two green buttons in one form, or in a row of sibling forms, are
-    found; a secondary button, a pressed control and a lone form are not."""
-    page.goto(component_origin + HOME)
+    found; a secondary button, a pressed control and a lone form are not.
+    The probe's bare buttons take ui-v1.css's accent fill, so a classic page
+    carries it (Home is a converted page since #2757)."""
+    page.goto(component_origin + "/share-settings")
     page.evaluate(
         """() => document.querySelector("main").insertAdjacentHTML("beforeend",
         '<form id="sweep-a"><button type="button">A</button>'
