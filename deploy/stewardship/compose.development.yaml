@@ -161,6 +161,9 @@ services:
         source: ../../tools/stewardship-preflight.py
         target: /app/tools/stewardship-preflight.py
       - <<: *test-bind
+        source: ../../tools/stewardship-migration-numbers.py
+        target: /app/tools/stewardship-migration-numbers.py
+      - <<: *test-bind
         source: ../../tools/ci-pip-install.sh
         target: /app/tools/ci-pip-install.sh
       - <<: *test-bind
