@@ -131,6 +131,9 @@ def test_restore_gives_identical_rows_schema_and_files(snapshots, tmp_path):
     (built / "store" / "version").write_text("frozen")
     Group.objects.create(name="first")
     Group.objects.create(name="second")
+    # The row the cache fill below needs, which an earlier test's flush may
+    # have removed, so the restore starts from the snapshot's row counts.
+    ContentType.objects.get_for_model(Group)
     frozen, digest = state(), catalog_digest(connection)
     helper = snapshots()
 
@@ -166,7 +169,8 @@ def test_another_backend_forces_a_normal_build(snapshots, monkeypatch):
         assert "other connection(s)" in helper.said[-1]
         assert snapshot_databases(helper) == set()
     assert helper.freeze("rows") is not None
-    Group.objects.create(name="second")
+    # Same row counts, so only the other session stands in the way.
+    Group.objects.filter(name="first").update(name="renamed")
     changed = state()
     with blocking_session(monkeypatch):
         assert helper.restore("rows") is None
@@ -176,10 +180,17 @@ def test_another_backend_forces_a_normal_build(snapshots, monkeypatch):
     assert how == "restored" and state() != changed
 
 
+def next_test(environ, name):
+    """Act as the next test: its own node ID and the throwaway rows flushed."""
+    Group.objects.all().delete()
+    environ["PYTEST_CURRENT_TEST"] = f"{name} (setup)"
+
+
 def test_an_aged_snapshot_is_rebuilt(snapshots):
     """Past the age limit a snapshot is dropped and the state built again."""
     now = [100.0]
-    helper = snapshots(environ={TTL_ENV: "60"}, clock=lambda: now[0])
+    environ = {TTL_ENV: "60"}
+    helper = snapshots(environ=environ, clock=lambda: now[0])
     builds = []
 
     def build():
@@ -187,10 +198,13 @@ def test_an_aged_snapshot_is_rebuilt(snapshots):
         builds.append(Group.objects.create(name=f"build-{len(builds)}").pk)
         return len(builds)
 
+    next_test(environ, "first")
     assert helper.prepare("rows", build) == (1, "built")
     now[0] += 60
+    next_test(environ, "second")
     assert helper.prepare("rows", build) == (1, "restored")
     now[0] += 1
+    next_test(environ, "third")
     assert helper.prepare("rows", build) == (2, "built")
     assert "older than 60s (61s); rebuilding" in helper.said[-2]
     assert helper.snapshots["rows"].created == now[0]
@@ -306,6 +320,11 @@ STATE_CHANGES = {
         ["ALTER ROLE {role} IN DATABASE {database} SET work_mem = '8MB'"],
         ["ALTER ROLE {role} IN DATABASE {database} RESET work_mem"],
         "SET settings",
+    ),
+    "connection limit": (
+        ["ALTER DATABASE {database} CONNECTION LIMIT 50"],
+        ["ALTER DATABASE {database} CONNECTION LIMIT -1"],
+        "has a connection limit",
     ),
     "comment": (
         ["COMMENT ON DATABASE {database} IS 'probe'"],
@@ -469,7 +488,7 @@ def test_a_failed_drop_keeps_the_test_database_and_drops_the_spare(
     Group.objects.create(name="first")
     helper = snapshots()
     assert helper.freeze("rows") is not None
-    Group.objects.create(name="second")
+    Group.objects.filter(name="first").update(name="renamed")
     changed = state()
     held = []
     real = helper._maintenance
@@ -552,3 +571,141 @@ def test_sweeps_drop_this_sessions_and_leftover_snapshots(snapshots):
     }
     snapshots().sweep(leftovers=True)  # spares the live ``other``
     assert snapshot_databases(*owners) == {other.name("rows")}
+
+
+def test_rows_committed_before_a_restore_force_a_normal_build(snapshots):
+    """A restore neither drops the test's own rows nor adds the builder's."""
+    environ = {}
+    helper = snapshots(environ=environ)
+    builds = []
+
+    def build():
+        """Add one row and count the build."""
+        builds.append(Group.objects.create(name=f"build-{len(builds)}").pk)
+        return len(builds)
+
+    next_test(environ, "builder")
+    assert helper.prepare("rows", build) == (1, "built")
+    # This test commits a row before asking: a restore would drop it.
+    next_test(environ, "own row")
+    Group.objects.create(name="mine")
+    assert helper.prepare("rows", build) == (2, "built")
+    assert helper.said[-2].endswith(
+        "rows differ from the snapshot's start (public.auth_group: 0 -> 1)"
+    )
+    assert Group.objects.filter(name="mine").exists()
+    # That build started from the row; a test without it must not get it.
+    next_test(environ, "no row")
+    assert helper.prepare("rows", build) == (3, "built")
+    assert "(public.auth_group: 1 -> 0)" in helper.said[-2]
+    assert not Group.objects.filter(name="mine").exists()
+    next_test(environ, "same start")
+    assert helper.prepare("rows", build) == (3, "restored")
+
+
+def test_a_level_frozen_over_a_restore_keeps_the_tests_start(snapshots):
+    """A chained level built on a restored one records where the test began."""
+    environ = {}
+    helper = snapshots(environ=environ)
+    next_test(environ, "builder")
+    assert helper.prepare("low", lambda: Group.objects.create(name="low").pk)[1] == (
+        "built"
+    )
+    next_test(environ, "chain")
+    assert helper.restore("high") is None  # nothing yet; records the start
+    assert helper.restore("low") is not None
+    Group.objects.create(name="high")
+    high = helper.freeze("high")
+    assert high is not None and high.baseline == helper.snapshots["low"].baseline
+    next_test(environ, "restorer")
+    assert helper.restore("high") is high
+    assert sorted(Group.objects.values_list("name", flat=True)) == ["high", "low"]
+
+
+def backend_pid():
+    """The Django connection's server process, to see whether it reconnected."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_backend_pid()")
+        return cursor.fetchone()[0]
+
+
+# Session state that closing Django's connections would drop: (apply, undo,
+# the reason's text).
+SESSION_CHANGES = {
+    "setting": (
+        ["SELECT set_config('plan_cache_mode', 'force_generic_plan', false)"],
+        # Set back to the default, as sql_plan_mode does: no difference.
+        ["SELECT set_config('plan_cache_mode', 'auto', false)"],
+        "changed settings: plan_cache_mode",
+    ),
+    "advisory lock": (
+        ["SELECT pg_advisory_lock(2742)"],
+        ["SELECT pg_advisory_unlock(2742)"],
+        "holds advisory locks",
+    ),
+    "temporary table": (
+        ["CREATE TEMPORARY TABLE snapshot_probe (id int)"],
+        ["DROP TABLE snapshot_probe"],
+        "has temporary tables",
+    ),
+    "listen": (["LISTEN snapshot_probe"], ["UNLISTEN *"], "listening on a channel"),
+}
+
+
+@pytest.mark.parametrize("change", sorted(SESSION_CHANGES))
+def test_session_state_a_reconnect_drops_forces_a_normal_build(snapshots, change):
+    """Freezing and restoring both refuse it and keep the session open."""
+    apply, undo, reason = SESSION_CHANGES[change]
+    helper = snapshots()
+    assert helper.freeze("rows") is not None
+    run(apply)
+    try:
+        pid = backend_pid()
+        assert helper.freeze("again") is None
+        assert reason in helper.said[-1]
+        assert helper.restore("rows") is None
+        assert reason in helper.said[-1]
+        assert backend_pid() == pid
+    finally:
+        run(undo)
+    assert helper.restore("rows") is not None
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "nan", "inf", "1201", "ten"])
+def test_a_bad_age_limit_is_refused(value):
+    """The age limit is a finite number of seconds above 0, at most 1200."""
+    with pytest.raises(ValueError, match=TTL_ENV):
+        Snapshots(print, environ={TTL_ENV: value})
+
+
+def test_maintenance_calls_have_limits(snapshots):
+    """Every copy, drop and rename runs under statement and lock timeouts."""
+    with snapshots()._maintenance() as maintenance:
+        assert maintenance.execute("SHOW statement_timeout").fetchone() == ("2min",)
+        assert maintenance.execute("SHOW lock_timeout").fetchone() == ("30s",)
+
+
+def test_a_level_restores_over_its_parent_in_one_test(snapshots):
+    """Restoring the lower level, then the upper one, gives both levels' rows.
+
+    The upper level was built on the lower one, so it restores over that
+    same snapshot, but not once the test has committed rows on top of it.
+    """
+    environ = {}
+    helper = snapshots(environ=environ)
+
+    def level(name):
+        """Prepare the level ``name``, building it as one row."""
+        return helper.prepare(name, lambda: Group.objects.create(name=name).pk)[1]
+
+    next_test(environ, "builder")
+    assert (level("low"), level("high")) == ("built", "built")
+    assert helper.snapshots["high"].parent == ("low", helper.snapshots["low"].created)
+    next_test(environ, "chain")
+    assert (level("low"), level("high")) == ("restored", "restored")
+    assert sorted(Group.objects.values_list("name", flat=True)) == ["high", "low"]
+    next_test(environ, "changed")
+    assert level("low") == "restored"
+    Group.objects.create(name="extra")
+    assert level("high") == "built"
+    assert "rows differ from the snapshot's start" in helper.said[-2]

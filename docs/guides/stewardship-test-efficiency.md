@@ -990,12 +990,17 @@ A [prepared database snapshot](stewardship-database-tests.md#prepared-database-s
 keeps this isolation
 ([#2742](https://github.com/epiphany40223/parishkit/issues/2742)). Each test
 gets its own physical copy of a freshly built database under the usual name,
-so nothing a test commits reaches another test. Commit boundaries, extra
-connections, worker threads, advisory locks and leases behave as they do on
-a database built in the test. Test roles are never shared, because a snapshot
-carries no grants to them. Rollback isolation around a shared state is still
-ruled out for these fixtures: they commit, and they run workers on their own
-connections.
+so nothing a test commits reaches another test. The keyed build must cover
+everything the test has committed before the snapshot call: fixtures that
+write rows belong inside the build, and a restore over rows its build did not
+start from builds normally instead. Commit boundaries, extra connections,
+worker threads and leases behave as they do on a database built in the test,
+and so do advisory locks taken after the restore; a session that holds an
+advisory lock, a changed setting or a temporary table when the copy is made
+builds normally, because the copy closes its connection. Test roles are never
+shared, because a snapshot carries no grants to them. Rollback isolation
+around a shared state is still ruled out for these fixtures: they commit, and
+they run workers on their own connections.
 
 After rebasing onto PR #48's verified merge, the three affected PostgreSQL
 modules passed all 81 collected tests in 65.04 seconds. Grouped case counts are

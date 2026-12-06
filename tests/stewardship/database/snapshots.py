@@ -31,9 +31,21 @@ The rules, from the design study on #2742:
 * **Database-level state is not copied.** ``CREATE DATABASE ... TEMPLATE``
   does not copy the database's access list, comment or ``ALTER DATABASE
   ... SET`` settings, and a restore's swap loses them. A database with any
-  of those, or with default privileges, builds normally, as does a session
-  under SET ROLE or SET SESSION AUTHORIZATION, which closing Django's
-  connections would silently drop.
+  of those, or with default privileges, builds normally.
+* **Session state is not copied either.** Closing Django's connections
+  silently drops a SET ROLE or SET SESSION AUTHORIZATION, a setting changed
+  for the session (``set_config(..., false)``), session advisory locks,
+  temporary tables and LISTEN registrations. A session holding any of them
+  builds normally.
+* **A snapshot replaces only what its build started from.** A restore
+  throws away every row the test committed before it, and a snapshot keeps
+  every row its builder committed before building. So each snapshot records
+  the row count of every table as the building test's first snapshot call
+  found them (its baseline), and a restore needs the same counts now. A
+  level built on top of another snapshot also restores where a test holds
+  that same snapshot, unchanged since it was restored. The keyed build must
+  therefore cover everything the test committed so far: fixtures that write
+  rows belong inside the build.
 * **A snapshot has an age limit** (``TTL_ENV``, default ten minutes), well
   under the 30 min stale-refresh and 60 min Admin idle limits, so copied
   timestamps never look stale. An older snapshot is dropped and rebuilt.
@@ -58,20 +70,25 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psycopg
 import pytest
 from psycopg import sql
-
-from parishkit.stewardship.quality_template import connect
 
 from .role_grants import grant_runtime
 
 SWITCH_ENV = "PARISHKIT_DB_SNAPSHOTS"
 TTL_ENV = "PARISHKIT_DB_SNAPSHOT_TTL"
 DEFAULT_TTL = 600.0
+# Copied timestamps must never look stale: the stale-refresh limit is 30 min.
+MAX_TTL = 1200.0
 PREFIX = "pkt_snap_"
 # Django connects to this database for CREATE/DROP DATABASE too
 # (DatabaseCreation._nodb_cursor); it exists in every initdb cluster.
 MAINTENANCE = "postgres"
+# Every maintenance call has a limit (PS-R-012). A copy of the 38 MB test
+# database takes about 0.05 s; nothing it does should wait on a lock.
+CONNECT_TIMEOUT = 5
+MAINTENANCE_OPTIONS = "-c statement_timeout=120s -c lock_timeout=30s"
 # A closed client connection's server backend exits a moment later, so a
 # check right after closing can still see it. Wait this long for it to go.
 SETTLE_SECONDS = 2.0
@@ -119,7 +136,9 @@ SELECT
   EXISTS (SELECT 1 FROM pg_db_role_setting s WHERE s.setdatabase = d.oid),
   EXISTS (SELECT 1 FROM pg_shdescription c
            WHERE c.classoid = 'pg_database'::regclass AND c.objoid = d.oid),
-  EXISTS (SELECT 1 FROM pg_default_acl)
+  EXISTS (SELECT 1 FROM pg_default_acl),
+  d.datconnlimit <> -1,
+  NOT d.datallowconn
   FROM pg_database d WHERE d.datname = current_database()
 """
 DATABASE_STATE_REASONS = (
@@ -128,7 +147,47 @@ DATABASE_STATE_REASONS = (
     "the database has ALTER DATABASE/ROLE ... SET settings",
     "the database has a comment",
     "the database has default privileges",
+    "the database has a connection limit",
+    "the database does not allow connections",
 )
+
+# Session state that closing Django's connections drops: settings changed
+# for the session (compared by value with a fresh connection's, see
+# ``_fresh_settings``), advisory locks, temporary relations and LISTEN
+# registrations. A setting set back to its reset value is no difference.
+SESSION_SETTINGS = """
+SELECT name, setting FROM pg_settings
+ WHERE source = 'session' AND setting IS DISTINCT FROM reset_val
+"""
+SESSION_STATE = """
+SELECT
+  EXISTS (SELECT 1 FROM pg_locks
+           WHERE locktype = 'advisory' AND pid = pg_backend_pid()),
+  EXISTS (SELECT 1 FROM pg_class WHERE relnamespace = pg_my_temp_schema()),
+  EXISTS (SELECT 1 FROM pg_listening_channels())
+"""
+SESSION_STATE_REASONS = (
+    "the session holds advisory locks",
+    "the session has temporary tables",
+    "the session is listening on a channel",
+)
+
+# The row count of every table outside the system schemas, in one statement
+# (query_to_xml counts a table by name without creating a function, which
+# would change the catalog). The count query's text is a parameter, so no
+# percent sign in this text needs escaping. On the near-empty database a
+# test starts with this takes a few milliseconds.
+ROW_COUNTS = """
+SELECT n.nspname || '.' || c.relname,
+       (xpath('/row/n/text()',
+              query_to_xml(format(%s, n.nspname, c.relname), false, true, '')
+       ))[1]::text::bigint
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind = 'r' AND c.relpersistence = 'p'
+   AND n.nspname <> 'information_schema'
+   AND NOT starts_with(n.nspname, 'pg_')
+"""
+COUNT_ROWS = "SELECT count(*) AS n FROM %I.%I"
 
 # Every privilege one role holds in the current database, by object name
 # (not OID), so the same grants compare equal across copies and re-creates.
@@ -217,7 +276,9 @@ class Snapshot:
 
     ``recipe`` is whatever the builder needs to rebuild its Python objects
     (IDs, session keys, tokens); ``files`` is a copy of the files the build
-    wrote, or None.
+    wrote, or None. ``baseline`` is the row counts the building test started
+    from (see ``Snapshots._rows``); ``parent`` is ``(key, created)`` of the
+    snapshot that test's database held when this build began, or None.
     """
 
     key: str
@@ -225,11 +286,43 @@ class Snapshot:
     created: float
     recipe: object = None
     files: Path | None = None
+    baseline: dict | None = None
+    parent: tuple | None = None
 
 
 def _identifier(name):
     """Quote one database name for DDL."""
     return sql.Identifier(name)
+
+
+def _ttl(text):
+    """``TTL_ENV``'s value in seconds: a finite number in (0, ``MAX_TTL``]."""
+    try:
+        ttl = float(text)
+    except ValueError:
+        ttl = float("nan")
+    # NaN fails both comparisons, and infinity the upper bound.
+    if not 0 < ttl <= MAX_TTL:
+        raise ValueError(
+            f"{TTL_ENV} must be a number of seconds above 0 and at most "
+            f"{MAX_TTL:.0f}, not {text!r}"
+        )
+    return ttl
+
+
+def _differences(baseline, now):
+    """The tables whose row counts differ, as ``name: before -> now`` text."""
+    names = sorted(
+        name
+        for name in baseline.keys() | now.keys()
+        if baseline.get(name, 0) != now.get(name, 0)
+    )
+    shown = [
+        f"{name}: {baseline.get(name, 0)} -> {now.get(name, 0)}" for name in names[:3]
+    ]
+    if len(names) > 3:
+        shown.append(f"{len(names) - 3} more")
+    return ", ".join(shown)
 
 
 class Snapshots:
@@ -257,9 +350,10 @@ class Snapshots:
         """Read the switch and the age limit; name this session's snapshots."""
         environ = os.environ if environ is None else environ
         self.enabled = environ.get(SWITCH_ENV, "1") != "0"
-        self.ttl = float(environ.get(TTL_ENV, DEFAULT_TTL))
+        self.ttl = _ttl(environ.get(TTL_ENV, DEFAULT_TTL))
         self.say = say
         self.directory = None if directory is None else Path(directory)
+        self.environ = environ
         self.clock = clock
         self.pause = pause
         self.roles = roles
@@ -267,6 +361,13 @@ class Snapshots:
         self.tag = secrets.token_hex(4)
         self.tags.add(self.tag)
         self.snapshots = {}
+        # (test, row counts) at the running test's first snapshot call.
+        self.started = None
+        # (test, key, created, row counts) of the snapshot the running
+        # test's database last became, by a restore or a freeze.
+        self.holding = None
+        # The session settings a fresh Django connection has; read once.
+        self.fresh = None
 
     # -- names and connections ------------------------------------------------
 
@@ -296,8 +397,21 @@ class Snapshots:
         return name
 
     def _maintenance(self):
-        """An autocommit connection to the maintenance database."""
-        return connect(dict(self._settings(), NAME=MAINTENANCE))
+        """An autocommit connection to the maintenance database.
+
+        Its statement and lock timeouts bound every copy, drop and rename.
+        """
+        settings = self._settings()
+        return psycopg.connect(
+            host=settings["HOST"],
+            port=int(settings["PORT"]),
+            dbname=MAINTENANCE,
+            user=settings["USER"],
+            password=settings["PASSWORD"],
+            connect_timeout=CONNECT_TIMEOUT,
+            options=MAINTENANCE_OPTIONS,
+            autocommit=True,
+        )
 
     def _quiet(self, maintenance, database):
         """Close Django's connections and wait for no other backend on ``database``.
@@ -325,21 +439,124 @@ class Snapshots:
 
     # -- checks ---------------------------------------------------------------
 
+    def _fresh_settings(self):
+        """The session settings a fresh Django connection makes, read once.
+
+        Django sets some on connecting (the time zone), and those are no
+        state a test made. Opened and closed here, before any ``_quiet``,
+        which waits for its backend to go.
+        """
+        if self.fresh is None:
+            from django.db import connections
+
+            current = connections["default"]
+            fresh = type(current)(dict(current.settings_dict))
+            try:
+                with fresh.cursor() as cursor:
+                    cursor.execute(SESSION_SETTINGS)
+                    self.fresh = set(cursor.fetchall())
+            finally:
+                fresh.close()
+        return self.fresh
+
     def _check_session(self):
-        """Refuse unless the session is plainly the settings user.
+        """Refuse unless the session is plainly the settings user, holding nothing.
 
         Every copy closes Django's connections, which would silently drop a
-        SET ROLE or SET SESSION AUTHORIZATION the test is relying on.
+        SET ROLE or SET SESSION AUTHORIZATION, session settings, advisory
+        locks, temporary tables or LISTEN registrations the test relies on.
         """
         from django.db import connection
 
+        fresh = self._fresh_settings()
         with connection.cursor() as cursor:
             cursor.execute("SELECT session_user, current_user")
             session, current = cursor.fetchone()
+            cursor.execute(SESSION_SETTINGS)
+            changed = sorted(name for name, value in set(cursor.fetchall()) - fresh)
+            cursor.execute(SESSION_STATE)
+            found = cursor.fetchone()
         expected = self._settings()["USER"]
         if session != expected or current != expected:
             raise Fallback(
                 f"the session runs as {session!r}/{current!r}, not {expected!r}"
+            )
+        reasons = [
+            text for text, hit in zip(SESSION_STATE_REASONS, found, strict=True) if hit
+        ]
+        if changed:
+            reasons.insert(0, f"the session changed settings: {', '.join(changed)}")
+        if reasons:
+            raise Fallback("; ".join(reasons))
+
+    # -- the baseline ---------------------------------------------------------
+
+    def _rows(self):
+        """The test database's non-zero row counts, by schema-qualified table."""
+        from django.db import connection, transaction
+
+        # A savepoint, so a failed count (under SET ROLE) cannot abort a
+        # transaction the caller has open.
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(ROW_COUNTS, [COUNT_ROWS])
+            return {name: count for name, count in cursor.fetchall() if count}
+
+    def _test(self):
+        """The running test's node ID, or '' outside a test."""
+        return self.environ.get("PYTEST_CURRENT_TEST", "").rpartition(" (")[0]
+
+    def _baseline(self, now=None):
+        """The row counts at the running test's first snapshot call.
+
+        ``now``, the counts just read, becomes the baseline when this is the
+        test's first call; otherwise the counts are read here. A freeze
+        records this baseline, so a snapshot above a restored one (a chain
+        of levels in one test) keeps the baseline both builds started from.
+        """
+        test = self._test()
+        if self.started is None or self.started[0] != test:
+            self.started = (test, self._rows() if now is None else now)
+        return self.started[1]
+
+    def _hold(self, snapshot):
+        """Record that the running test's database now holds ``snapshot``.
+
+        With the row counts it holds right now, so a later restore in the
+        same test can tell whether anything was committed on top of it.
+        """
+        self.holding = (self._test(), snapshot.key, snapshot.created, self._rows())
+
+    def _parent(self):
+        """The snapshot the running test holds, as ``(key, created)``, or None."""
+        if self.holding is None or self.holding[0] != self._test():
+            return None
+        return self.holding[1:3]
+
+    def _check_baseline(self, snapshot, now):
+        """Refuse a restore over rows the snapshot's build did not start from.
+
+        ``now`` is the test database's row counts. A restore would silently
+        drop rows the test committed before it, or bring in rows the builder
+        committed before building. Counts cannot tell rows apart that differ
+        only in content; the guides' rule (fixtures that write rows belong
+        inside the build) covers that.
+
+        A level frozen on top of another snapshot (its ``parent``) also
+        restores over that same snapshot, unchanged since this test
+        restored or froze it: the build started from exactly those rows.
+        """
+        if now is None:
+            raise Fallback("the test database's rows could not be counted")
+        if (
+            snapshot.parent is not None
+            and snapshot.parent == self._parent()
+            and now == self.holding[3]
+        ):
+            return
+        if now != snapshot.baseline:
+            raise Fallback(
+                "the test database's rows differ from the snapshot's start "
+                f"({_differences(snapshot.baseline, now)})"
             )
 
     def _check_database(self, allowed):
@@ -488,11 +705,18 @@ class Snapshots:
         revoked = {}
         before = {}
         snapshot = None
+        # The snapshot this build started on, if the test restored or froze
+        # one, so a later test holding that snapshot can restore this one.
+        parent = self._parent()
         try:
             self.discard(key)
             database = self._database()
             self._check_session()
             self._check_database(set(self.roles.grants))
+            # The counts the build started from: this test's first snapshot
+            # call, or (with none before the build) now, after it, which a
+            # later restore matches only over the same rows.
+            baseline = self._baseline()
             before = self._try_roles()
             # Recorded before revoking, so a partial revoke is granted back.
             revoked = dict(self.roles.grants)
@@ -510,7 +734,13 @@ class Snapshots:
                     )
                 )
             snapshot = Snapshot(
-                key, name, self.clock(), copy.deepcopy(recipe), self._keep(key, files)
+                key,
+                name,
+                self.clock(),
+                copy.deepcopy(recipe),
+                self._keep(key, files),
+                dict(baseline),
+                parent,
             )
         except Exception as error:  # noqa: BLE001 - every failure builds instead
             self._fell_back(key, error)
@@ -521,6 +751,7 @@ class Snapshots:
             self._granted_back(before)
         if snapshot is not None:
             self.snapshots[key] = snapshot
+            self._hold(snapshot)
             self.say(f"snapshot {key}: built in {self.clock() - started:.2f}s")
         return snapshot
 
@@ -532,8 +763,21 @@ class Snapshots:
         swapped in, so a failed copy leaves the test database untouched.
         ``files``, the directory the build's files belong in, must be
         absent or empty: a restore replaces its contents, never merges.
+        The test database's row counts must equal the snapshot's baseline.
         """
-        if not self.enabled or key not in self.snapshots:
+        if not self.enabled:
+            return None
+        # Read first, even with no snapshot to restore: a build after this
+        # call (or after any fallback below) freezes with this baseline. A
+        # session that cannot count (under SET ROLE) records none, and the
+        # checks below say why it builds.
+        try:
+            now = self._rows()
+        except Exception:  # noqa: BLE001 - the checks below report the reason
+            now = None
+        else:
+            self._baseline(now)
+        if key not in self.snapshots:
             return None
         snapshot = self.snapshots[key]
         started = self.clock()
@@ -547,6 +791,7 @@ class Snapshots:
             self._check_session()
             self._check_files(snapshot, files)
             self._check_database(set(self.roles.grants))
+            self._check_baseline(snapshot, now)
             before = self._try_roles()
             with self._maintenance() as maintenance:
                 self._quiet(maintenance, database)
@@ -588,6 +833,7 @@ class Snapshots:
         if files is not None:
             # Empty or absent (checked above), so this replaces, not merges.
             shutil.copytree(snapshot.files, files, symlinks=True, dirs_exist_ok=True)
+        self._hold(snapshot)
         self.say(f"snapshot {key}: restored in {self.clock() - started:.2f}s")
         return snapshot
 
@@ -597,7 +843,9 @@ class Snapshots:
         Returns ``(recipe, how)``: ``build()``'s return value, from this
         build or the snapshot's, and ``"restored"`` or ``"built"``. A
         restored recipe is a deep copy, so no test changes another's. A
-        patched pin builds without touching any snapshot.
+        patched pin builds without touching any snapshot. The restore
+        attempt records the rows the build starts from, so call this before
+        anything else in the test commits rows the key does not name.
         """
         patched = [pin.name for pin in pins if pin.patched()]
         if patched and self.enabled:
