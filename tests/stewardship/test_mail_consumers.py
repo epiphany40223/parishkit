@@ -31,6 +31,8 @@ from .test_deployment import config_file
 from .test_runtime_topology import IMAGE, configuration_at
 
 MAIL_ARGV = ["python3", "/usr/local/bin/pk-stewardship", "runtime", "--config", "m"]
+# A sibling PID above every system's PID limit (PS-R-017), so none exists.
+FAKE_PID = 999_999_999
 
 
 def _at(tmp_path, *, consumers=2, overlap=2):
@@ -90,6 +92,8 @@ def test_the_mail_consumer_reexecutes_the_mail_workers_own_invocation(monkeypatc
     command = popen.call_args.args[0]
     assert command[0] == runtime_process.sys.executable
     assert command[1:] == [*MAIL_ARGV[1:], "--queue", "mail"]
+    # PS-R-004: it leads a process group of its own.
+    assert popen.call_args.kwargs == {"process_group": 0}
     consumer.check()  # Running and still inside its startup grace.
     consumer.close()
     process.send_signal.assert_called_once_with(signal.SIGTERM)
@@ -104,9 +108,11 @@ def _consumer(monkeypatch, ages):
     from parishkit.stewardship import installer_health
     from parishkit.stewardship.audit import timeouts
 
-    process = Mock(returncode=None)
+    process = Mock(returncode=None, pid=FAKE_PID)
     process.poll.return_value = None
     monkeypatch.setattr(runtime_process.subprocess, "Popen", Mock(return_value=process))
+    # PS-R-017: the group kill is stubbed; no real signal is ever sent.
+    monkeypatch.setattr(runtime_process.os, "killpg", Mock())
     ages = Mock(side_effect=ages)
     monkeypatch.setattr(installer_health, "heartbeat_age", ages)
     recorded = Mock()
@@ -151,7 +157,7 @@ def test_a_mail_drain_past_the_grace_is_killed_and_logged(monkeypatch):
     consumer, process, recorded, _ = _consumer(monkeypatch, [])
     process.wait.side_effect = [subprocess.TimeoutExpired("x", 5), 0]
     consumer.close()
-    process.kill.assert_called_once()
+    runtime_process.os.killpg.assert_called_once_with(FAKE_PID, signal.SIGKILL)
     assert recorded.call_args.kwargs["what"] == "mail_helper"
     assert recorded.call_args.kwargs["level"] == "ERROR"
     # The limit is the kill's own deadline: the grace less the kill margin
@@ -250,12 +256,15 @@ def test_a_stopped_sibling_is_logged_and_killed_before_dockers_kill(monkeypatch,
 
     clock = [1000.0]
     monkeypatch.setattr(runtime_process, "monotonic", lambda: clock[0])
-    process = Mock(returncode=None)
+    process = Mock(returncode=None, pid=FAKE_PID)
     process.poll.return_value = None
     process.wait.side_effect = [subprocess.TimeoutExpired("x", 1), 0]
     monkeypatch.setattr(runtime_process.subprocess, "Popen", Mock(return_value=process))
+    # PS-R-017: the group kill is stubbed; no real signal is ever sent.
+    killpg = Mock()
+    monkeypatch.setattr(runtime_process.os, "killpg", killpg)
     order = Mock()
-    order.attach_mock(process.kill, "kill")
+    order.attach_mock(killpg, "kill")
     order.attach_mock(Mock(), "record")
     monkeypatch.setattr(timeouts, "record_timeout", order.record)
     consumer = getattr(runtime_process, kind)(drain_seconds=360, argv=MAIL_ARGV)
@@ -264,8 +273,11 @@ def test_a_stopped_sibling_is_logged_and_killed_before_dockers_kill(monkeypatch,
     consumer.close()
     margin = runtime_process.SiblingConsumer.KILL_MARGIN
     assert process.wait.call_args_list[0].kwargs["timeout"] == 360 - margin - 200
-    # The durable entry comes first, then the kill.
+    # The durable entry comes first, then the kill, to the sibling's whole
+    # group while it is still unreaped (PS-R-008, PS-R-009, PS-R-013).
     assert [name for name, *_ in order.mock_calls] == ["record", "kill"]
+    killpg.assert_called_once_with(FAKE_PID, signal.SIGKILL)
+    process.kill.assert_not_called()
     entry = order.record.call_args.kwargs
     assert entry["what"] == consumer.WHAT and entry["level"] == "ERROR"
     # The limit is the deadline it was killed at (the grace less the margin).
@@ -283,7 +295,7 @@ def test_a_main_drain_past_the_grace_leaves_no_wait_at_all(monkeypatch):
     process.wait.side_effect = [subprocess.TimeoutExpired("x", 0), 0]
     consumer.close()
     assert process.wait.call_args_list[0].kwargs["timeout"] == 0
-    process.kill.assert_called_once()
+    runtime_process.os.killpg.assert_called_once_with(FAKE_PID, signal.SIGKILL)
     assert recorded.call_args.kwargs["elapsed_seconds"] == 400
 
 

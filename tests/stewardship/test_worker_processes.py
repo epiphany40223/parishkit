@@ -76,13 +76,26 @@ def test_controller_start_failure_restores_app_and_signal_state(monkeypatch):
     runtime = BrokerRuntime(runtime.app, runtime.service, stop)
     previous_current = getattr(_state._tls, "current_app", None)
     previous_default = _state.default_app
-    handler = signal.getsignal(signal.SIGTERM)
-    monkeypatch.setattr(worker, "WorkController", Mock(side_effect=RuntimeError))
+    drains = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+    handlers = {sig: signal.getsignal(sig) for sig in drains}
+    seen = {}
+
+    def controller(**options):
+        """Note the handlers in force while the consumer runs, then fail."""
+        seen.update({sig: signal.getsignal(sig) for sig in drains})
+        raise RuntimeError
+
+    monkeypatch.setattr(worker, "WorkController", Mock(side_effect=controller))
     with pytest.raises(RuntimeError):
         serve_consumer(runtime, lease=Mock(), stop=stop, heartbeat=Mock())
     assert getattr(_state._tls, "current_app", None) is previous_current
     assert _state.default_app is previous_default
-    assert signal.getsignal(signal.SIGTERM) is handler and stop.is_set()
+    # PS-R-016: HUP asks for the same drain as TERM and INT, and all three
+    # are put back afterwards.
+    assert len(set(seen.values())) == 1
+    assert seen[signal.SIGHUP] is not handlers[signal.SIGHUP]
+    assert {sig: signal.getsignal(sig) for sig in drains} == handlers
+    assert stop.is_set()
 
 
 def test_idle_callback_runs_on_timer_and_its_failure_keeps_consuming(monkeypatch):

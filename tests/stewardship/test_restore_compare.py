@@ -583,12 +583,14 @@ def test_identity_generated_and_collation_changes_are_column_changes():
 
 # Stand-ins for the copy's pg_dump | pg_restore pipe. pg_dump checks its
 # exact arguments and writes a marker; pg_restore checks its own, reads the
-# whole pipe and records what it got. Files choose failure and slowness.
+# whole pipe and records what it got. Files choose failure and slowness. A
+# slow pg_dump execs its sleep, so the TERM at the limit reaches the sleep
+# itself and leaves no orphan behind.
 DUMP_STAND_IN = """#!/bin/sh
 expected="--format=custom --host scratch-pg --port 5432 --username postgres"
 expected="$expected --dbname pk_restore_migrated"
 [ "$#" -eq 9 ] && [ "$*" = "$expected" ] && [ "$PGPASSWORD" = pw ] || exit 64
-[ ! -e '{state}/DUMP_SLEEP' ] || sleep "$(cat '{state}/DUMP_SLEEP')"
+[ ! -e '{state}/DUMP_SLEEP' ] || exec sleep "$(cat '{state}/DUMP_SLEEP')"
 printf 'PGDMP-copy'
 [ ! -e '{state}/DUMP_FAIL' ] || exit 1
 """

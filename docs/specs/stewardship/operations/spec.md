@@ -3377,6 +3377,59 @@ exceptions to the durable entry, which go to the process log only:
   meet the same limit and delay the refused answer again (see
   [Admin input refusals](#admin-input-refusals)).
 
+Process safety follows ParishKit's process-safety rules, proposed in
+[#2638](https://github.com/epiphany40223/parishkit/issues/2638) (the
+`PS-R-…` IDs are theirs), with three recorded exceptions
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)):
+
+- **Short-lived helpers are killed at once.** The helper processes
+  (provider checks, Family and readiness mail delivery, the ParishSoft
+  transport, the chart renderer and the archive workbook check) are each
+  one isolated Python process that starts no children. At its deadline the
+  caller sends KILL with no TERM or grace (PS-R-013), reaps the helper
+  within five seconds through its still-unreaped `Popen` handle, and writes
+  the `helper_timed_out` entry above. A helper that cannot be reaped then
+  is a drain failure, and is not signalled again. The caller has already settled
+  the exchange as timed out at the deadline, and the helper has nothing to
+  clean up, so a grace would only hold the caller longer. Most helpers run
+  in their caller's process group (PS-R-004); since each starts no
+  children, the kill still stops all of it. The ParishSoft transport's
+  helper leads a group of its own, so a terminal's Ctrl-C or hangup
+  reaches only its caller: the human-run contact smoke check holds HUP,
+  INT and TERM until its restore ends, then exits with 128 plus the
+  signal's number (PS-R-016). A caller killed outright does not take that
+  helper with it; the helper's parent watch ends it within about half a
+  second.
+- **A sibling consumer's drain is a TERM to it alone.** The worker's and
+  mail dispatch's second consumer process leads a process group of its
+  own, but the forwarded stop request is a TERM to the sibling only: it
+  stops its own helpers as it drains, and a TERM to them would cut off a
+  send in progress. Past the grace less the kill margin, the KILL goes to
+  the sibling's group while the sibling is still unreaped, just after its
+  `helper_timed_out` entry, and the sibling is then reaped within five
+  seconds; one still there is reported and left unreaped (PS-R-015). The
+  KILL reaches the helpers that run in the sibling's group, but not the
+  ParishSoft transport's helper, which leads a group of its own: that
+  helper exits through its parent watch within about half a second of the
+  sibling's death.
+- **The restore commands stop one process at a time.** `restore-check`
+  and `restore-compare` run `pg_restore` and `pg_dump` in their own
+  process group, not a group of each child's own (PS-R-004), and stop
+  each child by its still-unreaped `Popen` handle rather than its group
+  (PS-R-013). Each child is one program that starts no children here (no
+  `--jobs`), so the process is all there is to stop, and the handle sends
+  nothing once the child is reaped (PS-R-009). These commands run in the
+  foreground of an operator's session, where a terminal's Ctrl-C reaching
+  the children as well as the command is wanted: the command then stops
+  them the same way.
+
+`restore-check` and `restore-compare` stop `pg_restore` and `pg_dump` at
+their limits with TERM, a ten-second grace and then KILL, holding a
+further Ctrl-C until the stop and its record are done. They never use
+the deployment's database, so their timeout line on standard error is the
+record: `pk-restore` keeps it in its run log, and the backup runbook keeps
+it as `compare-log.jsonl`.
+
 Each runtime login may write only the operational log entries its own code
 writes (#389). The table's writer trigger holds a closed list of (schema,
 event, level) per login: every login may record the four timeout events at

@@ -144,7 +144,9 @@ def serve_consumer(runtime, *, lease, stop, heartbeat, idle=None, companion=None
             consumer.timer.call_repeatedly(IDLE_SECONDS, maintain)
 
     previous = {
-        sig: signal.signal(sig, stopping) for sig in (signal.SIGTERM, signal.SIGINT)
+        # HUP too, as the runtime's own handlers (PS-R-016).
+        sig: signal.signal(sig, stopping)
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
     }
     try:
         if stop.is_set():
