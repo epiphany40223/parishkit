@@ -190,6 +190,16 @@
 .sized-text > * { grid-area: 1 / 1; margin: 0; }
 .sized-text > [aria-hidden="true"] { visibility: hidden; }
 
+/* ---- Notices ui-v1.js draws ------------------------------------------- */
+
+/* A refused or unreachable in-place save (Acknowledge) gets ui-v1.js's
+   classic error notice (showRefusal, showUnreachable), and the form errors
+   (components/errors.html) use the same class: the family's danger notice.
+   The same rules as stewardship-parts.css's in #2756 (see below). */
+.notice-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
+.notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
+.notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
+
 /* ---- The inactivity dialog (admin-session.html, session-v1.js) --------- */
 
 /* admin-page.html draws the session warning on a converted page too, but
