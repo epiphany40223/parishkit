@@ -51,7 +51,7 @@ decides by a page's base template:
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
   cards, the binary choice, the toggletip, the export row, the About
-  panel) keeps its classic classes. On a converted page
+  panel, the review worklist) keeps its classic classes. On a converted page
   `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
   the family look from family tokens; a classic page never loads that
   sheet. Its breadcrumbs are the family's. A partial that only converted
@@ -416,7 +416,7 @@ it has a row here.
 
 | Departs from | Exception | Reason | Decision |
 |---|---|---|---|
-| [UI-R-032](../../ui-conventions/spec.md#tables) | Review decisions (Accept, Edit, Ignore) are labelled buttons, not icon buttons; each is still named for its row | As icons they needed a paragraph of help | Approved with the mockups, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
+| [UI-R-032](../../ui-conventions/spec.md#tables) | Review decisions (Accept, Edit, Ignore) are labelled buttons, not icon buttons; each is still named for its row. [Labelled decisions](#labelled-decisions) says how they are drawn | As icons they needed a paragraph of help | Approved with the mockups, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | In the Family form, a Member's field has one reserved line for its error or its status (Updated, not available, awaiting review) | Nothing moves as either appears, and each field takes one line less | Updated approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); the Not available and awaiting-review lines approved, 2026-12-05 ([#2677](https://github.com/epiphany40223/parishkit/pull/2677)); built in [#2668](https://github.com/epiphany40223/parishkit/issues/2668) |
 | [UI-R-001](../../ui-conventions/spec.md#pages-and-navigation) | Family sign-in and status pages work without script; the Family form shows a notice | Families use whatever device they have, and an emailed link cannot be re-sent | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
 | [UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance) | Family pages follow the device's [colour scheme](#colour-scheme-of-family-pages), with no switch | A Family has no account to keep a choice | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); built in [#2754](https://github.com/epiphany40223/parishkit/issues/2754) |
@@ -430,3 +430,31 @@ it has a row here.
 | [UI-R-017](../../ui-conventions/spec.md#controls-and-saving) | A multi-line secret (the service-account key) is a visible text area ([secret fields](../ui-conventions/spec.md#secret-fields)) | Browsers cannot mask a text area in a standard way | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
 | [Family components](../../ui-conventions/spec.md#family-components) (Notices: at most one action) | The Admin shell's critical-problems notice (`#critical-events`) keeps two buttons, View these events in System logs and Acknowledge, each problem's link to its System health tile, and its help line; its general System health link shows only when a listed problem links no tile of its own ([admin portal](../admin-portal/spec.md#navigation-and-home)) | Both buttons act on the same list of events, and each is needed where the Administrator first sees it | Approved, 2026-12-05 ([#2678](https://github.com/epiphany40223/parishkit/pull/2678), [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) |
 | [UI-R-014](../../ui-conventions/spec.md#controls-and-saving) | The hidden Advanced panel of an editor with [Basic and Advanced modes](../ui-conventions/spec.md#basic-and-advanced-modes) is still sent | Its fields carry the configuration the server validates | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
+
+### Labelled decisions
+
+A review worklist on a converted page draws its
+[decision toggles](../ui-conventions/spec.md#decision-toggles) as labelled
+small buttons, the icon beside the word
+([#2767](https://github.com/epiphany40223/parishkit/issues/2767); on the
+review wizard's rows and the other worklists with
+[#2768](https://github.com/epiphany40223/parishkit/issues/2768)). Their
+behaviour, names, tips and dialogs are the decision toggles' own.
+
+- **One word at every state.** Accept, Edit, Ignore, and Entered for
+  Entered by hand, whose full name stays in its accessible name and tip
+  and on the bulk bar. Only the colours change with a decision: the
+  decision or mark in force is filled (accepted and marked in the accent,
+  Ignored in the muted ink), so nothing moves. The accessible name holds
+  the word: where a state's own words lack it, the word leads them
+  ("Accept: Already in ParishSoft; select to send Pat back to review").
+- **Two to a line** in the Actions cell, which keeps the column narrow. A
+  row of three or four decisions takes two lines of buttons, so a row of
+  one line, as in a review wizard section (drawn with the Family hub's
+  tables), is taller than with icons. Where the table's box is between the
+  card layout's 57rem and 62rem (about a 1,280 px window beside the menu)
+  the words alone are drawn, so the widest table keeps its table layout.
+- **Cards.** In the
+  [card layout](../ui-conventions/spec.md#review-work-tables) the decisions
+  take the line under the row's name, which keeps its selection box
+  beside it, so a decision that adds a line further down never moves them.
