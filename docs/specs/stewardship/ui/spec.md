@@ -433,17 +433,20 @@ it has a row here.
 
 ### Labelled decisions
 
-A review worklist on a converted page draws its
-[decision toggles](../ui-conventions/spec.md#decision-toggles) as labelled
-small buttons, the icon beside the word
-([#2767](https://github.com/epiphany40223/parishkit/issues/2767); on the
-review wizard's rows and the other worklists with
-[#2768](https://github.com/epiphany40223/parishkit/issues/2768)). Their
-behaviour, names, tips and dialogs are the decision toggles' own.
+A review worklist on a converted page, and the review wizard's rows, draw
+their [decision toggles](../ui-conventions/spec.md#decision-toggles) as
+labelled small buttons, the icon beside the word
+([#2767](https://github.com/epiphany40223/parishkit/issues/2767),
+[#2768](https://github.com/epiphany40223/parishkit/issues/2768)). The
+Family hub, still classic, keeps its icon buttons. Their behaviour, names,
+tips and dialogs are the decision toggles' own.
 
-- **One word at every state.** Accept, Edit, Ignore, and Entered for
-  Entered by hand, whose full name stays in its accessible name and tip
-  and on the bulk bar. Only the colours change with a decision: the
+- **One word at every state.** Accept, Edit, Ignore, Withdraw, Handled,
+  and Entered for Entered by hand, whose full name stays in its accessible
+  name and tip and on the bulk bar. A census New Member's Member ID
+  correction is Fix ID (Add ID when the mark names none), no wider than
+  Entered, so a row gaining it once marked never widens the Actions column.
+  Only the colours change with a decision: the
   decision or mark in force is filled (accepted and marked in the accent,
   Ignored in the muted ink), so nothing moves. The accessible name holds
   the word: where a state's own words lack it, the word leads them
