@@ -149,6 +149,10 @@ MEMBER_ID = "ParishSoft Member ID {}."
 # A New Member Entered by hand and not Confirmed may have its ParishSoft
 # Member ID corrected, or added when its mark named none (#1773): the mark
 # made again, one row at a time, in a dialog of its own asking for the ID.
+# Labelled, its words are "Fix ID" (Correct) and "Add ID" (Add), #2768: no
+# wider than Entered's button, so the row gaining one once marked never
+# widens the Actions column and moves the other rows' cells (UI-R-011;
+# test_census_worklist.py measures them); its name and tip say the rest.
 CORRECT_TEMPLATE = "stewardship/census-worklist-member-correct.html"
 CORRECT_BODY = (
     "Record the ID of the Member you added. Check the Member in "
@@ -160,7 +164,7 @@ CORRECT_MEMBER_ID = Remark(
     title_one="Correct the ParishSoft Member ID of {name}?",
     done="had its ParishSoft Member ID corrected.",
     body=CORRECT_BODY,
-    button="Member ID",
+    button="Fix ID",
 )
 ADD_MEMBER_ID = Remark(
     icon="edit",
@@ -168,7 +172,7 @@ ADD_MEMBER_ID = Remark(
     title_one="Add the ParishSoft Member ID of {name}?",
     done="had its ParishSoft Member ID added.",
     body=CORRECT_BODY,
-    button="Member ID",
+    button="Add ID",
 )
 
 

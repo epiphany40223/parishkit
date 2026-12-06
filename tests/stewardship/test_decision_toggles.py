@@ -21,6 +21,10 @@ from parishkit.stewardship.pipeline import (
     census_addition_actions,
     census_addition_placement,
 )
+from parishkit.stewardship.reports.census_worklist import (
+    ADD_MEMBER_ID,
+    CORRECT_MEMBER_ID,
+)
 from parishkit.stewardship.web.review_worklist import Column, build, labelled_name
 from parishkit.stewardship.web.tables import paginate
 
@@ -285,3 +289,18 @@ def test_a_labelled_name_follows_a_later_rewrite():
     assert labelled_name({"text": "Accept", "label": "Already in ParishSoft"}) == (
         "Accept: Already in ParishSoft"
     )
+
+
+def test_the_member_id_remark_words():
+    """A census New Member's Member ID remark joins its row once the row is
+    marked Entered by hand (#1773). Labelled, it is Fix ID (Correct) or
+    Add ID (Add), #2768, and its accessible name leads with that word.
+    browser/test_census_worklist.py measures that neither is wider than
+    Entered in the grid column they share, so the Actions column keeps its
+    width (UI-R-011)."""
+    for remark, word in ((CORRECT_MEMBER_ID, "Fix ID"), (ADD_MEMBER_ID, "Add ID")):
+        assert remark.button == word
+        label = remark.label.format(name="Pat")
+        assert labelled_name({"text": remark.button, "label": label}) == (
+            f"{word}: {label}"
+        )
