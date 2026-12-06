@@ -286,6 +286,7 @@ FAST_TESTS = {
         "tests/test_import_boundary.py",
         "tests/test_browser_pins.py",
         "tests/test_browser_floor.py",
+        "tests/test_prototypes.py",
         "-p",
         "no:cacheprovider",
         "--require-no-skips",
