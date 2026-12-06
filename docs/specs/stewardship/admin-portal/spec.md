@@ -2094,16 +2094,16 @@ shows once and the heading reads "Step 1: Download the requests":
    whole review, because both show the same requests and details, then
    the two choices, with a small "or" between them: **Review one at a
    time** ("One Member per page, with Previous and Next.") and **Review
-   in bulk** ("Every request in one table."). Each choice is the same
-   card: a large primary button that opens the page, the short line, and
+   in bulk** ("Every request in one table."). Each choice has the same
+   parts: a large primary button that opens the page, the short line, and
    the count To review (the leader's open join and leave requests in
-   their scope, the number Review in bulk lists at To review; both cards
+   their scope, the number Review in bulk lists at To review; both choices
    show it). The names are the leader's menu entries' own
    ([menu groups](#menu-groups)), so the buttons, the menu and the page
    titles always agree. With nothing To review the step's line says so
    plainly instead ("Nothing is waiting for you to review right now.
    Either one still shows the requests already decided."), and both
-   buttons stay usable. A choice the menu greys out keeps its card, with its
+   buttons stay usable. A choice the menu greys out keeps its place, with its
    button unavailable and the menu's reason under it
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
    The step is a review region's item, so its counts update themselves
@@ -2113,7 +2113,7 @@ shows once and the heading reads "Step 1: Download the requests":
 The two choices are equal alternatives, not steps: the same width,
 height, structure and weight, side by side when Step 2's panel has room
 (34rem) and stacked, with a horizontal "or", in less. Each choice is its
-own control group, so the two large green buttons side by side are
+own control group, so the two large primary buttons side by side are
 deliberate, not two primary actions competing in one group
 ([button emphasis](../ui-conventions/spec.md#button-emphasis)). Nothing scrolls
 sideways at 320 px and nothing moves on hover, focus or a click
