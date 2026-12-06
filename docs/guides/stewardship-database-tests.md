@@ -251,7 +251,10 @@ test builds as before. `freeze` then snapshots the test database with
 spare database, drops the test database and renames the copy in its place, so
 Django's settings never change. `prepare(key, build)` combines both steps and
 returns the build's recipe (the IDs and keys the fixture needs to rebuild its
-Python objects). Converted fixtures request the session fixture `db_snapshots`.
+Python objects). Converted fixtures request the session fixture `db_snapshots`,
+so every module that uses one imports it too. Each import is its own
+definition to pytest, but all of them share the session's first instance, so
+a snapshot built in one module is restored in the next.
 
 The helper fails safe. Each of the following leads to a normal build and one
 `Test database:` line naming the reason:

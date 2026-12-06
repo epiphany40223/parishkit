@@ -107,6 +107,8 @@ SETTLE_POLL = 0.02
 # pytest's phase names (PYTEST_CURRENT_TEST) and pytest-cov's coverage
 # context suffix for each, which the test map matches recorded uses against.
 PHASES = {"setup": "setup", "call": "run", "teardown": "teardown"}
+# The session's one Snapshots, shared by every module's ``db_snapshots``.
+SESSION_SNAPSHOTS = pytest.StashKey()
 
 # Other sessions on a database. PostgreSQL itself waits out and signals
 # autovacuum workers when copying a database, so they are not counted.
@@ -1034,11 +1036,24 @@ def db_snapshots(request, tmp_path_factory, django_db_setup):
     and the snapshots are dropped before pytest-django drops it. In a CI
     partition, uses are recorded where ``usage_file`` says.
     """
+    # Each test module that imports this fixture gets its own definition,
+    # and so its own session-scoped instance. The first one creates the
+    # session's snapshots and the others share them, so a snapshot built by
+    # one module's test is restored in the next module's. Session fixtures
+    # finish in reverse order, so the first one sweeps last.
+    stash = request.config.stash
+    if SESSION_SNAPSHOTS in stash:
+        yield stash[SESSION_SNAPSHOTS]
+        return
     snapshots = Snapshots(
         reporter(request.config),
         tmp_path_factory.mktemp("db-snapshots"),
         usage=usage_file(request.config),
     )
     snapshots.sweep(leftovers=True)
-    yield snapshots
-    snapshots.sweep()
+    stash[SESSION_SNAPSHOTS] = snapshots
+    try:
+        yield snapshots
+    finally:
+        del stash[SESSION_SNAPSHOTS]
+        snapshots.sweep()
