@@ -383,10 +383,11 @@ that journal only for these refusals, but the database does not enforce the
 reason: the journal's trigger admits a row only for an unapplied request,
 past staging, whose candidate is prepared on the base that is still applied.
 An Administrator's cancellation of a
-stuck change uses the same journal through the deprecated `config request
-cancel` command, which no page offers
-([command only (#2780)](../admin-automation/spec.md#generic-interface));
-it remains the only way to cancel an unapplied candidate.
+stuck change uses the same journal, through Change status's
+[Cancel this change](../admin-portal/spec.md#cancelling-a-stuck-end-date-change)
+and, until #2780 removes it, the deprecated `config request cancel`
+command, which share one cancellation; these are the only ways to cancel
+an unapplied candidate.
 
 `CampaignBoundaryOccurrence` stores campaign, kind (`start` or `close`),
 resolved UTC boundary, immutable execution revision, state, attempts/lease,
