@@ -94,18 +94,6 @@ def browser_processes():
         runner.stop()
 
 
-# Firefox is told not to move pages to a new process for
-# Cross-Origin-Opener-Policy, which Sync sends on every response (checked
-# in test_csp.py). Playwright before 1.64 loses
-# a new page's first navigation to such a page now and then
-# (microsoft/playwright#42731): Firefox moves the page to a new process,
-# and Playwright misses the commit, so goto waits out its 30 seconds on a
-# page the server answered in milliseconds (page.url stays about:blank)
-# and the context's color_scheme is lost with it. This changes only the
-# test browser's process isolation, nothing Sync sends or users get.
-# Remove that pref (only it) when the Playwright pin reaches 1.64 or later
-# (#2473); the form-history pref below stays.
-#
 # Firefox's form history is off (#2540). It remembers what was submitted in
 # a text field and, once a later fill() types into a field of that name,
 # opens its suggestion list under the field. The history belongs to the
@@ -119,11 +107,28 @@ def browser_processes():
 LAUNCH_OPTIONS = {
     "firefox": {
         "firefox_user_prefs": {
-            "browser.tabs.remote.useCrossOriginOpenerPolicy": False,
             "browser.formfill.enable": False,
         }
     },
 }
+
+# Firefox build 1572 (Playwright 1.65.x) crashes the page ("Page crashed")
+# when ARIA element reflection, such as ariaLabelledByElements, is read both
+# by the page and by Playwright: an axe scan followed by get_by_label() or a
+# named get_by_role() is enough (microsoft/playwright#43967 and #44135,
+# Mozilla bug 2090055). Sync's scripts never read these properties, and axe
+# falls back to the aria-* attributes without them, so every Firefox context
+# hides them from the page; Playwright's own isolated world still sees them.
+# This changes only the test browser, nothing Sync sends or users get. A
+# copy of Stewardship's (tests/stewardship/browser/process_pool.py), since
+# Sync never imports Stewardship code; remove both once the Playwright pin
+# ships Firefox build 1575 or later, expected in 1.66 (#2473).
+HIDE_ARIA_ELEMENT_REFLECTION = """
+for (const name of Object.getOwnPropertyNames(Element.prototype)) {
+  if (/^aria[A-Za-z]*Elements?$/.test(name)) delete Element.prototype[name];
+}
+"""
+INIT_SCRIPTS = {"firefox": [HIDE_ARIA_ELEMENT_REFLECTION]}
 
 
 # The runtime trip-wire (tripwire.js): every context runs it before any
@@ -185,6 +190,8 @@ def browser_engine(request, browser_processes):
     def watched_context(*args, **kwargs):
         """A new context, watched."""
         context = new_context(*args, **kwargs)
+        for script in INIT_SCRIPTS.get(request.param, []):
+            context.add_init_script(script)
         watch(context, problems)
         return context
 

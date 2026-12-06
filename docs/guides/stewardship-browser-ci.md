@@ -169,7 +169,7 @@ orphaned Playwright driver or browser slows the next partition.
 ## Browser job container (#2053)
 
 The `stewardship-browser-engine` jobs run inside the
-`mcr.microsoft.com/playwright/python:v1.62.0-noble` image, pinned by its
+`mcr.microsoft.com/playwright/python:v1.65.3-noble` image, pinned by its
 multi-arch index digest. The image already has Chromium, Firefox and WebKit
 and their OS packages. Before #2053, every job ran `playwright install
 --with-deps`, which fetched about 119 MB of Ubuntu packages. On a slow mirror

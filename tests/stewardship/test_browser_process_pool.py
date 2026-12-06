@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from .browser.process_pool import BrowserProcesses
+from .browser.process_pool import HIDE_ARIA_ELEMENT_REFLECTION, BrowserProcesses
 
 
 def factory():
@@ -92,3 +92,19 @@ def test_close_failure_still_releases_other_processes_and_resets_pool(driver_fai
     assert pool.runner is None and not pool.browsers
     pool.close()
     runner.stop.assert_called_once_with()
+
+
+def test_only_firefox_contexts_hide_aria_element_reflection():
+    """Firefox 1572's reflection crash workaround (#2473) reaches every
+    Firefox context and no other engine's."""
+    create, runner = factory()
+    pool = BrowserProcesses(create)
+    firefox_launch = runner.firefox.launch.return_value
+    original = firefox_launch.new_context
+    with pool.acquire("firefox") as browser:
+        context = browser.new_context(color_scheme="dark")
+    original.assert_called_once_with(color_scheme="dark")
+    context.add_init_script.assert_called_once_with(HIDE_ARIA_ELEMENT_REFLECTION)
+    with pool.acquire("chromium") as browser:
+        browser.new_context().add_init_script.assert_not_called()
+    pool.close()

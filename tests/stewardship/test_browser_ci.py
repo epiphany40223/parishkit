@@ -1435,3 +1435,30 @@ def test_a_failing_log_copy_never_replaces_the_budget_kill(
         quality_browser.run_engine(probe, "firefox", 4, 4, 900)
     out = capfd.readouterr().out
     assert "CI_BROWSER_KILL_REPORT firefox 4/4: unavailable" in out
+
+
+def test_the_firefox_reflection_workaround_goes_with_playwright_1_66():
+    """Playwright 1.66 ships Firefox build 1575 or later, which fixes the crash
+    HIDE_ARIA_ELEMENT_REFLECTION works around (#2473). Once the pin reaches
+    1.66, fail until both copies (and this test) are removed, after a Firefox
+    run without them. The files are read as text: Sync never imports
+    Stewardship test code."""
+    pin_file = ROOT / "requirements/stewardship-browser.txt"
+    if not pin_file.exists():  # the development container mounts no pin file
+        pytest.skip("no browser pin file in this checkout")
+    major, minor = re.search(
+        r"\nplaywright==(\d+)\.(\d+)\.", pin_file.read_text()
+    ).groups()
+    holders = [
+        path
+        for path in (
+            "tests/stewardship/browser/process_pool.py",
+            "tests/sync/browser/conftest.py",
+        )
+        if "HIDE_ARIA_ELEMENT_REFLECTION" in (ROOT / path).read_text()
+    ]
+    if (int(major), int(minor)) >= (1, 66):
+        assert not holders, (
+            f"Playwright is {major}.{minor}: remove the Firefox ARIA "
+            f"reflection workaround from {holders}"
+        )

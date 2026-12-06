@@ -50,8 +50,8 @@ BROWSER_TESTS = "tests/stewardship/browser/"
 # The same digest-pinned image CI's browser jobs run in (#2053);
 # test_browser_ci.py keeps the two and the playwright pin in step.
 BROWSER_IMAGE_BASE = (
-    "mcr.microsoft.com/playwright/python:v1.62.0-noble"
-    "@sha256:aa81288e738725378becba5b3e06cb0f3a7f012a610e87e8d767a090ea3f740d"
+    "mcr.microsoft.com/playwright/python:v1.65.3-noble"
+    "@sha256:480ed4660a817474a498c4d4f8cd58871a6d4354e57aa048d8ed53c3f2cc17f6"
 )
 BROWSER_ENGINES = ("firefox", "webkit")
 # The browser container runs as the image's own non-root user, with HOME set

@@ -2,6 +2,40 @@
 
 from contextlib import contextmanager
 
+# Firefox build 1572 (Playwright 1.65.x) crashes the page ("Page crashed")
+# when ARIA element reflection, such as ariaLabelledByElements, is read both
+# by the page and by Playwright: an axe scan followed by get_by_label() or a
+# named get_by_role() is enough (microsoft/playwright#43967 and #44135,
+# Mozilla bug 2090055). Neither product's scripts read these properties, and
+# axe falls back to the aria-* attributes without them, so every Firefox
+# context hides them from the page; Playwright's own isolated world still
+# sees them. Test browsers only; nothing Stewardship serves changes. Remove
+# this (and Sync's copy in tests/sync/browser/conftest.py) once the
+# Playwright pin ships Firefox build 1575 or later, expected in 1.66 (#2473).
+HIDE_ARIA_ELEMENT_REFLECTION = """
+for (const name of Object.getOwnPropertyNames(Element.prototype)) {
+  if (/^aria[A-Za-z]*Elements?$/.test(name)) delete Element.prototype[name];
+}
+"""
+
+
+def hide_aria_element_reflection(browser):
+    """Make every context ``browser`` opens hide ARIA element reflection.
+
+    Wraps ``new_context`` on the cached Firefox browser, the one way the
+    browser tests make contexts (see HIDE_ARIA_ELEMENT_REFLECTION).
+    """
+    new_context = browser.new_context
+
+    def hiding_context(*args, **kwargs):
+        """A new context whose pages cannot read ARIA element reflection."""
+        context = new_context(*args, **kwargs)
+        context.add_init_script(HIDE_ARIA_ELEMENT_REFLECTION)
+        return context
+
+    browser.new_context = hiding_context
+    return browser
+
 
 class BrowserProcesses:
     """Cache Chromium/Firefox only; preserve the known WebKit process workaround."""
@@ -50,7 +84,10 @@ class BrowserProcesses:
         if self.runner is None:
             self.runner = self.factory().start()
         if engine not in self.browsers:
-            self.browsers[engine] = getattr(self.runner, engine).launch()
+            browser = getattr(self.runner, engine).launch()
+            if engine == "firefox":
+                hide_aria_element_reflection(browser)
+            self.browsers[engine] = browser
         browser = self.browsers[engine]
         try:
             yield browser
