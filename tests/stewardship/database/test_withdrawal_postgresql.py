@@ -17,7 +17,6 @@ from parishkit.stewardship.accounts import withdrawal_commands as commands
 from parishkit.stewardship.accounts.confirmation_commands import confirm
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessToken,
     FamilyAccessTokenGeneration,
@@ -31,8 +30,8 @@ from parishkit.stewardship.campaigns.runtime import campaign_transaction
 from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdrawal
 from parishkit.stewardship.storage import StaleRecordError
 
-from . import test_setup_preparation_postgresql as setup_inputs
 from .campaign_builders import campaign_clock
+from .dated_setup import dated_setup
 from .preview_builders import previews_aged
 from .refresh_harness import refresh_configured
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
@@ -51,34 +50,17 @@ from .test_setup_views_postgresql import post
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-@pytest.fixture
-def scheduled(request, monkeypatch):
-    """Install, clean, prepare and confirm a genuinely future campaign once."""
-    start = database_now().date() + timedelta(days=2)
-    original_campaign, original_schedule = (
-        setup_inputs.first_campaign,
-        setup_inputs.schedule,
-    )
+def confirmed_campaign(request, monkeypatch, days):
+    """Install, clean, prepare and confirm a campaign starting ``days`` from now.
 
-    def dated_campaign(*args, **kwargs):
-        """Preserve the genuine setup owner with dates relative to the SQL clock."""
-        return original_campaign(
-            *args,
-            **(
-                kwargs
-                | {
-                    "start_date": start.isoformat(),
-                    "end_date": (start + timedelta(days=30)).isoformat(),
-                }
-            ),
-        )
-
-    def dated_schedule(*args, **kwargs):
-        """Keep the real invitation within the campaign interval."""
-        return original_schedule(*args, **(kwargs | {"date": start.isoformat()}))
-
-    monkeypatch.setattr(setup_inputs, "first_campaign", dated_campaign)
-    monkeypatch.setattr(setup_inputs, "schedule", dated_schedule)
+    The one builder behind ``scheduled`` and the Admin go-live command
+    tests' ``confirmed`` (``admin_cli_helpers/go_live.py``): a future
+    start is confirmed as scheduled, a past one becomes active with a
+    catch-up preparation. Returns the ``ready_links`` tuple, the final
+    owners' arguments, the confirmation receipt, the signed preview token
+    it used and the refreshed campaign.
+    """
+    dated_setup(monkeypatch, days)
     links = request.getfixturevalue("ready_links")
     transition, arguments = prepare(links)
     with web_login():
@@ -86,15 +68,29 @@ def scheduled(request, monkeypatch):
         receipt = confirm(*arguments, token=token, typed="Production")
     campaign = transition.campaign
     campaign.refresh_from_db()
+    return SimpleNamespace(
+        links=links,
+        arguments=arguments,
+        receipt=receipt,
+        token=token,
+        campaign=campaign,
+    )
+
+
+@pytest.fixture
+def scheduled(request, monkeypatch):
+    """Install, clean, prepare and confirm a genuinely future campaign once."""
+    state = confirmed_campaign(request, monkeypatch, days=2)
+    links, arguments = state.links, state.arguments
     links[0].cookies["pk_admin"] = arguments[0].session.session_key
     return SimpleNamespace(
         browser=links[0],
-        campaign=campaign,
-        confirmation=receipt,
+        campaign=state.campaign,
+        confirmation=state.receipt,
         arguments=arguments[:3],
         path=reverse("admin:production_progress"),
         activation_arguments=arguments,
-        activation_token=token,
+        activation_token=state.token,
         ring=links[2],
     )
 
