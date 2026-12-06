@@ -195,9 +195,9 @@ def test_a_stewardship_only_change_skips_sync(cached_closure):
 
 
 # The rules of deploy/sync/Dockerfile.dockerignore, written into a temporary
-# tree by the test below: Stewardship's image (the Compose job's in-image
-# run) ships no deploy/sync, and the test must run there too. In a checkout
-# the copy must equal the file; tests/sync/test_image.py checks the file
+# tree by the test below, so it needs no deploy/sync (Stewardship's image
+# ships none). In a checkout the copy must equal the file;
+# tests/sync/test_image.py checks the file
 # itself against Docker's semantics and Stewardship's paths.
 SYNC_IMAGE_RULES = """\
 **

@@ -1,8 +1,8 @@
-"""The full-suite Compose deadline retains bounded diagnostics and cleanup."""
+"""The in-image test run's deadline retains bounded diagnostics and cleanup."""
 
+import json
 import re
 import subprocess
-import sys
 from contextlib import nullcontext
 from unittest.mock import Mock
 
@@ -10,7 +10,10 @@ import pytest
 
 from . import test_compose as compose_tests
 
-MANIFEST = 'PARISHKIT_TEST_NODEIDS=["synthetic"]\n'
+# What the image's run of exactly IMAGE_TESTS reports.
+MANIFEST = (
+    "PARISHKIT_TEST_NODEIDS=" + json.dumps(list(compose_tests.IMAGE_TESTS)) + "\n"
+)
 
 
 def test_success_summary_omits_oversized_progress_but_preserves_collection_evidence():
@@ -22,11 +25,11 @@ def test_success_summary_omits_oversized_progress_but_preserves_collection_evide
         f".CI_PROGRESS timestamp END test[{parameter}] elapsed=0.001s\n"
         "1 passed in 0.01s\n"
     )
-    assert compose_tests.baseline_summary(output) == "1 passed in 0.01s"
+    assert compose_tests.run_summary(output) == "1 passed in 0.01s"
     assert compose_tests.collection_manifest(output) == {"test[synthetic]": 1}
 
 
-def test_baseline_failure_bounds_progress_and_traceback_before_disposable_cleanup(
+def test_image_tests_failure_bounds_output_and_traceback_before_disposable_cleanup(
     tmp_path, monkeypatch
 ):
     """A failing container retains useful diagnostics without replaying huge IDs."""
@@ -36,18 +39,16 @@ def test_baseline_failure_bounds_progress_and_traceback_before_disposable_cleanu
     monkeypatch.delenv("PARISHKIT_COMPOSE_NATIVE_POSTGRES", raising=False)
 
     def run(command, **kwargs):
-        """Fail only the baseline; synthetic diagnostics and cleanup still run."""
+        """Fail only the image tests; synthetic diagnostics and cleanup still run."""
         code, output, error = 0, "", ""
-        if command[0] == sys.executable or "--collect-only" in command:
-            output = MANIFEST
-        elif "--ci-progress" in command:
+        if "--collection-manifest" in command:
             code = 1
             output = (
                 "CI_PROGRESS START test["
                 + "oversized" * 700_000
                 + "]\n"
                 + "traceback-value" * 1000
-                + "\nFAILED synthetic-baseline\n"
+                + "\nFAILED synthetic-image-test\n"
             )
             error = "synthetic-stderr\n"
         elif "logs" in command:
@@ -56,38 +57,50 @@ def test_baseline_failure_bounds_progress_and_traceback_before_disposable_cleanu
 
     runner = Mock(side_effect=run)
     monkeypatch.setattr(compose_tests.subprocess, "run", runner)
-    with pytest.raises(pytest.fail.Exception, match="baseline exited 1") as failure:
+    with pytest.raises(pytest.fail.Exception, match="image tests exited 1") as failure:
         compose_tests.test_development_container_lifecycle(tmp_path)
     text = str(failure.value)
     assert len(text) < 8100
     assert "oversized" not in text
-    assert "FAILED synthetic-baseline" in text
+    assert "FAILED synthetic-image-test" in text
     assert "synthetic-stderr" in text and "synthetic-service-log" in text
     assert "down" in runner.call_args.args[0]
 
 
-def test_image_collection_mismatch_fails_before_suite_execution(tmp_path, monkeypatch):
-    """Parity needs only collection, so a mount omission never waits on the suite."""
+@pytest.mark.parametrize(
+    "ran",
+    [
+        compose_tests.IMAGE_TESTS[:1],
+        (*compose_tests.IMAGE_TESTS, "tests/other.py::test_other"),
+        (*compose_tests.IMAGE_TESTS, compose_tests.IMAGE_TESTS[0]),
+    ],
+)
+def test_image_tests_must_run_exactly_the_chosen_tests(tmp_path, monkeypatch, ran):
+    """A missing, extra or repeated test fails before any service starts."""
     checkout = tmp_path / "checkout"
     (checkout / "src").mkdir(parents=True)
     monkeypatch.setattr(compose_tests, "ROOT", checkout)
     monkeypatch.delenv("PARISHKIT_COMPOSE_NATIVE_POSTGRES", raising=False)
 
     def run(command, **kwargs):
-        """The image collects a different test; nothing else may execute."""
-        assert "--ci-progress" not in command
+        """The image reports a different selection; nothing else may start."""
+        assert "up" not in command
         output = ""
-        if command[0] == sys.executable:
-            output = MANIFEST
-        elif "--collect-only" in command:
-            output = 'PARISHKIT_TEST_NODEIDS=["other"]\n'
+        if "--collection-manifest" in command:
+            output = "PARISHKIT_TEST_NODEIDS=" + json.dumps(list(ran)) + "\n"
         return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
 
     runner = Mock(side_effect=run)
     monkeypatch.setattr(compose_tests.subprocess, "run", runner)
-    with pytest.raises(AssertionError, match="Missing in image: \\['synthetic'\\]"):
+    with pytest.raises(AssertionError, match="Image ran other than IMAGE_TESTS"):
         compose_tests.test_development_container_lifecycle(tmp_path)
-    assert runner.call_count == 3
+    # The image tests, then cleanup.
+    assert runner.call_count == 2
+    command = runner.call_args_list[0].args[0]
+    assert [part for part in command if part.startswith("tests/")] == list(
+        compose_tests.IMAGE_TESTS
+    )
+    assert "--require-no-skips" in command
     assert "down" in runner.call_args.args[0]
 
 
@@ -95,7 +108,7 @@ def test_image_collection_mismatch_fails_before_suite_execution(tmp_path, monkey
     "kind,cleanup_timeout",
     [("bytes", False), ("text", False), ("empty", False), ("bytes", True)],
 )
-def test_baseline_timeout_preserves_progress_and_disposable_cleanup(
+def test_image_tests_timeout_preserves_progress_and_disposable_cleanup(
     tmp_path, monkeypatch, kind, cleanup_timeout
 ):
     """Inject a timeout without invoking Docker, providers or retained storage."""
@@ -110,21 +123,16 @@ def test_baseline_timeout_preserves_progress_and_disposable_cleanup(
         output = None
 
     def run(command, **kwargs):
-        """Fail only full-suite execution and allow the existing cleanup command."""
-        if command[0] == sys.executable or "--collect-only" in command:
-            # Host and in-image collection are bounded like startup commands.
-            assert kwargs["timeout"] == 120
-            assert "--ci-progress" not in command
-            return subprocess.CompletedProcess(command, 0, stdout=MANIFEST, stderr="")
+        """Time out only the image tests and allow the existing cleanup command."""
         if "down" in command:
             assert kwargs["timeout"] == 60
             if cleanup_timeout:
                 raise subprocess.TimeoutExpired(command, 60, output=b"cleanup")
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         assert command[0:2] == ["docker", "compose"]
-        assert "--collection-manifest" in command and "--ci-progress" in command
-        assert kwargs["timeout"] == compose_tests.BASELINE_TIMEOUT == 1500
-        raise subprocess.TimeoutExpired(command, 1500, output=output)
+        assert "--collection-manifest" in command
+        assert kwargs["timeout"] == compose_tests.IMAGE_TESTS_TIMEOUT == 300
+        raise subprocess.TimeoutExpired(command, 300, output=output)
 
     runner = Mock(side_effect=run)
     monkeypatch.setattr(compose_tests.subprocess, "run", runner)
@@ -136,7 +144,7 @@ def test_baseline_timeout_preserves_progress_and_disposable_cleanup(
     with (
         warning,
         pytest.raises(
-            pytest.fail.Exception, match=r"exceeded 1500s limit after \d+s"
+            pytest.fail.Exception, match=r"exceeded 300s limit after \d+s"
         ) as failure,
     ):
         compose_tests.test_development_container_lifecycle(tmp_path)
@@ -146,14 +154,14 @@ def test_baseline_timeout_preserves_progress_and_disposable_cleanup(
         assert str(failure.value).count("discarded-old-line") < 40
     if kind == "bytes":
         assert "invalid-utf8-\ufffd" in str(failure.value)
-    # Host collection, in-image collection, in-image execution, cleanup.
-    assert runner.call_count == 4
+    # The image tests, then cleanup, both in the one disposable project.
+    assert runner.call_count == 2
     commands = [call.args[0] for call in runner.call_args_list]
-    assert "--collect-only" in commands[1] and "--ci-progress" in commands[2]
+    assert "--collection-manifest" in commands[0]
     assert "down" in commands[-1]
-    project = commands[1][commands[1].index("-p") + 1]
+    project = commands[0][commands[0].index("-p") + 1]
     assert project.startswith("pk-stewardship-smoke-")
-    assert {command[command.index("-p") + 1] for command in commands[1:]} == {project}
+    assert {command[command.index("-p") + 1] for command in commands} == {project}
 
 
 def test_liveness_timeout_still_retries_through_actual_compose_helper(
@@ -175,8 +183,8 @@ def test_liveness_timeout_still_retries_through_actual_compose_helper(
     def run(command, **kwargs):
         """Exercise the real nested helper and live-probe retry loop with fake I/O."""
         output = ""
-        if command[0] == sys.executable or "--collection-manifest" in command:
-            output = 'PARISHKIT_TEST_NODEIDS=["synthetic"]\n'
+        if "--collection-manifest" in command:
+            output = MANIFEST
         elif "id" in command:
             output = "10001\n"
         elif "port" in command:
@@ -195,7 +203,7 @@ def test_liveness_timeout_still_retries_through_actual_compose_helper(
         compose_tests.test_development_container_lifecycle(tmp_path)
     assert len(probes) == 2
     assert "down" in runner.call_args.args[0]
-    # A passing baseline still reports its elapsed time against the limit.
+    # Passing image tests still report their elapsed time against the limit.
     assert re.search(
-        r"In-image baseline took \d+s of its 1500s limit", capsys.readouterr().out
+        r"In-image tests took \d+s of its 300s limit", capsys.readouterr().out
     )

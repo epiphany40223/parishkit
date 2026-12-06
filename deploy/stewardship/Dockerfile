@@ -1,6 +1,7 @@
 # The default (last) stage is the application image that releases ship. The
-# tests stage adds the development tools for the in-image test baseline
-# (compose.development.yaml's tests service) and is never released (#2494).
+# tests stage adds the development tools for the few tests that run inside
+# the image (test_compose.IMAGE_TESTS, through compose.development.yaml's
+# tests service) and is never released (#2494, #2790).
 FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS application
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -53,7 +54,7 @@ EXPOSE 8000
 ENTRYPOINT ["pk-stewardship"]
 CMD ["service", "--profile", "production", "--service-role", "web"]
 
-# The in-image test baseline runs pytest, so it needs the development lock,
+# The in-image tests run pytest, so they need the development lock,
 # whose pins for every package the application lock shares are identical
 # (test_build.py checks), so nothing the application uses is replaced.
 FROM application AS tests

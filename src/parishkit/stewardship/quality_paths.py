@@ -15,12 +15,14 @@ Documentation is not free of tests: several non-database tests read docs,
 workflows and deployment files (traceability, build and release contracts).
 The ``validate`` job therefore runs the complete non-database suite whenever
 the PostgreSQL group is skipped, because shards one and two normally run that suite.
-Compose-core runs the complete suite inside the image too, over the checkout
-paths the development ``tests`` service bind-mounts (all of ``tests/``,
-selected scripts, tools and documentation, and the workflows), and checks
-host/container collection parity. Any change under those mounts, documentation
-included, therefore runs compose-core. The mounts are read from the Compose
-file itself, so the list cannot drift.
+Compose-core once ran the complete suite inside the image too, over the
+checkout paths the development ``tests`` service bind-mounts (all of
+``tests/``, selected scripts, tools and documentation, and the workflows);
+since #2790 it runs only a smoke of the built image and a few tests that need
+the image. Any change under those mounts, documentation included, still runs
+compose-core: that is broader than the smoke needs, but a false positive only
+costs runner time. The mounts are read from the Compose file itself, so the
+list cannot drift.
 
 Browser tests render templates and import application forms, views and helpers
 directly. An application Python change therefore skips the browser engines
@@ -99,8 +101,8 @@ RULES = (
     (("src/*/templates/*",), frozenset({"postgresql", "browser", "compose"})),
     # Static assets are served to browsers, never rendered by a database test.
     (("src/*/static/*",), frozenset({"browser", "compose"})),
-    # Browser-only and database-only tests also run in the image (collection
-    # parity), so they keep the container groups.
+    # Browser-only and database-only tests are mounted into the tests
+    # service, like all of tests/, so they keep the container groups.
     (
         ("tests/stewardship/browser/*",),
         frozenset({"browser", "compose", "operational"}),
@@ -109,8 +111,9 @@ RULES = (
         ("tests/stewardship/database/*",),
         frozenset({"postgresql", "compose", "operational"}),
     ),
-    # Non-stewardship tools, wrappers and their tests: the image runs them,
-    # validate's complete non-database suite covers them on the host.
+    # Non-stewardship tools, wrappers and their tests: the tests service
+    # mounts them (the container groups); validate's complete non-database
+    # suite covers them on the host.
     (
         ("tools/*", "scripts/*", "tests/test_*.py"),
         frozenset({"compose", "operational"}),

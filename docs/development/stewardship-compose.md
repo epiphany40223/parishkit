@@ -169,7 +169,7 @@ PostgreSQL 18 persists at `/var/lib/postgresql`, following its
 Build tools are pinned in `requirements/stewardship-build.txt`; the
 application's dependencies use `requirements/stewardship.txt`, which holds no
 test tools. The Dockerfile's `tests` stage adds `requirements/dev.txt` on top
-of the application image for the in-image baseline below; a build without
+of the application image for the in-image tests below; a build without
 `--target` (every release, scan and deployment build) produces the application
 image, its last stage (#2494). The application image is single-architecture
 (`linux/amd64`) for v1; provenance, SBOM and multi-architecture publication
@@ -181,12 +181,37 @@ the images and locks for published vulnerabilities (#2427; see
 ## Validation
 
 Normal `python -m pytest` tests topology contracts without Docker or providers.
-Run the same baseline in the built image's `tests` stage (Compose builds it
-when it is missing; rebuild it after changing a build input):
+The host suite (`validate` and the database shards in CI) is the unit suite's
+only full run. The built image gets a smoke instead
+([#2790](https://github.com/epiphany40223/parishkit/issues/2790)) of what only
+the image can show; the opt-in checks below run it. They run the application
+image (the image releases ship) directly, with no mounts and no network, and
+check that:
+
+- it installs exactly the packages and versions its two locks pin, plus
+  parishkit and the base image's pip, so no development, Sync or Slack
+  package (#2494);
+- every shipped parishkit module (but Sync's) imports, except the CI-host
+  tools and the standalone production settings, which must refuse;
+- every console script `pyproject.toml` declares (but Sync's) answers
+  `--help`;
+- Django's system checks pass, warnings included, and
+  `makemigrations --check` finds the shipped migrations complete;
+- every source file the ignore policy admits is present, and Sync is absent;
+- `pg_dump` and `pg_restore` are the PostgreSQL server's major version.
+
+The lifecycle check runs `test_compose.IMAGE_TESTS` in the image's `tests`
+stage: the few tests that need the image itself (the build-input freshness
+test below, and the backup-key OpenSSL interoperability test, which needs the
+image's OpenSSL 3.5, and chart rendering, whose output depends on the
+image's fonts). Add a test there only when it needs the image. The
+operational scenarios migrate and start the image's production profile
+against PostgreSQL. To run the image tests by hand (Compose builds the
+`tests` stage when it is missing; rebuild it after changing a build input):
 
 ```sh
 docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml build web tests
-docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml run --rm --no-deps tests
+docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml run --rm --no-deps tests <each IMAGE_TESTS node ID> --require-no-skips
 ```
 
 The test-only profile mounts test/wrapper/tool fixtures read-only, not credentials
@@ -206,7 +231,7 @@ test mount overlays. Missing, unreadable, or different inputs
 fail with a request to rebuild the development image; compared contents are not
 printed. The original image metadata and installed dependencies stay intact.
 Rebuild after changing any of these eight inputs, including documentation-only
-README edits, before running the in-image baseline. Host-only runs have no image
+README edits, before running the in-image tests. Host-only runs have no image
 to compare; synthetic tests exercise both matching and stale/missing inputs.
 
 Fixture files in mixed-use `scripts/` and `tools/` directories are enumerated
@@ -214,17 +239,12 @@ individually to exclude local operational artifacts. Dedicated specification,
 plan, and deployment fixture trees are mounted as directories; never store
 credentials or operational output in those trees.
 
-The opt-in lifecycle check below compares the exact host and in-image collected
-test IDs, including parameterized cases and duplicate occurrences. It fails with
-missing/unexpected IDs if a new fixture was omitted from the narrow mounts, even
-if the two environments collect the same number of tests. Collection order does
-not matter. Host collection always covers the full baseline independently of
-the outer pytest selection. The image is compared twice: first a collect-only
-run, so a parity failure appears in seconds, then the manifest of its actual
-baseline run, so the executed selection is exact too. Collection errors,
-missing manifests, and empty collections fail closed. The baseline run has its
-own time limit, sized from measured CI run time with headroom; a passing run
-prints its elapsed time against that limit, and a timeout reports both.
+The opt-in lifecycle check below passes each image test by its node ID with
+`--require-no-skips` and compares the run's collection manifest with
+`IMAGE_TESTS`, so a skipped, missing, extra or repeated test fails. Collection
+errors, missing manifests, and empty collections fail closed. The run has its
+own time limit, a guard against a hung container; a passing run prints its
+elapsed time against that limit, and a timeout reports both.
 
 Opt-in host checks render the development overlay and exercise a disposable
 development project (build the image first); the rendered production topology
@@ -255,7 +275,7 @@ files independently against synthetic allowed/private fixtures. They export a
 scratch filesystem under pytest's temporary directory, without using real
 credentials, pulling a base image, or publishing/loading an image.
 The test uses a new UUID-named project and copied source tree, runs the in-image
-baseline, checks routes/log suppression, verifies reload without rebuilding,
+tests, checks routes/log suppression, verifies reload without rebuilding,
 recreates PostgreSQL/Valkey with synthetic records, verifies persistence,
 rejects production web startup, and restarts web. It tears down only its own
 containers/networks; synthetic host data remains under pytest's temporary

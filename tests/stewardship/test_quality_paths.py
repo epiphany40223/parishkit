@@ -318,8 +318,8 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         # non-database suite, traceability included.
         (["docs/guides/a.md", "CLAUDE.md"], NONE),
         (["LICENSE", "AGENTS.md", ".pymarkdown.json"], NONE),
-        # Documentation the tests service mounts also runs compose-core, whose
-        # in-image suite reads it (collection parity).
+        # Documentation the tests service mounts also runs compose-core, as
+        # every mounted path does.
         (["docs/specs/stewardship/spec.md"], COMPOSE),
         (["docs/development/stewardship-acceptance.yaml"], COMPOSE),
         (["scripts/pk-cron-runner/README.md"], COMPOSE),
@@ -379,14 +379,14 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         ([WORKER], NO_BROWSER),
         ([UI], ALL),
         ([WORKER, "src/parishkit/stewardship/accounts/templates/x.html"], ALL),
-        # Browser tests also run in the image (collection parity).
+        # Browser tests, like all of tests/, are mounted: compose-core too.
         (["tests/stewardship/browser/test_x.py"], {**CONTAINERS, "browser": True}),
-        # Database tests run in the shards and in the image.
+        # Database tests run in the shards; mounted, they run compose-core.
         (
             ["tests/stewardship/database/test_x.py"],
             {**CONTAINERS, "postgresql": True},
         ),
-        # Tools, wrappers and non-stewardship tests: the image runs them too.
+        # Tools, wrappers and non-stewardship tests: the container groups.
         (["tools/x.sh", "scripts/y/run.py", "tests/test_config.py"], CONTAINERS),
         # Operator SQL is executed by a database test.
         (["tools/stewardship-ops/predeploy.sql"], {**CONTAINERS, "postgresql": True}),
@@ -792,9 +792,8 @@ def test_a_failed_git_query_is_logged(tmp_path, capsys):
     assert "running every job group" in message
 
 
-# The application image deliberately has no git, and compose-core runs the
-# complete suite inside it without --require-no-skips; validate runs this on
-# the host with --require-no-skips, where git is always present.
+# The application image deliberately has no git, hence the skip; validate
+# runs this on the host with --require-no-skips, where git is always present.
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 def test_real_git_merge_commit_diff(tmp_path):
     """End to end against real git: the merge diff, then a single-parent HEAD."""

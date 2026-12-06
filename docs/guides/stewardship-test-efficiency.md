@@ -72,12 +72,16 @@ tooling and the shared conftests. "Anything else" includes requirements,
 `pyproject.toml`, `README.md` (an image input) and any new top-level path.
 
 A mixed change runs the union. Any path the development `tests` service
-bind-mounts also runs `compose`: compose-core runs the complete suite inside
-the image over those mounts (all of `tests/`, selected scripts and tools, the
-stewardship specs, plans and development docs, and the workflows) and checks
-that the host and image collect the same tests. The classifier reads the
-mounts from `deploy/stewardship/compose.development.yaml`; if it cannot,
-compose-core runs. Files a database test reads from the checkout (the
+bind-mounts also runs `compose` (all of `tests/`, selected scripts and tools,
+the stewardship specs, plans and development docs, and the workflows):
+compose-core runs a few tests inside the image over those mounts
+(`test_compose.IMAGE_TESTS`) beside its smoke of the built image, no longer the
+complete suite
+([#2790](https://github.com/epiphany40223/parishkit/issues/2790); see
+[Compose validation](../development/stewardship-compose.md#validation)). The
+classifier reads the mounts from
+`deploy/stewardship/compose.development.yaml`; if it cannot, compose-core
+runs. Files a database test reads from the checkout (the
 `DATABASE_INPUTS` patterns: everything under `tools/stewardship-ops/` and the
 [mail send report](stewardship-mail-send-report.md) guide) also run
 `postgresql`.
@@ -104,10 +108,9 @@ read files outside `src/` and `tests/`.
 Several non-database tests read documentation, workflows and deployment files,
 and shard one normally runs that complete non-database suite. When the
 `postgresql` group is skipped, `validate` runs it instead ("Complete
-non-database suite"). That step cannot use `--require-no-skips`: on the host,
-the browser, container and other environment-gated tests skip by design,
-which is why mounted documentation keeps compose-core rather than relying on
-`validate` alone.
+non-database suite"), so the host always runs it. That step cannot use
+`--require-no-skips`: on the host, the browser, container and other
+environment-gated tests skip by design.
 
 ### Products: Stewardship and Sync
 
@@ -862,7 +865,7 @@ share a cluster.
 
 A database is never used stale or twice. The digest covers the whole package
 and every installed version, and only the job that built a template releases
-its sessions; local runs and the in-image run never take this path. Any
+its sessions; local runs never take this path. Any
 mismatch, a missing label or any error leaves pytest-django's normal path,
 which drops the database and migrates from scratch. If the template cannot be
 pulled, started, migrated or cleanly stopped, or a copy does not start or

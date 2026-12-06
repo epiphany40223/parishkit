@@ -1336,7 +1336,7 @@ def real_gh(monkeypatch, tmp_path, listing, record, delay=0):
     limited() with its DEADLINE set.
 
     The stand-in is a Python script run by this interpreter, not an
-    executable on PATH: the Compose job's in-image run mounts /tmp noexec.
+    executable on PATH: the image's Compose services mount /tmp noexec.
     """
     (tmp_path / "list.json").write_text(json.dumps(listing))
     (tmp_path / "api.json").write_text(json.dumps(record))
