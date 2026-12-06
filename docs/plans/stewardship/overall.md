@@ -697,7 +697,13 @@ gate sequence above. Each states its own dependencies and review rules.
 - **ADM-11** — the [Admin automation interface](admin-portal.md#adm-11-admin-automation-interface),
   a host command line for every Admin portal action under the same checks and
   audit as the pages
-  ([#463](https://github.com/epiphany40223/parishkit/issues/463)).
+  ([#463](https://github.com/epiphany40223/parishkit/issues/463)). Since
+  2026-12-06 its per-page commands are retired in favour of one generic
+  `pages`/`get`/`post`/`help` interface over the Admin views
+  ([#2777](https://github.com/epiphany40223/parishkit/issues/2777): spec
+  [#2778](https://github.com/epiphany40223/parishkit/issues/2778), build
+  [#2779](https://github.com/epiphany40223/parishkit/issues/2779), removal
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 - **BG-12** — the [faster bulk Family send](background-processing.md#bg-12-faster-bulk-family-send),
   which moves reading, rendering, decryption and sealing outside the
   work-order lock and prepares reminders ahead of their due time, with one

@@ -1194,28 +1194,19 @@ adds that renderer's timeout name, as the
 
 ## Command line
 
-The Admin automation interface's
-[rules for new Admin actions](../admin-automation/spec.md#rules-for-new-admin-actions)
-apply: each page action lands with its service function and command, under
-the same checks and audit as the page.
-
-| Command | Scope | What it does |
-| --- | --- | --- |
-| `pk-admin history list` | read-only | Imported years with the page's columns, checksums and states; no Family data |
-| `pk-admin history preview - [--no-family-rows]` | full | Reads one workbook's bytes from standard input (the wrapper forwards input because of the `-`), validates it and prints the Review card's figures, its problems and `preview.token`; `--no-family-rows` is the unticked Keep Family rows box |
-| `pk-admin history confirm --token <token>` | full | Applies the preview; a replacement asks the page's acknowledgement at the prompt (`--yes` answers it) |
-| `pk-admin history remove <year> --expected-version <n>` | full | Removes a year, after the confirmation prompt |
-| `pk-admin report comparison [--day N]` | read-only | The page's figures for day N as JSON |
-| `pk-admin export archive` | full | Requests [Download campaign archive](#download-campaign-archive) through the page's service and prints the export's id and cutoff; `export fetch` saves the file. A fresh-gated action, as `export financial` is |
-
-They follow [preview and confirm](../admin-automation/spec.md#preview-and-confirm)
-and [personal data on the command line](../admin-automation/spec.md#personal-data-on-the-command-line):
-output holds counts, sums, quartiles and states only (an archive's
-Family-level rows reach the host only as the owner-only export file), with the
-[small-count protection](#pledge-distribution) applied, since command
-output leaves the Admin portal. `history preview` reports which notes are
-flagged but prints no note text. Validation problems name cells, never
-their values.
+The pages here are reached from the host command line through the Admin
+automation interface's
+[generic interface](../admin-automation/spec.md#generic-interface), with
+no commands of their own: a workbook is uploaded with `FIELD=@PATH`, the
+Review's confirm form and Remove need `--yes`, and the archive is a
+fresh-gated export fetched with `--out`. What the pages show is what the
+command line prints, so the
+[small-count protection](#pledge-distribution) and the
+[personal data rule](../admin-automation/spec.md#personal-data-on-the-command-line)
+hold there too. The deprecated `pk-admin history`, `report comparison`,
+`export comparison` and `export archive` commands go with #2780; `history
+list`'s file names and checksums, which no page shows, are
+[command only (#2780)](../admin-automation/spec.md#generic-interface).
 
 An operator command, `pk-stewardship archive-check <file>…`, validates
 workbooks offline with the same reader and prints each file's summary or
@@ -1382,7 +1373,8 @@ linked to #1018 (slice 7 completed part (b)).
    change. The Administrator can check the seven converted files at once.
 2. **Storage and command-line import.** The forward migration (including
    the pledge-distribution band rows and quartiles), the import service with
-   preview, confirm and remove, and the `pk-admin history` commands. Past
+   preview, confirm and remove, and the (now deprecated) `pk-admin
+   history` commands. Past
    years can be loaded by the operator the same day. The ingress route
    exception for Review moves to slice 4, with the upload route it serves.
    As built: a preview's `preview.token` is its pending archive row,
@@ -1443,7 +1435,7 @@ linked to #1018 (slice 7 completed part (b)).
    file checksums or removed imports
    ([no Technical details panes](../ui-conventions/spec.md#no-technical-details-panes));
    `pk-admin history list` prints every import, removed ones included,
-   with its file name and SHA-256. Review is unavailable, with the reason and a link to Campaign
+   with its file name and SHA-256 (command only, #2780). Review is unavailable, with the reason and a link to Campaign
    settings, while the current campaign's year cannot be resolved.
 5. **Charts and day control.** The three day-by-day charts, the final-results
    bars, the pledge-distribution stacked bars and Compare on day.
@@ -1494,7 +1486,7 @@ linked to #1018 (slice 7 completed part (b)).
    capture's job.
    The request records `campaign_comparison_exported` with the day as
    `count`; download and cancel are the lifecycle's shared events.
-   `pk-admin export comparison [--day N]` is the same form. All three
+   All three
    formats carry the Every number table with the page's columns: counts
    are numbers, money exact amounts, day 1 a date, a "—" a blank cell, and
    a value carried "(final)" keeps that mark as text (as an unavailable
@@ -1548,9 +1540,8 @@ linked to #1018 (slice 7 completed part (b)).
    compiled), the figures, and a link to the report on the same day
    (`?day=N`). The saved digest page draws the stored specifications with
    the chart engine in the browser, without the compared files' checksums
-   ([no Technical details panes](../ui-conventions/spec.md#no-technical-details-panes));
-   `pk-admin report-email copy` prints the
-   section without the specifications (`digest daily` until #1786). The renderer's timeout name is
+   ([no Technical details panes](../ui-conventions/spec.md#no-technical-details-panes)).
+   The renderer's timeout name is
    `digest_chart` with the helper `chart_render_worker`. A comparison
    that disagrees with its facts fails that compile (it is retried like a
    fact failure), rather than sending a digest without the section it was
@@ -1576,11 +1567,10 @@ Part (a), the [archive export](#archive-export), follows in its own slices
   forward migration for its request arm, which stores the cutoff instant and
   the submission watermark and pins the checked fact-set generation against
   compaction, at the next free number when it is built), the Past campaigns
-  section, `pk-admin export archive`, its rows in the
+  section, `pk-admin export archive` (now deprecated), its row in the
   admin automation spec's
-  [fresh-gated actions](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line)
-  and [reports and exports](../admin-automation/spec.md#reports-and-exports)
-  catalog, and the request event. It needs the human pk-local check.
+  [fresh-gated actions](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line),
+  and the request event. It needs the human pk-local check.
   As built: frozen file 0084 adds the arm to `export_report_known` (XLSX,
   a fact set, no capture), a `campaign_archive` branch to the export
   request and publication guards, the fact-pin guard (as for

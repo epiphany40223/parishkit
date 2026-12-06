@@ -2259,10 +2259,10 @@ a sealed header and a manifest.
 
 This is the one home of the rules for a public key; the
 [Admin portal](../admin-portal/spec.md#parish-and-integration-configuration),
-[Admin automation](../admin-automation/spec.md#integrations-and-credentials)
+[Admin automation](../admin-automation/spec.md#secret-replacement)
 and the UI conventions link here rather than restating them. One parser
-admits a public key everywhere: the page, `pk-admin integration backup-key
-challenge`, the `backup_data` file, `backup-key-check`, the upgrade
+admits a public key everywhere: the page (and so the command line, which
+runs it), the `backup_data` file, `backup-key-check`, the upgrade
 check and the configuration schema (which admits the stored form
 only as that parser's own output). A text is admitted when all of these
 hold:
@@ -3812,10 +3812,9 @@ scheduled full refresh is 02:00 tomorrow.
 
 - The alarm, the bulk-send hold and the Admin home page's problem line use
   the last full refresh and the out-of-date rule.
-- Home, the refresh page, the ParishSoft page, report emails (their saved copies) and
-  the `source` member of `pk-admin status` (see the
-  [automation guide](../../../guides/stewardship-admin-automation.md#status))
-  show "data as of" and the connection line, and, when the data is out of
+- Home, the refresh page, the ParishSoft page and report emails (their
+  saved copies), and so the command line's reads of those pages, show
+  "data as of" and the connection line, and, when the data is out of
   date, which scheduled refresh is late and by how long, or that a bulk
   Family send is holding it. The System health page's
   [ParishSoft refresh panel](../admin-portal/spec.md#parishsoft-refresh-panel)

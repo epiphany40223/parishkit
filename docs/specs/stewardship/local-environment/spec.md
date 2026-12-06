@@ -316,8 +316,8 @@ Production in either direction.
   normal [clock](#fake-clock): one rule, `mail_catcher.admit_real_workspace`,
   which `workspace_transport` applies at every intake and every use. The
   intakes are the `google_workspace` credential installer's provider check,
-  the setup wizard's credential step and the Integrations page and
-  `pk-admin integration` key change (`accounts/setup_credentials.py`
+  the setup wizard's credential step and the Integrations page's key
+  change, from the browser or the command line (`accounts/setup_credentials.py`
   `admit_candidate`, then `integration_candidates.workspace_info`). The uses
   are every Gmail call site (`family_delivery.SmtpSession`,
   `readiness_delivery.deliver_sample`, `provider_check_worker`, the
@@ -552,8 +552,8 @@ Production in either direction.
   is tagged with the deployment's own runtime-row ID, so retention never
   touches another deployment's sets, even in a shared folder. The off-site
   folder SHOULD still be a separate test folder. Without those terms the
-  target is refused, at the Backup destination page and `pk-admin
-  integration` (reason `drive_not_in_local`, with what is missing), and again
+  target is refused, at the Backup destination page, from the browser or
+  the command line (reason `drive_not_in_local`, with what is missing), and again
   at use, whatever the configuration or the credentials tree holds: the
   off-site uploader's copy (`uploader_commands.run_upload`) reports
   `not_configured` without reading its destination or key, the Drive session

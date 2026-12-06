@@ -320,11 +320,14 @@ Specification: [Admin automation interface](../../specs/stewardship/admin-automa
 - [x] ADM-11.06 — PR 5: let fresh-gated SQL guards and checks accept full-scope automation sessions (migration) and add the confirmation prompt.
 - [x] ADM-11.07 — PR 6: add refresh and Testing send commands.
 - [x] ADM-11.08 — PR 7: add delivery control (7b) and Family portal maintenance (7a) commands.
-- [ ] ADM-11.09 — PR 8: add report, export, digest and log commands.
+- [ ] ADM-11.09 — PR 8: add report, export, digest and log commands. Retired 2026-12-06, not to be completed (#2777): the parts that landed stay until ADM-11.16; the rest (PR 8g, 8h) is not built.
 - [x] ADM-11.10 — PR 9: add task retry, delivery and refusal commands.
-- [ ] ADM-11.11 — PR 10: add the remaining configuration commands, including secret replacement.
-- [ ] ADM-11.12 — PR 11: add acknowledgement (`events list`, `events acknowledge`) and follow-up (`followup …`) commands. The users commands (`users list`, `users preview-upgrade`, `users preview`, `users confirm`, `users import-leaders`, including high-impact changes) move to the #952 slices; rule and assignment commands are retired by #952 and #922.
+- [ ] ADM-11.11 — PR 10: add the remaining configuration commands, including secret replacement. Retired 2026-12-06, not to be completed (#2777): the parts that landed (secret replacement included) stay until ADM-11.16; the rest is not built.
+- [ ] ADM-11.12 — PR 11: add acknowledgement (`events list`, `events acknowledge`) and follow-up (`followup …`) commands. Retired 2026-12-06, not to be completed (#2777): the parts that landed stay until ADM-11.16; the rest is not built. The users commands (`users list`, `users preview-upgrade`, `users preview`, `users confirm`, `users import-leaders`, including high-impact changes) move to the #952 slices; rule and assignment commands are retired by #952 and #922.
 - [x] ADM-11.13 — PR 12: add go-live and withdrawal commands (#1809, PR #1816: the Go live page's actions, `admin_go_live`, `test_admin_go_live_actions_cli_postgresql.py`).
+- [ ] ADM-11.14 — Specify the generic `pages`/`get`/`post`/`help` interface: the top-level [admin automation spec](../../specs/automation/spec.md) and the Admin automation specification's rewrite (#2778).
+- [ ] ADM-11.15 — Build `pages`, `get`, `post` and `help` as shared code with Stewardship's session adapter, and delete the route-parity ledger and its test (#2779).
+- [ ] ADM-11.16 — Retire every per-page command, its read models, the catalog and their tests and guide sections (#2780).
 
 Since #1547 an automation session no longer stands in for a recent sign-in,
 because nothing needs one; privileged commands still need a live full-scope

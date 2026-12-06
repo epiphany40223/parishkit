@@ -516,8 +516,8 @@ passed, there is nothing left to confirm). The dialog names the campaign's last 
 the sends after it (the [schedule preview](../ui-conventions/spec.md#schedule-previews)
 marks them), and Apply stays unavailable until the Administrator ticks
 "Send after the campaign ends" ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
-The tick is bound to the signed review, so the command line asks the same
-question ([command line](#command-line)). The two presets end the day after
+The tick is bound to the signed review, so the command line, which posts
+the same form, answers the same question ([command line](#command-line)). The two presets end the day after
 the campaign's last day, which is a send after its end, so they ask too; the
 converted Daily and Weekly were confirmed by the migration, which changes
 nothing about when they send.
@@ -603,8 +603,7 @@ Report sends use the shared machinery unchanged:
   "A later send of this report is waiting for this email's outcome",
   pointing to the panel's question, or, when none is asked (the email is
   still on its way), saying nothing needs doing yet. Sent mail's About
-  panel explains the note. `pk-admin delivery list` and `delivery show`
-  carry the same read (`report_waiting`). The Report
+  panel explains the note. The Report
   emails page's [past sends](#past-sends) show such a send as Sending,
   as any send whose emails are not all settled is; Sent mail's note says
   why it waits. The read
@@ -630,8 +629,7 @@ Report sends use the shared machinery unchanged:
   with the note's id, which the comparison reads. Its insert
   guard admits it only from an Administrator, for a cancelled report email
   whose history includes `delivery_unknown`, at the email's current
-  version, with that note. `pk-admin delivery resolve` offers them as
-  `--action count_delivered` and `count_unsent`.
+  version, with that note.
 
   A Send now covers no slot, so it always sends to every recipient and
   never covers a later send. A covered address counts as delivered when
@@ -1001,7 +999,8 @@ out the "Link followed" stage
 ([#1016](https://github.com/epiphany40223/parishkit/issues/1016)) and the
 three figures beside the funnel
 ([#1532](https://github.com/epiphany40223/parishkit/issues/1532)), which the
-Response dashboard and `pk-admin report responses` still show. It is counted
+Response dashboard's command-only read still shows
+([command only (#2780)](../admin-automation/spec.md#generic-interface)). It is counted
 at the report's as-of moment: the end of the report day, or the capture
 instant. The [saved copy](#saved-copies) shows the stages the snapshot
 kept as a table, so the two always agree. A Testing send omits the funnel,
@@ -1400,8 +1399,7 @@ one is refused at the field on Review.
 **Review changes** (or Add the report email) opens the
 [review dialog](../ui-conventions/spec.md#review-dialog) with the server's
 review of the complete change, built, validated, previewed and signed
-exactly as the command line's [report-email preview](#command-line) builds
-it: the report's values before and after in plain words (recipients by
+on the server: the report's values before and after in plain words (recipients by
 name and kind, blocks in order with their options, the schedule and as-of),
 the sends each side makes with the shared schedule preview, the dropped
 skips, the affected work of a change to an existing report (sends already
@@ -1672,8 +1670,7 @@ email's heading did ("To review 10 · To handle 3"), or "12 open requests"
 for a send captured before #2331 kept them. The
 sends of the converted Daily and Weekly made before the migration are
 listed with their report, after its report sends, linking their existing
-saved copies. `report-email sends` lists the newest 20
-([command line](#command-line)).
+saved copies.
 
 ### Saved copies
 
@@ -1762,10 +1759,8 @@ listed. Its opening is audited as the saved copy's is
 (`report_email_viewed`, naming the send only), since it shows a Family's
 text.
 
-`report-email copy SEND` reads the same snapshot through the same
-functions and prints the same as-of line, how it was sent and recipients
-by kind (outside addresses to Administrators only), so the command and
-the page agree.
+The command line reads the saved copy through its page, so the two
+agree.
 
 The saved copy draws the Campaign totals as
 [stat tiles](../ui-conventions/spec.md#stat-tiles), each with the email's
@@ -1907,41 +1902,16 @@ emails are added from Start from on New report email.
 
 ## Command line
 
-`pk-admin report-email` reaches every action of the page under the same
-authorization, service functions, checks, signed previews, confirmation and
-audit ([admin automation](../admin-automation/spec.md#reports-and-exports)).
-It replaces `pk-admin digest list`, `digest daily`, `digest weekly` and
-`digest weekly-request`, which are removed with no aliases, and the digest
-entries of the schedule commands (a daily digest's `comparison`, a digest's
-`skip`, and digests in `schedule show` and `schedule preview`).
-
-| Command | Does |
-| --- | --- |
-| `report-email list [--campaign C]` | The Report emails table: each report's id, name, schedule in plain words, recipient count, next send, last send and status, the deleted reports that have past sends, and the configuration `version`. Any session; Staff get the read-only fields (no recipients, no version). |
-| `report-email show REPORT` | One report's values (recipients by kind; outside addresses to Administrators only), blocks with options, skip dates, pause intervals, the configuration `version`, and its next five sends. |
-| `report-email preview --expected-version V --changes FILE` | The review of a change document: `create`, `edit` (by `id`, keeping what it leaves out), `delete`, `pause`, `resume`, `skip` and `unskip` entries, validated, previewed and signed as the page does; prints the review and its token, and whether the after-campaign confirmation is required. The document is `{"changes": [ENTRY, ...]}`, each entry `{"operation": OPERATION, "id": REPORT}` (a `skip` or `unskip` adds `"sends": [SLOT, ...]`, one to fifty slot keys, each once: for a skip those `show` lists in its next sends, for an unskip those of its skip dates still ahead; the review lists each with its `due_at`; `create` has no `id` and holds `"values"`, and `edit` holds the `"values"` it changes, each in the [stored form](#stored-form) with times in the campaign's zone, of `name`, `subject`, `intro_html`, `intro_text`, `recipients`, `schedule`, `as_of`, `blocks` and `content_required`), at most one entry per report; `V` is the version `show` or `list` printed. A `create` or `edit` is checked by the page's own checks ([recipients](#recipients-field) included), and a refusal names each field and its problem as the page would show it at that field ("Recipients: …"). |
-| `report-email confirm --token TOKEN\|-` | Applies a previewed change; the after-campaign confirmation is asked at the [prompt](../admin-automation/spec.md#command-line-confirmation) or given by `--yes`, else exit 4 (`confirmation_required`). |
-| `report-email render REPORT` | Preview: the report drawn from current data, its subject and text part (never the HTML), its as-of moment, whether its figures are Updating, and who it would go to now (users and groups; outside addresses as the page shows them to Administrators). Administrators only; any session scope. Records the page's audit event, `report_email_previewed`. |
-| `report-email send-test REPORT [--request-key KEY]` | [Send a test to me](#send-a-test-to-me) of a saved report, keyed by its request key (the request's id): the test's `id`, the report, whether this call `created` it, its labeled `subject`, whether its figures are `updating`, who it goes to (`recipient`: `self`, or `testing` for the Testing recipient) and its task. Repeating a key returns the same test. Administrators only. A test of the report still pending is `stale_version`; no ParishSoft data yet, figures being updated or a chart that cannot be drawn is `not_available`. Records `report_email_test_sent` when it made the test. |
-| `report-email send-now REPORT [--request-key KEY]` | Send now, keyed by its request key (the page's command id), with the confirmation at the prompt or `--yes`. |
-| `report-email sends REPORT` | Past sends, as the page lists them: each send's id, kind, when it was made, how, its as-of moment, its email count, result and a list block's count. |
-| `report-email copy SEND` | A saved copy, read from its snapshot through its page's functions: each block's figures, and for the additional information block each request's identifier and states, never a Family's text; its as-of line, how it was sent and its recipients by kind (outside addresses to Administrators only), as the page shows them. Reads pre-migration daily and weekly copies too. Records `report_email_viewed`. |
-
-Other commands change with it: `delivery list --purpose` accepts
-`admin_report`, `admin_report_test` (Send a test to me) and still the old `daily_digest` and `weekly_digest` for
-history, and the Resolve held messages commands' `--type` takes
-`admin_report`, keeping `daily_digest` and `weekly_digest` for digests held
-from before the conversion
-([family email sends and delivery controls](../admin-automation/spec.md#family-email-sends-and-delivery-controls)).
-`delivery resolve --action` also takes `count_delivered` and `count_unsent`
-for an earlier report email that was once unknown and then cancelled, and
-`delivery list` and `delivery show` name the report sends waiting on an
-email (`report_waiting`), as Sent mail does (see
-[catch-up, recovery and holds](#catch-up-recovery-and-holds)).
-
-A full-scope session is needed for `preview`, `confirm`, `send-test` and
-`send-now`; the reads take any scope. Exit codes and output follow the
-[command shape](../admin-automation/spec.md#command-shape).
+The Report emails pages are reached from the host command line through the
+Admin automation interface's
+[generic interface](../admin-automation/spec.md#generic-interface), under
+the same authorization, checks, signed previews, confirmation and audit as
+the pages: the review's confirm form, including the after-campaign
+confirmation, and Send now need `--yes`
+([command-line confirmation](../admin-automation/spec.md#command-line-confirmation)).
+The deprecated `pk-admin report-email` commands, which replaced the digest
+commands with no aliases, go with
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780).
 
 ## Migration of the Daily and Weekly digests
 
@@ -2246,10 +2216,9 @@ environment); its release notes say so.
 
 Small pull requests, in order. Each updates its specs and tests first,
 carries traceability entries for new headings, refers to #1786 without
-closing it until the last, and ships each page action with its
-`pk-admin report-email` command in the same pull request, as the
-[rules for new Admin actions](../admin-automation/spec.md#rules-for-new-admin-actions)
-require.
+closing it until the last. (Its pull requests shipped each page action
+with a `pk-admin report-email` command, as the rule then required; the
+commands are deprecated since #2777.)
 
 1. **Spec** (this document and the cross-links), no code.
 2. **Block registry and one compiler**: extract the six blocks from today's

@@ -71,8 +71,11 @@ Implementation tracking: [plans](../../plans/stewardship/README.md) and
 - [Hosted files](hosted-files/spec.md): the Admin-managed library of PDF,
   Office and image files that content links with `{{ file.<slug> }}`.
 - [Admin automation interface](admin-automation/spec.md): the host
-  `pk-stewardship admin` command line that reaches every Admin portal action
-  and read under the same authorization, previews and audit as the pages.
+  `pk-stewardship admin` command line whose generic `pages`, `get`, `post`
+  and `help` commands run the Admin portal's own views, so they reach every
+  action and read under the same authorization, previews and audit as the
+  pages; the ParishKit-wide rules are in the
+  [admin automation spec](../automation/spec.md).
 - [Campaign history and comparison](campaign-history/spec.md): the
   campaign archive workbook format, importing past campaigns, and the
   day-by-day comparison of the current campaign with them.
@@ -253,7 +256,7 @@ revisions/cancellations commit atomically with exact affected counts. Any
 provider-submitting or delivery-unknown affected work blocks the operation until
 resolved. If the campaign closes first, the ordinary editor loses the race and
 the guarded reopen workflow applies instead. Campaign settings, Dates and mail
-schedules and `pk-admin schedule preview`/`confirm` offer this end-date edit
+schedules (and so the command line) offer this end-date edit
 ([#912](https://github.com/epiphany40223/parishkit/issues/912)); extending or
 shortening it never invalidates a Family code or link before the new end.
 

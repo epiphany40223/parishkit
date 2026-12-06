@@ -444,8 +444,7 @@ of" and "Requested" times use the zone the page was drawn in (the
 browser's), which the file names
 ([time zones](../ui-conventions/spec.md#downloaded-files)).
 
-The participation export (the Response dashboard's export, and `pk-admin
-export create`) carries all the data on the
+The participation export (the Response dashboard's export) carries all the data on the
 [Response dashboard](#response-dashboard)
 ([#1557](https://github.com/epiphany40223/parishkit/issues/1557)), in two
 sections in page order, each with the same columns in every format:
@@ -473,7 +472,9 @@ the CSV and the word "Unavailable" in the XLSX and PDF, never zero. No
 format carries the campaign or fact-generation UUIDs, source generation
 numbers or the submission cutoff
 ([#966](https://github.com/epiphany40223/parishkit/issues/966)); the PNG,
-which only the command line still offers, is the chart alone.
+which only a deprecated command still offers
+([command only (#2780)](../admin-automation/spec.md#generic-interface)),
+is the chart alone.
 
 The Summary is frozen when the export is requested: the request's own
 transaction reads the statistics and the funnel as the page does (the
@@ -489,7 +490,9 @@ every Population figure unknown and the page's reason, never zero.
 The database admits a capture only for a new participation
 request in the same transaction, from the web, by its requester, and
 requires one on every participation request but a latest-data export's
-handoff (`pk-admin export exact create`), whose files hold the Daily
+handoff, which only a deprecated command makes
+([command only (#2780)](../admin-automation/spec.md#generic-interface)),
+whose files hold the Daily
 participation section only, as do requests made before this release. The
 capture is cleared when its export ends, like every export's
 ([point-in-time exports](../operations/spec.md#point-in-time-exports)).
@@ -803,13 +806,12 @@ whose Members it counts: under Including Families that left, the Members of
 the Families still in the ParishSoft data; under In this campaign today,
 the Members of the campaign Families. Both scopes have the note, so the
 tile keeps one height when the choice changes
-([no layout shift](../ui-conventions/spec.md#no-layout-shift)). `pk-admin report participation` reports
-the current population, as before. The responded, eligible email and
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The responded, eligible email and
 deliverable email counts are not on the page: the Summary's
 [Families by stage](#funnel-stages) row shows the responses, so the
 "Responses and email reach" chart that drew those three counts was removed
-as redundant (Administrator, 2026-10-18), and `pk-admin report participation`
-still reports all three. Without an observation every tile reads "—", with a
+as redundant (Administrator, 2026-10-18); a deprecated command still
+reports all three ([command only (#2780)](../admin-automation/spec.md#generic-interface)). Without an observation every tile reads "—", with a
 toggletip saying no ParishSoft data has been loaded yet. A pledge total that
 cannot be added up reads "—" the same way, with the reason for its cause:
 no giving definition for the campaign, an answer whose amount is not known
@@ -821,8 +823,7 @@ zone, with no "UTC" label
 ([browser-local times](../ui-conventions/spec.md#dates-and-times),
 [#1537](https://github.com/epiphany40223/parishkit/issues/1537)); the panel
 shows no other time, no pledge periods or funds, and no technical details
-(source generation, submission cutoff), which the
-[command line](../admin-automation/spec.md) still reports.
+(source generation, submission cutoff).
 Choosing the other Families counted redraws the tiles and the chart in
 place, keeping the chart's space until it is drawn.
 
@@ -860,7 +861,7 @@ cannot drift apart. The
 (no funnel chart is drawn anywhere, neither on the page nor in report
 emails; the daily report dropped its chart in
 [#1370](https://github.com/epiphany40223/parishkit/issues/1370)),
-`pk-admin report responses` reports the activity series, and the
+a deprecated command reports the activity series ([command only (#2780)](../admin-automation/spec.md#generic-interface)), and the
 directory's [Response filters](#response-filters) list the Families behind
 the counts; the
 [Timeline](#timeline) shows what happened with one Family; and
@@ -878,8 +879,8 @@ the Families rule is left out); under In this campaign today, today's
 campaign Families. Both sets come from the same statistics capture as
 the page's other tiles, and the filter is a pure function of the rows, so
 every stage and the Population tiles count the same Families. The rows
-themselves are unchanged, so the report emails, the command line and the
-directory still read every row.
+themselves are unchanged, so the report emails and the directory still
+read every row.
 
 ### Funnel stages
 
@@ -959,10 +960,8 @@ is cancelled mid-cleanup, a new epoch can reuse the previous epoch's Testing
 occurrences, so its emails count as invited without appearing in a marker. Interactive and emailed renderings of the series use this
 one result. No Admin page draws it since
 [#1537](https://github.com/epiphany40223/parishkit/issues/1537), which
-retired the activity chart; `pk-admin report responses` reports its buckets
-and send markers at the hour or day grain (`--grain`; without it, hourly
-while everything it shows lies within three days of the cutoff, and daily
-after that).
+retired the activity chart; a deprecated command reports its buckets and
+send markers ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
 
 ### Response dashboard
 
@@ -1013,14 +1012,13 @@ heading, and the page sends `Cache-Control: no-store`. Top to bottom:
      can follow its link without a delivered invitation) fills its bar.
      Until an invitation has been delivered the tiles leave out their shares
      and bars and the panel says so in one sentence. The three figures
-     reported beside the funnel are not shown (`pk-admin report responses`
-     still reports them).
+     reported beside the funnel are not shown ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
 
    The page draws no funnel chart and no "Responses and email reach" chart:
    the Families by stage tiles give the funnel's counts and shares and draw
    its bars, and the responses that chart drew are the Submitted tile, so
-   both were removed as redundant (`pk-admin report participation` still
-   reports the email reach counts). The emailed reports have drawn no
+   both were removed as redundant (the email reach counts are
+   [command only (#2780)](../admin-automation/spec.md#generic-interface)). The emailed reports have drawn no
    funnel chart since
    [#1370](https://github.com/epiphany40223/parishkit/issues/1370), so no
    funnel chart remains anywhere; the Administrator can ask for one back.
@@ -1042,15 +1040,15 @@ heading, and the page sends `Cache-Control: no-store`. Top to bottom:
    been calculated, or other campaign work holds new exports, the buttons are
    shown unavailable with the sentence that says why
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)). The
-   latest-data export is requested with `pk-admin export exact create`; the
-   page no longer offers it.
+   latest-data export is requested only by a deprecated command
+   ([command only (#2780)](../admin-automation/spec.md#generic-interface)); the page no longer offers it.
 
 The page shows counts only, never a Family's name or identifier; the
 directory's [Response filters](#response-filters) list the Families behind
 each count. The Lists of Families panel and the activity chart that the
 earlier Response dashboard showed are gone
 ([#1537](https://github.com/epiphany40223/parishkit/issues/1537)); the lists'
-lengths and the activity series stay in `pk-admin report responses`.
+lengths and the activity series are [command only (#2780)](../admin-automation/spec.md#generic-interface).
 
 The URL carries only closed choices and the browser's zone. Which
 responses are shown follows the site's mode, never the page
@@ -1078,8 +1076,8 @@ nothing to show; its next view shows the live responses. A
 report emails among them), is refused (400) like any unknown parameter,
 as on the [Timeline](#timeline), with no alias
 ([#864](https://github.com/epiphany40223/parishkit/issues/864)).
-`pk-admin report responses --mode` keeps its Production or Testing
-choice: the command line has no site-mode view to follow.
+The deprecated `report responses --mode` keeps its Production or Testing
+choice ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
 `scope` is the Families counted choice (`current`, the default, or
 `historical`); `page`, `sort` and `size` are the daily table's; `timezone` is
 the browser's ([participation graph](#participation-graph)). The removed
@@ -1455,7 +1453,7 @@ none, even with the same answer as the change it replaced (#2028). **Details** n
   changed them, each with any Other text, on the page by its short label
   where one is set ([short labels in tables](../ui-conventions/spec.md#short-labels-in-tables),
   [#2198](https://github.com/epiphany40223/parishkit/issues/2198)) and in the
-  PDF and `pk-admin` by its full label ("Pledge;
+  PDF by its full label ("Pledge;
   Reviewer's value: $1,300.00, Quarterly; share methods: Online giving",
   [#2177](https://github.com/epiphany40223/parishkit/issues/2177));
 - a Limitations answer: the answer in [Limitations](#limitations)' words
@@ -1539,9 +1537,10 @@ leaders cannot open the page; if a leader view is ever added, a leader would see
 Ministries they lead, as Ministry requests scopes them, and never a census,
 financial, Limitations or Additional information line.
 
-A Back to review line made by `pk-admin followup information-update` shows the
-item's Staff notes as that command saved them (the whole edited text), since
-that command stores the notes along with the revision.
+A Back to review line made by the deprecated `followup
+information-update` command shows the item's Staff notes as that command
+saved them (the whole edited text), since that command stores the notes
+along with the revision.
 
 #### Timeline request lines
 
@@ -1774,10 +1773,8 @@ only when the requester may see Family codes. The status page, download, Retry, 
 download window are the shared
 [point-in-time](../operations/spec.md#point-in-time-exports) lifecycle's.
 The request records `export_requested` with its line count, and the download
-`export_downloaded`, never a name, code or line of text. The command line's
-[`export family-timeline`](../admin-automation/spec.md#reports-and-exports)
-requests the same export; its `--mode testing` is refused with a plain
-error, since the page no longer offers Testing records (#1570).
+`export_downloaded`, never a name, code or line of text. The page no
+longer offers Testing records (#1570).
 
 ## Additional information
 
@@ -1944,8 +1941,7 @@ Timeline and the request's history keep the record, and the request page
 no longer names the digest's correction workflow.
 
 The selection itself keeps its submitted-date filters (from, through), which
-the host command line still takes (`--start`, `--end` and `--zone`, see
-[Admin automation](../admin-automation/spec.md#reports-and-exports)):
+only a deprecated command still takes ([command only (#2780)](../admin-automation/spec.md#generic-interface)):
 whole days in the given zone, as the
 [Logs screen's date filters](../admin-portal/spec.md#logs) are in the
 browser's, and a date without a known zone is refused, never read in another
@@ -2306,9 +2302,7 @@ the rehearsal epoch the page read, and the export's selection pins that
 epoch: if it is no longer the campaign's active rehearsal when the export
 is queued, the export is refused (409) and nothing is made, so the file
 never holds a later rehearsal than the page showed; a page drawn without a
-rehearsal exports live responses. The
-[command line](../admin-automation/spec.md#reports-and-exports) has no page,
-so it reads the rehearsal active when it runs. A Testing export is admitted
+rehearsal exports live responses. A Testing export is admitted
 for Administrators only, in either site mode (queuing, downloading and
 retrying alike); a Staff member asking for one is refused (403). Its
 columns are the Production file's. Its XLSX and PDF report
@@ -2454,7 +2448,8 @@ removed later, #1676 and
 [#2394](#follow-up-packet-removed)). Rejected: keeping
 two pages with links only (step 1 did that, and two pages still listed the
 same requests), making the summary the base, and a separate leader portal
-(rejected in #533). The host `report ministry` command is unchanged.
+(rejected in #533). The host `report ministry` command is unchanged
+(deprecated since #2777).
 
 **The review worklist** ([#1684](https://github.com/epiphany40223/parishkit/issues/1684)).
 Ministry requests is the Ministry stream's
@@ -2596,9 +2591,7 @@ passive and never audited,
 Leaders column is excluded from any such timer re-read and shows the
 current values on each page view and in-place refresh. Its cells
 are ordinary table text, so the column keeps the table's row height
-([no layout shift](../ui-conventions/spec.md#no-layout-shift)). `report
-ministry` prints the same status for each Ministry to Staff and
-Administrators ([Admin automation](../admin-automation/spec.md)).
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)).
 
 Rejected: listing the leaders' names and addresses to Staff (the Users page
 is Administrator-only by decision; counts are enough to act); a separate
@@ -2616,7 +2609,7 @@ Until #2330 they read "Not in ParishSoft data" and "No longer in this campaign"
 ([campaign Families wording](../ui-conventions/spec.md#campaign-families-wording)).
 There is no Ministry activity filter (Active, Inactive) any more
 ([#1267](https://github.com/epiphany40223/parishkit/issues/1267)): the
-export and the command line refuse an `activity` field
+export refuses an `activity` field
 from anyone, and they always send the neutral `any` that the installed
 selection and the export capture still take. The queue likewise explains its
 "Removed" badge only to Admin/Staff. A leader never meets one, since a
@@ -2645,8 +2638,9 @@ the queue's `ministry_followup_viewed`; it no longer records
 `ministry_report_viewed`, which the host `report ministry` command still
 records.
 
-One Ministry's join or leave list, which the host `export ministry` command
-still writes, follows the Admin table
+One Ministry's join or leave list, which only the deprecated host `export
+ministry` command still writes
+([command only (#2780)](../admin-automation/spec.md#generic-interface)), follows the Admin table
 [column order](../admin-portal/spec.md#table-column-order), leading with the
 Member: a list's Member DUID has its
 own column next to the Member's name, and a Member added on the form, who has
@@ -2697,8 +2691,8 @@ render; see
 ([legacy URLs](../ui-conventions/spec.md#addresses-and-legacy-urls)). Export
 files made from the lists before then stay downloadable for the rest of
 their [download window](../operations/spec.md#point-in-time-exports), and the
-host `export ministry` command still writes one Ministry's join or
-leave list.
+deprecated host `export ministry` command still writes one Ministry's
+join or leave list (command only, #2780).
 
 Neither list nor its export shows a resolved request's **Entered in
 ParishSoft** tick; it is read and set on
@@ -2930,8 +2924,7 @@ dates and outcome and blank cells to complete by hand. Ministry leaders
 work from the [Ministry requests](#ministry-change-summary) worklist and
 its Export these requests, Review one at a time, and each request's own
 page. The form at the foot of Ministry requests, its address and the
-command line's `export ministry-packet` are gone, with no redirect
-([action inventory](../admin-automation/spec.md#action-inventory)).
+command line's `export ministry-packet` are gone, with no redirect.
 Rejected: hiding it from Ministry leaders only; code nobody uses still
 costs maintenance and test time.
 
@@ -3065,8 +3058,8 @@ table choices, so a reload draws the same view; the name search stays in
 POST bodies, so a reload clears only it, and a link carrying a search is
 refused (R38). The removed Submitted from and Through filter's `start`,
 `end` and `zone`, in a link or a form (a page drawn before #1888), are
-ignored, never refused; `pk-admin report census` and `export census` keep
-their own `--start`, `--end` and `--zone`.
+ignored, never refused; the deprecated `report census` and `export
+census` keep their own `--start`, `--end` and `--zone` ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
 
 The filtered list downloads, from the pane below the table, as CSV, XLSX or
 PDF, every format with the page's values
@@ -3077,8 +3070,7 @@ After its table sheet the XLSX has a "Report information" sheet stating what
 the PDF's page frame states: parish, campaign, download time and zone, the
 number of changes and the privacy line
 ([#926](https://github.com/epiphany40223/parishkit/issues/926)); like the
-PDF, it does not list the filters. `pk-admin export census` writes these
-same files through the same writer.
+PDF, it does not list the filters.
 The files' columns are: Family, ParishSoft status (the page's
 [Not in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
 badge in a column of its own, with Family blank, for a Family the data no
@@ -3145,7 +3137,8 @@ actor, the campaign, the proposal's version and its starting state again (a
 By hand change, pending and accepted since #1890; before it, pending or in
 conflict, not ignored). The page records
 Ignore and Back to review as reviews (below); the resolution row's
-*ignored* and *reopened* actions remain for `pk-admin census resolve`.
+*ignored* and *reopened* actions remain for the deprecated `census
+resolve` ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
 
 Since Family addresses are not yet written by publication (see the
 [data workflow](../data/spec.md#review-and-publication)), an address
@@ -3302,12 +3295,9 @@ records nothing more. Bulk review adds no audit action of its own.
 
 While other campaign work holds the campaign (a restore review, or a
 cleanup, purge or go-live step), the page offers no row or bulk actions and
-says why; the list and its downloads still read. On the command line,
-`pk-admin census review`, `census edit`, `census resolve-conflict` and
-`census resolve` record reviews and marks through the same services
-([admin automation](../admin-automation/spec.md#reports-and-exports)), in
-the pipeline's words: `census review --decision accepted`
-([#1755](https://github.com/epiphany40223/parishkit/issues/1755)).
+says why; the list and its downloads still read. The command line
+records the same reviews and marks through the page
+([generic interface](../admin-automation/spec.md#generic-interface)).
 
 Each review is one immutable review row (who, when, the note and the
 resulting decision and edit fields), added by forward migration 0096 under
@@ -3404,8 +3394,7 @@ an addition of the field is open, or Entered by hand and added after the
 Family's change was made, an ignored change of the same field, or one
 whose terminal step Back to review would undo, offers no Back to review,
 and one posted anyway is refused (`reopen_added`; withdraw the addition
-first, with Withdraw), as is `pk-admin census review` or `census resolve`
-reopening it;
+first, with Withdraw);
 the check runs under the work order. The Entered by hand case keeps the
 Family's reviewed form from drawing the addition over an older change
 reopened under it, whose own answer would then be lost
@@ -3419,7 +3408,7 @@ change is made for it (a forward migration letting `entered` be followed
 by `withdrawn` could lift it later, #2041). A later Family response may still ask for the
 same field again; the open addition then says the Family has an open change
 of this field too, and accepting the Family's change (Accept or Edit, one by
-one, in bulk, or `pk-admin census review`) withdraws the open addition in
+one, or in bulk) withdraws the open addition in
 the same action, all or none, so the field never has two values waiting to
 be entered (#2041). Its dialog says so in a paragraph of its own under
 its body, in the error notice's look, so it is not missed ("This also
@@ -3435,8 +3424,7 @@ which the database records with the snapshot it came from: the baseline the
 refresh rules re-evaluate an open addition against once
 [#1689](https://github.com/epiphany40223/parishkit/issues/1689) ships. Until
 then a refresh leaves additions as they are. The downloads
-and `pk-admin report census` include additions; the other `pk-admin census`
-commands act on the Family's changes only.
+include additions.
 
 An addition is not a proposed change: proposals belong to the Family submit
 path. The Family's reviewed form draws a standing addition in its field,
@@ -3661,12 +3649,11 @@ re-checks the age on `pageshow`. A newer plan made in another tab or by
 another Administrator makes Apply refuse the older one
 (`publication_plan_superseded`), so the Administrator always confirms the
 newest check they have seen. No SQL guard or service checks this: the
-page's view checks it in Python, through one shared helper the command line
-uses too ([#1755](https://github.com/epiphany40223/parishkit/issues/1755)),
-before calling `confirm_and_publish`, so both refuse an older plan the same
-way (a command repeated with a key that already confirmed the plan returns
-that confirmation; see
-[Update ParishSoft commands](../admin-automation/spec.md#update-parishsoft-commands)).
+page's view checks it in Python, through one shared helper
+([#1755](https://github.com/epiphany40223/parishkit/issues/1755)), before
+calling `confirm_and_publish`, so the command line, which runs that view,
+refuses an older plan the same way (a confirmation repeated with a key that
+already confirmed the plan returns that confirmation).
 
 Once the run is queued the dialog closes and the page redraws in place: the
 plan's region shows the run's live status below the summary line
@@ -3805,11 +3792,9 @@ kill logs what was stopped, its limit and the time elapsed, and an
 ambiguous write after a crash is CRITICAL
 ([critical errors](../background-processing/spec.md#critical-errors-and-notification)).
 
-On the command line the same steps are `pk-admin census update-check`,
-`update-plan`, `update-confirm` and `update-rerun`, through the same
-services and checks
-([admin automation](../admin-automation/spec.md#update-parishsoft-commands),
-[#1755](https://github.com/epiphany40223/parishkit/issues/1755)).
+On the command line the same steps are the page's forms, through the
+[generic interface](../admin-automation/spec.md#generic-interface)
+([#1755](https://github.com/epiphany40223/parishkit/issues/1755)).
 
 #### Update page delivery
 
@@ -4010,9 +3995,6 @@ and neither is the current population with a refinement, which the page
 never sends. The Family hub's Financial tab and [Pledges](#pledges), which
 read the same selection, are lookups and worklists rather than population
 reports, so they read every responding Family, as before.
-`pk-admin report financial --scope` prints the summary of either
-population, and `pk-admin export financial` takes `scope=` among its
-filters.
 
 This report stays the financial stream's statistics page. Reviewing each
 pledge and entering it in ParishSoft is on [Pledges](#pledges).
@@ -4058,13 +4040,11 @@ columns for them.
 
 Readers of the same selection that show the Family's answer put it back in
 place of the values in force, with the Reviewer's value beside it as
-before: [Pledges](#pledges) and its downloads, `pk-admin pledges`, the
+before: [Pledges](#pledges) and its downloads, the
 Cannot contribute rows of [Limitations](#limitations) (an answer the
 Family gave, so an Edit above zero leaves it listed there), and the
 [Family hub's Financial tab](../admin-portal/spec.md#family-and-member-tabs),
 which reads it narrowed to the Family but with no value filter.
-`pk-admin report financial` prints this report's summary, so it counts the
-values in force.
 
 The other pledge totals use the values in force too, so they agree with
 this report ([#2202](https://github.com/epiphany40223/parishkit/issues/2202),
@@ -4076,8 +4056,7 @@ Archives already imported, and exports and captures already made, keep what
 they recorded, so no past campaign changes afterwards.
 
 The [campaign statistics](#campaign-statistics) (the dashboard's Current
-annual pledges tile, the Summary of its export and `pk-admin report
-participation`) count each Family's latest response with the annual pledge
+annual pledges tile and the Summary of its export) count each Family's latest response with the annual pledge
 in force: the Edit's amount while an Edit is in force on that response,
 found with the same selection as above, else the Family's own answer.
 Frozen migration 0184 reads it for them through a narrow definer that
@@ -4281,9 +4260,8 @@ review, Ignored); a pledge at a stage Limitations does not name (To enter
 by hand, Entered by hand, and any later Pledges stage such as Confirmed) is
 listed, and counted, under Every stage only, so a Cannot contribute answer
 that needs no work never shows in the default To review view. A Pledges read that cannot be shaped
-leaves these rows out with a logged warning rather than failing the page,
-and `pk-admin report limitations`, which prints only the summary, does not
-read them. The PDF's frame counts each kind on its own (Members, Families
+leaves these rows out with a logged warning rather than failing the
+page. The PDF's frame counts each kind on its own (Members, Families
 that cannot attend Mass, Families that cannot contribute financially), and
 the XLSX's Report information counts the Families table's rows as Family
 rows, since one Family can be listed for both.
@@ -4359,9 +4337,7 @@ for a Family the data no longer has, whose Family cell is then blank
 words Submitted in the parish's date format. A download is rendered in memory on the web
 connection under the interactive campaign read guard, not through the
 dedicated download pool, whose login cannot read the response and source
-data the report needs. `pk-admin export limitations` writes these same
-files through the same writer, every stage
-([admin automation](../admin-automation/spec.md#reports-and-exports)).
+data the report needs.
 
 Viewing and downloading are audited with the row count, the Show choice
 (`report_filter`, a closed word), whether the search box was used
