@@ -780,7 +780,8 @@ def test_ministry_requests_is_named_for_its_viewer(roles, name):
     source = Path(views.__file__).read_text(encoding="utf-8")
     assert source.count("page_name=_page_name(principal),") == 2
     template = _source("ministry-requests.html")
-    assert "<h1>{{ page_name }}</h1>" in template
+    # A converted page (#2767): its base draws the heading block in the h1.
+    assert "{% block heading %}{{ page_name }}{% endblock %}" in template
     assert _title("ministry-requests.html", {"page_name": page}) == name
     # A Follow-up request's "Return to" and its help.
     item = render_to_string(

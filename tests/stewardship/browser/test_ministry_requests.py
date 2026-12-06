@@ -192,9 +192,15 @@ def test_by_ministry_marks_for_staff_and_none_for_a_leader(page, component_origi
     # their Removed badge).
     for hidden in ("Not in ParishSoft", "Removed from this campaign"):
         assert hidden not in text
+    # A converted page (#2767): About this page leads the line under the
+    # heading, whose own line holds the Help slot.
     heading = page.locator("h1").bounding_box()
     control = summary.bounding_box()
-    assert control["y"] < heading["y"] + heading["height"]
+    assert control["y"] >= heading["y"] + heading["height"] - 1
+    assert page.evaluate(
+        "document.querySelector('.page-header-help').nextElementSibling"
+        ".matches('.heading-row')"
+    )
 
 
 def test_leaders_column_shows_each_ministrys_status_to_staff_only(

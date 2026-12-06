@@ -68,7 +68,7 @@ CONVERTED_GROUPS = {
         "review-wizard-page.html",
     ),
     # A3: the review worklists (#2767, #2768).
-    "worklists": (),
+    "worklists": ("ministry-requests.html",),
     # A4: Home (#2757).
     "home": (),
     # A5: the Reports pages (#2759, #2760).
