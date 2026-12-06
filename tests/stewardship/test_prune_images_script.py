@@ -35,7 +35,7 @@ OTHER = "docker.io/library/postgres"
 FAKE_DOCKER = textwrap.dedent(
     '''
     """A stand-in docker CLI for the prune script's tests."""
-    import json, os, sys
+    import json, os, sys, time
 
     state_path = os.environ["FAKE_DOCKER_STATE"]
     with open(state_path) as f:
@@ -105,6 +105,8 @@ FAKE_DOCKER = textwrap.dedent(
             json.dump(state, f)
         print("Deleted: " + args[2])
     elif args[:3] == ["builder", "prune", "--force"]:
+        if state.get("builder_hang"):
+            time.sleep(60)
         if state.get("builder_fail"):
             print("Error: builder unavailable", file=sys.stderr)
             sys.exit(1)
@@ -133,9 +135,10 @@ def ids(images):
     return {i["id"] for i in images}
 
 
-def run_prune(tmp_path, images, *args, containers=(), **extra):
+def run_prune(tmp_path, images, *args, containers=(), env=None, **extra):
     """Run the prune script with the stand-in docker.
 
+    `env` adds environment variables; `extra` goes into the fake's state.
     Returns (result, docker calls, the image IDs left on the fake host).
     """
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -166,6 +169,7 @@ def run_prune(tmp_path, images, *args, containers=(), **extra):
         "FAKE_DOCKER_STATE": str(state),
         "FAKE_DOCKER_CALLS": str(calls),
         "STEWARDSHIP_LOG_DIR": str(logs),
+        **(env or {}),
     }
     result = subprocess.run(
         ["bash", str(PRUNE), "--repo", REPO, *args],
@@ -320,6 +324,43 @@ def test_bad_options_are_usage_errors(tmp_path):
         result, calls, _ = run_prune(tmp_path / str(n), releases(), *args)
         assert result.returncode == 2, args
         assert calls == [], args
+    for value in ("0", "x", "86401"):
+        result, calls, _ = run_prune(
+            tmp_path / f"limit{value}",
+            releases(),
+            env={"STEWARDSHIP_PRUNE_CALL_TIMEOUT": value},
+        )
+        assert result.returncode == 2, value
+        assert "STEWARDSHIP_PRUNE_CALL_TIMEOUT" in result.stderr
+        assert calls == [], value
+
+
+def test_a_hung_docker_call_is_killed_and_logged(tmp_path):
+    """Each docker call has its own limit (#2671 F1, PS-R-012, PS-R-014).
+
+    A build cache prune that never ends is killed at the limit; the kill
+    is logged with what, the limit and the elapsed time, on stderr and in
+    the host log, and the run fails as for any failed prune.
+    """
+    rel = releases()
+    result, _, left = run_prune(
+        tmp_path,
+        rel,
+        "--keep",
+        "1",
+        containers=[rel[7]["id"]],
+        builder_hang=True,
+        env={"STEWARDSHIP_PRUNE_CALL_TIMEOUT": "1"},
+    )
+    assert result.returncode == 1
+    assert left == ids([rel[7], rel[6]])
+    # The removal's own output is captured, so the line may reach either.
+    output = result.stdout + result.stderr
+    line = "TIMEOUT: docker builder prune killed after "
+    assert line in output and "s (limit 1s)" in output
+    assert "WARNING: could not clear the build cache" in result.stdout
+    (log,) = (tmp_path / "logs").glob("stewardship-prune-*.log")
+    assert line in log.read_text()
 
 
 # ---------------------------------------------------------------------------

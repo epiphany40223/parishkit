@@ -23,6 +23,10 @@
 #   --dry-run          print what would be removed; remove nothing
 #   --keep-build-cache leave Docker's build cache alone
 #
+# STEWARDSHIP_PRUNE_CALL_TIMEOUT (seconds, 1-86400, default 600) limits each
+# docker call; the upgrade's own STEWARDSHIP_PRUNE_TIMEOUT bounds the whole
+# run from the laptop.
+#
 # What it keeps: every image a container on the host uses (running or
 # stopped, any project), every --protect image, every image that also
 # carries a reference outside REPO, and the N newest remaining release
@@ -62,6 +66,22 @@ done
 # about the replaced release leaves a recent rollback target on the host.
 [[ $keep =~ ^[1-9][0-9]?$ ]] || { echo "--keep must be 1-99; refusing." >&2; exit 2; }
 [[ $repo =~ ^[a-z0-9][a-z0-9./_-]*$ ]] || { echo "--repo must be a repository name; refusing." >&2; exit 2; }
+call_limit=${STEWARDSHIP_PRUNE_CALL_TIMEOUT:-600}
+if ! [[ $call_limit =~ ^[1-9][0-9]{0,4}$ ]] || [ "$call_limit" -gt 86400 ]; then
+    echo "STEWARDSHIP_PRUNE_CALL_TIMEOUT must be 1-86400 seconds; refusing." >&2
+    exit 2
+fi
+timeout_cmd=""
+for t in timeout gtimeout; do
+    if command -v "$t" >/dev/null 2>&1; then
+        timeout_cmd=$t
+        break
+    fi
+done
+[ -n "$timeout_cmd" ] || {
+    echo "No timeout command (GNU coreutils; on macOS: brew install coreutils); refusing." >&2
+    exit 2
+}
 
 logdir=${STEWARDSHIP_LOG_DIR:-/var/log}
 log=/dev/null
@@ -71,6 +91,22 @@ fi
 say() {
     # Print a line and keep it in the host log.
     printf '%s\n' "$*" | tee -a "$log"
+}
+
+docker() {
+    # Every docker call below has its own limit (PS-R-012): TERM at the
+    # limit, KILL 10 s later (PS-R-013). A kill is logged with what, the
+    # limit and the elapsed time (PS-R-014), to the host log and stderr
+    # (never into an ID or list captured from stdout). A hung daemon then
+    # fails the call, which the code below already treats as a failure.
+    # timeout runs the docker program from PATH, not this function.
+    local started=$SECONDS rc=0
+    "$timeout_cmd" --kill-after=10 "$call_limit" docker "$@" || rc=$?
+    if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $((SECONDS - started)) -ge "$call_limit" ]; }; then
+        printf '%s\n' "    TIMEOUT: docker $1 ${2-} killed after $((SECONDS - started))s (limit ${call_limit}s)" |
+            tee -a "$log" >&2
+    fi
+    return "$rc"
 }
 
 free_kb() {

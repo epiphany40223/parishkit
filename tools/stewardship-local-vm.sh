@@ -124,13 +124,14 @@ wait_until() {
 
 timed() {
     # timed LIMIT_SECONDS DESCRIPTION COMMAND...: run one command under a
-    # time limit. On the limit (exit 124) or any failure, log what ran, the
-    # limit and the elapsed time, then fail.
+    # time limit: TERM at the limit, KILL 30 s later if it is still running
+    # (PS-R-013). On the limit (exit 124, or 137 after the KILL) or any
+    # failure, log what ran, the limit and the elapsed time, then fail.
     local limit=$1 what=$2 started rc=0
     shift 2
     started=$(date -u +%s)
-    timeout "$limit" "$@" || rc=$?
-    if [ "$rc" -eq 124 ]; then
+    timeout --kill-after=30 "$limit" "$@" || rc=$?
+    if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $(( $(date -u +%s) - started )) -ge "$limit" ]; }; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
         return 1
     elif [ "$rc" -ne 0 ]; then
@@ -636,20 +637,22 @@ ENV
     step "1. Starting postgres and valkey"
     dependencies_up
     select_initial
+    # Each one-off step is bounded (PS-R-012), generously: a first
+    # migration on a slow VM takes minutes, not half an hour.
     step "2. database-roles"
-    "${dc0[@]}" run --rm -T database-provision database-roles \
-        --config "$services/database-provision.yaml" --confirm-deployment "$uuid" 2>&1 | tail -1
+    timed 1800 "database-roles" "${dc0[@]}" run --rm -T database-provision database-roles \
+        --config "$services/database-provision.yaml" --confirm-deployment "$uuid" 2>&1 | tail -n 2
     step "3. bootstrap prepare"
-    "${dc0[@]}" run --rm -T bootstrap bootstrap --config "$services/bootstrap.yaml" \
-        --phase prepare --deployment-id "$uuid" --admin-email "$admin" 2>&1 | tail -1
+    timed 1800 "bootstrap prepare" "${dc0[@]}" run --rm -T bootstrap bootstrap --config "$services/bootstrap.yaml" \
+        --phase prepare --deployment-id "$uuid" --admin-email "$admin" 2>&1 | tail -n 2
     step "4. migration"
-    "${dc0[@]}" run --rm -T migration 2>&1 | tail -1
+    timed 1800 "migration" "${dc0[@]}" run --rm -T migration 2>&1 | tail -n 2
     step "5. database-grants"
-    "${dc0[@]}" run --rm -T database-provision database-grants \
-        --config "$services/database-provision.yaml" --confirm-deployment "$uuid" 2>&1 | tail -1
+    timed 1800 "database-grants" "${dc0[@]}" run --rm -T database-provision database-grants \
+        --config "$services/database-provision.yaml" --confirm-deployment "$uuid" 2>&1 | tail -n 2
     step "6. bootstrap import"
-    "${dc0[@]}" run --rm -T bootstrap bootstrap --config "$services/bootstrap.yaml" \
-        --phase import --deployment-id "$uuid" --admin-email "$admin" 2>&1 | tail -1
+    timed 1800 "bootstrap import" "${dc0[@]}" run --rm -T bootstrap bootstrap --config "$services/bootstrap.yaml" \
+        --phase import --deployment-id "$uuid" --admin-email "$admin" 2>&1 | tail -n 2
     step "7. Starting the online services"
     start_services
     summary
@@ -964,18 +967,21 @@ write_meta() {
 phase="" phase_name="" phase_advice=""
 failure_note() {
     # A trap's message: to the terminal (and through tee to the log) while
-    # the tee is there, and to the log file directly when it is gone.
-    printf '%s\n' "$*" >&2 2>/dev/null || trap_note "$*"
+    # the tee is there, and to the log file directly when it is gone. The
+    # write runs in a subshell, so a SIGPIPE from a vanished reader ends
+    # only that subshell, never the trap (instead of ignoring SIGPIPE in
+    # the trap, which every service it restarts would inherit, PS-R-003).
+    (printf '%s\n' "$*") >&2 2>/dev/null || trap_note "$*"
 }
 
 snapshot_failed() {
     local rc=$1
     [ "$rc" -ne 0 ] || return 0
     [ -n "$phase" ] || return 0
-    # No errexit and SIGPIPE ignored, as in seed_failed: nothing may end
-    # this trap before the restart.
+    # No errexit, as in seed_failed: nothing may end this trap before the
+    # restart. Its output goes to the log file, and failure_note guards its
+    # one write to the terminal.
     set +e
-    trap '' PIPE
     if [ "$phase" = stopped ]; then
         if (set -e; start_services) >>"${log:-/dev/null}" 2>&1; then
             failure_note "FAILED: $phase_name (exit $rc); the root is unchanged and the services are running again."
@@ -1498,11 +1504,11 @@ seed_failed() {
     # `reseed` restores the post-setup snapshot and seeds afresh.
     local rc=$1 mode started=1
     [ "$rc" -ne 0 ] || return 0
-    # Nothing may end this trap before the restart: no errexit, SIGPIPE
-    # ignored, the restart before any output, and every message written to
-    # the log file directly (the tee to the laptop may be gone).
+    # Nothing may end this trap before the restart: no errexit, the restart
+    # before any output, and every message written to the log file directly
+    # (the tee to the laptop may be gone), so no write can raise SIGPIPE.
+    # SIGPIPE keeps its default: the services restarted here inherit it.
     set +e
-    trap '' PIPE
     mode=$(cat "$clock_dir/mode" 2>/dev/null || echo missing)
     if [ "$mode" = fake ]; then
         # A subshell with errexit: a failure inside start_services ends it
@@ -1724,10 +1730,10 @@ rehearse_stopped() {
     # The EXIT trap of a rehearsal. Restarting mail-dispatch comes first, so
     # nothing here can stand between a send-only run and its restart.
     local rc=$1 restarted=""
-    # No errexit and SIGPIPE ignored, the restart before any output, and the
-    # messages written to the log file directly (see trap_note).
+    # No errexit, the restart before any output, and the messages written
+    # to the log file directly (see trap_note), so no write can raise
+    # SIGPIPE; SIGPIPE keeps its default for what this restarts.
     set +e
-    trap '' PIPE
     if ! all_healthy mail-dispatch >/dev/null 2>&1; then
         if start_mail_dispatch >>"${log:-/dev/null}" 2>&1; then
             restarted="Started mail-dispatch again."
@@ -2162,16 +2168,26 @@ cmd_ca() {
     cat "$crt"
 }
 
-spike_label=""
+# This run's shard containers, by exact name, and the PIDs ($!) of the
+# timed jobs that run them.
+spike_names=() spike_pids=()
 spike_stopped() {
-    # Remove this run's shard containers that are still there; bounded and
-    # logged, never fatal (it also runs from the EXIT trap).
-    local -a ids=()
-    [ -n "$spike_label" ] || return 0
-    while IFS= read -r line; do [ -z "$line" ] || ids+=("$line"); done < <(
-        docker ps -aq --filter "label=$spike_label" 2>/dev/null)
-    [ "${#ids[@]}" -eq 0 ] ||
-        timed 60 "removing leftover spike shards" docker rm -f "${ids[@]}" >/dev/null || true
+    # Remove this run's shard containers that are still there, each by its
+    # exact name (PS-R-010), then wait for the shard jobs (PS-R-015);
+    # bounded and logged, never fatal (it also runs from the EXIT trap).
+    # A removed container ends its `docker run`, so the wait is short; at
+    # worst it lasts until each job's own limit.
+    local all name pid left=()
+    [ "${#spike_names[@]}" -gt 0 ] || return 0
+    all=$(timed 60 "listing containers for leftover spike shards" \
+        docker ps --all --format '{{.Names}}') || all=""
+    for name in "${spike_names[@]}"; do
+        if grep -qxF "$name" <<<"$all"; then left+=("$name"); fi
+    done
+    [ "${#left[@]}" -eq 0 ] ||
+        timed 60 "removing leftover spike shards" docker rm -f "${left[@]}" >/dev/null || true
+    for pid in ${spike_pids[@]+"${spike_pids[@]}"}; do wait "$pid" 2>/dev/null || true; done
+    spike_names=() spike_pids=()
 }
 
 cmd_spike() {
@@ -2180,7 +2196,7 @@ cmd_spike() {
     # network, so it reaches Caddy and Mailpit by name and is its own source
     # address; the report runs offline over the shard documents.
     local families=$1 sources=$2 during_send=$3 wait=$4 label=$5
-    local out since due started before after rc=0 shard pids=() failed=0
+    local out since due started before after rc=0 shard pid failed=0
     [[ $families =~ ^[0-9]+$ && $sources =~ ^[0-9]+$ && $during_send =~ ^[01]$ && $wait =~ ^[0-9]+$ ]] ||
         refuse "spike needs whole-number FAMILIES, SOURCES, DURING_SEND (0 or 1) and WAIT."
     [[ $label =~ ^[A-Za-z0-9._-]{1,40}$ ]] || refuse "spike LABEL must be 1-40 letters, digits, '.', '_' or '-'."
@@ -2215,13 +2231,15 @@ cmd_spike() {
     fi
     echo "    files: $out"
     chown -R 10001:10001 "$out"
-    # Every shard container carries this run's label, so an interrupted run
-    # (or a shard its time limit killed) leaves none behind.
-    spike_label="parishkit.local.spike=$label-$$"
+    # Every shard container has a name of its own (and this run's label),
+    # so an interrupted run (or a shard its time limit killed) leaves none
+    # behind: spike_stopped removes them by name and waits for their jobs.
     trap 'spike_stopped' EXIT
     for (( shard = 0; shard < sources; shard++ )); do
+        spike_names+=("parishkit-local-spike-$label-$$-$shard")
         timed $(( wait * 60 + 300 )) "spike shard $shard" \
-            docker run --rm --init --label "$spike_label" \
+            docker run --rm --init --name "${spike_names[shard]}" \
+            --label "parishkit.local.spike=$label-$$" \
             --user 10001:10001 --read-only --cap-drop ALL \
             --security-opt no-new-privileges:true --network "${project}_ingress" \
             --mount "type=bind,source=$out,target=/spike,readonly" "$IMAGE" \
@@ -2229,9 +2247,11 @@ cmd_spike() {
             --families "$families" --concurrency 4 --since "$since" \
             --wait-seconds $(( wait * 60 )) --ca-file /spike/root.crt \
             >"$out/shard-$shard.json" &
-        pids+=("$!")
+        spike_pids+=("$!")
     done
-    for pid in "${pids[@]}"; do wait "$pid" || failed=$((failed + 1)); done
+    for pid in "${spike_pids[@]}"; do wait "$pid" || failed=$((failed + 1)); done
+    # Every job is reaped; spike_stopped must not wait for them again.
+    spike_pids=()
     [ "$failed" -eq 0 ] || echo "    $failed of $sources shards failed; the report reads the rest." >&2
     after=$(psql_query "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")
     jq -n --arg label "$label" --arg image "$IMAGE" --argjson families "$families" \
