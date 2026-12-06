@@ -427,6 +427,7 @@ ul.notice-body { margin: 0; padding-inline-start: var(--s5); }
 .data-table dl.cell-pairs { display: grid; grid-template-columns: auto max-content; gap: .1rem var(--s2); margin: 0; }
 .data-table dl.cell-pairs dt { grid-column: 1; color: var(--text-muted); font-weight: 400; }
 .data-table dl.cell-pairs:not(.cell-counts) dt { white-space: nowrap; }
+.data-table dl.cell-counts dd { text-align: end; }
 .data-table dl.cell-pairs dd { grid-column: 2; margin: 0; white-space: nowrap; }
 
 /* ---- Samples ------------------------------------------------------------- */
