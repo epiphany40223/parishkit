@@ -21,7 +21,7 @@ WIDTHS = (320, 700, 1366)
 NARROW = (320, 700)
 SCHEMES = ("light", "dark")
 # The family's --surface-subtle, which the sidebar and top bar draw on.
-SUBTLE = {"light": "rgb(246, 247, 249)", "dark": "rgb(27, 30, 36)"}
+SUBTLE = {"light": "rgb(246, 247, 249)", "dark": "rgb(21, 23, 28)"}
 # A parish name with no break in it, wider than the sidebar.
 UNBROKEN = "SaintExampleOfTheVeryLongParishNameWithNoSpaceInIt" * 2
 # A product's own policy or stricter (UI-S-001).

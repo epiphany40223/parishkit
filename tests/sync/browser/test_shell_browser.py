@@ -142,8 +142,9 @@ def test_assets_load_under_the_policy_and_icons_render(page, app):
     assert failed == []
 
 
+# The family's --surface, which the page (html) draws on.
 @pytest.mark.parametrize(
-    "scheme, expected", [("light", "rgb(255, 255, 255)"), ("dark", "rgb(21, 23, 28)")]
+    "scheme, expected", [("light", "rgb(255, 255, 255)"), ("dark", "rgb(27, 30, 36)")]
 )
 def test_the_scheme_follows_the_device_without_script(
     browser_engine, app, scheme, expected

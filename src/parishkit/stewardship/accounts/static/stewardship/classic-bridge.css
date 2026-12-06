@@ -129,9 +129,9 @@ html.admin-document.admin-document .classic-body { --warning-border: #8f4a0b; }
   html.admin-document.admin-document[data-theme="dark"] {
     --ink: #e8eaee;
     --muted: #a6adb9;
-    --page: #15171c;
-    --paper: #15171c;
-    --paper-soft: #1b1e24;
+    --page: #1b1e24;
+    --paper: #1b1e24;
+    --paper-soft: #15171c;
     --border: #2c313a;
     --control-border: #6c7481;
     --accent: #5cc0b2;

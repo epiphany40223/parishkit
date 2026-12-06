@@ -20,9 +20,11 @@
 :root {
   color-scheme: light dark;
 
-  /* Surfaces: white work area, a cool-grey layer for chrome. */
-  --surface: light-dark(#ffffff, #15171c);
-  --surface-subtle: light-dark(#f6f7f9, #1b1e24);
+  /* Surfaces: white work area, a cool-grey layer for chrome. In both
+     schemes the chrome layer is darker than the work area, so cards and
+     panels on it read as raised (#2802). */
+  --surface: light-dark(#ffffff, #1b1e24);
+  --surface-subtle: light-dark(#f6f7f9, #15171c);
   --surface-sunken: light-dark(#f1f3f6, #20242b);
   --surface-hover: light-dark(#f2f4f7, #23272f);
   --border: light-dark(#e2e5ea, #2c313a);

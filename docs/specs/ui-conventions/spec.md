@@ -463,6 +463,10 @@ disagree on a number.
 - `--scrim` is declared on `::backdrop` as well as `:root`, in both
   sheets: a dialog's backdrop inherits nothing before Chrome 122, Safari
   17.4 and Firefox 120, so below them it would otherwise get no scrim.
+- `--surface-subtle` is darker than `--surface` in both schemes, so a
+  card or panel on the chrome layer reads as raised, never sunken
+  ([#2802](https://github.com/epiphany40223/parishkit/issues/2802)); a
+  test keeps that order.
 - Colours, type sizes, spacing, corner radii and control heights come
   from tokens only. Layout widths and small one-off offsets (a column's
   minimum width, a hairline nudge) may be literal values in `rem`.
