@@ -7,6 +7,7 @@ decisions, the stdlib-only predicate release evidence loads (#2208), and the
 workflow steps that read the outputs.
 """
 
+import functools
 import importlib.util
 import os
 import re
@@ -56,6 +57,33 @@ def stewardship_part(decision):
 def cached_closure(monkeypatch):
     """Reuse the browser closure test_quality_paths computed (several seconds)."""
     monkeypatch.setattr(paths, "browser_modules", lambda root: pinned.REACHABLE)
+
+
+# The unpatched closure function, kept before the fixture below replaces it.
+REAL_SYNC_MODULES = affected.sync_modules
+
+
+@functools.cache
+def checkout_sync_modules():
+    """The checkout's Sync import closure, computed once per session (#2785)."""
+    return REAL_SYNC_MODULES(ROOT)
+
+
+@pytest.fixture(autouse=True)
+def cached_sync_closure(monkeypatch):
+    """Compute the checkout's Sync closure once rather than in every case.
+
+    Every decide_paths(..., ROOT) call with shared Python walks and parses
+    Sync's whole import closure, a second or more each (#2785). Nothing here
+    edits the checkout, so one computation stands for them all. Any other
+    root, such as a test's synthetic tmp_path tree that it edits between
+    calls, still gets a fresh computation every time.
+    """
+
+    def sync_modules(root):
+        return checkout_sync_modules() if root == ROOT else REAL_SYNC_MODULES(root)
+
+    monkeypatch.setattr(affected, "sync_modules", sync_modules)
 
 
 @pytest.mark.parametrize("changed,expected", PINNED)
