@@ -57,9 +57,8 @@
 #   5. Cancel that pull request's unfinished pull_request CI runs on SHA, if
 #      any (usually the one that marking a draft ready started, #2451); the
 #      train's run is its evidence. Dispatched runs (merge or release
-#      evidence, backfills), pushes to main and tag runs are never
-#      cancelled: ci.yml's main-tree-evidence job is main's check, and it
-#      dispatches a full run when no run covers main's tree.
+#      evidence, the nightly run), pushes to main and tag runs are never
+#      cancelled: ci.yml's main-tree-evidence job is main's check.
 # Finally, compare the last pull request's merge commit with TRAIN under
 # the same rule (release_evidence.py covers): print TREE-EQUAL when the
 # trees are identical, TREE-COVERED when they differ only in paths the rule

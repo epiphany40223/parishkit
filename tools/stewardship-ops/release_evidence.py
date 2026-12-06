@@ -10,9 +10,10 @@ merged into main in the same order has main's tree under a different SHA.
 
 Both release.yml (independently, on every tag push) and release.sh (before
 it tags) ask this script which run decides, so the rule lives in one place.
-ci.yml's main-tree-evidence job (on every push to main, #158) and
-merge-train.sh (before a train merges) ask it the same question about main's
-head and a train head:
+ci.yml's main-tree-evidence job (on every push to main, #158),
+nightly-evidence.yml (before it dispatches its nightly full run on main,
+#2787; both through tools/ci/main-evidence.sh) and merge-train.sh (before a
+train merges) ask it the same question about main's head and a train head:
 
 - Only a full run of the product being released counts: a workflow_dispatch
   named exactly as FULL_RUN_TITLES lists for it ("CI (jobs: all)", which
@@ -36,7 +37,7 @@ head and a train head:
   (merge-train.sh): every product's paths and jobs count, so only docs-safe
   paths are ignored, only "CI (jobs: all)" counts and the run's own
   conclusion stands, exactly the rule before products existed. ci.yml's
-  main-tree-evidence instead asks each product in turn.
+  main-tree-evidence and the nightly check instead ask each product in turn.
 - A run whose commit cannot be read (not fetchable from the remote, such as
   a deleted train branch) and that is newer than any qualifying run decides
   as "unreadable", which callers refuse: it might have been a newer failure.

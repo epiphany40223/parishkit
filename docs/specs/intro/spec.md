@@ -569,10 +569,11 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   draft PR gets fast feedback only. A non-draft PR, including one just marked
   ready (#2451), runs the jobs its changes can affect; a manual dispatch runs
   the full suite by default. A push to `main` does not retest: its
-  `main-tree-evidence` job checks, for each product, that a successful full
-  run already covers `main`'s tree (normally the release train's) and
-  backfills only what none does (see
-  [Release trains](../../guides/stewardship-test-efficiency.md#release-trains)).
+  `main-tree-evidence` job reports, for each product, whether a successful
+  full run already covers `main`'s tree (normally the release train's), and
+  never dispatches one; a nightly workflow dispatches one full run on
+  `main`'s head of the products none covers (#2787; see
+  [Nightly evidence](../../guides/stewardship-test-efficiency.md#nightly-evidence)).
   The CI jobs are required status checks on `main`; protected auto-merge
   replaces the merge queue. PRs also enforce **DCO sign-off** through the
   repository DCO app. See

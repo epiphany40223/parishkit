@@ -741,9 +741,9 @@ def test_ci_cancels_only_superseded_pr_heads():
     Marking a draft ready starts a run (#2451), in the PR's group, so it
     supersedes the PR's draft run. A newer push to main cancels
     an older push's run, so only the last push of a train's merge burst runs
-    main-tree-evidence (#158); a dispatched full run, including the backfill
-    that job starts, has its own group and is never cancelled. No job may
-    override the workflow's group, or that debounce would not hold.
+    main-tree-evidence (#158); a dispatched full run, including the nightly
+    one (#2787), has its own group and is never cancelled, so no push can
+    withdraw its commit's evidence. No job may override the workflow's group.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     # PyYAML's YAML 1.1 resolver treats the Actions `on` key as a boolean.

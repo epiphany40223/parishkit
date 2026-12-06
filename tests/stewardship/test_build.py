@@ -4,6 +4,7 @@ import ast
 import functools
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -689,7 +690,9 @@ def test_release_gate_waits_for_a_pending_run(tmp_path):
 
 
 MAIN_CHECK = "main-tree-evidence"
-MAIN_CHECK_STEP = "Require a full CI run of main's tree"
+MAIN_CHECK_STEP = "Report full CI evidence for main's tree"
+MAIN_EVIDENCE = ROOT / "tools/ci/main-evidence.sh"
+NIGHTLY = ROOT / ".github/workflows/nightly-evidence.yml"
 
 
 def main_check():
@@ -701,243 +704,435 @@ def main_check():
 def test_a_push_to_main_only_checks_for_full_run_evidence():
     """A push to main runs one cheap job that asks the release gate's rule.
 
-    It needs no other job, installs nothing, and may dispatch a full run
-    after a debounce; the workflow's push concurrency group (pinned in
-    test_browser_ci.py) cancels it when a newer push arrives, so the job
-    sets no group of its own.
+    It needs no other job, installs nothing and never dispatches (#2787),
+    so it needs no actions: write; the workflow's push concurrency group
+    (pinned in test_browser_ci.py) cancels it when a newer push arrives.
     """
     job = main_check()
     assert "needs" not in job and "concurrency" not in job
-    assert job["permissions"] == {"contents": "read", "actions": "write"}
-    assert job["timeout-minutes"] == 25
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    assert job["timeout-minutes"] == 15
     checkout, step = job["steps"]
     assert checkout["uses"] == "actions/checkout@v4"
     assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}
     assert step["name"] == MAIN_CHECK_STEP
-    assert step["env"]["MAIN_COMMIT"] == "${{ github.sha }}"
-    assert step["env"]["DEBOUNCE_SECONDS"] == "300"
-    assert "python3 tools/stewardship-ops/release_evidence.py select" in step["run"]
-    assert '--commit "${MAIN_COMMIT}"' in step["run"]
-    assert '--product "${product}"' in step["run"]
+    assert step["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "MAIN_COMMIT": "${{ github.sha }}",
+    }
+    assert step["run"] == 'tools/ci/main-evidence.sh report "${MAIN_COMMIT}"'
+    assert os.access(MAIN_EVIDENCE, os.X_OK)
+    text = MAIN_EVIDENCE.read_text()
+    assert text.startswith("#!/usr/bin/env bash\n")
+    assert 'python3 "${evidence}" select' in text
+    assert '--commit "${commit}"' in text
+    assert '--product "${product}"' in text
 
 
-DISPATCH = "gh workflow run ci.yml --repo owner/repository --ref main -f jobs=all"
-WAIT = ["sleep 300", "git ls-remote origin refs/heads/main"]
+def test_ci_never_dispatches_after_a_merge():
+    """No ci.yml job dispatches a run or may (#2787): no backfill per merge.
+
+    The nightly evidence workflow dispatches main's full run instead.
+    """
+    text = (ROOT / ".github/workflows/ci.yml").read_text()
+    code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    assert not [line for line in code if "gh workflow run" in line]
+    ci = yaml.safe_load(text)
+    for name, job in ci["jobs"].items():
+        assert job.get("permissions", {}).get("actions") != "write", name
+
+
+def test_nightly_evidence_runs_once_a_night_before_the_release_cutoff():
+    """One scheduled check a night, plus the coordinator's dispatch (#2787).
+
+    06:23 UTC is at least an hour before the release cutoff (about 03:23 US
+    Eastern) in both EST and EDT. The dispatched ci.yml run has a unique,
+    never-cancelled group, so no push to main cancels it and withdraws its
+    commit's evidence; the checks themselves share one uncancelled group, so
+    a manual check during the scheduled one sees its dispatch.
+    """
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    workflow = yaml.safe_load(NIGHTLY.read_text())
+    # PyYAML's YAML 1.1 resolver treats the Actions `on` key as a boolean.
+    assert workflow[True] == {
+        "schedule": [{"cron": "23 6 * * *"}],
+        "workflow_dispatch": None,
+    }
+    cron = workflow[True]["schedule"][0]["cron"]
+    minute, hour = (int(field) for field in cron.split()[:2])
+    cutoff = 3 * 60 + 23
+    for month in (1, 7):
+        local = datetime(2027, month, 15, hour, minute, tzinfo=UTC).astimezone(
+            ZoneInfo("America/New_York")
+        )
+        assert 60 <= cutoff - (local.hour * 60 + local.minute) <= 120, local
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"] == {
+        "group": "nightly-evidence",
+        "cancel-in-progress": False,
+    }
+    (job,) = workflow["jobs"].values()
+    assert job["permissions"] == {"contents": "read", "actions": "write"}
+    checkout, step = job["steps"]
+    assert checkout["uses"] == "actions/checkout@v4"
+    assert checkout["with"] == {
+        "ref": "main",
+        "fetch-depth": 0,
+        "persist-credentials": False,
+    }
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert step["run"] == "tools/ci/main-evidence.sh nightly"
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert ci["concurrency"]["group"].endswith("|| github.run_id }}")
+    assert ci["concurrency"]["cancel-in-progress"] == (
+        "${{ github.event_name != 'workflow_dispatch' }}"
+    )
+
+
+def dispatch_call(product):
+    """The gh call that dispatches a full run of PRODUCT ("all" for every one)."""
+    return (
+        "gh workflow run ci.yml --repo owner/repository --ref main "
+        f"-f jobs=all -f product={product}"
+    )
+
+
+SLEEP = "sleep 10"
+LS_REMOTE = "git ls-remote origin refs/heads/main"
+FETCH = "git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main"
 NONE = ""
 PASSED = "7\tcompleted\tsuccess\tabc\t0\t1"
+FAILED = "7\tcompleted\tfailure\tabc\t0\t1"
+PENDING = "7\tin_progress\t-\tabc\t0\t1"
 GONE = "7\tunreadable\tsuccess\tgone\t0\t1"
 
+# Shell functions standing in for python3, git and gh in main-evidence.sh.
+# Each answers from a file, one line per call, the last line repeating:
+# answers-PRODUCT for python3's select (FAIL is a failed call) and heads for
+# git ls-remote (FAIL fails it; an empty line lists no main). Each call is
+# logged; python3 logs "PRODUCT COMMIT" to asked, git and gh to events.
+MAIN_EVIDENCE_STUBS = """
+next_answer() {
+  local answer
+  answer=$(head -n 1 "$1")
+  if [ "$(wc -l <"$1")" -gt 1 ]; then
+    tail -n +2 "$1" >"$1.next"
+    mv "$1.next" "$1"
+  fi
+  printf '%s\\n' "$answer"
+}
+python3() {
+  local product="" commit="" previous="" answer
+  for arg in "$@"; do
+    if [ "$previous" = --product ]; then product=$arg; fi
+    if [ "$previous" = --commit ]; then commit=$arg; fi
+    previous=$arg
+  done
+  echo "$product $commit" >>"$STUB_DIR/asked"
+  answer=$(next_answer "$STUB_DIR/answers-$product")
+  if [ "$answer" = FAIL ]; then return 1; fi
+  printf '%s\\n' "$answer"
+}
+git() {
+  local head
+  echo "git $*" >>"$STUB_DIR/events"
+  if [ "$1" = fetch ]; then
+    if [ "${FAKE_FETCH:-}" = FAIL ]; then return 1; fi
+    return 0
+  fi
+  head=$(next_answer "$STUB_DIR/heads")
+  if [ "$head" = FAIL ]; then return 128; fi
+  if [ -n "$head" ]; then printf '%s\\trefs/heads/main\\n' "$head"; fi
+}
+gh() {
+  echo "gh $*" >>"$STUB_DIR/events"
+  if [ "${FAKE_GH:-}" = FAIL ]; then return 1; fi
+}
+sleep() { echo "sleep $*" >>"$STUB_DIR/events"; }
+"""
 
-def run_main_check(tmp_path, stewardship, sync, main="abc"):
-    """Run main-tree-evidence's real step with each product's answers.
 
-    Shell functions stand in for python3 (each call for a product answers
-    that product's next selection, the last one repeating), git ls-remote
-    (main's head after the wait), gh and sleep, which record what they were
-    asked in order. Returns (result, events, the products asked in order).
+def run_main_evidence(tmp_path, args, stewardship, sync, heads=("abc",), env=None):
+    """Run tools/ci/main-evidence.sh with stubs; return (result, events, asked).
+
+    The script is sourced after the stubs, so its calls reach them, and it
+    keeps its own path for finding release_evidence.py.
     """
     for product, selections in (("stewardship", stewardship), ("sync", sync)):
         (tmp_path / f"answers-{product}").write_text(
             "".join(f"{line}\n" for line in selections)
         )
-    log = tmp_path / "events"
-    asked = tmp_path / "asked"
-    script = (
-        "python3() {\n"
-        '  local product="" previous=""\n'
-        '  for arg in "$@"; do\n'
-        '    if [ "$previous" = --product ]; then product=$arg; fi\n'
-        "    previous=$arg\n"
-        "  done\n"
-        f'  echo "$product" >>"{asked}"\n'
-        f'  answers="{tmp_path}/answers-$product"\n'
-        '  answer=$(head -n 1 "$answers")\n'
-        '  if [ "$(wc -l <"$answers")" -gt 1 ]; then\n'
-        '    tail -n +2 "$answers" >"$answers.next"\n'
-        '    mv "$answers.next" "$answers"\n'
-        "  fi\n"
-        # The answer FAIL is a failed release_evidence.py call.
-        '  if [ "$answer" = FAIL ]; then return 1; fi\n'
-        '  printf "%s\\n" "$answer"\n'
-        "}\n"
-        # FAKE_MAIN FAIL makes ls-remote fail; empty, list no main.
-        f'git() {{ echo "git $*" >>"{log}"; '
-        'if [ "$FAKE_MAIN" = FAIL ]; then return 128; fi; '
-        'if [ -n "$FAKE_MAIN" ]; then '
-        'printf "%s\\trefs/heads/main\\n" "$FAKE_MAIN"; fi; }\n'
-        f'gh() {{ echo "gh $*" >>"{log}"; }}\n'
-        f'sleep() {{ echo "sleep $*" >>"{log}"; }}\n' + main_check()["steps"][1]["run"]
-    )
+    (tmp_path / "heads").write_text("".join(f"{head}\n" for head in heads))
+    stubs = tmp_path / "stubs.sh"
+    stubs.write_text(MAIN_EVIDENCE_STUBS)
     result = subprocess.run(
-        ["bash", "-e", "-c", script],
+        [
+            "bash",
+            "-c",
+            '. "$STUBS"; . "$SCRIPT" "$@"',
+            "main-evidence.sh",
+            *args,
+        ],
         env={
             "PATH": os.environ["PATH"],
-            "MAIN_COMMIT": "abc",
-            "FAKE_MAIN": main,
-            "DEBOUNCE_SECONDS": "300",
+            "STUBS": str(stubs),
+            "SCRIPT": str(MAIN_EVIDENCE),
+            "STUB_DIR": str(tmp_path),
             "GITHUB_REPOSITORY": "owner/repository",
+            **(env or {}),
         },
         capture_output=True,
         text=True,
         timeout=30,
     )
-    events = log.read_text().splitlines() if log.exists() else []
-    return result, events, asked.read_text().split()
+    events = tmp_path / "events"
+    asked = tmp_path / "asked"
+    return (
+        result,
+        events.read_text().splitlines() if events.exists() else [],
+        asked.read_text().splitlines() if asked.exists() else [],
+    )
 
 
 @pytest.mark.parametrize(
-    "selections,main,code,message,events",
+    "selections,code,message",
     [
-        ([PASSED], "abc", 0, "full CI run 7 passed", []),
-        (["7\tcompleted\tsuccess\ttrain\t2\t1"], "abc", 0, "(2 paths differ", []),
-        (["7\tcompleted\tsuccess\tabc\t0\t2"], "abc", 0, "passed on attempt 2", []),
-        (["7\tcompleted\tfailure\tabc\t0\t1"], "abc", 1, "did not pass (failure)", []),
-        (["7\tcompleted\tcancelled\tabc\t0\t1"], "abc", 1, "did not pass (cancel", []),
+        ([PASSED], 0, "full CI run 7 passed"),
+        (["7\tcompleted\tsuccess\ttrain\t2\t1"], 0, "(2 paths differ"),
+        (["7\tcompleted\tsuccess\tabc\t0\t2"], 0, "passed on attempt 2"),
+        ([FAILED], 1, "did not pass (failure)"),
+        (["7\tcompleted\tcancelled\tabc\t0\t1"], 1, "did not pass (cancel"),
         # A pending run is noted, never waited for: its result is the signal.
-        (["7\tin_progress\t-\tabc\t0\t1"], "abc", 0, "::notice::stewardship: full", []),
-        (["7\tqueued\t-\ttrain\t0\t1"], "abc", 0, "is queued", []),
-        # No run: wait, then dispatch only if main is still this commit and
-        # still uncovered; one run covers both products.
-        (
-            [NONE],
-            "abc",
-            0,
-            "(CI (jobs: all)) was dispatched",
-            [*WAIT, f"{DISPATCH} -f product=all"],
-        ),
-        ([GONE], "abc", 0, "cannot be fetched", [*WAIT, f"{DISPATCH} -f product=all"]),
-        ([NONE], "newer", 0, "main has moved on to newer", WAIT),
-        ([NONE, PASSED], "abc", 0, "full CI run 7 passed", WAIT),
-        ([NONE, "7\tqueued\t-\tabc\t0\t1"], "abc", 0, "is queued", WAIT),
+        ([PENDING], 0, "::notice::stewardship: full"),
+        (["7\tqueued\t-\ttrain\t0\t1"], 0, "is queued"),
+        # No run: noted for the nightly run, never dispatched (#2787).
+        ([NONE], 0, "for stewardship sync yet. The nightly evidence run"),
+        ([GONE], 0, "cannot be fetched"),
     ],
 )
-def test_main_check_acts_on_the_deciding_run(
-    tmp_path, selections, main, code, message, events
-):
-    """Pass, note, fail, or debounce and dispatch, by the deciding run.
+def test_main_check_acts_on_the_deciding_run(tmp_path, selections, code, message):
+    """Pass, note or fail by the deciding run; never wait or dispatch.
 
     Both products get the same answers here, as they do from one
     "CI (jobs: all)" run; the per-product cases follow.
     """
-    result, logged, asked = run_main_check(tmp_path, selections, selections, main)
+    result, events, asked = run_main_evidence(
+        tmp_path, ["report", "abc"], selections, selections
+    )
     assert result.returncode == code, result.stdout + result.stderr
     assert message in result.stdout
-    assert logged == events
-    assert asked[:2] == ["stewardship", "sync"]
+    assert events == []
+    assert asked == ["stewardship abc", "sync abc"]
 
 
 @pytest.mark.parametrize(
-    "stewardship,sync,code,dispatched",
+    "stewardship,sync,code,message",
     [
-        # A Sync-only push: Stewardship's run still covers main's tree, so
-        # only Sync's jobs run (#2208).
-        ([PASSED], [NONE], 0, "sync"),
-        ([NONE], [PASSED], 0, "stewardship"),
+        # A Sync-only push: Stewardship's run still covers main's tree.
+        ([PASSED], [NONE], 0, "at abc for sync yet"),
+        ([NONE], [PASSED], 0, "at abc for stewardship yet"),
+        ([PENDING], [NONE], 0, "at abc for sync yet"),
         # The deciding run failed only for Sync: the job fails, naming Sync.
-        ([PASSED], ["7\tcompleted\tfailure\tabc\t0\t1"], 1, None),
-        # A pending product is covered; only the missing one is dispatched.
-        (["7\tin_progress\t-\tabc\t0\t1"], [NONE], 0, "sync"),
-        # Both missing at first, only Sync after the wait: only Sync's jobs
-        # run, as the re-check decides what is dispatched.
-        ([NONE, PASSED], [NONE], 0, "sync"),
-        # Both failed: the job fails without waiting or dispatching.
+        ([PASSED], [FAILED], 1, "newest sync full CI run"),
+        # A failure also names what no run covers.
+        ([FAILED], [NONE], 1, "for sync either"),
+        ([FAILED], [FAILED], 1, "newest stewardship full CI run"),
+        # A failed lookup is never read as "no run".
+        ([PASSED], ["FAIL"], 1, "Cannot look up the sync full CI run"),
+        ([NONE], ["FAIL"], 1, "Cannot look up the sync full CI run"),
+    ],
+)
+def test_main_check_covers_each_product(tmp_path, stewardship, sync, code, message):
+    """Every product is asked; none is dispatched, whatever the answers."""
+    result, events, asked = run_main_evidence(
+        tmp_path, ["report", "abc"], stewardship, sync
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert message in result.stdout
+    assert events == []
+    assert asked == ["stewardship abc", "sync abc"]
+
+
+def test_main_evidence_passes_shellcheck():
+    """main-evidence.sh passes shellcheck at default severity, as ops scripts do."""
+    assert subprocess.run(["bash", "-n", str(MAIN_EVIDENCE)]).returncode == 0
+    if shutil.which("shellcheck") is None:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("the CI runner lacks shellcheck")
+        pytest.skip("shellcheck is not installed")
+    result = subprocess.run(
+        ["shellcheck", "-s", "bash", str(MAIN_EVIDENCE)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "args", [[], ["report"], ["report", "a", "b"], ["nightly", "x"], ["backfill"]]
+)
+def test_main_evidence_refuses_unknown_usage(tmp_path, args):
+    """A wrong mode or argument count does nothing but print the usage."""
+    result, events, asked = run_main_evidence(tmp_path, args, [PASSED], [PASSED])
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "usage:" in result.stderr
+    assert (events, asked) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "stewardship,sync",
+    [
+        # Every product covered, passed or pending: no second run, which as
+        # the newest would decide and could withdraw the evidence.
+        ([PASSED], [PASSED]),
+        ([PENDING], [PASSED]),
+        (["7\tqueued\t-\ttrain\t0\t1"], ["7\tqueued\t-\ttrain\t0\t1"]),
+    ],
+)
+def test_nightly_skips_a_covered_head(tmp_path, stewardship, sync):
+    """A head every product's evidence covers gets no nightly run."""
+    result, events, asked = run_main_evidence(tmp_path, ["nightly"], stewardship, sync)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "no nightly run is needed" in result.stdout
+    assert events == [LS_REMOTE, FETCH]
+    assert asked == ["stewardship abc", "sync abc"]
+
+
+@pytest.mark.parametrize(
+    "stewardship,sync,product,title",
+    [
+        # The second answer is the dispatched run, listed at the first poll.
+        ([NONE, PENDING], [NONE, PENDING], "all", "CI (jobs: all)"),
+        ([GONE, PENDING], [GONE, PENDING], "all", "CI (jobs: all)"),
+        # Only the uncovered product runs: a "CI (jobs: all)" run would also
+        # become the covered product's deciding run and could withdraw or
+        # delay its evidence mid-release.
+        ([PASSED], [NONE, PENDING], "sync", "CI (sync: all)"),
+        ([NONE, PENDING], [PENDING], "stewardship", "CI (stewardship: all)"),
+    ],
+)
+def test_nightly_dispatches_only_the_uncovered_products(
+    tmp_path, stewardship, sync, product, title
+):
+    """An uncovered head gets one dispatch on main, of what no run covers."""
+    result, events, asked = run_main_evidence(tmp_path, ["nightly"], stewardship, sync)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"({title}) was dispatched on main" in result.stdout
+    assert "not listed yet" not in result.stdout
+    assert events == [LS_REMOTE, FETCH, LS_REMOTE, dispatch_call(product), SLEEP]
+    assert asked == ["stewardship abc", "sync abc"] * 2
+
+
+def test_nightly_warns_when_its_run_is_not_listed(tmp_path):
+    """A dispatched run that never shows up is waited for, then warned about."""
+    result, events, _ = run_main_evidence(tmp_path, ["nightly"], [NONE], [NONE])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "::warning::The dispatched run is not listed yet" in result.stdout
+    assert events == [LS_REMOTE, FETCH, LS_REMOTE, dispatch_call("all")] + [SLEEP] * 6
+
+
+def test_nightly_fails_a_dispatch_gh_refuses(tmp_path):
+    """A failed gh workflow run fails the check with an annotation."""
+    result, events, _ = run_main_evidence(
+        tmp_path, ["nightly"], [NONE], [NONE], env={"FAKE_GH": "FAIL"}
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "::error::Cannot dispatch the nightly full CI run (CI (jobs: all))" in (
+        result.stdout
+    )
+    assert events == [LS_REMOTE, FETCH, LS_REMOTE, dispatch_call("all")]
+
+
+@pytest.mark.parametrize(
+    "stewardship,sync,message,dispatched",
+    [
+        ([FAILED], [PASSED], "newest stewardship full CI run", None),
+        ([PASSED], [FAILED], "newest sync full CI run", None),
+        # A failed product gets no run (a retry could hide a real failure),
+        # but the other, uncovered product still gets its own.
+        ([FAILED], [NONE, PENDING], "no nightly run was dispatched for it", "sync"),
         (
-            ["7\tcompleted\tfailure\tabc\t0\t1"],
-            ["7\tcompleted\tfailure\tabc\t0\t1"],
-            1,
-            None,
+            [NONE, PENDING],
+            ["FAIL"],
+            "Cannot look up the sync full CI run",
+            "stewardship",
         ),
     ],
 )
-def test_main_check_covers_each_product(tmp_path, stewardship, sync, code, dispatched):
-    """Every product needs a covering run; only an uncovered one is dispatched."""
-    result, logged, _ = run_main_check(tmp_path, stewardship, sync)
-    assert result.returncode == code, result.stdout + result.stderr
-    if dispatched is None:
-        assert logged == []
-        assert "full CI run of main's tree" in result.stdout
-
-    else:
-        assert logged == [*WAIT, f"{DISPATCH} -f product={dispatched}"]
-        assert f"(CI ({dispatched}: all)) was dispatched" in result.stdout
-
-
-@pytest.mark.parametrize(
-    ("sync", "logged_after_wait"),
-    [
-        # Sync was covered meanwhile: nothing to dispatch, the job fails.
-        ([NONE, PASSED], []),
-        # Sync is still uncovered: it is backfilled, then the job fails.
-        ([NONE], [f"{DISPATCH} -f product=sync"]),
-    ],
-)
-def test_main_check_fails_a_run_that_went_red_during_the_wait(
-    tmp_path, sync, logged_after_wait
+def test_nightly_refuses_to_retest_a_failed_tree(
+    tmp_path, stewardship, sync, message, dispatched
 ):
-    """A pending run that completed red during the wait still fails the job."""
-    stewardship = ["7\tin_progress\t-\tabc\t0\t1", "7\tcompleted\tfailure\tabc\t0\t1"]
-    result, logged, _ = run_main_check(tmp_path, stewardship, sync)
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert logged == [*WAIT, *logged_after_wait]
-
-
-def test_main_check_reports_a_failure_before_any_wait(tmp_path):
-    """A failed product ends the job at once, naming what is also uncovered.
-
-    No wait (which a newer push could cancel, turning red to grey) and no
-    backfill of the other product until a human re-runs it.
-    """
-    failed = "7\tcompleted\tfailure\tabc\t0\t1"
-    result, logged, asked = run_main_check(tmp_path, [failed], [NONE])
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert logged == []
-    assert asked == ["stewardship", "sync"]
-    assert "for sync either" in result.stdout
-
-
-@pytest.mark.parametrize(
-    ("main", "message"),
-    [("FAIL", "Cannot read main's head"), ("", "origin reports no main branch")],
-)
-def test_main_check_fails_when_mains_head_cannot_be_read(tmp_path, main, message):
-    """An unreadable head after the wait fails; it never reads as moved on."""
-    result, logged, _ = run_main_check(tmp_path, [NONE], [NONE], main=main)
+    """A failed deciding run or lookup fails the check and gets no run."""
+    result, events, _ = run_main_evidence(tmp_path, ["nightly"], stewardship, sync)
     assert result.returncode == 1, result.stdout + result.stderr
     assert message in result.stdout
-    assert "moved on" not in result.stdout
-    assert logged == WAIT
+    after = [] if dispatched is None else [LS_REMOTE, dispatch_call(dispatched), SLEEP]
+    assert events == [LS_REMOTE, FETCH, *after]
 
 
-@pytest.mark.parametrize("stewardship", [PASSED, NONE])
-def test_main_check_fails_when_one_products_lookup_fails(tmp_path, stewardship):
-    """One product's failed lookup fails the job at once, whatever the other's.
+@pytest.mark.parametrize(
+    "stewardship,sync,product",
+    [
+        ([PASSED], [NONE], "sync"),
+        ([NONE], [PENDING], "stewardship"),
+        ([NONE], [NONE], "all"),
+    ],
+)
+def test_main_check_names_the_dispatch_that_would_cover(
+    tmp_path, stewardship, sync, product
+):
+    """The report's notice names the one-product dispatch when one is missing."""
+    result, _, _ = run_main_evidence(tmp_path, ["report", "abc"], stewardship, sync)
+    assert result.returncode == 0, result.stdout + result.stderr
+    command = f"gh workflow run ci.yml --ref main -f jobs=all -f product={product}"
+    assert command in result.stdout
 
-    It is never read as "no run" (which would backfill it instead).
+
+def test_nightly_checks_a_head_that_moved_during_the_check(tmp_path):
+    """A dispatch tests main's head when it runs, so a moved head is re-checked.
+
+    The new head is covered here, so nothing is dispatched for either.
     """
-    result, logged, _ = run_main_check(tmp_path, [stewardship], ["FAIL"])
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert "Cannot look up the sync full CI run" in result.stdout
-    assert logged == []
+    result, events, asked = run_main_evidence(
+        tmp_path, ["nightly"], [NONE, PASSED], [NONE, PASSED], heads=("abc", "new")
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "main moved from abc to new during the check" in result.stdout
+    assert events == [LS_REMOTE, FETCH, LS_REMOTE, LS_REMOTE, FETCH]
+    assert asked == ["stewardship abc", "sync abc", "stewardship new", "sync new"]
 
 
-def test_main_check_refuses_a_failed_lookup():
-    """A failed release_evidence.py call fails the job and dispatches nothing."""
-    job = main_check()["steps"][1]["run"]
-    result = subprocess.run(
-        ["bash", "-e", "-c", "python3() { return 1; }\ngh() { echo gh; }\n" + job],
-        env={
-            "PATH": os.environ["PATH"],
-            "MAIN_COMMIT": "abc",
-            "DEBOUNCE_SECONDS": "300",
-            "GITHUB_REPOSITORY": "owner/repository",
-        },
-        capture_output=True,
-        text=True,
-        timeout=30,
+def test_nightly_gives_up_when_main_keeps_moving(tmp_path):
+    """Three moved heads in a row fail the check without dispatching."""
+    heads = ("a", "b", "c", "d", "e", "f")
+    result, events, _ = run_main_evidence(
+        tmp_path, ["nightly"], [NONE], [NONE], heads=heads
     )
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "Cannot look up the stewardship full CI run" in result.stdout
-    assert "gh" not in result.stdout.split()
+    assert "main kept moving" in result.stdout
+    assert events == [LS_REMOTE, FETCH, LS_REMOTE] * 3
+
+
+@pytest.mark.parametrize(
+    "heads,env,message,events",
+    [
+        (("FAIL",), {}, "Cannot read main's head", [LS_REMOTE]),
+        (("",), {}, "origin reports no main branch", [LS_REMOTE]),
+        (("abc",), {"FAKE_FETCH": "FAIL"}, "Cannot fetch main", [LS_REMOTE, FETCH]),
+        # The second read, just before the dispatch, fails: no dispatch.
+        (("abc", "FAIL"), {}, "Cannot read main's head", [LS_REMOTE, FETCH, LS_REMOTE]),
+    ],
+)
+def test_nightly_fails_when_main_cannot_be_read(tmp_path, heads, env, message, events):
+    """An unreadable main fails the check; it never reads as moved or covered."""
+    result, logged, _ = run_main_evidence(
+        tmp_path, ["nightly"], [NONE], [NONE], heads=heads, env=env
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert message in result.stdout
+    assert logged == events
 
 
 @pytest.mark.parametrize("lock", ["stewardship.txt", "dev.txt"])

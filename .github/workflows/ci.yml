@@ -7,10 +7,11 @@ name: CI
 # draft run left the gates red. That run is an ordinary ready-PR run (event
 # pull_request, draft false), and it supersedes the PR's draft run through
 # the concurrency group below.
-# A push to main runs only main-tree-evidence (#158): main may rest only on a
-# tree that a successful full run already tested, normally a release train's
-# run, so the push is checked rather than retested, and a full run is
-# dispatched only when no run covers the tree. A manual dispatch runs the full
+# A push to main runs only main-tree-evidence (#158): main's tree is normally
+# one a successful full run already tested, a release train's run, so the
+# push is checked rather than retested. A tree no run covers waits for the
+# one full run nightly-evidence.yml dispatches on main's head each night
+# (#2787), or for a coordinator's dispatch. A manual dispatch runs the full
 # suite on any ref by default, and releases require that full run on the
 # tagged tree, apart from docs (#662). Ready PRs, and dispatches that
 # explicitly ask for "affected" jobs, skip the heavy job groups their changed
@@ -64,9 +65,11 @@ permissions:
 
 # Superseded PR heads cannot satisfy the final-head gate, and an older main
 # push is superseded by a newer one, so stop spending runner time on them:
-# only the last push of a train's merge burst checks main's tree. Manual full
-# runs (release evidence, and a backfill main-tree-evidence dispatches) keep
-# unique, uncancelled groups.
+# only the last push of a train's merge burst checks main's tree. Dispatched
+# full runs (release evidence, the nightly run nightly-evidence.yml
+# dispatches, #2787, and any coordinator's) keep unique, uncancelled groups,
+# so no push can cancel one: a cancelled newest full run would withdraw its
+# commit's evidence.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
@@ -621,7 +624,7 @@ jobs:
           echo 'Full validation requires successful preflight and all container scenarios.'
           # A ready PR, or a dispatch that asked for affected jobs only, may
           # skip a job its changed paths cannot affect, and a Sync-only
-          # dispatch on main (main-tree-evidence's backfill) skips
+          # dispatch on main (on-demand Sync evidence, #2787) skips
           # Stewardship's jobs (#2208); nothing else may. A Sync-only
           # dispatch skips them whatever its paths, so on a branch it would
           # turn these checks green for a change that affects Stewardship.
@@ -801,7 +804,7 @@ jobs:
           echo 'Full validation requires successful preflight and every browser engine.'
           # A ready PR, or a dispatch that asked for affected jobs only, may
           # skip a job its changed paths cannot affect, and a Sync-only
-          # dispatch on main (main-tree-evidence's backfill) skips
+          # dispatch on main (on-demand Sync evidence, #2787) skips
           # Stewardship's jobs (#2208); nothing else may. A Sync-only
           # dispatch skips them whatever its paths, so on a branch it would
           # turn these checks green for a change that affects Stewardship.
@@ -969,7 +972,7 @@ jobs:
           echo 'Full validation requires successful preflight and all database shards.'
           # A ready PR, or a dispatch that asked for affected jobs only, may
           # skip a job its changed paths cannot affect, and a Sync-only
-          # dispatch on main (main-tree-evidence's backfill) skips
+          # dispatch on main (on-demand Sync evidence, #2787) skips
           # Stewardship's jobs (#2208); nothing else may. A Sync-only
           # dispatch skips them whatever its paths, so on a branch it would
           # turn these checks green for a change that affects Stewardship.
@@ -1044,8 +1047,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # main may rest only on a tree that, for each product, a successful full
-  # CI run of that product covers: the release gate's rule, which
+  # Reports whether, for each product, a successful full CI run of that
+  # product covers main's tree: the release gate's rule, which
   # release_evidence.py holds for both (#158, #662), applied per product
   # (#2208): a run on an identical tree, or one differing only in docs-safe
   # paths or the other product's own, whose product and shared jobs ran and
@@ -1053,26 +1056,22 @@ jobs:
   # covers main's tree, so this costs about a runner-minute. It fails when
   # the deciding run did not pass (a re-run would hide a real failure; a
   # human decides) and only notes a pending one, whose own result is the
-  # signal.
-  # When no run covers the tree it waits DEBOUNCE_SECONDS first: a newer
-  # push in the same concurrency group cancels this job during the wait, so
-  # an intermediate commit of a slow train merge never dispatches. Only when
-  # main is still this commit and still uncovered does it dispatch a full
-  # run on main, whose result then lands on this commit. A dispatched run
-  # has a unique group, so no push cancels it.
+  # signal, or a tree no run covers yet. It never dispatches (#2787):
+  # nightly-evidence.yml dispatches one full run on main's head a night
+  # instead of a backfill after every merge. tools/ci/main-evidence.sh
+  # holds both checks.
   main-tree-evidence:
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
-    # About a minute normally; DEBOUNCE_SECONDS more before a dispatch. Up to
-    # four selects run (each product, before and after the debounce); each
-    # call inside one has release_evidence.py's own gh and git limits, but a
+    # About a minute normally. Two selects run (one per product); each call
+    # inside one has release_evidence.py's own gh and git limits, but a
     # select has no overall bound, so this is a heuristic allowance for a
     # slow GitHub, not a derived bound (#2208).
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       contents: read
-      # gh workflow run, for the backfill full run.
-      actions: write
+      # gh run list and gh run view, for the candidate runs.
+      actions: read
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -1083,109 +1082,8 @@ jobs:
 
       # The runner's own python3 suffices: release_evidence.py needs only the
       # standard library, git and gh, so no setup or install time is spent.
-      - name: Require a full CI run of main's tree
+      - name: Report full CI evidence for main's tree
         env:
           GH_TOKEN: ${{ github.token }}
           MAIN_COMMIT: ${{ github.sha }}
-          DEBOUNCE_SECONDS: "300"
-        run: |
-          # Each product's own release rule (#2208) names the full run that
-          # decides for main's head. A product's run may ignore the other
-          # product's own paths and failed jobs, so a Sync-only push needs
-          # only a Sync run, and every product's jobs must pass in the run
-          # that decides for it. test_release_evidence.py pins this list to
-          # release_evidence.py's PRODUCTS.
-          products="stewardship sync"
-          # decide P returns 0 when a run covers P's tree (passed, or pending:
-          # its own result is the signal), 1 when the deciding run did not
-          # pass for P (or the lookup failed), and 2 when no run covers it.
-          decide() {
-            local product="$1" selection run status conclusion head docs run_attempt
-            # Assigned first: decide runs where set -e does not stop a failure.
-            selection="$(python3 tools/stewardship-ops/release_evidence.py select \
-              --product "${product}" --repo "${GITHUB_REPOSITORY}" --commit "${MAIN_COMMIT}")" || {
-              echo "::error::Cannot look up the ${product} full CI run for main's tree; re-run this job."
-              return 1
-            }
-            read -r run status conclusion head docs run_attempt <<<"${selection:-}" || true
-            case "${status:-}" in
-              completed)
-                if test "${conclusion}" = success; then
-                  echo "${product}: full CI run ${run} passed on ${head}, which has main's tree (${docs} paths differ, none outside the docs-safe paths and those owned by another product)."
-                  if test "${run_attempt:-1}" -gt 1; then
-                    echo "::warning::Full CI run ${run} passed on attempt ${run_attempt}: failed jobs were re-run before it passed."
-                  fi
-                  return 0
-                fi
-                echo "::error::The newest ${product} full CI run of main's tree, run ${run} on ${head}, did not pass (${conclusion}). Fix main, or re-run that run or dispatch a full run on main if the failure was not real, then re-run this job."
-                return 1 ;;
-              "" | unreadable)
-                if test "${status:-}" = unreadable; then
-                  echo "Full CI run ${run} is newer than any qualifying ${product} run, but its commit ${head} cannot be fetched."
-                fi
-                return 2 ;;
-              *)
-                echo "::notice::${product}: full CI run ${run} on ${head}, which covers main's tree, is ${status}; its own result is this commit's evidence."
-                return 0 ;;
-            esac
-          }
-          # Set failed (0 or 1) and missing (the products no run covers).
-          check() {
-            local product result
-            failed=0 missing=""
-            for product in ${products}; do
-              result=0
-              decide "${product}" || result=$?
-              case "${result}" in
-                1) failed=1 ;;
-                2) missing="${missing:+${missing} }${product}" ;;
-              esac
-            done
-          }
-          check
-          # A failure ends the job at once, as before products: waiting
-          # would let a newer push cancel it, turning red into grey. The
-          # re-run a human makes after fixing main backfills what is still
-          # uncovered.
-          if test "${failed}" = 1; then
-            if test -n "${missing}"; then
-              echo "No full CI run covers main's tree for ${missing} either; re-running this job after the fix dispatches one."
-            fi
-            exit 1
-          fi
-          if test -z "${missing}"; then
-            exit 0
-          fi
-          echo "No full CI run covers main's tree at ${MAIN_COMMIT} for ${missing}; waiting ${DEBOUNCE_SECONDS} s for a newer push before dispatching one."
-          sleep "${DEBOUNCE_SECONDS}"
-          # A newer push's check owns a newer head; a dispatch from here
-          # would test that head, not this one.
-          # Assigned first, so a failed ls-remote fails the job instead of
-          # reading as "moved on" with no backfill.
-          heads="$(git ls-remote origin refs/heads/main)" || {
-            echo "::error::Cannot read main's head from origin; re-run this job."
-            exit 1
-          }
-          current="$(printf '%s\n' "${heads}" | cut -f1)"
-          if test -z "${current}"; then
-            echo "::error::origin reports no main branch; re-run this job."
-            exit 1
-          fi
-          if test "${current}" != "${MAIN_COMMIT}"; then
-            echo "main has moved on to ${current}; the check of that push decides."
-            exit 0
-          fi
-          # A run may have been dispatched, or finished, meanwhile.
-          check
-          if test -z "${missing}"; then
-            exit "${failed}"
-          fi
-          # Only one uncovered product's jobs run; one run of every
-          # product covers two or more.
-          case "${missing}" in
-            *" "*) product=all title="CI (jobs: all)" ;;
-            *) product="${missing}" title="CI (${missing}: all)" ;;
-          esac
-          gh workflow run ci.yml --repo "${GITHUB_REPOSITORY}" --ref main -f jobs=all -f product="${product}"
-          echo "::warning::No successful full CI run covers main's tree at ${MAIN_COMMIT} for ${missing}, so a full CI run (${title}) was dispatched on main; its result is this commit's evidence."
-          exit "${failed}"
+        run: tools/ci/main-evidence.sh report "${MAIN_COMMIT}"

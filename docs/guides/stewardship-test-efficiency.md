@@ -18,13 +18,14 @@ when checking out a `pull_request` event, but do
 not automatically rerun for every later change to `main`. The repository does
 not require branches to be up to date, so two PRs that each passed against an
 older base can still combine into a regression. The
-[release-train policy](#release-trains) closes that gap: `main` may rest only
-on a tree that a successful full run already tested, which release trains
+[release-train policy](#release-trains) closes that gap: a release ships only
+a tree that a successful full run already tested, which release trains
 provide by testing the integrated tree before anything merges
 ([#158](https://github.com/epiphany40223/parishkit/issues/158)). A push to
 `main` therefore does not rerun the suite. Its only job, `main-tree-evidence`,
-checks that a full run covers `main`'s tree and dispatches one on `main` when
-none does. Ready PRs, including one just marked ready
+reports whether a full run covers `main`'s tree; a tree none covers gets one
+full run each night (see [Nightly evidence](#nightly-evidence),
+[#2787](https://github.com/epiphany40223/parishkit/issues/2787)). Ready PRs, including one just marked ready
 ([#2451](https://github.com/epiphany40223/parishkit/issues/2451)), run the
 jobs their changes can affect (see
 [path-based job skipping](#path-based-job-skipping)); the full suite runs, by
@@ -231,8 +232,9 @@ runs everything.
 
 A `product` input (`all`, the default, which runs every product, or
 `stewardship` or `sync`, which run only that product's jobs, #2208) exists
-for `main`'s backfill: `main-tree-evidence` dispatches one-product runs. To
-narrow a branch's run, use `jobs=affected`, which skips only what its
+for on-demand evidence on `main`:
+`gh workflow run ci.yml --ref main -f jobs=all -f product=sync` is a
+Sync-only full run, which Sync's release accepts. To narrow a branch's run, use `jobs=affected`, which skips only what its
 changed paths cannot affect. A `stewardship` dispatch of a branch is
 allowed: it runs every Stewardship job and is a full Stewardship run (its
 `CI (stewardship: all)` title is Stewardship evidence), and it only skips
@@ -336,7 +338,7 @@ is identical to the tagged commit's, or differs only in docs-safe paths
 ([#662](https://github.com/epiphany40223/parishkit/issues/662)), or, for one
 product's release, also in the other product's own paths, and that run's own
 product jobs must have passed (see below). That commit
-need not be an ancestor of the tag: after a nightly train head passes one full
+need not be an ancestor of the tag: after a release train's head passes one full
 run and its PRs merge into `main` in the same order, `main` has the same tree
 under a new SHA, and the release reuses the train's run instead of paying for
 the whole suite again. A documentation change merged after a fully tested
@@ -409,11 +411,11 @@ Landing a release train is not a release, so `merge-train.sh` asks
 `select --product all`: every product's paths and jobs count, only
 docs-safe paths are ignored, and only `CI (jobs: all)` counts, so a train
 that breaks `sync-tests` is refused. `main-tree-evidence` instead asks each
-product in turn and needs every product covered (see
-[Release trains](#release-trains)): a Sync-only push to `main` backfills only
-a `CI (sync: all)` run, which runs `validate`'s whole-tree lint and
-`sync-tests` (including the import-boundary test), and never decides for
-Stewardship. The path rule asks whether a change can affect the product's
+product in turn (see [Release trains](#release-trains)): after a Sync-only
+push to `main`, Stewardship's earlier run still covers the tree and only Sync
+is reported uncovered; a `CI (sync: all)` run, which runs `validate`'s
+whole-tree lint and `sync-tests` (including the import-boundary test), would
+cover Sync and never decides for Stewardship. The path rule asks whether a change can affect the product's
 job groups, not the whole-tree checks, so a release re-checks those itself
 (below).
 
@@ -479,13 +481,15 @@ jobs.
 
 ### Release trains
 
-The policy: `main` may rest only on a tree that, for each product, a
+The policy: a release ships only a tree that, for each product, a
 successful full run of that product covers: one on an identical tree, or on
 one differing only in docs-safe paths or the other product's own (the
 [release evidence](#release-evidence) rule, which `main-tree-evidence`
 applies per product)
 ([#158](https://github.com/epiphany40223/parishkit/issues/158)). Release
-trains are how the policy is met. Intermediate commits inside one train's
+trains are how the policy is met, and before each release window the
+[nightly evidence check](#nightly-evidence) dispatches a full run for
+whatever else landed on `main` that no run covers. Intermediate commits inside one train's
 merge sequence are untested for the seconds or minutes the sequence takes;
 never tag or deploy one, and the release gate refuses such a tag unless its
 tree matches anyway.
@@ -544,10 +548,14 @@ approved PR heads in a fixed order on top of current `main`:
    then `gh workflow run ci.yml --ref release-evidence/<VERSION> -f jobs=all`),
    and pass that run's id to
    `release.sh --commit <RELEASE-COMMIT> <VERSION> <RUN_ID>`. While `main`
-   differs from the commit only in docs-safe paths or Sync's own, a
-   `jobs=all` run on `main`'s head covers it too.
+   differs from the commit only in docs-safe paths or Sync's own, a full
+   Stewardship run on `main`'s head covers it too: the
+   [nightly evidence run](#nightly-evidence) dispatches one by itself, or
+   start one now with
+   `gh workflow run ci.yml --ref main -f jobs=all -f product=stewardship`.
 6. Leave the push runs on `main` alone. `main-tree-evidence` is `main`'s
-   check, and cancelling it defeats it.
+   check, and cancelling it defeats it. Never cancel the nightly evidence
+   run either.
 
 Include the version-bump PR in the train. A bump merged after the train's
 full run changes `pyproject.toml`, which is not docs-safe, so the release
@@ -568,33 +576,79 @@ Every push to `main` runs one cheap job, `main-tree-evidence`, instead of the
 suite. For each product (Stewardship, then Sync) it asks
 `release_evidence.py select --product PRODUCT` (the release gate's rule, see
 [Release evidence](#release-evidence)) which full run decides for `main`'s
-head, and acts on each answer:
+head, and acts on each answer. It never dispatches a run
+([#2787](https://github.com/epiphany40223/parishkit/issues/2787)):
 
 | Deciding run | The job |
 | --- | --- |
 | Completed successfully | passes in about a minute, warning if it passed on a later attempt |
 | Queued or in progress | passes with a notice naming that run, whose own result is the signal |
 | Completed without success | fails, naming the run; a human decides whether to fix `main` or rerun |
-| None, or an unreadable newer run | waits five minutes, then dispatches a full run of the uncovered product on `main` (`CI (stewardship: all)` or `CI (sync: all)`, or `CI (jobs: all)` when neither is covered) and passes with a warning |
+| None, or an unreadable newer run | passes with a notice naming the uncovered products; the [nightly evidence run](#nightly-evidence) covers them |
 
 The job fails when any product's deciding run did not pass, after reporting
-every product. A failure the first check finds ends the job at once: it
-neither waits nor backfills another uncovered product, since a newer push
-could cancel the waiting job and turn the red result grey, and re-running it
-after the fix backfills what is still uncovered. A failure found only after
-the wait (a pending run that completed red meanwhile) still lets that check
-backfill an uncovered product before the job fails.
+every product. Both this job and the nightly check run
+[`tools/ci/main-evidence.sh`](../../tools/ci/main-evidence.sh). The job only
+detects an untested or red `main`; it does not block the merge itself:
+`--admin` merges bypass required checks.
 
-The five-minute wait is a debounce. The workflow's push concurrency group
-cancels an older push's run when a newer push arrives, so during a train's
-merge burst, even a slow one, only the last push's check survives the wait.
-After the wait, the job dispatches nothing when `main` has moved on, since the
-newer push's check owns the newer head, and asks again in case a full run was
-dispatched meanwhile. The dispatched backfill run tests `main`'s head, and its
-result shows on that commit like any other check, so a red backfill is a red
-`main`. A dispatched run has its own group, so no push cancels a backfill.
-This detects and backfills an untested `main` rather than blocking the merge
-itself: `--admin` merges bypass required checks.
+#### Nightly evidence
+
+Until #2787, `main-tree-evidence` dispatched a backfill full run after almost
+every merge that no run covered: about 16% of all runner time, mostly for
+evidence no release used, and each backfill raced the release, since the
+newest full run on a commit decides. Instead, the `Nightly evidence` workflow
+([`.github/workflows/nightly-evidence.yml`](../../.github/workflows/nightly-evidence.yml))
+runs once a night at 06:23 UTC: 01:23 EST or 02:23 EDT, one to two hours
+before the nightly Stewardship release cutoff (about 03:23 US Eastern; the
+operators' release schedule sets it, not this repository). GitHub's cron is
+UTC only. A full run often takes longer than that, so a release of `main`'s
+head may still wait for the nightly run.
+
+It reads `main`'s head and asks each product's deciding run, as
+`main-tree-evidence` does, then treats each product by its answer:
+
+- passed, or a queued or running run: the product gets no new run. The
+  newest qualifying full run decides, so a new run would replace this one
+  as the product's evidence, and its failure, cancellation or mere pending
+  state would withdraw or delay the passing evidence, even mid-release;
+- no covering run (or only an unreadable newer one): the product is
+  missing. One run on `main` covers the missing products: `CI (sync: all)`
+  or `CI (stewardship: all)` for one, `CI (jobs: all)` (every product's
+  jobs) for both. A Sync-only dispatch is never Stewardship's evidence, so
+  the usual case (Sync merges after a train) cannot touch the train's
+  Stewardship evidence for a release commit that `main` has since passed;
+  and whenever Sync is missing, the run includes all of Sync's jobs, which
+  is Sync's release evidence (`sync-release.yml`);
+- did not pass, or a lookup failed: the product gets no new run, since a
+  fresh run of the same tree could turn a real failure green on a retry,
+  and the check fails after dispatching for the other products. Fix `main`
+  (a new tree has no deciding run, so the next night tests it) or dispatch
+  a run by hand.
+
+A dispatch tests whatever `main`'s head is when it runs, so the check reads
+the head again just before dispatching and checks a head that moved instead,
+up to three times. After dispatching it waits up to a minute for the new run
+to be listed. Checks share one concurrency group: a running check is never
+cancelled, and GitHub keeps only the newest pending one, so a manual check
+during the scheduled one sees the run it dispatched. The dispatched run is a
+`workflow_dispatch` of `ci.yml`, whose concurrency group is unique to the
+run and never cancels it, so no push to `main` can cancel the nightly run and
+withdraw its commit's evidence.
+
+On demand, a coordinator can:
+
+- run the same check now: `gh workflow run nightly-evidence.yml`;
+- dispatch a full run regardless:
+  `gh workflow run ci.yml --ref main -f jobs=all`, adding
+  `-f product=sync` or `-f product=stewardship` for one product (a Sync-only
+  dispatch runs on `main` only). Prefer the one-product form when the other
+  product is already covered, for the reason above; `main-tree-evidence`'s
+  notice names the right one.
+
+A release whose tree the nightly run's head covers can use that run as its
+evidence; one tagged on a train's merge commit normally uses the train's own
+run.
 
 Do not cancel a full run on the tree `main` rests on, even a redundant one: the
 newest full run on an equivalent tree decides, so a cancelled one makes the

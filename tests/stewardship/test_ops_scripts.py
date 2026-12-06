@@ -1029,7 +1029,9 @@ def test_release_with_a_chosen_commit_never_dispatches_on_a_moved_main(tmp_path)
         "--ref release-evidence/1.2.3 -f jobs=all",
         f"tools/stewardship-ops/release.sh --commit {sha} 1.2.3 RUN_ID",
         f"release_evidence.py covers --evidence MAIN_HEAD --commit {sha}",
-        "gh workflow run ci.yml --repo epiphany40223/parishkit --ref main -f jobs=all",
+        # Stewardship only, as the nightly evidence run would (#2787).
+        "gh workflow run ci.yml --repo epiphany40223/parishkit --ref main "
+        "-f jobs=all -f product=stewardship",
     ):
         assert command in result.stderr, command
     assert not any("workflow run" in c for c in calls)
@@ -1432,16 +1434,17 @@ def test_release_deletes_the_local_tag_when_the_push_fails(tmp_path):
     assert git("tag", "-l", "stewardship-v1.2.3", cwd=work) == ""
 
 
-@pytest.mark.parametrize("backfill", [False, True])
-def test_release_dispatches_and_finds_a_new_run(tmp_path, backfill):
+@pytest.mark.parametrize("one_product", [False, True])
+def test_release_dispatches_and_finds_a_new_run(tmp_path, one_product):
     """Without a run id it dispatches CI and waits for the run that is new.
 
-    A one-product backfill main-tree-evidence dispatched on the same commit
-    meanwhile (52, "CI (sync: all)") is never taken for it (#2208).
+    A one-product run dispatched on the same commit meanwhile (52,
+    "CI (sync: all)", such as the nightly evidence run, #2787) is never
+    taken for it (#2208).
     """
     work, remote, sha = release_repo(tmp_path)
-    # The backfill appears with ours, newest, so it would be found first.
-    new = f"52|{sha}|CI (sync: all)\n51" if backfill else "51"
+    # The one-product run appears with ours, newest, so it would be found first.
+    new = f"52|{sha}|CI (sync: all)\n51" if one_product else "51"
     result, calls = run_release(
         tmp_path,
         work,

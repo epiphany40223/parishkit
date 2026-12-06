@@ -43,8 +43,11 @@
 #      then run this again with --commit SHA VERSION and that run's id.
 #      When main has moved past the commit only in docs-safe paths or
 #      another product's own (release_evidence.py covers --evidence
-#      MAIN_HEAD --commit SHA exits 0), a full run on main covers it too:
-#        gh workflow run ci.yml --ref main -f jobs=all
+#      MAIN_HEAD --commit SHA exits 0), a full Stewardship run on main
+#      covers it too. The nightly evidence run dispatches one by itself
+#      (#2787); to have it now, dispatch only Stewardship's jobs, so a run
+#      covering Sync on main's head stays Sync's deciding run:
+#        gh workflow run ci.yml --ref main -f jobs=all -f product=stewardship
 #   3. Watch the run with ci-watch.sh, then check that it is still the
 #      deciding run and that it completed successfully. Whether a run's
 #      commit is readable is decided by the remote (release_evidence.py
@@ -257,8 +260,9 @@ done
 
 # The ids of the newest workflow_dispatch CI runs on this commit that are
 # named as this script's own dispatch is ("CI (jobs: all)"), newest first:
-# main-tree-evidence may dispatch a one-product backfill such as "CI (sync:
-# all)" on the same commit, which must never be taken for ours (#2208).
+# a one-product run such as "CI (sync: all)", dispatched for Sync's
+# evidence, may be on the same commit, and must never be taken for ours
+# (#2208).
 dispatch_runs() {
     ops_gh run list --repo "$repo" --workflow ci.yml --event workflow_dispatch \
         --commit "$sha" --limit 20 --json databaseId,displayTitle \
@@ -434,7 +438,7 @@ require_docs_tools() {
 # a dispatch on main would test another commit ($1 says why), naming the
 # exact commands for each way to start a run that covers it.
 refuse_uncovered() {
-    ops_refuse "No passing or pending full CI run covers the release commit $sha (deciding run '${chosen:-none}', ${status:-no run}/${conclusion:-}), and $1, so a dispatch on main would test another commit. Start a full run on the commit itself: git push $remote $sha:refs/heads/release-evidence/$version, then gh workflow run ci.yml --repo $repo --ref release-evidence/$version -f jobs=all, and once it appears run this again, from a worktree at $sha, with its id: tools/stewardship-ops/release.sh --commit $sha $version RUN_ID (keep the branch until the release run has passed). Or, when main has moved past the commit only in docs-safe paths or another product's own (release_evidence.py covers --evidence MAIN_HEAD --commit $sha exits 0), a full run on main covers it too: gh workflow run ci.yml --repo $repo --ref main -f jobs=all, and pass that run's id the same way"
+    ops_refuse "No passing or pending full CI run covers the release commit $sha (deciding run '${chosen:-none}', ${status:-no run}/${conclusion:-}), and $1, so a dispatch on main would test another commit. Start a full run on the commit itself: git push $remote $sha:refs/heads/release-evidence/$version, then gh workflow run ci.yml --repo $repo --ref release-evidence/$version -f jobs=all, and once it appears run this again, from a worktree at $sha, with its id: tools/stewardship-ops/release.sh --commit $sha $version RUN_ID (keep the branch until the release run has passed). Or, when main has moved past the commit only in docs-safe paths or another product's own (release_evidence.py covers --evidence MAIN_HEAD --commit $sha exits 0), a full Stewardship run on main covers it too: the nightly evidence run dispatches one by itself, or start one now with gh workflow run ci.yml --repo $repo --ref main -f jobs=all -f product=stewardship, and pass that run's id the same way"
 }
 
 # 2. The CI run: the one named, an existing passing or pending one, or a
