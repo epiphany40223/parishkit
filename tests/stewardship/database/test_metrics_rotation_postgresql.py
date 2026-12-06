@@ -27,7 +27,11 @@ from parishkit.stewardship.accounts.secret_requests import stage_secret_request
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.models import AuditEvent
 
-from .test_credential_isolation_postgresql import identity, wait_for_database_deadline
+from .test_credential_isolation_postgresql import (
+    EXPIRY,
+    identity,
+    wait_for_database_deadline,
+)
 from .test_credential_isolation_postgresql import isolated_roles as isolated_roles
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -124,7 +128,7 @@ def test_metrics_rotation_rejects_reusing_current_receipt(metric_installer):
 
 def test_metrics_expiry_restores_prior_without_persisting_its_hash(metric_installer):
     installer, private, prior, candidate = metric_installer
-    deadline = database_now() + timedelta(seconds=20)
+    deadline = database_now() + EXPIRY
     stage_metrics(private, prior, candidate, expires_at=deadline)
     assert run_metrics(installer).state == "awaiting_ack"
     wait_for_database_deadline(deadline)
