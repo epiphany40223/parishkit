@@ -40,6 +40,13 @@ one place and is linked rather than duplicated. Each specification file is named
   that reach a kill. Product specs link to these rules rather than restate
   them.
 
+- **[automation/spec.md](automation/spec.md)** — ParishKit admin
+  automation: the product-neutral rules (each with an ID such as
+  `AUTO-R-001`) for reaching a product's admin pages from a command line
+  through one generic `pages`/`get`/`post`/`help` interface over the
+  product's real views, with no per-page command-line twins. Host-level
+  tools (installers, updaters, operator scripts) are outside it.
+
 - **[sync/spec.md](sync/spec.md)** — ParishKit Sync, the small web portal
   that runs the periodic integrations (ParishSoft to Google Groups and
   Constant Contact, ministry rosters, calendar reservation checks) as
