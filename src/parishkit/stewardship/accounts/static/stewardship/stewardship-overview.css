@@ -80,30 +80,8 @@
 
 /* ---- Stat tiles (components/stat-tiles.html) ---------------------------- */
 
-/* A row of cards, each its label, a one-line value and its explanation;
-   a row's tiles stretch to one height, so their share bars line up. Every
-   value's line is 2rem tall whatever its size, so a value that changes in
-   place moves nothing (UI-R-011). A component row's columns are at least
-   12.5rem, wide enough for its longest value. */
-.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
-.stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
-.stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
-.stat-value { font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stat-value-long { font-size: var(--text-xl); }
-.stat-value-longest { font-size: var(--text-lg); }
-.stat-detail { font-size: var(--text-sm); color: var(--text-muted); }
-/* On a phone the tiles stack, and a value shrinks with the room left for
-   it so it never widens the page: the room is the window less the page's
-   and the tile's gutters (5rem) and 20px for a scrollbar, and each size's
-   divisor is the 12.5rem tile's 10.5rem of room over that size. */
-@media (max-width: 40rem) {
-  .stat-tiles { grid-template-columns: minmax(0, 1fr); }
-  .stat-value { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 7, var(--text-2xl)); }
-  .stat-value-long { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 8.4, var(--text-xl)); }
-  .stat-value-longest { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 9.9, var(--text-lg)); }
-}
-/* An unknown value's "—" keeps its toggletip inside the value's line. */
-.stat-value .toggletip { vertical-align: top; margin-top: .25rem; }
+/* stewardship-parts.css draws the tiles, their values and the phone
+   layout; this sheet adds the share bar. */
 /* The share bar sits at the tile's foot. Its empty track has a control
    edge (3:1), so a short bar still reads as part of a whole. */
 .stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
@@ -122,7 +100,7 @@
 .link-card { min-width: 0; border: 1px solid var(--border); border-inline-start-width: .25rem; border-radius: var(--radius); background: var(--surface); }
 .link-card > a:first-child, .link-card-off { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label count" "note count"; align-items: center; column-gap: var(--s3); height: 100%; padding: var(--s2) var(--s3); color: var(--text); text-decoration: none; }
 .link-card > a:hover { border-radius: inherit; background: var(--surface-hover); }
-.link-card > a:hover .link-card-label, .link-card > a:focus-visible .link-card-label { text-decoration: underline; }
+.link-card > a:focus-visible .link-card-label { text-decoration: underline; }
 .link-card-label { grid-area: label; font-weight: 600; color: var(--accent-text); overflow-wrap: break-word; }
 .link-card-count { grid-area: count; font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; }
 .link-card-note { grid-area: note; font-size: var(--text-sm); color: var(--text-muted); }
