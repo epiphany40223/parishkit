@@ -1312,6 +1312,11 @@ The view's answer maps in this order, and the first match wins:
   followed: the dispatcher re-runs the automation session's admission
   check itself, and reports `session_ended` (5) only when that check now
   refuses the session; otherwise the redirect is `denied` (1);
+- in a `post`, a redirect to sign-in, whether it is the POST's own answer
+  or a later hop, is not followed either, and is 6 (`outcome_unknown`),
+  never 5 or 1: the POST was sent, and its session may have ended while
+  the view was saving, so the caller reads the page again before retrying
+  (the top-level [exit codes](../../automation/spec.md#exit-codes));
 - a page the view renders with a refusal or field errors is 1, with the
   page's reason: a denied capability or role is `denied`; field errors
   are `invalid`; the page's out-of-date refusal, or an expired or stale
@@ -2076,9 +2081,13 @@ what it needs to run an Admin view without HTTP:
   - a `confirm` form: `data-pk-confirm`, once the shared confirmation
     components carry it; until then the adapter lists them
     ([command-line confirmation](#command-line-confirmation));
-  - notice levels: the existing `notice-*` classes, mapped as
-    `notice-error` to `error` and `notice-info` to `info`, besides
-    `role="alert"` and `role="status"`;
+  - notice levels: the existing notice classes
+    ([shared visual style](../ui-conventions/spec.md#shared-visual-style),
+    Notices), mapped as
+    `notice-error` to `error`, `notice-info` to `info` and a plain
+    `notice` with neither to `warning`, its default kind, besides
+    `role="alert"` and `role="status"`; a level class wins over the plain
+    `notice` it sits beside, and a notice class over the element's role;
   - the error summary: `data-error-summary` on the `notice notice-error`
     section that the base template draws from
     `components/errors.html`, whose links point at the fields.
