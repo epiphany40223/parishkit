@@ -312,6 +312,7 @@ def test_the_other_consumer_recovers_a_dead_consumers_message_as_unknown(
 def test_a_stop_between_claim_and_send_holds_the_message_until_restart(
     dispatch_worker,  # noqa: F811
     tmp_path,
+    monkeypatch,
     stop,
 ):
     """A stop landing after a real claim holds the message; a restart sends it.
@@ -321,6 +322,10 @@ def test_a_stop_between_claim_and_send_holds_the_message_until_restart(
     message is deferred without spending a preparation attempt and never
     reaches the provider; after a restart (marker gone, fresh handler) it is
     sent exactly once.
+
+    The stop asks for the ordinary 30-second admission hold, which is
+    checked; the message is held for one second instead, so the restart
+    does not wait out the full hold (#2735).
     """
     from parishkit.stewardship.family_delivery import ProviderHealth
     from parishkit.stewardship.installer_health import mark_stopped
@@ -332,6 +337,14 @@ def test_a_stop_between_claim_and_send_holds_the_message_until_restart(
     harness, path = dispatch_worker
     gmail = FakeGmailHelpers(path.parent / "gmail")
     marker = tmp_path / "private" / "mail-systemic-stop"
+    held, holds = tasks._defer_held, []
+
+    def hold_briefly(execution, seconds=30):
+        """Record the hold the stop asks for, and hold for one second."""
+        holds.append(seconds)
+        held(execution, seconds=1)
+
+    monkeypatch.setattr(tasks, "_defer_held", hold_briefly)
 
     def handler():
         """One mail consumer's handler, sharing the container's stop marker."""
@@ -365,6 +378,7 @@ def test_a_stop_between_claim_and_send_holds_the_message_until_restart(
             assert hint(owner, message) is True
             run = TaskRun.objects.get(pk=message.task_id)
             assert run.state == "retry_wait"
+            assert holds == [30]
             assert tasks.preparation_attempts(_status(run)) == 0
             message.refresh_from_db()
             assert message.state == "pending" and message.attempt == 0
