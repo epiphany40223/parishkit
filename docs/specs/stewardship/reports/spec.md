@@ -277,7 +277,13 @@ and email image keep their own renderer):
   ([#1161](https://github.com/epiphany40223/parishkit/issues/1161)). On an
   Admin page a chart is drawn in the page's
   [colour scheme](../ui-conventions/spec.md#colour-scheme), and drawn again
-  in place when it changes. The
+  in place when it changes. A
+  [converted page](../ui/spec.md#which-pages-this-governs) declares none of
+  the classic tokens a specification's portal colours name, so there the
+  chart draws each in the family token that took its place (its paper,
+  text, borders and accent), read in the page's scheme and in light for
+  printing; the comparison's gold keeps its own two values
+  ([#2759](https://github.com/epiphany40223/parishkit/issues/2759)). The
   Vega, Vega-Lite
   and vega-embed bundles are vendored under the static files, each pinned by
   SHA-256 with its version and source URL, with the license notices of

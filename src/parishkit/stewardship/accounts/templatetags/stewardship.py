@@ -6,7 +6,7 @@ from datetime import date, time
 from django import template
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils.html import conditional_escape, format_html, strip_tags
+from django.utils.html import conditional_escape, format_html, json_script, strip_tags
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext
@@ -16,7 +16,13 @@ from parishkit.stewardship.campaigns import single_campaign
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_NAME
 from parishkit.stewardship.pipeline import Decision
 from parishkit.stewardship.source.source_status import source_status_label
-from parishkit.stewardship.web import dates, presentation, review_live, stat_tiles
+from parishkit.stewardship.web import (
+    dates,
+    design_tokens,
+    presentation,
+    review_live,
+    stat_tiles,
+)
 from parishkit.stewardship.web.buttons import portal_classes
 from parishkit.stewardship.web.exports import DEFAULT_EXPORT_FORMAT
 from parishkit.stewardship.web.review_worklist import clamp_name
@@ -107,6 +113,17 @@ def families_counted_label():
     from parishkit.stewardship.reports.participation import SCOPE_CHOICE_LABEL
 
     return SCOPE_CHOICE_LABEL
+
+
+@register.simple_tag
+def chart_portal_tokens():
+    """The portal colours a chart specification names, light then dark.
+
+    A JSON script for chart-v1.js (components/chart-scripts.html): a
+    converted page (#2759) loads no classic sheet to declare these tokens,
+    so the script names a specification's colours from it.
+    """
+    return json_script(design_tokens.CHART_PORTAL_VALUES, "chart-portal-tokens")
 
 
 @register.simple_tag

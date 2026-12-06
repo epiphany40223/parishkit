@@ -4078,7 +4078,9 @@ the saved choice or the operating system, keeps the choice as
 sidebar, checks the selected icon before the first paint), and runs the
 switch in `admin-shell.html`, at the sidebar's foot. `test_design_tokens.py` checks both token sets and
 their contrast, and `CHART_COLORS` and `DARK_CHART_COLORS` (declared by
-`chart-v1.css`) with theirs; `chart-v1.js` draws each chart in its scheme.
+`chart-v1.css`, the dark set for any root with `data-theme="dark"`, so
+converted pages too) with theirs; `chart-v1.js` draws each chart in its
+scheme.
 The browser test `test_dark_scheme.py` checks that key Admin
 pages leave no light surface or light ink in dark. It also checks the
 choice: it overrides the device in place, holds across a reload from the
