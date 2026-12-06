@@ -72,6 +72,14 @@
    only one longer than the notice ("Review held message types and delivery
    controls" at 320 px) wraps, where the family's nowrap would overflow. */
 .page-notices .notice-action { display: inline-flex; align-items: center; min-height: 1.5rem; white-space: normal; }
+/* An unbreakable run in a notice's text (the Testing mode notice's redirect
+   address) wraps inside the page column at 320 px and 200% text instead of
+   making the page scroll sideways. The grid's text column is already
+   minmax(0, 1fr); min-width: 0 lets the title and body shrink below their
+   content, and overflow-wrap: anywhere breaks the run. Desktop notices are
+   wide enough that nothing wraps differently. */
+.page-notices .page-notice > * { min-width: 0; }
+.page-notices .page-notice :is(.notice-title, .notice-body, .notice-action) { overflow-wrap: anywhere; }
 
 /* The Background work and Families on the form now counts: small links on
    one line. Each count's numbers, its "unavailable" sentence and the
