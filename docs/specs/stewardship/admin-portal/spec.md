@@ -7528,8 +7528,10 @@ Ministry leader emails, which belong to no campaign.
 **Why email waits.** Above the updated region, the
 [sending limit note](#sending-limit-note) is drawn by Sent mail's own
 template, once per page load, so it never appears or vanishes under the
-pointer. The one link above the heading (as the
-[page help convention](../ui-conventions/spec.md#page-help) allows) leads
+pointer. The one link on the heading's data line, under the heading (it
+stood above the heading before the page converted,
+[#2766](https://github.com/epiphany40223/parishkit/issues/2766); as the
+[page help convention](../ui-conventions/spec.md#page-help) allows), leads
 to System health's [Why sends are waiting](#why-sends-are-waiting) panel,
 a section the menu does not reach; Sent mail, Family email history and
 Pause and resume mail are in the menu, so the page does not repeat them

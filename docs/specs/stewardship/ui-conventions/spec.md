@@ -3415,7 +3415,9 @@ Testing mode) and then its data or form; at most a one-line hint that prevents
 a likely mistake stays visible above the data. A line of cross-links to
 related pages the menu does not offer (navigation rule 11) may sit above
 the heading instead, when an About panel left open would otherwise push it
-out of view (#938). An ordinary
+out of view (#938); on a converted page (`admin-page.html`) it is the
+heading's data line, under the heading and above the About panel (#2766).
+An ordinary
 settings or editor page's body does not repeat a menu entry as a plain
 navigation link: the menu is how an Admin moves between pages, so such a body
 links only pages the menu does not offer (such as a child page whose
