@@ -53,6 +53,14 @@
     (Census changes, #528): the form posts to the page itself with the
     view's fields, and the page is redrawn from that answer rather than
     read again from its address, which would show the default view.
+  - no_follow=True is for an action whose answer is a change's own status
+    page that must not be followed as the action's change: Change status's
+    Cancel this change (#2808), whose cancelled change ends Not applied by
+    design. The answer is taken as done once the server accepts it, and the
+    page is redrawn from it, as answer_page does.
+  - fields_template with the destructive accept: accept_type="submit" and
+    accept_hint work the same way, so a destructive action can wait for a
+    required field too (Cancel this change's reason).
 
   With review=True it is instead the shared review dialog of Admin editors
   (UX conventions, "Review dialog", #750): a form marked
@@ -129,13 +137,13 @@
 <div class="dialog-actions">{% button type="button" data-confirm-accept %}{% translate "Apply" %}{% endbutton %}{% button type="button" variant="secondary" data-confirm-cancel %}{% if cancel %}{{ cancel }}{% else %}{% translate "Cancel" %}{% endif %}{% endbutton %}</div>
 <p id="{{ dialog_id }}-status" class="dialog-status" role="status" data-confirm-status></p>
 <div class="notice notice-error" role="alert" data-confirm-error hidden></div>
-</dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}" data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if answer_page %} data-confirm-answer-page{% endif %} data-working="{% translate 'Working…' %}">
+</dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}" data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
 <h2 id="{{ dialog_id }}-title" data-confirm-title>{{ title_many }}</h2>
 <p id="{{ dialog_id }}-body" data-confirm-body>{{ body }}</p>
 {% if warning %}<p id="{{ dialog_id }}-warning" class="notice notice-error" data-confirm-warning hidden></p>{% endif %}
 {% if caution %}<p class="notice"{% if caution_marked %} data-confirm-caution-marked hidden{% endif %}>{{ caution }}</p>{% endif %}
 {% if fields_template %}{% include fields_template %}{% endif %}
-<div class="dialog-actions">{% if plain_accept %}{% button type=accept_type|default:"button" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% else %}{% button type="button" class="button-danger" data-confirm-accept %}{{ accept }}{% endbutton %}{% endif %}{% button type="button" variant="secondary" data-confirm-cancel %}{% if cancel %}{{ cancel }}{% else %}{% translate "Cancel" %}{% endif %}{% endbutton %}</div>
+<div class="dialog-actions">{% if plain_accept %}{% button type=accept_type|default:"button" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% else %}{% button type=accept_type|default:"button" class="button-danger" aria-describedby=accept_hint data-confirm-accept %}{{ accept }}{% endbutton %}{% endif %}{% button type="button" variant="secondary" data-confirm-cancel %}{% if cancel %}{{ cancel }}{% else %}{% translate "Cancel" %}{% endif %}{% endbutton %}</div>
 <p class="dialog-status" role="status" data-confirm-status></p>
 <div class="notice notice-error" role="alert" data-confirm-error hidden></div>
 </dialog>{% endif %}

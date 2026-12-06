@@ -337,6 +337,61 @@ class Unprepared(ValueError):
     """The change is still validating and its candidate was never prepared."""
 
 
+# The states of a started change that has not applied: the installer has
+# picked it up, so only the abort journal can stop it (#944).
+STARTED_STATES = frozenset({"validating", "prepared", "yaml_activated"})
+
+
+def cancel_offer(status):
+    """Whether Change status offers Cancel this change for ``status`` (#2808).
+
+    ``status`` is the reader's own ``RequestStatus`` (Change status shows
+    no other). Returns ``("offer", None)`` for a started live end-date
+    change that has not applied, whose candidate is prepared and which no
+    abort journal names yet: the cases ``cancel_end_edit`` journals.
+    Returns ``("recorded", reason)`` once an Administrator's cancellation
+    is journaled and the installer has not yet restored the previous
+    settings, and ``(None, None)`` otherwise, including while the installer
+    restores after its own refusal (whose reason is one of ``REFUSALS``).
+    """
+    from parishkit.stewardship.accounts.configuration_models import (
+        AppliedConfigurationVersion,
+    )
+    from parishkit.stewardship.accounts.request_models import (
+        ConfigurationChangeRequest,
+    )
+
+    from .models import CampaignConfigurationAbort
+
+    if status.state not in STARTED_STATES:
+        return None, None
+    intent = end_intent(status.request_id)
+    if intent is None:
+        return None, None
+    abort = CampaignConfigurationAbort.objects.filter(intent=intent).first()
+    if abort is not None:
+        if abort.reason in REFUSALS.values():
+            return None, None
+        return "recorded", abort.reason
+    request = ConfigurationChangeRequest.objects.get(pk=status.request_id)
+    if not _prepared(request, AppliedConfigurationVersion):
+        return None, None
+    return "offer", None
+
+
+def _prepared(request, versions):
+    """Whether ``request``'s candidate is prepared on its own base.
+
+    ``versions`` is the ``AppliedConfigurationVersion`` model, which the
+    caller has imported.
+    """
+    return versions.objects.filter(
+        pk=request.candidate_version_id,
+        digest=request.candidate_digest,
+        predecessor_id=request.base_id,
+    ).exists()
+
+
 def cancel_reason(reason):
     """``reason`` without surrounding space; refused unless 1 to 1,024 characters."""
     reason = (reason or "").strip()
@@ -348,17 +403,20 @@ def cancel_reason(reason):
 def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more=None):
     """Abort an unapplied live end-date change; return ``(created, status)``.
 
-    The one cancellation the deprecated ``config request cancel`` command
-    calls (#944), and the operator's path out of a stuck change, which the
-    data specification requires to go through the abort journal: in one
-    durable transaction, as the installer's own lock order has it (the
-    configuration lock, the runtime row, then the request), it records the
-    immutable ``CampaignConfigurationAbort`` with ``reason`` (checked by
-    ``cancel_reason``) for actor ``actor_id``. ``record_more`` (a caller's
-    own audit event) runs in that transaction, only when something was
-    recorded. ``created`` is false for a repeat of the same cancellation,
-    which changes nothing; ``status`` is the request's ``RequestStatus``
-    afterwards. The configuration installer then restores the previous
+    The one cancellation that Change status's Cancel this change (#2808)
+    and the deprecated ``config request cancel`` command (#944) call: the
+    operator's path out of a stuck change, which the data specification
+    requires to go through the abort journal. In one durable transaction,
+    in the installer's own lock order (the configuration lock, the runtime
+    row, then the request), it records the immutable
+    ``CampaignConfigurationAbort`` with ``reason`` (checked by
+    ``cancel_reason``) for actor ``actor_id``, and the page's
+    ``campaign_end_date_cancelled`` audit event (subject: the request).
+    ``record_more`` (a caller's own audit event, such as the command's) runs
+    in that transaction too, only when something was recorded. ``created``
+    is false for a repeat of the same cancellation, which changes nothing;
+    ``status`` is the request's ``RequestStatus`` afterwards. The
+    configuration installer then restores the previous
     YAML and records the request as failed, before any other request;
     nothing else is undone.
 
@@ -385,6 +443,8 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
         ConfigurationChangeRequest,
     )
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+    from parishkit.stewardship.audit.schemas import Action, ActorKind
+    from parishkit.stewardship.audit.services import record_action
     from parishkit.stewardship.observability import _guard_refusal
     from parishkit.stewardship.storage import StaleRecordError
 
@@ -394,7 +454,10 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
     reason = cancel_reason(reason)
 
     def cancel():
-        """Journal the abort, or cancel an unstarted change; return whether new."""
+        """Journal the abort, or cancel an unstarted change.
+
+        Returns the change's campaign when something was recorded, else None.
+        """
         # The configuration lock, which the installer takes first.
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [736220, 1])
@@ -410,7 +473,7 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
         status = _status(request)
         abort = CampaignConfigurationAbort.objects.filter(intent=intent).first()
         if abort is not None and abort.reason == reason:
-            return False
+            return None
         if status.state == "staged" and request.actor_id == actor_id:
             _checkpoint(
                 request,
@@ -419,7 +482,7 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
                 actor_id=actor_id,
                 correlation_id=correlation_id,
             )
-            return True
+            return intent.campaign_id
         if status.state in {"staged", "applied", "failed", "cancelled"}:
             raise StaleRecordError("This change can no longer be cancelled here.")
         if abort is not None:
@@ -431,7 +494,7 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
                 "This change is already being cancelled; config request show "
                 "follows it."
             )
-        if not prepared(request):
+        if not _prepared(request, AppliedConfigurationVersion):
             # Stuck validating before its candidate was prepared: the journal
             # (and its restore) needs a prepared candidate, and nothing was
             # written yet that needs undoing.
@@ -441,21 +504,23 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
         journal_abort(
             intent, reason=reason, actor_id=actor_id, correlation_id=correlation_id
         )
-        return True
-
-    def prepared(request):
-        """Whether the request's candidate is prepared on its own base."""
-        return AppliedConfigurationVersion.objects.filter(
-            pk=request.candidate_version_id,
-            digest=request.candidate_digest,
-            predecessor_id=request.base_id,
-        ).exists()
+        return intent.campaign_id
 
     try:
         with transaction.atomic(durable=True):
-            created = cancel()
-            if created and record_more is not None:
-                record_more()
+            campaign_id = cancel()
+            created = campaign_id is not None
+            if created:
+                record_action(
+                    Action.CAMPAIGN_END_DATE_CANCELLED,
+                    actor_kind=ActorKind.PORTAL_USER,
+                    actor_id=actor_id,
+                    subject_id=request_id,
+                    campaign_id=campaign_id,
+                    current_parish=True,
+                )
+                if record_more is not None:
+                    record_more()
             status = _status(ConfigurationChangeRequest.objects.get(pk=request_id))
     except IntegrityError as error:
         if not _guard_refusal(error):

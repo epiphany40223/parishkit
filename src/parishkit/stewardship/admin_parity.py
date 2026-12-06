@@ -162,7 +162,9 @@ LEDGER = {
     "schedule_calendar": command("schedule show"),
     # Change status; ``config request cancel`` (#944) is the operator's way
     # out of a stuck live end-date change, which the page offers no button for.
-    "configuration_request": command("config request show", "config request cancel"),
+    "configuration_request": command("config request show"),
+    # Change status's Cancel this change (#2808), which the command shares.
+    "configuration_request_cancel": command("config request cancel"),
     # One editor and one Review (#1119): a draft's settings, a live
     # campaign's end date and leader roles, and its Ministries all go
     # through ``campaign preview`` and ``campaign confirm``.

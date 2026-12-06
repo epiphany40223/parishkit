@@ -1134,6 +1134,10 @@ DESCRIPTIONS = {
     "campaign_end_date_requested": _(
         "An Administrator asked to change a live campaign's end date."
     ),
+    "campaign_end_date_cancelled": _(
+        "An Administrator cancelled a live campaign's end-date change that "
+        "had not applied."
+    ),
     "campaign_setup_step_reviewed": _(
         "An Administrator kept a Campaign setup step as it was and continued."
     ),

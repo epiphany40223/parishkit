@@ -62,6 +62,17 @@ TASK_QUEUED_STATUS = "/live-task-queued-status"
 EXPORT = reverse("admin:report_export", args=[UUID(int=720)])
 EXACT = reverse("admin:report_export", args=[UUID(int=721)])
 CHANGE = reverse("admin:configuration_request", args=[UUID(int=722)])
+# Change status of a stuck live end-date change, which offers Cancel this
+# change (#2808); its cancellation's address; the page once the cancellation
+# is recorded, and once the change has settled (applied, so no Cancel).
+CANCELLING = UUID(int=2808)
+CHANGE_STUCK = reverse("admin:configuration_request", args=[CANCELLING])
+CHANGE_CANCEL = reverse("admin:configuration_request_cancel", args=[CANCELLING])
+CHANGE_CANCELLED = "/live-change-cancelled"
+CHANGE_STUCK_APPLIED = "/live-change-stuck-applied"
+# The same change opened while still staged, before it offers Cancel.
+CHANGE_STUCK_LATER = "/live-change-stuck-later"
+CANCEL_REASON = "The parish decided to keep the date."
 # A ready file whose download window ends EXPORT_WINDOW_LEFT after the page's
 # server time (#1398), so a fake clock can pass its end.
 EXPORT_EXPIRING = "/live-export-expiring"
@@ -239,14 +250,22 @@ def components(context, admin):
             },
         )
 
-    def change(state, request=None):
-        """Change status for a Parish settings change ``request`` in ``state``."""
+    def change(state, request=None, *, cancel=None, reason=None):
+        """Change status for a Parish settings change ``request`` in ``state``.
+
+        ``cancel`` and ``reason`` are ``live_end_date.cancel_offer``'s answer
+        for a live end-date change (#2808).
+        """
         request = request or UUID(int=722)
         return render_to_string(
             "stewardship/configuration-request.html",
             page
             | {
                 "receipt": {"state": state, "request_id": request},
+                "cancel": cancel,
+                "cancel_reason": reason,
+                "cancel_limit": 1024,
+                "cancel_limit_text": "1,024",
                 "admin_chrome": admin
                 | {"back": {"label": "Parish settings", "url": "/parish-settings"}},
             },
@@ -411,6 +430,12 @@ def components(context, admin):
         "/live-exact-ready": exact("succeeded", export_id=UUID(int=725)),
         CHANGE: change("staged"),
         "/live-change-applied": change("applied"),
+        CHANGE_STUCK: change("validating", CANCELLING, cancel="offer"),
+        CHANGE_CANCELLED: change(
+            "validating", CANCELLING, cancel="recorded", reason=CANCEL_REASON
+        ),
+        CHANGE_STUCK_APPLIED: change("applied", CANCELLING),
+        CHANGE_STUCK_LATER: change("staged", CANCELLING),
     }
     # The task page's quiet re-read when its run ends keeps its history's
     # view (#869, #1586): as first shown, and once sorted by Action, each

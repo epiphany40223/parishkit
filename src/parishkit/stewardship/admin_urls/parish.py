@@ -114,4 +114,11 @@ change_patterns = [
         ministry_views.configuration_request,
         name="configuration_request",
     ),
+    # Its Cancel this change dialog's form, for a stuck live end-date
+    # change (#2808): POST only, answered with a redirect to the page.
+    path(
+        "changes/<uuid:request_id>/cancellation/",
+        ministry_views.configuration_request_cancel,
+        name="configuration_request_cancel",
+    ),
 ]

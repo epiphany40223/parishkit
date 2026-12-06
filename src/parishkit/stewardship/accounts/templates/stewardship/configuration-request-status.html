@@ -22,6 +22,19 @@
   on a step's sub-page (an email's editor, a mail schedule) links "Return to"
   that step (#1404); any other links "Continue to the next step", the next
   step not done yet.
+  Change status alone passes cancel (live_end_date.cancel_offer, #2808): for
+  a stuck live end-date change ("offer"), Cancel this change, which opens
+  the page's confirmation dialog (configuration-request.html). It is a kept
+  element (data-live-keep), so the region's polls never redraw it while it
+  is shown, and a poll that finds the change settled draws none, which takes
+  it away. The element also holds the form and dialog as a
+  template[data-live-mirror]: a page opened before the change was stuck has
+  no form, and the poll that brings the button copies them outside the
+  region (configuration-request.html), where the button finds them. Kept
+  contents never count as a change, so the copy's CSRF token never makes a
+  poll redraw the region. Once a cancellation is journaled ("recorded") the region says so
+  instead, quoting its reason, on the line the dialog focuses once it has
+  redrawn the region.
 {% endcomment %}<section class="panel" role="status" aria-live="polite" data-live-status="configuration"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-state="{{ receipt.state }}"{% if receipt.state != 'applied' and receipt.state != 'failed' and receipt.state != 'cancelled' %} data-live-pending{% endif %}>
 {% if receipt.state == 'applied' %}
   <h2 class="live-done">{% translate "Applied: your change is saved" %}</h2><p>{% translate "The change has been applied and is now in effect." %}</p>
@@ -38,7 +51,9 @@
   <template data-live-refused><h2>{% translate "Status unavailable" %}</h2><p>{% translate "This page can no longer check the change, because your sign-in ended or your account no longer has access to its status. If the change removed your own access, it was probably applied; another Administrator can confirm it." %}</p><p>{% translate "Request:" %} {{ receipt.request_id }}</p></template>
 {% endif %}
   <p>{% translate "Request:" %} {{ receipt.request_id }}</p>
-{% if refresh_key %}<div class="next-step" data-campaign-refresh><p><strong>{% translate "Next: load the campaign's ParishSoft data." %}</strong> {% translate "A full refresh adds the campaign's Families, Family codes and giving. It usually takes a few minutes." %}</p>
+{% if cancel == "offer" %}<div class="change-cancel" data-live-keep="change-cancel">{% button type="button" variant="secondary" name="request" value=receipt.request_id data-confirm-open="change-cancel-dialog" %}{% translate "Cancel this change" %}{% endbutton %}<template data-live-mirror="change-cancel">{% include "stewardship/components/change-cancel-form.html" %}</template></div>
+{% elif cancel == "recorded" %}<p id="change-cancel-done" tabindex="-1">{% blocktranslate trimmed with reason=cancel_reason %}Cancellation recorded, with the reason “{{ reason }}”. The previous settings are being restored; this page then says Not applied.{% endblocktranslate %}</p>
+{% endif %}{% if refresh_key %}<div class="next-step" data-campaign-refresh><p><strong>{% translate "Next: load the campaign's ParishSoft data." %}</strong> {% translate "A full refresh adds the campaign's Families, Family codes and giving. It usually takes a few minutes." %}</p>
 <form method="post" action="{% url 'admin:source_refresh' %}">{% csrf_token %}<input type="hidden" name="request_key" value="{{ refresh_key }}">{% button type="submit" data-submit-waits %}{% translate "Load the campaign's ParishSoft data" %}{% endbutton %}</form></div>{% endif %}
 {% if continue_step and receipt.state == 'applied' %}<p class="next-step" data-campaign-continue><a href="{{ continue_step.url }}">{% if continue_step.back %}{% blocktranslate trimmed with label=continue_step.label %}Return to {{ label }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed with label=continue_step.label %}Continue to the next step: {{ label }}{% endblocktranslate %}{% endif %}</a></p>{% endif %}
 </section>

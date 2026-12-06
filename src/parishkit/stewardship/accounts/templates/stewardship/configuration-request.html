@@ -6,6 +6,15 @@
 {# live-status-v1.js updates this region by itself while the change is pending; the page has no Refresh link (#1586). #}
 <div id="change-status" data-in-place-region>{% include 'stewardship/configuration-request-status.html' %}</div>
 {% comment %}
+  Cancel this change (#2808): the form and dialog the status region's button
+  opens, outside the live region so a poll never redraws what is typed in
+  them (components/change-cancel-form.html). Drawn here when the page opens
+  on a change that offers it; a poll that later brings the offer copies them
+  in from the region's template (live-status-v1.js data-live-mirror), and
+  the page script then wires them as a swapped region
+  (data-live-mirror-enhance), so the dialog's reason gate works.
+{% endcomment %}<div data-live-mirror-target="change-cancel" data-live-mirror-enhance>{% if cancel == "offer" %}{% include "stewardship/components/change-cancel-form.html" %}{% endif %}</div>
+{% comment %}
   "Return to" leads to the page the change was confirmed on (the same page
   the breadcrumb trail names), or Home when this sign-in does not know it.
 {% endcomment %}<p>{% if admin_chrome.back %}<a href="{{ admin_chrome.back.url }}">{% blocktranslate with page=admin_chrome.back.label %}Return to {{ page }}{% endblocktranslate %}</a>{% else %}<a href="/admin/">{% translate "Administration" %}</a>{% endif %}</p>

@@ -6497,10 +6497,15 @@
     // Follow the change until it is applied (a passive status read). A
     // review dialog that leaves for the page Apply's answer redirected to
     // (data-review-redraw="leave": Start go-live, #1585) follows nothing:
-    // that page follows its own work.
+    // that page follows its own work. Nor does a confirmation marked
+    // data-confirm-no-follow, whose answer is a change's own status page
+    // but not this action's change (Change status's Cancel this change,
+    // #2808: the cancelled change ends Not applied by design).
     const statusUrl = answer.response.url;
+    const unfollowed = dialog.dataset.reviewRedraw === "leave"
+      || dialog.hasAttribute("data-confirm-no-follow");
     const {status, outcome} = await settleChange(statusUrl,
-      dialog.dataset.reviewRedraw === "leave" ? null : changeStatus(answer.text));
+      unfollowed ? null : changeStatus(answer.text));
     if (outcome === "waiting") {
       refuseConfirm(state, "The change is saved but not applied yet, so the list is unchanged for now.",
         {href: statusUrl, text: "See the change's status"});
