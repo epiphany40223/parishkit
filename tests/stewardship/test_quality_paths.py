@@ -1,6 +1,7 @@
 """Path-based CI skipping must only ever skip work a change cannot affect."""
 
 import ast
+import functools
 import itertools
 import os
 import shlex
@@ -303,7 +304,22 @@ def test_coverage_combination_runs_only_when_shards_ran():
         )
 
 
-REACHABLE = paths.browser_modules(ROOT)
+# The real closure function, kept at import: tests/test_ci_affected.py patches
+# paths.browser_modules to call reachable(), which would otherwise recurse.
+REAL_BROWSER_MODULES = paths.browser_modules
+
+
+@functools.cache
+def reachable():
+    """The browser closure, computed on first use (about 5 s).
+
+    Computing it at import time charged that cost to every pytest process that
+    merely collected this module, including the CI tests that import its
+    helpers (#2738).
+    """
+    return REAL_BROWSER_MODULES(ROOT)
+
+
 MOUNTS = paths.compose_mounts(ROOT)
 NO_BROWSER = {**ALL, "browser": False}
 COMPOSE = {**NONE, "compose": True}
@@ -468,7 +484,8 @@ def test_browser_closure_covers_what_the_browser_tests_import():
     module strings (settings, include()) are all followed, but some
     application Python stays outside, or the rule could never skip anything.
     """
-    assert REACHABLE is not None
+    closure = reachable()
+    assert closure is not None
     for module in (
         # tests/stewardship/browser/conftest.py imports these directly.
         "src/parishkit/stewardship/accounts/campaign_forms.py",
@@ -481,13 +498,13 @@ def test_browser_closure_covers_what_the_browser_tests_import():
         "src/parishkit/stewardship/accounts/apps.py",
         "tests/stewardship/browser/conftest.py",
     ):
-        assert module in REACHABLE, module
+        assert module in closure, module
     application = {
         path.relative_to(ROOT).as_posix() for path in (ROOT / "src").rglob("*.py")
     }
-    assert application - REACHABLE
+    assert application - closure
     # Sync's own tree is never part of it (#2208).
-    assert not [path for path in REACHABLE if path.startswith("src/parishkit/sync/")]
+    assert not [path for path in closure if path.startswith("src/parishkit/sync/")]
 
 
 def test_sync_settings_and_apps_never_start_the_browser_closure(tmp_path):
@@ -663,7 +680,7 @@ def test_database_and_browser_test_checkout_inputs_are_pinned():
         if input_path is not None:
             group = "postgresql" if "/database/" in reader else "browser"
             assert (ROOT / input_path).exists(), input_path
-            assert paths.classify([input_path], REACHABLE)[group] is True
+            assert paths.classify([input_path], reachable())[group] is True
 
 
 def fake_git(parents, diff, base=None):
