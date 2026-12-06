@@ -36,11 +36,12 @@ free for other PRs' runs (#158, #625); the
 explains the choice and how to retune it. Only the two carrier partitions,
 one and two, also run the credential-free baseline, beside their database
 tests rather than before them (#1200), each alone on its runner with half a
-database share (#2065, #2707). The baseline is split by node ID into
+database share (#2065, #2707). The baseline is split by test file into
 `BASELINE_PARTS` parts that run at the same time, dealt out to the carriers
-in turn (#1205, #2707). Each part writes a receipt that records
-the count and digest of the suite it collected, of its share and of the tests
-it completed. Every part's coverage is merged into its carrier's raw
+in turn (#1205, #2707); validate collects it once to split it, and each part
+collects only its own files (#2789). Each part writes a receipt that records
+the count and digest of the whole suite, of its share and of the tests it
+completed. Every part's coverage is merged into its carrier's raw
 coverage database before the partition's receipt is written. The required
 `stewardship-postgresql` check independently collects the full database test
 universe and the unsplit baseline. It requires successful receipts for all
@@ -138,7 +139,10 @@ PARISHKIT_TEST_POSTGRES_PORT=55440 PARISHKIT_TEST_VALKEY_PORT=56381 \
 
 Use indexes 1–4, the same count, and distinct new `shard-N` output directories
 under one new external parent. Shards one and two each run three of the
-baseline's parts; all four run their exact PostgreSQL partitions. Do not edit source, tests,
+baseline's parts, after first collecting the baseline once to split it by
+file (or pass `--baseline-split FILE` to both, with a file that
+`quality_ci baseline-split --output FILE` wrote beforehand); all four run
+their exact PostgreSQL partitions. Do not edit source, tests,
 configuration or documentation while collecting this same-tree evidence.
 After all four commands exit successfully, combine their raw coverage:
 

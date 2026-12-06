@@ -142,7 +142,8 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
 
     The only complete non-database run in preflight replaces shard one's
     baseline when path classification skips the shards, so it never runs
-    alongside that baseline.
+    alongside that baseline. Beside the fast modules, preflight only
+    collects the baseline to split it into its parts (#2789).
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     steps = [
@@ -155,10 +156,14 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
         "${{ steps.paths.outputs.postgresql == 'false' && "
         "steps.paths.outputs.stewardship != 'false' }}"
     ]
-    commands = [shlex.split(step["run"]) for step in steps if step not in replacement]
-    assert len(commands) == 1
-    command = commands[0]
-    assert command[:3] == ["python", "-m", "pytest"]
+    scripts = [step["run"] for step in steps if step not in replacement]
+    assert len(scripts) == 1
+    script = scripts[0].replace("\\\n", " ")
+    assert script.count("python -m ") == 2
+    assert "python -m parishkit.stewardship.quality_ci baseline-split " in script
+    assert script.count("python -m pytest") == 1
+    tail = script.split("python -m pytest", 1)[1].split(" || ", 1)[0]
+    command = ["python", "-m", "pytest", *shlex.split(tail)]
     assert command[-2:] == ["--require-no-skips", "-q"]
     paths = command[3:-2]
     assert 1 <= len(paths) <= 12

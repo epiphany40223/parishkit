@@ -29,7 +29,14 @@ from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import STACK_DUMP_SIGNAL, baseline_receipt
 from .quality_select import build_map
-from .quality_sharding import baseline_partition, carriers, partition, tree_digest
+from .quality_sharding import (
+    baseline_partition,
+    carriers,
+    node_summary,
+    partition,
+    split_baseline,
+    tree_digest,
+)
 
 DATABASE_TESTS = "tests/stewardship/database"
 # The credential-free baseline: the whole suite under the test settings,
@@ -55,10 +62,15 @@ BASELINE_TESTS = "tests"
 # carrier count. Each carrier holds only its own partition, with half a
 # database share (quality_sharding.FIRST_SHARE), which took 647 to 1,219 s.
 # When a part nears its deadline, add parts or carriers; combine requires
-# every part's evidence.
+# every part's evidence. Each part once collected the whole suite, 219 s
+# (median) of a carrier part's time; it now collects only its own files,
+# from a split CI's validate job computes once per run (#2789).
 BASELINE_PARTS = 6
-# Collecting the whole baseline took about 35 s locally for 27,677 tests.
+# Collecting the whole baseline took about 35 s locally for 27,677 tests,
+# and about 53 s for 48,893 from a fresh checkout in December 2026.
 BASELINE_COLLECTION_SECONDS = 5 * 60
+# The split a carrier computes for itself when not given one (#2789).
+BASELINE_SPLIT = "baseline-split.json"
 # Partitions one CI job runs concurrently, each against its own PostgreSQL
 # cluster and Valkey (issue #625). This is the one tuning knob: the contract
 # tests derive the workflow's job matrix and its Valkey services from it, and
@@ -141,25 +153,43 @@ def collection(root, target, *options, timeout):
     ``options`` are extra pytest options, such as ``--require-no-skips``.
     The IDs come back sorted, and a duplicate or empty collection fails.
     """
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "--ds=parishkit.stewardship.settings.test",
-            "--collect-only",
-            *options,
-            "--collection-manifest",
-            "-q",
-            target,
-        ],
-        cwd=root,
-        env=environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
+    started = time.monotonic()
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "--ds=parishkit.stewardship.settings.test",
+                "--collect-only",
+                *options,
+                "--collection-manifest",
+                "-q",
+                target,
+            ],
+            cwd=root,
+            env=environment(),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as error:
+        # Say what was stopped, its limit and how long it ran, with the end
+        # of whatever it printed (subprocess.run has already killed it).
+        output = "".join(
+            text.decode("utf-8", "replace") if isinstance(text, bytes) else text
+            for text in (error.stdout, error.stderr)
+            if text
+        )
+        print(output[-12000:], file=sys.stderr)
+        print(
+            f"ERROR: stopped collecting {target} after "
+            f"{time.monotonic() - started:.0f}s (limit {timeout:.0f}s)",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise
     if result.returncode:
         # This is the credential-free test collector, not runtime/provider I/O.
         # Keep its import/collection failure visible without dumping full logs.
@@ -195,6 +225,40 @@ def database_collection(root):
 def baseline_collection(root):
     """Independently collect the whole unsplit non-database baseline (#1205)."""
     return collection(root, BASELINE_TESTS, timeout=BASELINE_COLLECTION_SECONDS)
+
+
+def write_baseline_split(root, path):
+    """Collect the whole baseline once and write its part split to ``path``.
+
+    The new file ``path`` (outside the checkout) holds
+    ``quality_sharding.split_baseline``'s document, bound to this tree's
+    digest, so each baseline part collects only its own files (#2789).
+    CI's validate job writes it once per run; a carrier not given one
+    writes its own. Return the number of tests split.
+    """
+    path = outside(root, path)
+    digest = tree_digest(root)
+    nodes = baseline_collection(root)
+    split = {"tree": digest, **split_baseline(nodes, BASELINE_PARTS)}
+    if tree_digest(root) != digest:
+        raise ValueError("Repository changed during the baseline split")
+    with path.open("x", encoding="utf-8") as stream:
+        json.dump(split, stream)
+    return split["universe"]["count"]
+
+
+def check_baseline_split(root, path, digest):
+    """Require ``path`` to be this tree's split into BASELINE_PARTS parts.
+
+    Each part checks its own files and tests against the split; this only
+    turns a split for another tree or part count into a clear error before
+    any part starts. Return the split file's resolved path.
+    """
+    path = outside(root, path)
+    split = json.loads(path.read_text(encoding="utf-8"))
+    if split["tree"] != digest or split["parts"] != BASELINE_PARTS:
+        raise ValueError("The baseline split is not for this tree and part count")
+    return path
 
 
 def baseline_evidence(directory, part):
@@ -355,7 +419,17 @@ def coverage_arguments(scope):
     ]
 
 
-def run_shard(root, output, index, count, basetemp=None, *, coverage=True, select=None):
+def run_shard(
+    root,
+    output,
+    index,
+    count,
+    basetemp=None,
+    *,
+    coverage=True,
+    select=None,
+    split=None,
+):
     """Run one partition and, on a carrier, its baseline parts; require success.
 
     ``basetemp``, when given, is pytest's private temporary root, so packed
@@ -363,7 +437,10 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
     ``coverage=False`` (an "affected" run) skips measurement, and ``select``
     (a ``quality_select`` file, which implies no coverage) partitions only
     the selected tests. Either way the receipt says so, and ``combine``,
-    which full runs and release evidence need, refuses it.
+    which full runs and release evidence need, refuses it. ``split`` is the
+    baseline split file (``write_baseline_split``) a carrier's parts
+    collect from; a carrier given none collects the baseline once itself
+    first, into ``output``. Other partitions ignore it.
     """
     partition([], index, count)
     coverage = coverage and select is None
@@ -402,6 +479,13 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
     ]
     parts = baseline_parts(index, count)
     if parts:
+        if split is None:
+            # Locally, or if CI ever passes none: one whole-suite collection
+            # here, before the children start, instead of one in each part.
+            split = output / BASELINE_SPLIT
+            total = write_baseline_split(root, split)
+            print(f"Split {total:,} baseline tests into {BASELINE_PARTS} parts")
+        split = check_baseline_split(root, split, digest)
         # pytest empties its temporary root when it starts, so each baseline
         # part, running beside the others and the database tests, needs one
         # of its own.
@@ -411,6 +495,7 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
                 *([f"--basetemp={basetemp}-baseline-{part}"] if basetemp else []),
                 "--ds=parishkit.stewardship.settings.test",
                 f"--ci-baseline={part}/{BASELINE_PARTS}",
+                f"--ci-baseline-split={split}",
                 f"--ci-evidence={baseline_evidence(output, part)}",
                 BASELINE_TESTS,
             ]
@@ -718,7 +803,17 @@ def start_clusters(clusters, slots, ready, job):
     return True
 
 
-def run_job(root, output, job, count, *, coverage=True, select=None, clusters=None):
+def run_job(
+    root,
+    output,
+    job,
+    count,
+    *,
+    coverage=True,
+    select=None,
+    split=None,
+    clusters=None,
+):
     """Run one CI job's partitions concurrently and require every one to pass.
 
     Each partition is an ordinary `shard` child with its own deadline,
@@ -726,7 +821,8 @@ def run_job(root, output, job, count, *, coverage=True, select=None, clusters=No
     at its own Valkey service and PostgreSQL cluster by port and given its
     own pytest temporary root beside ``output``. The combiner later reads those
     directories exactly as it reads single-partition artifacts. ``coverage``
-    and ``select`` pass through to every partition (see ``run_shard``). If
+    and ``select`` pass through to every partition, and ``split`` to each
+    carrier, the only partitions with baseline parts (see ``run_shard``). If
     starting a child fails, or the job is interrupted or terminated,
     children already started are stopped rather than orphaned.
 
@@ -779,6 +875,11 @@ def run_job(root, output, job, count, *, coverage=True, select=None, clusters=No
                     str(temporary / f"partition-{index}"),
                     *([] if coverage else ["--no-coverage"]),
                     *(["--select", str(select)] if select else []),
+                    *(
+                        ["--baseline-split", str(split)]
+                        if split and baseline_parts(index, count)
+                        else []
+                    ),
                 ],
                 cwd=root,
                 env=env,
@@ -844,6 +945,7 @@ def verify_baseline(directory, parts, digests, universe):
     """
     if len(digests) != len(parts):
         raise ValueError("CI baseline evidence digest mismatch")
+    whole = node_summary(universe)
     shares = []
     for part, digest in zip(parts, digests, strict=True):
         path = baseline_evidence(directory, part)
@@ -851,7 +953,7 @@ def verify_baseline(directory, parts, digests, universe):
             raise ValueError("CI baseline evidence digest mismatch")
         expected = baseline_partition(universe, part, BASELINE_PARTS)
         if json.loads(path.read_text()) != baseline_receipt(
-            part, BASELINE_PARTS, universe, expected, expected
+            part, BASELINE_PARTS, whole, expected, expected
         ):
             raise ValueError("CI baseline part did not execute its complete share")
         shares.extend(expected)
@@ -971,15 +1073,18 @@ def write_map(root, path, data, universe, count):
 
 
 def main(argv=None):
-    """Run isolated CI shards, a packed job of them, or the coverage gate."""
+    """Run isolated CI shards, a packed job of them, the coverage gate, or
+    the baseline's part split."""
     parser = StewardshipArgumentParser(
         "python -m parishkit.stewardship.quality_ci",
         description="Run isolated test shards and verify their combined coverage.",
         error_hints={},
     )
-    parser.add_argument("operation", choices=("shard", "job", "combine"))
+    parser.add_argument(
+        "operation", choices=("shard", "job", "combine", "baseline-split")
+    )
     parser.add_argument("--root", type=Path, default=Path.cwd())
-    parser.add_argument("--count", type=int, required=True)
+    parser.add_argument("--count", type=int)
     parser.add_argument("--index", type=int)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--input", type=Path)
@@ -987,10 +1092,29 @@ def main(argv=None):
     parser.add_argument("--basetemp", type=Path)
     parser.add_argument("--no-coverage", action="store_true")
     parser.add_argument("--select", type=Path)
+    parser.add_argument("--baseline-split", type=Path)
     parser.add_argument("--map", type=Path)
     args = parser.parse_args(argv)
     try:
         root = args.root.resolve(strict=True)
+        if args.operation == "baseline-split":
+            if args.output is None or any(
+                value is not None and value is not False
+                for name, value in vars(args).items()
+                if name not in {"operation", "root", "output"}
+            ):
+                parser.usage_error("baseline-split requires --output only")
+            started = time.monotonic()
+            total = write_baseline_split(root, args.output)
+            # The elapsed time tracks the margin to BASELINE_COLLECTION_SECONDS.
+            print(
+                f"Split {total:,} baseline tests into {BASELINE_PARTS} parts in "
+                f"{time.monotonic() - started:.0f}s "
+                f"(limit {BASELINE_COLLECTION_SECONDS}s)"
+            )
+            return 0
+        if args.count is None:
+            parser.usage_error(f"{args.operation} requires --count")
         if args.operation == "shard":
             if (
                 args.index is None
@@ -1008,6 +1132,7 @@ def main(argv=None):
                 args.basetemp,
                 coverage=not args.no_coverage,
                 select=args.select,
+                split=args.baseline_split,
             )
         if args.operation == "job":
             if (
@@ -1026,6 +1151,7 @@ def main(argv=None):
                 args.count,
                 coverage=not args.no_coverage,
                 select=args.select,
+                split=args.baseline_split,
             )
         if (
             args.input is None
@@ -1035,6 +1161,7 @@ def main(argv=None):
             or args.basetemp
             or args.no_coverage
             or args.select
+            or args.baseline_split
         ):
             parser.usage_error("combine requires --input/--report (and --map) only")
         return combine(root, args.input, args.report, args.count, args.map)
@@ -1045,9 +1172,11 @@ def main(argv=None):
         TypeError,
         CoverageException,
         subprocess.SubprocessError,
-    ):
+    ) as error:
+        # The error's type only: its message may carry paths or test data.
         print(
-            "ERROR: CI measurement incomplete or invalid; inspect test progress",
+            f"ERROR: CI measurement incomplete or invalid ({type(error).__name__}); "
+            "inspect test progress",
             file=sys.stderr,
         )
         return 2

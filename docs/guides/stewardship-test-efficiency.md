@@ -668,8 +668,9 @@ database tests that the baseline only skips; it now has hints of its own
 (see below).
 
 A single pytest run's exit status proves it ran the whole suite, but parts
-need receipts. Each part's receipt records the count and digest of the suite
-it collected, of its share and of the tests it completed after teardown. It
+need receipts. Each part's receipt records the count and digest of the whole
+suite, of its share and of the tests it completed after teardown (a part
+now collects only its share; see below). It
 stores digests, not node IDs, because a few parametrized node IDs carry
 megabytes of test data. `quality_ci combine` collects the unsplit baseline on
 its own, recomputes every part's share and requires each receipt to match. It
@@ -809,6 +810,55 @@ database job's 25 or so. As before, selection runs the whole PostgreSQL
 group until a full run at twenty-nine publishes a map. When the parts near
 their deadline again, refit the hints from the parts' slowest-20 durations,
 and add parts while each carrier has a process to spare, or a carrier.
+
+Each part still collected the whole suite
+([#2789](https://github.com/epiphany40223/parishkit/issues/2789)), about
+48,500 tests, and then deselected five sixths of it: 219 s at the median and
+318 s at the 90th percentile per part, three parts at once on each carrier.
+Collection costs per test file (importing it), so the parts now hold whole
+files:
+
+- `baseline_partition` deals test files rather than nodes, heaviest first by
+  their tests' baseline hints. On the suite of December 2026 (1,614 files)
+  the six parts' estimates came out equal; the heaviest file is about a
+  fifth of a part.
+- CI's validate job collects the baseline once, beside its contract tests,
+  and `quality_ci baseline-split` writes each part's files and the count and
+  digest of the tests they hold, bound to the tree digest. Every shard job
+  downloads it (artifact `stewardship-baseline-split`), and `quality_ci job`
+  hands it to the carriers. A carrier given none, such as a local
+  `quality_ci shard`, collects the baseline once itself first.
+- A part (`--ci-baseline-split`) does not collect the other parts' test
+  files, and runs only if it collected exactly the tests the split expects
+  of it. Directories, `conftest.py` and support modules load as before, so
+  node IDs do not change.
+
+The receipts and `combine` are unchanged: a part records the whole suite's
+count and digest from the split it has just matched, and `combine` still
+collects the unsplit suite itself, recomputes every part's share, requires
+each receipt to match and the shares to cover the suite exactly once. A
+stale or altered split cannot pass: a carrier refuses a split made from
+another tree (a test file added since is in no part's files, so every part
+would skip it), a part refuses to run tests the split does not expect of
+it, and `combine`'s own collection would not match it. One change of
+behavior: each test module is now imported in only one part, so a test
+that passed only because another module had been imported in the same
+process now fails.
+
+Measured locally on 48,893 tests from a fresh checkout (no bytecode yet, as
+on CI), the whole suite took 53 s to collect and the six parts 16 to 22 s
+each: 116 s together instead of 318 s. A part still pays the shared imports
+(Django and the package), and three pay `test_quality_paths`' module-level
+import-closure scan, so a sixth of the files costs about a third of the
+time. With bytecode already compiled it was 15 s against 2.7 to 8.5 s.
+Scaled to the 275 s the parts of one carrier took to collect in CI run
+47571919565, the heaviest part should collect in about 115 s and the others
+in about 85 s: about 2.5 to 3 minutes off each part's run, and about two
+thirds of the CPU the carriers spent collecting. validate's one extra
+collection runs on its own CPU beside its contract tests (about 113 s), so
+it should add little to validate. If one file grows to a large share of a
+part, split the file; dealing a file's nodes to several parts would bring
+back its collection in each.
 
 ### Migrated template database
 

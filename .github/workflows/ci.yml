@@ -172,24 +172,50 @@ jobs:
       # Catch packaging/registry/workflow failures before allocating the heavy
       # runners. This is deliberately a small smoke subset, never
       # complete-suite evidence. A Sync-only change skips every Stewardship
-      # step from here on.
+      # step from here on. When the database group is selected (also in a
+      # draft, whose shards then skip: an early collection check), the whole
+      # non-database baseline is collected once beside these tests, in a
+      # process of its own, and split into its parts by test file, so each
+      # carrier's parts collect only their own files (#2789). Either
+      # failing fails the step, after both have finished.
       - name: Fast application and CI contracts
         if: ${{ steps.paths.outputs.stewardship != 'false' }}
-        run: >-
-          python -m pytest
-          tests/stewardship/test_build.py
-          tests/stewardship/test_runtime_grants.py
-          tests/stewardship/test_quality_ci.py
-          tests/stewardship/test_browser_ci.py
-          tests/stewardship/test_database_gate.py
-          tests/stewardship/test_security_delivery.py
-          tests/stewardship/test_financial_documents.py
-          tests/stewardship/test_financial_report.py
-          tests/stewardship/test_log_rows.py
-          tests/stewardship/test_smoke.py
-          tests/stewardship/test_quality_paths.py
-          tests/stewardship/test_quality_select.py
-          --require-no-skips -q
+        env:
+          POSTGRESQL: ${{ steps.paths.outputs.postgresql }}
+        run: |
+          split=
+          if test "$POSTGRESQL" != false; then
+            python -m parishkit.stewardship.quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json" &
+            split=$!
+          fi
+          status=0
+          python -m pytest \
+            tests/stewardship/test_build.py \
+            tests/stewardship/test_runtime_grants.py \
+            tests/stewardship/test_quality_ci.py \
+            tests/stewardship/test_browser_ci.py \
+            tests/stewardship/test_database_gate.py \
+            tests/stewardship/test_security_delivery.py \
+            tests/stewardship/test_financial_documents.py \
+            tests/stewardship/test_financial_report.py \
+            tests/stewardship/test_log_rows.py \
+            tests/stewardship/test_smoke.py \
+            tests/stewardship/test_quality_paths.py \
+            tests/stewardship/test_quality_select.py \
+            --require-no-skips -q || status=$?
+          if test -n "$split"; then
+            wait "$split" || status=1
+          fi
+          exit "$status"
+
+      - name: Retain the baseline split
+        if: ${{ steps.paths.outputs.postgresql != 'false' && steps.paths.outputs.stewardship != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stewardship-baseline-split
+          path: ${{ runner.temp }}/baseline-split.json
+          if-no-files-found: error
+          retention-days: 7
 
       # Shards one and two normally run the complete non-database suite, which includes
       # the contract tests that read docs, workflows and deployment files.
@@ -892,6 +918,13 @@ jobs:
         with:
           name: stewardship-database-selection
           path: ${{ runner.temp }}/database-selection
+      # validate's split of the non-database baseline into its parts by
+      # file (#2789); quality_ci job hands it only to the carriers.
+      - name: Download the baseline split
+        uses: actions/download-artifact@v5
+        with:
+          name: stewardship-baseline-split
+          path: ${{ runner.temp }}/baseline-split
       # Coverage gates only full runs and release evidence, so an "affected"
       # dispatch skips measurement (#858); a selection also implies it.
       - name: Measure isolated database partitions
@@ -904,7 +937,7 @@ jobs:
           if test "$SELECTION" = subset; then
             set -- "$@" --select "$RUNNER_TEMP/database-selection/database-selection.json"
           fi
-          python -m parishkit.stewardship.quality_ci job --index ${{ matrix.job }} --count 29 --output "$RUNNER_TEMP/stewardship-partitions" "$@"
+          python -m parishkit.stewardship.quality_ci job --index ${{ matrix.job }} --count 29 --output "$RUNNER_TEMP/stewardship-partitions" --baseline-split "$RUNNER_TEMP/baseline-split/baseline-split.json" "$@"
       # One artifact holds this job's partition-N directories; the gate
       # merges every job's artifact into one directory before combining.
       - name: Retain successful partition evidence

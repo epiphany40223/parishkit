@@ -1,6 +1,7 @@
 """Opt-in CI progress and exact execution evidence; never a runtime plugin."""
 
 import faulthandler
+import fnmatch
 import json
 import os
 import signal
@@ -14,11 +15,10 @@ import pytest
 from .quality_select import chosen, load_selection
 from .quality_sharding import (
     BROWSER_ENGINES,
-    baseline_partition,
     browser_estimate,
     browser_label,
     browser_partition,
-    nodes_digest,
+    node_summary,
     parse_browser_partition,
     partition,
 )
@@ -54,6 +54,10 @@ def pytest_addoption(parser):
     parser.addoption(
         "--ci-baseline",
         help="Required non-database baseline part PART/COUNT (#1205)",
+    )
+    parser.addoption(
+        "--ci-baseline-split",
+        help="The baseline split a part collects its own files from (#2789)",
     )
     parser.addoption("--ci-evidence", help="New outside-repository execution receipt")
     parser.addoption(
@@ -96,6 +100,10 @@ def pytest_configure(config):
         raise pytest.UsageError("A database test selection requires a shard")
     if config.getoption("--ci-shard") and config.getoption("--ci-baseline"):
         raise pytest.UsageError("A CI run is a database shard or a baseline part")
+    if bool(config.getoption("--ci-baseline")) is not bool(
+        config.getoption("--ci-baseline-split")
+    ):
+        raise pytest.UsageError("A baseline part and its split go together")
     if config.getoption("--ci-evidence") and not (
         config.getoption("--ci-shard") or config.getoption("--ci-baseline")
     ):
@@ -405,14 +413,22 @@ class Progress:
 
     A database shard (``--ci-shard``) partitions the database tests and
     logs every test's start and end. A baseline part (``--ci-baseline``,
-    #1205) partitions the whole non-database run instead, quietly, and its
-    receipt records digests rather than node IDs (see ``baseline_receipt``).
+    #1205) runs its share of the whole non-database run instead, quietly,
+    and its receipt records digests rather than node IDs (see
+    ``baseline_receipt``). It collects only the files its precomputed split
+    (``--ci-baseline-split``, ``quality_sharding.split_baseline``) names,
+    and must collect exactly the tests the split expects there (#2789).
     """
 
     def __init__(self, config):
         """Validate explicit partition inputs before collecting any tests."""
         self.config = config
         self.baseline = bool(config.getoption("--ci-baseline"))
+        # A baseline part's files, the summary of the tests they must
+        # collect, and the whole suite's summary, from its split.
+        self.files = None
+        self.expected = None
+        self.whole = None
         self.started = {}
         self.durations = {}
         self.completed = []
@@ -441,8 +457,53 @@ class Progress:
                     raise ValueError("Evidence must be a new external path")
                 if path := config.getoption("--ci-select"):
                     self.selection = load_selection(path)
-            except (TypeError, ValueError, KeyError, OSError) as error:
+                if self.baseline:
+                    self.load_split(config.getoption("--ci-baseline-split"))
+            except (TypeError, ValueError, KeyError, IndexError, OSError) as error:
                 raise pytest.UsageError("Invalid CI shard/evidence options") from error
+
+    def load_split(self, path):
+        """Read this baseline part's files and expected tests from its split.
+
+        Any shape but a split into exactly this run's count of parts, each
+        naming at least one file and a test count, is refused.
+        """
+        index, count = self.shard
+        split = json.loads(Path(path).read_text(encoding="utf-8"))
+        entry = split["split"][index - 1]
+        files = entry["files"]
+        if (
+            split["parts"] != count
+            or len(split["split"]) != count
+            or type(files) is not list
+            or not files
+            or any(type(name) is not str or not name for name in files)
+            or type(entry["count"]) is not int
+            or entry["count"] < 1
+        ):
+            raise ValueError("Invalid baseline split")
+        self.files = set(files)
+        self.expected = {"count": entry["count"], "sha256": entry["sha256"]}
+        whole = split["universe"]
+        self.whole = {"count": whole["count"], "sha256": whole["sha256"]}
+
+    def pytest_ignore_collect(self, collection_path, config):
+        """In a baseline part, skip collecting test files its split gave others.
+
+        Only test modules are left out (``python_files``); directories,
+        conftest and other support files load as in a whole-suite run, so
+        each collected test keeps its node ID.
+        """
+        if self.files is None or not any(
+            fnmatch.fnmatch(collection_path.name, pattern)
+            for pattern in config.getini("python_files")
+        ):
+            return None
+        try:
+            name = collection_path.relative_to(config.rootpath).as_posix()
+        except ValueError:
+            return None
+        return True if name not in self.files else None
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, items):
@@ -455,14 +516,15 @@ class Progress:
         if self.shard is None:
             return
         if self.baseline:
-            self.universe = sorted(item.nodeid for item in items)
-            self.selected = baseline_partition(self.universe, *self.shard)
+            # Its files' tests are its whole share: a missing, extra or
+            # renamed test means the split is not this suite's.
+            self.selected = sorted(item.nodeid for item in items)
             if not self.selected:
                 raise pytest.UsageError("CI baseline part selected no tests")
-            selected = set(self.selected)
-            removed = [item for item in items if item.nodeid not in selected]
-            items[:] = [item for item in items if item.nodeid in selected]
-            self.config.hook.pytest_deselected(items=removed)
+            if node_summary(self.selected) != self.expected:
+                raise pytest.UsageError(
+                    "CI baseline part collected other tests than its split names"
+                )
             return
         directory = self.config.rootpath / "tests/stewardship/database"
         if any(not item.path.is_relative_to(directory) for item in items):
@@ -534,7 +596,7 @@ class Progress:
             with self.evidence.open("x", encoding="utf-8") as stream:
                 json.dump(
                     baseline_receipt(
-                        *self.shard, self.universe, self.selected, self.completed
+                        *self.shard, self.whole, self.selected, self.completed
                     ),
                     stream,
                 )
@@ -561,20 +623,17 @@ class Progress:
 def baseline_receipt(part, parts, universe, selected, completed):
     """The execution receipt one non-database baseline part writes (#1205).
 
-    It holds each set's count and ``nodes_digest`` rather than node IDs,
-    which can be megabytes long. ``quality_ci.combine`` builds the same
-    receipt for every part from its own collection of the unsplit suite and
-    requires each to match, so the parts together ran every test once.
+    It holds each set's ``node_summary`` (count and digest) rather than node
+    IDs, which can be megabytes long. ``universe`` is already the whole
+    suite's summary, since a part collects only its own files (#2789).
+    ``quality_ci.combine`` builds the same receipt for every part from its
+    own collection of the unsplit suite and requires each to match, so the
+    parts together ran every test once.
     """
     return {
         "part": part,
         "parts": parts,
-        **{
-            name: {"count": len(nodes), "sha256": nodes_digest(nodes)}
-            for name, nodes in (
-                ("universe", universe),
-                ("selected", selected),
-                ("completed", completed),
-            )
-        },
+        "universe": universe,
+        "selected": node_summary(selected),
+        "completed": node_summary(completed),
     }

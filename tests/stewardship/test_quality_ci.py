@@ -23,14 +23,27 @@ from parishkit.stewardship import quality_sharding as sharding
 from parishkit.stewardship.quality_pytest import baseline_receipt
 from parishkit.stewardship.quality_sharding import (
     baseline_partition,
+    node_summary,
     nodes_digest,
     partition,
+    split_baseline,
     tree_digest,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-# A stand-in non-database baseline, as combine's own collection finds it.
-BASELINE = sorted(f"tests/test_b.py::test_{n}" for n in range(30))
+# A stand-in non-database baseline, as combine's own collection finds it:
+# ten files, so every one of the parts, which hold whole files, has one.
+BASELINE = sorted(f"tests/test_b{n % 10}.py::test_{n}" for n in range(30))
+WHOLE = node_summary(BASELINE)
+# The real collector, for the tests that run it; the rest get BASELINE.
+REAL_BASELINE_COLLECTION = ci.baseline_collection
+
+
+@pytest.fixture(autouse=True)
+def fake_baseline_collection(monkeypatch):
+    """A carrier given no split collects the baseline itself; here it finds
+    BASELINE instead of running pytest on the stand-in checkout."""
+    monkeypatch.setattr(ci, "baseline_collection", lambda root: list(BASELINE))
 
 
 def write_baseline(directory, nodes=BASELINE, parts=None):
@@ -39,7 +52,11 @@ def write_baseline(directory, nodes=BASELINE, parts=None):
     for part in parts or range(1, ci.BASELINE_PARTS + 1):
         share = baseline_partition(nodes, part, ci.BASELINE_PARTS)
         ci.baseline_evidence(directory, part).write_text(
-            json.dumps(baseline_receipt(part, ci.BASELINE_PARTS, nodes, share, share))
+            json.dumps(
+                baseline_receipt(
+                    part, ci.BASELINE_PARTS, node_summary(nodes), share, share
+                )
+            )
         )
 
 
@@ -107,6 +124,47 @@ def test_workflow_partition_count_matches_required_combiner():
         if "quality_ci job " in step.get("run", "")
     )
     assert f"--count {count} " in run
+
+
+def test_workflow_hands_validates_baseline_split_to_the_shards():
+    """Whenever the database shards run, validate collects the baseline once
+    beside its contract tests and keeps the split; every shard job fetches
+    it before ``quality_ci job``, which hands it to the carriers (#2789)."""
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
+    fast = validate["Fast application and CI contracts"]
+    assert fast["env"]["POSTGRESQL"] == "${{ steps.paths.outputs.postgresql }}"
+    assert (
+        "quality_ci baseline-split "
+        '--output "$RUNNER_TEMP/baseline-split.json" &' in fast["run"]
+    )
+    assert 'wait "$split" || status=1' in fast["run"]
+    # Without it the step would pass on the last command's status.
+    assert fast["run"].rstrip().endswith('exit "$status"')
+    keep = validate["Retain the baseline split"]
+    assert "steps.paths.outputs.postgresql != 'false'" in keep["if"]
+    assert keep["with"]["name"] == "stewardship-baseline-split"
+    assert keep["with"]["path"] == "${{ runner.temp }}/baseline-split.json"
+    assert keep["with"]["if-no-files-found"] == "error"
+    assert "postgresql != 'false'" in jobs["stewardship-postgresql-shard"]["if"]
+    shard = {
+        step.get("name"): step for step in jobs["stewardship-postgresql-shard"]["steps"]
+    }
+    download = shard["Download the baseline split"]
+    assert "if" not in download
+    assert download["with"] == {
+        "name": "stewardship-baseline-split",
+        "path": "${{ runner.temp }}/baseline-split",
+    }
+    names = list(shard)
+    measure = "Measure isolated database partitions"
+    assert names.index("Download the baseline split") < names.index(measure)
+    assert (
+        '--baseline-split "$RUNNER_TEMP/baseline-split/baseline-split.json"'
+        in shard[measure]["run"]
+    )
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 32])
@@ -256,9 +314,10 @@ def test_equal_first_share_and_baseline_split_stay_even(monkeypatch):
     """``first_share=1`` keeps the old equal split, which the baseline uses."""
     monkeypatch.setattr(sharding, "SLOW_TEST_SECONDS", {})
     monkeypatch.setattr(sharding, "MODULE_SECONDS", {})
-    nodes = [f"test_a.py::case[{n}]" for n in range(2000)]
+    nodes = [f"test_{n % 8}.py::case[{n}]" for n in range(2000)]
     groups = [partition(nodes, index, 8, first_share=1) for index in range(1, 9)]
     assert {len(group) for group in groups} == {250}
+    # The baseline deals whole files: eight equal files, two to each part.
     parts = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
     assert {len(part) for part in parts} == {500}
     for share in (0, -1, 2):
@@ -399,7 +458,7 @@ def test_incomplete_baseline_evidence_fails(repository, tmp_path, monkeypatch, p
         share = baseline_partition(BASELINE, 1, ci.BASELINE_PARTS)
         share = share[1:] if problem == "share" else share + [BASELINE[-1]]
         first.write_text(
-            json.dumps(baseline_receipt(1, ci.BASELINE_PARTS, BASELINE, share, share))
+            json.dumps(baseline_receipt(1, ci.BASELINE_PARTS, WHOLE, share, share))
         )
         receipt["baseline_sha256"] = baseline_digests(directory / "1")
     elif problem == "unrun":
@@ -412,7 +471,7 @@ def test_incomplete_baseline_evidence_fails(repository, tmp_path, monkeypatch, p
             ci.baseline_evidence(directory / "1", part).write_text(
                 json.dumps(
                     baseline_receipt(
-                        part, ci.BASELINE_PARTS + 1, BASELINE, BASELINE, BASELINE
+                        part, ci.BASELINE_PARTS + 1, WHOLE, BASELINE, BASELINE
                     )
                 )
             )
@@ -449,9 +508,7 @@ def test_two_carriers_must_together_run_every_part(
         last = ci.baseline_parts(2, 3)[-1]
         share = baseline_partition(BASELINE, last, ci.BASELINE_PARTS)[1:]
         ci.baseline_evidence(directory / "2", last).write_text(
-            json.dumps(
-                baseline_receipt(last, ci.BASELINE_PARTS, BASELINE, share, share)
-            )
+            json.dumps(baseline_receipt(last, ci.BASELINE_PARTS, WHOLE, share, share))
         )
         receipt["baseline_sha256"] = baseline_digests(
             directory / "2", ci.baseline_parts(2, 3)
@@ -474,12 +531,18 @@ def test_partition_two_cannot_claim_baseline_evidence(
         ci.combine(repository, directory, tmp_path / "combined.json", 2)
 
 
+def file_of(node):
+    """A node ID's test file."""
+    return node.split("::", 1)[0]
+
+
 @pytest.mark.parametrize("parts", [1, 2, 3, 5])
 def test_baseline_parts_split_every_test_once_and_evenly(parts):
-    """Baseline parts are disjoint, cover the suite, are independent of
-    collection order and differ in size by at most one test, whatever the
-    database hints say about tests the baseline only skips."""
-    nodes = [f"tests/test_{n % 7}.py::test_{n}" for n in range(101)]
+    """Baseline parts are disjoint, cover the suite, hold whole files (so
+    each collects only its own, #2789), are independent of collection order
+    and differ by at most one file's estimate, whatever the database hints
+    say about tests the baseline only skips."""
+    nodes = [f"tests/test_{n % 21}.py::test_{n}" for n in range(101)]
     nodes += [
         "tests/stewardship/database/test_upgrade_parity_postgresql.py::test_slow",
         "tests/stewardship/database/test_x.py::"
@@ -487,10 +550,48 @@ def test_baseline_parts_split_every_test_once_and_evenly(parts):
     ]
     shares = [baseline_partition(nodes, part, parts) for part in range(1, parts + 1)]
     assert sorted(node for share in shares for node in share) == sorted(nodes)
-    assert max(map(len, shares)) - min(map(len, shares)) <= 1
+    files = [{file_of(node) for node in share} for share in shares]
+    assert sum(map(len, files)) == len(set().union(*files))
+    loads = [sum(map(sharding.baseline_seconds, share)) for share in shares]
+    heaviest = max(
+        sum(sharding.baseline_seconds(node) for node in nodes if file_of(node) == path)
+        for path in set().union(*files)
+    )
+    assert max(loads) - min(loads) <= heaviest
     assert shares == [
         baseline_partition(nodes[::-1], part, parts) for part in range(1, parts + 1)
     ]
+    with pytest.raises(ValueError):
+        baseline_partition(nodes + nodes[:1], 1, parts)
+
+
+@pytest.mark.parametrize("parts", [1, 4, 6])
+def test_split_baseline_names_each_parts_files_and_tests(parts):
+    """The precomputed split gives each part exactly its share's files and
+    the summary of its share's tests, and the whole suite's summary; the
+    parts' files are disjoint and cover every file once (#2789)."""
+    split = split_baseline(BASELINE[::-1], parts)
+    assert split["parts"] == parts and split["universe"] == WHOLE
+    assert len(split["split"]) == parts
+    for index, entry in enumerate(split["split"], 1):
+        share = baseline_partition(BASELINE, index, parts)
+        assert entry == {
+            "files": sorted({file_of(node) for node in share}),
+            **node_summary(share),
+        }
+    files = [name for entry in split["split"] for name in entry["files"]]
+    assert sorted(files) == sorted({file_of(node) for node in BASELINE})
+    assert split == split_baseline(BASELINE, parts)
+
+
+def test_split_baseline_refuses_an_empty_part():
+    """Fewer files than parts would leave a part with nothing to collect;
+    pytest given no files would collect the whole tree, so refuse."""
+    nodes = [f"tests/test_{n % 3}.py::test_{n}" for n in range(30)]
+    with pytest.raises(ValueError, match="no tests"):
+        split_baseline(nodes, 4)
+    with pytest.raises(ValueError):
+        split_baseline(nodes + nodes[:1], 2)
 
 
 def test_every_baseline_hint_names_a_real_test():
@@ -511,20 +612,21 @@ def test_every_baseline_hint_names_a_real_test():
 
 
 def test_baseline_parts_balance_the_slow_baseline_cases():
-    """The slowest baseline cases land in different parts, and the ordinary
-    cases fill the others up to the same estimated seconds (#2508)."""
+    """The files of the slowest baseline cases land in different parts, and
+    the ordinary files fill the others up to the same estimated seconds,
+    within one ordinary file (#2508, #2789)."""
     slow = [
         "tests/stewardship/test_participation_rendering.py::"
         "test_annual_and_multi_year_documents_render_all_observations[3653]",
         "tests/stewardship/test_admin_error_codes.py::"
         "test_every_validation_error_the_tests_draw_has_a_code",
     ]
-    nodes = slow + [f"tests/test_{n % 7}.py::test_{n}" for n in range(8000)]
+    nodes = slow + [f"tests/test_{n % 400}.py::test_{n}" for n in range(8000)]
     shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
     assert sorted(node for share in shares for node in share) == sorted(nodes)
     assert [sum(node in share for node in slow) for share in shares] == [1, 1, 0, 0]
     loads = [sum(map(sharding.baseline_seconds, share)) for share in shares]
-    assert max(loads) - min(loads) <= sharding.BASELINE_DEFAULT_SECONDS
+    assert max(loads) - min(loads) <= 20 * sharding.BASELINE_DEFAULT_SECONDS
     assert len(shares[0]) < len(shares[1]) < len(shares[2])
 
 
@@ -1279,6 +1381,91 @@ def test_shard_passes_its_private_temporary_root(repository, tmp_path, monkeypat
         assert f"--basetemp={tmp_path / f'temporary-baseline-{part}'}" in baseline
 
 
+def test_carrier_uses_a_given_split_and_refuses_a_stale_one(
+    repository, tmp_path, monkeypatch
+):
+    """A carrier given validate's split collects nothing itself and hands it
+    to each of its parts; a split for another tree or part count fails
+    before any child starts (#2789)."""
+    split = tmp_path / "split.json"
+    assert ci.write_baseline_split(repository, split) == len(BASELINE)
+    monkeypatch.setattr(
+        ci, "baseline_collection", Mock(side_effect=AssertionError("collected"))
+    )
+    run = Mock(return_value=subprocess.CompletedProcess([], 1))
+    monkeypatch.setattr(ci, "run_child", run)
+    assert ci.run_shard(repository, tmp_path / "shard", 1, 8, split=split) == 1
+    for phase in PARTS:
+        assert f"--ci-baseline-split={split}" in child_call(run, phase).args[0]
+    assert not (tmp_path / "shard" / ci.BASELINE_SPLIT).exists()
+    # A test file added after the split is in no part's files, so every
+    # part would skip it; the tree digest refuses the split first.
+    (repository / "tests").mkdir()
+    (repository / "tests/test_new.py").write_text("def test_new():\n    pass\n")
+    with pytest.raises(ValueError, match="not for this tree"):
+        ci.run_shard(repository, tmp_path / "shard-new", 1, 8, split=split)
+    (repository / "tests/test_new.py").unlink()
+    for key, value in (("tree", "0" * 64), ("parts", ci.BASELINE_PARTS + 1)):
+        stale = tmp_path / f"stale-{key}.json"
+        stale.write_text(json.dumps({**json.loads(split.read_text()), key: value}))
+        run.reset_mock()
+        with pytest.raises(ValueError, match="not for this tree"):
+            ci.run_shard(repository, tmp_path / f"shard-{key}", 1, 8, split=stale)
+        run.assert_not_called()
+
+
+def test_baseline_split_command(repository, tmp_path, monkeypatch, capsys):
+    """``baseline-split`` writes this tree's split once, outside the
+    checkout, and takes no other option; the other operations still need
+    their partition count (#2789)."""
+    output = tmp_path / "split.json"
+    command = ["baseline-split", "--root", str(repository), "--output", str(output)]
+    assert ci.main(command) == 0
+    assert json.loads(output.read_text()) == {
+        "tree": tree_digest(repository),
+        **split_baseline(BASELINE, ci.BASELINE_PARTS),
+    }
+    assert "Split 30 baseline tests into 6 parts" in capsys.readouterr().out
+    # Never overwritten, and never written into the checkout.
+    assert ci.main(command) == 2
+    inside = ["--output", str(repository / "split.json")]
+    assert ci.main([*command[:3], *inside]) == 2
+    for extra in (
+        ["--count", "2"],
+        ["--count", "0"],
+        ["--index", "1"],
+        ["--baseline-split", "x"],
+    ):
+        with pytest.raises(SystemExit):
+            ci.main([*command[:3], "--output", str(tmp_path / "x.json"), *extra])
+    with pytest.raises(SystemExit):
+        ci.main(["shard", "--root", str(repository), "--index", "1", "--output", "x"])
+
+    def edit(root):
+        """The tree changes while the baseline is being collected."""
+        (repository / "src/parishkit/shared.py").write_text("answer = 3\n")
+        return list(BASELINE)
+
+    monkeypatch.setattr(ci, "baseline_collection", edit)
+    with pytest.raises(ValueError, match="changed"):
+        ci.write_baseline_split(repository, tmp_path / "late.json")
+    assert not (tmp_path / "late.json").exists()
+
+
+def test_packed_job_gives_the_split_to_carriers_only(repository, tmp_path, monkeypatch):
+    """Only a carrier runs baseline parts, so only it is given the split."""
+    launched = []
+    monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
+    split = tmp_path / "split.json"
+    for job, carrier in ((1, True), (2, True), (3, False)):
+        launched.clear()
+        assert ci.run_job(repository, tmp_path / f"job{job}", job, 14, split=split) == 0
+        for child in launched:
+            given = child.command[-2:] == ["--baseline-split", str(split)]
+            assert given is carrier
+            assert given is bool(ci.baseline_parts(child.index, 14))
+
+
 def test_packed_job_refuses_output_inside_the_checkout(repository, monkeypatch):
     """Packed evidence, like a single shard's, can never land in the tree."""
     monkeypatch.setattr(ci.subprocess, "Popen", Mock())
@@ -1392,7 +1579,15 @@ def test_successful_shard_baseline_and_deadline(
     assert f"--basetemp={tmp_path / 'tmp'}" in database.args[0]
     receipt = json.loads((output / "receipt.json").read_text())
     assert receipt["baseline"] is (index == 1)
+    # Given no split, the carrier collected the baseline once and split it
+    # for its parts; partition two needs none.
+    split = output / ci.BASELINE_SPLIT
+    assert split.exists() is (index == 1)
     if index == 1:
+        assert json.loads(split.read_text()) == {
+            "tree": tree_digest(repository),
+            **split_baseline(BASELINE, ci.BASELINE_PARTS),
+        }
         assert receipt["baseline_sha256"] == baseline_digests(output)
         for part in range(1, ci.BASELINE_PARTS + 1):
             phase = ci.baseline_label(part)
@@ -1401,9 +1596,10 @@ def test_successful_shard_baseline_and_deadline(
             assert baseline.kwargs["prefix"] == f"[{phase}] "
             assert baseline.kwargs["lock"] is database.kwargs["lock"]
             evidence = ci.baseline_evidence(output, part)
-            assert baseline.args[0][-4:] == [
+            assert baseline.args[0][-5:] == [
                 "--ds=parishkit.stewardship.settings.test",
                 f"--ci-baseline={part}/{ci.BASELINE_PARTS}",
+                f"--ci-baseline-split={output / ci.BASELINE_SPLIT}",
                 f"--ci-evidence={evidence}",
                 "tests",
             ]
@@ -1449,7 +1645,7 @@ def test_shard_one_refuses_incomplete_baseline_parts(
                 share = baseline_partition(BASELINE, 1, ci.BASELINE_PARTS)
                 ci.baseline_evidence(output, 1).write_text(
                     json.dumps(
-                        baseline_receipt(1, ci.BASELINE_PARTS, BASELINE, share, share)
+                        baseline_receipt(1, ci.BASELINE_PARTS, WHOLE, share, share)
                     )
                 )
             elif problem == "short":
@@ -1461,7 +1657,7 @@ def test_shard_one_refuses_incomplete_baseline_parts(
                         baseline_receipt(
                             ci.BASELINE_PARTS,
                             ci.BASELINE_PARTS,
-                            BASELINE,
+                            WHOLE,
                             share[1:],
                             share[1:],
                         )
@@ -1471,7 +1667,7 @@ def test_shard_one_refuses_incomplete_baseline_parts(
                 last.write_text(
                     json.dumps(
                         baseline_receipt(
-                            ci.BASELINE_PARTS, ci.BASELINE_PARTS, BASELINE, [], []
+                            ci.BASELINE_PARTS, ci.BASELINE_PARTS, WHOLE, [], []
                         )
                     )
                 )
@@ -1634,6 +1830,28 @@ def test_collection_error_is_visible(repository, monkeypatch, capsys):
     assert "--require-no-skips" in run.call_args.args[0]
 
 
+def test_collection_timeout_says_what_stopped(repository, monkeypatch, capsys):
+    """A collection past its limit (validate's baseline split) names what was
+    stopped, its limit and the elapsed time, and keeps the end of its output,
+    and the command says what kind of error ended it."""
+    error = ci.subprocess.TimeoutExpired(
+        ["pytest"], 300, output="partial collection", stderr=b"slow import"
+    )
+    monkeypatch.setattr(ci.subprocess, "run", Mock(side_effect=error))
+    monkeypatch.setattr(ci, "baseline_collection", REAL_BASELINE_COLLECTION)
+    with pytest.raises(ci.subprocess.TimeoutExpired):
+        ci.baseline_collection(repository)
+    printed = capsys.readouterr().err
+    assert "stopped collecting tests after" in printed
+    assert "(limit 300s)" in printed
+    assert "partial collection" in printed and "slow import" in printed
+    output = repository.parent / "split.json"
+    command = ["baseline-split", "--root", str(repository), "--output", str(output)]
+    assert ci.main(command) == 2
+    assert "(TimeoutExpired)" in capsys.readouterr().err
+    assert not output.exists()
+
+
 @pytest.mark.parametrize(
     "body,code",
     [
@@ -1703,7 +1921,7 @@ def test_actual_plugin_execution_receipt(repository, tmp_path, monkeypatch, body
         assert ci.combine(repository, directory, tmp_path / "combined.json", 2) == 0
 
 
-def run_baseline_part(root, part, evidence, *options):
+def run_baseline_part(root, part, evidence, split, *options):
     """Run one real baseline part of the probe suite under ``root``."""
     return subprocess.run(
         [
@@ -1714,6 +1932,7 @@ def run_baseline_part(root, part, evidence, *options):
             "-q",
             "--ds=parishkit.stewardship.settings.test",
             f"--ci-baseline={part}/{ci.BASELINE_PARTS}",
+            f"--ci-baseline-split={split}",
             f"--ci-evidence={evidence}",
             *options,
         ],
@@ -1726,40 +1945,81 @@ def run_baseline_part(root, part, evidence, *options):
     )
 
 
-@pytest.mark.parametrize("body", ["pass", "assert False"])
-def test_actual_plugin_baseline_parts(tmp_path, body):
-    """Real pytest hooks split a baseline into parts whose receipts, checked
-    against a real independent collection of the unsplit suite, prove every
-    test ran exactly once, skipped ones included (#1205). A failing part
-    writes no receipt."""
+def baseline_probe(tmp_path, body="pass"):
+    """A stand-in checkout whose baseline has more files than parts: a
+    parametrized file with ``body`` as one more test, a few small files,
+    and database tests the baseline only skips."""
     root = tmp_path / "probe"
     (root / ci.DATABASE_TESTS).mkdir(parents=True)
     shutil.copyfile(ROOT / "tests/conftest.py", root / "tests/conftest.py")
     (root / "pytest.ini").write_text("[pytest]\n")
+    # tree_digest, which binds the split to the checkout, requires these.
+    (root / "pyproject.toml").write_text("")
+    (root / "coverage-stewardship.toml").write_text("")
     (root / "tests/test_probe.py").write_text(
         "import pytest\n@pytest.mark.parametrize('n', range(20))\n"
         "def test_probe(n):\n    pass\n"
         "def test_failing():\n"
         f"    {body}\n"
     )
+    for name in range(ci.BASELINE_PARTS):
+        (root / f"tests/test_small_{name}.py").write_text(
+            "def test_one():\n    pass\ndef test_two():\n    pass\n"
+        )
+    # A package whose conftest fixture its test needs, and a test-named
+    # helper with no tests that the package's test imports: a part holding
+    # the package's test still loads both, so its node ID is unchanged.
+    (root / "tests/pkg").mkdir()
+    (root / "tests/pkg/__init__.py").write_text("")
+    (root / "tests/pkg/conftest.py").write_text(
+        "import pytest\n@pytest.fixture\ndef shared():\n    return 1\n"
+    )
+    (root / "tests/pkg/test_helper.py").write_text("VALUE = 1\n")
+    (root / "tests/pkg/test_uses.py").write_text(
+        "from .test_helper import VALUE\n"
+        "def test_uses(shared):\n    assert shared == VALUE\n"
+    )
     (root / ci.DATABASE_TESTS / "test_db.py").write_text(
         "import pytest\n@pytest.mark.skip('needs PostgreSQL')\n"
         "@pytest.mark.parametrize('n', range(5))\n"
         "def test_db(n):\n    pass\n"
     )
+    return root
+
+
+@pytest.mark.parametrize("body", ["pass", "assert False"])
+def test_actual_plugin_baseline_parts(tmp_path, monkeypatch, body):
+    """A real collection's split, and real pytest hooks running each part
+    on only its own files, give receipts that, checked against a real
+    independent collection of the unsplit suite, prove every test ran
+    exactly once, skipped ones included (#1205, #2789). A failing part
+    writes no receipt."""
+    monkeypatch.setattr(ci, "baseline_collection", REAL_BASELINE_COLLECTION)
+    root = baseline_probe(tmp_path, body)
+    split = tmp_path / "split.json"
+    assert ci.write_baseline_split(root, split) == 39
+    expected = json.loads(split.read_text())["split"]
+    # The helper holds no tests, so it is in no part's files.
+    assert "tests/pkg/test_uses.py" in {f for e in expected for f in e["files"]}
+    assert "tests/pkg/test_helper.py" not in {f for e in expected for f in e["files"]}
     directory = tmp_path / "evidence"
     directory.mkdir()
     for part in range(1, ci.BASELINE_PARTS + 1):
         evidence = ci.baseline_evidence(directory, part)
-        result = run_baseline_part(root, part, evidence)
+        result = run_baseline_part(root, part, evidence, split)
         failing = body != "pass" and "test_failing" in result.stdout
         assert result.returncode == (1 if failing else 0), result.stdout
         assert evidence.exists() is not failing
         assert "CI_PROGRESS" not in result.stdout
+        # Only its own files were collected: nothing was deselected.
+        assert "deselected" not in result.stdout
+        if not failing:
+            receipt = json.loads(evidence.read_text())
+            assert receipt["selected"]["count"] == expected[part - 1]["count"]
     if body != "pass":
         return
     universe = ci.baseline_collection(root)
-    assert len(universe) == 26
+    assert len(universe) == 39
     parts = list(range(1, ci.BASELINE_PARTS + 1))
     digests = baseline_digests(directory)
     ci.verify_baseline_split(
@@ -1773,22 +2033,79 @@ def test_actual_plugin_baseline_parts(tmp_path, body):
 @pytest.mark.parametrize(
     "options",
     [
+        [],
         ["--require-postgresql-tests"],
         ["--ci-shard=1/2"],
         ["--ci-baseline=0/2"],
+        # A part without its split, and a split that cannot be read.
+        ["--ci-baseline-split="],
+        ["--ci-baseline-split=missing.json"],
     ],
 )
-def test_actual_plugin_refuses_a_mixed_baseline_part(tmp_path, options):
-    """A baseline part is never a database gate or a database shard."""
-    root = tmp_path / "probe"
-    (root / "tests").mkdir(parents=True)
-    shutil.copyfile(ROOT / "tests/conftest.py", root / "tests/conftest.py")
-    (root / "pytest.ini").write_text("[pytest]\n")
-    (root / "tests/test_probe.py").write_text("def test_probe():\n    pass\n")
+def test_actual_plugin_refuses_a_mixed_baseline_part(tmp_path, monkeypatch, options):
+    """A baseline part is never a database gate or a database shard, and
+    never runs without its split. With a valid split and nothing else, the
+    same part runs, so each refusal is the option's own."""
+    monkeypatch.setattr(ci, "baseline_collection", REAL_BASELINE_COLLECTION)
+    root = baseline_probe(tmp_path)
+    split = tmp_path / "split.json"
+    ci.write_baseline_split(root, split)
     evidence = tmp_path / "baseline-1.json"
-    result = run_baseline_part(root, 1, evidence, *options)
+    result = run_baseline_part(root, 1, evidence, split, *options)
+    if not options:
+        assert result.returncode == 0, result.stdout
+        assert evidence.exists()
+        return
     assert result.returncode == pytest.ExitCode.USAGE_ERROR, result.stdout
     assert not evidence.exists()
+
+
+@pytest.mark.parametrize("problem", ["added", "parts", "short", "alone"])
+def test_actual_plugin_refuses_a_stale_split(tmp_path, monkeypatch, problem):
+    """A part whose files no longer hold exactly the tests its split
+    expects (a test added since the split), a split into another number of
+    parts or with too few entries, or a split without a part, is refused as
+    a usage error before any test runs, and no receipt is written (#2789)."""
+    monkeypatch.setattr(ci, "baseline_collection", REAL_BASELINE_COLLECTION)
+    root = baseline_probe(tmp_path)
+    split = tmp_path / "split.json"
+    ci.write_baseline_split(root, split)
+    document = json.loads(split.read_text())
+    name = document["split"][0]["files"][0]
+    if problem == "added":
+        with (root / name).open("a") as stream:
+            stream.write("def test_added():\n    pass\n")
+    elif problem == "parts":
+        document["parts"] += 1
+        split.write_text(json.dumps(document))
+    elif problem == "short":
+        document["split"] = []
+        split.write_text(json.dumps(document))
+    evidence = tmp_path / "baseline-1.json"
+    command = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "tests",
+        "-q",
+        "--ds=parishkit.stewardship.settings.test",
+        *([] if problem == "alone" else [f"--ci-baseline=1/{ci.BASELINE_PARTS}"]),
+        f"--ci-baseline-split={split}",
+        f"--ci-evidence={evidence}",
+    ]
+    result = subprocess.run(
+        command,
+        cwd=root,
+        env=ci.environment(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR, result.stdout
+    assert not evidence.exists()
+    if problem == "added":
+        assert "other tests than its split names" in result.stderr
 
 
 @pytest.mark.parametrize("collect_only", [False, True])
