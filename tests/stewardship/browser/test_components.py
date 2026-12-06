@@ -581,6 +581,63 @@ def test_session_dialog_is_the_shared_dialog_card(page, component_origin):
     assert abs(heading - float(HEADINGS["heading-2"][:-3]) * rem) <= 0.5
 
 
+# A converted page's inactivity warning in the family look: the panel's
+# corners, surface and text, and a section heading (#2757).
+CONVERTED_DIALOG = """(dialog) => {
+    const root = getComputedStyle(document.documentElement);
+    const probe = document.createElement('span');
+    document.body.append(probe);
+    const token = (name) => {
+        probe.style.color = `var(${name})`;
+        return getComputedStyle(probe).color;
+    };
+    const style = getComputedStyle(dialog);
+    const heading = getComputedStyle(dialog.querySelector('h2'));
+    const result = {
+        radius: parseFloat(style.borderTopLeftRadius),
+        radiusToken: parseFloat(root.getPropertyValue('--radius-lg')),
+        background: style.backgroundColor, surface: token('--surface'),
+        color: style.color, text: token('--text'),
+        countdown: getComputedStyle(
+            dialog.querySelector('.session-dialog-countdown')).color,
+        warning: token('--warning'),
+        error: getComputedStyle(dialog.querySelector('.session-dialog-error')).color,
+        danger: token('--danger'),
+        heading: parseFloat(heading.fontSize),
+        headingToken: parseFloat(root.getPropertyValue('--text-xl'))
+            * parseFloat(root.fontSize),
+    };
+    probe.remove();
+    return result;
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_converted_pages_session_dialog_is_the_family_dialog(
+    page, component_origin, scheme
+):
+    """On a converted page, which loads no ui-v1.css, the warning still has
+    an opaque surface, the family's text and status colours and corners, and
+    a section heading, in both schemes (session-v1.css's classic tokens are absent)."""
+    from playwright.sync_api import expect
+
+    page.emulate_media(color_scheme=scheme)
+    page.clock.install(time=NOW)
+    page.goto(component_origin + "/home")
+    page.clock.fast_forward(56 * 60 * 1000)
+    dialog = page.locator("dialog.session-dialog")
+    expect(dialog).to_be_visible()
+    found = dialog.evaluate(CONVERTED_DIALOG)
+    assert found["background"] == found["surface"] != "rgba(0, 0, 0, 0)", found
+    assert found["color"] == found["text"], found
+    # The countdown and the error line take the family's status colours,
+    # not session-v1.css's missing classic ones.
+    assert found["countdown"] == found["warning"], found
+    assert found["error"] == found["danger"], found
+    assert abs(found["radius"] - found["radiusToken"]) <= 0.5, found
+    assert abs(found["heading"] - found["headingToken"]) <= 0.5, found
+
+
 def test_admin_dialog_defers_to_activity_in_another_tab(page, component_origin):
     """A passive status read showing a later deadline suppresses the warning."""
     from playwright.sync_api import expect

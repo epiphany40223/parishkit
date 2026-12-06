@@ -2,7 +2,8 @@
  * Stewardship's overview components on a converted Admin page (#2757, step
  * A4 of #2420): Home's regions, the stat tiles, the link cards, the Review
  * work split and the few classic parts they hold (the status lead, the
- * toggletip and sized text), redrawn from family tokens.
+ * toggletip and sized text), redrawn from family tokens; also the
+ * inactivity dialog, which the converted base draws.
  *
  * Only a converted page links it, from its own head block, after the
  * sheets admin-page.html links; no classic page loads it, so it may name
@@ -188,3 +189,17 @@
 .sized-text { display: grid; margin-bottom: var(--s3); }
 .sized-text > * { grid-area: 1 / 1; margin: 0; }
 .sized-text > [aria-hidden="true"] { visibility: hidden; }
+
+/* ---- The inactivity dialog (admin-session.html, session-v1.js) --------- */
+
+/* admin-page.html draws the session warning on a converted page too, but
+   session-v1.css names classic tokens such a page lacks (--paper, --ink,
+   --heading-2), which would leave the dialog see-through with a body-size
+   heading; these take their place from family tokens. They are the same
+   rules as stewardship-parts.css's in #2756, which admin-page.html will
+   load on every converted page: whichever change lands second keeps one
+   copy. session-v1.css's own backdrop stays (UI-B-001). */
+[data-admin-session] dialog.session-dialog { padding: var(--s6); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); }
+[data-admin-session] .session-dialog h2 { font-size: var(--text-xl); }
+[data-admin-session] .session-dialog-countdown { color: var(--warning); }
+[data-admin-session] .session-dialog-error { color: var(--danger); }
