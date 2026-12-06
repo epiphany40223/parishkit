@@ -151,6 +151,35 @@ Family and public pages use the family's comfortable size
 ([UI-V-004](../../ui-conventions/spec.md#density)). Admin pages use the
 standard size.
 
+## Colour scheme of Family pages
+
+Family and public pages follow the device's light or dark scheme, with no
+switch (an [exception](#exceptions) to UI-V-001 to UI-V-003;
+[#2754](https://github.com/epiphany40223/parishkit/issues/2754)). An
+Appearance choice saved for the Admin portal in the same browser never
+reaches them.
+
+- Colours come from the family tokens and Stewardship's accent, so both
+  schemes meet the [family contrast](../../ui-conventions/spec.md#accessibility)
+  minimums. A browser without `light-dark()` gets the light scheme from
+  `fallback-light.css` and the accent's own light values.
+- The parish's logo and any image in the parish's own content were drawn
+  for light pages and emails. In dark, a light plate sits behind their
+  transparent parts, as behind the Admin shell's logo, and adds no size.
+- A printed Family page is light.
+
+## Weight of Family pages
+
+Families often use an older phone on a slow connection, so each Family
+page's own stylesheets and scripts, counted in raw bytes, stay within a
+budget, and none is the classic Admin sheet or script (`ui-v1.*`). The
+budgets are about 10 percent over the weights measured when the dark scheme
+shipped: 320 KB for the Family form (its steps, Review and the thank-you
+page are one document) and 40 KB for any other page. The form weighed
+293 KB, against 962 KB before the revamp; `family-v1.js` is 201 KB of it.
+`test_family_page_weight.py` checks the budgets. Raising one is a reviewed
+decision that names what grew.
+
 ## Prototypes
 
 The mockups the Administrator approved on 2026-12-03
@@ -199,7 +228,6 @@ code that closes it ships:
 
 | Prototype | Shipped today | Why |
 |---|---|---|
-| Family shell, grouped Member page, All correct, dark scheme | The classic Family page, light only | Not built yet ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)) |
 | Field errors with an icon, in the error colour, that name the field | One general message in ordinary text | [#2598](https://github.com/epiphany40223/parishkit/issues/2598) brings the look and the words to today's form first |
 | The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
 | The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
@@ -351,7 +379,7 @@ it has a row here.
 | [UI-R-032](../../ui-conventions/spec.md#tables) | Review decisions (Accept, Edit, Ignore) are labelled buttons, not icon buttons; each is still named for its row | As icons they needed a paragraph of help | Approved with the mockups, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | In the Family form, a Member's field has one reserved line for its error or its status (Updated, not available, awaiting review) | Nothing moves as either appears, and each field takes one line less | Updated approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); the Not available and awaiting-review lines approved, 2026-12-05 ([#2677](https://github.com/epiphany40223/parishkit/pull/2677)); built in [#2668](https://github.com/epiphany40223/parishkit/issues/2668) |
 | [UI-R-001](../../ui-conventions/spec.md#pages-and-navigation) | Family sign-in and status pages work without script; the Family form shows a notice | Families use whatever device they have, and an emailed link cannot be re-sent | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
-| [UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance) | Family pages follow the device, with no switch; until their dark scheme ships they stay light | A Family has no account to keep a choice | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)) |
+| [UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance) | Family pages follow the device's [colour scheme](#colour-scheme-of-family-pages), with no switch | A Family has no account to keep a choice | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); built in [#2754](https://github.com/epiphany40223/parishkit/issues/2754) |
 | [UI-V-002, UI-V-003](../../ui-conventions/spec.md#appearance) | The Admin portal's Appearance choice is kept per browser, as in [colour scheme](../ui-conventions/spec.md#colour-scheme) | Keeping it on the account needs a schema change | Kept for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | [UI-R-018](../../ui-conventions/spec.md#controls-and-saving) | Stewardship keeps its parish [date format](../ui-conventions/spec.md#date-format) and typed [time boxes](../ui-conventions/spec.md#time-entry) | Shipped, parish-chosen settings | Kept, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | [Icons](../../ui-conventions/spec.md#icons) | The 13 icons the mockups add live in a Stewardship sprite, beside the family's one | Adding them to the shared sprite needs Sync's agreement | Kept in Stewardship for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)); some may join the shared sprite later |
