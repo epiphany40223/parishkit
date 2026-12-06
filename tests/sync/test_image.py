@@ -256,10 +256,21 @@ def test_every_base_image_is_pinned_by_digest():
 
 def test_the_final_stage_is_slim_locked_and_unprivileged():
     """No package manager installs or build tools, hash-locked dependencies,
-    pip removed, a non-root user, and parishkit-sync as the entry point."""
+    pip removed, a non-root user, and parishkit-sync as the entry point.
+
+    The one apt use is the security upgrade (#2692): it only moves packages
+    the base already has, removes its lists, and runs before the user
+    switch."""
     final = stages()[-1]
     text = "\n".join(final)
-    assert "apt-get" not in text and "hatchling" not in text
+    apt = [" ".join(line.split()) for line in final if "apt-get" in line]
+    assert apt == [
+        "RUN apt-get -o Acquire::Retries=5 update"
+        " && apt-get -o Acquire::Retries=5 upgrade -y --no-install-recommends"
+        " && rm -rf /var/lib/apt/lists/*"
+    ], apt
+    assert text.index("upgrade -y") < text.index("USER ")
+    assert "hatchling" not in text
     assert "--require-hashes -r /tmp/sync.txt" in text
     assert "--no-deps /tmp/wheels/" in text
     # pip check reconciles the wheel's own requirements with the lock

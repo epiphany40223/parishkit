@@ -39,6 +39,16 @@ RUN python -m pip wheel --no-deps --no-build-isolation --wheel-dir /wheels .
 # and its config directory stay root's, so the portal cannot rewrite its
 # own bootstrap configuration.
 FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+# The base is pinned by digest, but Debian publishes security fixes days
+# before the official image is rebuilt (openssl 3.5.10 for CVE-2026-107493
+# was the first, #2692), and the security scan fails on any fixed High
+# finding. So the shipped stage takes the published updates of the packages
+# the base already has: no new packages, and the lists are removed again.
+# It sits before the build arguments so its layer caches across versions.
+# The build stage ships nothing and is left as it is.
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 # The Caddy image (by digest) this Sync image was tested with: the
 # installer and updater run exactly that one beside it (deployment spec,
 # HTTPS). As a label it is part of the signed image.

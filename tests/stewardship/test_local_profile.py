@@ -87,23 +87,25 @@ GOLDEN_ROOT = Path("/opt/parishkit")
 # #2380 adds the runtime budget's web_spare_connections field to every
 # rendered service document (the document digests only; the Compose digests
 # and fixtures are unchanged).
+# #2692 re-pins the Valkey image to upstream's rebuild with Debian's openssl
+# security update (the Compose digests and fixtures only).
 # The "configured" Compose document and the Caddyfile are also committed in
 # full under fixtures/ so a difference can be read, not just detected.
 GOLDEN_DIGESTS = {
     ("initial", "compose"): (
-        "dd5ff34895639c1b4cd0f5bad33bdf1745feda359c16c2b1b63ae6d73ba5cb1a"
+        "0d0bc637aed02bab61277163453e4b1bfea3ca865706496d9a6dd6237600c267"
     ),
     ("initial", "documents"): (
         "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
     ),
     ("configured", "compose"): (
-        "dd5ff34895639c1b4cd0f5bad33bdf1745feda359c16c2b1b63ae6d73ba5cb1a"
+        "0d0bc637aed02bab61277163453e4b1bfea3ca865706496d9a6dd6237600c267"
     ),
     ("configured", "documents"): (
         "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
     ),
     ("configured-slack", "compose"): (
-        "a7c381d816853b8b155fc6664cdf558b76a45c0782464cfd30484e16180e435e"
+        "29b117420e48dd6ec58666b22d3f3660116449d1e20445f4b1c3833679e495a5"
     ),
     ("configured-slack", "documents"): (
         "557cbdeb3f3a68ea38ad1c4fdae3fd1ec5191179bbfd9dbb2f2f35f5d91ee431"

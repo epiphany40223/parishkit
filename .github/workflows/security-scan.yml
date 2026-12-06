@@ -3,9 +3,11 @@ name: Security scan
 # Check the committed dependency locks and the container images Stewardship
 # and Sync run for published vulnerabilities (#2427; Sync's images since
 # #2209). The images are pinned by digest and the locks pin exact versions,
-# so nothing changes until someone bumps a pin, but new advisories against
-# those pins are published all the time: the weekly run is what notices
-# them. A pull request that changes a lock, the Dockerfile or its build
+# so nothing changes until someone bumps a pin, except that the application
+# and Sync images take Debian's published security updates when they are
+# built (#2692), so two scans of one commit can see different package
+# versions. New advisories against the pins are published all the time: the
+# weekly run is what notices them. A pull request that changes a lock, the Dockerfile or its build
 # context, the production image pins or this workflow runs the same checks,
 # so a bump shows its effect before it merges. Every job runs on such a pull
 # request, so a red job may be a finding that was already there rather than
