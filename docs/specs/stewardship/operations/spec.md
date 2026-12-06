@@ -2916,6 +2916,20 @@ host, it starts `web` alone with no route out, so a drill restore of a
 Production set can send nothing (see the runbook's
 [Scripted replacement and drill restore](../../../guides/stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)).
 
+`pk-restore` records one exception to PS-R-003 of the
+[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+(a signal is never set to "ignore";
+[#2671](https://github.com/epiphany40223/parishkit/issues/2671)): the `tee`
+that copies its output to the run's log starts with HUP, INT, TERM and PIPE
+ignored. This is deliberate and applies to that `tee` alone. It must outlive
+the signals that stop the script, so that the interrupt handler's lines and
+the cleanup's report reach the log, and a closed terminal must not end it. A
+handler cannot do this, because `exec tee` resets every handler. The `tee`
+starts nothing, and it ends when the script's output closes: the script's
+last step closes the log pipe and waits at most 5 seconds for it. Everything
+else the script starts gets the default dispositions: its own guards are
+no-op handlers, never "ignore".
+
 Both modes verify manifest/digests, application/schema compatibility, credential
 availability, and the target-mode precondition before writing. They restore
 database/media/config, run permitted forward migrations, and require the
