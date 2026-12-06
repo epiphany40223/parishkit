@@ -184,7 +184,8 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
    columns, its ends side by side; its legend is floated so the grid takes
    it as a plain item on the fieldset's first row. The gate's hint, the
    zone note and the message lines each take a full row. The Family
-   directory's short fields keep their filter bar (.filter-bar, below). */
+   directory's short fields keep their filter bar (.filter-bar, which
+   stewardship-parts.css draws). */
 .filter-panel > form:not(.filter-bar) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3) var(--s4); align-items: end; }
 .filter-panel > form:not(.filter-bar) > :is(p, [data-complete-hint], .field-error-line) { grid-column: 1 / -1; margin: 0; }
 .filter-panel > form:not(.filter-bar) > fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2) var(--s3); align-items: end; margin: 0; padding: var(--s2) var(--s3) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); }
@@ -194,20 +195,11 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
   .filter-panel > form:not(.filter-bar) { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
   .filter-panel > form:not(.filter-bar) > fieldset { grid-column: span 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* A short filter form is a bar: fields share rows, a short one narrower. */
-.filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); }
-.filter-bar > div { flex: 0 1 26rem; min-width: 12rem; }
-.filter-bar > div.short { flex: 0 1 9rem; }
-.filter-bar > :is([data-complete-hint], .hint-row-messages) { flex-basis: 100%; margin: 0; }
-/* On a phone each field takes the whole line, as in the long form's grid. */
-@media (max-width: 40rem) { .filter-bar > div:is(*, .short) { flex: 1 1 100%; } }
 
 /* A money field (#2192): its "$" attached before the box, in the box's
    border and height, following its border colour as it is hovered,
    focused or refused (colour only, so nothing moves). */
 .money-input { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
-.money-input > :not(.money-prefix, input) { grid-column: 1 / -1; }
-.money-input > input { border-start-start-radius: 0; border-end-start-radius: 0; }
 .money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); background: var(--surface-sunken); color: var(--text-muted); font-weight: 600; }
 .money-input:has(> input:hover) > .money-prefix { border-color: var(--text-muted); }
 .money-input:has(> input:focus-visible) > .money-prefix { border-color: var(--focus); }
@@ -217,39 +209,19 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
    an invisible copy of the longest message, so a message shown or cleared
    in place moves nothing (UI-R-011, UI-R-015). The complete gate's hint
    keeps its line too (data-complete-hint="reserve", #563). Where the two
-   share a row (.hint-row-messages) or the hint sits apart from the lines
-   (.filter-line-hides-hint), the hint, which says the server's words, is
-   held hidden while a line shows them. */
+   share a row (.hint-row-messages, which stewardship-parts.css draws) or
+   the hint sits apart from the lines (.filter-line-hides-hint), the hint,
+   which says the server's words, is held hidden while a line shows them. */
 .field-error-line { min-height: 1lh; width: 0; min-width: 100%; font-size: var(--text-sm); }
-.field-error-line:has(> .field-error-size) { display: grid; }
-.field-error-line:has(> .field-error-size) > * { grid-area: 1 / 1; }
-.field-error-size { visibility: hidden; font-weight: 600; }
 [data-complete-hint=reserve] { min-height: 1lh; }
-.hint-row-messages { display: grid; }
-.hint-row-messages > * { grid-area: 1 / 1; margin: 0; }
-.hint-row-messages > .field-error-line { min-height: 0; }
-.hint-row-messages > .field-error-line > .field-error-size:empty { display: none; }
-.hint-row-messages:has(> .field-error-line > .errorlist:not([hidden])) > [data-complete-hint],
 .filter-line-hides-hint:has(> .field-error-line > .errorlist:not([hidden]), > fieldset > .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
 
-/* Apply filters and Clear filters (filter-actions.html, #1651), placed by
-   the three steps of "Clear filters" (#1776): ui-v1.js measures and marks
-   the pair (data-filter-place, and data-filter-wide in a grid); these
-   rules draw each step. Both buttons have the small inline padding, so
-   side by side they fit one 14rem grid cell. While Clear has nothing to do
-   it is the family's unavailable button, and its reason a floating tip
-   (admin-tip, shown by admin-menu-v1.js), so nothing moves. */
-.filter-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); max-width: 100%; }
-#table-filters .filter-actions { flex: 0 0 auto; align-self: end; min-width: 0; margin: 0; }
-.filter-actions .btn { padding-inline: var(--s3); }
-#table-filters .filter-actions[data-filter-wide] { grid-column: span 2; }
-#table-filters .filter-actions[data-filter-place=stacked] { flex-direction: column; align-items: stretch; }
-#table-filters .filter-actions[data-filter-place=row] { display: flex; width: max-content; flex-basis: 100%; grid-column: 1 / -1; justify-self: start; }
-.filter-clear { position: relative; display: inline-flex; }
-.filter-actions[data-filter-place=stacked] .filter-clear > .btn { flex: 1 1 auto; }
+/* stewardship-parts.css draws Apply filters and Clear filters
+   (filter-actions.html) in each step of "Clear filters" (#1776). While
+   Clear has nothing to do its reason is a floating tip (admin-tip, shown
+   by admin-menu-v1.js), so nothing moves; these pages still layer it as
+   they did (#2804). */
 .admin-tip { display: none; position: fixed; z-index: 20; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
-.admin-tip.is-shown { display: block; }
-.admin-tip.is-tapped { pointer-events: none; }
 
 /* ---- Chips (status-badge: the share methods, Edited, Staff, and the
    "no longer in" marks) ------------------------------------------------- */

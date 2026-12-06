@@ -33,12 +33,17 @@ KNOWN_OVERRIDES = {
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         # The toggletip, stat tiles, table navigator, sort headings, table
-        # cells and export row as these pages drew them before the shared sheet.
+        # cells, export row, money field, error line and tip as these pages drew
+        # them before the shared sheet.
+        ".admin-tip",
         ".data-table :is(th, td)",
         ".data-table thead th",
         ".export-actions",
         ".export-pane",
         ".export-status",
+        ".field-error-line",
+        ".money-input",
+        ".money-prefix",
         ".sort-indicator",
         ".stat-tiles",
         ".stat-value",
