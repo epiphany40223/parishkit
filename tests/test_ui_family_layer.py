@@ -334,3 +334,14 @@ def test_a_changed_comfortable_value_is_caught(old, new):
     """Mutation check: each approved value is pinned, not only the headline ones."""
     assert COMFORTABLE.count(old) == 1
     assert rules(COMFORTABLE.replace(old, new)) != APPROVED
+
+
+def test_the_family_keeps_a_hidden_element_hidden():
+    """UI-R-014: a component's display (.field, .actions, .notice) never
+    shows what a page hides, in every product (#2615)."""
+    selectors = (".field", ".actions", ".notice")
+    shown = [rule for rule in rules(FAMILY) if set(rule[0]) & set(selectors)]
+    assert any(
+        ("display", "flex") in body or ("display", "grid") in body for _, body in shown
+    )
+    assert (["[hidden]"], [("display", "none !important")]) in rules(FAMILY)

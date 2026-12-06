@@ -108,25 +108,27 @@ def render(source, **context):
     [
         (
             '{% button type="submit" %}Save{% endbutton %}',
-            '<button type="submit">Save</button>',
+            '<button type="submit" class="btn btn-primary">Save</button>',
         ),
         (
             '{% button type="submit" variant="secondary" data-bulk-action %}'
             "Go{% endbutton %}",
-            '<button type="submit" class="button-secondary" data-bulk-action>'
+            '<button type="submit" class="button-secondary btn" data-bulk-action>'
             "Go</button>",
         ),
         (
             '{% button class="extra" variant="link" type="submit" %}x{% endbutton %}',
-            '<button class="link-button extra" type="submit">x</button>',
+            '<button class="link-button extra btn btn-quiet" type="submit">x</button>',
         ),
         (
             "{% button href=url data-live-follow %}Open{% endbutton %}",
-            '<a class="button" href="/a?b=1&amp;c=&lt;" data-live-follow>Open</a>',
+            '<a class="button btn btn-primary" href="/a?b=1&amp;c=&lt;" '
+            "data-live-follow>Open</a>",
         ),
         (
             '{% button variant="secondary" href=url hidden=yes %}x{% endbutton %}',
-            '<a class="button button-secondary" href="/a?b=1&amp;c=&lt;" hidden>x</a>',
+            '<a class="button button-secondary btn" href="/a?b=1&amp;c=&lt;" '
+            "hidden>x</a>",
         ),
     ],
 )
@@ -138,10 +140,14 @@ def test_the_tag_renders_the_existing_markup(source, expected):
 @pytest.mark.parametrize(
     "flags,expected",
     [
-        ({"ok": True, "busy": False, "who": None}, '<button type="submit">'),
+        (
+            {"ok": True, "busy": False, "who": None},
+            '<button type="submit" class="btn btn-primary">',
+        ),
         (
             {"ok": False, "busy": 1, "who": ""},
-            '<button type="submit" disabled data-server-disabled hidden name="">',
+            '<button type="submit" disabled data-server-disabled hidden name="" '
+            'class="btn btn-primary">',
         ),
     ],
 )
@@ -159,10 +165,11 @@ def test_only_a_disabled_submit_button_is_marked_as_the_servers():
     (Firefox restored a script's disabled, #921); other buttons no gate
     touches keep their markup."""
     assert render('{% button type="submit" disabled %}x{% endbutton %}') == (
-        '<button type="submit" disabled data-server-disabled>x</button>'
+        '<button type="submit" disabled data-server-disabled class="btn btn-primary">'
+        "x</button>"
     )
     plain = render('{% button type="button" enabled=no %}x{% endbutton %}', no=False)
-    assert plain == '<button type="button" disabled>x</button>'
+    assert plain == '<button type="button" disabled class="btn btn-primary">x</button>'
 
 
 @pytest.mark.parametrize(
@@ -206,7 +213,49 @@ def test_aria_states_are_spelled_out(value, expected):
     html = render(
         '{% button type="button" aria-pressed=state %}x{% endbutton %}', state=value
     )
-    assert html == f'<button type="button"{expected}>x</button>'
+    assert html == (
+        f'<button type="button"{expected} class="btn btn-primary">x</button>'
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments,expected",
+    [
+        ('variant="large"', "button-large btn btn-primary"),
+        ('class="button-danger"', "button-danger btn btn-danger"),
+        (
+            'variant="secondary" class="icon-button x"',
+            "button-secondary icon-button x btn btn-icon",
+        ),
+        (
+            'variant="link" class="button-small"',
+            "link-button button-small btn btn-quiet btn-sm",
+        ),
+        ('class="health-toggle"', "health-toggle"),
+        ('variant="link" class="toggletip-button"', "link-button toggletip-button"),
+    ],
+)
+def test_the_family_classes_follow_the_classic_ones(arguments, expected):
+    """Extras that name another family button, or only its size, or a look of
+    the control's own, choose the family's classes (#2615)."""
+    html = render('{% button type="button" ' + arguments + " %}x{% endbutton %}")
+    (found,) = re.findall(r'class="([^"]*)"', html)
+    assert found == expected
+
+
+def test_no_classic_sheet_or_script_knows_a_family_button_class():
+    """A classic page draws its buttons as before the family's classes joined
+    them (#2615): nothing it loads styles or looks for one."""
+    static = TEMPLATES.parents[1] / "static/stewardship"
+    files = [
+        path
+        for pattern in ("*.css", "*.js")
+        for path in static.glob(pattern)
+        if path.name not in {"classic-bridge.css", "stewardship-admin.css"}
+    ]
+    assert len(files) > 20
+    named = re.compile(r"\.btn\b|[\"'\s]btn(?:-[a-z]+)?[\"'\s]")
+    assert [path.name for path in files if named.search(path.read_text())] == []
 
 
 # ---------------------------------------------------------------- labels

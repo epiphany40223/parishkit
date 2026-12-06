@@ -28,8 +28,10 @@ decides by a page's base template:
 | `admin-base.html` | A classic Admin page | [UX conventions](../ui-conventions/spec.md), for the page's body |
 | `base.html` | A Family portal or public page not yet converted | [UX conventions](../ui-conventions/spec.md) |
 
-- The two new bases ship with the first pages that use them. Until then
-  every page is classic.
+- `admin-page.html` is built
+  ([#2615](https://github.com/epiphany40223/parishkit/issues/2615)) and no
+  page uses it yet; `family-base.html` ships with the first pages that use
+  it. Until a page converts, it is classic.
 - **The Admin shell is one shell.** Once the [new shell](#shells) ships, it
   frames every Admin page, and this spec governs it around a classic body
   too. The [UX conventions](../ui-conventions/spec.md) still govern the

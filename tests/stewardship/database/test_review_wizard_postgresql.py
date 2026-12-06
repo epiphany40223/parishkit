@@ -296,13 +296,13 @@ def test_my_review_work_card_leads_to_the_wizard(response_service, google):
         response = browser.get("/admin/")
         page = response.content.decode()
         card = page.split("data-review-wizard-card")[1].split("</section>")[0]
-        assert f'<a class="button" href="{START}"' in card
+        assert f'<a class="button btn btn-primary" href="{START}"' in card
         assert ">Review one at a time</a>" in card
         assert page.index("data-review-wizard-card") < page.index("data-review-stream=")
         assert start(browser)[0].status_code == 303
         page = browser.get("/admin/").content.decode()
         card = page.split("data-review-wizard-card")[1].split("</section>")[0]
-        assert f'<a class="button" href="{START}"' in card
+        assert f'<a class="button btn btn-primary" href="{START}"' in card
         assert ">Review one at a time</a>" in card and "Continue" not in card
         # For Staff the menu lists My review work, then Review one at a
         # time, first in Review work (#2391).

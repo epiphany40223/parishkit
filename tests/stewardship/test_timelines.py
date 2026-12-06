@@ -546,8 +546,8 @@ def test_open_form_is_unavailable_with_its_reason():
     """Without a code the button is disabled and says why, and so on."""
     page = render(TIMELINE, identity=Identity(1234, "Adams, Ann"))
     assert (
-        '<button type="button" disabled aria-describedby="open-form-reason">'
-        "Open form</button>"
+        '<button type="button" disabled aria-describedby="open-form-reason" '
+        'class="btn btn-primary">Open form</button>'
     ) in page
     assert "data-open-form" not in page
     assert "Unavailable for this campaign" in page

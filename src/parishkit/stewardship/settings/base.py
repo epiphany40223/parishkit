@@ -26,6 +26,8 @@ INSTALLED_APPS = [
     "parishkit.stewardship.reports",
     "parishkit.stewardship.jobs",
     "parishkit.stewardship.audit",
+    # The shared family layer's static files (#2615).
+    "parishkit.ui",
 ]
 # Django auth tables support allauth internals; no password backend or routes.
 MIDDLEWARE = [

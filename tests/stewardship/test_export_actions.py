@@ -182,7 +182,10 @@ def test_the_row_puts_xlsx_first_and_labels_each_format():
         ("csv", "Export CSV", False),
         ("jsonl", "Export JSON Lines", False),
     ]
-    assert html.count('type="submit" class="button-secondary button-small"') == 3
+    assert (
+        html.count('type="submit" class="button-secondary button-small btn btn-sm"')
+        == 3
+    )
     assert '<div class="export-actions" role="group" aria-label="Export">' in html
     assert 'id="log-export-buttons"' in html and "data-table-sync" not in html
 

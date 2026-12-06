@@ -154,11 +154,11 @@ def test_component_draws_apply_then_clear_with_its_tip():
     assert len(buttons) == 2
     apply, clear = buttons
     assert apply == (
-        '<button type="submit" aria-describedby="log-filter-hint">'
-        "Apply filters</button>"
+        '<button type="submit" aria-describedby="log-filter-hint" '
+        'class="btn btn-primary">Apply filters</button>'
     )
     assert clear == (
-        '<button type="submit" class="button-secondary" formnovalidate'
+        '<button type="submit" class="button-secondary btn" formnovalidate'
         " data-clear-filters data-menu-tip>Clear filters</button>"
     )
     assert (
@@ -170,4 +170,6 @@ def test_component_draws_apply_then_clear_with_its_tip():
 def test_component_without_a_hint_names_none():
     """A form with no reserved hint line gets no aria-describedby."""
     html = render_to_string(COMPONENT, {})
-    assert '<button type="submit">Apply filters</button>' in html
+    assert (
+        '<button type="submit" class="btn btn-primary">Apply filters</button>' in html
+    )
