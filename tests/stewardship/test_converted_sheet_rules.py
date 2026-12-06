@@ -31,7 +31,41 @@ KNOWN_OVERRIDES = {
     # A4: Home (#2757).
     "stewardship-overview.css": set(),
     # A5: the Reports pages (#2759, #2760).
-    "stewardship-reports.css": set(),
+    "stewardship-reports.css": {
+        # The toggletip, stat tiles, table navigator, sort headings, table
+        # cells and export row as these pages drew them before the shared sheet.
+        ".data-table :is(th, td)",
+        ".data-table thead th",
+        ".export-actions",
+        ".export-pane",
+        ".export-status",
+        ".sort-indicator",
+        ".stat-tiles",
+        ".stat-value",
+        ".stat-value .toggletip",
+        ".stat-value-longest",
+        ".table-nav",
+        ".table-nav :where(select, input[type=number])",
+        ".table-nav .btn",
+        ".table-nav .table-count",
+        ".table-nav label",
+        ".table-nav-controls",
+        ".table-nav-controls form",
+        ".table-nav-disabled",
+        ".toggletip-bubble",
+        ".toggletip-button",
+        ".toggletip-button:hover",
+        '.toggletip-button[aria-expanded="true"]',
+        "@media (max-width: 40rem) .stat-value",
+        "@media (max-width: 40rem) .stat-value-long",
+        "@media (max-width: 40rem) .stat-value-longest",
+        "@media (min-width: 40.0625rem)"
+        " .stat-tiles:has(> [data-stat]:nth-child(4):last-child)",
+        "th .sort-link",
+        "th .sort-link:focus-visible",
+        "th .sort-link:hover",
+        "th:not([aria-sort]) .sort-indicator",
+    },
 }
 
 
