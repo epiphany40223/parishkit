@@ -237,8 +237,10 @@ def test_retention_keeps_the_tiers_and_only_dated_directories(deployment, monkey
     # Pattern-shaped but not a real time: never treated as a set.
     (backups / "20261399T000000Z").mkdir(mode=0o700)
     (backups / "20261399T000000Z" / backup.MANIFEST).write_text("{}")
-    # A failed run's directory has no manifest: it neither counts nor goes.
-    failed = backups / name(NOW - timedelta(days=90))
+    # A failed run's directory has no manifest: it never counts, and
+    # retention leaves it (the newest, under a day old, outlives the run's
+    # own removal of failed directories too).
+    failed = backups / name(NOW - timedelta(hours=1))
     failed.mkdir(mode=0o700)
     (failed / backup.DUMP).write_bytes(b"partial")
     monkeypatch.setattr(backup, "datetime", FrozenClock)
@@ -459,6 +461,118 @@ def test_a_backups_link_is_never_locked_or_pruned(deployment, tmp_path):
     link.symlink_to(real)
     with pytest.raises(OSError):
         backup._prune(link, NOW)
+
+
+def failed_set(backups, when):
+    """Write a failed run's directory: a partial dump and no manifest."""
+    directory = backups / name(when)
+    directory.mkdir(mode=0o700)
+    (directory / backup.DUMP).write_bytes(b"partial")
+    return directory
+
+
+def removals(caplog):
+    """The levels of the process log's failed-set lines, in order."""
+    return [
+        record.levelname
+        for record in caplog.records
+        if getattr(record, "extra", {}).get("failure_kind")
+        == "backup_failed_set_removed"
+    ]
+
+
+def test_a_run_removes_failed_sets_and_nothing_else(
+    deployment, tmp_path, monkeypatch, caplog
+):
+    """Old manifest-less sets go as a run starts; everything else stays (#2704).
+
+    Kept: a complete set, the newest failed set (under a day old), names
+    that are no set, a link (and what it points to), a set whose manifest is
+    a dangling link, a failed set dated after the run, and the run's own.
+    """
+    caplog.set_level("INFO", logger="parishkit.stewardship")
+    backups = deployment.paths["backups"]
+    old = [failed_set(backups, NOW - timedelta(days=d)) for d in (3, 40)]
+    newest = failed_set(backups, NOW - timedelta(hours=23))
+    future = failed_set(backups, NOW + timedelta(minutes=30))
+    put_sets(backups, [name(NOW - timedelta(days=2))])
+    for other in ("operator-notes", "20261399T000000Z"):
+        (backups / other).mkdir(mode=0o700)
+    dangling = backups / name(NOW - timedelta(days=5))
+    dangling.mkdir(mode=0o700)
+    (dangling / backup.MANIFEST).symlink_to(tmp_path / "nowhere")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("kept")
+    link = backups / name(NOW - timedelta(days=4))
+    link.symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(backup, "datetime", FrozenClock)
+    backup.run_backup(deployment, migrations=MIGRATIONS, record=lambda **facts: None)
+    remaining = {path.name for path in backups.iterdir()}
+    assert not {path.name for path in old} & remaining
+    assert {
+        newest.name,
+        future.name,
+        name(NOW - timedelta(days=2)),
+        "operator-notes",
+        "20261399T000000Z",
+        dangling.name,
+        link.name,
+        name(NOW),
+    } <= remaining
+    assert link.is_symlink() and (outside / "keep").read_text() == "kept"
+    assert (backups / name(NOW) / backup.MANIFEST).is_file()
+    assert removals(caplog) == ["INFO", "INFO"]
+
+
+def test_the_newest_failed_set_goes_once_a_day_old(deployment):
+    """The newest failed set is kept for a day, then removed like the rest."""
+    backups = deployment.paths["backups"]
+    newest = failed_set(backups, NOW - timedelta(hours=23, minutes=59))
+    backup._remove_failed_sets(backups, name(NOW))
+    assert newest.exists()
+    backup._remove_failed_sets(backups, name(NOW + timedelta(minutes=1)))
+    assert not newest.exists()
+
+
+def test_the_running_set_is_never_removed_or_counted(deployment):
+    """The run's own manifest-less directory is neither removed nor the newest.
+
+    Were it counted, the failed set an hour before it would no longer be the
+    newest and would go.
+    """
+    backups = deployment.paths["backups"]
+    current = failed_set(backups, NOW)
+    earlier = failed_set(backups, NOW - timedelta(hours=1))
+    backup._remove_failed_sets(backups, current.name)
+    assert current.exists() and earlier.exists()
+    assert backup.failed_sets(backups, current.name) == [earlier]
+
+
+def test_a_failed_set_that_cannot_be_removed_does_not_stop_the_run(
+    deployment, monkeypatch, caplog
+):
+    """A removal that fails is a WARNING; the other removals and the run go on."""
+    backups = deployment.paths["backups"]
+    stuck, other = (failed_set(backups, NOW - timedelta(days=d)) for d in (3, 2))
+    failed_set(backups, NOW - timedelta(hours=1))
+    remove = backup.shutil.rmtree
+
+    def removing(path):
+        if path == stuck:
+            raise PermissionError("synthetic")
+        remove(path)
+
+    monkeypatch.setattr(backup.shutil, "rmtree", removing)
+    caplog.set_level("INFO", logger="parishkit.stewardship")
+    backup._remove_failed_sets(backups, name(NOW))
+    assert stuck.exists() and not other.exists()
+    assert removals(caplog) == ["INFO"]
+    assert any(
+        record.levelname == "WARNING"
+        and getattr(record, "extra", {}).get("failure_kind") == "filesystem_unavailable"
+        for record in caplog.records
+    )
 
 
 def test_refusals_leave_no_record(deployment, tmp_path):
