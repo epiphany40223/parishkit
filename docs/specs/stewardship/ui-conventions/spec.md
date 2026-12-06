@@ -126,8 +126,9 @@ original presentation rules; #227 (laptop-first Admin layout); #614; #1844
 The Admin portal is desktop-first, laid out for a laptop screen, but fully
 functional on tablets and phones. The Family portal is mobile-first with equivalent desktop fidelity.
 Both use one design system and parish branding, meet WCAG 2.2 AA, support the
-current and previous major versions of Chrome, Edge, Firefox, and Safari, and
-remain keyboard operable.
+browsers of the ParishKit browser floor
+([UI-B-001](../../ui-conventions/spec.md#supported-browsers)), and remain
+keyboard operable.
 
 Admin report emails are read at a desk, so their desktop layout is the
 default: a row of figures (a label, its bar and its value) stays on one line,
@@ -6659,7 +6660,8 @@ copies is up to the people who downloaded them (the Administrator,
 ## Family portal
 
 **Rule.** The Family portal is mobile-first, is not behind the Admin
-JavaScript gate (where its flow needs script, an unsupported browser gets a
+JavaScript gate (where its flow needs script, a browser below the
+[browser floor](../../ui-conventions/spec.md#supported-browsers) gets a
 plain notice rather than a broken page), and keeps every link it has emailed
 working. It shares the theme and design tokens with the Admin portal but
 keeps its own spacing and stays light (no

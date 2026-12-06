@@ -1,9 +1,10 @@
 """The Family form's old-browser notice (#384 L1).
 
 family-support-v1.js reveals a hidden notice when the browser lacks an API
-family-v1.js needs. These tests remove one such API before any page script
-runs, standing in for an older browser, and check that the notice appears
-while the form itself is left untouched.
+family-v1.js needs or is below the browser floor (UI-B-001). These tests
+remove one such API, or make one floor CSS feature unsupported, before any
+page script runs, standing in for an older browser, and check that the
+notice appears while the form itself is left untouched.
 """
 
 import pytest
@@ -29,9 +30,34 @@ def test_capable_browser_never_sees_the_notice(page, component_origin):
     assert errors == []
 
 
+def unsupported_css(pattern):
+    """An init script making ``CSS.supports`` answer false for ``pattern``.
+
+    It stands in for a browser below the floor (UI-B-001) that lacks one CSS
+    feature; every other question goes to the real ``CSS.supports``.
+    """
+    return (
+        "CSS.supports = ((real) => (...args) =>"
+        f" /{pattern}/.test(args.join(' ')) ? false : real.apply(CSS, args))"
+        "(CSS.supports)"
+    )
+
+
+# A browser without media query range syntax (Safari before 16.4) reads such
+# a query as "not all", which never matches; every other query is unchanged.
+NO_RANGE_QUERIES = (
+    "window.matchMedia = ((real) => (query) =>"
+    " real(/[<>]/.test(query) ? 'not all' : query))"
+    "(window.matchMedia.bind(window))"
+)
+
+
 @pytest.mark.parametrize(
     "removal",
     [
+        NO_RANGE_QUERIES,
+        unsupported_css("color-mix"),
+        unsupported_css(":has\\("),
         "delete window.structuredClone",
         "delete Object.hasOwn",
         "delete Array.prototype.at",
@@ -44,6 +70,9 @@ def test_capable_browser_never_sees_the_notice(page, component_origin):
         "delete window.URL",
     ],
     ids=[
+        "range-media-query",
+        "color-mix",
+        "has",
         "structuredClone",
         "hasOwn",
         "at",

@@ -59,6 +59,11 @@ phones, no JavaScript) included, will use the same family layer with
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420), but not
 Sync's sidebar shell.
 
+Sync follows the ParishKit browser floor,
+[UI-B-001](../../ui-conventions/spec.md#supported-browsers); its
+`light-dark()` colours still need that rule's fallback
+([#2691](https://github.com/epiphany40223/parishkit/issues/2691)).
+
 - **Accent: blue.** The values are in `sync.css`. The
   [accent proof](prototypes/proto-accent-demo.html) shows the family layer
   unchanged under a second, illustrative accent, with both passing AA in

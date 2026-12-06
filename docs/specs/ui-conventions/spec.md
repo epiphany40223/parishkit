@@ -349,6 +349,42 @@ decided the points below on 2026-12-03 (#2599 and
   - **Progress:** step completion is stored, so leaving and returning
     resumes. Leaving the wizard is an explicit action.
 
+## Supported browsers
+
+- **UI-B-001 Browser floor.** Every page works, with its whole layout, in
+  Safari 16.4 (iOS and iPadOS 16.4, March 2023), Chrome 111 and Edge 111
+  (March 2023) and Firefox 121 (December 2023), and in every later
+  version; another Chromium browser counts by its Chromium version.
+  Administrator, 2026-12-05
+  ([#2660](https://github.com/epiphany40223/parishkit/issues/2660)).
+  - **At the floor, used freely:** range syntax in `@media` and
+    `@container` queries, `@container`, `color-mix()`, `:has()`, the `dvh`,
+    `svh` and `lvh` units and the `lh` unit.
+  - **Above the floor, only with a fallback:** a feature some floor
+    browser lacks is used only where that browser still gets a working
+    page, such as inside an `@supports` test for it. `light-dark()`
+    colours fall back to their light values ([tokens](#tokens)). A
+    feature whose absence costs only polish (balanced heading lines, a
+    reserved scrollbar gutter, a text box that grows with its text) needs
+    no fallback.
+  - **CSS nesting is not used:** Safari has it from 16.5 (17.2 without a
+    leading `&`), Chrome from 112 and Firefox from 117.
+  - **Why these versions.** Safari 16.4 is the first Safari with range
+    syntax in media queries; below it a phone never gets the narrow
+    layout. Every iPhone that runs iOS 16 can update to 16.7. Chrome 111
+    is the first Chrome with `color-mix()`. Firefox 121 is the first
+    Firefox with `:has()`, which the stylesheets use in over a hundred
+    rules; Firefox updates itself, and its extended-support releases from
+    128 are above the floor (115, the last for Windows 7 to 8.1 and older
+    macOS, is not). Phones stuck on iOS 15 (iPhone 6s and 7) are below the
+    floor. In practice, Firefox ESR 115 (Windows 7 to 8.1 and macOS 10.12
+    to 10.14) and Chrome 109 (Windows 7 and 8.1) are below the floor, so
+    people on those see the Family form's update notice.
+  - **Checked by** `tests/test_browser_floor.py`, whose table names each
+    feature's first Safari, Chrome and Firefox versions and its fallback.
+    Moving the floor changes this rule and that test's one floor line
+    together.
+
 ## Accessibility
 
 - **UI-A-001 WCAG 2.2 AA.** Every page meets WCAG 2.2 level AA in both
@@ -415,14 +451,18 @@ disagree on a number.
 | Motion | `--ease` | The one easing curve for state changes |
 
 - Every colour token has a light and a dark value, declared once with
-  `light-dark()`, so the schemes cannot drift. A product may also load the
-  family's `fallback-light.css`, after `parishkit.css`: it gives browsers
+  `light-dark()`, so the schemes cannot drift. A product that uses the
+  family layer must also load the family's `fallback-light.css`, after
+  `parishkit.css` ([UI-B-001](#supported-browsers)): it gives browsers
   without `light-dark()` the family tokens' light values, whatever their
-  scheme, and a test keeps them equal to `parishkit.css`. A product that
-  loads it must supply light values the same way, in its own layer and with
-  a test, for each of its own `light-dark()` values (its accent set, `--focus`
-  and `--selection` included); without them the focus ring vanishes there
+  scheme, and a test keeps them equal to `parishkit.css`. The product must
+  supply light values the same way, in its own layer and with a test, for
+  each of its own `light-dark()` values (its accent set, `--focus` and
+  `--selection` included); without them the focus ring vanishes there
   ([UI-A-005](#accessibility)).
+- `--scrim` is declared on `::backdrop` as well as `:root`, in both
+  sheets: a dialog's backdrop inherits nothing before Chrome 122, Safari
+  17.4 and Firefox 120, so below them it would otherwise get no scrim.
 - Colours, type sizes, spacing, corner radii and control heights come
   from tokens only. Layout widths and small one-off offsets (a column's
   minimum width, a hairline nudge) may be literal values in `rem`.

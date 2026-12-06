@@ -2689,16 +2689,24 @@ details.by-ministry > section { display: block; margin-block: 0 .5rem; }
    only what follows the controls' row, never the other control (UX
    conventions, "No layout shift" and "Disclosures"). A closed content box
    is empty and has no height. On a phone the h1 takes the first row and
-   the two controls the second. */
-.heading-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "heading about other" "about-body about-body about-body" "other-body other-body other-body"; align-items: baseline; }
-.heading-row > h1 { grid-area: heading; }
-.heading-row > details, .heading-row > details[open] { display: contents; }
-.heading-row > details.about-page > summary { grid-area: about; }
-.heading-row > details.about-page::details-content { grid-area: about-body; }
-.heading-row > details:not(.about-page) > summary { grid-area: other; justify-self: start; }
-.heading-row > details:not(.about-page)::details-content { grid-area: other-body; }
-.heading-row > details::details-content { align-self: start; }
-@media (max-width: 40rem) { .heading-row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "heading heading" "about other" "about-body about-body" "other-body other-body"; } }
+   the two controls the second.
+   Placing a disclosure's content needs ::details-content (Safari 18.4,
+   Chrome 131, Firefox 143), above the browser floor (UI-B-001). Without it
+   the content cannot be given its full-width row, so a browser that lacks
+   it skips the whole grid and gets the plain layout of
+   other pages with About this page: the heading and About on one line, By
+   Ministry below them. */
+@supports selector(::details-content) {
+  .heading-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "heading about other" "about-body about-body about-body" "other-body other-body other-body"; align-items: baseline; }
+  .heading-row > h1 { grid-area: heading; }
+  .heading-row > details, .heading-row > details[open] { display: contents; }
+  .heading-row > details.about-page > summary { grid-area: about; }
+  .heading-row > details.about-page::details-content { grid-area: about-body; }
+  .heading-row > details:not(.about-page) > summary { grid-area: other; justify-self: start; }
+  .heading-row > details:not(.about-page)::details-content { grid-area: other-body; }
+  .heading-row > details::details-content { align-self: start; }
+  @media (max-width: 40rem) { .heading-row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "heading heading" "about other" "about-body about-body" "other-body other-body"; } }
+}
 .button-danger { background: var(--error-border); border-color: var(--error-border); color: var(--paper); }
 .button-danger:not(:disabled):hover { background: var(--error-ink); border-color: var(--error-ink); }
 .confirm-dialog { margin: 12vh auto auto; width: min(34rem, calc(100vw - 2rem)); padding: 1.25rem 1.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); color: var(--ink); box-shadow: var(--shadow); }
