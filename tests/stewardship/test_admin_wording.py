@@ -10,6 +10,7 @@ Admin text (#2330; ui-conventions spec, "Retired words").
 """
 
 import ast
+import functools
 import re
 from pathlib import Path
 
@@ -379,12 +380,18 @@ def _script_strings(text):
     return found
 
 
+@functools.cache
 def _admin_strings():
-    """Every scanned source's user-visible strings, by path."""
-    yield from _template_strings()
-    for path in sorted(PACKAGE.rglob("*.py")):
-        yield path, _python_strings(path)
-    yield UI_SCRIPT, _script_strings(UI_SCRIPT.read_text(encoding="utf-8"))
+    """Every scanned source's user-visible strings, as ``(path, strings)``.
+
+    Scanned once per process: the tree does not change during a run, and the
+    scan of every template and package module is the slow part of the tests
+    below, which read it three times (#2734).
+    """
+    scanned = [*_template_strings()]
+    scanned += [(path, _python_strings(path)) for path in sorted(PACKAGE.rglob("*.py"))]
+    scanned.append((UI_SCRIPT, _script_strings(UI_SCRIPT.read_text(encoding="utf-8"))))
+    return tuple((path, tuple(strings)) for path, strings in scanned)
 
 
 def _kept_removed(text, name):
