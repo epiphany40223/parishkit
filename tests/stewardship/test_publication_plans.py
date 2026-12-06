@@ -27,7 +27,7 @@ from parishkit.stewardship.responses.publication_plans import (
     record_plan,
 )
 
-from .test_admin_reads import FORBIDDEN
+from .admin_cli_helpers.reads import FORBIDDEN
 from .test_response_publication import payload, proposal
 
 

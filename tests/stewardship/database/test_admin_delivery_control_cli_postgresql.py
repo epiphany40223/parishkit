@@ -19,12 +19,12 @@ from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.admin_delivery_control import controls_model
 from parishkit.stewardship.audit.models import AuditEvent
 
+from .admin_cli_helpers.go_live import approved
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .automation_builders import as_staff, paired
 from .campaign_builders import add_draft, campaign_clock, close_campaign
 from .report_builders import weekly_allocated
-from .test_admin_go_live_cli_postgresql import approved
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_delivery_closed_postgresql import submit_while_paused
 from .test_setup_mail_views_postgresql import web_login
 from .test_withdrawal_postgresql import (  # noqa: F401

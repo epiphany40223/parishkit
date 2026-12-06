@@ -28,7 +28,7 @@ from parishkit.stewardship.reports.information_worklist import EXPORT_FILTERS
 from parishkit.stewardship.responses import information, limitation_review
 from parishkit.stewardship.responses.census_review import bulk_key_for
 
-from .test_admin_cli import quiet  # noqa: F401
+from .admin_cli_helpers.cli import quiet  # noqa: F401
 
 ZONE = ZoneInfo("America/New_York")
 WHEN = datetime(2054, 10, 3, 14, 5, tzinfo=UTC)

@@ -12,7 +12,7 @@ import pytest
 
 from parishkit.stewardship import admin_cli, admin_exact_exports
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 EXACT = UUID("00000000-0000-4000-8000-000000000071")
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000072")

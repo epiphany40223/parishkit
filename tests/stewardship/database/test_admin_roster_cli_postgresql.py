@@ -8,49 +8,25 @@ requests' To enter by hand Stage (R39 finding 2); the command keeps the
 list's counts and its ``roster_changes_viewed`` event.
 """
 
-from dataclasses import replace
-
 import pytest
 
-from parishkit.stewardship.accounts import sessions
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
-from parishkit.stewardship.reports import ministry_roster_views
 
-from .auth_builders import signed_in
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_report_cli_postgresql import cli, parity  # noqa: F401
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_status_cli_postgresql import (
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.report import cli, parity  # noqa: F401
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.roster import with_roles
+from .admin_cli_helpers.status import (
     admin,  # noqa: F401
     one,
     session,
 )
+from .auth_builders import signed_in
 from .test_roster_entries_postgresql import resolved, tick
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 EVENT = "roster_changes_viewed"
-
-
-def with_roles(monkeypatch, roles, ministries=frozenset()):
-    """Give the session's principal these roles from now on.
-
-    Pairing needs an Administrator, so the admission's principal is changed
-    afterwards, as a Staff member's or a Ministry leader's would be. The
-    page's module holds its own reference to the admission, so it is
-    patched there too.
-    """
-    real = sessions.authenticated_admin
-
-    def changed(*arguments, **options):
-        """The real admission, its principal holding only ``roles``."""
-        principal = real(*arguments, **options)
-        if principal is None:
-            return None
-        return replace(principal, roles=frozenset(roles), ministries=ministries)
-
-    monkeypatch.setattr(sessions, "authenticated_admin", changed)
-    monkeypatch.setattr(ministry_roster_views, "authenticated_admin", changed)
 
 
 def succeeded_counts():

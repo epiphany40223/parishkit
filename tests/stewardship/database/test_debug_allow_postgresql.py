@@ -30,10 +30,10 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.debug_switch_models import DebugOffSwitch
 
 from ..policy_factory import address
+from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in, stale_sign_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import change
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_debug_off_switch_postgresql import web_with
 from .test_debug_production_banner_postgresql import force_mode

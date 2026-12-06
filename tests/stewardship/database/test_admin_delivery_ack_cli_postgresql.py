@@ -28,12 +28,12 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.recipient_models import RecipientRefusalResolution
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
+from .admin_cli_helpers.delivery import NOTE, credentials, private, resolve
+from .admin_cli_helpers.status import without_web_runtimes
+from .admin_cli_helpers.task_retry import runner
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
 from .response_builders import activate_response_service
-from .test_admin_delivery_cli_postgresql import NOTE, credentials, private, resolve
-from .test_admin_status_cli_postgresql import without_web_runtimes
-from .test_admin_task_retry_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_delivery_resolution_postgresql import failed_delivery
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401

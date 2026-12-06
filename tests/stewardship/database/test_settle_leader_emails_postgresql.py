@@ -31,11 +31,11 @@ from parishkit.stewardship.jobs.delivery_resolution import resolve_delivery
 from parishkit.stewardship.jobs.delivery_resolution_models import DeliveryResolution
 from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRecipient
 
+from .admin_cli_helpers.delivery import NOTE
+from .admin_cli_helpers.delivery import resolve as cli_resolve
+from .admin_cli_helpers.task_retry import runner
 from .auth_builders import unguarded
 from .automation_builders import paired
-from .test_admin_delivery_cli_postgresql import NOTE
-from .test_admin_delivery_cli_postgresql import resolve as cli_resolve
-from .test_admin_task_retry_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_leader_emails_postgresql import (  # noqa: F401
     mail_ready,

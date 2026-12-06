@@ -9,36 +9,33 @@ the services' events plus the command's own, once per request key. The
 documents print ids, versions, states and Ministries only.
 """
 
-from dataclasses import replace
 from uuid import uuid4
 
 import pytest
 from django.urls import reverse
 
-from parishkit.stewardship.accounts import admin_editing, sessions
 from parishkit.stewardship.admin_followup import FUTURE_CONTACT
 from parishkit.stewardship.audit.models import AuditEvent
-from parishkit.stewardship.reports import ministry_followup_views
 from parishkit.stewardship.workflows.followup import _latest_notes
 from parishkit.stewardship.workflows.models import (
     MinistryRequest,
     MinistryWorkflowRevision,
 )
 
-from .auth_builders import signed_in
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_report_cli_postgresql import parity
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_status_cli_postgresql import (
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.followup import member_names, with_roles
+from .admin_cli_helpers.report import parity
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.status import (
     admin,  # noqa: F401
     one,
     session,
 )
-from .test_admin_task_retry_cli_postgresql import approved_by_browser, runner
+from .admin_cli_helpers.task_retry import approved_by_browser, runner
+from .auth_builders import signed_in
 from .test_export_views_postgresql import post
 from .test_ministry_followup_postgresql import requests
 from .test_ministry_reports_postgresql import actor, setup
-from .test_ministry_responses_postgresql import ministry_source
 from .test_ministry_review_postgresql import decide, withdraw_leave
 from .test_report_workspace_postgresql import read
 
@@ -52,12 +49,6 @@ UPDATE_EVENT = "admin_cmd_followup_update"
 BULK_EVENT = "admin_cmd_followup_bulk"
 NOTE = "PRIVATE-NOTE left a message"
 CONTACT = "PRIVATE-CONTACT 555-0100"
-
-
-def member_names():
-    """The harness Member's first and last name, which no document prints."""
-    member = ministry_source().members[3]
-    return [member["firstName"], member["lastName"]]
 
 
 def private(document):
@@ -436,28 +427,6 @@ def test_bulk_asks_then_resolves_all_or_none(response_service, google, cli):
     assert code == 0 and document["result"]["changed"] == 1, document
     assert MinistryRequest.objects.get(pk=leave.pk).outcome == "declined"
     assert count(BULK_EVENT) == 2
-
-
-def with_roles(monkeypatch, roles, ministries=frozenset()):
-    """Give the session's principal these roles from now on (as Staff's).
-
-    Pairing needs an Administrator, so the admission's principal is changed
-    afterwards. The page's module and the role-first check
-    (``admin_editing``) hold their own references to the admission, so both
-    are patched too.
-    """
-    real = sessions.authenticated_admin
-
-    def changed(*arguments, **options):
-        """The real admission, its principal holding only ``roles``."""
-        principal = real(*arguments, **options)
-        if principal is None:
-            return None
-        return replace(principal, roles=frozenset(roles), ministries=ministries)
-
-    monkeypatch.setattr(sessions, "authenticated_admin", changed)
-    monkeypatch.setattr(ministry_followup_views, "authenticated_admin", changed)
-    monkeypatch.setattr(admin_editing, "authenticated_admin", changed)
 
 
 def test_an_edited_request_is_scoped_by_its_edit(

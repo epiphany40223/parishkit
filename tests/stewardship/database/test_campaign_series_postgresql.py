@@ -49,15 +49,15 @@ from parishkit.stewardship.campaigns.recurrence import canonical_rule, expand
 
 from ..campaign_factory import schedule
 from ..content_factory import content
-from .auth_builders import signed_in
-from .automation_builders import paired
-from .campaign_builders import change, initialized
-from .test_admin_schedule_cli_postgresql import (  # noqa: F401
+from .admin_cli_helpers.schedule import (  # noqa: F401
     admin,
     confirm,
     one,
     preview,
 )
+from .auth_builders import signed_in
+from .automation_builders import paired
+from .campaign_builders import change, initialized
 from .test_recovery_postgresql import arguments as recovery_arguments
 from .test_schedule_entry_postgresql import setup as with_saved_emails
 from .test_users_upgrade_postgresql import arguments as upgrade_arguments

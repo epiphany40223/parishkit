@@ -10,7 +10,6 @@ retry re-prepares it with the Family keys the command loads only for that
 Family DUID or Family id, and no evidence note.
 """
 
-import json
 from uuid import uuid4
 
 import pytest
@@ -25,10 +24,17 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 
+from .admin_cli_helpers.delivery import (  # noqa: F401
+    NOTE,
+    admin,
+    credentials,
+    private,
+    resolve,
+)
+from .admin_cli_helpers.task_retry import runner
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .response_builders import activate_response_service
-from .test_admin_task_retry_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_delivery_resolution_postgresql import failed_delivery
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
@@ -39,13 +45,6 @@ from .test_recipient_suppressions_postgresql import email, refused, remember
 pytestmark = pytest.mark.django_db(transaction=True)
 
 EVENT = "admin_cmd_delivery_resolve"
-NOTE = "private-evidence-marker from the provider console"
-
-
-@pytest.fixture
-def admin(auth_service, monkeypatch):
-    """Commands over the shared authentication service."""
-    return runner(auth_service, monkeypatch)
 
 
 def views():
@@ -53,32 +52,8 @@ def views():
     return AuditEvent.objects.filter(event_type="delivery_viewed").count()
 
 
-def private(document):
-    """Whether a document carries a recipient, a DUID or the evidence note."""
-    text = json.dumps(document)
-    return "@" in text or "family_duid" in text or "private-evidence" in text
-
-
-def resolve(admin, secret, message, action, key, *, version=None):
-    """``delivery resolve`` with the evidence note inline."""
-    return admin(
-        "delivery",
-        "resolve",
-        str(message.pk),
-        "--action",
-        action,
-        "--expected-version",
-        str(version or message.version),
-        "--note",
-        NOTE,
-        "--request-key",
-        str(key),
-        secret=secret,
-    )
-
-
 def test_list_and_show_read_outgoing_mail_without_recipients(
-    admin,
+    admin,  # noqa: F811
     family_mail,  # noqa: F811
     google,
 ):
@@ -118,7 +93,7 @@ def test_list_and_show_read_outgoing_mail_without_recipients(
         assert code == 1 and bad["error"]["code"] == "invalid"
 
 
-def test_list_sorts_by_last_change_and_by_family_name(admin, response_service, google):
+def test_list_sorts_by_last_change_and_by_family_name(admin, response_service, google):  # noqa: F811
     """#931: ``delivery list`` sorts as Sent mail does. The default is
     ``-changed`` (the latest change first, not the newest email), ``name``
     orders by the Family's name, and the old ``recipient`` token is gone."""
@@ -144,7 +119,7 @@ def test_list_sorts_by_last_change_and_by_family_name(admin, response_service, g
     assert code == 1 and document["error"]["code"] == "invalid"
 
 
-def test_list_takes_sent_mails_filters(admin, response_service, google):
+def test_list_takes_sent_mails_filters(admin, response_service, google):  # noqa: F811
     """#1562: ``delivery list`` takes the page's Recipient (an address in any
     case too), Purpose, Delivery groups, mode and days; the document echoes
     every filter but the recipient, and names no recipient."""
@@ -188,7 +163,7 @@ def test_list_takes_sent_mails_filters(admin, response_service, google):
 
 
 def test_resolve_accepts_external_evidence_once_per_key(
-    admin,
+    admin,  # noqa: F811
     family_mail,  # noqa: F811
     google,
 ):
@@ -232,7 +207,7 @@ def test_resolve_accepts_external_evidence_once_per_key(
 
 
 def test_resolve_refusals_change_nothing(
-    admin,
+    admin,  # noqa: F811
     family_mail,  # noqa: F811
     google,
 ):
@@ -255,7 +230,7 @@ def test_resolve_refusals_change_nothing(
 
 
 def test_refusals_are_listed_and_shown_without_the_address(
-    admin,
+    admin,  # noqa: F811
     response_service,
     google,
 ):
@@ -302,23 +277,6 @@ def test_refusals_are_listed_and_shown_without_the_address(
     assert code == 1 and missing["error"]["code"] == "not_available"
 
 
-def credentials():
-    """The Family's code and link rows a retry must never change (hard rule)."""
-    from parishkit.stewardship.campaigns.credential_models import (
-        FamilyAccessToken,
-        FamilyCampaign,
-    )
-
-    return (
-        list(FamilyCampaign.objects.values_list("pk", "code_ciphertext")),
-        list(
-            FamilyAccessToken.objects.order_by("pk").values_list(
-                "pk", "generation_id", "destroyed_at"
-            )
-        ),
-    )
-
-
 @pytest.mark.parametrize(
     "action,status,production",
     [("retry_failed", "PERMANENT", True), ("retry_unsent", None, False)],
@@ -348,7 +306,7 @@ def test_family_retry_prepares_once_per_key_like_the_page(
         loads.append(True)
         return family_mail.rings.general, family_mail.rings.public
 
-    admin = runner(auth_service, monkeypatch, family_keys)
+    admin = runner(auth_service, monkeypatch, family_keys)  # noqa: F811
     if production:
         family_mail = activate_response_service(family_mail)
         complete_empty_catchup(family_mail.campaign, uuid4())
@@ -437,7 +395,7 @@ def test_a_page_retry_leaves_the_command_line_stale(
         loads.append(True)
         return family_mail.rings.general, family_mail.rings.public
 
-    admin = runner(auth_service, monkeypatch, family_keys)
+    admin = runner(auth_service, monkeypatch, family_keys)  # noqa: F811
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         message = failed_delivery(family_mail, FamilyDeliveryStatus.PERMANENT)
         before = credentials()
@@ -501,7 +459,7 @@ def test_a_family_test_retry_loads_no_key(
     assert message.purpose == "family_test"
     # The command's stand-ins replace the deployment the page above needs.
     loads = []
-    admin = runner(auth_service, monkeypatch, lambda: loads.append(True))
+    admin = runner(auth_service, monkeypatch, lambda: loads.append(True))  # noqa: F811
     _, secret, _ = paired(admin.service)
     code, document, _ = resolve(admin, secret, message, "retry_failed", uuid4())
     assert code == 1, document
@@ -525,7 +483,7 @@ def test_family_retry_refuses_keys_the_web_did_not_load(
         """A rotation in progress: the mounted ring is not the web's."""
         raise admin_cli.CredentialMismatch("The web Family keyrings differ.")
 
-    admin = runner(auth_service, monkeypatch, family_keys)
+    admin = runner(auth_service, monkeypatch, family_keys)  # noqa: F811
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         message = failed_delivery(family_mail, FamilyDeliveryStatus.PERMANENT)
         _, secret, _ = paired(admin.service)

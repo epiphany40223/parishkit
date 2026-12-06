@@ -30,11 +30,11 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..test_source_corpus import source
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in
 from .automation_builders import as_staff, paired
 from .leader_builders import grant_role, leader
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_leader_import_postgresql import (  # noqa: F401
     LISTED,

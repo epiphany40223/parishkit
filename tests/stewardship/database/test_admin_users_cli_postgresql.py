@@ -20,9 +20,9 @@ from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..policy_factory import address, domain
+from .admin_cli_helpers.status import admin, one, views  # noqa: F401
 from .auth_builders import unguarded
 from .automation_builders import paired
-from .test_admin_status_cli_postgresql import admin, one, views  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .user_builders import add_rules, identity, signed_in_before
 

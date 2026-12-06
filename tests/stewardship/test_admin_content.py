@@ -21,7 +21,7 @@ from parishkit.stewardship import admin_cli, admin_content
 from parishkit.stewardship.accounts.content_forms import StaleMarkup
 from parishkit.stewardship.admin_parity import LEDGER
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000071")
 CONFIGURATION = UUID("00000000-0000-4000-8000-000000000072")

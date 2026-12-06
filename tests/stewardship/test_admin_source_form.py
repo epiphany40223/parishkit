@@ -16,7 +16,7 @@ import pytest
 from parishkit.stewardship import admin_cli, admin_source_form
 from parishkit.stewardship.admin_parity import LEDGER
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000061")
 # DUIDs are what this list is for (the specification's inventory row), so

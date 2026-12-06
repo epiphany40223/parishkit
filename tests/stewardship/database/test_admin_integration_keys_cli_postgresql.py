@@ -11,14 +11,10 @@ with the new key's fingerprint, as the page's hidden field does, so it is
 decoded and checked on its own.
 """
 
-from contextlib import contextmanager
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from django.core import signing
-from django.db import connection
-from django.db.backends.signals import connection_created
 
 from parishkit.stewardship.accounts import integration_selection
 from parishkit.stewardship.accounts import integration_selection_views as selection
@@ -31,12 +27,10 @@ from parishkit.stewardship.accounts.key_files import file_fingerprint
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditEvent
 
-from . import test_admin_test_sample_cli_postgresql as sample_cli
+from .admin_cli_helpers.integration_actions import staged
+from .admin_cli_helpers.integration_keys import keys  # noqa: F401
+from .admin_cli_helpers.report_email import revoke
 from .automation_builders import as_staff, paired
-from .role_grants import grant_runtime
-from .test_admin_integration_actions_cli_postgresql import staged
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_configuration_service_postgresql import (  # noqa: F401
     as_config_installer,
     config_role,
@@ -54,94 +48,6 @@ from .test_integration_views_postgresql import handoff, hidden, post  # noqa: F4
 
 pytestmark = pytest.mark.django_db(transaction=True)
 EVENT = "admin_cmd_integration_key_finish_switching"
-
-
-@contextmanager
-def existing_web_login(service, **_options):
-    """The web login the key fixture's ``isolated_roles`` already created.
-
-    ``runner`` creates its own exact ``pk_stewardship_web`` role, which the
-    page's key fixture already owns (and drops, with everything granted to
-    it, when the test ends), so the commands run as that role instead, with
-    the web's full runtime grants, as ``task_login`` gives its own.
-
-    These grants are a superset of production's web login: ``isolated_roles``
-    also grants the role what the credential tests need (for example the
-    setup install table and the fresh-principal function). The commands'
-    own queries read only what the web login holds, so this is not an
-    exact-grant check; the page's code runs on the same role either way.
-    """
-    from parishkit.stewardship.deployment import ServiceRole
-    from parishkit.stewardship.runtime_grants import (
-        admit_columns,
-        runtime_functions,
-        runtime_grants,
-    )
-
-    assert service == ServiceRole.WEB
-    tables, columns = runtime_grants(service)
-
-    def restrict(sender, connection, **kwargs):
-        """Keep every new connection on the web login."""
-        with connection.cursor() as cursor:
-            cursor.execute('SET SESSION AUTHORIZATION "pk_stewardship_web"')
-
-    with connection.cursor() as cursor:
-        grant_runtime(
-            cursor, "pk_stewardship_web", tables, columns, runtime_functions(service)
-        )
-        cursor.execute('SET SESSION AUTHORIZATION "pk_stewardship_web"')
-    connection_created.connect(restrict, weak=False)
-    try:
-        admit_columns(connection, tables, columns)
-        yield
-    finally:
-        connection_created.disconnect(restrict)
-        with connection.cursor() as cursor:
-            cursor.execute("RESET SESSION AUTHORIZATION")
-
-
-@pytest.fixture
-def keys(working, monkeypatch):  # noqa: F811
-    """The command line over the same service as the signed-in page."""
-    monkeypatch.setattr(sample_cli, "task_login", existing_web_login)
-    run = runner(working["service"], monkeypatch)
-    outputs, tokens = [], []
-
-    def admin(*argv, secret, answer=b""):
-        """Run one command, keeping its output for the no-secret check.
-
-        A review's ``preview.token`` is decoded (it is signed, not
-        encrypted) and kept apart: it embeds the page's patch, fingerprint
-        included, by design; everything else printed is checked as is.
-        """
-        code, document, errors = run(*argv, secret=secret, answer=answer)
-        result = document.get("result") or {}
-        printed = repr(document)
-        if "preview" in result:
-            token = result["preview"]["token"]
-            tokens.append(
-                signing.loads(token, salt=selection.SALT + result["request_id"])
-            )
-            printed = printed.replace(token, "<token>")
-        outputs.append(printed + errors)
-        return code, document, errors
-
-    admin.service = working["service"]
-    admin.working = working
-    admin.tokens = tokens
-    yield admin
-    # Nothing printed, on standard output or error, names a key or one of
-    # its fingerprints, outside the page's own signed token.
-    secrets = [
-        CANDIDATE.decode(),
-        PRIOR.decode(),
-        file_fingerprint(CANDIDATE),
-        file_fingerprint(PRIOR),
-    ]
-    for output in outputs:
-        for secret in secrets:
-            assert secret not in output
 
 
 def status(admin, secret, *extra):
@@ -189,7 +95,7 @@ def trail():
     )
 
 
-def test_a_failed_switch_is_shown_reviewed_and_finished(keys):
+def test_a_failed_switch_is_shown_reviewed_and_finished(keys):  # noqa: F811
     """The status page's offer, the page's review of the switch, a prompt
     naming only the setting, and the request with its trail; a repeat
     returns the same request and records nothing new. The key's save is
@@ -251,7 +157,7 @@ def test_a_failed_switch_is_shown_reviewed_and_finished(keys):
     refused(document, "not_available")
 
 
-def test_a_token_from_the_page_is_confirmed_by_the_command(keys):
+def test_a_token_from_the_page_is_confirmed_by_the_command(keys):  # noqa: F811
     """Tokens are bound to the Administrator, not the channel."""
     failed_switch(keys.working)
     _, secret, _ = paired(keys.service)
@@ -269,7 +175,7 @@ def test_a_token_from_the_page_is_confirmed_by_the_command(keys):
     assert trail() == (1, 1, 1, 1)
 
 
-def test_an_altered_or_other_pages_token_is_invalid(keys):
+def test_an_altered_or_other_pages_token_is_invalid(keys):  # noqa: F811
     """An altered token, or one an integration settings page signed."""
     from django.core import signing
 
@@ -288,7 +194,7 @@ def test_an_altered_or_other_pages_token_is_invalid(keys):
     assert trail() == (0, 0, 0, 0)
 
 
-def test_nothing_to_switch_is_not_available(keys):
+def test_nothing_to_switch_is_not_available(keys):  # noqa: F811
     """No key change waits for a switch: no status of one's own, no review,
     and a key change still running is pending, with no offer."""
     _, secret, row = paired(keys.service)
@@ -319,7 +225,7 @@ def test_nothing_to_switch_is_not_available(keys):
         refused(document, "not_available")
 
 
-def test_a_changed_loaded_organization_is_invalid(keys, monkeypatch):
+def test_a_changed_loaded_organization_is_invalid(keys, monkeypatch):  # noqa: F811
     """The page refuses a switch that would change the loaded organization."""
     from parishkit.stewardship.accounts import integration_selection
 
@@ -338,7 +244,7 @@ def test_a_changed_loaded_organization_is_invalid(keys, monkeypatch):
     )
 
 
-def test_refused_sessions(keys, monkeypatch):
+def test_refused_sessions(keys, monkeypatch):  # noqa: F811
     """A read-only session reads the status but cannot review or switch;
     Staff is denied; an ended session is exit 5; nothing is recorded."""
     failed_switch(keys.working)
@@ -404,7 +310,7 @@ def staged_by(actor_id, target="parishsoft"):
     return request_id
 
 
-def test_another_administrators_key_change_is_not_available(keys):
+def test_another_administrators_key_change_is_not_available(keys):  # noqa: F811
     """Status reads only one's own key changes, latest or named."""
     _, secret, _ = paired(keys.service)
     other = staged_by(uuid4())
@@ -415,7 +321,7 @@ def test_another_administrators_key_change_is_not_available(keys):
         assert str(other) not in repr(document)
 
 
-def test_another_administrators_token_is_denied(keys):
+def test_another_administrators_token_is_denied(keys):  # noqa: F811
     """A token signed for someone else, with the page's own salt."""
     failed_switch(keys.working)
     _, secret, _ = paired(keys.service)
@@ -433,7 +339,7 @@ def test_another_administrators_token_is_denied(keys):
     assert trail() == (0, 0, 0, 0)
 
 
-def test_an_expired_token_is_stale(keys, monkeypatch):
+def test_an_expired_token_is_stale(keys, monkeypatch):  # noqa: F811
     """Past the page's fifteen minutes, review again."""
     from parishkit.stewardship.web import refusals
 
@@ -447,7 +353,7 @@ def test_an_expired_token_is_stale(keys, monkeypatch):
     assert trail() == (0, 0, 0, 0)
 
 
-def test_a_token_for_an_earlier_key_change_is_invalid(keys):
+def test_a_token_for_an_earlier_key_change_is_invalid(keys):  # noqa: F811
     """A newer key change started since the review: the token's salt names
     the earlier one, so it no longer confirms."""
     failed_switch(keys.working)
@@ -461,7 +367,7 @@ def test_a_token_for_an_earlier_key_change_is_invalid(keys):
     assert trail() == (0, 0, 0, 0)
 
 
-def test_a_key_no_longer_current_is_stale_on_review(keys, monkeypatch):
+def test_a_key_no_longer_current_is_stale_on_review(keys, monkeypatch):  # noqa: F811
     """The page's receipt proof refuses a key that is no longer current."""
     failed_switch(keys.working)
 
@@ -476,7 +382,7 @@ def test_a_key_no_longer_current_is_stale_on_review(keys, monkeypatch):
     refused(document, "stale_version")
 
 
-def test_a_loaded_organization_found_on_confirm_is_invalid(keys, monkeypatch):
+def test_a_loaded_organization_found_on_confirm_is_invalid(keys, monkeypatch):  # noqa: F811
     """Reviewed before the first load, confirmed after it: the confirmation
     repeats the page's check under the lock and refuses at
     ``organization_id`` (the page answers a 503 refusal page instead)."""

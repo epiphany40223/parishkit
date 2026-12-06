@@ -24,9 +24,9 @@ from parishkit.stewardship.source.failures import settle_failed_read
 from parishkit.stewardship.source.loading import CountCheck, DestructiveSourceChange
 
 from ..policy_factory import address
+from .admin_cli_helpers.status import admin, one, session  # noqa: F401
 from .auth_builders import signed_in
 from .campaign_builders import change
-from .test_admin_status_cli_postgresql import admin, one, session  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_system_health_records_postgresql import (
     raw,

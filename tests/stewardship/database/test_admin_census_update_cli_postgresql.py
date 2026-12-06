@@ -34,10 +34,10 @@ from parishkit.stewardship.responses.models import (
     PublicationPlan,
 )
 
+from .admin_cli_helpers.census import with_roles
+from .admin_cli_helpers.status import runner
 from .auth_builders import signed_in
 from .automation_builders import pairing, start
-from .test_admin_census_cli_postgresql import with_roles
-from .test_admin_status_cli_postgresql import runner
 from .test_publication_plans_postgresql import owner, ready  # noqa: F401
 from .test_publication_tasks_postgresql import world  # noqa: F401
 

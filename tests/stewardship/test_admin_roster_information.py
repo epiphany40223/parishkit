@@ -21,7 +21,7 @@ from parishkit.stewardship.admin_followup import InvalidFollowup
 from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.admin_reads import plain
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-0000000000d1")
 ITEM = UUID("00000000-0000-4000-8000-0000000000d2")

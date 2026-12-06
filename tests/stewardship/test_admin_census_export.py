@@ -23,7 +23,7 @@ from parishkit.stewardship.reports.census_changes import (
     shape,
 )
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 ADMIN = Principal(uuid4(), frozenset({"administrator"}), frozenset())
 STAFF = Principal(uuid4(), frozenset({"staff"}), frozenset())

@@ -20,13 +20,13 @@ import pytest
 from parishkit.stewardship import admin_cli
 from parishkit.stewardship.responses.models import ProposalReview
 
+from .admin_cli_helpers.census import submitted
+from .admin_cli_helpers.census_resolve import count, rows
+from .admin_cli_helpers.census_review import review
+from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.task_retry import approved_by_browser, runner
 from .auth_builders import signed_in
 from .automation_builders import as_staff
-from .test_admin_census_cli_postgresql import submitted
-from .test_admin_census_resolve_cli_postgresql import count, rows
-from .test_admin_census_review_cli_postgresql import review
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
-from .test_admin_task_retry_cli_postgresql import approved_by_browser, runner
 from .test_publication_plans_postgresql import owner
 
 pytestmark = pytest.mark.django_db(transaction=True)

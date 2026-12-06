@@ -51,11 +51,11 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.send_progress import read_send
 
 from ..policy_factory import address
+from .admin_cli_helpers.sample import runner
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change, complete_empty_catchup
 from .response_builders import activate_response_service
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
@@ -1149,8 +1149,8 @@ def test_a_stopped_sends_email_is_not_sent_again(
         DeliveryResolution,
     )
 
-    from .test_admin_delivery_cli_postgresql import resolve
-    from .test_admin_task_retry_cli_postgresql import runner as keyed_runner
+    from .admin_cli_helpers.delivery import resolve
+    from .admin_cli_helpers.task_retry import runner as keyed_runner
 
     harness, path = families
     admin, _ = signed_in()

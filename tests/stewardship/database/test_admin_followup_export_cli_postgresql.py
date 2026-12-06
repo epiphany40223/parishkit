@@ -22,13 +22,13 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.reports import ministry_followup_exports
 from parishkit.stewardship.reports.ministry_followup import FollowupQuery
 
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.followup import member_names, with_roles
+from .admin_cli_helpers.logs import counted, stream
+from .admin_cli_helpers.report import cli, parity  # noqa: F401
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.status import admin, session  # noqa: F401
 from .auth_builders import signed_in
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_followup_cli_postgresql import member_names, with_roles
-from .test_admin_logs_cli_postgresql import counted, stream
-from .test_admin_report_cli_postgresql import cli, parity  # noqa: F401
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_status_cli_postgresql import admin, session  # noqa: F401
 from .test_information_followup_postgresql import search
 from .test_ministry_reports_postgresql import setup
 

@@ -16,8 +16,8 @@ from parishkit.stewardship.accounts.automation_models import AutomationNotice
 from parishkit.stewardship.accounts.policy import current_principal
 from parishkit.stewardship.audit.models import AuditEvent
 
+from .admin_cli_helpers.sample import runner
 from .automation_builders import as_staff, paired
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_family_maintenance_postgresql import change, events, family, maintenance
 
 pytestmark = pytest.mark.django_db(transaction=True)

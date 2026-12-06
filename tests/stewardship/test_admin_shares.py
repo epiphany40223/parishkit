@@ -21,7 +21,7 @@ from parishkit.stewardship.admin_changes import InvalidChange
 from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 
-from .test_admin_reads import FORBIDDEN
+from .admin_cli_helpers.reads import FORBIDDEN
 
 VERSION = "b" * 64
 CAMPAIGN = "00000000-0000-4000-8000-000000000001"

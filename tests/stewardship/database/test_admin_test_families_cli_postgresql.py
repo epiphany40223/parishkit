@@ -26,9 +26,9 @@ from parishkit.stewardship.jobs.family_mail_models import FamilyMailTest
 from parishkit.stewardship.jobs.models import TaskRun
 
 from ..policy_factory import address
+from .admin_cli_helpers.family_export import reports_root  # noqa: F401
+from .admin_cli_helpers.sample import runner
 from .automation_builders import paired
-from .test_admin_family_export_cli_postgresql import reports_root  # noqa: F401
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_export_authorization_postgresql import add_policy
 from .test_family_mail_test_postgresql import family_test, review  # noqa: F401
 from .test_policy_postgresql import user
@@ -288,8 +288,8 @@ def test_names_reach_only_the_exported_file(
         FamilyTestNamesSnapshot,
     )
 
-    from .test_admin_export_cli_postgresql import download
-    from .test_admin_family_export_cli_postgresql import render
+    from .admin_cli_helpers.export import download
+    from .admin_cli_helpers.family_export import render
 
     _, secret, row = paired(admin.service)
     key = uuid4()
@@ -374,8 +374,8 @@ def test_names_export_in_xlsx_and_pdf(admin, family_test, reports_root):  # noqa
     from parishkit.stewardship.reports.export_models import ExportRequest
     from parishkit.stewardship.reports.family_test_names import HEADINGS
 
-    from .test_admin_export_cli_postgresql import download
-    from .test_admin_family_export_cli_postgresql import render
+    from .admin_cli_helpers.export import download
+    from .admin_cli_helpers.family_export import render
 
     _, secret, _ = paired(admin.service)
     names = page_names(1)

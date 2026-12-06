@@ -30,8 +30,8 @@ from parishkit.stewardship.jobs.leader_email_models import (
     LeaderEmailRequest,
 )
 
+from .admin_cli_helpers.status import admin, one  # noqa: F401
 from .automation_builders import as_staff, paired
-from .test_admin_status_cli_postgresql import admin, one  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_leader_emails_postgresql import (  # noqa: F401
     PAUSE,

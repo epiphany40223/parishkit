@@ -24,12 +24,12 @@ from parishkit.stewardship.reports.pledge_review import bulk_key_for
 from parishkit.stewardship.responses.models import Submission
 
 from ..test_financial_answers import CHECK, OPTIONS
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.logs import counted, stream
+from .admin_cli_helpers.report import cli, parity  # noqa: F401
+from .admin_cli_helpers.status import admin, session  # noqa: F401
 from .auth_builders import signed_in
 from .response_builders import activate_response_service
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_logs_cli_postgresql import counted, stream
-from .test_admin_report_cli_postgresql import cli, parity  # noqa: F401
-from .test_admin_status_cli_postgresql import admin, session  # noqa: F401
 from .test_financial_report_postgresql import family_session, head, pledge
 from .test_financial_source_postgresql import financial_source
 from .test_information_followup_postgresql import search

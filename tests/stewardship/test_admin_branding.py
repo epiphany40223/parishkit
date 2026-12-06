@@ -20,7 +20,7 @@ from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.web.content import MAX_IMAGE_BYTES
 
-from .test_admin_reads import FORBIDDEN
+from .admin_cli_helpers.reads import FORBIDDEN
 
 VERSION = "b" * 64
 BUNDLE = "00000000-0000-4000-8000-0000000000b1"

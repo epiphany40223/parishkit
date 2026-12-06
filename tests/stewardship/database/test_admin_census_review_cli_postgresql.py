@@ -16,36 +16,25 @@ import pytest
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.responses.models import ProposalReview
 
-from .auth_builders import signed_in
-from .automation_builders import as_staff
-from .test_admin_census_cli_postgresql import submitted, with_roles
-from .test_admin_census_resolve_cli_postgresql import count, rows
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_status_cli_postgresql import (
+from .admin_cli_helpers.census import submitted, with_roles
+from .admin_cli_helpers.census_resolve import count, rows
+from .admin_cli_helpers.census_review import review
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.status import (
     admin,  # noqa: F401
     one,
     session,
 )
+from .auth_builders import signed_in
+from .automation_builders import as_staff
 from .test_publication_plans_postgresql import owner
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 EVENT = "admin_cmd_census_review"
 UPDATED = "census_change_updated"
-
-
-def review(run, proposal, decision, *extra, version=None, key=None, secret=None):
-    """``census review`` for ``proposal`` at its current (or given) version."""
-    proposal.refresh_from_db()
-    argv = [
-        *("census", "review", str(proposal.pk), "--decision", decision),
-        *("--expected-version", str(proposal.version if version is None else version)),
-        *("--request-key", str(key or uuid4())),
-        *extra,
-    ]
-    return run(*argv, **({} if secret is None else {"secret": secret}))
 
 
 def test_an_administrator_approves_ignores_and_sends_back(

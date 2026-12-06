@@ -21,11 +21,11 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.recipient_models import RecipientRefusal
 
 from ..policy_factory import address
+from .admin_cli_helpers.delivery import private
+from .admin_cli_helpers.task_retry import runner
 from .automation_builders import paired
 from .campaign_builders import change
 from .response_builders import activate_response_service
-from .test_admin_delivery_cli_postgresql import private
-from .test_admin_task_retry_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_bounce_report_postgresql import ADDRESS, NOTE, credentials, delivered
 from .test_policy_postgresql import user

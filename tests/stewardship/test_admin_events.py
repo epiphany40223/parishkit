@@ -19,7 +19,7 @@ from parishkit.stewardship.admin_reads import plain
 from parishkit.stewardship.audit.critical_events import shown
 from parishkit.stewardship.observability import Event
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 EVENT = UUID("00000000-0000-4000-8000-000000000091")
 ACTOR = UUID("00000000-0000-4000-8000-000000000092")

@@ -28,7 +28,8 @@ from parishkit.stewardship.jobs.send_history import SendKey
 from parishkit.stewardship.reports.census_changes import CensusQuery
 from parishkit.stewardship.reports.money import MoneyAmount
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
+from .admin_cli_helpers.report_reads import COUNTS, POPULATION
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000041")
 FACTS = UUID("00000000-0000-4000-8000-000000000042")
@@ -258,14 +259,6 @@ def ministry_list():
     )
 
 
-POPULATION = {
-    "families": 10,
-    "active_members": 20,
-    "eligible_email": 9,
-    "deliverable_email": 8,
-    "responses": 3,
-    "annual_pledge": "1234.56",
-}
 PARTICIPATION = {
     "campaign_id": str(CAMPAIGN),
     "scope": "historical",
@@ -643,11 +636,6 @@ GOLDEN = {
         },
     ),
 }
-
-
-# Counts of Families whose email the campaign may use, named as the
-# statistics name them: numbers, never an address.
-COUNTS = {"eligible_email", "deliverable_email"}
 
 
 def allowed(document):

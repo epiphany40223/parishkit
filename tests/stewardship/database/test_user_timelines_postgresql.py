@@ -28,11 +28,11 @@ from parishkit.stewardship.accounts.user_timelines import (
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 
 from ..policy_factory import user
+from .admin_cli_helpers.status import admin, one, views  # noqa: F401
 from .auth_builders import signed_in
 from .automation_builders import paired
 from .campaign_builders import change
 from .response_builders import activate_response_service
-from .test_admin_status_cli_postgresql import admin, one, views  # noqa: F401
 from .test_sent_mail_postgresql import family_message
 from .user_builders import USERS, add_rules, convert, user_id, web
 

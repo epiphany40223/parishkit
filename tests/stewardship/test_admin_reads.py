@@ -9,7 +9,6 @@ database are in database/test_admin_status_cli_postgresql.py.
 """
 
 import json
-import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -34,13 +33,17 @@ from parishkit.stewardship.system_health import (
     group_processes,
 )
 
+from .admin_cli_helpers.reads import (
+    FORBIDDEN,
+    REVIEWED_AT,
+    SERIES,
+    SERIES_RULE,
+    members,
+)
 from .campaign_factory import campaign as campaign_record
 from .campaign_factory import schedule as schedule_record
 
 NOW = datetime(2054, 10, 5, 14, tzinfo=UTC)
-# A review's clock before the factory campaign, so each of its sends is
-# still ahead (schedules list their sends from now, #1129).
-REVIEWED_AT = datetime(2054, 9, 1, tzinfo=UTC)
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000001")
 # Accept this change once (ADM-13 PR 5b): an acceptance.
 ACCEPTANCE = UUID("00000000-0000-4000-8000-0000000000a5")
@@ -54,23 +57,6 @@ FULL = UUID("00000000-0000-4000-8000-000000000008")
 MAIL_TEST = UUID("00000000-0000-4000-8000-000000000009")
 CLEANUP = UUID("00000000-0000-4000-8000-00000000000a")
 CONFIRMATION = UUID("00000000-0000-4000-8000-00000000000b")
-# Member names that would carry Family-level personal data, credentials or
-# signed controls. No document may have one at any depth.
-FORBIDDEN = re.compile(
-    r"email|phone|address|duid|family_name|code|token|secret|digest|control"
-    r"|password|cipher|substitution|label|reason"
-)
-
-
-def members(value):
-    """Every member name in a JSON document, at any depth."""
-    if isinstance(value, dict):
-        for key, item in value.items():
-            yield key
-            yield from members(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from members(item)
 
 
 def iso(value):
@@ -315,14 +301,6 @@ def send_history():
     return admin_reads.SendHistory(CAMPAIGN, 1, 1, 1, 25, [admin_reads.send_row(row)])
 
 
-# A remembered reminder series (#469) of the campaign, and one of another.
-SERIES_RULE = {
-    "frequency": "weekly",
-    "start": "2054-10-05",
-    "end": "2054-10-19",
-    "weekdays": [0],
-}
-SERIES = "00000000-0000-4000-8000-0000000000a1"
 SERIES_CONFIGURATION = SimpleNamespace(
     active_configuration=SimpleNamespace(
         canonical_document={

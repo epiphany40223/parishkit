@@ -9,8 +9,6 @@ page's confirmation, the configuration installer applying the request, and
 command line in both directions.
 """
 
-import io
-import json
 from datetime import date, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -35,9 +33,17 @@ from parishkit.stewardship.campaigns.models import ScheduleDefinition
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..campaign_factory import schedule
+from .admin_cli_helpers.schedule import (  # noqa: F401
+    admin,
+    confirm,
+    events,
+    later,
+    one,
+    preview,
+    reminder_id,
+)
 from .automation_builders import paired
 from .campaign_builders import add_draft, advance, campaign_clock, change, claimed_task
-from .test_admin_status_cli_postgresql import runner, without_web_runtimes
 from .test_background_grants_postgresql import task_login
 from .test_campaign_views_postgresql import post
 from .test_parish_views_postgresql import token as page_token
@@ -46,83 +52,6 @@ from .test_schedule_views_postgresql import fields, pending
 from .test_schedule_views_postgresql import setup as campaign_with_reminder
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-EVENT = "admin_cmd_schedule_confirm"
-
-
-@pytest.fixture
-def admin(auth_service, monkeypatch):
-    """Run admin commands in this process; ``admin(*argv, secret, stdin)``.
-
-    ``stdin`` is what the wrapper forwards after the preamble for a ``-``
-    input. Returns ``(exit code, documents)``.
-    """
-    base = runner(auth_service, monkeypatch)
-
-    def run(*argv, secret, stdin=b""):
-        """One command as the wrapper runs it, on the restricted web login."""
-        out = io.StringIO()
-        with (
-            task_login(ServiceRole.WEB, exact=True, reconnect=True),
-            without_web_runtimes(),
-        ):
-            code = admin_cli.main(
-                [*argv, "--config", "web.yaml", "--session-stdin"],
-                stdin=io.BytesIO(
-                    f"pk-admin-session/1 {secret} {'a' * 64}\n".encode() + stdin
-                ),
-                stdout=out,
-                stderr=io.StringIO(),
-            )
-        return code, [json.loads(line) for line in out.getvalue().splitlines()]
-
-    run.service = base.service
-    return run
-
-
-def one(admin, *argv, secret, stdin=b""):
-    """A command that prints exactly one document; returns (code, document)."""
-    code, documents = admin(*argv, secret=secret, stdin=stdin)
-    assert len(documents) == 1, documents
-    return code, documents[0]
-
-
-def reminder_id(store, campaign):
-    """The saved reminder schedule's id."""
-    return next(
-        row["id"]
-        for row in store.active().document()["sections"]["schedules"]
-        if row["values"]["kind"] == "reminder"
-        and row["values"]["campaign_id"] == str(campaign.pk)
-    )
-
-
-def preview(admin, secret, document, *, version=None, campaign=None):
-    """``schedule preview`` of ``document`` against the applied version."""
-    argv = [
-        "schedule",
-        "preview",
-        "--expected-version",
-        version or admin.service.store.active().digest,
-        "--changes",
-        "-",
-    ]
-    if campaign is not None:
-        argv += ["--campaign", campaign]
-    return one(admin, *argv, secret=secret, stdin=json.dumps(document).encode())
-
-
-def confirm(admin, secret, token, *, campaign=None):
-    """``schedule confirm`` with the token on standard input."""
-    argv = ["schedule", "confirm", "--token", "-"]
-    if campaign is not None:
-        argv += ["--campaign", campaign]
-    return one(admin, *argv, secret=secret, stdin=token.encode() + b"\n")
-
-
-def later(store, campaign):
-    """A change moving the reminder to 10:30 on its own day."""
-    return {"schedules": [{"id": reminder_id(store, campaign), "time": "10:30:00"}]}
 
 
 def end_date(campaign, days=0):
@@ -136,12 +65,7 @@ def altered(token):
     return token[:-1] + ("A" if token[-1] != "A" else "B")
 
 
-def events():
-    """The command events recorded so far."""
-    return list(AuditEvent.objects.filter(event_type=EVENT))
-
-
-def test_preview_confirm_and_status_change_a_schedule(admin, google):
+def test_preview_confirm_and_status_change_a_schedule(admin, google):  # noqa: F811
     """The round trip: review, confirm, apply, and the request followed."""
     store = admin.service.store
     campaign, _ = campaign_with_reminder(store)
@@ -208,7 +132,7 @@ def test_preview_confirm_and_status_change_a_schedule(admin, google):
     assert len(events()) == 1
 
 
-def test_tokens_cross_between_the_page_and_the_command_line(admin, google):
+def test_tokens_cross_between_the_page_and_the_command_line(admin, google):  # noqa: F811
     """A browser review confirms from the command line, and the other way."""
     store = admin.service.store
     campaign, path = campaign_with_reminder(store)
@@ -238,7 +162,7 @@ def test_tokens_cross_between_the_page_and_the_command_line(admin, google):
     assert len(events()) == 1
 
 
-def test_a_stale_version_or_campaign_state_is_refused(admin, google):
+def test_a_stale_version_or_campaign_state_is_refused(admin, google):  # noqa: F811
     """An old version, an unknown campaign and no campaign each refuse."""
     _, secret, _ = paired(admin.service)
     code, document = preview(admin, secret, {})
@@ -254,7 +178,7 @@ def test_a_stale_version_or_campaign_state_is_refused(admin, google):
     assert ConfigurationChangeRequest.objects.count() == 2
 
 
-def test_the_pages_form_errors_are_reported_by_field(admin, google):
+def test_the_pages_form_errors_are_reported_by_field(admin, google):  # noqa: F811
     """A reminder outside the campaign: invalid, with the page's message."""
     store = admin.service.store
     campaign, _ = campaign_with_reminder(store)
@@ -278,7 +202,7 @@ def test_the_pages_form_errors_are_reported_by_field(admin, google):
     )
 
 
-def test_times_take_the_pages_common_forms(admin, google):
+def test_times_take_the_pages_common_forms(admin, google):  # noqa: F811
     """``--changes`` times are read by the page's own parser (#631)."""
     store = admin.service.store
     campaign, _ = campaign_with_reminder(store)
@@ -300,7 +224,7 @@ def test_times_take_the_pages_common_forms(admin, google):
     assert "with AM or PM the hour runs from 1 to 12" in problem["message"]
 
 
-def test_a_repeat_adds_ordinary_reminders_strictly(admin, google):
+def test_a_repeat_adds_ordinary_reminders_strictly(admin, google):  # noqa: F811
     """A repeat (#469) adds one reminder per date, or refuses a date that won't fit."""
     store = admin.service.store
     # A draft whose reminder sends a saved reminder email, as the page needs.
@@ -371,7 +295,7 @@ def test_a_repeat_adds_ordinary_reminders_strictly(admin, google):
     assert ScheduleDefinition.objects.filter(kind="reminder").count() == 4
 
 
-def test_bad_tokens_change_nothing(admin, google, monkeypatch):
+def test_bad_tokens_change_nothing(admin, google, monkeypatch):  # noqa: F811
     """Expired, altered, other campaign, other Administrator, stale work."""
     from parishkit.stewardship.web import refusals
 
@@ -414,7 +338,7 @@ def test_bad_tokens_change_nothing(admin, google, monkeypatch):
     assert not events()
 
 
-def test_read_only_and_ended_sessions_change_nothing(admin, google):
+def test_read_only_and_ended_sessions_change_nothing(admin, google):  # noqa: F811
     """Read-only: refused (exit 1); ended: exit 5; no request, no event."""
     store = admin.service.store
     campaign, _ = campaign_with_reminder(store)
@@ -433,7 +357,7 @@ def test_read_only_and_ended_sessions_change_nothing(admin, google):
     assert ConfigurationChangeRequest.objects.count() == 2 and not events()
 
 
-def test_a_session_ended_during_the_confirmation_is_exit_5(admin, google, monkeypatch):
+def test_a_session_ended_during_the_confirmation_is_exit_5(admin, google, monkeypatch):  # noqa: F811
     """Revoked after admission, before intake: the page's refusal becomes exit 5."""
     from parishkit.stewardship.accounts import admin_editing
 
@@ -457,7 +381,9 @@ def test_a_session_ended_during_the_confirmation_is_exit_5(admin, google, monkey
 
 
 def test_an_error_after_the_request_commits_is_an_unknown_outcome(
-    admin, google, monkeypatch
+    admin,  # noqa: F811
+    google,
+    monkeypatch,
 ):
     """Committed, then a failure: exit 6, and the request is there to read."""
     from parishkit.stewardship import admin_reads
@@ -493,7 +419,7 @@ def test_an_error_after_the_request_commits_is_an_unknown_outcome(
     assert code == 0 and document["result"]["created"] is False
 
 
-def test_a_database_failure_before_the_write_is_unavailable(admin, google, monkeypatch):
+def test_a_database_failure_before_the_write_is_unavailable(admin, google, monkeypatch):  # noqa: F811
     """An outage before the request row exists rolled back: exit 3."""
     from parishkit.stewardship.audit import services
 
@@ -517,7 +443,9 @@ def test_a_database_failure_before_the_write_is_unavailable(admin, google, monke
 
 
 def test_a_database_failure_after_the_write_is_never_called_harmless(
-    admin, google, monkeypatch
+    admin,  # noqa: F811
+    google,
+    monkeypatch,
 ):
     """Once the request row is written, an outage may have struck the commit.
 
@@ -551,7 +479,7 @@ def test_a_database_failure_after_the_write_is_never_called_harmless(
     assert code == 0 and again["result"]["request"]["request_id"] == identifier
 
 
-def test_request_status_is_the_administrators_own(admin, google, monkeypatch):
+def test_request_status_is_the_administrators_own(admin, google, monkeypatch):  # noqa: F811
     """Unknown or another's request: not available; no view event; watch timeout."""
     store = admin.service.store
     campaign, _ = campaign_with_reminder(store)
@@ -598,7 +526,7 @@ def test_request_status_is_the_administrators_own(admin, google, monkeypatch):
     assert AuditEvent.objects.count() == before
 
 
-def test_preview_records_activity_like_the_pages_post(admin, google):
+def test_preview_records_activity_like_the_pages_post(admin, google):  # noqa: F811
     """The page's state-changing admission renews the command session."""
     store = admin.service.store
     campaign, _ = campaign_with_reminder(store)
@@ -613,7 +541,7 @@ def test_preview_records_activity_like_the_pages_post(admin, google):
     assert AutomationSession.objects.count() == 1
 
 
-def test_a_draft_window_change_previews(admin, google):
+def test_a_draft_window_change_previews(admin, google):  # noqa: F811
     """A plain draft's dates may change: a window change previews."""
     store = admin.service.store
     _, row, _ = add_draft(store, store.active(), uuid4())
@@ -628,7 +556,7 @@ def test_a_draft_window_change_previews(admin, google):
     assert document["result"]["campaign_id"] == row["id"]
 
 
-def test_new_work_since_the_review_makes_the_token_stale(admin, google):
+def test_new_work_since_the_review_makes_the_token_stale(admin, google):  # noqa: F811
     """The page's stale inventory: a send planned after the review refuses it."""
     store = admin.service.store
     campaign, _ = campaign_with_reminder(store)
@@ -641,7 +569,7 @@ def test_new_work_since_the_review_makes_the_token_stale(admin, google):
     assert ConfigurationChangeRequest.objects.count() == 2 and not events()
 
 
-def test_running_work_blocks_the_change_with_no_token(admin, google):
+def test_running_work_blocks_the_change_with_no_token(admin, google):  # noqa: F811
     """A send in progress blocks it: counted, and nothing to confirm."""
     store = admin.service.store
     campaign, _ = campaign_with_reminder(store)
@@ -658,7 +586,7 @@ def test_running_work_blocks_the_change_with_no_token(admin, google):
     assert result["changes"][0]["impact"]["blocking"] == result["blocking"]
 
 
-def test_locked_dates_and_other_campaigns_are_refused(admin, google, monkeypatch):
+def test_locked_dates_and_other_campaigns_are_refused(admin, google, monkeypatch):  # noqa: F811
     """A date change once dates are locked, and a campaign not current: stale."""
     from django.db import connection, transaction
 
@@ -698,7 +626,7 @@ def test_locked_dates_and_other_campaigns_are_refused(admin, google, monkeypatch
     assert ConfigurationChangeRequest.objects.count() == 2
 
 
-def test_oversized_or_undecodable_input_is_invalid(admin, google):
+def test_oversized_or_undecodable_input_is_invalid(admin, google):  # noqa: F811
     """Standard input past the limit, or not UTF-8, is refused as input."""
     store = admin.service.store
     campaign_with_reminder(store)
@@ -726,7 +654,7 @@ def test_oversized_or_undecodable_input_is_invalid(admin, google):
     assert code == 1 and document["error"]["code"] == "invalid"
 
 
-def test_a_missing_capability_is_denied(admin, google, monkeypatch):
+def test_a_missing_capability_is_denied(admin, google, monkeypatch):  # noqa: F811
     """Without the page's capability, both commands are refused (exit 1)."""
     from parishkit.stewardship.accounts import admin_editing
     from parishkit.stewardship.accounts.policy import Capability

@@ -13,11 +13,11 @@ from parishkit.stewardship.accounts.artwork_views import SLOT_LABELS, UNAVAILABL
 from parishkit.stewardship.accounts.branding_models import BrandingAsset
 from parishkit.stewardship.audit.models import AuditEvent
 
+from .admin_cli_helpers.content import as_staff
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in, unguarded
 from .automation_builders import paired
-from .test_admin_content_cli_postgresql import as_staff
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_artwork_views_postgresql import (
     artwork,
     draft,

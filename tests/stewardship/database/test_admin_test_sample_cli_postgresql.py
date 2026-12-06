@@ -8,24 +8,19 @@ sample test emails through the Preview and test email page's own functions
 preview token crosses between the page and the command line both ways.
 """
 
-import contextlib
-import io
 import json
 from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship import admin_cli
 from parishkit.stewardship.accounts import automation_sessions as automation
 from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
 from parishkit.stewardship.accounts.policy import current_principal
 from parishkit.stewardship.audit.models import AuditEvent
-from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 
+from .admin_cli_helpers.sample import runner
 from .automation_builders import paired
-from .test_admin_status_cli_postgresql import without_web_runtimes
-from .test_background_grants_postgresql import task_login
 from .test_campaign_mail_postgresql import campaign_test, deliver  # noqa: F401
 from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
@@ -33,55 +28,6 @@ from .test_setup_views_postgresql import post
 pytestmark = pytest.mark.django_db(transaction=True)
 
 EVENT = "admin_cmd_test_sample"
-
-
-def runner(service, monkeypatch):
-    """Run admin commands in this process over ``service``; ``run`` answers prompts.
-
-    ``run(*argv, secret, answer=b"")`` returns ``(exit code, document,
-    standard error)``; ``answer`` follows the preamble on standard input.
-    """
-    monkeypatch.setattr(
-        "parishkit.stewardship.observability.configure_logging", lambda: None
-    )
-    monkeypatch.setattr(
-        "parishkit.stewardship.deployment.load_deployment", lambda path: object()
-    )
-
-    @contextlib.contextmanager
-    def admitted(configuration):
-        """The test's Django and Valkey stand in for the web's own assembly."""
-        yield admin_cli.AdminRuntime(
-            store=service.store,
-            pairing=automation.PairingStore(
-                service.limiter.client, service.limiter.namespace
-            ),
-            public_origin="https://campaign.example.org",
-            setup_complete=service.setup_complete,
-        )
-
-    monkeypatch.setattr(admin_cli, "ADMISSION", admitted)
-
-    def run(*argv, secret, answer=b""):
-        """One command as the wrapper runs it, on the restricted web login."""
-        out, err = io.StringIO(), io.StringIO()
-        with (
-            task_login(ServiceRole.WEB, exact=True, reconnect=True),
-            without_web_runtimes(),
-        ):
-            code = admin_cli.main(
-                [*argv, "--config", "web.yaml", "--session-stdin"],
-                stdin=io.BytesIO(
-                    f"pk-admin-session/1 {secret} {'a' * 64}\n".encode() + answer
-                ),
-                stdout=out,
-                stderr=err,
-            )
-        [document] = [json.loads(line) for line in out.getvalue().splitlines()]
-        return code, document, err.getvalue()
-
-    run.service = service
-    return run
 
 
 @pytest.fixture

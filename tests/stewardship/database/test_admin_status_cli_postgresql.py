@@ -8,8 +8,6 @@ with its heartbeat, timeout and session ending, and parity with the pages'
 own answers.
 """
 
-import contextlib
-import io
 import json
 import secrets
 import time
@@ -31,6 +29,7 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import ScheduleDefinition
 from parishkit.stewardship.deployment import ServiceRole
 
+from .admin_cli_helpers.status import admin, one, runner, session, views  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import add_draft, campaign_clock
 from .test_background_grants_postgresql import task_login
@@ -41,99 +40,7 @@ from .test_taskrun_postgresql import act, new
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def runner(service, monkeypatch):
-    """Run admin commands in this process over ``service``'s store and Valkey.
-
-    Process admission is replaced by the test's own assembly; the returned
-    ``run(*argv, secret=...)`` gives ``(exit code, documents)``.
-    """
-    monkeypatch.setattr(
-        "parishkit.stewardship.observability.configure_logging", lambda: None
-    )
-    monkeypatch.setattr(
-        "parishkit.stewardship.deployment.load_deployment", lambda path: object()
-    )
-
-    @contextlib.contextmanager
-    def admitted(configuration):
-        """The test's Django and Valkey stand in for the web's own assembly."""
-        yield admin_cli.AdminRuntime(
-            store=service.store,
-            pairing=automation.PairingStore(
-                service.limiter.client, service.limiter.namespace
-            ),
-            public_origin="https://campaign.example.org",
-            setup_complete=service.setup_complete,
-        )
-
-    monkeypatch.setattr(admin_cli, "ADMISSION", admitted)
-
-    def run(*argv, secret, answer=b"", stderr=None):
-        """One command as the wrapper runs it, on the restricted web login.
-
-        The command process assembles no web runtimes, so none is visible
-        while it runs: a read that reached for one would fail here as it
-        would in the container. ``answer`` follows the preamble on standard
-        input, as a prompt's typed line does; ``stderr`` collects the
-        prompt's text when given.
-        """
-        out = io.StringIO()
-        with (
-            task_login(ServiceRole.WEB, exact=True, reconnect=True),
-            without_web_runtimes(),
-        ):
-            code = admin_cli.main(
-                [*argv, "--config", "web.yaml", "--session-stdin"],
-                stdin=io.BytesIO(
-                    f"pk-admin-session/1 {secret} {'a' * 64}\n".encode() + answer
-                ),
-                stdout=out,
-                stderr=io.StringIO() if stderr is None else stderr,
-            )
-        return code, [json.loads(line) for line in out.getvalue().splitlines()]
-
-    run.service = service
-    return run
-
-
-@pytest.fixture
-def admin(auth_service, monkeypatch):
-    """Run admin commands in this process; returns (code, documents)."""
-    return runner(auth_service, monkeypatch)
-
-
-@contextlib.contextmanager
-def without_web_runtimes():
-    """Hide the web's request runtimes, which the command process never has."""
-    from django.test import override_settings
-
-    with override_settings(
-        STEWARDSHIP_AUTH_RUNTIME=None,
-        STEWARDSHIP_FAMILY_RUNTIME=None,
-        STEWARDSHIP_HEALTH_RUNTIME=None,
-    ):
-        yield
-
-
-def session(admin, **options):
-    """An approved automation session; returns its secret."""
-    _, secret, _ = paired(admin.service, **options)
-    return secret
-
-
-def views(event_type):
-    """How many view events of this type have been recorded."""
-    return AuditEvent.objects.filter(event_type=event_type).count()
-
-
-def one(admin, *argv, secret):
-    """A command that prints exactly one document; returns (code, document)."""
-    code, documents = admin(*argv, secret=secret)
-    assert len(documents) == 1, documents
-    return code, documents[0]
-
-
-def test_status_reads_the_home_summary_and_audits_it_once(admin, google):
+def test_status_reads_the_home_summary_and_audits_it_once(admin, google):  # noqa: F811
     """The home page's read, counts only, audited as the page is."""
     store = admin.service.store
     _, row, _ = add_draft(store, store.active(), uuid4())
@@ -163,7 +70,7 @@ def test_status_reads_the_home_summary_and_audits_it_once(admin, google):
     assert "admin@example.org" not in json.dumps(document)
 
 
-def test_a_read_never_records_activity_on_its_command_session(admin, google):
+def test_a_read_never_records_activity_on_its_command_session(admin, google):  # noqa: F811
     """Passive admission: a read-only session reads, and nothing is renewed."""
     secret = session(admin, scope="read-only")
     code, _ = one(admin, "status", secret=secret)
@@ -176,7 +83,7 @@ def test_a_read_never_records_activity_on_its_command_session(admin, google):
     assert command.revoked_at is not None and command.version == 2
 
 
-def test_task_list_matches_the_background_work_page(admin, google):
+def test_task_list_matches_the_background_work_page(admin, google):  # noqa: F811
     """The page's polling API and the command list the same tasks and counts."""
     for _ in range(3):
         new()
@@ -195,7 +102,7 @@ def test_task_list_matches_the_background_work_page(admin, google):
     assert result["matching"] == page["matching"] == 3
 
 
-def test_task_list_and_show_match_background_work(admin, google):
+def test_task_list_and_show_match_background_work(admin, google):  # noqa: F811
     """The same rows, metadata and filters as the page, and its view event."""
     task = new()
     secret = session(admin)
@@ -227,7 +134,7 @@ def test_task_list_and_show_match_background_work(admin, google):
     )
 
 
-def test_a_missing_task_is_not_available_and_bad_input_is_refused(admin, google):
+def test_a_missing_task_is_not_available_and_bad_input_is_refused(admin, google):  # noqa: F811
     """An unknown task is exit 1; a filter the page refuses is invalid."""
     secret = session(admin)
     code, document = one(admin, "task", "show", str(uuid4()), secret=secret)
@@ -238,7 +145,7 @@ def test_a_missing_task_is_not_available_and_bad_input_is_refused(admin, google)
     assert code == 1 and document["error"]["code"] == "invalid"
 
 
-def test_a_terminal_task_watch_prints_one_final_document(admin, google):
+def test_a_terminal_task_watch_prints_one_final_document(admin, google):  # noqa: F811
     """A finished task stops the watch at once, with exit 0."""
     task = act(new(), "safe_cancel", actor_id=uuid4())
     assert task.state == "cancelled"
@@ -250,7 +157,10 @@ def test_a_terminal_task_watch_prints_one_final_document(admin, google):
 
 
 def test_a_watch_times_out_with_the_last_state_and_audits_once(
-    admin, google, monkeypatch, caplog
+    admin,  # noqa: F811
+    google,
+    monkeypatch,
+    caplog,
 ):
     """A task that stays queued: non-final documents, then exit 7."""
     task = new()
@@ -304,7 +214,9 @@ def test_a_watch_times_out_with_the_last_state_and_audits_once(
 
 
 def test_a_session_revoked_during_a_watch_stops_it_with_exit_5(
-    admin, google, monkeypatch
+    admin,  # noqa: F811
+    google,
+    monkeypatch,
 ):
     """Each poll admits again: a revocation between polls ends the watch."""
     task = new()
@@ -328,7 +240,7 @@ def test_a_session_revoked_during_a_watch_stops_it_with_exit_5(
     assert documents[-1]["error"]["code"] == "session_ended"
 
 
-def test_heartbeat_never_revives_an_ended_command_session(admin, google):
+def test_heartbeat_never_revives_an_ended_command_session(admin, google):  # noqa: F811
     """A command session already revoked is not renewed."""
     secret = session(admin)
     code, _ = one(admin, "status", secret=secret)
@@ -340,7 +252,7 @@ def test_heartbeat_never_revives_an_ended_command_session(admin, google):
     assert automation.heartbeat(command) is False
 
 
-def test_mail_queue_and_history_without_a_send(admin, google):
+def test_mail_queue_and_history_without_a_send(admin, google):  # noqa: F811
     """Nothing queued and no send yet: the watch stops at once (#1562)."""
     from parishkit.stewardship.jobs.mail_queue import QUEUE_PURPOSES
 
@@ -368,7 +280,7 @@ def test_mail_queue_and_history_without_a_send(admin, google):
     assert views("delivery_viewed") == before + 2
 
 
-def test_schedule_show_reads_the_applied_schedules(admin, google):
+def test_schedule_show_reads_the_applied_schedules(admin, google):  # noqa: F811
     """The campaign's window, editability, version and resolved schedules."""
     store = admin.service.store
     _, row, _ = add_draft(store, store.active(), uuid4())
@@ -394,7 +306,7 @@ def test_schedule_show_reads_the_applied_schedules(admin, google):
     assert code == 1 and document["error"]["code"] == "not_available"
 
 
-def test_an_ended_session_is_exit_5_for_every_read(admin, google):
+def test_an_ended_session_is_exit_5_for_every_read(admin, google):  # noqa: F811
     """Revoked between commands: each read refuses before reading."""
     secret = session(admin)
     row = AutomationSession.objects.get()
@@ -405,7 +317,7 @@ def test_an_ended_session_is_exit_5_for_every_read(admin, google):
         assert code == 5 and document["error"]["code"] == "session_ended", argv
 
 
-def test_an_unknown_secret_reads_nothing(admin, google):
+def test_an_unknown_secret_reads_nothing(admin, google):  # noqa: F811
     """No session, no read and no view event."""
     before = views("dashboard_viewed")
     code, document = one(admin, "status", secret=secrets.token_urlsafe(32))
@@ -464,7 +376,7 @@ def test_a_real_send_in_progress_is_followed_and_listed(
     assert family_mail.code not in text and message.sealed_substitutions not in text
 
 
-def test_schedule_show_during_a_restore_review_is_unavailable(admin, google):
+def test_schedule_show_during_a_restore_review_is_unavailable(admin, google):  # noqa: F811
     """A restore under review withholds the read: exit 3, retry later."""
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 
@@ -480,14 +392,14 @@ def test_schedule_show_during_a_restore_review_is_unavailable(admin, google):
         assert code == 3 and document["error"]["code"] == "unavailable", argv
 
 
-def test_schedule_show_without_a_campaign_is_not_available(admin, google):
+def test_schedule_show_without_a_campaign_is_not_available(admin, google):  # noqa: F811
     """No current campaign: nothing to show, exit 1."""
     secret = session(admin)
     code, document = one(admin, "schedule", "show", secret=secret)
     assert code == 1 and document["error"]["code"] == "not_available"
 
 
-def test_a_missing_task_is_reported_only_after_the_recheck(admin, google, monkeypatch):
+def test_a_missing_task_is_reported_only_after_the_recheck(admin, google, monkeypatch):  # noqa: F811
     """A session ended while the read ran is exit 5, not "no such task"."""
     from parishkit.stewardship.jobs import task_reads
 
@@ -505,7 +417,7 @@ def test_a_missing_task_is_reported_only_after_the_recheck(admin, google, monkey
     assert code == 5 and document["error"]["code"] == "session_ended"
 
 
-def test_ctrl_c_ends_a_watch_with_the_last_state(admin, google, monkeypatch):
+def test_ctrl_c_ends_a_watch_with_the_last_state(admin, google, monkeypatch):  # noqa: F811
     """No traceback: a final document, exit 7, and the command session closed."""
     task = new()
     secret = session(admin)

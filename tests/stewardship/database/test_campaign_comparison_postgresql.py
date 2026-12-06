@@ -35,10 +35,10 @@ from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
 from ..archive_factory import at, campaign, set_metadata, submission, workbook_bytes
 from ..test_financial_answers import CHECK, OPTIONS
+from .admin_cli_helpers.report import cli  # noqa: F401
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .response_builders import activate_response_service
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_fact_materialization_postgresql import allocation
 from .test_financial_report_postgresql import family_session, head, pledge

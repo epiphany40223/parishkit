@@ -23,9 +23,9 @@ from parishkit.stewardship.accounts.configuration_installation import install_re
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditEvent
 
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .automation_builders import as_staff, paired
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 
 pytestmark = pytest.mark.django_db(transaction=True)
 EVENT = "admin_cmd_parish_confirm"

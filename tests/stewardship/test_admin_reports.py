@@ -9,13 +9,11 @@ exactly, with every document on standard error. The commands against a
 real database are in database/test_admin_logs_cli_postgresql.py.
 """
 
-import contextlib
 import hashlib
 import io
 import json
 import re
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -32,7 +30,8 @@ from parishkit.stewardship.audit.log_rows import (
 )
 from parishkit.stewardship.web.dates import UnknownZone
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
+from .admin_cli_helpers.reports import PREAMBLE, streaming
 
 OPERATIONAL = UUID("00000000-0000-4000-8000-000000000021")
 AUDITED = UUID("00000000-0000-4000-8000-000000000022")
@@ -41,7 +40,6 @@ CORRELATION = UUID("00000000-0000-4000-8000-000000000024")
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000025")
 SUBJECT = UUID("00000000-0000-4000-8000-000000000026")
 NOW = datetime(2054, 10, 5, 14, tzinfo=UTC)
-PREAMBLE = f"pk-admin-session/1 {'s' * 43} {'a' * 64}\n".encode()
 
 
 def rows():
@@ -428,37 +426,6 @@ def test_a_streamed_file_reaches_the_binary_buffer_exactly():
     text = io.StringIO()
     admin_cli.write_stream(text, body)
     assert text.getvalue() == body.decode()
-
-
-def streaming(monkeypatch, handler):
-    """Run a stand-in streaming command; return (code, stdout, stderr)."""
-    spec = admin_cli.CommandSpec(
-        name="stream probe",
-        help="probe",
-        handler=handler,
-        scope="none",
-        changes_state=False,
-        result_fields=(),
-        pr=0,
-        streams=True,
-    )
-    monkeypatch.setitem(admin_cli.BY_NAME, "stream probe", spec)
-    monkeypatch.setattr(
-        "parishkit.stewardship.deployment.load_deployment", lambda path: object()
-    )
-    monkeypatch.setattr(
-        admin_cli, "ADMISSION", lambda configuration: contextlib.nullcontext(None)
-    )
-    raw, err = io.BytesIO(), io.StringIO()
-    # Kept until the bytes are read: a collected wrapper closes its buffer.
-    stdout = io.TextIOWrapper(raw, encoding="utf-8")
-    code = admin_cli.run(
-        SimpleNamespace(command_name="stream probe", config=Path("x")),
-        stdin=io.BytesIO(PREAMBLE),
-        stdout=stdout,
-        stderr=err,
-    )
-    return code, raw.getvalue(), err.getvalue().splitlines()
 
 
 def test_a_streaming_command_writes_only_the_file_to_standard_output(monkeypatch):

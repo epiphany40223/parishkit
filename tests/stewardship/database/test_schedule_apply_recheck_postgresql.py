@@ -25,15 +25,15 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.accounts.schedule_changes import preview_salt
 from parishkit.stewardship.audit.models import OperationalLog
 
-from .auth_builders import signed_in
-from .automation_builders import paired
-from .test_admin_schedule_cli_postgresql import (  # noqa: F401
+from .admin_cli_helpers.schedule import (  # noqa: F401
     admin,
     confirm,
     events,
     later,
     preview,
 )
+from .auth_builders import signed_in
+from .automation_builders import paired
 from .test_campaign_series_postgresql import FIRST, LAST, reminder, series_deployment
 from .test_campaign_views_postgresql import apply, post
 from .test_parish_views_postgresql import token

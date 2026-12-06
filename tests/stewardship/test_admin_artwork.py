@@ -19,7 +19,7 @@ from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.campaigns.configuration import ARTWORK_SLOTS
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000091")
 BANNER = UUID("00000000-0000-4000-8000-000000000092")

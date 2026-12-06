@@ -24,12 +24,12 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports import source_form
 
 from ..policy_factory import address as rule_address
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.report import cli  # noqa: F401
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .leader_builders import promote_leaders
 from .response_builders import activate_response_service
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_campaign_end_counts_postgresql import to_enter
 from .test_census_changes_postgresql import submit_live
