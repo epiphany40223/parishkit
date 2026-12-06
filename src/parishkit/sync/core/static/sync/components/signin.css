@@ -58,6 +58,13 @@
   border-radius: var(--radius-lg);
   background: var(--logo-plate);
 }
+/* A browser without light-dark() (below Safari 17.5, Chrome 123, Firefox
+   120) makes var(--logo-plate) invalid when computed, so the background is
+   not drawn; it shows only the light scheme, so the logo gets no backing
+   (#2691). */
+@supports not (color: light-dark(currentcolor, currentcolor)) {
+  .signin-logo { --logo-plate: transparent; }
+}
 /* No logo uploaded: the initials mark, at the sign-in size. */
 .signin-mark {
   display: grid; place-items: center;

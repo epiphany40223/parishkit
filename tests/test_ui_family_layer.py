@@ -3,8 +3,8 @@
 ``comfortable.css`` changes sizes and spacing only, and only under its switch
 (UI-V-004); ``fallback-light.css`` repeats the light half of every
 ``light-dark()`` token in ``parishkit.css`` and sets the light scheme, nothing
-else. Neither may carry a
-product's hue. That Sync loads neither is pinned in tests/sync/test_static.py.
+else. Neither may carry a product's hue. Which of them Sync loads (the
+fallback, by its import) is pinned in tests/sync/test_static.py.
 """
 
 import re

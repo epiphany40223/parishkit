@@ -11,6 +11,12 @@
  */
 
 @import url("../parishkit/parishkit.css");
+/* Browsers without light-dark() (Safari before 17.5, Chrome before 123,
+   Firefox before 120: versions the browser floor, UI-B-001, still
+   supports; #2691) get the family tokens' light values from this sheet,
+   which must come after parishkit.css. Sync's own light-dark() values get
+   theirs below. */
+@import url("../parishkit/fallback-light.css");
 
 /* ---- Accent: Sync blue ------------------------------------------------- */
 
@@ -27,6 +33,24 @@
 
   --sidebar-w: 15rem;
   --topbar-h: 3.25rem;
+}
+/* Beside fallback-light.css, for browsers without light-dark(): the same
+   tokens' light values, which tests/sync/test_static.py keeps equal.
+   Without them var() of these tokens is invalid when computed (the custom
+   property keeps its text; it is not dropped at parse time): the focus ring
+   outline falls back to currentcolor and loses its colour, and accent
+   backgrounds turn transparent under white text. */
+@supports not (color: light-dark(currentcolor, currentcolor)) {
+  :root {
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-text: #1d4ed8;
+    --accent-soft: #eef3fe;
+    --accent-on: #ffffff;
+
+    --focus: #2563eb;
+    --selection: #cddffd;
+  }
 }
 
 /* ---- Layout: the shell ------------------------------------------------- */
