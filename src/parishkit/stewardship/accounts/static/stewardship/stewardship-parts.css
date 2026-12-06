@@ -229,3 +229,62 @@ dialog.confirm-dialog:has(.dialog-fields) { width: min(42rem, calc(100vw - 2rem)
 /* ---- Print ----------------------------------------------------------------- */
 
 @media print { .table-scroll { overflow: visible; } }
+
+/* ---- More shared partials, first drawn by the Campaign setup pages (#2776) */
+
+/* A classic notice a partial or ui-v1.js draws without the family's icon and
+   body (a review's note, the edits-lost and re-read lines): one block in
+   the family's information look, or its danger look as .notice-error. A
+   family-coloured notice (.notice-info, -success, -warning, -danger, such
+   as Home's Needs attention lines) is never matched, even without a body:
+   its page lays it out and its colour is its level, so it is never
+   recoloured here (#2776 review). */
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) { display: block; }
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger, .notice-error) { background: var(--accent-soft); border-color: var(--border); }
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) > :last-child { margin-bottom: 0; }
+/* A label with its "i" on one line (the classic .label-row). */
+.label-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+/* A field's reserved answer line sized by an invisible copy of its longest
+   answer (.field-error-size), so the answer never moves what follows. */
+.field-error-line:has(> .field-error-size) { display: grid; }
+.field-error-line:has(> .field-error-size) > * { grid-area: 1 / 1; }
+.field-error-size { visibility: hidden; font-weight: 600; }
+/* An unavailable in-page link (components/disabled-control.html): greyed,
+   with its tip (.admin-tip, above) beside it. */
+.disabled-control { position: relative; display: inline-block; }
+.disabled-control-link, .disabled-control-link:hover { color: var(--text-subtle); text-decoration: none; cursor: not-allowed; }
+/* A Review or Save button's unavailable reason after it
+   (review-changes-button.html): its space kept while hidden. */
+.unchanged-hint[data-idle] { visibility: hidden; }
+/* The reserved status line a review dialog's Apply ends on
+   (review-outcome.html): one line, cut short, so it never moves a control. */
+.review-outcome { min-height: 1lh; margin: var(--s2) 0; overflow: hidden; font-size: var(--text-md); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.review-outcome.is-error { color: var(--danger); }
+/* The Basic and Advanced switch (components/editor-mode.html): the family's
+   .segmented, as the binary choice above. */
+fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }
+fieldset.editor-mode > legend { float: left; margin: 0; padding: 0; font-size: var(--text-md); font-weight: 600; }
+.editor-mode-options { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.page .editor-mode-options > label { position: relative; display: inline-flex; align-items: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; }
+.page .editor-mode-options > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.editor-mode-options > label:has(> input:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.editor-mode-options > label:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* A change's status panel (configuration-request-status.html, drawn by
+   Create the campaign), a classic panel with no family header or body:
+   the family body's room inside it, its heading the size of a panel's.
+   Only that panel: another page's own bodiless panel (Review one at a
+   time's start panel) keeps its own sheet's look (#2776 review). */
+.page section.panel[data-live-status="configuration"] { padding: var(--s4); }
+.page section.panel[data-live-status="configuration"] > h2 { margin: 0 0 var(--s2); font-size: var(--text-base); }
+/* A still-running line (live-running.html): the spinner, its words, and the
+   help line under them (UI-R-023); then a change's outcome in words with
+   the family's status colours, and the step it leads to. */
+.live-running { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); margin: 0 0 var(--s3); }
+.live-running > .spinner { align-self: center; }
+.live-running .help { flex-basis: 100%; margin: 0; }
+.live-done { color: var(--success); }
+.live-failed { color: var(--danger); }
+.page .next-step { margin: var(--s3) 0 0; }
+.page .next-step form { margin: var(--s2) 0 0; }
+/* Its button's long label wraps between words on a phone, inside the panel. */
+.page .next-step .btn { height: auto; min-height: var(--control-h); white-space: normal; text-align: center; }
