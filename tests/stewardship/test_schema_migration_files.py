@@ -683,6 +683,9 @@ FROZEN = {
     "0216_carry_send_stop.sql": (
         "281baed057e555ef978f76a65ce6b08805af4eb18bcdbe7ee5c7517564a83b2a"
     ),
+    "0217_drop_packet_capture.sql": (
+        "c507d9dc76854a49cd43545033129e4d32385612908de4962c59e389d19d19c2"
+    ),
 }
 
 
