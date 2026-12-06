@@ -982,6 +982,23 @@ expensive. A member that names no collected test is ignored, and
 `test_quality_ci` checks that each member still names a real module-level
 test and that no test file belongs to two groups.
 
+### Deadline margin warnings
+
+Each retune above came after a child was killed at the deadline, and the
+warning signs were in green runs first: a baseline part took 1,790 s of
+1,800 s in a passing run on 2026-12-04, before one failed. So each packed
+job now reports how much of its deadline every child used. Each shard
+records its database run's and its baseline parts' elapsed seconds in
+`timings.json` beside its receipt. Once its partitions finish, `quality_ci
+job` prints a GitHub Actions `::warning::` annotation for every child that
+used at least `MARGIN_WARNING_FRACTION` (80%, 1,440 s) of `SHARD_TIMEOUT`,
+naming the job, the child, its seconds, the limit, the share and the runner,
+and adds a margin table for all its children to the job summary. The
+warning never fails the job; a child stopped at its deadline fails as before
+and has no row. When a warning appears, treat it as the retune signal the
+sections above describe (more partitions, parts or carriers, or refit
+hints), before a slower runner turns it into a failure.
+
 ### Migrated template database
 
 Every partition's pytest session used to create and migrate its own empty

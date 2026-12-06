@@ -12,6 +12,7 @@ command remains the serial, all-in-one developer gate.
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -102,6 +103,17 @@ PARTITIONS_PER_JOB = 3
 # slow runners, not a slower suite: when a partition nears it, add
 # partitions; when a baseline part does, add parts (BASELINE_PARTS).
 SHARD_TIMEOUT = 30 * 60
+# The share of SHARD_TIMEOUT at which a child that still passed is flagged:
+# the job log gets a `::warning::` annotation and its summary a margin table,
+# but the job never fails for it. The deadline was retuned five times after a
+# child was killed at it (#1200, #1529, #2065, #2508, #2707); a baseline part
+# took 1,790 s in a green run before the one that failed. A warning at 80%
+# (1,440 s) leaves room to retune before the next slow runner turns the
+# warning into a failure (docs/guides/stewardship-test-efficiency.md).
+MARGIN_WARNING_FRACTION = 0.8
+# Each shard's per-child elapsed times, in its output directory, for the job
+# to report (report_margins).
+TIMINGS_FILE = "timings.json"
 # CI's Valkey services and job-started PostgreSQL clusters publish host
 # ports below Linux's ephemeral range (32768-60999). Inside it, any outbound
 # connection open on the host (for example during the image pulls) can hold
@@ -351,7 +363,15 @@ def stop_late_child(process):
 
 
 def run_child(
-    arguments, *, phase, timeout, prefix=None, lock=None, on_start=None, **options
+    arguments,
+    *,
+    phase,
+    timeout,
+    prefix=None,
+    lock=None,
+    on_start=None,
+    timings=None,
+    **options,
 ):
     """Run one shard pytest child; at its deadline, dump its stacks and say so.
 
@@ -368,6 +388,8 @@ def run_child(
     that prefix, so children running at once never splice their partial
     progress lines together (#1200). ``on_start``, if given, is called with
     the started ``Popen``, so a sibling can stop this child early.
+    ``timings``, if given, maps ``phase`` to the child's elapsed seconds
+    once it exits on its own (not when stopped), for ``report_margins``.
     """
     started = time.monotonic()
     if prefix is not None:
@@ -389,6 +411,8 @@ def run_child(
 
     try:
         code = process.wait(timeout=timeout)
+        if timings is not None:
+            timings[phase] = time.monotonic() - started
         drained()
         return subprocess.CompletedProcess(arguments, code)
     except subprocess.TimeoutExpired:
@@ -486,28 +510,42 @@ def run_shard(
             total = write_baseline_split(root, split)
             print(f"Split {total:,} baseline tests into {BASELINE_PARTS} parts")
         split = check_baseline_split(root, split, digest)
-        # pytest empties its temporary root when it starts, so each baseline
-        # part, running beside the others and the database tests, needs one
-        # of its own.
-        baselines = {
-            part: [
-                *arguments,
-                *([f"--basetemp={basetemp}-baseline-{part}"] if basetemp else []),
-                "--ds=parishkit.stewardship.settings.test",
-                f"--ci-baseline={part}/{BASELINE_PARTS}",
-                f"--ci-baseline-split={split}",
-                f"--ci-evidence={baseline_evidence(output, part)}",
-                BASELINE_TESTS,
-            ]
-            for part in parts
-        }
-        status = run_with_baseline(root, env, database, baselines, data, coverage)
-    else:
-        status = child_status(
-            run_child(
-                database, phase="database", cwd=root, env=env, timeout=SHARD_TIMEOUT
+    # pytest empties its temporary root when it starts, so each baseline
+    # part, running beside the others and the database tests, needs one of
+    # its own.
+    baselines = {
+        part: [
+            *arguments,
+            *([f"--basetemp={basetemp}-baseline-{part}"] if basetemp else []),
+            "--ds=parishkit.stewardship.settings.test",
+            f"--ci-baseline={part}/{BASELINE_PARTS}",
+            f"--ci-baseline-split={split}",
+            f"--ci-evidence={baseline_evidence(output, part)}",
+            BASELINE_TESTS,
+        ]
+        for part in parts
+    }
+    timings = {}
+    # The timings are written even when a child times out, so the margins
+    # of its siblings, which matter most then, still reach run_job's report.
+    try:
+        if baselines:
+            status = run_with_baseline(
+                root, env, database, baselines, data, coverage, timings=timings
             )
-        )
+        else:
+            status = child_status(
+                run_child(
+                    database,
+                    phase="database",
+                    cwd=root,
+                    env=env,
+                    timeout=SHARD_TIMEOUT,
+                    timings=timings,
+                )
+            )
+    finally:
+        write_timings(output, index, timings)
     if status:
         return status
     if tree_digest(root) != digest:
@@ -562,7 +600,7 @@ def run_shard(
     return 0
 
 
-def run_with_baseline(root, env, database, baselines, data, coverage):
+def run_with_baseline(root, env, database, baselines, data, coverage, timings=None):
     """Run a carrier's database tests and its baseline parts at once.
 
     Return 0 or a failing status. The non-database baseline once ran first,
@@ -577,7 +615,8 @@ def run_with_baseline(root, env, database, baselines, data, coverage):
     tagged ``[baseline N/K]``. A timeout in any child is raised once all
     have stopped. Any other failure of the database side (an interrupt, a
     child that cannot start) stops the baseline parts at once rather than
-    leaving them to run out their deadlines.
+    leaving them to run out their deadlines. ``timings`` collects each
+    child's elapsed seconds (``run_child``).
     """
     extras = {part: data.with_name(f"baseline-{part}.coverage") for part in baselines}
     lock = threading.Lock()
@@ -612,6 +651,7 @@ def run_with_baseline(root, env, database, baselines, data, coverage):
                     prefix=f"[{baseline_label(part)}] ",
                     lock=lock,
                     on_start=started,
+                    timings=timings,
                 )
             )
         try:
@@ -623,6 +663,7 @@ def run_with_baseline(root, env, database, baselines, data, coverage):
                 timeout=SHARD_TIMEOUT,
                 prefix="",
                 lock=lock,
+                timings=timings,
             )
         except subprocess.TimeoutExpired:
             # Already logged; the baseline parts finish or time out on their own.
@@ -693,11 +734,140 @@ def merge_coverage(data, extra):
     extra.unlink()
 
 
-def summarize(line):
-    """Append one line to the GitHub Actions job summary, when there is one."""
+def append_summary(text):
+    """Append markdown to the GitHub Actions job summary, when there is one."""
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as stream:
-            stream.write(f"- {line}\n")
+            stream.write(text)
+
+
+def summarize(line):
+    """Append one line to the GitHub Actions job summary, when there is one."""
+    append_summary(f"- {line}\n")
+
+
+def timing_order(item):
+    """Sort key for ``write_timings``: the database run first, then the
+    baseline parts by number ("baseline 2/6" before "baseline 10/12").
+
+    The parts finish in any order (they run side by side), so sorting
+    keeps the file the same from run to run.
+    """
+    phase = item[0]
+    numbers = [int(part) for part in re.findall(r"\d+", phase)]
+    return (phase != "database", numbers, phase)
+
+
+def write_timings(output, index, timings):
+    """Record a shard's children's elapsed seconds against their deadline.
+
+    ``timings`` maps each ``run_child`` phase that exited on its own to its
+    seconds; a timed-out child has already failed loudly and is absent. The
+    database run is named for its partition, each baseline part by its
+    label. Written beside the receipt whether the children passed, failed
+    or timed out, so ``run_job`` can report the margins of every child that
+    finished. Like the report, it is advice: a failed write is printed and
+    never fails the shard (or hides the error it is unwinding from).
+    """
+    records = [
+        {
+            "name": f"partition {index}" if phase == "database" else phase,
+            "elapsed": round(seconds, 1),
+            "limit": SHARD_TIMEOUT,
+        }
+        for phase, seconds in sorted(timings.items(), key=timing_order)
+    ]
+    try:
+        (output / TIMINGS_FILE).write_text(json.dumps(records), encoding="utf-8")
+    except OSError as error:
+        print(f"WARNING: CI timings not written: {error}", flush=True)
+
+
+def workflow_data(text):
+    """Escape ``text`` as the data of a GitHub Actions workflow command.
+
+    A bare ``%`` or line break would otherwise be read as an escape or end
+    the annotation early.
+    """
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def margin_used(record):
+    """Return the share of its deadline a timing record used."""
+    return record["elapsed"] / record["limit"]
+
+
+def margin_warning(job, record, runner):
+    """Return a `::warning::` annotation for a child near its deadline, or None.
+
+    Only a child that used at least MARGIN_WARNING_FRACTION of its limit is
+    named, with its elapsed seconds, limit, share and runner, so the deadline
+    can be retuned before a slower runner turns it into a failure.
+    """
+    used = margin_used(record)
+    if used < MARGIN_WARNING_FRACTION:
+        return None
+    on = f" on runner {runner}" if runner else ""
+    message = (
+        f"CI job {job}: {record['name']} took {record['elapsed']:,.0f}s of its "
+        f"{record['limit']:,}s deadline ({used:.0%}, warns at "
+        f"{MARGIN_WARNING_FRACTION:.0%}){on}. Retune before it fails; see "
+        "docs/guides/stewardship-test-efficiency.md#deadline-margin-warnings."
+    )
+    return f"::warning title=CI deadline margin::{workflow_data(message)}"
+
+
+def margin_table(job, records, runner):
+    """Return the job summary's markdown table of each child's deadline use."""
+    lines = [
+        f"### CI job {job}: deadline margin",
+        "",
+        f"Runner: {runner or 'unknown'}. A share in bold is at or over "
+        f"{MARGIN_WARNING_FRACTION:.0%} of the deadline; the job still passes.",
+        "",
+        "| Run | Elapsed | Deadline | Used |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    for record in records:
+        used = margin_used(record)
+        share = f"{used:.0%}"
+        if used >= MARGIN_WARNING_FRACTION:
+            share = f"**{share}**"
+        lines.append(
+            f"| {record['name']} | {record['elapsed']:,.0f} s "
+            f"| {record['limit']:,} s | {share} |"
+        )
+    return "\n".join(lines) + "\n\n"
+
+
+def report_margins(job, directories):
+    """Warn about children near their deadline and summarize every margin.
+
+    ``directories`` are the job's partition output directories; each shard
+    that got as far as its children's exit wrote its ``TIMINGS_FILE`` there.
+    Annotations go to this job's own (unprefixed) output, where GitHub
+    Actions reads workflow commands. This is advice only: any problem
+    reading or writing it is printed and never fails the job.
+    """
+    try:
+        records = [
+            record
+            for directory in directories
+            if (directory / TIMINGS_FILE).is_file()
+            for record in json.loads((directory / TIMINGS_FILE).read_text())
+        ]
+        runner = os.environ.get("RUNNER_NAME", "")
+        for record in records:
+            if warning := margin_warning(job, record, runner):
+                print(warning, flush=True)
+        if records:
+            append_summary(margin_table(job, records, runner))
+    except Exception as error:  # noqa: BLE001 - advice only, never a failure
+        print(
+            f"WARNING: CI job {job}: deadline margins not reported "
+            f"({type(error).__name__}: {error})",
+            flush=True,
+        )
 
 
 def job_count(count, per_job=PARTITIONS_PER_JOB):
@@ -834,7 +1004,8 @@ def run_job(
     first, so collection overlaps that work; each session waits for the
     file named in ``READY_ENV`` after collection, before its first test.
     If a cluster cannot start at all, the children are stopped and the job
-    fails.
+    fails. Once every partition has finished, ``report_margins`` flags any
+    child near its deadline, without changing the job's status.
     """
     indexes = job_partitions(job, count)
     output = outside(root, output)
@@ -915,6 +1086,7 @@ def run_job(
     finally:
         signal.signal(signal.SIGTERM, previous)
         clusters.finish(slots, failed)
+    report_margins(job, [output / f"partition-{index}" for index in indexes])
     if not status:
         print(f"CI job {job}: partitions {indexes} passed", flush=True)
     return status
