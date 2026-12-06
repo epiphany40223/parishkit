@@ -83,8 +83,9 @@ def test_narrow_windows_stack_the_fields(page, component_origin, width):
 
 
 def test_by_ministry_opens_in_place_on_the_heading_line(page, component_origin):
-    """By Ministry starts closed, its control on the heading's line after
-    About this page. Opening it shows the counts below that line without
+    """By Ministry starts closed, its control after About this page on the
+    line under the heading (a converted page's heading line holds its Help
+    slot, #2767). Opening it shows the counts below that line without
     moving the heading, either control or the filters' row, which only
     moves down by the counts' height; closing it puts everything back."""
     page.set_viewport_size({"width": 1366, "height": 768})
@@ -96,10 +97,11 @@ def test_by_ministry_opens_in_place_on_the_heading_line(page, component_origin):
     heading = page.locator("h1").bounding_box()
     about = page.locator("details.about-page > summary").bounding_box()
     closed = summary.bounding_box()
-    # On the heading's line, to the right of About this page.
+    # On About this page's line under the heading, to its right.
     assert closed["x"] >= about["x"] + about["width"]
-    assert closed["y"] < heading["y"] + heading["height"]
-    assert closed["y"] + closed["height"] > heading["y"]
+    assert closed["y"] >= heading["y"] + heading["height"] - 1
+    assert closed["y"] < about["y"] + about["height"]
+    assert closed["y"] + closed["height"] > about["y"]
     cells = page.evaluate(CELLS)
     filters = top(page, "#table-filters")
     summary.click()

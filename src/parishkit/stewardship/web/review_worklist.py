@@ -21,6 +21,7 @@ What a reader is offered never decides what is allowed: each stream's
 service and its database guards refuse an action the reader may not take.
 """
 
+import re
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 from urllib.parse import urlencode
@@ -84,6 +85,8 @@ class Words:
     icon tooltip is one short phrase with no full stop (UX conventions,
     "Row actions and confirmation"), as the portal's other icons are.
     ``done`` is what a dialog announces when the answer carries no notice.
+    ``word`` is a labelled toggle's shorter word, where the bulk bar's
+    would widen a review table (``_icon``); the label still holds it.
     """
 
     icon: str
@@ -93,6 +96,7 @@ class Words:
     title_many: str
     done: str
     selected: str | None
+    word: str | None = None
 
 
 WORDS = {
@@ -153,6 +157,7 @@ WORDS = {
         "Mark {count} {items} entered by hand?",
         "marked entered by hand.",
         "Entered by hand",
+        word="Entered",
     ),
     Action.HANDLED: Words(
         "entered_box",
@@ -518,6 +523,8 @@ def _icon(action, placement, name, *, active, on=False, title=None):
     """
     words = words_for(action, placement.stage)
     title = title or words.label.format(name=name)
+    selected = f" is-selected status-{SELECTED_LOOK[action]}" if on else ""
+    text = words.word or words.button
     return {
         "action": action.value,
         "icon": words.icon,
@@ -526,15 +533,31 @@ def _icon(action, placement, name, *, active, on=False, title=None):
         "selected": on,
         "active": active,
         "undo": on and active,
-        "css": f"icon-button is-selected status-{SELECTED_LOOK[action]}"
-        if on
-        else "icon-button",
+        "css": f"icon-button{selected}",
+        # A converted page draws the toggle labelled (Stewardship UI spec,
+        # "Exceptions": UI-R-032), its icon beside its word, in the
+        # family's small button; the word never changes with its state, so
+        # a decision changes only colours (UI-R-011).
+        "labelled_css": f"decision-button button-small{selected}",
+        "text": text,
         # Where focus returns once the decision is redrawn: an Edit is
         # shown as its Accept drawn selected; a pressed icon's undo
         # returns to the same icon, now drawn unpressed.
         "focus": Action.ACCEPT.value if action is Action.EDIT else action.value,
         "pressed": on if words.selected else None,
     }
+
+
+def labelled_name(icon):
+    """A labelled toggle's accessible name: its own name, which holds its
+    word (WCAG 2.5.3, label in name), or, where that name lacks the word
+    ("Already in ParishSoft; …", "Added by the parish; …"), the word and
+    then the name. Worked out as the toggle is drawn, so a stream's later
+    rewrite of the name (an unavailable reason) is kept."""
+    word, label = icon["text"], icon["label"]
+    if re.search(rf"\b{re.escape(word)}", label, flags=re.IGNORECASE):
+        return label
+    return f"{word}: {label}"
 
 
 def bulk_buttons(stream, roles, *, items="items", silent=frozenset()):
@@ -670,7 +693,8 @@ class Remark:
     """How a row words making its Entered by hand mark again (``remark``).
 
     ``label`` names the icon ("Correct … of {name}"), ``title_one`` the
-    dialog, ``done`` what it announces and ``body`` what the dialog says.
+    dialog, ``done`` what it announces and ``body`` what the dialog says;
+    ``button`` is its word where the toggles are labelled (``_icon``).
     """
 
     icon: str
@@ -678,6 +702,7 @@ class Remark:
     title_one: str
     done: str
     body: str
+    button: str
 
 
 def remark_icon(words, row, prefix, *, name):
@@ -701,6 +726,8 @@ def remark_icon(words, row, prefix, *, name):
         "undo": False,
         "decide": Action.ENTERED_BY_HAND.value,
         "css": "icon-button",
+        "labelled_css": "decision-button button-small",
+        "text": words.button,
         "focus": Action.ENTERED_BY_HAND.value,
         "pressed": None,
         "post": urlencode(

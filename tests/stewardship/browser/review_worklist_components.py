@@ -47,6 +47,10 @@ STALED = "/review-worklist-staled"
 # reload then loads (R38 finding 6).
 FILTERED = "/review-worklist-filtered"
 FILTERED_ADDRESS = PATH + "?stage=ignored"
+# The Staff page on a converted page with labelled decisions (#2767), and
+# that page after row 0's Accept.
+LABELLED = "/review-worklist-labelled"
+LABELLED_ACCEPTED = "/review-worklist-labelled-accepted"
 # A check's answer once the campaign was held since the page was drawn
 # (#2174): the stream view passes no roles, so no row offers an action and
 # bulk is gone; row 0 was also accepted. The answer is narrowed to rows 0
@@ -69,6 +73,17 @@ HOST = engines["django"].from_string(
     "{% block content %}<h1>Review worklist</h1>"
     '{% include "stewardship/components/review-worklist.html" %}'
     "{% endblock %}"
+)
+# A converted host (admin-page.html, #2767): the same component, its
+# decisions labelled, as a converted stream page includes it.
+CONVERTED_HOST = engines["django"].from_string(
+    "{% extends 'stewardship/admin-page.html' %}{% load static %}"
+    "{% block title %}Review worklist{% endblock %}"
+    '{% block head %}<link rel="stylesheet" href="'
+    "{% static 'stewardship/stewardship-review.css' %}\">{% endblock %}"
+    "{% block heading %}Review worklist{% endblock %}"
+    '{% block content %}{% include "stewardship/components/review-worklist.html"'
+    " with labelled=True %}{% endblock %}"
 )
 # A stream's own filter after Stage, and its Add editor, as each stream
 # will give them.
@@ -145,10 +160,12 @@ def _page(
     path=PATH,
     stage="all",
     live=None,
+    host=HOST,
 ):
     """Render the host page with ``rows`` for a reader holding ``roles``,
     at Stage ``stage``, naming its own address as a stream's view does;
-    with ``live`` (a check's ``review_live.Drawn``), its narrowed answer."""
+    with ``live`` (a check's ``review_live.Drawn``), its narrowed answer;
+    ``host`` is the classic host or the converted one."""
     table = paginate(rows, {"size": "25"}, carry=[("stage", stage)])
     table = replace(table, method="post", action=path)
     counts = {}
@@ -176,7 +193,7 @@ def _page(
         worklist, table, _count = review_live.narrow(worklist, table, live)
     return (
         "text/html",
-        HOST.render(
+        host.render(
             context
             | {"admin_chrome": admin, "worklist": worklist, "table": table}
             # The page's viewer, whose role decides the Family hub link.
@@ -255,6 +272,18 @@ def components(context, admin):
         MISFIT: _page(context, admin, staff_rows(accepted), set(), live=misfit),
         FILTERED: _page(context, admin, ignored, staff, stage="ignored"),
         FILTERED_ADDRESS: _page(context, admin, ignored, staff, stage="ignored"),
+        LABELLED: _page(
+            context, admin, staff_rows(), staff, path=LABELLED, host=CONVERTED_HOST
+        ),
+        LABELLED_ACCEPTED: _page(
+            context,
+            admin,
+            staff_rows(accepted),
+            staff,
+            notice=ACCEPTED_NOTICE,
+            path=LABELLED,
+            host=CONVERTED_HOST,
+        ),
         LEADER: _page(
             context,
             admin,

@@ -160,6 +160,7 @@ CORRECT_MEMBER_ID = Remark(
     title_one="Correct the ParishSoft Member ID of {name}?",
     done="had its ParishSoft Member ID corrected.",
     body=CORRECT_BODY,
+    button="Member ID",
 )
 ADD_MEMBER_ID = Remark(
     icon="edit",
@@ -167,6 +168,7 @@ ADD_MEMBER_ID = Remark(
     title_one="Add the ParishSoft Member ID of {name}?",
     done="had its ParishSoft Member ID added.",
     body=CORRECT_BODY,
+    button="Member ID",
 )
 
 
