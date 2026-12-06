@@ -611,23 +611,147 @@ def test_every_baseline_hint_names_a_real_test():
             assert any(case in text for text in defined), f"{key}: no id {case}"
 
 
+def affinity_load(share):
+    """A part's estimated seconds: its nodes' hints plus, once, the shared
+    setup of each BASELINE_AFFINITY group it holds a node of."""
+    names = {sharding.affinity_group(node) for node in share} - {None}
+    return sum(map(sharding.baseline_seconds, share)) + sum(
+        sharding.BASELINE_AFFINITY[name][0] for name in names
+    )
+
+
 def test_baseline_parts_balance_the_slow_baseline_cases():
-    """The files of the slowest baseline cases land in different parts, and
-    the ordinary files fill the others up to the same estimated seconds,
-    within one ordinary file (#2508, #2789)."""
+    """The files of the slowest baseline cases land in different parts, each
+    affinity group's tests share one part, and the ordinary files fill the
+    others up to the same estimated seconds, within one ordinary file
+    (#2508, #2789, #2801)."""
     slow = [
         "tests/stewardship/test_quality_select.py::"
         "test_real_suite_import_graph_traces_shared_test_helpers",
         "tests/stewardship/test_admin_error_codes.py::"
         "test_every_validation_error_the_tests_draw_has_a_code",
     ]
-    nodes = slow + [f"tests/test_{n % 400}.py::test_{n}" for n in range(8000)]
+    build = "tests/stewardship/test_build.py::"
+    scan = [f"{build}test_reach_check_refuses_injected_uses[overlay{n}]" for n in "01"]
+    scan.append(f"{build}test_image_lock_covers_every_import_of_the_shipped_package")
+    sources = [f"tests/stewardship/test_task_creators.py::test_{n}" for n in "ab"]
+    ordinary = [f"tests/test_{n % 400}.py::test_{n}" for n in range(8000)]
+    ordinary.append(f"{build}test_ci_runs_real_broker_acl_tests")
+    nodes = slow + scan + sources + ordinary
     shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
     assert sorted(node for share in shares for node in share) == sorted(nodes)
     assert [sum(node in share for node in slow) for share in shares] == [1, 1, 0, 0]
-    loads = [sum(map(sharding.baseline_seconds, share)) for share in shares]
+    for group in (scan, sources):
+        assert sum(set(group) <= set(share) for share in shares) == 1
+    # Another test_build.py test shares no scan, so it is no group's member
+    # (though, as parts hold whole files, it lands in the scan's part).
+    assert sharding.affinity_group(ordinary[-1]) is None
+    loads = [affinity_load(share) for share in shares]
     assert max(loads) - min(loads) <= 20 * sharding.BASELINE_DEFAULT_SECONDS
     assert len(shares[0]) < len(shares[1]) < len(shares[2])
+
+
+@pytest.mark.parametrize("parts", [2, 3, 4, 5])
+def test_baseline_affinity_groups_stay_together_and_balanced(monkeypatch, parts):
+    """A group's tests (whole modules, or every parametrization of one
+    function) land in one part, weighed with their setup once, even when
+    the group spans files; parts still hold whole files (#2789), so a
+    function's sibling tests land with it but are no group's members; the
+    split still covers every node once, independent of collection order,
+    and balances to within one ordinary file (#2801)."""
+    monkeypatch.setattr(sharding, "BASELINE_CASE_SECONDS", {"test_heavy": 7})
+    monkeypatch.setattr(
+        sharding,
+        "BASELINE_AFFINITY",
+        {
+            "modules": (20, ("tests/test_mod.py", "tests/test_mod2.py")),
+            "function": (30, ("tests/test_fn.py::test_scan",)),
+        },
+    )
+    module = [f"tests/test_mod.py::test_{n}" for n in range(40)]
+    module.append("tests/test_mod.py::test_heavy")
+    module += [f"tests/test_mod2.py::test_{n}" for n in range(10)]
+    function = [f"tests/test_fn.py::test_scan[{n}]" for n in range(25)]
+    function.append("tests/test_fn.py::test_scan")
+    siblings = [f"tests/test_fn.py::test_scanner_{n}" for n in range(40)]
+    ordinary = [f"tests/test_{n % 300}.py::test_{n}" for n in range(3000)]
+    nodes = module + function + siblings + ordinary
+    shares = [baseline_partition(nodes, part, parts) for part in range(1, parts + 1)]
+    assert sorted(node for share in shares for node in share) == sorted(nodes)
+    for group in (module, function + siblings):
+        assert sum(set(group) <= set(share) for share in shares) == 1
+    assert {sharding.affinity_group(node) for node in siblings} == {None}
+    loads = [affinity_load(share) for share in shares]
+    assert max(loads) - min(loads) <= 10 * sharding.BASELINE_DEFAULT_SECONDS
+    assert shares == [
+        baseline_partition(nodes[::-1], part, parts) for part in range(1, parts + 1)
+    ]
+
+
+def test_baseline_affinity_ignores_members_that_match_nothing(monkeypatch):
+    """A member that names no collected test is ignored, and a group with no
+    collected member adds no setup, so the split is the plain one; a group
+    with only some members collected still keeps those together."""
+    nodes = [f"tests/test_{n % 7}.py::test_{n}" for n in range(500)]
+    nodes += [f"tests/test_real.py::test_{n}" for n in range(30)]
+    monkeypatch.setattr(sharding, "BASELINE_AFFINITY", {})
+    plain = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
+    monkeypatch.setattr(
+        sharding,
+        "BASELINE_AFFINITY",
+        {"gone": (500, ("tests/test_gone.py", "tests/test_0.py::test_gone"))},
+    )
+    assert [baseline_partition(nodes, part, 4) for part in range(1, 5)] == plain
+    monkeypatch.setattr(
+        sharding,
+        "BASELINE_AFFINITY",
+        {"partly": (5, ("tests/test_gone.py", "tests/test_real.py"))},
+    )
+    shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
+    assert sorted(node for share in shares for node in share) == sorted(nodes)
+    real = {node for node in nodes if node.startswith("tests/test_real.py::")}
+    assert sum(real <= set(share) for share in shares) == 1
+    with pytest.raises(ValueError):
+        baseline_partition([*nodes, "tests/test_real.py::test_0"], 1, 4)
+    # Parts hold whole files, so two groups cannot share one (#2789).
+    monkeypatch.setattr(
+        sharding,
+        "BASELINE_AFFINITY",
+        {
+            "a": (5, ("tests/test_real.py::test_1",)),
+            "b": (5, ("tests/test_real.py::test_2",)),
+        },
+    )
+    with pytest.raises(ValueError, match="share a test file"):
+        baseline_partition(nodes, 1, 4)
+
+
+def test_every_baseline_affinity_member_names_a_real_test():
+    """A stale BASELINE_AFFINITY member (a moved module or renamed test)
+    would silently stop keeping its group together, so each must name a
+    test module, and where it gives one, a module-level test function in
+    that module. No test may sit in two groups, where the first would
+    silently win: no member repeats, and no function's module is a member.
+    Parts hold whole files (#2789), so no test file may serve two groups."""
+    members = [
+        member for _, names in sharding.BASELINE_AFFINITY.values() for member in names
+    ]
+    assert members and len(members) == len(set(members))
+    files = [
+        {member.split("::", 1)[0] for member in names}
+        for _, names in sharding.BASELINE_AFFINITY.values()
+    ]
+    assert sum(map(len, files)) == len(set().union(*files))
+    for member in members:
+        path, _, function = member.partition("::")
+        assert path.startswith("tests/") and (ROOT / path).is_file(), member
+        if function:
+            assert path not in members, member
+            lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
+            assert any(
+                line.startswith((f"def {function}(", f"async def {function}("))
+                for line in lines
+            ), member
 
 
 def test_nodes_digest_is_order_free_and_unambiguous():
