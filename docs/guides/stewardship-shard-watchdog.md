@@ -31,7 +31,8 @@ shell-safe status, and the shard test covers both call sites.
 
 This avoids the trigger; it does not make the dump safe. The load test keeps
 its specified reference scale, and browser jobs keep their own 120-second
-diagnostic.
+diagnostic. The dump itself was made safe later; see
+[A safe dump](#a-safe-dump-2688).
 
 ## Validation
 
@@ -121,3 +122,62 @@ stack dump. Measured durations of that case now span both sides of 120 seconds:
 
 The slowest completed measurement is therefore 123.9 seconds, still well inside
 the contract's requirement of at least twice the largest hint.
+
+## A safe dump (#2688)
+
+The five-minute threshold kept the reference-load test clear of the dump, but
+any case that ran past it while busy could still crash it. In December 2026
+`test_task_creators.py` did, in baseline part 1/4 of a heavily loaded run: the
+log ended at `File ???, line 0` and the child died of SIGSEGV (#2675).
+
+### Why the dump crashed
+
+`faulthandler_timeout` uses `faulthandler.dump_traceback_later`, whose C
+watchdog thread reads every thread's frames without the GIL while those threads
+keep running. A thread that is creating and discarding frames, such as one in
+`ast.walk`, can be read mid-change. `faulthandler.register` on a signal has the
+same flaw: its handler dumps inside the C signal handler, wherever the signal
+interrupted.
+
+A dump made by calling `faulthandler.dump_traceback` from Python holds the GIL.
+In CPython's GIL build only the GIL's holder changes frames, and every other
+thread let go of it at a safe point, so each stack is read whole. In the
+script-test container (Python 3.12), with two threads looping over
+`ast.walk`, a watchdog dump every 2 ms crashed with SIGSEGV within 20 seconds
+in three runs out of three, after writing `???` frames. A Python-called dump
+every 2 ms ran the full 20 seconds three times, about 1,000 dumps each, with no
+`???` frame.
+
+### The safe dump
+
+- Shard children run pytest with `--ci-stack-dump=300`
+  (`quality_ci.STACK_DUMP_SECONDS`), not `-o faulthandler_timeout=300`. The
+  option belongs to the CI plugin, `quality_pytest.StackDump`. For each test
+  it arms a timer thread that, once the test's setup, call and teardown have
+  taken five minutes, calls `faulthandler.dump_traceback(all_threads=True)`
+  from Python, after a `Timeout (0:05:00)! <node id>` line. That thread also
+  dumps while the main thread waits in C with the GIL released, for example
+  on PostgreSQL.
+- At the 30-minute shard deadline, `quality_ci.stop_late_child` signals only
+  its own `Popen`: SIGUSR1 first. The plugin's Python-level handler runs on
+  the main thread between bytecodes, writes a `CI shard deadline` line and the
+  same safe dump, then turns off faulthandler's fatal-signal dump. After five
+  seconds SIGABRT ends the child; one still alive ten seconds later is killed.
+- If the main thread never returns to Python, neither trigger can run, and
+  SIGABRT's ordinary faulthandler dump is the last resort. It is safe only
+  when the stuck thread holds the GIL; if it released the GIL while another
+  thread keeps running Python, that dump can crash as the old one did. A
+  test that ran past the timer already has the safe dump by then.
+
+The threshold and its headroom contract are unchanged. Browser jobs still use
+`faulthandler_timeout=120`.
+
+### Tests
+
+The plugin and runner tests in `tests/stewardship/test_quality_ci.py` check
+that the option installs the handler and restores the previous one, that the
+timer spans each test and is cancelled when it ends, and that a late child
+gets SIGUSR1, SIGABRT and the kill in order, with their waits, only through
+its `Popen`. An end-to-end case runs a real pytest child whose test spins two
+threads in `ast.walk`: it gets one timer dump and one deadline dump, both
+whole, then ends on SIGABRT with no `Fatal Python error` and no second dump.

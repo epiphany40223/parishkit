@@ -1,11 +1,15 @@
 """Isolated CI partitions must account for every test and combine real coverage."""
 
+import contextlib
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from functools import partial
 from pathlib import Path
 from unittest.mock import Mock
@@ -14,6 +18,7 @@ import pytest
 from coverage import Coverage, CoverageData
 
 from parishkit.stewardship import quality_ci as ci
+from parishkit.stewardship import quality_pytest as qp
 from parishkit.stewardship import quality_sharding as sharding
 from parishkit.stewardship.quality_pytest import baseline_receipt
 from parishkit.stewardship.quality_sharding import (
@@ -575,7 +580,9 @@ def test_failed_shard_never_publishes_receipt(
     for phase in ("database", *PARTS):
         call = child_call(run, phase)
         assert not any(argument == "--cov-append" for argument in call.args[0])
-        assert f"faulthandler_timeout={ci.STACK_DUMP_SECONDS}" in call.args[0]
+        # The safe per-test dump, never faulthandler's watchdog (#2688).
+        assert f"--ci-stack-dump={ci.STACK_DUMP_SECONDS}" in call.args[0]
+        assert not any("faulthandler_timeout" in arg for arg in call.args[0])
         assert call.kwargs["timeout"] == ci.SHARD_TIMEOUT
 
 
@@ -611,21 +618,21 @@ def test_fatal_child_signal_is_named_not_an_opaque_status(capsys, code, status, 
 class HungChild:
     """Stand in for a shard child that outlives its deadline.
 
-    The first wait times out; later waits time out too unless ``aborts`` is
-    True, meaning SIGABRT (the faulthandler dump) ends the child.
+    Every wait times out until the child gets one of the signals in
+    ``ends_on``: by default SIGABRT, as a pytest child that has dumped its
+    stacks on STACK_DUMP_SIGNAL and then aborts. ``kill`` always ends it.
     """
 
-    def __init__(self, command, *, aborts=True, **options):
-        self.command, self.aborts, self.signals, self.waits = command, aborts, [], 0
+    def __init__(self, command, *, ends_on=(ci.signal.SIGABRT,), **options):
+        self.command, self.ends_on = command, ends_on
+        self.signals, self.waits = [], []
         # A relayed child's output pipe; this one has nothing to say.
         self.stdout = io.BytesIO()
 
     def wait(self, timeout=None):
-        """Time out until the child has been aborted (or killed)."""
-        self.waits += 1
-        if self.waits == 1 or not (
-            self.signals and (self.aborts or "kill" in self.signals)
-        ):
+        """Time out until a signal that ends the child (or the kill) arrives."""
+        self.waits.append(timeout)
+        if not any(sent in self.ends_on or sent == "kill" for sent in self.signals):
             raise subprocess.TimeoutExpired(self.command, timeout)
         return -6
 
@@ -638,42 +645,87 @@ class HungChild:
         self.signals.append("kill")
 
 
-@pytest.mark.parametrize("aborts", [True, False])
+def forbid_pid_signals(monkeypatch):
+    """Fail if anything signals a process by PID rather than through its Popen."""
+
+    def forbidden(*args):
+        """Refuse the call: the runner may only signal its own Popen."""
+        raise AssertionError(f"signalled a PID directly: {args}")
+
+    for name in ("kill", "killpg"):
+        monkeypatch.setattr(ci.os, name, forbidden)
+
+
+@pytest.mark.parametrize(
+    ("ends_on", "expected", "waits"),
+    [
+        # The usual case: the safe dump, then SIGABRT ends the child.
+        (
+            (ci.signal.SIGABRT,),
+            [ci.STACK_DUMP_SIGNAL, ci.signal.SIGABRT],
+            [600, ci.STACK_DUMP_GRACE_SECONDS, ci.ABORT_GRACE_SECONDS],
+        ),
+        # A child that ends on the dump signal itself is not signalled again.
+        (
+            (ci.STACK_DUMP_SIGNAL,),
+            [ci.STACK_DUMP_SIGNAL],
+            [600, ci.STACK_DUMP_GRACE_SECONDS],
+        ),
+        # A child that survives both is killed outright.
+        (
+            (),
+            [ci.STACK_DUMP_SIGNAL, ci.signal.SIGABRT, "kill"],
+            [600, ci.STACK_DUMP_GRACE_SECONDS, ci.ABORT_GRACE_SECONDS, None],
+        ),
+    ],
+)
 def test_timed_out_child_dumps_stacks_then_says_what_was_stopped(
-    monkeypatch, capsys, aborts
+    monkeypatch, capsys, ends_on, expected, waits
 ):
-    """A late child gets SIGABRT (its faulthandler dump) before any kill, and
-    the log names the phase, the limit and the elapsed time (#961)."""
+    """A late child gets STACK_DUMP_SIGNAL (the safe dump, #2688), then after
+    its grace SIGABRT, then after that grace the kill, only through its own
+    Popen; and the log names the phase, the limit and the elapsed time
+    (#961)."""
     children = []
 
     def launch(command, **options):
         """Create one hung child."""
-        children.append(HungChild(command, aborts=aborts, **options))
+        children.append(HungChild(command, ends_on=ends_on, **options))
         return children[-1]
 
     monkeypatch.setattr(ci.subprocess, "Popen", launch)
+    forbid_pid_signals(monkeypatch)
     with pytest.raises(subprocess.TimeoutExpired):
         ci.run_child(["pytest"], phase="database", timeout=600)
-    expected = [ci.signal.SIGABRT] + ([] if aborts else ["kill"])
+    assert len(children) == 1
     assert children[0].signals == expected
+    assert children[0].waits == waits
     message = capsys.readouterr().err
     assert "CI shard timeout" in message and "database pytest run" in message
     assert "limit 600s" in message and "after " in message
 
 
-def test_timed_out_child_writes_its_stacks(tmp_path):
+# A late child whose safe dump never runs: it ignores STACK_DUMP_SIGNAL, as a
+# main thread stuck in C would never run the handler. faulthandler's SIGABRT
+# dump is then the fallback.
+STUCK_CHILD = (
+    "import signal, time\n"
+    "signal.signal(signal.SIGUSR1, signal.SIG_IGN)\n"
+    "def stuck_here():\n"
+    "    time.sleep(60)\n"
+    "stuck_here()"
+)
+
+
+def test_timed_out_child_writes_its_stacks(tmp_path, monkeypatch):
     """A real late interpreter with faulthandler enabled, as pytest enables it,
-    writes the stack of the code it was stuck in before it dies."""
+    whose safe dump never ran, still writes the stack of the code it was stuck
+    in before it dies. Signals a real child: container or Linux CI only."""
+    monkeypatch.setattr(ci, "STACK_DUMP_GRACE_SECONDS", 0.5)
     log = tmp_path / "child.log"
     with log.open("wb") as stream, pytest.raises(subprocess.TimeoutExpired):
         ci.run_child(
-            [
-                sys.executable,
-                "-X",
-                "faulthandler",
-                "-c",
-                "import time\ndef stuck_here():\n    time.sleep(60)\nstuck_here()",
-            ],
+            [sys.executable, "-X", "faulthandler", "-c", STUCK_CHILD],
             phase="baseline",
             timeout=1,
             stdout=stream,
@@ -704,18 +756,14 @@ def test_relayed_child_lines_are_whole_and_tagged(capsys):
     assert lines == ["[baseline] tests/a.py .... [100%]", "[baseline] error line"]
 
 
-def test_relayed_timed_out_child_still_shows_its_stacks(capsys):
+def test_relayed_timed_out_child_still_shows_its_stacks(capsys, monkeypatch):
     """A relayed late child's stack dump reaches the log before the timeout
-    message names the phase, the limit and the elapsed time."""
+    message names the phase, the limit and the elapsed time. Signals a real
+    child: container or Linux CI only."""
+    monkeypatch.setattr(ci, "STACK_DUMP_GRACE_SECONDS", 0.5)
     with pytest.raises(subprocess.TimeoutExpired):
         ci.run_child(
-            [
-                sys.executable,
-                "-X",
-                "faulthandler",
-                "-c",
-                "import time\ndef stuck_here():\n    time.sleep(60)\nstuck_here()",
-            ],
+            [sys.executable, "-X", "faulthandler", "-c", STUCK_CHILD],
             phase="baseline",
             timeout=1,
             prefix="[baseline] ",
@@ -726,6 +774,233 @@ def test_relayed_timed_out_child_still_shows_its_stacks(capsys):
     assert "stuck_here" in captured.out
     assert "stopped the baseline pytest run" in captured.err
     assert "limit 1s" in captured.err
+
+
+class PluginConfig:
+    """Stand in for the pytest config ``quality_pytest.pytest_configure`` reads.
+
+    ``options`` maps option names (``--ci-stack-dump``) to values; every
+    other option is unset. Registered plugins land in ``registered``.
+    """
+
+    def __init__(self, **options):
+        self.options, self.registered = options, {}
+        self.pluginmanager = self
+
+    def addinivalue_line(self, name, line):
+        """Accept the marker registration."""
+
+    def getoption(self, name):
+        """Return an option's value, or None when it was not given."""
+        return self.options.get(name)
+
+    def register(self, plugin, name):
+        """Record a plugin the configure hook registers."""
+        self.registered[name] = plugin
+
+
+def stub_signal(monkeypatch):
+    """Record ``signal.signal`` calls instead of installing real handlers."""
+    calls = []
+
+    def install(number, handler):
+        """Record the call; the previous handler is a marker."""
+        calls.append((number, handler))
+        return "previous"
+
+    monkeypatch.setattr(qp.signal, "signal", install)
+    return calls
+
+
+def test_stack_dump_option_installs_the_safe_handler(monkeypatch):
+    """``--ci-stack-dump`` registers StackDump, which installs a Python-level
+    STACK_DUMP_SIGNAL handler (not faulthandler.register's C one) and puts
+    the previous handler back when the session ends (#2688)."""
+    calls = stub_signal(monkeypatch)
+    config = PluginConfig(**{"--ci-stack-dump": 300.0})
+    qp.pytest_configure(config)
+    plugin = config.registered["stewardship-stack-dump"]
+    assert isinstance(plugin, qp.StackDump) and plugin.seconds == 300
+    assert calls == [(qp.signal.SIGUSR1, plugin.on_signal)]
+    plugin.pytest_unconfigure(config)
+    assert calls[-1] == (qp.signal.SIGUSR1, "previous")
+    # Without the option nothing is installed; a non-positive limit is refused.
+    qp.pytest_configure(PluginConfig())
+    assert len(calls) == 2
+    for seconds in (0.0, -1.0):
+        with pytest.raises(pytest.UsageError):
+            qp.pytest_configure(PluginConfig(**{"--ci-stack-dump": seconds}))
+    assert len(calls) == 2
+
+
+class Timer:
+    """Stand in for ``threading.Timer``: record arming and cancelling."""
+
+    made = []
+
+    def __init__(self, interval, function, args):
+        self.interval, self.function, self.args = interval, function, args
+        self.daemon = self.started = self.cancelled = self.joined = False
+        Timer.made.append(self)
+
+    def start(self):
+        """Record the start, and whether the thread was a daemon by then."""
+        self.started = self.daemon
+
+    def cancel(self):
+        """Record the cancel."""
+        self.cancelled = True
+
+    def join(self):
+        """Record the join; it must come after the cancel."""
+        self.joined = self.cancelled
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_stack_dump_timer_spans_each_test(monkeypatch, fails):
+    """Each test's protocol (setup, call and teardown) runs under a daemon
+    timer that would dump, naming the test, after the limit; it is
+    cancelled when the test ends, pass or fail."""
+    stub_signal(monkeypatch)
+    monkeypatch.setattr(qp.threading, "Timer", Timer)
+    monkeypatch.setattr(Timer, "made", [])
+    plugin = qp.StackDump(300)
+    try:
+        item = Mock(nodeid="tests/a.py::test_slow")
+        protocol = plugin.pytest_runtest_protocol(item)
+        next(protocol)
+        (timer,) = Timer.made
+        assert timer.started and not timer.cancelled
+        assert timer.interval == 300 and timer.function == plugin.dump
+        assert "Timeout (0:05:00)! tests/a.py::test_slow" in timer.args[0]
+        with pytest.raises(RuntimeError if fails else StopIteration):
+            if fails:
+                protocol.throw(RuntimeError("test failed"))
+            protocol.send(True)
+        assert timer.cancelled and timer.joined
+    finally:
+        plugin.pytest_unconfigure(None)
+
+
+def parked(event):
+    """Wait in a recognizable frame until ``event`` is set."""
+    event.wait(timeout=60)
+
+
+def test_stack_dump_writes_every_thread(monkeypatch, tmp_path):
+    """The dump, called from Python with the GIL held, writes its header and
+    every thread's stack: the caller's and a parked thread's."""
+    stub_signal(monkeypatch)
+    plugin = qp.StackDump(300)
+    os.close(plugin.fd)
+    log = tmp_path / "dump.log"
+    release = threading.Event()
+    thread = threading.Thread(target=parked, args=(release,), daemon=True)
+    with log.open("wb") as stream:
+        plugin.fd = stream.fileno()
+        thread.start()
+        try:
+            plugin.dump("HEADER LINE")
+        finally:
+            release.set()
+            thread.join()
+    text = log.read_text()
+    assert text.startswith("HEADER LINE\n")
+    assert "test_stack_dump_writes_every_thread" in text and "parked" in text
+
+
+def test_stack_dump_signal_dumps_then_lets_abort_end_the_child(monkeypatch):
+    """At the runner's deadline the handler dumps, then turns faulthandler's
+    fatal-signal dump off, so the SIGABRT that follows ends the child
+    without a second, unsafe dump."""
+    stub_signal(monkeypatch)
+    events = []
+    monkeypatch.setattr(qp.faulthandler, "disable", lambda: events.append("off"))
+    plugin = qp.StackDump(300)
+    try:
+        monkeypatch.setattr(plugin, "dump", lambda header: events.append(header))
+        plugin.on_signal(qp.signal.SIGUSR1, None)
+    finally:
+        plugin.pytest_unconfigure(None)
+    assert len(events) == 2 and events[1] == "off"
+    assert "CI shard deadline" in events[0] and "SIGUSR1" in events[0]
+
+
+# A test that keeps two threads creating and discarding generator frames, as
+# ast.walk did when faulthandler's watchdog dump crashed (#2675).
+BUSY_TEST = """\
+import ast
+import threading
+
+TREE = ast.parse("value = [item for item in range(3)]\\n" * 200)
+
+
+def churn():
+    while True:
+        for _ in ast.walk(TREE):
+            pass
+
+
+def test_spins():
+    threading.Thread(target=churn, daemon=True).start()
+    churn()
+"""
+
+
+def test_busy_child_dumps_safely_on_timer_and_deadline(tmp_path, monkeypatch):
+    """A real pytest child spinning in CPU-bound, frame-churning code writes a
+    complete stack dump when its test overruns, and again when the runner
+    signals it at the deadline, without crashing; SIGABRT then ends it with
+    no further dump (#2688). Signals a real child: container or Linux CI
+    only."""
+    monkeypatch.setattr(ci, "STACK_DUMP_GRACE_SECONDS", 1)
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    (tmp_path / "test_busy.py").write_text(BUSY_TEST)
+    log = tmp_path / "child.log"
+    env = ci.environment()
+    env.pop("DJANGO_SETTINGS_MODULE", None)
+    with log.open("wb") as stream:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-p",
+                "parishkit.stewardship.quality_pytest",
+                "-p",
+                "no:django",
+                "-p",
+                "no:cacheprovider",
+                "--ci-stack-dump=1",
+                "-q",
+                "test_busy.py",
+            ],
+            cwd=tmp_path,
+            env=env,
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+        )
+        try:
+            # The per-test dump shows the handler is installed and the test
+            # running; only then is the deadline signal sent.
+            deadline = time.monotonic() + 120
+            while "Timeout (" not in log.read_text():
+                assert process.poll() is None, log.read_text()
+                assert time.monotonic() < deadline, log.read_text()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=0.1)
+            ci.stop_late_child(process)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+    text = log.read_text()
+    assert process.returncode == -ci.signal.SIGABRT, text
+    assert text.count("Timeout (0:00:01)! test_busy.py::test_spins") == 1, text
+    assert text.count("CI shard deadline") == 1, text
+    # Both dumps show both threads in churn, and every frame is whole.
+    assert text.count("in churn") >= 4, text
+    assert "???" not in text and "Fatal Python error" not in text, text
 
 
 def test_hung_child_fails_without_receipt(repository, tmp_path, monkeypatch):

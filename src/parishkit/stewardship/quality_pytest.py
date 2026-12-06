@@ -1,9 +1,12 @@
 """Opt-in CI progress and exact execution evidence; never a runtime plugin."""
 
+import faulthandler
 import json
 import os
+import signal
+import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -40,6 +43,11 @@ BROWSER_DISCOVERY = {
 }
 
 
+# The signal the shard runner (quality_ci.run_child) sends a child at its
+# deadline, before SIGABRT, asking for StackDump's safe dump.
+STACK_DUMP_SIGNAL = signal.SIGUSR1
+
+
 def pytest_addoption(parser):
     """Keep ordinary developer tests unchanged unless CI explicitly opts in."""
     parser.addoption("--ci-shard", help="Required PostgreSQL partition INDEX/COUNT")
@@ -66,6 +74,13 @@ def pytest_addoption(parser):
     parser.addoption(
         "--ci-browser-partition",
         help="Run job INDEX/COUNT of the selected engine's cases (default 1/1)",
+    )
+    parser.addoption(
+        "--ci-stack-dump",
+        type=float,
+        metavar="SECONDS",
+        help="Dump every thread's stack, safely, when a test runs this long, "
+        f"and on {STACK_DUMP_SIGNAL.name} (#2688)",
     )
 
 
@@ -102,6 +117,96 @@ def pytest_configure(config):
         config.pluginmanager.register(
             BrowserSelection(config), "stewardship-browser-selection"
         )
+    if (seconds := config.getoption("--ci-stack-dump")) is not None:
+        if not seconds > 0:
+            raise pytest.UsageError("--ci-stack-dump needs a positive number")
+        config.pluginmanager.register(StackDump(seconds), "stewardship-stack-dump")
+
+
+class StackDump:
+    """Dump every thread's stack without risking a crash (#2688).
+
+    pytest's ``faulthandler_timeout`` dumps from faulthandler's C watchdog
+    thread, which reads the other threads' frames without the GIL while they
+    keep running. Twice a main thread busy creating frames was read
+    mid-change and the dump itself died of SIGSEGV, losing the stack it was
+    for (#2675; docs/guides/stewardship-shard-watchdog.md). A handler from
+    ``faulthandler.register`` has the same flaw: it dumps inside the C signal
+    handler, wherever the signal interrupted. Calling
+    ``faulthandler.dump_traceback`` from Python instead holds the GIL. In
+    CPython's GIL build only the GIL's holder changes frames, and every other
+    thread let go of it at a safe point, so each stack is read whole.
+
+    Both triggers call it from Python:
+
+    - A per-test timer thread, after ``seconds`` of setup, call and teardown
+      together, as ``faulthandler_timeout`` measured. It also dumps while the
+      main thread waits in C with the GIL released (on PostgreSQL, say),
+      which a main-thread signal handler would reach only once the C call
+      returns.
+    - STACK_DUMP_SIGNAL, which the shard runner sends at its deadline. Python
+      runs its handler on the main thread between bytecodes. After dumping,
+      the handler turns off faulthandler's fatal-signal dump, so the
+      runner's SIGABRT next ends the child without a second, unsafe dump.
+
+    If the main thread never comes back to Python, neither can run; the
+    runner's SIGABRT then still gets faulthandler's own dump, as the last
+    resort. That dump is safe only if the stuck thread holds the GIL; if
+    it released it and another thread is still running Python, it can
+    crash as before. Any test past the timer already has the safe dump.
+    """
+
+    def __init__(self, seconds):
+        """Install the signal handler, writing to a private copy of stderr.
+
+        pytest calls this from ``pytest_configure`` on the main thread,
+        while output capture is suspended, so fd 2 is the real standard
+        error. During a test fd 2 points at a capture file that a hung,
+        killed test never shows, so the dump writes to a duplicate, as
+        pytest's faulthandler plugin does.
+        """
+        self.seconds = seconds
+        self.fd = os.dup(2)
+        self.previous = signal.signal(STACK_DUMP_SIGNAL, self.on_signal)
+
+    def dump(self, header):
+        """Write ``header``, then every thread's stack, holding the GIL."""
+        os.write(self.fd, f"{header}\n".encode())
+        faulthandler.dump_traceback(file=self.fd, all_threads=True)
+
+    def on_signal(self, signum, frame):
+        """At the runner's deadline: dump, then let SIGABRT just end us."""
+        self.dump(
+            f"CI shard deadline: stack dump on {STACK_DUMP_SIGNAL.name} "
+            "before the runner ends this run"
+        )
+        faulthandler.disable()
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_protocol(self, item):
+        """Arm a timer for one test's setup, call and teardown."""
+        timer = threading.Timer(
+            self.seconds,
+            self.dump,
+            [
+                f"Timeout ({timedelta(seconds=self.seconds)})! {item.nodeid} "
+                "is still running; stack dump of every thread:"
+            ],
+        )
+        timer.daemon = True
+        timer.start()
+        try:
+            return (yield)
+        finally:
+            timer.cancel()
+            # A dump already under way finishes before the next test starts,
+            # so its output stays whole and the fd stays open while it writes.
+            timer.join()
+
+    def pytest_unconfigure(self, config):
+        """Restore the previous signal handler and close the duplicate."""
+        signal.signal(STACK_DUMP_SIGNAL, self.previous)
+        os.close(self.fd)
 
 
 def failures_path(receipt):
