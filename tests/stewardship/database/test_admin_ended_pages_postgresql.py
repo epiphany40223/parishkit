@@ -40,8 +40,6 @@ NOT_SENT_TO_SIGN_IN = {
     "presence_count",
     # The parish logo, which Family pages show too; no session needed.
     "branding_asset",
-    # Copy campaign is refused before the session is read (rule 10).
-    "campaign_clone",
     # Opens System health, which then sends the page load to sign-in.
     "system",
     # Setup's cancellation, admitted only for the original setup sign-in.

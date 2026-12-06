@@ -53,9 +53,10 @@ REASONS = frozenset(
         # HTTP 410): INFO, although it is a PermissionError.
         "gone",
         # The Administrator's 2026-10-15 review cases (#1403, PR 5): a
-        # cloned campaign's zone that is not the parish's, a logo or image
-        # refused for its size or its file, and the Off-site backups page's
-        # Test access refusals.
+        # cloned campaign's zone that is not the parish's (retired with Copy
+        # campaign, #145; kept so past log entries keep their label), a logo
+        # or image refused for its size or its file, and the Off-site backups
+        # page's Test access refusals.
         "campaign_zone_not_parish",
         "image_too_large",
         "image_unsupported",

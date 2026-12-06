@@ -306,13 +306,12 @@ keeps `href="{{ family_url }}"` today. For link text, Admins write their own,
 for example `<a href="{{ file.ministry-guide }}">Ministry guide (PDF)</a>`.
 
 **Unknown slugs are refused at save.** When content is authored or changed
-(the content editor, campaign creation from defaults or a clone, and
+(the content editor, campaign creation from defaults, and
 configuration validation of a new or changed revision), every file placeholder
 must name an existing file. The editor names each unknown placeholder and its
 part (HTML or plain text), for example "`{{ file.guide }}` does not match any
-hosted file". A clone whose source content names a deleted file is refused the
-same way; the Admin can upload a file with that slug, since slugs are free for
-reuse after deletion. Revisions carried unchanged into a new configuration are
+hosted file". The Admin can upload a file with that slug, since slugs are free
+for reuse after deletion. Revisions carried unchanged into a new configuration are
 not re-validated, following the existing
 [content text rules](../data/spec.md#content-and-email-templates).
 
@@ -425,8 +424,8 @@ path `/files/<token>` appears, in any of:
 
 Content of campaigns that are archived and no longer the current pointer,
 purged campaigns and historical configuration versions is not current. Such
-content can never render again unless an archived campaign is cloned, and a
-clone's content is [validated at save](#placeholders).
+content can never render again: nothing copies a campaign's content
+([One campaign per installation](../spec.md#one-campaign-per-installation)).
 
 One SQL view, `stewardship_hosted_file_use`, returns each use as a row: the
 file ID, the source (`content`, `pending_change` or `unsent_mail`), the

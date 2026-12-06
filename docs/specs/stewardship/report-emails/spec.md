@@ -1900,11 +1900,6 @@ saves neither. Both reports end the day after the campaign's last day, a
 send after its end (decision 9); the wizard saves without a review dialog,
 so each row's summary says so and ticking the row is the confirmation.
 
-Copy campaign copies the source's Family mail schedules only, never its
-report emails ([delivery plan](#delivery-plan) item 4); since the copy then
-has Family schedules, its schedule step proposes nothing, and its report
-emails are added from Start from on New report email.
-
 ## Command line
 
 The Report emails pages are reached from the host command line through the

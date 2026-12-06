@@ -144,12 +144,6 @@ PAGES = {
     # once a campaign exists it refuses, so a change's status page names it
     # but never links it.
     "campaign_create": Page(None, _("Create the campaign"), "index", linkable=False),
-    # Copy campaign is refused until the single-campaign change (#145), so a
-    # change's status page names it but never links it. (New campaign is
-    # retired outright; its old address is a non-page redirect below.)
-    "campaign_clone": Page(
-        "campaign", _("Copy campaign"), "campaign_settings", linkable=False
-    ),
     "content_catalog": Page("campaign", _("Pages and emails")),
     "content_edit": Page("campaign", _("Edit page or email"), "content_catalog"),
     "content_revision": Page("campaign", _("Content revision"), "content_catalog"),
@@ -513,7 +507,7 @@ class Entry:
     the page cannot disagree (the menu is still not the security boundary).
     ``scoped`` marks a Ministry-scoped capability, which a Ministry leader
     holds through an assigned Ministry. No entry's route names a campaign
-    (single-campaign interim, #865); each page finds the current one.
+    (single campaign, #865); each page finds the current one.
     ``reason`` returns why the entry is unavailable right now, or None.
     ``any_of`` names other entries instead of a capability: the entry is in
     the menu while the viewer's menu has any of them, and available while

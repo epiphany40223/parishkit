@@ -20,10 +20,10 @@ from parishkit.stewardship.campaigns.production_models import (
 from parishkit.stewardship.web.admin_routes import current_campaign
 
 from ..policy_factory import address
+from .archive_builders import archived_campaign
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change
 from .leader_builders import grant_role
-from .test_clone_views_postgresql import setup
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -114,7 +114,7 @@ def test_empty_report_roots_are_named_after_their_report(auth_service, google):
     requests are menu entries greyed out without a campaign, so each page
     names itself in the menu's reason page (#1128).
     """
-    setup(auth_service.store)
+    archived_campaign(auth_service.store)
     browser, _ = signed_in()
     response = browser.get(reverse("admin:reports"))
     assert response["Location"] == reverse("admin:response_dashboard")
@@ -193,7 +193,7 @@ def test_group_roots_without_an_open_entry_go_home(auth_service, google):
 
 def test_new_campaign_pages_refuse_without_a_current_campaign(auth_service, google):
     """No current campaign: each moved page refuses plainly, never a server error."""
-    setup(auth_service.store)
+    archived_campaign(auth_service.store)
     browser, _ = signed_in()
     for name, args in (
         ("go_live", []),
@@ -247,7 +247,7 @@ def test_new_report_pages_refuse_or_explain_without_a_current_campaign(
     from parishkit.stewardship.reports.exact_models import ExactExportRequest
     from parishkit.stewardship.reports.export_models import ExportRequest
 
-    setup(auth_service.store)
+    archived_campaign(auth_service.store)
     browser, _ = signed_in()
     item = uuid4()
     pages = (

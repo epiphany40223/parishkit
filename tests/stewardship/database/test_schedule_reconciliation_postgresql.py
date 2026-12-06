@@ -26,6 +26,7 @@ from parishkit.stewardship.jobs.outbox_storage import create_message
 from parishkit.stewardship.jobs.storage import change_run, retry_failed
 from parishkit.stewardship.storage import StaleRecordError
 
+from .archive_builders import archived_campaign
 from .campaign_builders import (
     admit_test_work,
     advance,
@@ -34,7 +35,6 @@ from .campaign_builders import (
     occurrence,
 )
 from .test_background_grants_postgresql import task_login
-from .test_clone_views_postgresql import setup as archived_setup
 from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_outbox_boundaries_postgresql import sealed_inputs  # noqa: F401
 from .test_outbox_postgresql import change, claim, permit, provider_evidence, submit
@@ -327,7 +327,7 @@ def test_preflight_queries_changed_definition_owner_without_current_campaign(
     """A noncurrent definition cannot bypass the retryable work-count preflight."""
     from parishkit.stewardship.accounts import schedule_preview
 
-    campaign, _ = archived_setup(auth_service.store)
+    campaign = archived_campaign(auth_service.store)
     definition = ScheduleDefinition.objects.get(campaign=campaign)
     document = deepcopy(auth_service.store.active().document())
     document["sections"]["schedules"] = []

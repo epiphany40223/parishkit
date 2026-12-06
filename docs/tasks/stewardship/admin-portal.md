@@ -970,7 +970,7 @@ Review and Apply for the deployment's first campaign, in
 `parishkit.stewardship.admin_campaign_create`, through the page's own
 admission, form, Review, salt and Apply recheck and
 `admin_editing.confirm_intent` with `first_campaign`, and defers
-`campaign_clone` on #145, with no schema change; proven by
+`campaign_clone` on #145 (since removed), with no schema change; proven by
 `tests/stewardship/test_admin_campaign_create.py` (the catalog entries,
 the described event, the documents' names, the ledger, the refusal's
 code, usage errors), `tests/stewardship/test_admin_cli.py`,
@@ -1381,7 +1381,7 @@ refuses a campaign that is not current. The old New campaign address and the
 two choosers redirect. It is proven by
 `tests/stewardship/test_single_campaign.py` (exact tip text, rendered control,
 the three templates, the service refusal),
-`tests/stewardship/database/test_clone_views_postgresql.py` (page, seeded
+`tests/stewardship/database/test_clone_views_postgresql.py` (removed by #145; page, seeded
 preview and valid signed confirmation all refused, nothing recorded),
 `tests/stewardship/database/test_campaign_views_postgresql.py` (New campaign
 redirects and records nothing; a signed creation preview is refused while an

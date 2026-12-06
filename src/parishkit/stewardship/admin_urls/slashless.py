@@ -42,7 +42,6 @@ SLASHLESS = (
     ("parish", "parish_root"),
     ("campaign/settings", "campaign_settings"),
     ("campaign/first", "campaign_create"),
-    ("campaign/copy", "campaign_clone"),
     ("campaign/content", "content_catalog"),
     ("campaign/content/history", "content_history"),
     ("campaign/content/history/<uuid:revision_id>", "content_history_revision"),

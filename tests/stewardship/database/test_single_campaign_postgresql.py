@@ -12,9 +12,9 @@ from django.test import Client
 from django.urls import reverse
 
 from ..policy_factory import address
+from .archive_builders import archived_campaign
 from .auth_builders import signed_in
 from .campaign_builders import change
-from .test_clone_views_postgresql import setup
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -26,7 +26,7 @@ def test_report_roots_show_no_archived_campaign(auth_service, google):
     the root opens the Response dashboard, and both, greyed menu entries, say so in
     the menu's words (#1128).
     """
-    setup(auth_service.store)
+    archived_campaign(auth_service.store)
     browser, _ = signed_in()
     response = browser.get(reverse("admin:reports"))
     assert response.status_code == 302
@@ -45,7 +45,7 @@ def test_access_is_checked_before_the_current_campaign(auth_service, google, rol
     refused for access at the report's address, which names no campaign.
     """
     store = auth_service.store
-    setup(store)
+    archived_campaign(store)
     if role == "signed_out":
         browser = Client()
     else:

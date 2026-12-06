@@ -486,8 +486,7 @@ each mail type is, that exactly one initial invitation is required before
 go-live, that reminders are optional, that Administrator report emails are on
 [Report emails](../report-emails/spec.md#report-emails-page), that submission
 receipts and critical alerts are sent automatically and never scheduled, the time zone send times are entered in
-(this computer's on every schedule page, except the retired Copy campaign page,
-which keeps the campaign's; see [time
+(this computer's on every schedule page; see [time
 entry](../ui-conventions/spec.md#time-entry)), and the current campaign dates. Wherever a schedule is
 edited (the date-change review and the
 New and Edit scheduled email pages below), its fields show only those its mail
@@ -1496,7 +1495,7 @@ Sign-in rules, Ministry assignments and Chairpersons (Emailed reports existed
 from NAV-14 until Report emails replaced it, #1786). The System pages already have their new
 addresses (NAV-6), and so do the Parish data pages and a change's status page
 (NAV-7), the Mail and Family portal pages (NAV-8) and the Campaign setup
-pages (NAV-9: settings, Copy campaign, content and its history, images,
+pages (NAV-9: settings, content and its history, images,
 schedules, Share options and Member talents; NAV-10: the test email pages,
 the go-live chain, Production activation and Cancel go-live, and Campaign
 Ministries under Ministries) and the report pages (NAV-11: every report, the
@@ -1518,10 +1517,10 @@ sign-in, setup wizard and maintenance pages keep their addresses
 the
 [ADM-12 checklist](../../../tasks/stewardship/admin-portal.md#adm-12-admin-navigation-overhaul).
 
-The Admin portal serves one current campaign; controls for more than one
-campaign follow the [single-campaign interim](../ui-conventions/spec.md#single-campaign-interim)
-rule ([navigation rule 10](../ui-conventions/spec.md#navigation-rules),
-[decisions 18 and 19](#navigation-decisions)).
+The Admin portal serves one current campaign and offers no control for more
+than one campaign: see [single campaign](../ui-conventions/spec.md#single-campaign)
+([navigation rule 10](../ui-conventions/spec.md#navigation-rules),
+[decisions 19 and 31](#navigation-decisions)).
 
 #### Menu groups
 
@@ -2133,7 +2132,6 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `configuration_request` | Change status | Settings page the change came from (else Home) | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) |  |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
 | `campaign_create` | Create the campaign | Home | Administrator | (new, #142) | `/admin/campaign/first/` | (same) | Offered on Home only while the deployment has never had a campaign; refused once one exists. Not linked from a change's status page. |
-| `campaign_clone` | Copy campaign | Campaign settings | Administrator | Clone archived campaign | `/admin/campaign/copy/` | (same) | Decision 18: until #145 removes it, Campaign settings shows Copy campaign greyed out, not an action, with the tip "Disabled; will be removed with the single-campaign change (#145)". The server refuses the clone action. |
 | `content_history` | Content history | Campaign settings | Administrator | Retained campaign content | `/admin/campaign/content/history/` | (same) |  |
 | `content_history_revision` | Earlier version | Content history | Administrator | Retained campaign content; Revision | `/admin/campaign/content/history/<revision>/` | (same) |  |
 | `content_catalog` | Pages and emails | Menu: Pages and emails | Administrator | Campaign content and templates | `/admin/campaign/content/` | (same) |  |
@@ -2321,8 +2319,7 @@ to" link to it. Without that memory, as in another sign-in, the page stands
 under Home. A key change's status and Finish switching are on the settings
 page of the integration the key belongs to (#1568). Some pages are named in
 trails but never linked, and "Return to" skips them: those that only answer a
-POST (the Import Ministry leaders review); one-time reviews that refuse once their change is
-confirmed (Copy campaign); and Finish
+POST (the Import Ministry leaders review); and Finish
 switching, which still opens afterward but has nothing left to do. A menu page is linked in a trail or "Return to" only while
 the viewer's menu entry for it is available, so a page whose entry is
 unavailable because it would now refuse (Campaign images for an archived
@@ -2418,7 +2415,8 @@ single-campaign for good.
     until #145, greyed out (disabled, not a link or action) with a hover and
     keyboard-focus tip saying it is disabled and will be removed with the
     single-campaign change (#145). The server refuses the clone action too, so
-    the disabled state cannot be bypassed.
+    the disabled state cannot be bypassed. (Done: #145 removed Copy campaign,
+    its page and its route, so its address is 404, decision 31.)
 19. **What happens to other controls that only serve multiple campaigns?**
     Every remaining reachable or visible control whose only purpose is
     multi-campaign work (campaign choosers and switchers, Copy campaign,
@@ -2428,7 +2426,9 @@ single-campaign for good.
     New campaign stays removed (decision 11). (Amended by the Administrator on
     2026-10-12, #1125: the greyed campaign choosers on Participation and
     Ministry requests are removed rather than kept, and report pages no longer
-    open with the campaign's name; Copy campaign stays greyed, per decision 18.)
+    open with the campaign's name; Copy campaign stays greyed, per decision 18.
+    Then #145 removed Copy campaign, so no greyed multi-campaign control
+    remains.)
 20. **No-script fallbacks?** (Coordinator.) None: the Admin portal
     [requires JavaScript](../ui-conventions/spec.md#javascript-requirement) (#565).
 21. **Who gets Find a Family, and how does it search?** Administrators and
@@ -2447,7 +2447,8 @@ single-campaign for good.
     server's refusal is enough. (Settled by decision 31: there is no
     successor draft, so the control is never built.)
 25. **Tip text?** (Administrator.) "Disabled; will be removed with the
-    single-campaign change (#145)".
+    single-campaign change (#145)". (Retired with Copy campaign, the last
+    control that showed it.)
 26. **Do non-page routes move?** (Coordinator.) Form actions and downloads
     move with their page; the session and status JSON endpoints stay.
 27. **Trailing slashes on sign-in, setup and maintenance?** (Administrator.)
@@ -2471,7 +2472,7 @@ single-campaign for good.
     The multi-campaign designs are retired:
     [Reopen a closed campaign](#reopen-a-closed-campaign) keeps only reopen,
     and Return to Testing after archive and Campaign purge are removed.
-    Copy campaign is removed now; the remaining archive, unarchive, Return to
+    Copy campaign is removed; the remaining archive, unarchive, Return to
     Testing and purge code paths leave with #145 PRs C and D after the
     current campaign.
 
@@ -2529,7 +2530,7 @@ and the server refuses a preview older than its lifetime. Pages do not
 announce the limit. Previews have two lifetimes
 ([#523](https://github.com/epiphany40223/parishkit/issues/523)); a few other signed
 tokens keep their own (the integration page's one-hour key-replacement intent,
-the fifteen-minute backup-key proof and campaign clone seed):
+the fifteen-minute backup-key proof):
 
 - **Fifteen minutes** for every preview made through the shared
   configuration-change path: parish, integration and setup settings, campaign
@@ -4216,16 +4217,9 @@ settings stay in effect, so the Administrator reviews the change again.
 
 ## Campaign configuration
 
-Admins create a new draft by cloning selected safe values from a historical
-campaign or starting empty. Cloning copies content/share/schedule structures
-but not dates, Family codes, submissions, deliveries, workflow state, or fund
-records without explicit remapping to current ParishSoft IDs.
-
-The paragraph above is superseded for the Admin portal by the
-[navigation decisions](#navigation-decisions) 11, 18, 19 and 31: the one
-campaign is created by [Create the campaign](#create-the-campaign), there is
-no New campaign control and no successor campaign, and Copy campaign stays
-greyed out and refused by the server until #145 removes it.
+The one campaign is created by [Create the campaign](#create-the-campaign).
+There is no New campaign control, no successor campaign and no Copy campaign
+([navigation decisions](#navigation-decisions) 11 and 31).
 
 Draft creation and every campaign-editor save apply a new authoritative YAML
 version and its normalized PostgreSQL snapshot. Runtime lifecycle/mode fields
@@ -4297,8 +4291,7 @@ The campaign editor includes:
   Family saw. The Family portal, the form definition digest (so changing a
   short label never makes an open Family form stale) and downloads keep the
   full label. It greys with its row's Delete box like the row's other
-  fields, is stored only when set (the option's `short_label` key) and is
-  carried when a campaign is cloned. On a locked campaign (the current,
+  fields, and is stored only when set (the option's `short_label` key). On a locked campaign (the current,
   unarchived campaign whose settings cannot be edited: it is outside Testing
   mode, structurally locked or has been live, and no background work holds
   its settings) Share options still opens, for the short labels only: the
@@ -5661,8 +5654,7 @@ which Ministry, and why, is in the
 
 Pages and emails start with built-in, parish-neutral default text.
 [Create the campaign](#create-the-campaign) fills every applicable page and
-email slot in the same versioned save as the campaign (a clone copies its
-source's content instead), and a later campaign save fills only slots that
+email slot in the same versioned save as the campaign, and a later campaign save fills only slots that
 became applicable (for example, a newly enabled module). It never replaces
 text the Admin saved, and it keeps a slot the Admin explicitly cleared empty.
 The content page can also fill every empty applicable slot, including cleared
@@ -5744,8 +5736,8 @@ is created afterwards, by an Administrator, from **Create the campaign**: the
 next step Home offers while the deployment has never had a campaign (the
 Campaign setup menu entries stay greyed "No current campaign" until then). It
 is not a multi-campaign control: once any campaign exists it is not shown,
-and the server refuses it, as it refuses Copy campaign until #145 removes it.
-There are no successor drafts ([decision 31](#navigation-decisions)).
+and the server refuses it. There are no successor drafts and no Copy
+campaign ([decision 31](#navigation-decisions)).
 
 Create the campaign is step 1 of the campaign wizard, which follows the
 general [wizard rules](../ui-conventions/spec.md#wizards)

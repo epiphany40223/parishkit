@@ -5,9 +5,6 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from parishkit.stewardship.accounts.templatetags.stewardship import parish_time
-from parishkit.stewardship.web import dates
-
 from .conftest import NOW
 from .keyboard import tab_to_next
 from .waits import eventually, hidden, recorded, visible
@@ -15,35 +12,6 @@ from .waits import eventually, hidden, recorded, visible
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
-
-
-@pytest.mark.parametrize("width", [320, 1280])
-@pytest.mark.parametrize("path", ["/clone-preview"])
-def test_schedule_preview_shows_send_times_only_in_browser_time(
-    page, component_origin, width, path
-):
-    """Show each send as the resolved UTC instant in the browser's zone (#558).
-
-    The campaign-local date and time a schedule saves, with the campaign's
-    zone, are not shown beside it: every Admin time is browser-local.
-    """
-    page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + path)
-    instant = page.locator("time[data-local-instant]").first
-    assert instant.get_attribute("datetime") == "2054-10-01T13:00:00+00:00"
-    assert "6:00" in instant.inner_text() and "PDT" in instant.inner_text()
-    text = page.locator("main").inner_text()
-    # The schedule's campaign-local intent (9:00 AM New York, in the parish
-    # style's clock) is no longer printed.
-    with dates.using(dates.DEFAULT):
-        parish_clock = parish_time("09:00:00")
-    assert parish_clock == "9:00 AM"
-    assert parish_clock not in text
-    # The shared schedule preview (#1129) draws the zone-less review's
-    # sends; the always-on sentences are gone.
-    assert "When it sends (shown in your computer's time zone):" in text
-    assert "not a list of who will receive it" not in text
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_csp_permits_the_fixed_google_form_destination(page, component_origin):
@@ -149,8 +117,6 @@ def test_csp_blocks_an_unrelated_form_destination(page, component_origin):
         "/schedule-list",
         "/schedule-new",
         "/schedule-edit",
-        "/clone-settings",
-        "/clone-preview",
         "/integrations",
         "/integration-settings",
         "/backup-key",

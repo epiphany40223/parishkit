@@ -191,7 +191,7 @@ CREDENTIALS = {
     },
 }
 
-# Campaign settings, Create the campaign and the clone page share this help.
+# Campaign settings and Create the campaign share this help.
 # (It began as the setup wizard's First campaign help; setup collects no
 # campaign since #142.)
 ADMIN_CAMPAIGN = {

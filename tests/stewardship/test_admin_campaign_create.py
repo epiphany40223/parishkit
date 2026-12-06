@@ -59,14 +59,13 @@ def test_the_documents_print_only_allowed_names():
         assert FORBIDDEN.search(name) is None, name
 
 
-def test_the_ledger_covers_the_page_and_defers_copying():
+def test_the_ledger_covers_the_page():
     """Create the campaign is covered by its Review and Apply; Copy campaign
-    waits on #145, which retires or restores it."""
+    was removed (#145), so the ledger has no row for it."""
     parity = LEDGER["campaign_create"]
     assert parity.kind == "command" and parity.owed is None
     assert parity.detail == ("campaign create-preview", "campaign create")
-    clone = LEDGER["campaign_clone"]
-    assert clone.kind == "deferred" and "#145" in clone.detail[0]
+    assert "campaign_clone" not in LEDGER
 
 
 def test_a_refused_creation_is_not_available():

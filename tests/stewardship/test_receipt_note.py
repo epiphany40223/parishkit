@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship.accounts.campaign_cloning import clone_structures
 from parishkit.stewardship.accounts.content_forms import (
     default_values,
     matches_default,
@@ -14,7 +13,7 @@ from parishkit.stewardship.accounts.receipt_note import fold, legacy_note
 from parishkit.stewardship.web.content import SafeContent
 
 from .campaign_factory import campaign
-from .content_factory import content, content_document
+from .content_factory import content
 
 NOTE = {"html": "<p>Call {{ parish_phone }}.</p>", "text": "Call {{ parish_phone }}."}
 
@@ -55,27 +54,6 @@ def test_legacy_note_selects_only_the_campaigns_note():
     records = [content(owner), note_for(other), mine]
     assert legacy_note(records, owner) is mine
     assert legacy_note(records[:2], owner) is None
-
-
-@pytest.mark.parametrize("with_email", [True, False])
-def test_clone_carries_the_note_inside_the_confirmation_email(with_email):
-    """A cloned campaign keeps the note's text, but never as a separate block."""
-    document = content_document()
-    source = document["sections"]["campaigns"][0]
-    rows = document["sections"]["content"]
-    if with_email:
-        rows.append(content(source["id"], kind="email", slot="confirmation"))
-    rows.append(note_for(source["id"]))
-    target = uuid4()
-    _, cloned, _ = clone_structures(document, source, target)
-    assert legacy_note(cloned, target) is None
-    # The note merges into the email, or becomes the email when there is none.
-    assert len(cloned) == len(rows) - with_email
-    (email,) = [row for row in cloned if row["values"]["slot"] == "confirmation"]
-    assert email["values"]["html"].endswith(NOTE["html"])
-    assert email["values"]["text"].endswith("\n\n" + NOTE["text"])
-    assert email["values"]["campaign_id"] == str(target)
-    assert cloned == clone_structures(document, source, target)[1]
 
 
 def test_default_pair_folds_into_the_new_default_email():

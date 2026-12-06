@@ -10,7 +10,6 @@ No database: ``record_refusal`` is replaced by a list, as in
 """
 
 import json
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -19,7 +18,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpResponse, JsonResponse, QueryDict
 from django.test import RequestFactory
 
-from parishkit.stewardship.accounts import clone_views, integration_views
+from parishkit.stewardship.accounts import integration_views
 from parishkit.stewardship.accounts.admin_editing import error_response
 from parishkit.stewardship.accounts.branding_views import LogoForm, image_reason
 from parishkit.stewardship.audit.refusal_context import (
@@ -108,52 +107,6 @@ def test_a_parish_zone_refusal_records_both_zones_at_warning(recorded):
     context = record.context()
     assert context["reason"] == "campaign_zone_not_parish"
     assert (context["expected"], context["actual"]) == ZONE
-    assert record.level == "WARNING"
-
-
-def test_clone_settings_records_the_parish_zone_and_the_zone_chosen(
-    recorded, monkeypatch
-):
-    """Clone settings' own refusal, with a deep parish zone name.
-
-    The page is retired (410) until the single-campaign change (#145), so
-    its preview step is driven directly, with the page drawing stubbed.
-    """
-    parish, chosen = "America/Argentina/Buenos_Aires", "America/Kentucky/Louisville"
-    monkeypatch.setattr(clone_views, "document_parish", lambda _: {"timezone": parish})
-    monkeypatch.setattr(
-        clone_views, "_page", lambda *args, **kwargs: HttpResponse(status=400)
-    )
-    errors = []
-    form = SimpleNamespace(
-        is_valid=lambda: True,
-        values=lambda: {"timezone": chosen},
-        cleaned_data={"base_digest": "digest"},
-        add_error=lambda field, error: errors.append((field, error.code)),
-    )
-    schedules = SimpleNamespace(is_valid=lambda: True)
-    configuration = SimpleNamespace(
-        active_configuration=SimpleNamespace(digest="digest", canonical_document={})
-    )
-    response = clone_views._preview(
-        None,
-        None,
-        None,
-        (configuration, "f"),
-        None,
-        None,
-        form,
-        schedules,
-        (),
-        None,
-        "salt",
-    )
-    answer(response)
-    assert errors == [("timezone", "not_parish_zone")]
-    (record,) = recorded
-    context = record.context()
-    assert context["reason"] == "campaign_zone_not_parish"
-    assert (context["expected"], context["actual"]) == (parish, chosen)
     assert record.level == "WARNING"
 
 

@@ -9,7 +9,5 @@
   keyboard focus and tap, and Escape or a tap elsewhere hides it.
 
   Include it with a page-unique control_id, the control's label and its tip:
-    {% include "stewardship/components/disabled-control.html" with control_id="copy-campaign" label=_("Copy campaign") tip=reason %}
-  A multi-campaign control uses the multi_campaign_control tag instead, which
-  supplies the one #145 tip.
+    {% include "stewardship/components/disabled-control.html" with control_id="preview" label=_("Preview") tip=reason %}
 {% endcomment %}<span class="disabled-control"><a class="disabled-control-link" role="link" aria-disabled="true" tabindex="0" aria-describedby="{{ control_id }}-tip" data-menu-tip>{{ label }}</a><span class="admin-tip" id="{{ control_id }}-tip" role="tooltip">{{ tip }}</span></span>

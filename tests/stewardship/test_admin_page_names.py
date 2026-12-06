@@ -40,7 +40,6 @@ UNGROUPED = {"index", "configuration_request", "campaign_create"}
 TEMPLATES = {
     "campaign_settings": "campaign-settings.html",
     "campaign_create": "campaign-create.html",
-    "campaign_clone": "clone-settings.html",
     "content_catalog": "content-catalog.html",
     "content_history": "content-history.html",
     "content_history_revision": "content-history.html",

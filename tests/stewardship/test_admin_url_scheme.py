@@ -139,7 +139,7 @@ CAMPAIGN_ROUTES = set()
 
 
 def test_no_admin_page_names_a_campaign():
-    """Single-campaign interim: Admin addresses carry no campaign id (#865).
+    """Single campaign: Admin addresses carry no campaign id (#865).
 
     Only the known form actions above may still take one; the old campaign
     addresses are gone (#864).
@@ -220,7 +220,6 @@ SLASHLESS_EXPECTED = {
     "/admin/parish": "/admin/parish/",
     "/admin/campaign/settings": "/admin/campaign/settings/",
     "/admin/campaign/first": "/admin/campaign/first/",
-    "/admin/campaign/copy": "/admin/campaign/copy/",
     "/admin/campaign/content": "/admin/campaign/content/",
     "/admin/campaign/content/history": "/admin/campaign/content/history/",
     f"/admin/campaign/content/history/{T}": f"/admin/campaign/content/history/{T}/",
