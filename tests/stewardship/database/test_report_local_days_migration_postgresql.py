@@ -40,6 +40,19 @@ def source(name):
     return (SCHEMA / name).read_text(encoding="utf-8")
 
 
+RETIRED = "stewardship_ministry_export_capture_v1"
+
+
+def old_ministry_capture():
+    """The Ministry export capture v1 as 0045 left it, as SQL that makes it.
+
+    0218 (#2584) drops that function, but 0064's closing check compares the
+    new capture with it, so every case that runs the check makes it again
+    first (inside its rolled-back transaction).
+    """
+    return body(source("migrations/0045_report_duid_sorts.sql"), RETIRED) + "\n"
+
+
 # (twin file, twin, copy, the twin's lines #558 replaces)
 COPIES = (
     (
@@ -105,6 +118,7 @@ def refused(change, message):
         pytest.raises(DatabaseError, match=message),
         transaction.atomic(),
     ):
+        cursor.execute(old_ministry_capture())
         cursor.execute(change)
         cursor.execute(CHECK)
 
@@ -112,6 +126,7 @@ def refused(change, message):
 def test_the_check_passes_on_an_installed_database():
     """Everything the file installs is there as declared."""
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(old_ministry_capture())
         cursor.execute(CHECK)
         transaction.set_rollback(True)
 
@@ -159,7 +174,11 @@ def test_the_check_refuses_a_copy_that_drifted_from_its_twin(change):
 
 
 def test_the_check_refuses_triggers_left_on_v1():
-    """Both capture triggers must call the new captures."""
+    """Both capture triggers must call the new captures.
+
+    The Ministry capture's v1 function is gone (0218, #2584); ``refused``
+    makes it again, in its rolled-back transaction, for the trigger to call.
+    """
     refused(
         "CREATE OR REPLACE TRIGGER ministry_export_capture "
         "BEFORE INSERT OR UPDATE OR DELETE "
