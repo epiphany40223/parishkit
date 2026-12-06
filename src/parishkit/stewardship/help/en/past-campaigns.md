@@ -1,0 +1,52 @@
+---
+title: Past campaigns
+audience: staff
+summary: Import earlier campaigns' archive files for Campaign comparison, and download this campaign's.
+pages: [past_campaigns]
+roles: [administrator]
+phase: any
+---
+
+[Campaign comparison](page:campaign_comparison) compares this campaign with
+the past campaigns imported here. Each is one archive file: an Excel workbook
+(.xlsx) in the stewardship archive format, one per campaign year.
+
+The files hold each Family's giving, so keep them only in the parish's
+restricted archive folder in Google Drive. Only the totals and pledge bands
+are kept here, with each responding Family's id and first response day while
+**Keep Family rows** is ticked. The file itself is not kept, and the
+comparison shows totals only.
+
+## Import a year {#import}
+
+1. Under **Add an archive file**, choose the year's file, up to 20 MB.
+2. Leave **Keep Family rows** ticked for Campaign comparison's renewal figure.
+3. Choose **Review**. It checks the whole file and shows what it holds and
+   what Apply will do. A file that can't be imported lists its problems by
+   sheet and cell, never the values.
+4. Choose **Apply**.
+
+Import several years one file at a time. A file for a year already imported
+replaces it once you confirm, which is how a corrected file is imported. A
+partial file never replaces a final one, and the same file again changes
+nothing.
+
+If this campaign's year can't be worked out, **Review** is greyed out until
+the year label is set in Campaign settings.
+
+## Remove a year {#remove}
+
+A row's Remove icon asks first, then deletes the year's figures and kept
+Family rows. A record of the import stays, and the file can be imported again.
+
+## This campaign's archive {#archive}
+
+**Download campaign archive** makes the same kind of file from this campaign's
+responses and the report's daily figures. While the campaign runs, the file is
+partial, up to yesterday. Once the campaign has closed, the file is final and
+holds every response. While the button is greyed out, the line under it says
+why.
+
+Download the final file before the next campaign is created, because only the
+current campaign can be exported. Import it here once the next campaign is
+current.

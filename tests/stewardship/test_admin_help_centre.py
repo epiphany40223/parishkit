@@ -269,6 +269,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Before the campaign",
         "How Stewardship works",
         "Pages and emails",
+        "Parish settings",
         "Pause and resume mail",
         "Report emails",
     )
