@@ -1357,19 +1357,20 @@ def test_readme_documents_ci_validation_commands(step_name):
             "run": "python -m parishkit.stewardship.quality --postgresql "
             '--report "$RUNNER_TEMP/stewardship-coverage.json"'
         }
-    command = step["run"].replace(
-        '"$RUNNER_TEMP/stewardship-coverage.json"',
-        "/absolute/temporary/path/coverage.json",
-    )
-    if step.get("env"):
-        command = " ".join(f"{key}={value}" for key, value in step["env"].items()) + (
-            " " + command
-        )
     readme = (ROOT / "README.md").read_text()
     validation = readme.split("### Local validation (matching CI)\n", 1)[1].split(
         "\n### ", 1
     )[0]
-    assert command in validation
+    # Each command of a multi-line step is one documented line.
+    for command in step["run"].strip().splitlines():
+        command = command.replace(
+            '"$RUNNER_TEMP/stewardship-coverage.json"',
+            "/absolute/temporary/path/coverage.json",
+        )
+        if step.get("env"):
+            prefix = " ".join(f"{key}={value}" for key, value in step["env"].items())
+            command = f"{prefix} {command}"
+        assert command in validation
     assert "docs/development/stewardship-compose.md#validation" in validation
 
 

@@ -801,6 +801,7 @@ python -m ruff check .
 python -m ruff format --check .
 python -m pymarkdown --config .pymarkdown.json scan $(git ls-files '*.md')
 python -m parishkit.stewardship.quality --postgresql --report /absolute/temporary/path/coverage.json
+DJANGO_SETTINGS_MODULE=parishkit.stewardship.settings.test python -m django check --fail-level WARNING
 DJANGO_SETTINGS_MODULE=parishkit.stewardship.settings.test python -m django makemigrations --check --dry-run
 ```
 
