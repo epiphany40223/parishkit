@@ -11,8 +11,9 @@ link here rather than restating them.
 awaits the Administrator's review, and the Sync PM's review of the
 shared parts and of this spec, on
 [#2778](https://github.com/epiphany40223/parishkit/issues/2778). The
-Sync PM's first review is addressed here; two points are left for the
-Administrator ([open points](#open-points)).
+Sync PM's reviews are addressed here, and the Administrator approved the
+spec and decided its two open points on 2026-12-06
+([decided points](#decided-points)).
 
 ## Scope and precedence
 
@@ -463,13 +464,11 @@ Administrator ([open points](#open-points)).
 - **AUTO-R-019 Secrets never reach the output.**
   - A route whose answer carries a secret or token (a CSRF-token route,
     or a credential Reveal that answers with the stored value) is
-    excluded ([AUTO-R-002](#one-interface)), unless the product's spec
-    allows it with the Administrator's approval
-    ([open points](#open-points)). An allowed one writes its answer only
-    to an owner-only `--out` file, needs `--yes`, and records the same
-    audit event as a person's reveal
-    ([SEC-R-001](../security/spec.md#authentication)), marked as coming
-    from the automation session.
+    excluded ([AUTO-R-002](#one-interface)) in every product, with no
+    exception: automation never retrieves a stored secret. Revealing a
+    secret stays a person's action in the browser
+    ([SEC-R-001](../security/spec.md#authentication)). (Administrator,
+    2026-12-06: the same decision for Stewardship and Sync.)
   - Every output mode redacts alike: page documents, `data`, errors,
     `--html`, `--text` and logs. A CSRF token, a session key or secret, a
     secret field's value and a stored credential never appear; `--html`
@@ -583,8 +582,9 @@ Administrator ([open points](#open-points)).
     own sign-in (Stewardship: Google; Sync: its OIDC provider, as an
     allowlisted administrator with a bound subject). No host command,
     standing token or service account creates one.
-  - **Bounded lifetime.** Each session has a deadline, at most the maximum
-    the product's spec sets (Stewardship: 30 days); nothing extends it.
+  - **Bounded lifetime.** Each session has a deadline, at most 30 days in
+    every product (Administrator, 2026-12-06: Sync's maximum is the same
+    as Stewardship's); nothing extends it.
   - **Digest only.** The product stores only a digest of the session
     secret. The session file on the host is owner-only, bound to the host
     and never printed.
@@ -745,8 +745,8 @@ product spec lists its own codes within these exits.
   Sync templates give forms ids, table columns ids and routes
   personal-data declarations. The adapter:
   - pairs from a signed-in Sync administrator, host-only, under
-    AUTO-R-021; its maximum session lifetime is an
-    [open point](#open-points);
+    AUTO-R-021, with sessions of at most 30 days, as in every product
+    ([decided points](#decided-points));
   - fixes Sync's forms to [AUTO-R-016](#page-documents): real submitters
     for the table's bulk Turn on and Turn off and for Delete, complete
     forms where script now assembles them, and distinct markers for a
@@ -755,7 +755,7 @@ product spec lists its own codes within these exits.
   - reads outcomes as [AUTO-R-018](#progressive-disclosure) requires;
   - excludes sign-in and sign-out, the setup wizard and its state read,
     the health check, the session's CSRF-token and state reads and,
-    pending the [open point](#open-points), credential Reveal; it decides
+    credential Reveal ([AUTO-R-019](#secrets-personal-data-and-logs)); it decides
     the appearance and escrow-confirmation routes;
   - reaches Run now, Preview and Cancel, and live run progress, only once
     they go through the database
@@ -772,21 +772,14 @@ product spec lists its own codes within these exits.
     channel or session field today
     ([AUTO-R-012](#shared-code-and-session-adapters)).
 
-## Open points
+## Decided points
 
-Left for the Administrator to decide; this spec does not decide them.
-
-- **Is credential Reveal reachable through automation?** Until decided,
-  every route that answers with a stored secret is excluded
-  ([AUTO-R-019](#secrets-personal-data-and-logs)). The Sync PM recommends
-  excluding Sync's Reveal, as Stewardship's command line cannot print
-  credentials, since host root can read the keyring anyway. If it is
-  allowed, it writes only to an owner-only `--out` file with `--yes`, and
-  records the same `credential.revealed` audit event as a person's
-  reveal, marked as automation.
-- **Sync's maximum automation session lifetime.** Sync's web sessions end
-  after 12 hours; Stewardship's automation sessions last at most 30 days.
-  Decided by the Administrator with Sync's adapter issue.
+- **Credential Reveal is not reachable through automation** in any
+  product (Administrator, 2026-12-06): automation never retrieves a stored
+  secret ([AUTO-R-019](#secrets-personal-data-and-logs)).
+- **Automation sessions last at most 30 days** in every product
+  (Administrator, 2026-12-06), so Sync's maximum matches Stewardship's
+  ([AUTO-R-021](#shared-code-and-session-adapters)).
 
 ## Changing this spec
 
