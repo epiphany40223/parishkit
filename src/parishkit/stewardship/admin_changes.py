@@ -4,7 +4,7 @@
 draft campaign dates as the Dates and mail schedules page does, through the same
 functions (``accounts.schedule_changes``, ``admin_editing.confirm_intent``),
 and ``config request cancel`` cancels a live end-date change that has not
-applied (#944):
+applied (#944), through the shared ``live_end_date.cancel_end_edit``:
 
 - ``schedule preview`` admits the caller as the page's form post does
   (recording activity, so it needs a full-scope session), binds the operator's
@@ -68,6 +68,7 @@ from django.db import DatabaseError
 from django.http import QueryDict
 
 from .admin_reads import NotAvailable, ReadModel, _held, _recheck, config_request
+from .campaigns.live_end_date import UNPREPARED_MESSAGE
 from .campaigns.recurrence import RULE_ERRORS, canonical_rule, expand
 
 # The page's limits: a signed preview of at most 256,000 characters, and a
@@ -987,19 +988,9 @@ def confirm_schedule(caller, service, campaign_id, *, token, context):
     )
 
 
-# The longest cancellation reason: the abort journal's column.
-REASON_LIMIT = 1024
 # ``config request cancel``'s refusal of a change still validating whose
 # candidate was never prepared: no new machinery rescues it (#944).
-UNPREPARED = {
-    "field": "request",
-    "code": "invalid",
-    "message": (
-        "This change's new settings were never prepared, so there is nothing "
-        "to cancel yet. The configuration installer's log says what stops it; "
-        "once that is fixed, the installer applies the change or refuses it."
-    ),
-}
+UNPREPARED = {"field": "request", "code": "invalid", "message": UNPREPARED_MESSAGE}
 
 
 @dataclass(frozen=True)
@@ -1019,126 +1010,55 @@ class ConfigCancel(ReadModel):
 def cancel_end_change(caller, service, request_id, *, reason, context):
     """``config request cancel``: abort an unapplied live end-date change (#944).
 
-    The operator's path out of a stuck change, which the data specification
-    requires to go through the abort journal: in one durable transaction, as
-    the installer's own lock order has it (the configuration lock, the
-    runtime row, then the request), the current Administrator records the
-    immutable ``CampaignConfigurationAbort`` with ``reason`` and the
-    command's ``admin_cmd_config_request_cancel`` event. The journal's own
-    trigger refuses a change that applied, has not started (``staged``) or
-    whose base is no longer applied (``stale_version``). So does this
-    command, more plainly, for a change already journaled with another
-    reason (``stale_version``) and for one still ``validating`` whose
-    candidate was never prepared (``invalid``, with ``UNPREPARED``'s
-    message): that one has written nothing to undo, and only fixing what
-    stops the installer moves it. The configuration
-    installer then restores the previous YAML and records the request as
-    failed, before any other request; nothing else is undone.
-
-    A change that has not started is the change's own Administrator's to
-    cancel, as Change status allows; another's is ``stale_version``, since
-    the installer refuses or applies it within seconds. Only a request with
-    a bound live end-date change is found here; any other is
-    ``not_available``.
+    Admits the current Administrator as the page's post does, then runs the
+    shared cancellation (``live_end_date.cancel_end_edit``: the abort
+    journal, in the installer's lock order, with its checks and refusals),
+    recording the command's ``admin_cmd_config_request_cancel`` event in
+    its durable transaction. Its refusals are this command's: a request
+    with no bound live end-date change is ``not_available``; a change that
+    applied, settled, has not started (another Administrator's), is already
+    journaled with another reason, or whose base is no longer applied is
+    ``stale_version``; one still ``validating`` whose candidate was never
+    prepared is ``invalid``, with ``UNPREPARED``'s message.
     """
-    from django.db import IntegrityError, connection, transaction
-
-    from .accounts.configuration_models import AppliedConfigurationVersion
-    from .accounts.configuration_requests import _checkpoint, _status
-    from .accounts.request_models import ConfigurationChangeRequest
-    from .accounts.runtime_models import SystemConfiguration
     from .audit.schemas import Action, ActorKind, Outcome
     from .audit.services import record_action
-    from .campaigns.configuration_intents import journal_abort
-    from .campaigns.live_end_date import admit_end_edit, end_intent
-    from .campaigns.models import Campaign, CampaignConfigurationAbort
-    from .observability import _guard_refusal, current_correlation
+    from .campaigns.live_end_date import (
+        NoEndChange,
+        Unprepared,
+        cancel_end_edit,
+        cancel_reason,
+    )
+    from .observability import current_correlation
     from .storage import StaleRecordError
 
-    reason = (reason or "").strip()
-    if not reason or len(reason) > REASON_LIMIT:
-        raise ValueError(f"Give a reason of at most {REASON_LIMIT} characters.")
+    reason = cancel_reason(reason)
     actor = _admit_change(caller, service)
     context["request_id"] = str(request_id)
-    correlation = current_correlation()
 
-    def cancel():
-        """Journal the abort, or cancel an unstarted change; return whether new."""
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [736220, 1])
-        runtime = SystemConfiguration.objects.select_for_update().get()
-        intent = end_intent(request_id)
-        request = (
-            ConfigurationChangeRequest.objects.select_for_update(of=("self",))
-            .filter(pk=request_id, authority="admin")
-            .first()
+    def record_more():
+        """The command's own event, in the cancellation's transaction."""
+        record_action(
+            Action.ADMIN_CMD_CONFIG_REQUEST_CANCEL,
+            actor_kind=ActorKind.PORTAL_USER,
+            actor_id=actor.identity,
+            subject_id=caller.automation_session_id,
+            context={"outcome": Outcome.SUCCEEDED},
         )
-        if intent is None or request is None:
-            raise NotAvailable("No live end-date change has this id.")
-        status = _status(request)
-        abort = CampaignConfigurationAbort.objects.filter(intent=intent).first()
-        if abort is not None and abort.reason == reason:
-            return False
-        if status.state == "staged" and request.actor_id == actor.identity:
-            _checkpoint(
-                request,
-                sequence=status.sequence + 1,
-                state="cancelled",
-                actor_id=actor.identity,
-                correlation_id=correlation,
-            )
-            return True
-        if status.state in {"staged", "applied", "failed", "cancelled"}:
-            raise StaleRecordError("This change can no longer be cancelled here.")
-        if abort is not None:
-            # Journaled already (by another cancellation or the installer's
-            # own refusal) with another reason, and not yet restored: the
-            # journal is immutable, so say so rather than let journal_abort's
-            # invariant surface as an internal error.
-            raise StaleRecordError(
-                "This change is already being cancelled; config request show "
-                "follows it."
-            )
-        if not AppliedConfigurationVersion.objects.filter(
-            pk=request.candidate_version_id,
-            digest=request.candidate_digest,
-            predecessor_id=request.base_id,
-        ).exists():
-            # Stuck validating before its candidate was prepared: the journal
-            # (and its restore) needs a prepared candidate, and nothing was
-            # written yet that needs undoing. Refused as ``invalid`` because
-            # only that code carries a message, and this one says what to do.
-            raise InvalidChange([UNPREPARED])
-        campaign = Campaign.objects.select_for_update().get(pk=intent.campaign_id)
-        admit_end_edit("abort_configuration", campaign, runtime, intent)
-        journal_abort(
-            intent, reason=reason, actor_id=actor.identity, correlation_id=correlation
-        )
-        return True
 
     try:
-        with transaction.atomic(durable=True):
-            created = cancel()
-            if created:
-                record_action(
-                    Action.ADMIN_CMD_CONFIG_REQUEST_CANCEL,
-                    actor_kind=ActorKind.PORTAL_USER,
-                    actor_id=actor.identity,
-                    subject_id=caller.automation_session_id,
-                    context={"outcome": Outcome.SUCCEEDED},
-                )
-            status = _status(ConfigurationChangeRequest.objects.get(pk=request_id))
-    except IntegrityError as error:
-        if not _guard_refusal(error):
-            raise
-        # The journal's trigger: applied, or its base no longer applied.
-        _ended_or_raise(
-            caller,
-            service,
-            actor,
-            StaleRecordError("This change can no longer be cancelled."),
+        created, status = cancel_end_edit(
+            request_id,
+            reason=reason,
+            actor_id=actor.identity,
+            correlation_id=current_correlation(),
+            record_more=record_more,
         )
-    except (NotAvailable, StaleRecordError, PermissionError, InvalidChange) as error:
+    except NoEndChange as error:
+        _ended_or_raise(caller, service, actor, NotAvailable(str(error)))
+    except Unprepared:
+        _ended_or_raise(caller, service, actor, InvalidChange([UNPREPARED]))
+    except (StaleRecordError, PermissionError) as error:
         _ended_or_raise(caller, service, actor, error)
     context["committed"] = True
     return ConfigCancel(cancelled=created, request=config_request(status).to_document())
