@@ -1,0 +1,260 @@
+"""The in-process dispatcher: run a product's real admin view without HTTP.
+
+``get`` and ``post`` resolve a page by its route name within the product's
+admin namespace, build a request in the process and hand it to Django's
+request handler with the web's full middleware stack, so every gate the
+page has, in middleware or in the view, runs as for a browser
+(AUTO-R-003; the Sync review of #2781, M1).
+
+- **Only the dispatcher builds automation requests.** They are instances
+  of ``AutomationRequest``, a class no web server creates; a product
+  recognizes one only by that class (``is_automation_request``), never by
+  a header, cookie or body, so no web request can select this path.
+- **CSRF.** No browser and no cross-site origin exist in the process, so
+  each request the dispatcher builds, and only it, carries Django's own
+  per-request exemption (``_dont_enforce_csrf_checks``, as Django's test
+  client sets). The CSRF middleware still runs; every web request keeps
+  its check.
+- **Exceptions.** An exception a view leaves uncaught becomes Django's 500
+  response; the dispatcher captures it (``got_request_exception``, as the
+  test client does) and raises it, so the product classifies it rather
+  than reading a generic error page.
+- **Redirects** are followed only to pages within the namespace, at most
+  ``MAX_REDIRECTS`` hops.
+"""
+
+import sys
+from dataclasses import dataclass
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from django.core.handlers.base import BaseHandler
+from django.core.signals import got_request_exception
+from django.test.client import RequestFactory
+from django.urls import NoReverseMatch, Resolver404, get_resolver, resolve, reverse
+
+from .errors import OutcomeUnknown, UsageError
+from .requests import AutomationRequest
+
+MAX_REDIRECTS = 5
+REDIRECTS = frozenset({301, 302, 303, 307, 308})
+
+
+class _Factory(RequestFactory):
+    """Django's request factory, building ``AutomationRequest`` objects."""
+
+    def request(self, **request):
+        """Build the request from the factory's WSGI environment."""
+        return AutomationRequest(self._base_environ(**request))
+
+
+@dataclass
+class Response:
+    """What one dispatch produced: the final answer and where it came from.
+
+    ``status`` is the first answer's status (the POST's own, for a post),
+    ``landed`` the route the last answer belongs to (``name``, ``args``,
+    ``query``), ``redirected`` whether a redirect was followed,
+    ``response`` the final Django response and ``first`` the first one
+    (the POST's own answer, whose attributes a product may read).
+    """
+
+    status: int
+    landed: dict
+    redirected: bool
+    response: object
+    first: object = None
+
+
+def query_of(text):
+    """A query string as a dict of a value, or a list of values when repeated."""
+    values = parse_qs(text or "", keep_blank_values=True)
+    return {
+        key: items[0] if len(items) == 1 else items for key, items in values.items()
+    }
+
+
+def route_parameters(namespace, name):
+    """The route arguments a page's URL takes, or None when no such page exists."""
+    resolver = get_resolver()
+    if namespace not in resolver.namespace_dict:
+        return None
+    _, inner = resolver.namespace_dict[namespace]
+    entries = inner.reverse_dict.getlist(name)
+    if not entries:
+        return None
+    possibilities = entries[0][0]
+    return list(possibilities[0][1]) if possibilities else []
+
+
+class Dispatcher:
+    """Run requests through the web's handler for one product's namespace.
+
+    ``host`` is the web's configured host name, so host checks pass as for
+    the web; ``prepare(request)`` is the adapter's hook that attaches the
+    session, caller and correlation to each request the dispatcher builds;
+    ``passive_headers`` are the headers the product reads as a page's own
+    automatic re-read.
+    """
+
+    def __init__(self, *, namespace, host, prepare, headers=None):
+        """Load the web's middleware once for this process.
+
+        ``headers`` go on every request, as the product's adapter declares
+        (for example the headers a browser's form post sends, so a view
+        answers with the page a person sees rather than a script's JSON).
+        """
+        self.namespace = namespace
+        self.host = host
+        self.prepare = prepare
+        self.headers = dict(headers or {})
+        self.handler = BaseHandler()
+        self.handler.load_middleware()
+        self.factory = _Factory(HTTP_HOST=host, SERVER_NAME=host)
+
+    # ------------------------------------------------------------ names
+
+    def path(self, name, args=None):
+        """The path and query for page ``name`` with ``args``.
+
+        Route arguments go into the path; any other argument is a query
+        parameter of the page. An unknown page is a usage error.
+        """
+        args = dict(args or {})
+        parameters = route_parameters(self.namespace, name)
+        if parameters is None:
+            raise UsageError("Unknown page.")
+        route = {key: args.pop(key) for key in parameters if key in args}
+        if set(parameters) - set(route):
+            raise UsageError("A route argument is missing.")
+        try:
+            path = reverse(f"{self.namespace}:{name}", kwargs=route)
+        except NoReverseMatch:
+            raise UsageError("A route argument is not valid.") from None
+        return path, args
+
+    def page_of(self, path):
+        """The page a path names within the namespace, or None.
+
+        Returns ``{"page", "args"}``; the query is the caller's.
+        """
+        try:
+            match = resolve(path)
+        except Resolver404:
+            return None
+        if match.namespace != self.namespace or not match.url_name:
+            return None
+        return {
+            "page": match.url_name,
+            "args": {key: str(value) for key, value in match.kwargs.items()},
+        }
+
+    def resolve_link(self, href, current):
+        """A link or form action as a page reference, or as a plain URL.
+
+        ``current`` is the page's own path and query: an empty ``href`` (a
+        form without an action) is the page's full address, query
+        included, as a browser posts it.
+        """
+        parts = urlsplit(href or current)
+        if (parts.scheme or parts.netloc) and parts.netloc != self.host:
+            return {"url": href}
+        current_path = urlsplit(current).path
+        path = parts.path or current_path
+        if not path.startswith("/"):
+            base = current_path.rsplit("/", 1)[0]
+            path = f"{base}/{path}"
+        found = self.page_of(path)
+        if found is None:
+            return {"url": href}
+        return {**found, "query": query_of(parts.query)}
+
+    # --------------------------------------------------------- requests
+
+    def build(self, method, path, *, query=None, data=None, headers=None):
+        """One automation request, exempt from the CSRF check, prepared."""
+        query = query or {}
+        headers = {**self.headers, **(headers or {})}
+        if method == "get":
+            request = self.factory.get(path, data=query, secure=True, headers=headers)
+        else:
+            target = f"{path}?{urlencode(query, doseq=True)}" if query else path
+            request = self.factory.post(
+                target, data=data or {}, secure=True, headers=headers
+            )
+        # Django's own per-request CSRF exemption, set only here (M1).
+        request._dont_enforce_csrf_checks = True
+        self.prepare(request)
+        return request
+
+    def send(self, request):
+        """Run one request through the handler; raise what a view left uncaught."""
+        captured = []
+
+        def capture(sender, request=None, **kwargs):
+            """Keep the exception the handler turned into a 500 for this request."""
+            if request is current:
+                captured.append(sys.exc_info()[1])
+
+        current = request
+        got_request_exception.connect(capture)
+        try:
+            response = self.handler.get_response(request)
+        finally:
+            got_request_exception.disconnect(capture)
+        if captured and captured[0] is not None:
+            raise captured[0]
+        return response
+
+    def dispatch(self, method, name, *, args=None, query=None, data=None, landing=None):
+        """Run ``method`` on page ``name`` and follow its redirects.
+
+        ``landing(page)`` checks each page a redirect reaches before it is
+        read: it may raise (a redirect to the sign-in page means the session
+        ended) or return False to stop there without reading the page (an
+        excluded or personal-data page). A redirect that leaves the
+        namespace stops with the redirect itself as the answer and
+        ``landed`` naming no page; past ``MAX_REDIRECTS`` hops the last
+        redirect is the answer.
+
+        Once a POST's own answer has arrived, the view may have committed:
+        any error while following its redirects is ``OutcomeUnknown``
+        (exit 6), never a refusal or a retry that could repeat the action.
+        """
+        path, extra = self.path(name, args)
+        query = {**extra, **(query or {})}
+        response = first = self.send(self.build(method, path, query=query, data=data))
+        status = response.status_code
+        route = {key: value for key, value in (args or {}).items() if key not in extra}
+        landed = {"name": name, "args": route, "query": query}
+        redirected = False
+        try:
+            landed, redirected, response = self._follow(response, landed, landing)
+        except Exception as error:
+            if method != "post":
+                raise
+            raise OutcomeUnknown("Following the POST failed.") from error
+        return Response(status, landed, redirected, response, first)
+
+    def _follow(self, response, landed, landing):
+        """Follow ``response``'s redirects; returns (landed, redirected, response)."""
+        redirected = False
+        for _ in range(MAX_REDIRECTS):
+            if response.status_code not in REDIRECTS:
+                break
+            parts = urlsplit(response["Location"])
+            found = None
+            if not parts.netloc or parts.netloc == self.host:
+                found = self.page_of(parts.path)
+            if found is None:
+                landed = {"name": None, "args": {}, "query": {}}
+                break
+            landed = {
+                "name": found["page"],
+                "args": found["args"],
+                "query": query_of(parts.query),
+            }
+            redirected = True
+            if landing is not None and landing(landed) is False:
+                break
+            response = self.send(self.build("get", parts.path, query=landed["query"]))
+        return landed, redirected, response

@@ -1,0 +1,350 @@
+"""Form submission rules, the page document schema and the shared command line.
+
+Product-neutral: no product module, database or view is involved
+(AUTO-R-006, 007, 009, 010, 012, 019, 020).
+"""
+
+import io
+import json
+import logging
+
+import pytest
+
+from parishkit.automation import cli, errors
+from parishkit.automation.adapter import Route, SessionAdapter
+from parishkit.automation.document import (
+    PAGES_JSON_SCHEMA,
+    error_document,
+    page_document,
+    validate,
+)
+from parishkit.automation.forms import parse_assignments, submission
+
+
+def make_form(**changes):
+    """A preview form: a reason, a choice, a conditional field, a request key."""
+    form = {
+        "id": "preview",
+        "target": {"page": "controls", "args": {}, "query": {}},
+        "method": "post",
+        "action_label": "Preview",
+        "submitters": [
+            {
+                "name": None,
+                "value": None,
+                "label": "Preview",
+                "available": True,
+                "reason": None,
+            }
+        ],
+        "available": True,
+        "reason": None,
+        "prerequisites": [],
+        "confirm": None,
+        "fields": [
+            {
+                "name": "reason",
+                "label": "Reason",
+                "type": "textarea",
+                "required": True,
+                "value": "",
+                "errors": [],
+            },
+            {
+                "name": "kind",
+                "label": "Kind",
+                "type": "select",
+                "required": False,
+                "value": "all",
+                "choices": [
+                    {"value": "all", "label": "All"},
+                    {"value": "some", "label": "Some"},
+                ],
+                "errors": [],
+            },
+            {
+                "name": "which",
+                "label": "Which",
+                "type": "text",
+                "required": False,
+                "value": "",
+                "errors": [],
+                "disabled": True,
+                "depends_on": {"field": "kind", "values": ["some"]},
+            },
+            {
+                "name": "key",
+                "label": "Key",
+                "type": "password",
+                "required": False,
+                "value": None,
+                "errors": [],
+                "secret": True,
+            },
+        ],
+        "hidden": {
+            "action": "preview",
+            "request_key": "11111111-1111-4111-8111-111111111111",
+        },
+    }
+    form.update(changes)
+    return form
+
+
+def test_a_submission_sends_hidden_fields_current_values_and_the_callers():
+    """Hidden fields as offered; a disabled field only when its condition holds."""
+    data = submission(make_form(), {"reason": ["Hold mail"]})
+    assert data == {
+        "action": ["preview"],
+        "request_key": ["11111111-1111-4111-8111-111111111111"],
+        "reason": ["Hold mail"],
+        "kind": ["all"],
+    }
+    data = submission(
+        make_form(), {"reason": ["x"], "kind": ["some"], "which": ["one"]}
+    )
+    assert data["which"] == ["one"]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"action": ["other"]},
+        {"nope": ["x"]},
+        {"key": ["secret"]},
+        {"kind": ["none"]},
+        {"kind": ["all", "some"]},
+        {"which": ["one"]},
+    ],
+)
+def test_refusals_before_sending_are_usage_errors(values):
+    """A hidden, unknown, secret, unoffered, repeated or disabled field (exit 2)."""
+    with pytest.raises(errors.UsageError):
+        submission(make_form(), values)
+
+
+def test_request_key_unavailability_submitters_and_confirmation():
+    """--request-key replaces the key; unavailable forms and --yes are enforced."""
+    key = "22222222-2222-4222-8222-222222222222"
+    data = submission(make_form(), {}, request_key=key, key_field="request_key")
+    assert data["request_key"] == [key]
+    with pytest.raises(errors.UsageError):
+        submission(make_form(hidden={}), {}, request_key=key, key_field="request_key")
+    with pytest.raises(errors.NotAvailable) as refused:
+        submission(make_form(available=False, reason="Send a test first."), {})
+    assert refused.value.detail == "Send a test first." and refused.value.exit == 1
+    with pytest.raises(errors.ConfirmationRequired):
+        submission(make_form(confirm="privileged"), {})
+    assert submission(make_form(confirm="privileged"), {}, yes=True)["kind"] == ["all"]
+    two = [
+        {
+            "name": "go",
+            "value": "save",
+            "label": "Save",
+            "available": True,
+            "reason": None,
+        },
+        {
+            "name": "go",
+            "value": "delete",
+            "label": "Delete",
+            "available": False,
+            "reason": "Locked.",
+        },
+    ]
+    with pytest.raises(errors.UsageError):
+        submission(make_form(submitters=two), {})
+    assert submission(make_form(submitters=two), {}, submitter="go=save")["go"] == [
+        "save"
+    ]
+    with pytest.raises(errors.NotAvailable):
+        submission(make_form(submitters=two), {}, submitter="go=delete")
+
+
+def test_assignments_read_one_value_from_standard_input():
+    """NAME=- reads standard input once; uploads are not built yet."""
+    values = parse_assignments(["a=1", "a=2", "b=-"], stdin=io.BytesIO(b"from stdin\n"))
+    assert values == {"a": ["1", "2"], "b": ["from stdin"]}
+    for bad in (["noequals"], ["f=@/etc/hosts"], ["a=-", "b=-"]):
+        with pytest.raises(errors.UsageError):
+            parse_assignments(bad, stdin=io.BytesIO(b"x"))
+
+
+def test_documents_follow_their_schema():
+    """A page document, a failure document and a pages list validate."""
+    document = page_document(
+        correlation_id="c",
+        session={"id": "s", "expires_at": "2026-12-20T00:00:00+00:00"},
+        extracted={
+            "title": "Controls",
+            "forms": [make_form()],
+            "notices": [],
+            "tables": [],
+        },
+        page={
+            "name": "controls",
+            "args": {},
+            "query": {},
+            "title": None,
+            "group": "Mail",
+        },
+        status=200,
+        outcome={"result": "saved", "reason": None, "message": None, "status": 302},
+    )
+    assert validate(document) == []
+    assert document["page"]["title"] == "Controls"
+    failure = error_document(
+        correlation_id="c", session=None, code="usage", message="m", reason=None
+    )
+    assert validate(failure) == [] and "reason" not in failure["error"]
+    listing = {"schema": "pk-pages/1", "pages": [Route("controls", "page").listing()]}
+    assert validate(listing, PAGES_JSON_SCHEMA) == []
+    broken = dict(document, outcome={"result": "maybe"})
+    assert validate(broken) == [
+        "$.outcome.result: not one of ['saved', 'refused', 'invalid', 'none']"
+    ]
+
+
+class FakeAdapter(SessionAdapter):
+    """A product-free adapter for the command line's own checks."""
+
+    program = "pk-fake"
+
+    def routes(self):
+        """Two routes, one excluded."""
+        return [
+            Route("controls", "page", title="Pause and resume", personal_data=False),
+            Route("login", "page", excluded="browser sign-in"),
+        ]
+
+    def secrets(self, invocation):
+        """One known secret."""
+        return ["S3CRET-VALUE-123"]
+
+
+def run(argv, adapter=None):
+    """Run the shared command line; returns (exit, document)."""
+    out = io.StringIO()
+    code = cli.main(
+        adapter or FakeAdapter(),
+        argv,
+        stdin=io.BytesIO(),
+        stdout=out,
+        stderr=io.StringIO(),
+    )
+    return code, json.loads(out.getvalue())
+
+
+def test_pages_and_help_describe_the_interface():
+    """pages lists every route, with exclusions; help without topics gives usage."""
+    code, document = run(["pages"])
+    assert code == 0 and validate(document, PAGES_JSON_SCHEMA) == []
+    assert [page["name"] for page in document["pages"]] == ["controls", "login"]
+    assert document["pages"][1]["excluded"] == "browser sign-in"
+    code, document = run(["pages", "--search", "PAUSE"])
+    assert [page["name"] for page in document["pages"]] == ["controls"]
+    code, document = run(["help"])
+    assert code == 0 and document["topics"] == []
+    assert document["usage"].startswith("pk-fake pages")
+    code, document = run(["help", "nope"])
+    assert code == 2 and document["error"]["code"] == "usage"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["frobnicate"],
+        ["get"],
+        ["post", "controls"],
+        ["get", "controls", "--form", "x"],
+        ["post", "--from", "x.json"],
+        ["post", "controls", "--form", "x", "--request-key", "not-a-uuid"],
+        ["get", "controls", "--nope"],
+    ],
+)
+def test_malformed_command_lines_exit_2_without_echoing_input(argv):
+    """argparse's own message, which may echo input, is never printed."""
+    code, document = run(argv)
+    assert code == 2 and document["ok"] is False
+    assert document["error"] == {
+        "code": "usage",
+        "message": "The command line is not valid; see --help.",
+    }
+
+
+def test_output_redacts_known_secrets_raw_and_json_escaped():
+    """Every printed document passes through redaction (AUTO-R-019)."""
+    text = cli.redact(
+        '{"a": "S3CRET\\"VALUE", "b": "plain S3CRET-VALUE-123"}',
+        ['S3CRET"VALUE', "S3CRET-VALUE-123"],
+    )
+    assert "S3CRET" not in text and text.count(cli.REDACTED) == 2
+    # A short value is never searched for: it could match ordinary text.
+    assert cli.redact("abc", ["abc"]) == "abc"
+
+
+def test_the_invocation_log_names_closed_facts_only(caplog):
+    """The log line has the verb and exit, never a field value (AUTO-R-020)."""
+    caplog.set_level(logging.INFO, logger="parishkit.automation")
+
+    class Admitting(FakeAdapter):
+        """Admits nothing: the command fails before anything is sent."""
+
+        def invocation(self, args, **options):
+            """Refuse the session."""
+            raise errors.UsageError("no session")
+
+    code, _ = run(
+        ["post", "controls", "--form", "f", "reason=DISTINCTIVE-VALUE"], Admitting()
+    )
+    assert code == 2
+    [record] = [item for item in caplog.records if item.name == "parishkit.automation"]
+    assert record.automation["verb"] == "post" and record.automation["exit"] == 2
+    assert record.automation["route"] == "controls"
+    assert "DISTINCTIVE-VALUE" not in repr(vars(record))
+
+
+def test_a_multiple_choice_can_be_cleared_and_disabled_choices_refused():
+    """FIELD= clears ticked boxes; a disabled choice is never offered."""
+    boxes = {
+        "name": "types",
+        "label": "Types",
+        "type": "checkbox",
+        "required": False,
+        "multiple": True,
+        "value": ["receipt"],
+        "choices": [
+            {"value": "receipt", "label": "Receipts"},
+            {"value": "report", "label": "Reports", "disabled": True},
+        ],
+        "errors": [],
+    }
+    form = make_form(fields=[boxes], hidden={"action": "save", "tag": ["a", "b"]})
+    assert submission(form, {}) == {
+        "action": ["save"],
+        "tag": ["a", "b"],
+        "types": ["receipt"],
+    }
+    assert "types" not in submission(form, {"types": [""]})
+    with pytest.raises(errors.UsageError):
+        submission(form, {"types": ["report"]})
+
+
+def test_get_only_options_and_from_arguments_are_refused():
+    """--submit and --row need --from on get; --arg never goes with --from."""
+    for argv in (
+        ["get", "controls", "--submit", "go"],
+        ["get", "controls", "--row", "1"],
+        ["post", "--from", "x.json", "--form", "f", "--arg", "a=b"],
+        ["get", "--from", "x.json", "--form", "f", "--table", "t"],
+    ):
+        code, document = run(argv)
+        assert code == 2 and document["error"]["code"] == "usage", argv
+
+
+def test_temporary_unavailability_exits_3():
+    """A form unavailable during an update is a retry, not a refusal."""
+    with pytest.raises(errors.Unavailable) as refused:
+        submission(make_form(available=False, temporary=True, reason="Updating."), {})
+    assert refused.value.exit == 3 and refused.value.code == "unavailable"
