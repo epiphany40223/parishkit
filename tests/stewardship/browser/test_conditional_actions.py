@@ -154,14 +154,13 @@ def test_resolution_with_only_stranded_mail_offers_clear(page, component_origin)
 
 
 def unavailable(page):
-    """The unavailable Preview control and the reason that describes it."""
-    control = page.locator(".disabled-control-link")
+    """The unavailable Preview control and the reason that describes it: the
+    family's unavailable button (UI-R-013, #2766), which submits nothing."""
+    control = page.get_by_role("button", name="Preview held-message resolution")
     visible(control)
-    assert control.inner_text() == "Preview held-message resolution"
     assert control.get_attribute("aria-disabled") == "true"
+    assert control.get_attribute("type") == "button"
     assert page.locator("#resolution-decision").count() == 0
-    name = "Preview held-message resolution"
-    assert page.get_by_role("button", name=name).count() == 0
     reason = page.locator("#" + control.get_attribute("aria-describedby"))
     visible(reason)
     return reason.inner_text()
@@ -190,11 +189,11 @@ def test_resume_waits_for_a_needed_sender_check(page, component_origin):
     """After sender trouble, Preview resume is unavailable with its reason and
     the test-send link in place (#1288); no reason field is offered yet."""
     page.goto(component_origin + "/delivery-resume-check")
-    control = page.locator(".disabled-control-link")
+    control = page.get_by_role("button", name="Preview resume")
     visible(control)
-    assert control.inner_text() == "Preview resume"
     assert control.get_attribute("aria-disabled") == "true"
-    assert page.get_by_role("button", name="Preview resume").count() == 0
+    assert control.get_attribute("type") == "button"
+    assert page.locator('input[value="preview_resume"]').count() == 0
     reason = page.locator("#" + control.get_attribute("aria-describedby"))
     visible(reason)
     assert "Send a test email first" in reason.inner_text()

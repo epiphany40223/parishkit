@@ -77,6 +77,7 @@ KNOWN_OVERRIDES = {
         ".export-status",
         ".export-pane",
         ".data-table :is(th, td)",
+        ".data-table.whole-words :is(th, td)",
         ".data-table thead th",
     },
 }

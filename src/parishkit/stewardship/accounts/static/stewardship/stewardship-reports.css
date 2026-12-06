@@ -155,6 +155,9 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 
 /* The classic tables chart.html draws: the family's table look. */
 .data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
+/* The comparison's whole-words table keeps this sheet's cell room (an
+   override left for #2804). */
+.data-table.whole-words :is(th, td) { padding-inline: var(--s4); }
 .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 
 /* ==== The Reports pages ==================================================== */
