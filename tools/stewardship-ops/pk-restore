@@ -372,7 +372,9 @@ limited() {
     started=$(date -u +%s)
     # The copy lock's descriptors stay with this shell: a client left
     # behind by a killed shell would otherwise hold the lock until it exits.
-    timeout --kill-after=30 "$((limit + 60))" "$@" 8<&- 9<&- || rc=$?
+    # So does the log's copy (7): one left behind would keep the tee, and
+    # so finish, waiting even when its output went elsewhere.
+    timeout --kill-after=30 "$((limit + 60))" "$@" 7>&- 8<&- 9<&- || rc=$?
     elapsed=$(($(date -u +%s) - started))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
         echo "TIMEOUT: $what killed after ${elapsed}s (limit ${limit}s)" >&2
@@ -487,6 +489,9 @@ exec > >(
     exec tee "${tee_options[@]}" "$log"
 ) 2>&1
 tee_pid=$!
+# A copy of the log pipe, for the handlers (back_to_log). Opened after the
+# tee started, so the tee never holds a writer of its own pipe.
+exec 7>&1
 echo "Log: $log"
 
 work=$(mktemp -d)
@@ -498,11 +503,21 @@ current=1
 oneoff_name=""
 stage=""
 copies=""
+# The running step's job ($!; see background), and whether one is starting.
 job=""
+starting=no
 resume_hint() {
     # How to continue after a failure in step $1 (step 3, a new host's
     # preparation, is safe to repeat from the start).
     if [ "$1" -le 3 ]; then echo "run again without --from"; else echo "run again with --from $1"; fi
+}
+back_to_log() {
+    # Point standard output and error back at the run's log (descriptor
+    # 7). bash runs a trap inside the call it interrupted, with that call's
+    # redirections in place, so a signal during `limited ... >/dev/null`
+    # would send the handlers' messages to /dev/null, or into a file under
+    # $work that finish deletes.
+    exec >&7 2>&7
 }
 finish() {
     # What a failure leaves depends on the phase; the log has the rest. A
@@ -510,9 +525,10 @@ finish() {
     # plaintext copies, then reads the schema comment to say whether the
     # load committed. Writes here may fail (a closed terminal); none is
     # fatal.
-    local rc=$? at
+    local rc=$? at tries=0
     set +e
     trap '' INT TERM HUP
+    back_to_log
     rm -rf "$work"
     if [ -n "$stage" ] && [ -e "$stage" ]; then
         rm -rf "$stage"
@@ -557,7 +573,19 @@ finish() {
                 ;;
         esac
     fi
-    exec >&- 2>&-
+    # Closing this shell's copies of the log pipe lets the tee end once it
+    # has written everything. A trap that ran inside a redirected call
+    # leaves one more, the copy bash keeps to restore when that call
+    # returns, and a process left running may hold one too: the tee then
+    # ends only after this shell, so it is given at most 5 seconds, and
+    # waited for only once it has ended. Its number came straight from $!,
+    # and kill -0 sends no signal.
+    exec >&- 2>&- 7>&-
+    while kill -0 "$tee_pid" 2>/dev/null; do
+        [ "$tries" -lt 50 ] || exit "$rc"
+        sleep 0.1
+        tries=$((tries + 1))
+    done
     wait "$tee_pid" 2>/dev/null
     exit "$rc"
 }
@@ -572,10 +600,15 @@ refused_pid() {
 # pk-restore, and is_pid and refused_line in lib.sh too: each is a
 # self-contained host script, copied without lib.sh, so it cannot source it
 # (tests/stewardship/test_ops_pid_checks.py compares the copies). It calls
-# `refused_pid`, each script's own. Called from the traps, so shellcheck sees
-# these as unused (SC2329) or, before 0.10, unreachable (SC2317).
+# `refused_pid`, each script's own, and under dash it writes to `$work`,
+# each script's private temporary directory (see job_running). Called from
+# the traps, so shellcheck sees these as unused (SC2329) or, before 0.10,
+# unreachable (SC2317).
 NEWLINE='
 '
+# How long a job stopped with TERM may take to end before it gets KILL, in
+# tenths of a second.
+STOP_GRACE=50
 # Whether $1 is a process ID that may be stopped: a decimal number above 1
 # with no sign or leading zero, at most 9 digits (so no kill can wrap it into
 # another number, such as -1, every process), and not this script.
@@ -597,50 +630,153 @@ refused_line() {
             "$(printf "%.32s" "$1" | tr -c 0123456789 "?")" "${#1}" "$2"
     )
 }
-# Stop every child of process $1, each with its descendants. pgrep's answer is
-# taken a line at a time and each line is one value, never split into words.
-# $2 becomes the parent, named as a refused line's source. Positional
-# parameters are local to each call, which the recursion needs (sh has no
-# other locals); a pipe or here-document is avoided, since it would add a
-# child process to the tree, could need a temporary file, and a signal could
-# end its `read` early.
+# Whether $1, a $! of this shell, is still one of its running jobs, so not
+# yet reaped and still the process it started: PS-R-009 (proposed, #2670),
+# as the spec's shell scripts section defines "unreaped" for a shell. Only
+# then may the job, or its tree, be signalled; once it ended its number may
+# be another process's. The job list is only compared with $1, never used as
+# a process ID (PS-R-006, proposed, #2670). The list names a job by its
+# first process, and a pipeline's $! is its last, so a job to be stopped is
+# one command or a ( ... ) group, never a bare pipeline. bash lists its
+# running jobs with `jobs -rp`, one per line, each matched whole. dash has no
+# -r (its `jobs -p` lists the jobs that ended too, reaped or not) and runs
+# $(jobs) in a subshell that has no jobs, so it writes `jobs -l` into a file
+# in $work: per job a line of "[N]", a mark of three characters, the job's
+# first process and its state. The job runs only where that line's process
+# is exactly $1 and its state "Running". `jobs -l` first reaps the jobs that
+# ended, then drops them once listed (their exit status is lost, so this is
+# only called to stop jobs). Both shells reap a job as it ends, between any
+# two commands, builtins included, so a job may end and be reaped between
+# this check and the signal: the spec's shell reaping window, an allowed
+# risk.
+# shellcheck disable=SC2317,SC2329
+job_running() {
+    is_pid "${1-}" || return 1
+    if [ -n "${BASH_VERSION-}" ]; then
+        # Only bash runs this line (its -r is not POSIX).
+        # shellcheck disable=SC3045
+        set -- "$1" "$(jobs -rp)"
+        case $NEWLINE$2$NEWLINE in
+            *"$NEWLINE$1$NEWLINE"*) return 0 ;;
+        esac
+        return 1
+    fi
+    [ -n "${work-}" ] || return 1
+    jobs -l >"$work/jobs" 2>/dev/null || return 1
+    while IFS= read -r process_tree_line; do
+        # A job's own line starts "[N]" (N digits); a pipeline's later
+        # processes have lines of their own, which do not.
+        case ${process_tree_line%%]*} in
+            "[" | "["*[!0123456789]*) continue ;;
+            "["*) ;;
+            *) continue ;;
+        esac
+        case ${process_tree_line#*]} in
+            [" +-"][" +-"][" +-"]*) ;;
+            *) continue ;;
+        esac
+        case ${process_tree_line#*]???} in
+            "$1 Running" | "$1 Running "*) return 0 ;;
+        esac
+    done <"$work/jobs"
+    return 1
+}
+# Send signal $3 to every child of process $1, each with its descendants.
+# pgrep's answer is taken a line at a time and each line is one value, never
+# split into words. $2 becomes the parent, named as a refused line's source.
+# Positional parameters are local to each call, which the recursion needs (sh
+# has no other locals); a pipe or here-document is avoided, since it would
+# add a child process to the tree, could need a temporary file, and a signal
+# could end its `read` early.
 # shellcheck disable=SC2317,SC2329
 stop_children() {
-    set -- "$(pgrep -P "$1" 2>/dev/null)" "$1"
+    set -- "$(pgrep -P "$1" 2>/dev/null)" "$1" "$2"
     while [ -n "$1" ]; do
-        stop_tree "${1%%"$NEWLINE"*}" "pgrep's list of process $2's children"
+        stop_tree "${1%%"$NEWLINE"*}" "pgrep's list of process $2's children" "$3"
         case $1 in
-            *"$NEWLINE"*) set -- "${1#*"$NEWLINE"}" "$2" ;;
-            *) set -- "" "$2" ;;
+            *"$NEWLINE"*) set -- "${1#*"$NEWLINE"}" "$2" "$3" ;;
+            *) set -- "" "$2" "$3" ;;
         esac
     done
     return 0
 }
-# Stop process $1 (from $2, for a refusal) and its descendants, deepest first;
-# without pgrep, only the process itself. Every value that reaches the kill,
-# or pgrep, is checked here; anything else is refused and skipped, and the
-# rest goes on.
+# Send signal $3 to process $1 (from $2, for a refusal), a descendant found
+# by walking down from one of this shell's running jobs (PS-R-011, proposed,
+# #2670), after its own descendants, deepest first, as pgrep lists them
+# (each script refuses to start without pgrep). Every value that reaches the
+# kill, or pgrep, is checked here; anything else is refused and skipped, and
+# the rest goes on.
 # shellcheck disable=SC2317,SC2329
 stop_tree() {
     if ! is_pid "${1-}"; then
         refused_pid "${1-}" "${2-unknown}" || :
         return 0
     fi
-    stop_children "$1"
-    kill "$1" 2>/dev/null || :
+    stop_children "$1" "$3"
+    kill -s "$3" "$1" 2>/dev/null || :
+    return 0
+}
+# Stop this shell's job $1 (its $!; $2 names it for a refusal) and every
+# process under it, then wait for it: TERM, up to STOP_GRACE for the job to
+# end, then KILL to what is left (PS-R-013, PS-R-015, proposed, #2670). A $1
+# that is not a running job when called is left at once, with no walk, no
+# signal and no wait: a job that ended was reaped as it ended (or by the
+# check), and a $! that is no job, such as a process substitution's, is not
+# this function's to stop; bash would wait for that one until it ends,
+# which for a run log's tee is never. After that, job_running is checked
+# just before each walk of the tree and each signal to the job, so a job
+# that has ended, and may have been reaped, is never signalled or walked
+# again (PS-R-009, proposed, #2670). Once the job has ended, what it left
+# running can no longer be found (the spec's members that outlive the
+# leader).
+# shellcheck disable=SC2317,SC2329
+stop_job() {
+    if ! is_pid "${1-}"; then
+        refused_pid "${1-}" "${2-unknown}" || :
+        return 0
+    fi
+    job_running "$1" || return 0
+    set -- "$1" "${2-unknown}" 0
+    stop_children "$1" TERM
+    if job_running "$1"; then
+        kill -s TERM "$1" 2>/dev/null || :
+    fi
+    while [ "$3" -lt "$STOP_GRACE" ] && job_running "$1"; do
+        sleep 0.1
+        set -- "$1" "$2" "$(($3 + 1))"
+    done
+    if job_running "$1"; then
+        stop_children "$1" KILL
+    fi
+    if job_running "$1"; then
+        kill -s KILL "$1" 2>/dev/null || :
+    fi
+    wait "$1" 2>/dev/null || :
     return 0
 }
 # END process tree (#2562).
 interrupted() {
     # The trap of one signal: stop a background step at once and remove a
     # running one-off container (killing its client leaves it running),
-    # then end as a failure (finish).
+    # then end as a failure (finish). The step is stopped, its tree and
+    # then itself, TERM before KILL, and waited for, only while it is still
+    # this shell's running job (stop_job; PS-R-009, PS-R-013, PS-R-015,
+    # proposed, #2670).
     set +e
     trap '' INT TERM HUP
+    back_to_log
     echo "INTERRUPTED: SIG$1 in step $current"
-    local running=$job
+    # A trap runs between commands, so the signal may come just after the
+    # step started and before its $! was recorded: then it is the last job.
+    # $! is read only while a step starts: at any other time it may be the
+    # run log's tee, or another process substitution's, which is no step
+    # (stop_job would leave it, as it is no job). The tee never is one.
+    if [ -z "$job" ] && [ "$starting" = yes ]; then
+        job=${!-}
+    fi
+    [ "$job" != "$tee_pid" ] || job=""
+    [ -z "$job" ] || stop_job "$job" "the running step's own job"
     job=""
-    [ -z "$running" ] || stop_tree "$running" "the running step's own job"
     stop_oneoff "SIG$1"
     exit $((128 + $2))
 }
@@ -663,8 +799,12 @@ background() {
     local rc=0
     # An explicit redirection: a background job would otherwise read
     # /dev/null, and the dump copy reads the dump on standard input.
+    # `starting` tells the interrupt handler that $! may be this step's
+    # before job holds it.
+    starting=yes
     limited "$@" <&0 &
     job=$!
+    starting=no
     wait "$job" || rc=$?
     job=""
     return "$rc"
@@ -676,6 +816,9 @@ sha256() {
 for tool in docker timeout tar df flock; do
     command -v "$tool" >/dev/null || refuse "$tool is not installed"
 done
+# pgrep finds what runs under an interrupted step (its timeout and docker
+# client) so it can be stopped too (stop_job; PS-R-011, proposed, #2670).
+command -v pgrep >/dev/null || refuse "pgrep is not installed (procps); it stops what this script starts"
 if [ "$owner" != "$(id -u):$(id -g)" ] && [ "$(id -u)" -ne 0 ]; then
     refuse "run as root (sudo): the restored files are given to $owner"
 fi
@@ -776,28 +919,43 @@ end_load() {
     return 1
 }
 stop_conversion() {
-    # End a pg_restore a stopped run left converting inside the container,
-    # by the pid it recorded. Only a process whose command line is
-    # pg_restore's is signalled, so a pid that ended and was reused is left
-    # alone; without /proc that cannot be checked, so nothing is signalled.
-    # The whole file is one value (tr makes a NUL byte, which $(...) would
-    # drop, a ?), checked by is_pid and reported by refused_line, whose texts
-    # go along.
+    # End a pg_restore a stopped run left converting inside the container.
+    # It is found only by the mark its run gave it (PS-R-011, proposed,
+    # #2670): the line PK_RESTORE_RUN=MARK in its environment, MARK being 32
+    # random hexadecimal digits the run recorded in convert.mark beside its
+    # copy. No PID is ever read from a file, and a process whose environment
+    # lacks that exact line is never signalled, whatever its command line. A
+    # mark that is not 32 such digits is reported without its bytes and
+    # skipped; the PID each match's /proc directory names is checked by
+    # is_pid and reported by refused_line, whose texts go along. Without
+    # /proc nothing can be found, so nothing is signalled.
     limited "$LIMIT_QUERY" "stopping the conversion" "${pg[@]}" sh -c "
         $(declare -f is_pid refused_line)
-        for f in $STORE_INSIDE/pk-restore-*/convert.pid; do
+        for f in $STORE_INSIDE/pk-restore-*/convert.mark; do
             [ -s \"\$f\" ] || continue
-            p=\$(LC_ALL=C tr '\\000' '?' <\"\$f\") || continue
-            if ! is_pid \"\$p\"; then
-                refused_line \"\$p\" 'convert.pid in the postgres container' >&2
+            m=\$(LC_ALL=C tr -c 0123456789abcdef '?' <\"\$f\") || continue
+            case \$m in
+                *[!0123456789abcdef]*) m='' ;;
+            esac
+            if [ \"\${#m}\" -ne 32 ]; then
+                echo \"not a conversion mark, from \$f in the postgres container; not stopped: a process may have been left running\" >&2
                 continue
             fi
             if [ ! -d /proc/1 ]; then
-                echo \"cannot check process \$p, from convert.pid in the postgres container (no /proc); not stopped: a process may have been left running\" >&2
+                echo \"cannot look for the conversion marked in \$f in the postgres container (no /proc); not stopped: a process may have been left running\" >&2
                 continue
             fi
-            grep -qs pg_restore /proc/\$p/cmdline || continue
-            kill \"\$p\" 2>/dev/null || true
+            for d in /proc/[0-9]*; do
+                # Quiet before the open: the environment of another
+                # user's process cannot be read.
+                LC_ALL=C tr '\\000' '\\n' 2>/dev/null <\"\$d/environ\" | grep -qxF \"PK_RESTORE_RUN=\$m\" || continue
+                p=\${d#/proc/}
+                if is_pid \"\$p\"; then
+                    kill \"\$p\" 2>/dev/null || true
+                else
+                    refused_line \"\$p\" '/proc in the postgres container' >&2
+                fi
+            done
         done" </dev/null
 }
 remove_copies() {
@@ -1881,10 +2039,13 @@ if [ "$from" -le 6 ]; then
     [ "${copied%% *}" = "$dump_sha" ] || refuse "the dump's copy in the PostgreSQL store does not match the manifest"
     # Converted first, so a damaged dump fails before anything changes;
     # never piped straight into psql, which would commit an empty schema.
-    # pg_restore records its pid, so a stopped run can end it in the
-    # container too (killing the `docker exec` client does not).
+    # pg_restore carries a random mark in its environment, recorded beside
+    # the copy, so a stopped run can find it and end it in the container too
+    # (killing the `docker exec` client does not; stop_conversion).
+    mark=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    [[ $mark =~ ^[0-9a-f]{32}$ ]] || refuse "no random mark could be made for the conversion"
     background "$LIMIT_CONVERT" "pg_restore --file" "${pg[@]}" \
-        timeout "$LIMIT_CONVERT" sh -c "echo \$\$ > $inside/convert.pid && exec pg_restore --file=$inside/restore.sql $inside/restore.pgdump" </dev/null ||
+        timeout "$LIMIT_CONVERT" sh -c "printf %s $mark > $inside/convert.mark && exec env PK_RESTORE_RUN=$mark pg_restore --file=$inside/restore.sql $inside/restore.pgdump" </dev/null ||
         refuse "pg_restore could not convert the dump"
     limited "$LIMIT_QUERY" "deleting the dump copy" "${pg[@]}" rm -f "$inside/restore.pgdump" </dev/null
     # The schema reset first; the marker that proves the commit last. The

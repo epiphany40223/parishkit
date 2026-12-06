@@ -1428,9 +1428,15 @@ wrapper's secret input
   refusal such as Staff's `denied`, an ended session, the web container or
   docker missing), the operator may still be pasting, and a returned shell
   would run the key as a command and keep it in its history. So the
-  wrapper stops the writer's key reader (`head`, by its recorded PID, so
-  without pgrep too), keeps echo off, says that the command ended and that
-  what is pasted is discarded, reads the terminal to Ctrl-D and discards
+  wrapper stops the writer's key reader (`head`, found by walking the
+  input writer's process tree while the writer is still a running job,
+  never by a PID kept in a file, which could name a process already reaped:
+  PS-R-009 and PS-R-011 of the proposed
+  [process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670);
+  so the wrapper needs pgrep, and without it every command but
+  `exports clean` is refused with exit 2 before anything starts), keeps
+  echo off, says that the command ended and that what is pasted is
+  discarded, reads the terminal to Ctrl-D and discards
   it, and only then exits. A paste longer than the limit is treated the
   same way: the key reader stops one byte past it (`dd` counts what it
   passed), so the rest of the paste is read to Ctrl-D with echo off and
@@ -5096,9 +5102,9 @@ MUST prove:
   refuses an oversize decoded value; terminal input restores echo on every
   exit path (QUIT included, exit 131) and accepts multi-line JSON ending
   with Ctrl-D; a key pasted at a terminal only after the command ended is
-  neither shown, run nor kept in an interactive shell's history, with or
-  without pgrep; a run with a key has a core size limit of 0; the base64 line
-  leaves the prompt input intact; normalization matches
+  neither shown, run nor kept in an interactive shell's history, and a
+  command is refused without pgrep; a run with a key has a core size limit
+  of 0; the base64 line leaves the prompt input intact; normalization matches
   `InlineCredentialForm` per target; a FIFO or other non-regular path is
   refused before it is opened; a value with NUL or empty after normalization
   is refused; the public key and proof code reach the container on their own

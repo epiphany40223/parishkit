@@ -169,10 +169,15 @@ refused_pid() {
 # pk-restore, and is_pid and refused_line in lib.sh too: each is a
 # self-contained host script, copied without lib.sh, so it cannot source it
 # (tests/stewardship/test_ops_pid_checks.py compares the copies). It calls
-# `refused_pid`, each script's own. Called from the traps, so shellcheck sees
-# these as unused (SC2329) or, before 0.10, unreachable (SC2317).
+# `refused_pid`, each script's own, and under dash it writes to `$work`,
+# each script's private temporary directory (see job_running). Called from
+# the traps, so shellcheck sees these as unused (SC2329) or, before 0.10,
+# unreachable (SC2317).
 NEWLINE='
 '
+# How long a job stopped with TERM may take to end before it gets KILL, in
+# tenths of a second.
+STOP_GRACE=50
 # Whether $1 is a process ID that may be stopped: a decimal number above 1
 # with no sign or leading zero, at most 9 digits (so no kill can wrap it into
 # another number, such as -1, every process), and not this script.
@@ -194,58 +199,131 @@ refused_line() {
             "$(printf "%.32s" "$1" | tr -c 0123456789 "?")" "${#1}" "$2"
     )
 }
-# Stop every child of process $1, each with its descendants. pgrep's answer is
-# taken a line at a time and each line is one value, never split into words.
-# $2 becomes the parent, named as a refused line's source. Positional
-# parameters are local to each call, which the recursion needs (sh has no
-# other locals); a pipe or here-document is avoided, since it would add a
-# child process to the tree, could need a temporary file, and a signal could
-# end its `read` early.
+# Whether $1, a $! of this shell, is still one of its running jobs, so not
+# yet reaped and still the process it started: PS-R-009 (proposed, #2670),
+# as the spec's shell scripts section defines "unreaped" for a shell. Only
+# then may the job, or its tree, be signalled; once it ended its number may
+# be another process's. The job list is only compared with $1, never used as
+# a process ID (PS-R-006, proposed, #2670). The list names a job by its
+# first process, and a pipeline's $! is its last, so a job to be stopped is
+# one command or a ( ... ) group, never a bare pipeline. bash lists its
+# running jobs with `jobs -rp`, one per line, each matched whole. dash has no
+# -r (its `jobs -p` lists the jobs that ended too, reaped or not) and runs
+# $(jobs) in a subshell that has no jobs, so it writes `jobs -l` into a file
+# in $work: per job a line of "[N]", a mark of three characters, the job's
+# first process and its state. The job runs only where that line's process
+# is exactly $1 and its state "Running". `jobs -l` first reaps the jobs that
+# ended, then drops them once listed (their exit status is lost, so this is
+# only called to stop jobs). Both shells reap a job as it ends, between any
+# two commands, builtins included, so a job may end and be reaped between
+# this check and the signal: the spec's shell reaping window, an allowed
+# risk.
+# shellcheck disable=SC2317,SC2329
+job_running() {
+    is_pid "${1-}" || return 1
+    if [ -n "${BASH_VERSION-}" ]; then
+        # Only bash runs this line (its -r is not POSIX).
+        # shellcheck disable=SC3045
+        set -- "$1" "$(jobs -rp)"
+        case $NEWLINE$2$NEWLINE in
+            *"$NEWLINE$1$NEWLINE"*) return 0 ;;
+        esac
+        return 1
+    fi
+    [ -n "${work-}" ] || return 1
+    jobs -l >"$work/jobs" 2>/dev/null || return 1
+    while IFS= read -r process_tree_line; do
+        # A job's own line starts "[N]" (N digits); a pipeline's later
+        # processes have lines of their own, which do not.
+        case ${process_tree_line%%]*} in
+            "[" | "["*[!0123456789]*) continue ;;
+            "["*) ;;
+            *) continue ;;
+        esac
+        case ${process_tree_line#*]} in
+            [" +-"][" +-"][" +-"]*) ;;
+            *) continue ;;
+        esac
+        case ${process_tree_line#*]???} in
+            "$1 Running" | "$1 Running "*) return 0 ;;
+        esac
+    done <"$work/jobs"
+    return 1
+}
+# Send signal $3 to every child of process $1, each with its descendants.
+# pgrep's answer is taken a line at a time and each line is one value, never
+# split into words. $2 becomes the parent, named as a refused line's source.
+# Positional parameters are local to each call, which the recursion needs (sh
+# has no other locals); a pipe or here-document is avoided, since it would
+# add a child process to the tree, could need a temporary file, and a signal
+# could end its `read` early.
 # shellcheck disable=SC2317,SC2329
 stop_children() {
-    set -- "$(pgrep -P "$1" 2>/dev/null)" "$1"
+    set -- "$(pgrep -P "$1" 2>/dev/null)" "$1" "$2"
     while [ -n "$1" ]; do
-        stop_tree "${1%%"$NEWLINE"*}" "pgrep's list of process $2's children"
+        stop_tree "${1%%"$NEWLINE"*}" "pgrep's list of process $2's children" "$3"
         case $1 in
-            *"$NEWLINE"*) set -- "${1#*"$NEWLINE"}" "$2" ;;
-            *) set -- "" "$2" ;;
+            *"$NEWLINE"*) set -- "${1#*"$NEWLINE"}" "$2" "$3" ;;
+            *) set -- "" "$2" "$3" ;;
         esac
     done
     return 0
 }
-# Stop process $1 (from $2, for a refusal) and its descendants, deepest first;
-# without pgrep, only the process itself. Every value that reaches the kill,
-# or pgrep, is checked here; anything else is refused and skipped, and the
-# rest goes on.
+# Send signal $3 to process $1 (from $2, for a refusal), a descendant found
+# by walking down from one of this shell's running jobs (PS-R-011, proposed,
+# #2670), after its own descendants, deepest first, as pgrep lists them
+# (each script refuses to start without pgrep). Every value that reaches the
+# kill, or pgrep, is checked here; anything else is refused and skipped, and
+# the rest goes on.
 # shellcheck disable=SC2317,SC2329
 stop_tree() {
     if ! is_pid "${1-}"; then
         refused_pid "${1-}" "${2-unknown}" || :
         return 0
     fi
-    stop_children "$1"
-    kill "$1" 2>/dev/null || :
+    stop_children "$1" "$3"
+    kill -s "$3" "$1" 2>/dev/null || :
+    return 0
+}
+# Stop this shell's job $1 (its $!; $2 names it for a refusal) and every
+# process under it, then wait for it: TERM, up to STOP_GRACE for the job to
+# end, then KILL to what is left (PS-R-013, PS-R-015, proposed, #2670). A $1
+# that is not a running job when called is left at once, with no walk, no
+# signal and no wait: a job that ended was reaped as it ended (or by the
+# check), and a $! that is no job, such as a process substitution's, is not
+# this function's to stop; bash would wait for that one until it ends,
+# which for a run log's tee is never. After that, job_running is checked
+# just before each walk of the tree and each signal to the job, so a job
+# that has ended, and may have been reaped, is never signalled or walked
+# again (PS-R-009, proposed, #2670). Once the job has ended, what it left
+# running can no longer be found (the spec's members that outlive the
+# leader).
+# shellcheck disable=SC2317,SC2329
+stop_job() {
+    if ! is_pid "${1-}"; then
+        refused_pid "${1-}" "${2-unknown}" || :
+        return 0
+    fi
+    job_running "$1" || return 0
+    set -- "$1" "${2-unknown}" 0
+    stop_children "$1" TERM
+    if job_running "$1"; then
+        kill -s TERM "$1" 2>/dev/null || :
+    fi
+    while [ "$3" -lt "$STOP_GRACE" ] && job_running "$1"; do
+        sleep 0.1
+        set -- "$1" "$2" "$(($3 + 1))"
+    done
+    if job_running "$1"; then
+        stop_children "$1" KILL
+    fi
+    if job_running "$1"; then
+        kill -s KILL "$1" 2>/dev/null || :
+    fi
+    wait "$1" 2>/dev/null || :
     return 0
 }
 # END process tree (#2562).
-
-# Stop the input writer's key reader (`head`, its PID in key-reader), so
-# nothing is left reading the key's terminal or pipe; the process tree walk
-# finds it too, but needs pgrep. Called from the traps, so shellcheck sees
-# it as unused or unreachable.
-# shellcheck disable=SC2317,SC2329
-stop_key_reader() {
-    if [ -n "${work:-}" ] && [ -s "$work/key-reader" ] \
-        && key_reader=$(LC_ALL=C tr '\000' '?' 2>/dev/null <"$work/key-reader"); then
-        # The whole file is one value: a NUL byte, which $(...) would drop,
-        # is read as "?".
-        if is_pid "$key_reader"; then
-            kill "$key_reader" 2>/dev/null || :
-        else
-            refused_pid "$key_reader" "the key-reader file" || :
-        fi
-    fi
-}
 
 session_dir=""
 session=""
@@ -285,6 +363,19 @@ if ! { [ -d "$session_dir" ] && [ ! -L "$session_dir" ]; }; then
 fi
 require_private "$session_dir"
 export_dir=${export_dir:-${PK_ADMIN_EXPORT_DIR:-$session_dir/exports}}
+
+# The run's private work directory, made before anything starts a job: under
+# dash, stopping a job lists the shell's jobs into it (job_running).
+work=$(mktemp -d "${TMPDIR:-/tmp}/pk-admin.XXXXXX")
+# A terminal whose echo was turned off for a key gets it back on every exit
+# path, an interruption's included (its handler ends with `exit`). The
+# removal tolerates failure: after an interruption, a process of the run the
+# wrapper cannot or does not stop (the docker client writing its status, the
+# key reader its marks) may add a file while rm empties the directory, and
+# under `set -e` a failed command here would replace the exit status (1, not
+# 130). At worst that late file is left in the emptied directory.
+tty_state=""
+trap 'if [ -n "$tty_state" ]; then stty "$tty_state" 2>/dev/null || :; fi; rm -rf "$work" 2>/dev/null || :' EXIT
 
 # Whether $1 is an export's id: a lowercase UUID (8-4-4-4-12 hex digits).
 valid_uuid() {
@@ -349,6 +440,15 @@ if [ "$1" = exports ] && [ "${2:-}" = clean ]; then
     exit 0
 fi
 
+# Every command from here on starts background jobs (the download, or the
+# run and its input writer). A stop signals a job's own process and finds
+# what runs under it (the docker client, tee, the key's reader, the nested
+# wrapper) only by walking its tree with pgrep (stop_job; PS-R-011,
+# proposed, #2670); without pgrep those would run on after an interruption,
+# a reader at the terminal swallowing the operator's next line. So pgrep
+# (procps, standard on Debian) is needed before anything starts.
+command -v pgrep >/dev/null 2>&1 || refuse "pgrep is not installed (procps); it stops what this wrapper starts"
+
 if [ "$1" = export ] && [ "${2:-}" = fetch ]; then
     # Fetch one export's file into the export directory. The wrapper runs
     # itself for `export status` and `export download --stream`, so each
@@ -359,8 +459,6 @@ if [ "$1" = export ] && [ "${2:-}" = fetch ]; then
     [ "$#" -eq 3 ] || refuse "usage: pk-admin export fetch EXPORT_ID"
     id=$3
     valid_uuid "$id" || refuse "EXPORT_ID must be an export's id (a lowercase UUID)"
-    # Stopping the background download on Ctrl-C needs pgrep (procps).
-    command -v pgrep >/dev/null 2>&1 || refuse "export fetch needs pgrep (procps)"
     private_export_dir
     if [ -n "$session" ]; then
         set -- --session-dir "$session_dir" --session "$session"
@@ -404,17 +502,21 @@ if [ "$1" = export ] && [ "${2:-}" = fetch ]; then
         refuse "$partial exists: another fetch is running or was interrupted (pk-admin exports clean)"
     fi
     # Ctrl-C, a closed terminal or SSH session, or TERM removes the partial
-    # file at once: the download runs in the background, so the trap does
-    # not wait for it, and the download (the nested wrapper and, where
-    # pgrep exists, every process under it) is stopped first.
+    # file at once: the download runs in the background, so the trap runs
+    # without waiting for it to end, and the download (the nested wrapper
+    # and every process under it) is stopped first, only while it is still
+    # this shell's running job (stop_job).
     fetching=no
     download=""
     # Called only from the traps below, so shellcheck sees it as unused
     # (SC2329) or, before 0.10, unreachable (SC2317).
     # shellcheck disable=SC2317,SC2329
     stop_fetch() {
+        # The download is the only job: when the signal came just as it
+        # started, before its $! was recorded, it is the last one.
+        [ -n "$download" ] || download=${!-}
         if [ -n "$download" ]; then
-            stop_tree "$download" "the download's own job"
+            stop_job "$download" "the download's own job"
         fi
         if [ "$fetching" = yes ]; then
             rm -f "$partial"
@@ -589,10 +691,13 @@ await() {
 # so it is shown: after HUP there is no terminal to show it on, and TERM to
 # the whole process group has already ended the processes relaying it.
 # Other commands run on in the container, as an interrupted write would
-# leave an unknown outcome. Then every process this run started (the docker
-# client included) is stopped, and the input writer by name, since without
-# pgrep the process tree cannot be walked: a writer left waiting at the
-# terminal would swallow the operator's next line. Every message here
+# leave an unknown outcome. Then each of this run's jobs still running (the
+# run with its docker client, the input writer with its key reader, the stop
+# command) is stopped with every process under it (stop_job): a writer left
+# waiting at the terminal would swallow the operator's next line. A job that
+# has ended, the run once waited for included, is never signalled (PS-R-009,
+# proposed, #2670); nor is anything found by listing this shell's own
+# children, which it may already have reaped. Every message here
 # tolerates a failed write. Further signals meanwhile are caught and
 # ignored; a caught signal, unlike an ignored one, is reset to its default
 # in the children started here. A signal in the instant after the run
@@ -600,6 +705,14 @@ await() {
 # says so. Called only from the traps below.
 # shellcheck disable=SC2317,SC2329
 interrupted() {
+    # A trap runs between commands, so the signal may come just after a job
+    # started and before its $! was recorded: that job is the last one
+    # started, stopped below while it still runs. It is compared with the
+    # run as it was when the signal came: the watch's path below may wait
+    # for the run and drop it, and the run is then never signalled again
+    # (PS-R-009, proposed, #2670).
+    latest=${!-}
+    interrupted_run=$running
     trap : HUP INT QUIT TERM
     # A closed standard error pipe (`2>&1 | jq`) must fail a write, not end
     # the wrapper before its cleanup.
@@ -650,19 +763,25 @@ interrupted() {
             # finished background process can linger unreaped, so it is
             # not polled); tee then ends once it has shown what was left.
             if await "$work/status" 50; then
+                # Reaped: never signalled again.
                 wait "$running" || :
+                running=""
             else
                 printf "pk-admin: the watch's last document did not arrive within 5 seconds\n" >&2 || :
             fi
         fi
     fi
-    stop_children "$$"
     if [ -n "$running" ]; then
-        kill "$running" 2>/dev/null || :
+        stop_job "$running" "the run's own job"
     fi
     if [ -n "$writer" ]; then
-        kill "$writer" 2>/dev/null || :
-        stop_key_reader
+        stop_job "$writer" "the input writer's own job"
+    fi
+    if [ -n "$stopper" ]; then
+        stop_job "$stopper" "the watch stopper's own job"
+    fi
+    if [ -n "$latest" ] && [ "$latest" != "$interrupted_run" ] && [ "$latest" != "$writer" ]; then
+        stop_job "$latest" "the last job started"
     fi
     exit "$1"
 }
@@ -916,17 +1035,6 @@ if [ -t 0 ] && prompts "$@"; then
     prompt=yes
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/pk-admin.XXXXXX")
-# A terminal whose echo was turned off for a key gets it back on every exit
-# path, an interruption's included (its handler ends with `exit`). The
-# removal tolerates failure: after an interruption, a process of the run the
-# wrapper cannot or does not stop (the docker client writing its status, the
-# key reader its marks) may add a file while rm empties the directory, and
-# under `set -e` a failed command here would replace the exit status (1, not
-# 130). At worst that late file is left in the emptied directory.
-tty_state=""
-trap 'if [ -n "$tty_state" ]; then stty "$tty_state" 2>/dev/null || :; fi; rm -rf "$work" 2>/dev/null || :' EXIT
-
 # A watch (`--watch SECONDS` or `--watch=SECONDS`, the number optionally
 # signed with `+`, before any `--`) gets a
 # random token in its environment, so an interruption can find and stop it
@@ -950,13 +1058,12 @@ done
 # a second Ctrl-C would end the stop command. The forwarded stop ends the
 # watch, and with it the client. Without `setsid -w` both run as usual
 # (`command docker`). A streaming command's `docker` is the function above,
-# which setsid cannot run; none of them watches. Isolation also needs pgrep:
-# an isolated client no longer gets the terminal's SIGINT, so if the stop
-# fails only the process-tree walk can end it.
+# which setsid cannot run; none of them watches. An isolated client no
+# longer gets the terminal's SIGINT, so if the stop fails only the
+# process-tree walk can end it (every run needs pgrep, checked above).
 isolate=""
 launch="command"
 if [ -n "$token" ] && [ "$documents" = output ] \
-    && command -v pgrep >/dev/null 2>&1 \
     && setsid -w true </dev/null >/dev/null 2>&1; then
     isolate=yes
     launch="setsid -w"
@@ -991,28 +1098,26 @@ fi
     if [ -n "$key_source" ]; then
         # One byte over the limit at most, so the command can refuse a key
         # that is too long; base64 may wrap its output, so newlines go.
-        # `head` runs as its own job so the wrapper can stop it by its PID
-        # (key-reader) even without pgrep, and key-read marks that it read
-        # the key to its end (see the end of the run). `head` ends at the
-        # limit, not at Ctrl-D, so `dd` (which copies without changing a
-        # byte) counts what it passed: over the limit at a terminal, the
-        # rest of the paste is still unread, so key-read goes and the end of
-        # the run reads it to Ctrl-D with echo off, never leaving it for the
-        # shell. Draining here instead would need a second Ctrl-D whenever
-        # the key fits.
+        # key-read marks that `head` read the key to its end (see the end of
+        # the run). The wrapper stops `head` only by walking the writer's tree
+        # (stop_job), never by a PID kept in a file, which could name a
+        # process already reaped (PS-R-009, PS-R-011, proposed, #2670); so
+        # pgrep is needed (checked before anything is read). `head` ends at
+        # the limit, not at Ctrl-D, so `dd` (which copies without changing a
+        # byte) counts what it passed: over the limit at a terminal, the rest
+        # of the paste is still unread, so key-read goes and the end of the
+        # run reads it to Ctrl-D with echo off, never leaving it for the
+        # shell. Draining here instead would need a second Ctrl-D whenever the
+        # key fits.
         printf '%s ' "$key_tag"
         {
-            head -c "$((key_limit + 1))" <&3 &
-            printf '%s\n' "$!" >"$work/key-reader"
-            # The PID goes once head has ended, so no later kill can hit a
-            # reused one. A read error (status 1, not a signal's 128+) is
-            # reported by the wrapper, since this standard error is quiet.
-            wait "$!" && reader=0 || reader=$?
+            # A read error (status 1, not a signal's 128+) is reported by
+            # the wrapper, since this standard error is quiet.
+            head -c "$((key_limit + 1))" <&3 && reader=0 || reader=$?
             printf '%s\n' "$reader" >"$work/key-status"
             if [ "$reader" -eq 0 ]; then
                 : >"$work/key-read"
             fi
-            rm -f "$work/key-reader"
         } | LC_ALL=C dd 2>"$work/key-count" | base64 | tr -d '\n'
         # dd's summary starts "N bytes" (GNU, BSD and busybox alike).
         count=$(sed -n 's/^\([0-9][0-9]*\) bytes.*/\1/p' "$work/key-count")
@@ -1056,24 +1161,28 @@ fi
 # Stream the command's output as it comes, keeping a copy to decide whether
 # the session file must go; the command's own exit status is kept aside.
 # The run is a background job so a signal's trap runs at once rather than
-# when the run ends; its input is the writer's FIFO.
+# when the run ends; its input is the writer's FIFO. It is a ( ... ) group,
+# not a bare pipeline, so its $! is the job's own process, the one the shell
+# lists (job_running).
 started=yes
-{
-    ${isolate:+setsid -w} docker compose -f "$compose" -p "$project" \
-        exec -T ${token:+-e PK_ADMIN_RUN=$token} web \
-        pk-stewardship admin "$@" --config "$web_config" --session-stdin \
-        <"$work/input" && status=0 || status=$?
-    # Quiet: after an interruption the EXIT trap may already have removed
-    # the work directory.
-    { printf '%s\n' "$status" >"$work/status"; } 2>/dev/null
-} | tee "$work/output" &
+(
+    {
+        ${isolate:+setsid -w} docker compose -f "$compose" -p "$project" \
+            exec -T ${token:+-e PK_ADMIN_RUN=$token} web \
+            pk-stewardship admin "$@" --config "$web_config" --session-stdin \
+            <"$work/input" && status=0 || status=$?
+        # Quiet: after an interruption the EXIT trap may already have
+        # removed the work directory.
+        { printf '%s\n' "$status" >"$work/status"; } 2>/dev/null
+    } | tee "$work/output"
+) &
 running=$!
 wait "$running" || true
 running=""
 status=$(cat "$work/status")
-stop_tree "$writer" "the input writer's own job"
-stop_key_reader
-wait "$writer" 2>/dev/null || true
+# The writer (and its key reader) may still wait for input the command no
+# longer needs; stop_job waits for it once stopped.
+stop_job "$writer" "the input writer's own job"
 writer=""
 secret=""
 if [ -n "$tty_state" ] && [ ! -e "$work/key-read" ]; then

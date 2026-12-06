@@ -24,8 +24,10 @@ The host wrapper is
 [`tools/stewardship-ops/pk-admin`](../../tools/stewardship-ops/pk-admin), a
 POSIX shell script; copy it to the host (it needs `docker`, `openssl` and
 standard tools such as `stat`, `base64`, `head`, `mktemp`, `tee`, `wc`,
-`ln` and `pgrep`, and no Python). Run it as the operator account that runs Docker
-Compose, never as the application user (10001).
+`ln` and `pgrep`, and no Python; without `pgrep`, from the `procps`
+package, it refuses every command but `exports clean`, since it stops what
+it starts by walking the process tree). Run it as the operator account that
+runs Docker Compose, never as the application user (10001).
 
 Session files live in `ROOT/run/admin-automation`, where `ROOT` is
 `PARISHKIT_ROOT` or `/opt/parishkit`. `ROOT/run` belongs to the application
@@ -2036,7 +2038,8 @@ pk-admin integration key replace slack --expected-version VERSION \
   web container is down), or what you paste is longer than 128 KiB,
   `pk-admin` says so, keeps echo off and waits: finish the paste and press
   Ctrl-D, and what you pasted is discarded, never left for your shell to
-  run or keep in its history. A terminal
+  run or keep in its history (`pgrep`, which every run needs, finds the
+  reader that waits at your terminal so it can be stopped). A terminal
   takes at most 1024 bytes on one line on macOS (4096 on Linux), and a
   Google Workspace JSON key's `private_key` line is longer, so on a Mac
   give that key with `--secret-file`. From a pipe it needs
@@ -3609,8 +3612,9 @@ appeared while it downloaded, and 3 for a file that does not match. When
 the `export status` or `export download` run itself fails, its
 `pk-admin/1` document and exit status come through unchanged, so exit 1 or
 3 with a JSON document is the command's, and without one the wrapper's.
-`export fetch` needs `pgrep` (the `procps` package on Debian and Ubuntu)
-to stop the download on Ctrl-C.
+Like every command but `exports clean`, `export fetch` needs `pgrep` (the
+`procps` package on Debian and Ubuntu), here to stop the download on
+Ctrl-C.
 
 The files hold the export's rows, which can include Family names,
 addresses, codes and pledges, exactly as the page's download does. Delete
