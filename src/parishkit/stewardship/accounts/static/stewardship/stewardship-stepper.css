@@ -1,0 +1,143 @@
+/*
+ * The Campaign setup stepper on a converted Admin page, in the family look
+ * (#2776, A5c part 1 of #2420).
+ *
+ * campaign-stepper.html, stepper-steps.html, stepper-step-list.html and
+ * campaign-step-actions.html are shared with classic pages (the classic
+ * step pages and the initial setup wizard), so their markup keeps its
+ * classes. On a classic page stepper-v1.css and ui-v1.css draw them; a
+ * converted page loads neither, so admin-page.html links this sheet while
+ * the stepper shows (admin_chrome.campaign_wizard). It draws the summary
+ * line, the step bar with its 44 px targets and tooltips, the step list
+ * (a disclosure on a narrow screen, always open from 64rem) and the
+ * three-slot action row (UX conventions, "Stepper button row"), with the
+ * same layout rules as the classic sheets, so nothing moves differently.
+ * Tokens only: family, accent and nothing of its own
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The stepper card ---------------------------------------------------- */
+
+.setup-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.setup-stepper { display: block; margin: 0; padding: var(--s3) var(--s4) var(--s1); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.setup-stepper h2 { margin: 0; }
+.setup-stepper-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); font-size: var(--text-md); }
+.setup-stepper-summary p { margin: 0; }
+.setup-stepper-current { flex: 1 1 14rem; }
+.setup-stepper-count, .setup-stepper-moves { color: var(--text-muted); font-size: var(--text-sm); }
+.setup-stepper-moves { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); }
+/* Leave campaign setup keeps a tap target's height without a box. */
+.setup-stepper-moves a { display: inline-block; padding-block: var(--s2); color: var(--accent-text); font-weight: 500; }
+
+/* ---- The step bar (stepper-steps.html) ------------------------------------ */
+
+/* Each segment is a 44 px-tall link drawing a slim bar, with its tooltip on
+   hover and keyboard focus (UX conventions, "Step bars"). The words of the
+   summary line and aria-current name the current step, so colour is never
+   the only signal. */
+.setup-track { display: flex; gap: 3px; margin: var(--s1) 0 0; padding: 0; list-style: none; }
+.setup-track li { position: relative; flex: 1 1 0; min-width: 0; margin: 0; }
+.setup-track a { position: relative; display: block; width: 100%; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.setup-track a::before { content: ""; position: absolute; inset-inline: 0; top: 50%; height: .375rem; transform: translateY(-50%); border-radius: 999px; background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border); }
+.setup-track .setup-track-done::before { background: var(--accent); box-shadow: none; }
+/* The current step is taller and outlined in the accent, done or not. */
+.setup-track .setup-track-current::before { height: .625rem; background: color-mix(in srgb, var(--accent) 35%, var(--surface)); box-shadow: 0 0 0 2px var(--accent); }
+.setup-track .setup-track-current.setup-track-done::before { background: var(--accent); }
+.setup-track a:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-radius: var(--radius-sm); }
+.setup-track a::after { content: attr(data-tip); content: attr(data-tip) / ""; position: absolute; top: calc(100% + .1rem); z-index: 2; display: none; width: max-content; max-width: min(16rem, 60vw); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); font-weight: 600; line-height: 1.3; text-align: start; white-space: normal; pointer-events: none; box-shadow: var(--shadow-pop); }
+/* Each tooltip is anchored by where its segment sits, so at no more than
+   60% of the window wide it never runs off a phone. */
+.setup-track .setup-tip-start::after { inset-inline-start: 0; }
+.setup-track .setup-tip-middle::after { left: 50%; transform: translateX(-50%); }
+.setup-track .setup-tip-end::after { inset-inline-end: 0; }
+.setup-track a:hover::after, .setup-track a:focus::after { display: block; }
+/* A step that cannot open yet: the not-allowed pointer, drawn by its own
+   colours rather than dimmed, which would dim its tip too. */
+.setup-track a[aria-disabled=true] { cursor: not-allowed; }
+
+/* ---- The step list (stepper-step-list.html) ------------------------------- */
+
+/* A collapsed disclosure on a narrow screen, always open from 64rem (#1404):
+   stepper-steps.html draws both copies and exactly one shows, so the switch
+   needs no script and moves nothing after the page loads. */
+.setup-stepper-list > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; cursor: pointer; list-style: none; }
+.setup-stepper-list > summary::-webkit-details-marker { display: none; }
+.setup-stepper-list > summary::before { content: ""; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.setup-stepper-list[open] > summary::before { transform: rotate(45deg); }
+.setup-stepper-list[open], .setup-stepper-wide { padding-bottom: var(--s2); }
+.setup-stepper-wide { display: none; }
+@media (min-width: 64rem) {
+  .setup-stepper-list { display: none; }
+  .setup-stepper-wide { display: block; }
+}
+.setup-steps { margin: 0; padding: 0; list-style: none; columns: 2 19rem; column-gap: var(--s6); }
+.setup-steps li { margin: 0 0 2px; break-inside: avoid; }
+.setup-steps a, .setup-step-box { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); column-gap: var(--s3); align-items: center; min-height: 44px; padding: var(--s1) var(--s2); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.setup-steps a:hover { background: var(--surface-hover); }
+.setup-steps a:hover .setup-step-label { text-decoration: underline; }
+.setup-step-number { grid-row: span 2; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border: 1.5px solid currentColor; border-radius: 50%; font-size: var(--text-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
+.setup-step-label { font-size: var(--text-md); font-weight: 600; line-height: 1.3; }
+.setup-step-status { color: var(--text-muted); font-size: var(--text-sm); line-height: 1.3; }
+.setup-step-done .setup-step-number { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
+.setup-step-blocked .setup-step-box, .setup-step-locked .setup-step-box { color: var(--text-muted); }
+.setup-step-blocked .setup-step-number, .setup-step-locked .setup-step-number { border-style: dashed; }
+/* The current step: the accent's soft fill and a full outline, never a side
+   stripe (stewardship/ui spec, "Dropped on converted pages"). */
+.setup-steps [aria-current="step"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* The reserved status line under the stepper (review-outcome.html) that a
+   step reached from a review's Apply fills. */
+.setup-stepper + .review-outcome { margin: var(--s1) 0 0; }
+
+/* ---- The load notice under the stepper (campaign-stepper.html) ----------- */
+
+/* Until the campaign has its Families: the offer to load its ParishSoft
+   data, the line saying it is loading, or a failed load with Try again.
+   A family notice's colours, its text and form stacked. */
+.page [data-campaign-load] { display: block; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--text); font-size: var(--text-md); }
+.page [data-campaign-load].notice-error { border-color: var(--danger-border); background: var(--danger-soft); }
+.page [data-campaign-load] p { margin: 0; }
+.page [data-campaign-load] form { margin: var(--s2) 0 0; }
+
+/* ---- The action row (campaign-step-actions.html) -------------------------- */
+
+/* Three fixed slots: Back at the left, the step's secondary alternative
+   centered (Continue without schedules for now), the one primary at the
+   right. Each control names its slot (data-nav-slot), so a missing one
+   leaves its slot empty and the others stay put. The side columns share the
+   free space equally but never get narrower than their label. */
+.campaign-step-actions { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); grid-template-areas: "back action next"; align-items: start; column-gap: var(--s3); margin: var(--s6) 0 var(--s1); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.campaign-step-actions > * { margin: 0; overflow-wrap: normal; }
+.campaign-step-actions > [data-nav-slot="back"] { grid-area: back; justify-self: start; }
+.campaign-step-actions > [data-nav-slot="action"] { grid-area: action; justify-self: center; }
+.campaign-step-actions > [data-nav-slot="next"] { grid-area: next; justify-self: end; }
+.campaign-step-actions form { margin: 0; }
+/* Narrower, Back and the primary share the first line and the middle action
+   takes its own centered line below; the empty second row has no height. */
+@media (max-width: 48rem) {
+  .campaign-step-actions { grid-template-columns: auto auto; grid-template-areas: "back next" "action action"; }
+  .campaign-step-actions > [data-nav-slot="action"] { margin-block-start: var(--s3); }
+}
+/* A label wraps only between words, inside its own button. */
+.campaign-step-actions .btn { height: auto; min-height: var(--control-h); white-space: normal; text-align: center; }
+/* A direct-save step's primary: Continue and Save and continue share one
+   cell, as wide as the longer label, so the switch moves nothing; the one
+   not offered is hidden with visibility only. */
+.campaign-step-primary { display: inline-grid; }
+.campaign-step-primary > * { grid-area: 1 / 1; margin: 0; }
+.campaign-step-primary .btn { inline-size: 100%; }
+.campaign-step-primary [data-step-inactive] { visibility: hidden; }
+/* The reserved status line after the row and the Continue hint keep one
+   line's height while empty (no layout shift). */
+.campaign-step-status { min-block-size: 1lh; margin: var(--s1) 0 0; }
+.campaign-step-actions + .unchanged-hint { display: block; margin: var(--s1) 0 0; }
+
+@media (forced-colors: active) {
+  .setup-steps [aria-current="step"] { outline: 3px solid CanvasText; }
+  .setup-step-done .setup-step-number { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+@media print { .setup-stepper, .campaign-step-actions { display: none; } }

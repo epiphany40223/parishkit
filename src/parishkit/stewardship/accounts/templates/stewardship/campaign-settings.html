@@ -1,8 +1,18 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Campaign settings" %}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-campaign.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Campaign settings" %}{% endblock %}
+{% block data_line %}{{ campaign.active_configuration.name }} — {{ campaign.state|capfirst }}{% endblock %}
 {% block content %}{% comment %}
 Campaign settings (campaign_views.campaign_settings): one editor (#1119).
+A converted page (#2776, A5c part 1 of #2420): the family look on
+admin-page.html, which draws the heading, the campaign's name and state on
+its data line, and, inside the campaign wizard, the stepper and its action
+row; the form's layout is stewardship-campaign.css. The form is a panel:
+the settings in its body, Save and its hints in its footer. Its lock
+notice says when the settings lock, or, once nothing can change (and no
+background work is holding them, whose end re-reads only the form's
+region), that nothing can change now and where to find why.
 Every setting is drawn once, in the same place in every campaign state, by
 campaign-fields.html: open where it can change now, otherwise disabled where
 it stands with the reason in its "i" tip (UX conventions, Conditional
@@ -45,24 +55,25 @@ The body links no page the menu offers (#1118). Content history is not a
 menu entry and this page is its breadcrumb parent, so it stays linked here,
 in every campaign state (navigation rule 1).
 {% endcomment %}
-<h1>{% translate "Campaign settings" %}</h1>
 {% aboutpage "campaign-settings" %}<p>{% translate "Campaign settings decide what the Family form asks (census, Ministries, a pledge, additional information) and when the campaign runs. Page text and email templates, mail schedules and share choices each have their own page in the Campaign setup menu: Pages and emails, Dates and mail schedules, and Share options." %}</p>
 <p>{% translate "Each setting is shown once. A setting that can't change now is greyed out where it is, and its i button says why. Once the campaign is live, only its end date, Ministry leader roles and Ministries can change here; a Ministry change is reviewed on its own." %}</p>
 <p>{% translate "Save shows everything you changed on this page in one review, or one line per setting for a small change; nothing is saved until you choose Apply and it says Applied." %}</p>{% endaboutpage %}
-<p>{{ campaign.active_configuration.name }} — {{ campaign.state|capfirst }}</p>
+<div class="campaign-page">
 <p>{% multi_campaign_control "copy-campaign" _("Copy campaign") %}</p>
 <p><a href="{% url 'admin:content_history' %}">{% translate "See Content history" %}</a></p>
-{% if family_test_url %}<p>{% button variant="secondary" href=family_test_url %}{% translate "Try the Family form as a chosen Family" %}{% endbutton %} <span class="help">{% translate "Sends chosen Families' invitations to the Testing recipient; their links work now." %}</span></p>{% endif %}
-<p class="notice">{% translate "These settings lock when the campaign goes live or is scheduled for Production. The campaign's days are in its time zone; send times are shown and entered in your computer's." %}</p>
+{% if family_test_url %}<p class="campaign-try">{% button variant="secondary" href=family_test_url %}{% translate "Try the Family form as a chosen Family" %}{% endbutton %} <span class="help">{% translate "Sends chosen Families' invitations to the Testing recipient; their links work now." %}</span></p>{% endif %}
+<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-lock"/></svg><div class="notice-body"><p>{% if open or work %}{% translate "These settings lock when the campaign goes live or is scheduled for Production. The campaign's days are in its time zone; send times are shown and entered in your computer's." %}{% else %}{% translate "This campaign's settings can't change now. Each greyed-out setting's i button says why." %}{% endif %}</p></div></div>
 <div id="settings-editor" data-in-place-region data-refresh-url="{{ refresh_url }}">
-{% with wizard=admin_chrome.campaign_wizard %}<form id="settings-form" method="post" action="{{ page_url }}" class="panel" {% if wizard.direct %}data-direct-save data-direct-saved="{% translate 'Campaign settings saved.' %}" data-direct-removed="{% translate 'Its share options were removed.' %}"{% else %}data-review-open="campaign-review" data-review-redirects{% endif %} data-require-change="base_digest" data-campaign-form data-require-complete{% if live_ministries %} data-change-alone="ministry_duids" data-change-alone-hint="{{ ministries_alone }}"{% elif dates_alone %} data-change-alone="start_date end_date timezone" data-change-alone-hint="{{ dates_alone_hint }}"{% endif %}{% if end_saved %} data-live-check="{% url 'admin:campaign_end_date_check' %}" data-live-check-field="end_date" data-live-check-saved="{{ end_saved }}" data-checking-hint="{{ end_check.checking }}" data-check-failed-hint="{{ end_check.failed }}" data-signed-out-hint="{{ end_check.signed_out }}"{% endif %}>
+{% with wizard=admin_chrome.campaign_wizard %}<form id="settings-form" method="post" action="{{ page_url }}" class="panel campaign-form" {% if wizard.direct %}data-direct-save data-direct-saved="{% translate 'Campaign settings saved.' %}" data-direct-removed="{% translate 'Its share options were removed.' %}"{% else %}data-review-open="campaign-review" data-review-redirects{% endif %} data-require-change="base_digest" data-campaign-form data-require-complete{% if live_ministries %} data-change-alone="ministry_duids" data-change-alone-hint="{{ ministries_alone }}"{% elif dates_alone %} data-change-alone="start_date end_date timezone" data-change-alone-hint="{{ dates_alone_hint }}"{% endif %}{% if end_saved %} data-live-check="{% url 'admin:campaign_end_date_check' %}" data-live-check-field="end_date" data-live-check-saved="{{ end_saved }}" data-checking-hint="{{ end_check.checking }}" data-check-failed-hint="{{ end_check.failed }}" data-signed-out-hint="{{ end_check.signed_out }}"{% endif %}>
 {% csrf_token %}{% if wizard.direct %}<input type="hidden" name="action" value="save"><input type="hidden" name="request_key" value="{{ wizard.save_key }}">{% else %}<input type="hidden" name="action" value="preview">{% endif %}
-{% include 'stewardship/campaign-fields.html' %}
-{% if wizard.direct %}<p class="help" id="settings-complete-hint" data-complete-hint hidden></p>{% else %}{% if open %}{% translate "Change a setting to save it." as unchanged_hint %}{% else %}{% translate "Nothing on this page can change now; each greyed-out setting's i button says why." as unchanged_hint %}{% endif %}<p>{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="settings-complete-hint" hint=unchanged_hint label=save_label %}</p><p class="help" id="settings-complete-hint" data-complete-hint hidden></p>{% endif %}
+<div class="panel-body">{% include 'stewardship/campaign-fields.html' %}
+{% if wizard.direct %}<p class="help" id="settings-complete-hint" data-complete-hint hidden></p>{% endif %}</div>
+{% if not wizard.direct %}{% if open %}{% translate "Change a setting to save it." as unchanged_hint %}{% else %}{% translate "Nothing on this page can change now; each greyed-out setting's i button says why." as unchanged_hint %}{% endif %}<div class="panel-footer campaign-save"><p>{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="settings-complete-hint" hint=unchanged_hint label=save_label %}</p><p class="help" id="settings-complete-hint" data-complete-hint hidden></p></div>{% endif %}
 </form>{% endwith %}
 {% if work %}{% include 'stewardship/campaign-work-status.html' %}{% endif %}
 </div>
 <p class="visually-hidden" role="status" data-live-announcer="campaign-work"></p>
 {% include 'stewardship/components/review-outcome.html' with outcome_id="settings-outcome" %}
+</div>
 {% translate "Review campaign settings" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="campaign-review" title=review_title apply_url=page_url outcome_id="settings-outcome" fallback="settings-form" %}
 {% endblock %}

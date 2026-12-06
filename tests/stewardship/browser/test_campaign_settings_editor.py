@@ -400,9 +400,12 @@ def test_dates_with_another_change_wait_while_schedules_exist(page, component_or
 # A setting's whole block (its label row, any help and the control): the
 # <div> directly inside the form, a fieldset or a require-one group, and the
 # control's offset inside it.
+# A setting's block: its box straight in the form (the panel's body on a
+# converted page, #2776), a fieldset or a group needing one ticked.
 BLOCK = """(node) => {
+    const stop = 'form, .panel-body, fieldset, [data-require-one]';
     let block = node.parentElement;
-    while (!block.parentElement.matches('form, fieldset, [data-require-one]')) {
+    while (!block.parentElement.matches(stop)) {
         block = block.parentElement;
     }
     return [block.getBoundingClientRect().height,

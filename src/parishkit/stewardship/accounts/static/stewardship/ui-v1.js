@@ -6888,6 +6888,11 @@
     }
     const placed = document.importNode(summary, true);
     const heading = document.querySelector("main h1");
+    // A converted page's heading stands in its page header, a flex row with
+    // the Help slot and the data line (admin-page.html, #2776): the summary
+    // follows the whole header there, where the page's own drawn summary
+    // stands (components/errors.html), never inside the row.
+    const header = heading?.closest(".page-header");
     // A long form whose Review changes sits far below the heading names the
     // element its summary follows (data-review-summary-after: Dates and mail
     // schedules, whose New schedule pane is at the end, R45), so the summary
@@ -6898,7 +6903,8 @@
     if (after) {
       placed.setAttribute("data-summary-placed", "");
       after.after(placed);
-    } else if (heading) heading.before(placed);
+    } else if (header) header.after(placed);
+    else if (heading) heading.before(placed);
     else form.before(placed);
     wireSummaryLinks(placed.parentElement);
     placed.focus();
