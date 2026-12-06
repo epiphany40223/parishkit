@@ -12,6 +12,9 @@ referenced by every tool that reads ParishSoft data:
 [`pk-create-ps-ministry-rosters`](specs/pk-create-ps-ministry-rosters/spec.md),
 [`pk-query-ps-memfam`](specs/pk-query-ps-memfam/spec.md), and
 [`pk-print-ps-ministries`](specs/pk-print-ps-ministries/spec.md).
+[`pk-parishsoft-api-watch`](specs/parishsoft-api-watch/spec.md) watches
+the published API documents and release notes for changes (see
+[section 6](#6-reproducing-this-analysis)).
 
 The package-level data layer that consumes whichever API is selected lives in
 `src/parishkit/parishsoft.py`; its runtime wiring is `parishsoft_runtime.py`.
@@ -338,6 +341,14 @@ committed to this repository (see the no-generated-artifacts rule in the
 [intro spec](specs/intro/spec.md#development-guidelines)). Re-fetch and diff the
 `paths`, `components.schemas`, and per-endpoint `requestBody` blocks to refresh
 this comparison when ParishSoft revises either API.
+
+[`pk-parishsoft-api-watch`](specs/parishsoft-api-watch/spec.md)
+([#2088](https://github.com/epiphany40223/parishkit/issues/2088)) does that
+check on a schedule. It snapshots both documents and the help center's
+"What's New" release notes under the cache root, and reports paths,
+operations and schemas added, removed or changed, listing the operations
+ParishKit calls first, along with new or edited release-note entries. When
+it reports a change, refresh this document.
 
 ## 7. 2024-2026 additions and decisions (#2087)
 
