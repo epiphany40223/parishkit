@@ -401,3 +401,37 @@ dialog.confirm-dialog:has(.dialog-fields) { width: min(42rem, calc(100vw - 2rem)
 /* ---- Print ----------------------------------------------------------------- */
 
 @media print { .table-scroll { overflow: visible; } }
+
+/* ---- More shared partials, first drawn by the Mail pages (#2766) -------- */
+
+/* A classic notice without the family's icon and body (above): its
+   heading and list, as the Mail pages' notices hold them. */
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) > :is(h2, h3) { margin: 0 0 var(--s2); font-size: var(--text-base); }
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) ul { padding-inline-start: var(--s5); }
+/* A notice's list body. */
+ul.notice-body { margin: 0; padding-inline-start: var(--s5); }
+
+/* The About panel's term lists. */
+.about-page-body dt { font-weight: 600; }
+.about-page-body dd { margin: 0 0 var(--s2); }
+
+/* ---- Admin tables' own cells (UX conventions, "Admin tables") ------------ */
+
+/* A value on a line of its own in a cell, never wrapped. */
+.data-table .cell-line { display: block; white-space: nowrap; }
+/* A whole-words table breaks only between words, and its cells start at
+   their top. */
+.data-table.whole-words :is(th, td) { overflow-wrap: normal; padding-inline: var(--s3); }
+.data-table.whole-words tbody :is(th, td) { vertical-align: top; }
+/* Labelled values in one cell. */
+.data-table dl.cell-pairs { display: grid; grid-template-columns: auto max-content; gap: .1rem var(--s2); margin: 0; }
+.data-table dl.cell-pairs dt { grid-column: 1; color: var(--text-muted); font-weight: 400; }
+.data-table dl.cell-pairs:not(.cell-counts) dt { white-space: nowrap; }
+.data-table dl.cell-pairs dd { grid-column: 2; margin: 0; white-space: nowrap; }
+
+/* ---- Samples ------------------------------------------------------------- */
+
+/* An email's sample is drawn as the email is read, in the light scheme
+   whatever the page's: light-dark() resolves to its light half inside it. */
+.content-sample { padding: var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.content-sample img { max-width: 100%; height: auto; }

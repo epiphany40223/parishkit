@@ -1,37 +1,41 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Family portal availability" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
+{% block heading %}{% translate "Family portal availability" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Family portal availability" %}</h1>
+{% comment %}A converted page (#2766, A5m of #2420): the family look on admin-page.html, its layout in stewardship-mail.css.{% endcomment %}
 {% aboutpage "family-portal" %}
 <p>{% translate "Close the Family portal for maintenance when Families must not use the form, for example while fixing a data problem. Every Family page then shows a friendly “temporarily unavailable” page, and no Family answers are saved. The Admin portal keeps working. Reopening takes effect within a few seconds." %}</p>
 {% endaboutpage %}
-<div class="notice"><ul>
+<div class="mail-page">
+<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><ul class="notice-body">
 <li>{% translate "After closing, wait about 10 seconds before changing any data: Family requests already in progress still finish, and every web server notices the change within a few seconds." %}</li>
 <li>{% translate "Closing the portal does not stop email. No new receipts can be sent (no Family can submit), but scheduled invitations and reminders still go out unless you also pause Family email delivery." %}</li>
 <li>{% translate "A Family who has the form open keeps the answers on the page while they stay active on it. After 60 minutes without activity their session ends and unsubmitted answers are lost, so keep maintenance short." %}</li>
 </ul></div>
 {% if state.closed %}
-<section class="panel notice notice-error" aria-labelledby="portal-state">
-  <h2 id="portal-state">{% translate "The Family portal is closed for maintenance" %}</h2>
+<section class="notice notice-danger" aria-labelledby="portal-state"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-lock"/></svg><div class="notice-body">
+  <h2 class="notice-title" id="portal-state">{% translate "The Family portal is closed for maintenance" %}</h2>
   <p>{% translate "Closed" %} <time data-local-instant datetime="{{ state.since|instant }}">{{ state.since|instant }}</time>{% if closed_by %} {% translate "by" %} {% actor_link closed_by %}{% endif %}.</p>
   {% if state.message %}<p>{% translate "Families see this message:" %} {{ state.message }}</p>{% endif %}
-  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="open"><input type="hidden" name="message" value="">
+  <form class="mail-notice-form" method="post">{% csrf_token %}<input type="hidden" name="action" value="open"><input type="hidden" name="message" value="">
     {% button type="submit" %}{% translate "Reopen the Family portal" %}{% endbutton %}
   </form>
-</section>
+</div></section>
 {% else %}
 <section class="panel" aria-labelledby="portal-state">
-  <h2 id="portal-state">{% translate "The Family portal is open" %}</h2>
+  <div class="panel-header"><h2 id="portal-state">{% translate "The Family portal is open" %}</h2></div><div class="panel-body">
   {% comment %}The browser refuses an "@" at once (data-pattern, #563), and a refusal from the server comes back at the field with the message kept.{% endcomment %}<form method="post" data-require-complete>{% csrf_token %}<input type="hidden" name="action" value="close">
-    <div class="label-row"><label for="maintenance-message" id="maintenance-message-label">{% translate "Message for Families (optional)" %}</label>{% translate "It is also kept in the audit log, so leave out personal details such as names, phone numbers or addresses. Up to 500 characters; no email addresses." as message_tip %}{% include "stewardship/components/toggletip.html" with tip_id="maintenance-message-tip" tip_label_id="maintenance-message-label" tip_text=message_tip %}</div>
-    <textarea id="maintenance-message" name="message" maxlength="{{ message_limit }}" rows="3" data-pattern="[^@]*" data-missing-hint="{% translate 'Leave email addresses out of the message: it cannot contain @.' %}" aria-describedby="maintenance-message-help maintenance-message-tip{% if message_error %} maintenance-message-error{% endif %}"{% if message_error %} aria-invalid="true"{% endif %}>{{ message }}</textarea>
+    <div class="field field-wide"><div class="label-row"><label class="label" for="maintenance-message" id="maintenance-message-label">{% translate "Message for Families (optional)" %}</label>{% translate "It is also kept in the audit log, so leave out personal details such as names, phone numbers or addresses. Up to 500 characters; no email addresses." as message_tip %}{% include "stewardship/components/toggletip.html" with tip_id="maintenance-message-tip" tip_label_id="maintenance-message-label" tip_text=message_tip %}</div>
+    <textarea class="textarea" id="maintenance-message" name="message" maxlength="{{ message_limit }}" rows="3" data-pattern="[^@]*" data-missing-hint="{% translate 'Leave email addresses out of the message: it cannot contain @.' %}" aria-describedby="maintenance-message-help maintenance-message-tip{% if message_error %} maintenance-message-error{% endif %}"{% if message_error %} aria-invalid="true"{% endif %}>{{ message }}</textarea>
     {% if message_error %}<ul class="errorlist" id="maintenance-message-error"><li>{{ message_error }}</li></ul>{% endif %}
-    <p class="help" id="maintenance-message-help">{% translate "For example: “We expect to be back by 3 PM.” Leave out names, phone numbers and addresses." %}</p>
+    <p class="help" id="maintenance-message-help">{% translate "For example: “We expect to be back by 3 PM.” Leave out names, phone numbers and addresses." %}</p></div>
     {% button type="submit" aria-describedby="maintenance-close-hint" %}{% translate "Close the Family portal for maintenance" %}{% endbutton %}
     <p class="help" id="maintenance-close-hint" data-complete-hint="reserve"></p>
   </form>
-</section>
+</div></section>
 {% endif %}
 {% if delivery_url %}<p><a href="{{ delivery_url }}">{% translate "Pause or resume Family email delivery" %}</a></p>{% endif %}
 <p class="help">{% translate "Every change is recorded in the audit log." %}</p>
+</div>
 {% endblock %}

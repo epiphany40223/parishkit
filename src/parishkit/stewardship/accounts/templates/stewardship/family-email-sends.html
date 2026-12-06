@@ -1,7 +1,9 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship delivery %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship delivery %}
 {% block title %}{% translate "Family email history" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
+{% block heading %}{% translate "Family email history" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Family email history" %}</h1>
+{% comment %}A converted page (#2766, A5m of #2420): the family look on admin-page.html, its layout in stewardship-mail.css.{% endcomment %}
 {% aboutpage "family-email-sends" %}<p>{% translate "Each invitation and reminder email this campaign has sent to Families, newest first, and how it turned out. Select a count to see those emails on the Sent mail page." %}</p>
 <p>{% translate "Each row is one scheduled send: the invitation, or one reminder, in Testing or in Production. If a schedule is changed, the new time is a new row; the earlier row keeps the emails it sent and shows the unsent ones the change cancelled. Each Family counts once, by its most recent email for that send. The counts follow the same rules as the Family send panel on the Mail queue page, so the two always agree." %}</p>
 <dl><dt>{% translate "Scheduled" %}</dt><dd>{% translate "When the send was due. A send appears here once its first email is planned." %}</dd>

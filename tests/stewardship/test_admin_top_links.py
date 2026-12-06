@@ -39,20 +39,28 @@ URL_TARGET = re.compile(r"href=\"{% url 'admin:(\w+)' %}\"")
 # as a link's whole href.
 URL_AS = re.compile(r"{% url 'admin:(\w+)' as (\w+) %}")
 VAR_TARGET = re.compile(r'href="{{ (\w+) }}"')
+# Either Admin base: classic (admin-base.html) or converted (admin-page.html).
+ADMIN_EXTENDS = re.compile(r"{% extends 'stewardship/admin-(?:base|page)\.html' %}")
+DATA_LINE = re.compile(r"{% block data_line %}(.*?){% endblock %}", re.S)
 MENU_TARGET = re.compile(r'{% menu_link "(\w+)"(?![^%]*\b(?:query|href)=)')
 
 
 def _top(source):
-    """The template's top: its content block before the main content.
+    """The template's top: its content block before the main content, after
+    a converted page's data line (admin-page.html draws it under the
+    heading, #2766).
 
     Comments and the About panel are left out: the panel is where a page's
     explanation belongs, and a comment renders nothing.
     """
-    content = COMMENT.sub("", source).partition("{% block content %}")[2]
+    source = COMMENT.sub("", source)
+    line = DATA_LINE.search(source)
+    content = source.partition("{% block content %}")[2]
     content = ABOUT.sub("", content)
     heading = content.find("</h1>")
     match = MAIN.search(content, max(heading, 0))
-    return content[: match.start()] if match else content
+    top = content[: match.start()] if match else content
+    return (f"<p>{line[1]}</p>" if line else "") + top
 
 
 def _menu_links(top):
@@ -74,7 +82,7 @@ def test_no_top_link_line_repeats_the_menu():
         source = path.read_text(encoding="utf-8")
         if path.name.endswith("-error.html"):
             continue
-        if "{% extends 'stewardship/admin-base.html' %}" not in source:
+        if not ADMIN_EXTENDS.search(source):
             continue
         if names := _menu_links(_top(source)):
             found[path.name] = names
