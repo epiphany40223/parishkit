@@ -8367,13 +8367,13 @@ a phone, without sideways scrolling) holds:
   - **Still sending**: queued, waiting to retry or being handed to the mail
     service (`pending`, `retry_wait`, `submitting`).
 
-At the end of the page heading's line, a two-choice **Production /
-Testing** control picks the mode of the emails listed; on a phone it takes
-its own line under the heading. It does not share the filter bar's row,
-where beside the five filters and Apply it would not fit one row at 1280
-pixels, and on the heading's line it takes no line of its own, so the first
-rows start on a laptop screen
-([#227](https://github.com/epiphany40223/parishkit/issues/227)). In the
+At the head of the filter panel, above the filter bar, a two-choice
+**Production / Testing** control picks the mode of the emails listed. It
+does not share the filter bar's row, where beside the five filters and
+Apply it would not fit one row at 1280 pixels
+([#227](https://github.com/epiphany40223/parishkit/issues/227)); it stood
+at the end of the heading's line before the page converted
+([#2770](https://github.com/epiphany40223/parishkit/issues/2770)). In the
 page's reading order it follows the heading and its About panel. It
 defaults to the system's current operating mode: Testing on a system in
 Testing mode (before Production is activated), Production on a Production
@@ -8476,8 +8476,10 @@ household; the mark makes that visible. It links to Refused addresses
 filtered to that Family's DUID. The counts come from one grouped query for
 the shown page (each refusal's outbox event names its email; the web login
 reads both columns, never the event's evidence). The page's one link
-above the heading, Review refused addresses, leads to a page the menu does
-not offer, so it sits there as the
+on the heading's data line, Review refused addresses (above the heading
+before the page converted,
+[#2770](https://github.com/epiphany40223/parishkit/issues/2770)), leads to
+a page the menu does not offer, so it sits there as the
 [page help convention](../ui-conventions/spec.md#page-help) allows; the
 Mail queue and Family email history are in the menu, so the page does not
 repeat them ([navigation rule 11](../ui-conventions/spec.md#navigation-rules),
@@ -8781,8 +8783,10 @@ form and the evidence list below it: a recorded exception to
 ##### Outcome panel
 
 The panel is one region at the top of the page. Its heading names the
-outcome, and takes focus after an answer is applied in place. Which panel
-shows follows from the email's state and its unresolved
+outcome, with that state's icon and colour
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status),
+[#2770](https://github.com/epiphany40223/parishkit/issues/2770)), and
+takes focus after an answer is applied in place. Which panel shows follows from the email's state and its unresolved
 [refused addresses](#refused-addresses) (`delivery_reads.email_outcome`):
 
 - **Delivered** (`delivered`): "Delivered on" its time (browser-local, the
@@ -9025,9 +9029,9 @@ it. A link above the list leads back to Sent mail. The two pages stay
 separate: a refusal is per address and outlives the email that recorded
 it, so it is not a row or a state of Sent mail.
 
-A refusal's own page names the address, the Family and its Family DUID,
-and, for a reported bounce, "Reported as bounced by an Administrator" with
-its browser-local time and the Administrator's note; it
+A refusal's own page names the address, the Family and its Family DUID
+on its heading's data line, and, for a reported bounce, "Reported as
+bounced by an Administrator" with its browser-local time and the Administrator's note; it
 links that Family's refused addresses and the recording email, and offers
 the verified clearance: a required note saying how the mailbox was
 verified and a required confirmation, available only with current
