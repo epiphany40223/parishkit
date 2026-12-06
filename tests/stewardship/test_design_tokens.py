@@ -408,7 +408,9 @@ def test_neutral_notices_use_the_information_kind(name):
     """The notice class nearest before each listed fragment is notice-info."""
     source = (TEMPLATES / name).read_text()
     for fragment in INFO_NOTICES[name]:
-        start = source.rindex('class="notice', 0, source.index(fragment))
+        # A family notice's words are its .notice-body (#2759), not a kind.
+        before = source[: source.index(fragment)]
+        start = max(m.start() for m in re.finditer(r'class="notice[ "]', before))
         assert source.startswith('class="notice notice-info"', start), fragment
 
 
