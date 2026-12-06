@@ -49,7 +49,9 @@ rule exactly, where a clause here relaxes it, is written in Python.
   of `SIGCHLD` and PS-R-016's handling of an ignored signal.
 - **Its own group.** A script that starts a call it may have to stop
   should start it with job control on (`set -m`, which works in a
-  non-interactive shell): a simple command, or a `( … )` or `{ …; }`
+  non-interactive bash; dash refuses it without a terminal, saying "can't
+  access tty; job control turned off", so a script that needs it runs
+  under bash): a simple command, or a `( … )` or `{ …; }`
   group, then gets a process group of its own whose number is `$!`
   (PS-R-004), and default INT and QUIT (PS-R-003). A bare pipeline's `$!`
   is its last process, not its group, so a pipeline is started inside a
@@ -111,7 +113,10 @@ rule exactly, where a clause here relaxes it, is written in Python.
     inherits, the caller's environment less what the tool removes plus what
     it sets.
 - **PS-R-003 A known signal mask.** Children start with an empty signal
-  mask and every catchable signal at its default. A tool sets `SIGCHLD` to
+  mask and every catchable signal at its default, except the C library's
+  internal signals: glibc's `posix_spawn` leaves 32 and 33 (SIGCANCEL and
+  SIGSETXID on Linux) ignored, and Python cannot name them
+  (`signal.valid_signals()` omits them). A tool sets `SIGCHLD` to
   its default before it starts any child, whatever it inherited. A handler
   never sets a signal to "ignore". A shell script follows
   [shell scripts](#shell-scripts) (job control on, and a refusal when a
@@ -122,7 +127,8 @@ rule exactly, where a clause here relaxes it, is written in Python.
   - *Test:* the tool, started (isolated, [PS-R-017](#tests)) with signals
     blocked and ignored, `SIGCHLD` among them, starts a child that reports
     an empty mask and default dispositions (on Linux, `SigBlk` and
-    `SigIgn` in `/proc/self/status`); a shell tool refuses instead.
+    `SigIgn` in `/proc/self/status`), allowing only glibc's 32 and 33
+    in `SigIgn`; a shell tool refuses instead.
 - **PS-R-004 A group of its own.** A child the tool may have to stop runs
   in a process group (or session) of its own, which it leads, so its whole
   tree can be stopped together. The tool records the group when it starts
@@ -206,9 +212,6 @@ rule exactly, where a clause here relaxes it, is written in Python.
       that the leader still leads that group, are re-proved just before
       the call;
     - a group that cannot be re-proved is reported, not signalled.
-  - *Pending:* Sync's job runner's fencing on restart and its cancel are
-    such an exception, not yet recorded, tracked by
-    [#2672](https://github.com/epiphany40223/parishkit/issues/2672).
   - *Why:* `kill(-1)` signals every process the caller may signal,
     `killpg(1)` is the same call, and `kill(0)` or the caller's own group
     stops the tool and the shell that started it.
@@ -275,9 +278,9 @@ rule exactly, where a clause here relaxes it, is written in Python.
   leader, PS-R-009; otherwise the leader), it gets KILL; then it is waited
   for and reaped (PS-R-015). A product whose children may start children
   of their own waits without reaping the leader (PS-R-009's last
-  sentence), so a member that ignores TERM still gets KILL: on Linux, with
-  `os.waitid(…, WNOWAIT)` or a pidfd; elsewhere (macOS Python has no
-  `os.waitid`), by not reaping until the grace has ended and KILL has been
+  sentence), so a member that ignores TERM still gets KILL: with `os.waitid(…,
+  WNOWAIT)` (Linux, and macOS from Python 3.13) or a pidfd; where neither
+  exists, by not reaping until the grace has ended and KILL has been
   sent to the group. A shell cannot do this
   ([shell scripts](#shell-scripts)). A product may
   send another first signal (INT to a program that cleans up on it) when
@@ -456,9 +459,12 @@ audits the rest.
   in the [host-tooling spec](../sync/host-tooling/spec.md#process-and-signal-safety),
   which are stricter (pidfds, `posix_spawn`, constructed environments), and
   the job runner's [job control](../sync/jobs/spec.md#job-control). Sync's
-  citing of these IDs, its naming of R-PROC-19 as PS-R-015's exception,
-  and the job runner's pending PS-R-008 exception (PS-R-009, PS-R-011) are
-  tracked by [#2672](https://github.com/epiphany40223/parishkit/issues/2672).
+  citing of these IDs and its naming of R-PROC-19 as PS-R-015's exception
+  are tracked by [#2672](https://github.com/epiphany40223/parishkit/issues/2672).
+  That issue's outcome is that the job runner records no exception: jobs
+  die with their supervisor, so a restart never signals a process it did
+  not start, and only the process that started a job signals it
+  (PS-R-006, PS-R-008, PS-R-009, PS-R-011).
 
 ## Changing this spec
 
