@@ -301,6 +301,10 @@ class Action(StrEnum):
     # An automation session ran a privileged action (ADM-11 PR 5), in that
     # action's transaction. The name is historical (#1547).
     AUTOMATION_FRESH_GATE = "automation_fresh_gate"
+    # One POST of the generic automation interface (``pk-admin post``,
+    # #2779), after the view returned; the page's own events say what was
+    # done (see the specification's "Audit attribution").
+    ADMIN_CMD_POST = "admin_cmd_post"
     # Admin automation commands that change state (ADM-11): one event per
     # change, admin_cmd_<area>_<verb>, whose subject is the automation
     # session (see the specification's "Audit attribution").

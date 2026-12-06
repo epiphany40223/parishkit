@@ -387,6 +387,7 @@ ACTIVITY_TYPES = {
         "automation_session_refused",
         "automation_session_ended",
         "automation_fresh_gate",
+        "admin_cmd_post",
         "operator_admin_recovered",
         "limiter_recovered",
         "credential_key_activated",

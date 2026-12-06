@@ -25,6 +25,7 @@ from django.utils import timezone
 from django.utils.cache import patch_vary_headers
 from django.utils.http import http_date
 
+from parishkit.automation.requests import is_automation_request
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.web.namespaces import ADMIN_PREFIX, cookie_namespace
 from parishkit.stewardship.web.refusals import AccessDenied, TypedRefusal, mark_recorded
@@ -60,7 +61,15 @@ class NamespacedSessionMiddleware:
         name, _, path = cookie_namespace(request)
         # Admin keys are stored only as digests (#995); Family keys are not.
         key = request.COOKIES.get(name)
-        if path == ADMIN_PREFIX:
+        if is_automation_request(request):
+            # A request the automation dispatcher built (#2779) arrives with
+            # its command session's store attached by the session adapter;
+            # it reads no cookie. Only that class, which no web server
+            # creates, takes this branch.
+            if path != ADMIN_PREFIX or getattr(request, "session", None) is None:
+                raise SessionInterrupted("Session ended; please log in again.")
+            store = None
+        elif path == ADMIN_PREFIX:
             store = AdminSessionStore
         else:
             store = self.store
@@ -69,7 +78,8 @@ class NamespacedSessionMiddleware:
             # No Family key has this form, so no Family session is lost.
             if key is not None and STORED_FORM.fullmatch(key):
                 key = None
-        request.session = store(key)
+        if store is not None:
+            request.session = store(key)
         response = self.get_response(request)
         session = request.session
         if session.accessed:
@@ -527,6 +537,14 @@ def sign_in_instant(caller, *, irreversible=False, record=True):
     """
     caller = as_caller(caller)
     if caller.channel == AUTOMATION:
+        if record and caller.confirmed is False:
+            # The generic interface's --yes rule, enforced where the action
+            # is taken (AUTO-R-010): a privileged form the page document did
+            # not mark is still refused, inside the action's transaction,
+            # before anything changes. A passive check never refuses.
+            from parishkit.automation.errors import ConfirmationRequired
+
+            raise ConfirmationRequired("This privileged action needs --yes.")
         instant = _automation_instant(caller)
         if record:
             _record_automation_notice(caller, irreversible=irreversible)

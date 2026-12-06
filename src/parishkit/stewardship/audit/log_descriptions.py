@@ -148,6 +148,10 @@ DESCRIPTIONS = {
         "used from a different server, or a command session seen by the web."
     ),
     "automation_fresh_gate": _("An automation session ran a privileged action."),
+    "admin_cmd_post": _(
+        "An automation session submitted a form on an Admin page, as a "
+        "person submitting it does; the page's own entries say what changed."
+    ),
     "automation_notices_acknowledged": _(
         "An Administrator acknowledged automation notices on their own dashboard."
     ),

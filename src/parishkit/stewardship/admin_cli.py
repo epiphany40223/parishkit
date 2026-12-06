@@ -1,5 +1,12 @@
 """``pk-stewardship admin``: the Admin automation command line (ADM-11).
 
+Since #2779, ``pages``, ``get``, ``post`` and ``help`` are the generic
+interface: ``main`` hands them to ``admin_automation``, Stewardship's
+session adapter for the shared ``parishkit.automation`` command line, which
+runs the Admin portal's own views in process. The per-page commands below
+are deprecated and removed by #2780; none gains an option and no new one is
+added.
+
 An operator, script or AI assistant on the deployment host runs Admin
 commands as the named Administrator who approved an automation session in the
 browser (see the Admin automation specification). Commands run inside the web
@@ -9642,8 +9649,13 @@ def write_refusal(record):
                 db.close()
 
 
-def record_command_refusal(spec, error, context, *, admitted, changed, committed):
+def record_command_refusal(
+    spec, error, context, *, admitted, changed, committed, code=None
+):
     """Log one exit-1 or exit-2 refusal of ``spec``'s command; never raise.
+
+    ``code`` is given by a caller that classified the error itself (the
+    generic interface's adapter, #2779); otherwise it is classified here.
 
     Called once per invocation, from the admitted command's own failure
     path (while admission still holds the web login), or, for a refusal
@@ -9656,9 +9668,10 @@ def record_command_refusal(spec, error, context, *, admitted, changed, committed
     if context.get("refused"):
         return
     try:
-        code = classify(
-            error, admitted_process=admitted, changed=changed, committed=committed
-        )
+        if code is None:
+            code = classify(
+                error, admitted_process=admitted, changed=changed, committed=committed
+            )
         if EXIT_CODES.get(code) not in {1, 2}:
             return
         context["refused"] = True
@@ -9942,6 +9955,10 @@ def admit_session(spec, preamble, runtime, stderr, context):
 # Replaced in tests, which assemble Django and Valkey themselves.
 ADMISSION = admitted
 
+# The generic interface's verbs (#2779), which ``main`` hands to
+# ``admin_automation``; no per-page command may take these names.
+GENERIC_VERBS = frozenset({"pages", "get", "post", "help"})
+
 
 def _limit_core_dumps():
     """Keep a crash from writing the session secret to a core file."""
@@ -10002,6 +10019,14 @@ def main(argv=None, *, stdin=None, stdout=None, stderr=None):
     stdout = sys.stdout if stdout is None else stdout
     stderr = sys.stderr if stderr is None else stderr
     _limit_core_dumps()
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if arguments[:1] and arguments[0] in GENERIC_VERBS:
+        # The generic interface (#2779): its own parser, documents and exit
+        # codes, in the shared package with Stewardship's session adapter.
+        from .admin_automation import main as generic
+
+        configure_logging()
+        return generic(arguments, stdin=stdin, stdout=stdout, stderr=stderr)
     parser = build_parser()
     try:
         args = parser.parse_args(argv)
