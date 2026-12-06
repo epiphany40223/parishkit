@@ -56,6 +56,9 @@ TOKEN_BLOCKS = {":root, .light-card", 'html.admin-document[data-theme="dark"]'}
 BRIDGE = "html.admin-document.admin-document"
 FILE_TOKEN_BLOCKS = {
     "stewardship-accent.css": {":root"},
+    # The chart palette's dark block names every Admin page's dark scheme,
+    # converted pages' too (#2759).
+    "chart-v1.css": {'html[data-theme="dark"]'},
     "classic-bridge.css": {
         BRIDGE,
         f"{BRIDGE} .classic-body",

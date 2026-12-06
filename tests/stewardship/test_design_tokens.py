@@ -415,6 +415,8 @@ def test_neutral_notices_use_the_information_kind(name):
 # The chart palette (#1264 slice 2; ui-conventions "Colour scheme").
 CHART_CSS = COMMENT.sub("", (STATIC / "chart-v1.css").read_text())
 CHART_LIGHT = re.compile(r":root, \.light-card\s*{(.*?)}", re.S)
+# Every Admin page's dark scheme, classic or converted (#2759).
+CHART_DARK = re.compile(r'@media screen {\s*html\[data-theme="dark"\]\s*{(.*?)}', re.S)
 CHART_SCHEMES = {
     "light": tokens.COLORS | tokens.CHART_COLORS,
     "dark": tokens.DARK_COLORS | tokens.DARK_CHART_COLORS,
@@ -428,7 +430,7 @@ def test_chart_stylesheet_declares_exactly_the_chart_palette():
     assert set(tokens.DARK_CHART_COLORS) == set(tokens.CHART_COLORS)
     assert not set(tokens.CHART_COLORS) & set(tokens.CSS_PROPERTIES)
     light = CHART_LIGHT.search(CHART_CSS)
-    dark = DARK_BLOCK.search(CHART_CSS)
+    dark = CHART_DARK.search(CHART_CSS)
     assert dict(DECLARATION.findall(light[1])) == tokens.CHART_COLORS
     assert dict(DECLARATION.findall(dark[1])) == tokens.DARK_CHART_COLORS
     rest = CHART_CSS.replace(light[0], "").replace(dark[0], "")
