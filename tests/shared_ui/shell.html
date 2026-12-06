@@ -7,6 +7,7 @@
   <script src="/parishkit/theme.js"></script>
   <link rel="stylesheet" href="/parishkit/parishkit.css">
   <link rel="stylesheet" href="/parishkit/shell.css">
+  <link rel="stylesheet" href="/parishkit/nav-groups.css">
   <link rel="stylesheet" href="/shell_page.css">
   <script src="/parishkit/shell.js" defer></script>
 </head>
@@ -28,21 +29,29 @@
       <span class="brand-mark" aria-hidden="true">S</span>
       <span><span class="brand-name">Saint Example of the Very Long Parish Name</span><span class="brand-product">ParishKit Example</span></span>
     </a>
-    <nav class="nav" aria-label="Main">
+    <nav class="nav" aria-label="Main" data-nav-collapse="example">
       <div class="nav-group">
         <ul>
           <li><a href="#main" aria-current="page" id="home"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-dashboard"/></svg>Home</a></li>
           <li><a href="#main"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-runs"/></svg>Runs</a></li>
         </ul>
       </div>
-      <div class="nav-group">
+      <div class="nav-group" data-nav-group="settings">
         <h2 class="nav-heading">Settings</h2>
         <ul>
           <li><a href="#main" id="settings"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-settings"/></svg>Settings</a></li>
           <li><a role="link" aria-disabled="true" tabindex="0" aria-describedby="reports-reason" id="reports"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-sheet"/></svg><span><span class="nav-label">Reports</span><span class="nav-reason" id="reports-reason">Available once the first run ends.</span></span></a></li>
         </ul>
       </div>
+      <div class="nav-group" data-nav-group="records">
+        <h2 class="nav-heading">Records</h2>
+        <ul>
+          <li><a href="#main" id="people"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-groups"/></svg>People</a></li>
+          <li><a href="#main" id="families"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-groups"/></svg>Families</a></li>
+        </ul>
+      </div>
     </nav>
+    <script src="/parishkit/nav-groups.js"></script>
     <nav class="nav-foot" aria-label="Help">
       <ul><li><a href="#main" id="help"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg>Help</a></li></ul>
     </nav>
