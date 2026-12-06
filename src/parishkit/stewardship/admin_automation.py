@@ -159,8 +159,14 @@ MARKUP = Markup(
     # The spec's "Markers": the existing notice classes give the levels
     # (besides role="alert" and role="status", which the extractor reads
     # anyway), and base.html draws components/errors.html's summary with
-    # data-error-summary.
-    notice_classes={"notice-error": "error", "notice-info": "info"},
+    # data-error-summary. A plain "notice" is the portal's default kind, a
+    # warning (UI conventions, Notices); it comes last, so a level class
+    # beside it wins.
+    notice_classes={
+        "notice-error": "error",
+        "notice-info": "info",
+        "notice": "warning",
+    },
     error_summary_attribute="data-error-summary",
 )
 

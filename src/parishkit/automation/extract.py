@@ -139,7 +139,9 @@ class Markup:
       its kind (AUTO-R-010).
     - ``notice_attribute``: on a notice component, its level.
     - ``notice_classes``: transitional, until a product's notice components
-      carry ``notice_attribute``: notice classes and their levels.
+      carry ``notice_attribute``: notice classes and their levels, in
+      precedence order (level classes first, then the base class that
+      gives the default level).
     - ``error_summary_attribute``: on the error notice the product's base
       template draws as its error summary, whose links point at the fields
       they concern. When set, only links inside that summary give field
@@ -355,9 +357,13 @@ class _Page:
         marker = self.markup.notice_attribute
         if marker and node.get(marker) in {"success", "info", "warning", "error"}:
             return node.get(marker)
-        for name in node.classes():
-            if name in self.markup.notice_classes:
-                return self.markup.notice_classes[name]
+        # The map's order is its precedence: a level class ("notice-error")
+        # comes before the base class every notice carries ("notice"), so
+        # the base class gives only the default level.
+        classes = set(node.classes())
+        for name, level in self.markup.notice_classes.items():
+            if name in classes:
+                return level
         role = node.get("role")
         if role == "alert":
             return "error"

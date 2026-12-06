@@ -120,6 +120,28 @@ def test_title_notices_live_and_outcome_marker():
     }
 
 
+def test_notice_classes_apply_in_their_order_of_precedence():
+    """The class map's order is its precedence: a level class beats the base
+    class beside it, whatever order the element lists its classes in, and
+    a mapped class beats the element's role (AUTO-R-017)."""
+    markup = Markup(
+        notice_classes={"box-bad": "error", "box-fyi": "info", "box": "warning"}
+    )
+    document = extract(
+        """<main><p class="box">Careful.</p>
+<p class="box-bad box">Failed.</p><p class="box box-fyi">Saved.</p>
+<p class="box" role="status">Waiting.</p><p class="boxed">Not a notice.</p></main>""",
+        markup=markup,
+        resolve_link=lambda href: {"url": href},
+    )
+    assert document["notices"] == [
+        {"level": "warning", "text": "Careful."},
+        {"level": "error", "text": "Failed."},
+        {"level": "info", "text": "Saved."},
+        {"level": "warning", "text": "Waiting."},
+    ]
+
+
 def test_links_resolve_to_pages_or_urls_and_skip_in_page_and_row_links():
     """Row links stay with their rows; fragment links are dropped."""
     links = page()["links"]

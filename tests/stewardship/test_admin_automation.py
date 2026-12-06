@@ -151,7 +151,8 @@ def test_a_redirect_to_sign_in_ends_only_a_refused_session(monkeypatch):
 
 
 def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
-    """``notice-error`` and ``notice-info`` give the levels, and the summary
+    """``notice-error`` and ``notice-info`` give the levels, a plain
+    ``notice`` is a warning (the portal's default kind), and the summary
     ``base.html`` draws from ``components/errors.html`` carries the marker,
     so its links give field errors and no other error notice's do (the
     spec's "Markers")."""
@@ -167,6 +168,7 @@ def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
     html = f"""<main>{summary}
 <p class="notice notice-info">Mail is paused.</p>
 <p class="notice notice-error">Not saved. <a href="#note">See the note</a></p>
+<p class="notice" role="status">Mail is held until the campaign starts.</p>
 <form method="post"><input type="hidden" name="action" value="save">
 <label for="reason">Reason</label><input id="reason" name="reason">
 <label for="note">Note</label><input id="note" name="note">
@@ -180,6 +182,7 @@ def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
         "error",
         "info",
         "error",
+        "warning",
     ]
     assert document["notices"][0]["text"].endswith("Enter a reason.")
     [form] = document["forms"]
