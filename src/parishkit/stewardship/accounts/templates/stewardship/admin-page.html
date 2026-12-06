@@ -1,10 +1,14 @@
 {% load i18n static stewardship %}{% comment %}
   The base of a converted Admin page: the ParishKit family layer and
   Stewardship's sheets, with no ui-v1.css (stewardship/ui spec, "Which pages
-  this governs"; #2615). Its spec is the ParishKit UI conventions. No page
-  uses it yet. A page that extends it, directly or through another base, is
-  listed in test_converted_pages.py, whose list only grows. Classic pages
-  stay on admin-base.html.
+  this governs"; #2615). Its spec is the ParishKit UI conventions. A page
+  that extends it, directly or through another base, is listed in
+  test_converted_pages.py, whose list only grows. Classic pages stay on
+  admin-base.html.
+
+  Shared partials that classic pages draw too keep their classic markup;
+  stewardship-parts.css, which only this base loads, draws them in the
+  family look (#2756). A page's own sheets come in its head block.
 
   The shell is the family's shared one (parishkit/shell.css and shell.js,
   UI-R-007; step 3 of #2627): shell.css after the family layer and before
@@ -18,9 +22,13 @@
   data-theme on the root element. ui-v1.js is the Admin pages' behaviour on
   either base; its hooks are data attributes.
 
-  Blocks: title, head, data_line, help_control (the place of the page's Help
-  control, on its heading's line), banners, content, and help_panel (the
-  help panel, outside the shell).
+  The breadcrumbs (admin-breadcrumbs.html, drawn as the family's
+  .breadcrumb) stand above the heading, as on a classic page.
+
+  Blocks: title, head, heading and heading_attrs (the h1's text and any
+  attributes of its own), data_line and data_line_attrs, help_control (the
+  place of the page's Help control, on its heading's line), banners,
+  content, and help_panel (the help panel, outside the shell).
 {% endcomment %}<!doctype html>
 <html lang="en">
 <head>
@@ -35,6 +43,7 @@
   <link rel="stylesheet" href="{% static 'parishkit/nav-groups.css' %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-accent.css' %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-admin.css' %}">
+  <link rel="stylesheet" href="{% static 'stewardship/stewardship-parts.css' %}">
   <script src="{% static 'stewardship/date-format-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/ui-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/admin-menu-v1.js' %}" defer></script>
@@ -57,10 +66,11 @@
         <div class="page">
           {% if admin_chrome %}{% include 'stewardship/admin-notices.html' %}{% include 'stewardship/admin-flow-steps.html' %}{% include 'stewardship/admin-session.html' %}{% endif %}
           {% block banners %}{% endblock %}
+          {% if admin_chrome %}{% include 'stewardship/admin-breadcrumbs.html' with crumbs_class="breadcrumb" %}{% endif %}
           <div class="page-header page-header-help">
-            <h1>{% block heading %}{% endblock %}</h1>
+            <h1{% block heading_attrs %}{% endblock %}>{% block heading %}{% endblock %}</h1>
             <div class="help-slot">{% block help_control %}{% endblock %}</div>
-            <p class="data-line">{% block data_line %}{% endblock %}</p>
+            <p class="data-line"{% block data_line_attrs %}{% endblock %}>{% block data_line %}{% endblock %}</p>
           </div>
           {% include 'stewardship/components/errors.html' %}
           {% block content %}{% endblock %}

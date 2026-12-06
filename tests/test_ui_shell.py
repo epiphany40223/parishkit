@@ -372,6 +372,7 @@ def test_stewardship_loads_it():
         "parishkit/nav-groups.css",
         "stewardship/stewardship-accent.css",
         "stewardship/stewardship-admin.css",
+        "stewardship/stewardship-parts.css",
     ]
     assert base.count("<script src=\"{% static 'parishkit/shell.js' %}\" defer>") == 1
     for name in ('class="pk-skip-link" href="#main" data-skip-link', "data-shell>"):

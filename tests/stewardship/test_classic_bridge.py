@@ -25,7 +25,12 @@ from parishkit.stewardship.web import buttons
 from parishkit.stewardship.web import design_tokens as tokens
 
 from .test_button_guard import TEMPLATES
-from .test_converted_pages import CONVERTED, NEW_BASES
+from .test_converted_pages import (
+    CONVERTED,
+    CONVERTED_PARTS,
+    CONVERTED_SHEETS,
+    NEW_BASES,
+)
 from .test_design_tokens import MARKS_ON, TEXT_ON, contrast
 from .test_stewardship_accent import (
     ACCENT,
@@ -394,7 +399,10 @@ def test_the_shared_shell_names_no_classic_class():
     carried = {
         (str(path.relative_to(TEMPLATES)), name)
         for path in TEMPLATES.rglob("*.html")
-        if str(path.relative_to(TEMPLATES)) not in NOT_CLASSIC
+        # A converted page (#2756) stands on the family's base, not round a
+        # classic body, so it may carry the family's classes, as may the
+        # partials only converted pages draw (#2759, #2766).
+        if str(path.relative_to(TEMPLATES)) not in NOT_CLASSIC | CONVERTED_PARTS
         for value in re.findall(r'class="([^"]*)"', path.read_text(encoding="utf-8"))
         for name in template_classes(value)
         if name in shell
@@ -836,11 +844,12 @@ def outranking(sheets, parts):
 
 
 def classic_sheets():
-    """Every classic stylesheet, by name, without its comments."""
+    """Every classic stylesheet, by name, without its comments: neither a
+    layered one nor one only converted pages load (#2756)."""
     return {
         path.name: read(path)
         for path in sorted(STATIC.glob("*.css"))
-        if path.name not in LAYERED
+        if path.name not in LAYERED | CONVERTED_SHEETS
     }
 
 

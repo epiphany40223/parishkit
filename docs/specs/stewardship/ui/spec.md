@@ -30,14 +30,25 @@ decides by a page's base template:
 | `base.html` | A Family portal or public page not yet converted | [UX conventions](../ui-conventions/spec.md) |
 
 - `admin-page.html` is built
-  ([#2615](https://github.com/epiphany40223/parishkit/issues/2615)) and no
-  page uses it yet. `family-base.html` carries the Family and public pages
-  that work without JavaScript: sign-in, the Family refusals
-  (`family-denied.html`; `denied.html` is the Admin portal's), the
-  campaign's availability, maintenance, Open form refused, a hosted file
-  that is gone, and About this site, Privacy policy and Terms of use
-  ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)). The
+  ([#2615](https://github.com/epiphany40223/parishkit/issues/2615)); the
+  pages on it are listed, group by group, in the converted-pages test
+  (`tests/stewardship/test_converted_pages.py`). `family-base.html` carries
+  the Family and public pages that work without JavaScript: sign-in, the
+  Family refusals (`family-denied.html`; `denied.html` is the Admin
+  portal's), the campaign's availability, maintenance, Open form refused, a
+  hosted file that is gone, and About this site, Privacy policy and Terms of
+  use ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)). The
   Family form is still classic. Until a page converts, it is classic.
+- **Shared partials keep one markup.** A partial that classic and
+  converted pages both draw (the Family hub's sections, row dialogs, link
+  cards, the binary choice, the toggletip, the export row, the About
+  panel) keeps its classic classes. On a converted page
+  `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
+  the family look from family tokens; a classic page never loads that
+  sheet. Its breadcrumbs are the family's. A partial that only converted
+  pages draw may use the family's markup instead, and a converted group's
+  own layout is in a page sheet of its own (`stewardship-*.css`) that only
+  converted pages link.
 - **The Admin shell is one shell.** The [new shell](#shells) frames every
   Admin page
   ([#2662](https://github.com/epiphany40223/parishkit/issues/2662)), and
@@ -131,7 +142,11 @@ pages need neither help form.
 - **No page has both forms.** An Admin page, classic or converted, keeps its
   "About this page" panel, under
   [page help](../ui-conventions/spec.md#page-help), until its help topic
-  replaces it.
+  replaces it. On a converted page the heading's line holds the Help
+  slot, so the panel is the first thing under the page header (only a
+  refused form's error summary may come between) instead of sitting
+  beside the heading
+  ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
 - **Two audiences, two voices** (Administrator, 2026-12-02,
   [#2420](https://github.com/epiphany40223/parishkit/issues/2420)):
 
