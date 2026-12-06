@@ -624,8 +624,8 @@ lives in the shared stylesheet, so the content security policy still allows
 no inline script or style. With script off, a page shows only the panel and
 offers no action. Links and forms keep real `href` and `action` attributes,
 because they are the targets the scripts request. Every action is still
-validated on the server, in the same service code the
-[Admin automation interface](../admin-automation/spec.md) calls; client-side
+validated on the server, in the same view code the
+[Admin automation interface](../admin-automation/spec.md) runs; client-side
 checks are a convenience, never the only guard. The Family portal is not
 gated and keeps working without script
 ([client behavior](#accessibility-and-client-behavior)).
@@ -3574,7 +3574,9 @@ internal field label. **Precedent.** The setup Finishing page
 [#2199](https://github.com/epiphany40223/parishkit/issues/2199).
 
 Internal references stay where the operator looks for them: the System
-logs entries and their download, and the `pk-admin` commands. A page may
+logs entries and their download, and the links and forms of the command
+line's page documents, which carry each record's identifier
+([admin automation](../admin-automation/spec.md#output-documents)). A page may
 still link to the page that explains a record (a task's Background task
 page, an email's page) and say in words what happened.
 
@@ -4309,8 +4311,8 @@ differed by one Family that had left).
 **Shared code.** The labels and the default live in one place,
 `reports/participation.py` (`SCOPE_LABELS`, `SCOPE_CHOICE_LABEL`,
 `DEFAULT_SCOPE`), which translates the two populations' words spelled in
-`reports/population_words.py`; every page, table caption, export and
-pk-admin's `--help` reads them from there, so the Administrator can rename
+`reports/population_words.py`; every page, table caption and export
+reads them from there, so the Administrator can rename
 them in one edit.
 **Precedent.** [#2324](https://github.com/epiphany40223/parishkit/issues/2324).
 
@@ -4708,9 +4710,8 @@ its time keeps that time when it is posted back unchanged.
 The Admin portal [requires JavaScript](#javascript-requirement), so there is
 no no-script fallback. The server stays the authority: one parser
 (`parishkit.stewardship.time_entry`, through the form fields
-`FlexibleTimeField` and `FlexibleTimeListField`) reads every post and every
-`pk-stewardship admin` command that binds the same forms, such as
-[`schedule preview`](../admin-automation/spec.md#schedules-and-configuration).
+`FlexibleTimeField` and `FlexibleTimeListField`) reads every post, from the
+browser or the command line.
 The page script applies the same rules, and one shared table of cases
 (`tests/stewardship/fixtures/time_entry_cases.json`) runs against both, so
 the two cannot drift.
@@ -6406,9 +6407,10 @@ Recorded exceptions to the rule above:
   Family heads and head emails its CSV and XLSX carry. Labels are what the
   PDF is printed for; the CSV is the word processor's merge source
   (Administrator decision, 2026-10-11, on #966).
-- **Census changes JSON Lines (command line only):** `pk-admin export
-  census --format jsonl`
-  ([#463](https://github.com/epiphany40223/parishkit/issues/463)) keeps
+- **Census changes JSON Lines (command line only):** the deprecated
+  `pk-admin export census --format jsonl`
+  ([#463](https://github.com/epiphany40223/parishkit/issues/463);
+  [command only (#2780)](../admin-automation/spec.md#generic-interface)) keeps
   each change's `proposal_id` and `version`. They are not personal data;
   Administrators and Staff already receive them in the page's hidden
   row action fields; and `census resolve` needs them to name the change
@@ -6509,15 +6511,15 @@ with a zone choice. **Precedent.**
 [#1679](https://github.com/epiphany40223/parishkit/issues/1679), replacing
 [#1127](https://github.com/epiphany40223/parishkit/issues/1127).
 
-The command line keeps its own `--timezone` options: a host command has no
-browser, so it uses the parish's zone unless `--timezone` is given (the
-Family test names file, `test families-preview --names`, and the `pk-admin`
-export commands that take it).
+The deprecated commands keep their own `--timezone` options until #2780:
+a host command has no browser, so it uses the parish's zone unless
+`--timezone` is given. Through the generic interface a download's zone is
+its form's own field, given like any other.
 
 **Default format.** Every data export's row puts Export XLSX first; the other
 formats it offers (CSV, PDF, and a page's own such as JSON Lines) follow, so
-CSV stays available wherever it was. A download or `pk-admin` command posted
-or run without a format produces XLSX too. Document downloads keep their own
+CSV stays available wherever it was. A download posted without a format,
+from the page or the command line, produces XLSX too. Document downloads keep their own
 first choice: the Campaign comparison's PDF summary, which is read rather
 than sorted, puts Export PDF first. **Why.** Most
 readers open the file in a spreadsheet, and one rule for every form means no
@@ -6592,8 +6594,10 @@ grants work as before.
 
 The export status address (`/admin/reports/exports/<request>/`) stays as
 the passive status read the button uses. It is also the page for the two
-exports only the command line asks for: the latest-data export
-(`export exact create`) and the chosen-Family test names file. No Admin
+exports only deprecated commands ask for
+([command only (#2780)](../admin-automation/spec.md#generic-interface)):
+the latest-data export (`export exact create`) and the chosen-Family test
+names file. No Admin
 page sends the reader there ([point-in-time downloads](#point-in-time-downloads)).
 **Why.** A separate page took the reader away from the report for a file
 that is usually ready in seconds, and the in-memory exports already

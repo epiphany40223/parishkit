@@ -4,10 +4,12 @@ All administration functionality is rooted under `/admin/` and uses the custom
 ParishKit interface; Django's stock administration site is not exposed as the
 product UI. Authorization is defined by the [overview](../spec.md#actors-and-authorization)
 and enforced on every view, partial endpoint, object query, job, and export.
-The [Admin automation interface](../admin-automation/spec.md) reaches the
-same actions and reads from the host command line, through the same service
-functions, checks and audit; new Admin actions follow its
-[rules for new Admin actions](../admin-automation/spec.md#rules-for-new-admin-actions).
+The [Admin automation interface](../admin-automation/spec.md) reaches every
+page's actions and reads from the host command line through its
+[generic interface](../admin-automation/spec.md#generic-interface)
+(`pages`, `get`, `post`, `help`), which runs the page's own view under the
+same checks and audit; a new Admin page or action needs no command of its
+own ([`AUTO-R-001`](../../automation/spec.md#one-interface)).
 Every Admin page follows the [UX conventions](../ui-conventions/spec.md),
 which have precedence for general, portal-wide UX rules; this specification
 keeps only the rules of its own pages and links the conventions it follows.
@@ -2017,7 +2019,7 @@ Responses statement; the days left are computed from the campaign's dates
 and the snapshot's clock; the failed-task line is one count where the list
 was one query; and the automation notice line is one count where the panel
 was two. Home no longer reads the unreachable-Family count or the off-site
-copy outcome, which the command line's status read still reports. The
+copy outcome. The
 invitation's email is read only for an Administrator in a Testing draft.
 
 Problems that need action (failed background tasks, unacknowledged security
@@ -2522,10 +2524,8 @@ the fifteen-minute backup-key proof and campaign clone seed):
   and System health's
   [Accept this change once](#accept-a-large-parishsoft-change-once), whose
   binding names the refusal and its counts as reviewed (an expired one is
-  "This changed since you looked; review it again").
-  The command line's
-  [configuration requests](../admin-automation/spec.md#schedules-and-configuration)
-  use the same fifteen minutes.
+  "This changed since you looked; review it again"). The command line
+  reaches these previews through the pages, so the same limits hold.
 - **Five minutes** for the delivery-critical actions, whose previews bind a
   live work inventory or a public web address check: the Production
   confirmation token (or sooner, when the campaign's start or close, the
@@ -2947,8 +2947,7 @@ confirmations of one sentence. The dialog shows public settings only: never
 a key, a key's fingerprint or the key field's signed request. Once applied,
 the settings form is redrawn at the applied version, with the status line
 under it saying what was applied. The signed preview, the configuration
-request and its audit are unchanged, and `pk-admin integration preview` and
-`integration confirm` still share the page's review.
+request and its audit are unchanged.
 
 Save with a new key pasted (ParishSoft, Google Workspace mail and Slack) is
 a confirmation in the same dialog
@@ -2979,8 +2978,7 @@ minute. If the check fails, the current key stays in use." Cancel changes
 nothing and keeps the key in its field. Apply posts the page's own form,
 key included, to the same key save as before, without a page load: the
 key is sealed for its installer and staged under the database's intake
-guard, and its selection is queued, exactly as before and as
-`pk-admin integration key replace` does. A refusal at a field then closes
+guard, and its selection is queued, exactly as before. A refusal at a field then closes
 the dialog and marks the field; any other is shown in the dialog. Once the
 key is staged the dialog closes and the page is redrawn in place: the
 status line says the new key is being installed, and the editor says the
@@ -3018,8 +3016,7 @@ then redrawn in place. A switch that would change the loaded ParishSoft
 organization is refused in the dialog with that reason, and nothing
 changes. There is no separate Finish switching page and no Key replacement
 status page (their addresses are gone, with no redirect): the status line
-is the key change's status, and its history stays in the audit log and
-`pk-admin integration key status`. Mail meanwhile waits
+is the key change's status, and its history stays in the audit log. Mail meanwhile waits
 without spending attempts; see the
 [credential installer guide](../../../guides/stewardship-credential-installers.md#replacing-an-integration-key-from-the-web).
 While a ParishSoft, Google Workspace or Slack key change is still being
@@ -3151,7 +3148,7 @@ X25519 key. This page's part:
   with Apple silicon, and the Mac form serves both. Every command on the
   page, at this step and at the challenge step after **Continue**, is
   shown in the chosen form only, swapped in place when the choice
-  changes; `pk-admin` prints every form. The radio group is the disclosure's first control, above step 1,
+  changes. The radio group is the disclosure's first control, above step 1,
   and the challenge step starts with the same group, holding the same
   choice, since the disclosure is not on screen there.
 
@@ -3355,8 +3352,8 @@ X25519 key. This page's part:
   16-character code the command printed."), with its reserved error line
   directly under it, then **Check code and continue** and **Start over**.
 
-  `pk-admin integration backup-key challenge` prints the same challenge
-  line and every form of the proof's commands
+  From the command line, the challenge step's page document carries the
+  same challenge line and the proof's commands
   ([Admin automation](../admin-automation/spec.md#secret-replacement)).
   The code field's refusals below, and its reserved line's room, cover
   each code refusal.
@@ -3484,8 +3481,6 @@ X25519 key. This page's part:
   a repeated confirmation records nothing. A later change, to any key or
   back to an older one, completed after the opened backup, so it is never
   covered and opens a new episode as before (#2637).
-  `pk-admin integration backup-key confirm-opened --fingerprint FP` does
-  the same for the newest backup when it is sealed to `FP`.
 - **What the page says.** It shows the fingerprint of the key in use (the
   configured key, or, before one is configured, the key the newest backup
   used) and says in plain words that: existing backups stay sealed to the
@@ -3537,8 +3532,8 @@ Admin page, help text or the editor offers or mentions them, except history
 (the Activity log and task pages of past runs). Quick updates (delta
 refreshes) were removed in
 [#1147](https://github.com/epiphany40223/parishkit/issues/1147), with the
-`pk-admin refresh status` fields `delta_succeeded_at`, `delta_failed_at`
-and `delta_refresh` (see
+command line's refresh status fields `delta_succeeded_at`,
+`delta_failed_at` and `delta_refresh` (see
 [quick updates removed](../background-processing/spec.md#quick-updates-removed)).
 The page presents a stored schedule without its quick rows; how stored
 quick settings are kept but ignored is in
@@ -3812,8 +3807,8 @@ component's days. Nothing in the list is removed.
   late, Administrators are alerted." See
   [ParishSoft data age and connection](../operations/spec.md#parishsoft-data-age-and-connection).
 
-The command line offers the same schedule, validation and preview (see the
-[automation action inventory](../admin-automation/spec.md#integrations-and-credentials)).
+The command line reaches the same schedule, validation and preview
+through the page ([generic interface](../admin-automation/spec.md#generic-interface)).
 
 ### Ministries page
 
@@ -4038,9 +4033,7 @@ once through the tab's own definer (so it also records
 records `ministry_leaders_exported` with the number of rows and never an
 address or name, its outcome failed when making the file or that last check
 fails. A post that finds nothing to download (a page drawn
-earlier) is refused in plain words. `pk-admin ministries leaders` prints
-the same rows
-([admin automation](../admin-automation/spec.md#schedules-and-configuration)).
+earlier) is refused in plain words.
 
 If the leaders cannot be read, the tab says so in place of its table, and
 it never asks for a reload: like the import table, it
@@ -4057,7 +4050,7 @@ campaign's Ministries and Users is already three tables long; they are for
 Administrators only, as the page is, since Staff see leader counts only on
 Ministry requests (#1594); and they cover only the current campaign's
 Ministries, the only ones the leaders definition covers. A download and a
-`pk-admin` command, optional in the issue, came later
+command-line read, optional in the issue, came later
 ([#2523](https://github.com/epiphany40223/parishkit/issues/2523); the
 Administrator asked for CSV and XLSX on 2026-12-02). After
 checking the tabs (2026-12-02) the Administrator asked for the leaders with
@@ -4685,10 +4678,7 @@ so the server groups the sends by the browser's day; a posted zone it
 cannot use draws no list, only the component's *unavailable* line naming
 the browser's missing time zone. Campaign settings'
 end-date review, which builds the same review with no zone, lists each
-side's sends ungrouped, each as a full browser-local day and time. The
-command line's `schedule show` and `schedule preview` list the same sends
-from now
-([automation](../admin-automation/spec.md#schedules-and-configuration)).
+side's sends ungrouped, each as a full browser-local day and time.
 
 The date-change review reviews and applies in the
 [review dialog](../ui-conventions/spec.md#review-dialog). **Review changes**
@@ -5036,8 +5026,7 @@ such as a test already on its way. The acknowledgment of an uncertain
 earlier test shows below that line when the page is drawn with one or a send
 is refused for one. A send that gets no answer is not repeated, and the line
 says to check the Testing recipient's inbox first
-([Testing recipient](../ui-conventions/spec.md#testing-recipient)). The command line has no
-counterpart: `test sample` tests a saved email.
+([Testing recipient](../ui-conventions/spec.md#testing-recipient)).
 
 On New, a Reminder's Sends **Repeating**
 ([#469](https://github.com/epiphany40223/parishkit/issues/469),
@@ -5109,15 +5098,13 @@ reminders](../background-processing/spec.md#family-invitations-and-reminders)).
 The server checks each date as it checks any reminder, refuses more than 30
 at once, and refuses a repeat whose send time on any date has already passed,
 naming that date and time at Sends. The page script's expansion and the server's
-(`campaigns/recurrence.py`, used by the command line's
-[repeat entry](../admin-automation/spec.md#schedules-and-configuration)) both
+(`campaigns/recurrence.py`) both
 run the shared case table
 `tests/stewardship/fixtures/recurrence_cases.json`. Repeating is offered on New
 only.
 
 The same change also remembers the rule as a **reminder series** holding
-exactly the reminders it adds, as the command line's `"remember": true` does,
-so they can be changed together later. Delivery never reads a series: its
+exactly the reminders it adds, so they can be changed together later. Delivery never reads a series: its
 reminders are planned and sent exactly as they would be without it. The
 server reads the rule from the posted repeat fields and remembers it only
 when it is a valid rule, every added reminder's date in the campaign's zone is
@@ -5156,8 +5143,7 @@ reminder). A series change would add a missed reminder again on its past
 date, so it would send right after Apply. The page refuses that, naming the
 missed reminder's date. Change that reminder on its own, or choose "This and
 following" from a later one. Only the reminder being edited may itself be
-missed, as on the ordinary Edit. The command line keeps its documented
-behaviour for missed reminders.
+missed, as on the ordinary Edit.
 
 The send time is typed in the browser's zone and converted on each date the
 change covers (the unsent reminders from the cut date on), as a repeat's dates
@@ -5168,9 +5154,8 @@ would put another reminder the change adds at or before now (a 9:00 AM
 reminder today moved to 7:00 AM at 8:00 AM), which would send at once: the
 refusal names that reminder's date and new time. Only the reminder being
 edited may move into the past, as on the ordinary Edit. A time and email left
-as shown leave each reminder's own. The server plans the change with the command
-line's [series edit](../admin-automation/spec.md#schedules-and-configuration)
-(`accounts.series_edits.plan`, "this and following" from this reminder, or
+as shown leave each reminder's own. The server plans the change with
+`accounts.series_edits.plan` ("this and following" from this reminder, or
 from the series' first reminder that has not sent): the same cut date, kept
 members, removed and re-added reminders, and series records, and the same
 review, signed preview and confirmation. An in-flight or unknown send still
@@ -5189,8 +5174,8 @@ what happens to the series:
 **Change the repeat** (from
 [#1808](https://github.com/epiphany40223/parishkit/issues/1808), slice 3;
 the defaults below stand until the Administrator changes them) changes a
-series' rule from Edit, as the command line's [series entry](../admin-automation/spec.md#schedules-and-configuration) with a `repeat`
-does. A **Change the repeat** checkbox follows the choice, available while
+series' rule from Edit, through the same series plan with a `repeat`.
+A **Change the repeat** checkbox follows the choice, available while
 "This and following" or "The whole series" is chosen and greyed in place
 while "This reminder only" is (a [conditional
 field](../ui-conventions/spec.md#conditional-fields) that keeps its place,
@@ -5218,7 +5203,7 @@ preview](../ui-conventions/spec.md#schedule-previews), checked as New's
 repeat checks its dates, against the other saved mailings (the series' own
 unsent reminders aside, since the change replaces them). Unlike New's repeat,
 which leaves out a date that does not fit, a new rule must give only dates
-that can be used, as the command line's does: while a date it gives is
+that can be used: while a date it gives is
 outside the campaign, already past, at or before the Initial invitation, at
 the moment of another mailing or past the 30-date limit, while a month is
 skipped for want of its day, or while From is before the first date the
@@ -5244,10 +5229,9 @@ either way. While nothing but a From the scope moved has
 changed, it waits too, with "Change the time, email or repeat to review
 it."; on Edit of a series' reminder the unchanged hint after the button
 reads "Change the date, time, email or repeat to review it." The
-server checks the rule with the command line's own repeat check (1 to 30
-dates, no month skipped) and plans the change with the command line's
-series edit given the new rule (`series_edits.plan`), so the page and the
-command line cannot differ; a refusal (a rule the repeat's own check
+server checks the rule with the shared repeat check (1 to 30 dates, no
+month skipped) and plans the change with the shared series edit given the
+new rule (`series_edits.plan`); a refusal (a rule the repeat's own check
 refuses, one that gives no date or more than 30, a skipped month, a From
 before the first reminder the scope changes, or Change the repeat with
 "This reminder only") is shown at its field, with its code.
@@ -5291,7 +5275,7 @@ directly; the wizard's list has its own Delete.
   words as Edit's own scope. This reminder only removes just this reminder,
   which leaves its series, as deleting it from the list does. The whole
   series removes every reminder of the series that has not sent or been
-  prepared, and the series itself, as the command line's series delete does
+  prepared, and the series itself, through the shared series plan
   (`series_edits.plan`, scope `delete`); its reminders that sent stay as
   ordinary reminders. The review names the series' rule and says so.
 - **Report emails** are not here: a report email's single send is skipped
@@ -6330,13 +6314,8 @@ server keeps the saved rule whatever is posted, and the configuration guard
 refuses any change ([data](../data/spec.md#campaign-families)). The existing
 campaign shows [the legacy rule's words](../data/spec.md#the-existing-campaigns-rule).
 
-**CLI parity.** `campaign create-preview` accepts the same choice as a
-`campaign_families` member of its change document (the data specification's
-shapes; a document that leaves it out takes the page's default, Active
-parishioners) and prints the preview's two counts; `campaign show` prints the
-rule; `campaign preview` refuses a change to it as `invalid` at
-`campaign.campaign_families`
-([admin automation](../admin-automation/spec.md#schedules-and-configuration)).
+**Command line.** The choice is a field of the page's form, reached
+through the [generic interface](../admin-automation/spec.md#generic-interface).
 
 ### Production transition
 
@@ -7046,8 +7025,7 @@ as any unknown address does
 ([not-found pages](../ui-conventions/spec.md#not-found-pages)). The Campaign
 setup menu keeps one **Go live** entry while the campaign is a Testing draft
 or a go-live is in progress, and **Production activation** afterwards. The
-[command line](../admin-automation/spec.md#production-transition-and-withdrawal)
-follows the same two actions.
+command line reaches the same two actions through the page.
 
 **The current Production campaign is unaffected.** All of this exists only
 while the current campaign is a Testing draft going live. While a deployment
@@ -7338,8 +7316,8 @@ In Testing, Pause and resume mail works on the current draft campaign's
 Testing email, with the same reason, preview and confirmation as in
 Production ([#531](https://github.com/epiphany40223/parishkit/issues/531)),
 so an Administrator can stop a rehearsal's email and let it go again
-later. The command line's `send` controls work the same way
-([admin automation](../admin-automation/spec.md#family-email-sends-and-delivery-controls)).
+later. The command line reaches the same controls through the page
+([generic interface](../admin-automation/spec.md#generic-interface)).
 
 - **What it holds.** The same kinds of email as in Production: Testing
   invitations and reminders, submission receipts, report emails (and
@@ -7542,8 +7520,8 @@ in particular not the global work-order lock the sending workers take, so
 watching never slows a send. Every read uses columns the web login already
 reads; there is no schema change.
 
-**Command line.** `pk-admin mail queue` returns the same figures, rows and
-Family send document ([Admin automation](../admin-automation/spec.md#family-email-sends-and-delivery-controls)).
+**Command line.** `get mail_queue` reads the page
+([generic interface](../admin-automation/spec.md#generic-interface)).
 
 #### Family send progress
 
@@ -7830,9 +7808,8 @@ cancelled. The event appears in the Activity log and on the
 Timeline of each skipped Family's occurrence, which names the reason
 "stopped by an Administrator".
 
-**Command line.** `pk-admin send stop-preview` and `pk-admin send
-stop-confirm` run the same preview and confirm functions; see
-[the command line](../admin-automation/spec.md#family-email-sends-and-delivery-controls).
+**Command line.** The page's preview and confirm forms, through the
+[generic interface](../admin-automation/spec.md#generic-interface).
 
 #### Send to the rest
 
@@ -8050,9 +8027,8 @@ itself is recorded and applied as any schedule edit's is, with its own
 events (`configuration_requested`, `schedule_selected` with the old and new
 revisions and the counts it cancelled).
 
-**Command line.** `pk-admin send rest-preview` and `pk-admin send
-rest-confirm` run the same preview and confirm functions; see
-[the command line](../admin-automation/spec.md#family-email-sends-and-delivery-controls).
+**Command line.** The page's preview and confirm forms, through the
+[generic interface](../admin-automation/spec.md#generic-interface).
 
 ### Family email sends
 
@@ -8260,9 +8236,7 @@ else is offered for one, and no bulk action selects one
 
 The Mode and Provider attempts columns of Sent mail are gone: the
 Production and Testing choice below replaces Mode, and the attempt history
-stays on the Mail message page. The command line's `--sort` keeps every
-earlier token, including `mode`, `attempts` and `created` (when the email
-was created), which the page does not offer as headings.
+stays on the Mail message page.
 
 **Filters.** One compact filter bar (one row on a desktop screen; it wraps on
 a phone, without sideways scrolling) holds:
@@ -8594,9 +8568,9 @@ audit event with the number resolved and the number previewed. An
 expired, altered or another Administrator's preview is refused in the
 dialog and changes nothing.
 
-The bulk actions are page-only for now; the shared functions in
-`jobs/delivery_bulk.py` would back an
-[Admin automation](../admin-automation/spec.md) command if one is added.
+The bulk actions' shared functions are in `jobs/delivery_bulk.py`; the
+command line reaches them through the page
+([generic interface](../admin-automation/spec.md#generic-interface)).
 No schema change: they insert the same resolution rows the per-email page
 inserts.
 
@@ -8724,9 +8698,7 @@ from Sent mail's Recipient link; this page is about one email.
    nothing and does not change the Family's code or link; the Family's
    other addresses keep receiving the same mail. The report is audited
    (`recipient_bounce_reported`), and the Refused addresses line near the
-   top of the page shows it the next time the page is opened. Its command
-   line counterpart is
-   [`delivery bounce-report`](../admin-automation/spec.md#operations)
+   top of the page shows it the next time the page is opened
    ([#1211](https://github.com/epiphany40223/parishkit/issues/1211)); see
    [data](../data/spec.md#job-outbox-audit-and-purge-records) for the
    record.
@@ -8896,9 +8868,8 @@ group, unavailable, named by its reason (`aria-describedby`), as
 [prerequisite gates](../ui-conventions/spec.md#prerequisite-gates) require,
 and its fields are never shown; a notice's or Ministry leader email's
 panel shows only its reason line instead ([outcome panel](#outcome-panel)).
-The reasons, each with the code
-[`delivery show`](../admin-automation/spec.md#operations) reports, are read
-in this order, the first that applies:
+The reasons, each with its closed code, are read in this order, the first
+that applies:
 
 | Code | When | The page says |
 | --- | --- | --- |
@@ -8956,13 +8927,9 @@ sent again), with the note listed under Admin evidence and decisions; no
 stale form remains. The decisions other
 campaign work holds stay in view, unavailable, named by its notice (#1331).
 
-The command line offers the same questions: `delivery show` reports the
-panel's `outcome` and each answer's `choice`, `action` and reason code
-(`unavailable`, null when allowed); each choice maps to one `delivery resolve` action or
-`delivery resend`, unchanged. A notice's or Ministry leader email's
-`delivery resolve` takes `note`, `accept` and `confirm_unsent` only; any
-other action, and `delivery resend`, is refused (`denied`), as the page's
-server refuses it (403).
+The command line reaches the same questions through the page's forms
+([generic interface](../admin-automation/spec.md#generic-interface)), and
+the page's server refuses the same answers (403).
 
 #### Refused addresses
 
@@ -8983,8 +8950,7 @@ tables' shared order
 at, Family, Family DUID, Address and Email
 ([#935](https://github.com/epiphany40223/parishkit/issues/935)); the
 refusal's ID is not shown on any page
-([no Technical details panes](../ui-conventions/spec.md#no-technical-details-panes)), though
-the command line can still sort by it (`--sort id`). The Family's name is
+([no Technical details panes](../ui-conventions/spec.md#no-technical-details-panes)). The Family's name is
 read as Sent mail reads it (the latest ParishSoft data, the same
 snapshot the Family sort reads, for the shown page only, at most two small
 queries) and shows "Not in current
@@ -9259,7 +9225,7 @@ it. An address with no user cannot sign in, so deleting a user is how
 access is removed; there is no explicit-deny entry and no hosted-domain rule.
 Delete is also the emergency switch for a compromised account. Disabling one
 recorded Google identity (`PortalUser.disabled`) is retired as an action: no
-page, `pk-admin` command or operator command sets it, and none did before the
+page, command-line form or operator command sets it, and none did before the
 revamp. Sign-in still refuses an identity whose flag is already set, and the
 [upgrade preview](../operations/spec.md#users-upgrade-from-sign-in-rules)
 lists such identities.
@@ -9287,7 +9253,7 @@ recorded identity has none.
 
 Every deployment past initial setup holds users once the users release
 starts (startup refuses sign-in rules), so the page has no Upgrade preview
-panel; `pk-admin users preview-upgrade` and `upgrade-users --preview` show
+panel; `upgrade-users --preview` shows
 the [users upgrade](../operations/spec.md#users-upgrade-from-sign-in-rules)
 preview before it.
 
@@ -9555,8 +9521,6 @@ does: it only reads history, so it still answers during a restore review.
 A sign-in ends the browser's earlier session in the same transaction, so
 that end ("Earlier session ended", replaced by a new sign-in) is listed as
 happening just before the sign-in in both sort directions.
-`pk-admin users timeline` prints the same lines
-([Admin automation](../admin-automation/spec.md#users-and-follow-up)).
 
 #### User timeline Family part
 
@@ -9644,9 +9608,9 @@ the demoted reader could no longer make). The change builder refuses it at
 Review and Delete, and the configuration request's own transaction refuses
 it again against the request's base. Both guards are Python's: SQL's
 activation check keeps an Administrator but cannot tell who asked, so the
-own-Administrator guard has no SQL counterpart. The `pk-admin users` commands
-act as the Administrator who approved the automation session and apply the
-same guard. A user change asks for no
+own-Administrator guard has no SQL counterpart. From the command line the
+same page acts as the Administrator who approved the automation session,
+under the same guard. A user change asks for no
 dialog beyond Delete's; this is the accepted low-friction policy of the
 [identity security policy](../architecture/spec.md#identity-and-session-security).
 The audit records the actor, the target email, the Name and role before and
@@ -9856,9 +9820,8 @@ Testing notice, its pause refusal, its guard and its audit are unchanged,
 and the signed review records the marker only to word an Apply's refusal.
 One import adds at most 100 users, the same as one email Apply's limit, so
 the email step covers every imported leader. The import and the email
-request keep their own audit events, and the command line keeps its two
-commands, `users import-leaders --confirm` and then `users email-leaders`
-([admin automation](../admin-automation/spec.md#users-and-follow-up)).
+request keep their own audit events, and the command line reaches both
+through the pages.
 One Apply for both is not built: the email review reads, and its guard
 admits, only Ministry leader users, which the imported leaders become only
 once the import is applied, so a single Apply would need a schema change.
@@ -9956,8 +9919,7 @@ and it pages and refreshes in place. Its bulk bar is the shared one:
 **Email selected** is available only while a row is ticked, and the
 bar's reserved reason line says why when it is not, so ticking a row moves
 nothing. There is deliberately no Email all button: the Administrator
-chooses the leaders to email (`pk-admin users email-leaders --all` still
-plans every leader). With no Ministry leader user, the table says so and
+chooses the leaders to email. With no Ministry leader user, the table says so and
 the button is unavailable. The section shows nothing to email while there
 is no current campaign with Ministries, or the current campaign is archived (its
 leaders no longer sign in to work it, #527); its line says why.
@@ -10044,11 +10006,8 @@ the same function, so no form supplies them, and it records the
 `user_leader_emails_requested` audit event with the count. The signed
 review binds the Testing recipient only by its digest, never the address
 (the review is signed, not encrypted); Apply refuses the review as changed
-when the current Testing recipient's digest differs. On the command
-line it is `pk-admin users email-leaders`
-([admin automation](../admin-automation/spec.md#users-and-follow-up),
-[#1622](https://github.com/epiphany40223/parishkit/issues/1622)), through
-the same functions and guard.
+when the current Testing recipient's digest differs
+([#1622](https://github.com/epiphany40223/parishkit/issues/1622)).
 
 Rejected: emailing every ParishSoft leader, users or not (access needs an
 explicit user), putting request details in the email, sending at import or
@@ -10061,8 +10020,8 @@ The release that introduces users converts the old sign-in rules once, as the
 describes. Before that release, the Portal users page showed a read-only
 **Upgrade preview** panel with exactly what the conversion would do, so the
 Administrator could add any missing address first; with the users release
-the page shows only users, and `pk-admin users preview-upgrade` and
-`upgrade-users --preview` keep the preview.
+the page shows only users, and `upgrade-users --preview` keeps the
+preview.
 
 ### Signed-in sessions
 
@@ -10103,9 +10062,9 @@ session, a command session and an unknown session are refused. The ending is the
 [session ending](../architecture/spec.md#identity-and-session-security),
 whose actor is the person signed out, and `admin_session_signed_out` records
 the Administrator as actor with the same session as subject; both are in
-[sign-in activity](#sign-in-activity). Signing out has no command-line
-counterpart (the route-parity ledger lists it as session chrome); the
-operator's offline recovery still signs everyone out.
+[sign-in activity](#sign-in-activity). Signed-in sessions is an
+[excluded page](../admin-automation/spec.md#excluded-pages) for the command
+line; the operator's offline recovery still signs everyone out.
 
 ## Manual ParishSoft refresh
 
@@ -10358,17 +10317,9 @@ Notes on the sections:
 
 ### Data to fix command and downloads
 
-- **Command line** ([#463](https://github.com/epiphany40223/parishkit/issues/463)):
-  `pk-admin report data-to-fix` mirrors the page through its own functions,
-  admitting as the page does with any session scope. It prints
-  `campaign_id` and, under `sections`, one key per section the session's
-  role may see
-  (`form_cannot_open`, `refused_addresses`, `unreachable_families`,
-  `census_changes`, `roster_changes`), each with its count (and
-  `families` for refused addresses) or `unavailable` with the page's
-  reason, counts only, and records the page's view event. The
-  [admin automation coverage](../admin-automation/spec.md#operations) lists
-  it.
+- **Command line:** `get` reads the page
+  ([generic interface](../admin-automation/spec.md#generic-interface)),
+  with any session scope, and records the page's view event.
 - **No download.** The page offers no export of its own. Each detail page
   keeps its own downloads (Census changes and the directory offer CSV, XLSX
   and PDF); Refused addresses and Families the form cannot open offer none,
@@ -10493,7 +10444,7 @@ the worklist. The file's columns are Member, Member DUID, ParishSoft status,
 Family, Family DUID, Ministry, Request, Stage, Decision (with a Ministry
 request's outcome, "Ignored: Stayed in the Ministry"; "To review" for a
 request nobody has decided yet, the Stage's own words, in every format and
-for every role, `pk-admin followup export` included:
+for every role:
 [#2412](https://github.com/epiphany40223/parishkit/issues/2412), the
 Administrator, 2026-11-09), Reviewer's value,
 Replaced by a later response, Entered by, Entered at and Last contact
@@ -10786,8 +10737,8 @@ they were Status: New, In progress and Resolved). Done needs an Outcome, and a
 request the ParishSoft roster already shows reads "Done automatically". A
 request recorded as Assigned before this decision reads as Not contacted
 (that state only ever meant "has an assignee") until its next save stores the
-chosen status with no assignee; until then an explicit `new` filter on the
-command line does not match it, while `unresolved` (Not done) and `any` do.
+chosen status with no assignee; until then an explicit `new` filter does
+not match it, while `unresolved` (Not done) and `any` do.
 Past history entries keep the assignment they recorded. The data model
 keeps the unused column and state, as described in
 the [data specification](../data/spec.md#follow-up-records).
@@ -11006,10 +10957,6 @@ by a later response, Entered by and Entered at after Reviewer's value
 leaves them blank, as their page never shows them. Its menu entry's count
 stays Ministry requests' own (To review); Home's
 [Next steps](#home-page) give the count of the To enter by hand Stage.
-`pk-admin report roster`, `export roster` and `followup roster-bulk` keep
-their meaning and their `--show todo|all` choice over the same rows, until
-the commands are renamed
-([#1688](https://github.com/epiphany40223/parishkit/issues/1688)).
 
 The [Ministry change summary](../reports/spec.md#ministry-change-summary)
 does not show the tick: its stored export cannot carry it without replacing
@@ -11650,8 +11597,9 @@ actions have landed.
   a status fragment that records no audit row and does not extend the
   session, and it pauses while the tab is hidden. Only opening the page
   records an audited `system_health_viewed` event. The fragment
-  (`system_health_status`) and each action's route are listed in the
-  automation spec's [action inventory](../admin-automation/spec.md#operations). Each action's preview,
+  (`system_health_status`) and each action's route are reached from the
+  command line like any page's
+  ([generic interface](../admin-automation/spec.md#generic-interface)). Each action's preview,
   confirmation and progress appear in place, through the shared
   [in-place controls](../ui-conventions/spec.md#in-place-controls), so the page never reloads or
   moves the reader to the top.
@@ -11671,13 +11619,11 @@ actions have landed.
   action's preview starts, which the actions below describe.
 - **Shared service code.** A new service module,
   `parishkit.stewardship.system_health`, holds one read model
-  (`SystemHealth`, with the defined `to_document()` projection that the
-  [read models](../admin-automation/spec.md#read-models) rule requires) and
-  one function for each action, each taking an
+  (`SystemHealth`) and one function for each action, each taking an
   [`AdminCaller`](../admin-automation/spec.md#caller-seam). The view only
-  parses the form and renders the read model. The matching commands call
-  the same functions, so the page and the command line cannot disagree about
-  what is allowed.
+  parses the form and renders the read model, and the command line runs
+  that view, so the page and the command line cannot disagree about what
+  is allowed.
 
 ### Health dashboard
 
@@ -11913,19 +11859,13 @@ problem kind: its home tile, its severity (error or warning), its summary
 words, its sentence (one shared template, as today), its action, and the
 CRITICAL operational events it accounts for. The table above is its
 content. `find_problems` returns each problem with its severity and tile,
-in registry order, so the page, Home and the `system health` command
-cannot disagree.
+in registry order, so the page and Home cannot disagree.
 
 - **One home tile.** A problem appears in exactly one tile, except a
   grouped process problem (#686), which is split by subject for the page
   only: its `mail-dispatch` subjects go to Mail, the rest to Version and
   services, each part with the same sentence naming its own subjects. Home
   and the announcement keep the single grouped sentence.
-- **The command.** The `system health` document gains `severity` and
-  `tiles` for each problem. `tiles` lists the tiles that show it, in page
-  order: one tile for most problems, and both tiles for a grouped process
-  problem whose subjects the page splits. The document still lists such a
-  problem once, as Home does.
 - **New kinds.** `workgroup_missing` (an error while Reminders are
   scheduled, otherwise a warning), and the warnings
   `backup_key_mismatch`, `backup_request_failed` and `offsite_missing`
@@ -11960,16 +11900,11 @@ cannot disagree.
     checked" as a warning line (`backup_key_unchecked`, Home's alone)
     instead of failing. That line links no tile, since the page it would
     open cannot be shown.
-  - The `system health` document gains no member for them: the unknown
-    WorkGroup's name is never part of it, and a failed request's status is
-    the document's `backup_request`.
   - **What waiting cannot clear.** `offsite_missing` needs an
     Administrator, and `backup_request_failed` the server operator, a
     newer request or (when it failed or did not finish) the next nightly
-    backup, hours away, so `system health --watch` stops once only they
-    remain
-    (`WAIT_CANNOT_CLEAR` in `system_health.py`; see the
-    [automation guide](../../../guides/stewardship-admin-automation.md#watching-and-errors)).
+    backup, hours away, so a command-line watch of the page stops once
+    only they remain (`WAIT_CANNOT_CLEAR` in `system_health.py`).
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to
@@ -12279,8 +12214,7 @@ requests 1206, 1210 and 1213 have merged.
 1. **Registry.** The problem registry, severity and tiles in
    `find_problems`, the new kinds and their facts, the backup key rule,
    Home's fallback when the key cannot be checked, the shared banner words
-   and mappings, and `severity` and `tiles` in the `system health`
-   command's document. The page and Home look as before, except that the
+   and mappings. The page and Home look as before, except that the
    new kinds appear. pk-local: Home and the page with each new kind.
 2. **Frame**, in two parts:
    - **2a, the line.** The overall status line with its Not current state
@@ -12827,19 +12761,15 @@ checks.
   actor and its request, signal, acceptance or switch row as subject, in the
   same transaction as the change. Its context holds only `outcome`, and each
   event type gets a `log_descriptions` sentence.
-- **Command line:** each action and the page's read have a command that
-  calls the same service function, listed once in the automation spec's
-  [action inventory](../admin-automation/spec.md#operations). They follow
-  ADM-11's
-  [rules for new Admin actions](../admin-automation/spec.md#rules-for-new-admin-actions)
-  and
-  [fresh-gated actions](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line):
-  automation may run all four.
+- **Command line:** each action and the page's read are reached through
+  the [generic interface](../admin-automation/spec.md#generic-interface),
+  and as
+  [fresh-gated actions](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line)
+  automation may run all four, with `--yes`.
 - **Schema order with ADM-11:** ADM-11 PR 5, which added
   `stewardship_automation_fresh_v1`, has landed, and no ADM-13 action was
   built before it, so its migration amended no ADM-13 guard. Each action's SQL
-  guard admitted automation sessions from the start, and its route and
-  command land with it. Since migration 0114
+  guard admitted automation sessions from the start. Since migration 0114
   ([#1547](https://github.com/epiphany40223/parishkit/issues/1547)) the guards
   no longer check a sign-in's age; they call that helper only to require a
   command session's live full-scope automation session.
@@ -13131,12 +13061,11 @@ confirmations cannot both clear a halt.
 binding names the halt; a repeated confirmation returns the first clear.
 
 **Audit:** `mail_halt_cleared`, with the clear signal as subject (and from
-the command line `admin_cmd_system_mail_clear`). Requesting a mailbox check
+the command line `admin_cmd_post`). Requesting a mailbox check
 records no audit event, as opening any other preview records none.
 
-**Command line:** `system mail-clear-preview` and `system mail-clear
---token …` (see the automation spec's
-[action inventory](../admin-automation/spec.md#operations)).
+**Command line:** the page's preview and confirm forms, through the
+[generic interface](../admin-automation/spec.md#generic-interface).
 
 **Not changed:** outage pauses and Gmail limit holds still lift by
 themselves, and recreating `mail-dispatch` on the server still clears a
@@ -13299,11 +13228,10 @@ page. The examples are part of the preview, drawn with it, so nothing
 appears or moves after it.
 Example names never appear in a log line, an audit context, the refusal's
 log entry or a notice. Opening the preview records no event (see
-**Audit** below); the preview's command prints the counts and the example
-Family DUIDs (`examples`, by count) without names, as the automation
-spec's
-[personal data rule](../admin-automation/spec.md#personal-data-on-the-command-line)
-requires.
+**Audit** below); the preview shows the counts and the example Family
+DUIDs without names, which the command line may print under the
+automation spec's
+[personal data rule](../admin-automation/spec.md#personal-data-on-the-command-line).
 
 **Where it appears.** In the [ParishSoft refresh tile](#health-tiles)'s
 details, directly after the refused change's counts table that ends its
@@ -13373,7 +13301,7 @@ active; and the refusal is not a tenant mismatch.
 **Confirmation:** the tick box, then confirm.
 
 **Audit:** `source_drop_accepted` naming the acceptance, and from the
-command line also `admin_cmd_system_refresh_accept`, plus the manifest
+command line also `admin_cmd_post`, plus the manifest
 record above. Accepting is the Administrator's answer to the refusal, so in
 the same transaction it acknowledges the refusal's own CRITICAL
 `source_destructive_change` entry in the
@@ -13408,8 +13336,8 @@ switch stays set until it is cleared.
    thresholds go back to INFO, so DEBUG records stop. Online processes
    read the switch right after they connect to the database at startup, and
    again with each [service status record](#service-status-records) (every
-   60 seconds). One-shot commands that reach the database (`pk-admin`
-   commands, `health`, `smoke`, the backup worker and the other operator
+   60 seconds). One-shot commands that reach the database (`pk-admin`,
+   `health`, `smoke`, the backup worker and the other operator
    commands) read it when they connect. In practice every new database
    connection reads it. A process started without the setting never reads
    it, because the switch can only turn debug logging off. The read
@@ -13478,7 +13406,7 @@ and the switch is not already set.
 **Confirmation:** a confirm button. Nothing typed.
 
 **Audit:** `debug_logging_turned_off`, and from the command line also
-`admin_cmd_system_debug_off`. Each process's WARNING log line records when
+`admin_cmd_post`. Each process's WARNING log line records when
 it applied the switch.
 
 **Clearing the switch.** Clearing it lets processes started with the
@@ -13507,7 +13435,7 @@ information; confirming clears
 the switch (`cleared_by` `administrator`, the Administrator recorded), under
 the [shared rules](#shared-rules-for-health-actions), and records
 `debug_logging_allowed` naming the switch (from the command line also
-`admin_cmd_system_debug_allow`, `pk-admin system debug-allow`). Each step is
+`admin_cmd_post`). Each step is
 answered in the dialog. A repeated
 confirmation returns the switch already cleared; one another Administrator
 or the server operator cleared first is refused as stale. It is not drawn
@@ -13776,7 +13704,7 @@ Only Admins access the combined log screen. It supports:
   entry has one. An absent icon leaves its slot empty. Only the page reads
   this, for its own entries, in one statement that takes at most two
   entries per correlation from each log through its correlation index; the
-  download and the command line's `logs list` skip it. Each filter travels in a POST body
+  download skips it. Each filter travels in a POST body
   like the form's and applies
   [in place](../ui-conventions/spec.md#in-place-controls): the filter form above then shows the
   filters applied ("Filter by identifier" opened), and focus returns to the
@@ -13953,8 +13881,7 @@ one out.
 The Activity choice offers seven more groups after Sign-in activity, in this
 order ([#953](https://github.com/epiphany40223/parishkit/issues/953),
 [#1403](https://github.com/epiphany40223/parishkit/issues/1403)). Each
-group is a closed list of types kept in one place, `audit.log_rows.ACTIVITY_TYPES`,
-which `pk-admin logs --activity` shares. Every member is a type the system
+group is a closed list of types kept in one place, `audit.log_rows.ACTIVITY_TYPES`. Every member is a type the system
 writes: an audit `Action`, a directly written audit type, a trigger-built type
 whose closed states `audit.log_descriptions.BUILT_TYPES` lists, or an operational
 entry on the log-writer manifest. Every written type is either in a group or
@@ -14073,7 +14000,8 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   `family_link_population_extended`) and the portal closed for maintenance
   (`family_maintenance_started`, `family_maintenance_ended`).
 - **Refused input** (`refused_input`, operational entries only): every
-  refused Admin page request and `pk-admin` command (`admin_input_refused`;
+  refused Admin page request, from the browser or the command line
+  (`admin_input_refused`;
   see [Admin input refusals](../operations/spec.md#admin-input-refusals)).
   Its explanation is read from the entry's closed reason code through
   `log_descriptions` and `log_details`, never from stored message text: the

@@ -2484,8 +2484,8 @@ and in Production. A send is what the Mail queue's
 calls one: one revision of one invitation or reminder schedule of the
 current campaign, in the current mode and, in Production, the current
 Production cycle. The panel's
-[Stop this send](../admin-portal/spec.md#stop-this-send) and
-`pk-admin send stop-confirm` record a stop. Whoever may pause live delivery
+[Stop this send](../admin-portal/spec.md#stop-this-send) records a stop,
+from the browser or the command line. Whoever may pause live delivery
 may stop a send, and nobody else: the same Administrator capability, and in
 SQL the same live-session and authority check as the pause control.
 
@@ -2592,8 +2592,8 @@ sends again by itself. Only a change that moves the stopped schedule
 afterwards emails them: [Send to the rest](#sending-a-stopped-send-to-the-rest),
 the way the Mail queue offers. Dates and mail schedules shows a stopped
 schedule that prepared any email as sent and read-only, so the only other
-change that moves it is a schedule change recorded with `pk-admin schedule
-confirm`. A send stopped before any of its emails was prepared has no work
+change that moves it is a schedule change recorded through the schedule
+change's own confirmation. A send stopped before any of its emails was prepared has no work
 there, so that page shows it "Not sent yet" and it can still be edited like
 any schedule whose time has passed; saving an edit that changes its date or
 time is a third such change, at the time the edit gives (while it waits to
@@ -2637,8 +2637,8 @@ it stopped too.
 
 **What is not carried.** A change of date or time makes a new send, as
 [Stopping a Family send](#stopping-a-family-send) describes: Send to the
-rest's own change, a schedule change recorded with `pk-admin schedule
-confirm`, and an edit on Dates and mail schedules that moves the
+rest's own change, a schedule change recorded through its own
+confirmation, and an edit on Dates and mail schedules that moves the
 schedule. These are the deliberate ways to send it again. A removed
 schedule has no new revision to carry a stop to.
 
@@ -2699,11 +2699,11 @@ to the Families whose invitation came before its new time.
 ### Sending a stopped send to the rest
 
 The Mail queue's
-[Send to the rest](../admin-portal/spec.md#send-to-the-rest) and
-`pk-admin send rest-confirm` send a stopped Family send to the Families it
+[Send to the rest](../admin-portal/spec.md#send-to-the-rest) sends a
+stopped Family send to the Families it
 skipped ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)).
-They do not reopen the stopped revision: a stop is permanent, and the
-database refuses new work of a stopped send. Instead they make a new
+It does not reopen the stopped revision: a stop is permanent, and the
+database refuses new work of a stopped send. Instead it makes a new
 revision of the same schedule, due at once (**The new time**, below),
 through the ordinary
 [schedule replacement](#schedule-replacement-and-removal). So the same
@@ -2749,8 +2749,7 @@ every stop has been sent to the rest, older reasons describe a control no
 longer shown. The offer stops at the first ready send and reads each send's
 counts only as far as its state needs: the panel's own counts when it is
 the panel's send, and the Families owed only once no earlier state
-applies. The preview and `pk-admin send rest-preview` make the same
-choice, then read that send in full; the preview names the send, and its
+applies. The preview makes the same choice, then read that send in full; the preview names the send, and its
 signed binding names the stopped revision, which the confirmation
 rechecks.
 
@@ -2808,10 +2807,10 @@ the schedule changes: its email and kind stay.
   reminder that belongs to a remembered series leaves it, as any reminder
   moved off its rule's dates does.
 
-**One schedule change.** The preview builds the same change document as
-`pk-admin schedule preview` (`{"schedules": [{"id", "date", "time"}]}`),
-through the same forms, review and signed intent, and the confirmation
-records it as `schedule confirm` does (`admin_editing.confirm_intent`):
+**One schedule change.** The preview builds the same change document as a
+schedule change (`{"schedules": [{"id", "date", "time"}]}`), through the
+same forms, review and signed intent, and the confirmation records it as a
+schedule change's confirmation does (`admin_editing.confirm_intent`):
 
 - it is refused, with the review's own counts, while work of the stopped
   revision blocks a replacement (an email being handed over or not sure it
@@ -2827,13 +2826,13 @@ records it as `schedule confirm` does (`admin_editing.confirm_intent`):
   with the rule's words and nothing to confirm;
 - the confirmation is
   [fresh-gated](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line)
-  as `schedule confirm`'s privileged path is (`confirm_intent` with
+  as a schedule change's privileged path is (`confirm_intent` with
   `privileged`): from the command line it holds the automation session
   `FOR SHARE` under the work lock and records `automation_fresh_gate`,
   and a repeat of a recorded confirmation passes the same check without
   recording it again;
 - the confirmation rechecks the applied configuration and the campaign's
-  work fingerprint under the work lock, as `schedule confirm` does, and,
+  work fingerprint under the work lock, as a schedule change's does, and,
   in the request's own transaction, that the schedule's current revision
   is still the stopped one and due, the stop is still in force, no email
   of it is still going out or not sure it arrived, the mode and campaign
@@ -3076,7 +3075,7 @@ schedule rule is unchanged in the review, the validator and the database:
   new words), the panel's Held label ("Held: invitation not sent yet,
   failed, stopped or not sure it arrived") and
   `admin_delivery_control.rest_prompt_lines` (the same lines at the
-  `send rest-confirm` prompt).
+  deprecated `send rest-confirm` prompt, until #2780).
 
 **Tests.**
 
@@ -3135,8 +3134,6 @@ schedule rule is unchanged in the review, the validator and the database:
     its email's text changed (the stop carried), then Send to the rest:
     one minute before the original due time, the new text, and only the
     Families the stop skipped;
-  - `pk-admin send rest-preview` and `send rest-confirm` give the same
-    `send_at`, reason, counts and prompt lines as the page.
 - Browser fixtures (`tests/stewardship/browser/send_progress_components.py`):
   the offer's `rule` state with its new words; the preview's `rule`
   reason stays.
@@ -3275,8 +3272,8 @@ under its own compiled owner:
   limit and a stopped mail sender hold or retry it as they do
   Administrator notices, and a lost provider answer leaves it
   "Not sure it arrived": it is never resent automatically or from its
-  Mail message page. An Administrator settles it from evidence there, or
-  with `pk-admin delivery resolve`, as an
+  Mail message page. An Administrator settles it from evidence there, as
+  an
   [Administrator notice](#critical-errors-and-notification) is settled:
   marked delivered (`accept`) or recorded as not sent (`confirm_unsent`),
   each with its evidence note and audited
@@ -3535,8 +3532,8 @@ Slack/logs remain. Sensitive values and full free text never enter Slack.
 An alert or security notice email whose provider answer is lost stays
 `delivery_unknown` and is never sent again, automatically or by an
 Administrator. An Administrator settles it from evidence on its
-[Mail message page](../admin-portal/spec.md#outcome-panel), or with
-`pk-admin delivery resolve`: marked delivered (`accept`) or recorded as
+[Mail message page](../admin-portal/spec.md#outcome-panel): marked
+delivered (`accept`) or recorded as
 not sent (`confirm_unsent`), each with its evidence note and audited, as
 the [delivery resolution](#family-invitations-and-reminders) of any email
 ([#2295](https://github.com/epiphany40223/parishkit/issues/2295)). Until

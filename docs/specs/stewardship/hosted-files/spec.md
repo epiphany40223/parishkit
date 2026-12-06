@@ -591,10 +591,9 @@ placeholder reference mentions `{{ file.<slug> }}` and links to this page.
   deleted.
 - **Housekeeping**: there is no staging area and no scheduled cleanup job.
   The orphan sweep under the storage lock is the only cleanup.
-- **Command line**: `pk-admin files list`, `files delete` and `files rename`
-  give an Administrator session the library, deletion and rename with the same
-  in-use refusals (see the
-  [action inventory](../admin-automation/spec.md#action-inventory)).
+- **Command line**: the library, deletion and rename are reached through
+  the page, with the same in-use refusals; deletion needs `--yes` (see the
+  [generic interface](../admin-automation/spec.md#generic-interface)).
 
 ## Security considerations
 

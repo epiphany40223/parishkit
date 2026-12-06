@@ -137,8 +137,9 @@ guarded Admin web workflow.
 
 The host-only [Admin automation interface](../admin-automation/spec.md)
 (`pk-stewardship admin`) reaches Admin portal actions from inside the web
-container through the same service layer, authorization and audit as the
-pages. It is neither a public API nor a network listener.
+container by running the pages' own views in process, under the same
+authorization and audit as the pages. It is neither a public API nor a
+network listener.
 
 ## Configuration and secrets
 
@@ -282,7 +283,7 @@ exists only in the LOCAL deployment profile. An
 [automation session](../admin-automation/spec.md#automation-sessions) is not
 an authentication exception: an Administrator approves it from a live Admin
 session, and it then acts as that Administrator, including for
-[privileged commands](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line),
+[privileged actions](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line),
 until it expires (at most 30 days) or is revoked.
 
 If an external account rename/deactivation leaves no usable Admin login, an

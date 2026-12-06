@@ -304,7 +304,9 @@ left switched off:
 4. **Command-line parity**: `pk-admin census update-check`,
    `update-plan`, `update-confirm` and `update-rerun`, with `census review
    --decision accepted`
-   ([#1755](https://github.com/epiphany40223/parishkit/issues/1755)).
+   ([#1755](https://github.com/epiphany40223/parishkit/issues/1755));
+   deprecated since the generic interface (#2777) and removed by
+   [#2780](https://github.com/epiphany40223/parishkit/issues/2780).
 
 Slice 2 needs no schema, so it was delivered first.
 
@@ -348,6 +350,15 @@ specification](../../specs/stewardship/admin-automation/spec.md) for
 [#463](https://github.com/epiphany40223/parishkit/issues/463). It is
 post-launch work outside the phase and gate sequence. Each item is one pull
 request with independent review and full CI; normal CI stays credential-free.
+
+**Twin work retired (Administrator, 2026-12-06,
+[#2777](https://github.com/epiphany40223/parishkit/issues/2777)).** The
+per-page commands ("twins") are replaced by one generic interface over the
+Admin views, as the ParishKit-wide
+[admin automation spec](../../specs/automation/spec.md) requires. Items 1
+to 13 below are the history of the twin build: those landed stay until
+item 16 removes them, and the unbuilt parts of items 9, 11 and 12 are
+retired, not built. Items 14 to 16 are the new work.
 PR 2 and PR 5 (items 3 and 6) change the schema through forward migrations
 under the [post-launch schema
 policy](../../specs/stewardship/operations/spec.md#post-launch-schema-policy),
@@ -355,9 +366,7 @@ as the specification's [schema
 impact](../../specs/stewardship/admin-automation/spec.md#schema-impact) states;
 any other schema need amends the specification first. The specification's
 [delivery plan](../../specs/stewardship/admin-automation/spec.md#delivery-plan)
-owns each PR's scope and dependencies, its [extractions by
-PR](../../specs/stewardship/admin-automation/spec.md#extractions-by-pr) the
-view-to-service moves, and its [testing
+owns each PR's scope and dependencies, and its [testing
 requirements](../../specs/stewardship/admin-automation/spec.md#testing-requirements)
 the tests; items here only name them.
 
@@ -397,6 +406,24 @@ the tests; items here only name them.
 12. **PR 11, users and follow-up.** Users, rules (including the high-impact
     changes), assignments, chairpersons, acknowledgements and follow-up.
 13. **PR 12, go-live and withdrawal.** The go-live sequence and withdrawal.
+14. **Generic interface specification**
+    ([#2778](https://github.com/epiphany40223/parishkit/issues/2778)). The
+    top-level [admin automation spec](../../specs/automation/spec.md) and
+    the rewrite of the Admin automation specification; docs only, for the
+    Administrator's review before any code. Tests: Markdown lint and the
+    traceability test.
+15. **`pages`, `get`, `post` and `help`**
+    ([#2779](https://github.com/epiphany40223/parishkit/issues/2779)). The
+    shared dispatcher, extractor and discovery in `src/parishkit` with
+    Stewardship's session adapter, Django session reuse, the extraction
+    guard test and the operator guide section; deletes the route-parity
+    ledger and its test. Needs item 14 approved. Security-focused review.
+16. **Retire the twins**
+    ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). The
+    inventory of commands and their callers, then deletion pull requests
+    by area for the commands, read models, catalog, tests and guide
+    sections. Needs item 15 merged. Scheduled now, not after the second
+    parish's campaign.
 
 ### ADM-12: Admin navigation overhaul
 
@@ -465,8 +492,8 @@ PR's scope.
 Dependencies: the System menu group and its URLs come from ADM-12 (#522,
 NAV-2 and NAV-6), and PR 2 follows them. The commands need ADM-11's read
 models (ADM-11 PR 3) and fresh-gate acceptance (ADM-11 PR 5). Until those
-land, each ADM-13 PR records its command as a pending exemption in the
-[action inventory](../../specs/stewardship/admin-automation/spec.md#action-inventory).
+landed, each ADM-13 PR recorded its command as a pending exemption in the
+action inventory, which the generic interface (#2777) retired.
 ADM-13's SQL guards are written without the automation clause; ADM-11 PR 5's
 migration amends those already installed, and a guard installed after it
 includes the clause from the start. The Administrator's
@@ -571,8 +598,8 @@ tracked on #530.
   reopen/archive subset of ADM-06, ADM-09, or ADM-10 destructive/external-write
   workflows.
 - ADM-11 is outside the review gates: each of its pull requests gets an
-  independent review, and PR 2, PR 5 and PR 10 (items 3, 6 and 11)
-  security-focused ones.
+  independent review, and PR 2, PR 5, PR 10 and #2779 (items 3, 6, 11 and
+  15) security-focused ones.
 - ADM-12 is outside the review gates: each of its pull requests gets an
   independent review.
 - ADM-13 is outside the review gates: each of its pull requests gets an

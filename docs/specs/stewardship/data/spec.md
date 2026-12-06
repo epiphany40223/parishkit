@@ -258,7 +258,7 @@ leaves are commitments of time and talent, so both apply to it (the
 Administrator,
 [#2293](https://github.com/epiphany40223/parishkit/issues/2293),
 2026-10-27). For Stewardship 2027 it runs from January 1 to December 31,
-2027. Every page, help text, review and `pk-admin` output calls it that:
+2027. Every page, help text and review calls it that:
 **Commitment period start** and **Commitment period end**, with **Pledge
 funds** for the funds pledges are matched on. It was called the "upcoming
 financial period"; "stewardship year" was rejected because the period need
@@ -273,16 +273,15 @@ period still exists only while Financial stewardship is enabled.
 - **Validation.** The commitment period starts after the campaign ends: a
   start on or before the campaign end date is refused, at the field, on
   Campaign settings, on Dates and mail schedules (including a live
-  campaign's end date) and through `pk-admin`. The pages' form error carries
-  the code `commitment_before_campaign_end`; `pk-admin` reports it as
-  `invalid` at the field, as it reports every field error but a missing
-  value. The rule is judged only when the campaign end date or the
+  campaign's end date) and so from the command line. The pages' form error
+  carries the code `commitment_before_campaign_end`, which the command line
+  reports as `invalid` at the field. The rule is judged only when the campaign end date or the
   commitment period start changes. This replaced the overlap confirmation,
   which let a period that overlapped the campaign be saved once confirmed.
   Configurations saved before keep their stored `overlap_confirmed` value
   (so a campaign saved with a confirmed overlap still saves its other
-  changes), and new saves store `false`; `pk-admin` documents that still
-  carry the retired member are accepted and it is ignored.
+  changes), and new saves store `false`; the deprecated commands' documents
+  that still carry the retired member are accepted and it is ignored.
 - **Pledges** are matched by `pledgeStartDate` inside the commitment
   period, as before ([Financial stream](../review-pipeline/spec.md#financial-stream)).
 - **Ministry hand-entry checks** read ParishSoft's Ministry memberships as
@@ -384,8 +383,9 @@ that journal only for these refusals, but the database does not enforce the
 reason: the journal's trigger admits a row only for an unapplied request,
 past staging, whose candidate is prepared on the base that is still applied.
 An Administrator's cancellation of a
-stuck change uses the same journal through `config request cancel` (see the
-[Admin automation spec](../admin-automation/spec.md#schedules-and-configuration));
+stuck change uses the same journal through the deprecated `config request
+cancel` command, which no page offers
+([command only (#2780)](../admin-automation/spec.md#generic-interface));
 it remains the only way to cancel an unapplied candidate.
 
 `CampaignBoundaryOccurrence` stores campaign, kind (`start` or `close`),
@@ -834,9 +834,7 @@ signed intent (`series_schema.upkeep`):
 A series is created when a schedule change adds a repeat and asks to
 remember it: the same signed intent adds the series record, holding exactly
 the reminders that repeat adds (`schedule_changes.build_preview`'s
-`series`). So far only the command line asks
-([`schedule preview`](../admin-automation/spec.md#schedules-and-configuration)).
-The same command's `series` entries edit a series "this and following" or
+`series`). A schedule change's `series` entries edit a series "this and following" or
 as a whole, or delete it, in one signed intent that adds and removes
 ordinary reminders and updates, adds or removes series records
 (`accounts.series_edits.plan`); a reminder that has sent is never changed.
@@ -1529,7 +1527,7 @@ Member's Name, Member DUID and the ascending DUIDs of the Ministries they
 lead. It answers only a live Administrator Admin session, takes no
 address and audits each read (`ministry_leaders_listed`, a count only).
 The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it, and
-their downloads and `pk-admin ministries leaders` read through it.
+their downloads read through it.
 
 #### Ministry leader changes
 

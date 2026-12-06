@@ -374,10 +374,10 @@ The rule, for every stream and every terminal stage:
   Family's [Timeline](../reports/spec.md#timeline-review-lines) lists it as
   a Back to review line with its note, shown only to a reader who may open
   that stream's work page, where the same note is on the item's row.
-- The same undo is in `pk-admin` wherever the stream's Back to review is
-  ([admin automation](../admin-automation/spec.md)), with the required
-  `--note`; no command asks "cannot be undone" for these marks any more,
-  and none takes `--yes`.
+- The command line reaches the same undo through the stream's page
+  ([admin automation](../admin-automation/spec.md#generic-interface)), with
+  the required note; it does not ask "cannot be undone" for these marks,
+  so it needs no `--yes`.
 - A Ministry request's own page offers the same undo as **Back to review**,
   with the worklist's icon and dialog
   ([Ministry requests](../admin-portal/spec.md#roster-entry-on-ministry-requests)).
@@ -1604,7 +1604,8 @@ confusion the Administrator raised on Census changes, where *To do* today
 means both "approved, waiting to be published" and "waiting to be typed in
 by hand". The `pk-admin` commands are renamed outright with no aliases
 (decision 7); the renaming slice updates every test and document that names
-the old commands.
+the old commands. Those commands are themselves deprecated since the
+generic interface (#2777).
 
 ## Stream mapping
 
@@ -3185,8 +3186,8 @@ the
   `table-selection.html`, `table_actions` and the confirmation dialog
   (`components/review-worklist.html`, `web/review_worklist.build`);
 - one decision service per stream behind a shared interface (accept, edit,
-  ignore, add, back to review, mark entered) so the web page, bulk bar
-  and `pk-admin` share it (`web/review_worklist.DecisionService`, with
+  ignore, add, back to review, mark entered) so the web page and bulk bar
+  share it, and the command line through them (`web/review_worklist.DecisionService`, with
   `read_decision` reading the one POST every control sends) ([#463](https://github.com/epiphany40223/parishkit/issues/463));
 - the shared export component of
   [#1679](https://github.com/epiphany40223/parishkit/issues/1679);
