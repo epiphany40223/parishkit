@@ -64,6 +64,11 @@ output per group:
 | CI, deployment and test infrastructure (see below) | all |
 | Anything else | all |
 
+When the `browser` group runs in a pull request's run, it tests Chromium
+alone; every dispatch, and a pull request labelled `ci: all-engines`, tests
+every engine (#2788, see
+[Chromium-only pull requests](stewardship-browser-ci.md#chromium-only-pull-requests-2788)).
+
 Documentation means `docs/`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`,
 `.pymarkdown.json` and `scripts/*/README.md`. CI, deployment and test
 infrastructure means `.github/`, `deploy/` (including the Dockerfile),
@@ -565,7 +570,10 @@ on purpose: successful preflight, a ready (non-draft) `pull_request`, an
 `affected` dispatch or a `product=sync` dispatch of `main` (#2208), that
 job's group classified `false`, and the job `skipped`.
 `stewardship-compose` judges compose-core and the operational scenarios
-separately, so a template change can run one and skip the other. Drafts,
+separately, so a template change can run one and skip the other.
+`stewardship-browser` also fails any run but a pull request's whose browser
+plan lacks an engine (#2788), so a dispatch's browser success always means
+every engine passed. Drafts,
 failed or skipped preflight, missing classification, `jobs=all` dispatches
 of `product=all` or `product=stewardship`, a `product=sync` dispatch of any
 other ref (even with `jobs=affected`), failures and cancellations still

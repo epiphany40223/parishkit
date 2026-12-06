@@ -14,12 +14,20 @@ from pathlib import Path
 
 from .quality_ci import environment
 from .quality_pytest import failures_path, progress_path, running_path
-from .quality_sharding import BROWSER_ENGINES, browser_label, parse_browser_runs
+from .quality_sharding import (
+    BROWSER_ENGINES,
+    browser_job_engines,
+    browser_jobs,
+    browser_label,
+    parse_browser_runs,
+)
 
 # 50 minutes for all of one job's partitions together; a job's tests should
 # take about 24 to 28 on an ordinary runner (a Firefox quarter, or a
-# Chromium and WebKit seventh, #2051); when they near 30, split the engines
-# further (quality_sharding.BROWSER_JOBS) rather than raising this. Setup
+# Chromium and WebKit seventh, #2051; a pull request's Chromium quarter
+# about 22 by the hints, #2788); when they near 30, split the engines
+# further (quality_sharding.BROWSER_JOBS or BROWSER_PR_JOBS) rather than
+# raising this. Setup
 # usually takes 1 to 2 minutes, so this leaves 10 minutes of the 60-minute
 # job limit for setup and post-job steps, and this bounded timeout, not the job cancel,
 # reports a hang. (One 2026-09-30 mirror outage spent 17 minutes installing;
@@ -389,15 +397,54 @@ def run_job(root, runs):
     return failed
 
 
+def write_plan(event, all_engines, output):
+    """Append a run's browser jobs and engines to OUTPUT, GitHub's step output.
+
+    ci.yml's validate job calls this (#2788): ``browser_jobs`` is the JSON
+    list stewardship-browser-engine's matrix expands, and
+    ``browser_engines`` the space-separated engines those jobs test, which
+    the stewardship-browser gate requires to be every engine outside a pull
+    request. Return the jobs.
+    """
+    jobs = list(browser_jobs(event, all_engines))
+    engines = " ".join(browser_job_engines(jobs))
+    with open(output, "a", encoding="utf-8") as stream:
+        stream.write(f"browser_jobs={json.dumps(jobs)}\n")
+        stream.write(f"browser_engines={engines}\n")
+    print(f"CI_BROWSER_PLAN {event}: {len(jobs)} job(s) testing {engines}")
+    return jobs
+
+
 def main():
-    """Expose only complete partition runners, with no arbitrary pytest options."""
+    """Expose only complete partition runners, with no arbitrary pytest options.
+
+    ``--plan EVENT`` instead writes the run's browser jobs (write_plan).
+    """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
         "--runs",
-        required=True,
         help='Partitions to run, such as "chromium:1/5 webkit:1/5"',
     )
+    mode.add_argument(
+        "--plan",
+        metavar="EVENT",
+        help="Write the browser jobs for a run of this GitHub event to --output",
+    )
+    parser.add_argument(
+        "--all-engines",
+        choices=("true", "false"),
+        help="With --plan: whether a pull request asked for every engine",
+    )
+    parser.add_argument("--output", help="With --plan: GitHub's step output file")
     args = parser.parse_args()
+    if args.plan is not None:
+        if not args.output:
+            parser.exit(2, "--plan requires --output\n")
+        write_plan(args.plan, args.all_engines == "true", args.output)
+        return
+    if args.output or args.all_engines:
+        parser.exit(2, "--all-engines and --output apply only to --plan\n")
     try:
         runs = parse_browser_runs(args.runs)
     except ValueError as error:

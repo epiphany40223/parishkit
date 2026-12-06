@@ -21,7 +21,9 @@ name: CI
 # classifier per product (#2207): Stewardship's groups come from it over
 # every path except Sync's own, and a Sync-only change runs only validate's
 # lint and Sync's jobs (sync-tests, sync-browser-engine, sync-browser and
-# sync-image).
+# sync-image). A pull request's Stewardship browser jobs test Chromium alone
+# unless it carries the "ci: all-engines" label; every dispatch tests every
+# engine (#2788). Sync's browser jobs test every engine on every run.
 
 # A dispatch names its product and job selection: "CI (jobs: all)" for every
 # product, as before products existed, and "CI (stewardship: all)" or
@@ -87,6 +89,11 @@ jobs:
       # empty or "all" runs every database test (quality_select, #858).
       database_selection: ${{ steps.select.outputs.database_selection }}
       browser: ${{ steps.paths.outputs.browser }}
+      # The JSON list of stewardship-browser-engine's jobs and the engines
+      # they test (#2788): Chromium alone for a pull request, every engine
+      # for any other run.
+      browser_jobs: ${{ steps.browser.outputs.browser_jobs }}
+      browser_engines: ${{ steps.browser.outputs.browser_engines }}
       compose: ${{ steps.paths.outputs.compose }}
       operational: ${{ steps.paths.outputs.operational }}
       # Whether sync-tests runs (tools/ci/affected.py, #2207).
@@ -136,6 +143,19 @@ jobs:
           PRODUCT: ${{ inputs.product }}
           REF: ${{ github.ref }}
         run: python tools/ci/affected.py --event "$EVENT" --jobs "$JOBS" --product "$PRODUCT" --ref "$REF" --output "$GITHUB_OUTPUT"
+
+      # A pull request's run tests Chromium alone, in its own quarters,
+      # unless the pull request carries the "ci: all-engines" label
+      # (quality_sharding.ALL_ENGINES_LABEL), read when the run starts; every
+      # other run, above all the dispatched full runs that release evidence
+      # reads, tests every engine (quality_sharding.browser_jobs, #2788).
+      # Whether the browser jobs run at all is still the browser output's.
+      - name: Choose the browser jobs
+        id: browser
+        env:
+          EVENT: ${{ github.event_name }}
+          ALL_ENGINES: "${{ contains(github.event.pull_request.labels.*.name, 'ci: all-engines') }}"
+        run: python -m parishkit.stewardship.quality_browser --plan "$EVENT" --all-engines "$ALL_ENGINES" --output "$GITHUB_OUTPUT"
 
       # An "affected" dispatch narrows the database group to the tests the
       # newest full run's coverage map ties to the changed files. Any doubt,
@@ -644,28 +664,19 @@ jobs:
     # one budget per partition (#1112), leaving 10 minutes for setup and
     # post-job steps.
     timeout-minutes: 60
-    # One job per quality_sharding.BROWSER_JOBS entry (#627): Firefox in
+    # One job per entry of validate's browser_jobs (#2788). Outside a pull
+    # request that is quality_sharding.BROWSER_JOBS (#627): Firefox in
     # quarters by test file, one quarter per job, and WebKit (the slowest
     # engine) and Chromium each in sevenths, one seventh of each per job,
     # every job about half the test budget (#2051; halves and fifths had
     # grown to fill the budget). WebKit runs last so it inherits Chromium's
-    # unused budget (#1112). Each job must prove every partition ran all of
-    # its cases.
+    # unused budget (#1112). A pull request's run is BROWSER_PR_JOBS,
+    # Chromium alone in quarters, unless it asks for every engine. Each job
+    # must prove every partition ran all of its cases.
     strategy:
       fail-fast: false
       matrix:
-        runs:
-          - "firefox:1/4"
-          - "firefox:2/4"
-          - "firefox:3/4"
-          - "firefox:4/4"
-          - "chromium:1/7 webkit:1/7"
-          - "chromium:2/7 webkit:2/7"
-          - "chromium:3/7 webkit:3/7"
-          - "chromium:4/7 webkit:4/7"
-          - "chromium:5/7 webkit:5/7"
-          - "chromium:6/7 webkit:6/7"
-          - "chromium:7/7 webkit:7/7"
+        runs: ${{ fromJSON(needs.validate.outputs.browser_jobs) }}
     # The pinned Playwright image already holds every engine and its OS
     # packages, so no job downloads them from an Ubuntu mirror (#2053: a
     # 48 kB/s mirror made Playwright's OS-package install take 25-42
@@ -817,6 +828,22 @@ jobs:
             exit 0
           fi
           test "$BROWSER_RESULT" = success
+      # Only a pull request's run may test fewer engines (#2788): a dispatch,
+      # whose success release evidence reads as every engine passing, must
+      # have planned every engine, so a wrong plan fails here, not silently.
+      - name: Require every engine outside a pull request
+        env:
+          EVENT: ${{ github.event_name }}
+          ENGINES: ${{ needs.validate.outputs.browser_engines }}
+        run: |
+          echo "Browser engines planned: ${ENGINES:-none}"
+          if test "$EVENT" = pull_request; then
+            if test "$ENGINES" != 'chromium firefox webkit'; then
+              echo "A pull request's browser jobs, when they run, test Chromium only; every dispatched full run tests every engine. Label the pull request 'ci: all-engines' and push to test every engine."
+            fi
+            exit 0
+          fi
+          test "$ENGINES" = 'chromium firefox webkit'
 
   # Each job runs PARTITIONS_PER_JOB (quality_ci.py) of the 29 coverage
   # partitions concurrently, each against its own Valkey service (valkey-N)

@@ -48,9 +48,12 @@ one job per entry: Firefox in quarters, one quarter per job (#2051; it was
 halved in #1380 and ran whole before), and WebKit and Chromium each split in
 seven, one seventh of each per job (#2051; they were split in five in #1529,
 in three in #1151, and halved before that).
-`test_browser_ci.py` requires the matrix to match and every engine's
-partitions to appear exactly once. An engine's partitions split its cases by
-whole test file, balanced by estimated seconds for that engine (scheduling
+A pull request's run tests Chromium alone (#2788; see
+[Chromium-only pull requests](#chromium-only-pull-requests-2788)), so the
+matrix is not written in the workflow: `validate` writes it
+(`quality_browser --plan`), and `test_browser_ci.py` requires every engine's
+partitions in each job list to appear exactly once. An engine's partitions
+split its cases by whole test file, balanced by estimated seconds for that engine (scheduling
 hints only), so module fixtures stay together. A file's estimate is its
 engine's fixed seconds per file plus its seconds per case
 (`BROWSER_ENGINE_SECONDS`), plus any engine-independent extra seconds recorded
@@ -108,9 +111,21 @@ its actual time on a normal runner. To refresh the hints:
 
 1. Save the logs of every `stewardship-browser-engine` job of a recent full run, every attempt (`gh api repos/OWNER/REPO/actions/runs/RUN/attempts/N/jobs` lists them; `gh api repos/OWNER/REPO/actions/jobs/ID/logs > ID.log` saves one; the API sometimes answers 502, so retry).
 2. Run `python -m parishkit.stewardship.quality_browser_hints *.log`. It takes each test's median `CI_PROGRESS ... END ... elapsed=` seconds across the logs, sums them per file and engine, fits each engine's fixed and per-case seconds by least squares, and records as extra seconds the files that stay more than 10 seconds (`--threshold`) above the fit on average across engines, refitting without them.
-3. Paste the printed `BROWSER_ENGINE_SECONDS` and `BROWSER_FILE_EXTRA_SECONDS` into `quality_sharding`, note the source run IDs there, and rerun the tool. Its replay of `BROWSER_JOBS` on the same tests prints each partition's estimate beside its actual seconds and each job's total as a share of `JOB_SECONDS`. If a job is above about 60%, raise that engine's count in `BROWSER_JOBS` and the workflow matrix together and rerun.
+3. Paste the printed `BROWSER_ENGINE_SECONDS` and `BROWSER_FILE_EXTRA_SECONDS` into `quality_sharding`, note the source run IDs there, and rerun the tool. Its replay of `BROWSER_JOBS`, then of the pull requests' `BROWSER_PR_JOBS`, on the same tests prints each partition's estimate beside its actual seconds and each job's total as a share of `JOB_SECONDS`. If a job is above about 60%, raise that engine's count in `BROWSER_JOBS` or `BROWSER_PR_JOBS` and rerun; the workflow reads both from `validate`'s plan.
 
 Tests a budget kill never finished are missing from the logs, so include every attempt of a killed job. Hints change only placement and logged estimates, never which tests run.
+
+## Chromium-only pull requests (#2788)
+
+Stewardship's browser jobs were about 36% of all runner minutes in the CI review of 2026-12-06, and every pull request that could affect the UI ran all three engines in eleven jobs. Engine-specific breaks are real (Firefox SVG geometry, WebKit focus and Tab order, date inputs) but rare, so a pull request's run now tests Chromium alone, and every engine runs in every dispatched full run (`main-tree-evidence`'s run after a merge, release trains and release evidence, and the nightly run on `main` once #2787 lands), where an engine-specific break shows within a day.
+
+`validate`'s "Choose the browser jobs" step runs `python -m parishkit.stewardship.quality_browser --plan EVENT`, which writes two outputs from `quality_sharding.browser_jobs`: `browser_jobs`, the JSON list `stewardship-browser-engine`'s matrix expands, and `browser_engines`, the engines those jobs test. A `pull_request` run gets `BROWSER_PR_JOBS`, Chromium alone in quarters, one per job (not the seven paired jobs, which would each sit half idle); every other run, every dispatch included, gets `BROWSER_JOBS`. Whether the browser jobs run at all is still the `browser` path group's decision ([path-based job skipping](stewardship-test-efficiency.md#path-based-job-skipping)), so a change that cannot affect the UI still runs no browser job.
+
+By the hints, Chromium's suite (2,963 cases in CI run 47634433843) is about 5,270 seconds, so a quarter is about 1,320 seconds, 44% of `JOB_SECONDS`, and still 66% on a runner 50% slower; thirds would be about 1,760 seconds, 88% on that runner. Measured, that run's Chromium tests took 2,705 seconds in all, and its quarters would take 632 to 792 seconds: the Chromium hints run high (#2739 refits them). The same run's eleven browser jobs took about 200 runner minutes; the four Chromium quarters take about 50, so a pull request that affects the UI saves about 150 runner minutes and seven of the twenty concurrent job slots.
+
+A pull request that changes engine-sensitive code (date inputs, SVG geometry, focus behaviour) can ask for every engine: add the `ci: all-engines` label (`quality_sharding.ALL_ENGINES_LABEL`) and push. A run reads the label when it starts, and adding a label starts no run, so the label takes effect at the pull request's next run; a re-run of an older run does not see it. A `gh workflow run ci.yml --ref BRANCH` dispatch (`jobs=all` by default) also runs every engine. Cheaper still, `tools/stewardship-preflight.py --browsers` runs Firefox and WebKit locally in the CI image ([Local Linux Firefox and WebKit runs](#local-linux-firefox-and-webkit-runs-1156)).
+
+`stewardship-browser`, the required check, still passes only when every planned job passed or the group was skipped on purpose. Its second step, "Require every engine outside a pull request", fails any run but a pull request's whose plan lacks an engine, so a dispatch's success always means every engine passed. Release evidence accepts only dispatched full runs (`release_evidence.is_full_run`), so a Chromium-only pull request run can never stand in for one; `test_release_evidence.py` pins that.
 
 ## Partition budgets (#1112)
 

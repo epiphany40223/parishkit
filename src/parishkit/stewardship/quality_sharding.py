@@ -6,11 +6,13 @@ from pathlib import Path
 
 BROWSER_ENGINES = ("chromium", "firefox", "webkit")
 
-# The browser CI jobs (#627), one workflow matrix entry each; every entry
-# runs its ENGINE:INDEX/COUNT partitions in turn. test_browser_ci.py requires
-# the matrix to equal this and every engine's partitions to appear exactly
-# once. Firefox runs in quarters, alone in each of its four jobs, and WebKit
-# and Chromium in sevenths, paired one seventh of each per job (#2051). By
+# The browser CI jobs (#627), one workflow matrix entry each, in every run
+# but a pull request's (BROWSER_PR_JOBS below, #2788); every entry runs its
+# ENGINE:INDEX/COUNT partitions in turn. ci.yml's validate job writes the
+# matrix (quality_browser --plan), and test_browser_ci.py requires every
+# engine's partitions to appear exactly once. Firefox runs in quarters,
+# alone in each of its four jobs, and WebKit and Chromium in sevenths,
+# paired one seventh of each per job (#2051). By
 # CI run 39905434294 the suite had grown to about 5,750 s of tests on
 # Firefox, 4,710 on Chromium and 6,590 on WebKit: a Firefox half ran 2,700 s
 # and the other was killed at the 3,000 s budget (quality_browser.JOB_SECONDS)
@@ -35,6 +37,46 @@ BROWSER_JOBS = (
     "chromium:6/7 webkit:6/7",
     "chromium:7/7 webkit:7/7",
 )
+
+# A pull request's run tests Chromium alone (#2788): engine-specific breaks
+# are rare, and every dispatched full run (main-tree-evidence's run after a
+# merge, release trains and evidence, and the nightly run once #2787 lands)
+# still runs BROWSER_JOBS, every engine, so one shows within a day. Chromium alone runs
+# in quarters, one per job, not in BROWSER_JOBS's seven paired jobs, which
+# would each sit half idle. By the hints below Chromium's suite is about
+# 5,270 s (CI run 47634433843's 2,963 cases), so a quarter is about 1,320 s,
+# 44% of the budget, and still 66% on a runner 50% slower; thirds would be
+# 1,760 s, 88% on that runner. (Measured, that run's quarters took 632 to
+# 792 s of tests: the Chromium hints run high, #2739.) The label below asks
+# a pull request's run for every engine; a run reads it when it starts, so
+# it takes effect at the pull request's next run (a push, or reopening it).
+BROWSER_PR_JOBS = (
+    "chromium:1/4",
+    "chromium:2/4",
+    "chromium:3/4",
+    "chromium:4/4",
+)
+ALL_ENGINES_LABEL = "ci: all-engines"
+
+
+def browser_jobs(event, all_engines=False):
+    """The browser CI jobs a run of EVENT runs: BROWSER_PR_JOBS or BROWSER_JOBS.
+
+    Only a pull request's run narrows to Chromium, unless ALL_ENGINES says
+    the pull request carries the ALL_ENGINES_LABEL label; every other event,
+    above all the dispatched full runs that release evidence reads, runs
+    every engine.
+    """
+    if event == "pull_request" and not all_engines:
+        return BROWSER_PR_JOBS
+    return BROWSER_JOBS
+
+
+def browser_job_engines(jobs):
+    """The engines JOBS run, in BROWSER_ENGINES order."""
+    named = {engine for job in jobs for engine, _, _ in parse_browser_runs(job)}
+    return tuple(engine for engine in BROWSER_ENGINES if engine in named)
+
 
 # Scheduling hints only, fitted by quality_browser_hints to the per-test
 # CI_PROGRESS seconds of every browser job of CI run 39905434294, attempts 1

@@ -134,6 +134,19 @@ def test_only_a_dispatch_counts(event):
     assert select([run(6, "same", event=event)]) is None
 
 
+@pytest.mark.parametrize("product", sorted(evidence.FULL_RUN_TITLES))
+def test_a_pull_request_run_is_never_a_full_run(product):
+    """A pull request's run tests Chromium alone (#2788), so it never counts.
+
+    Even named like a full run, only a workflow_dispatch of ci.yml is one,
+    and only a dispatch runs every browser engine.
+    """
+    for title in evidence.FULL_RUN_TITLES[product]:
+        pr_run = {"displayTitle": title, "event": "pull_request"}
+        assert not evidence.is_full_run(pr_run, product)
+        assert evidence.is_full_run(pr_run | {"event": "workflow_dispatch"}, product)
+
+
 def test_an_unreadable_newer_run_decides():
     """A newer full run whose commit cannot be read is not skipped.
 
@@ -2077,12 +2090,21 @@ def test_a_full_run_fits_one_page_of_jobs():
 
     import yaml
 
+    from parishkit.stewardship.quality_sharding import BROWSER_JOBS
+
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     total = 0
-    for job in workflow["jobs"].values():
+    for name, job in workflow["jobs"].items():
         matrix = job.get("strategy", {}).get("matrix", {})
-        # Only list-valued axes, as every matrix here is; include/exclude or
-        # an expression would need GitHub's expansion rules to count.
+        # The browser engines' matrix is validate's plan (#2788), which in a
+        # full run is BROWSER_JOBS (test_browser_ci.py pins both).
+        if name == "stewardship-browser-engine":
+            assert matrix == {
+                "runs": "${{ fromJSON(needs.validate.outputs.browser_jobs) }}"
+            }
+            matrix = {"runs": list(BROWSER_JOBS)}
+        # Only list-valued axes, as every other matrix here is; include/exclude
+        # or another expression would need GitHub's expansion rules to count.
         assert isinstance(matrix, dict)
         assert not {"include", "exclude"} & set(matrix)
         assert all(isinstance(axis, list) for axis in matrix.values())

@@ -289,11 +289,14 @@ def test_ci_browser_and_isolation_cannot_pass_by_skipping(path, flag):
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     wrapped = path == "tests/stewardship/browser"
     needle = "parishkit.stewardship.quality_browser" if wrapped else f"pytest {path}"
+    # validate's "quality_browser --plan" step only chooses the browser jobs
+    # (#2788); it runs no test.
     steps = [
         step
         for job in workflow["jobs"].values()
         for step in job.get("steps", [])
         if needle in step.get("run", "")
+        and f"{needle} --plan " not in step.get("run", "")
     ]
     assert steps
     for step in steps:
