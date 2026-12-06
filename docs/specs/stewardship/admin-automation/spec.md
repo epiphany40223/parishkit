@@ -176,7 +176,7 @@ locks as the page; the throughput work is
 - **One generic interface** (decision 20): `pages` lists the Admin pages,
   `get` and `post` run a page's real view in process under the command
   session and print its [page document](#output-documents), and `help`
-  prints the help topics. A preview's response offers its confirm form with
+  prints the verbs' usage until help topics exist. A preview's response offers its confirm form with
   the same signed token as the page, which `post --from … --form` submits;
   a typed value or acknowledgement is an ordinary field that needs `--yes`.
   The per-page commands are deprecated and removed by
@@ -1066,9 +1066,12 @@ Stewardship applies them.
   command, including `login start` and `login wait`; the wrapper supplies
   both.
 - `ARG=VALUE` (in `get`) or `--arg ARG=VALUE` (in `post`) names a route
-  argument or one of the page's own query parameters. Identifiers are canonical UUIDs or the stable keys the pages
-  use (schedule slot names, content kinds), never row positions or display
-  labels.
+  argument or one of the page's own query parameters, which the adapter's
+  route registry lists for each page (#2779 adds them beside the
+  [Admin navigation](../admin-portal/spec.md#admin-navigation) entries);
+  any other is refused (`usage`, exit 2). Identifiers are canonical UUIDs
+  or the stable keys the pages use (schedule slot names, content kinds),
+  never row positions or display labels.
 - `FIELD=-` reads a free-text value (a reason, a note) from standard
   input after the preamble; at most one field per invocation may do so.
 - A versioned record's version and a preview's token travel in the form's
@@ -1081,23 +1084,31 @@ Stewardship applies them.
 ### Discovering pages
 
 `pages [--search TEXT]` lists every `admin:` route, generated from the URL
-resolver, the [Admin navigation](../admin-portal/spec.md#admin-navigation)
-registry and the help topics ([help](../ui/spec.md#help)), with its `name`,
-`title`, menu `group`, one-line `purpose`, the least `role` that may open
-it, its `args` and its `kind`:
+resolver and the
+[Admin navigation](../admin-portal/spec.md#admin-navigation) registry,
+with its `name`, `title`, menu `group`, one-line `purpose`, the least
+`role` that may open it, its `args` (route arguments and listed query
+parameters) and its `kind`. Help topics ([help](../ui/spec.md#help)) do
+not exist yet, so `purpose` is null until they do; the guard test then
+requires it (`AUTO-R-004`). The kind comes from the registry and naming
+rules, in this order:
 
-- `page`: renders a page, read with `get`;
-- `action`: accepts only a form's POST, reached through a form a page
-  offers;
-- `status`: a passive status read that an open page polls, printed with
-  its JSON under the document's `data` member;
-- `file`: a download, written with `--out`.
+- `page`: a route the navigation registry lists; it renders a page, read
+  with `get`;
+- `status`: a route a registered page polls, or one whose name ends in
+  `_status` or `_counts`; a passive status read, printed with its JSON
+  under the document's `data` member;
+- `file`: a route whose name contains `download`; a download, written
+  with `--out`;
+- `action`: any other route; it accepts only a form's POST, reached
+  through a form a page offers.
 
 A page that shows Family-level personal data has `personal_data` true; an
 [excluded page](#excluded-pages) is listed with `excluded` and its reason.
-`--search` matches the title, purpose and name, case ignored. `help`
-lists the help topics and `help TOPIC` prints one as plain text, as people
-read it. Home is `index`; `get index` includes the menu. `pages` and `help`
+`--search` matches the title, purpose and name, case ignored. Until help
+topics exist, `help` prints the verbs' usage; once they do, it lists them
+and `help TOPIC` prints one as plain text, as people read it. Home is
+`index`; `get index` includes the menu. `pages` and `help`
 read no database: they check the preamble's form and print.
 
 ### Output documents
@@ -1277,7 +1288,7 @@ Stewardship's `error.code` values within them:
 | Exit | `error.code` |
 | --- | --- |
 | 1 | `denied`, `invalid`, `stale_version`, `not_available` |
-| 2 | `usage`, `excluded`, `configuration`, `credential_mismatch` |
+| 2 | `usage`, `excluded`, `personal_data`, `configuration`, `credential_mismatch` |
 | 3 | `unavailable`, `busy`, `internal` |
 | 4 | `confirmation_required` |
 | 5 | `session_missing`, `session_ended`, `pairing_pending`, `pairing_expired` |
@@ -1295,6 +1306,12 @@ The view's answer maps in this order, and the first match wins:
   [process admission](#process-admission-and-database-login)) are 2; a
   missing, ended, expired or revoked automation session, a host mismatch,
   a command session ended by a role change, or pairing not finished is 5;
+- a page load the web's error handling turns into a redirect to sign-in
+  (`login`; a view's 403 for an ended session becomes one,
+  [#2058](https://github.com/epiphany40223/parishkit/issues/2058)) is not
+  followed: the dispatcher re-runs the automation session's admission
+  check itself, and reports `session_ended` (5) only when that check now
+  refuses the session; otherwise the redirect is `denied` (1);
 - a page the view renders with a refusal or field errors is 1, with the
   page's reason: a denied capability or role is `denied`; field errors
   are `invalid`; the page's out-of-date refusal, or an expired or stale
@@ -1450,7 +1467,8 @@ capability denial is a refusal after admission.
   error (an unknown or excluded page, form or field, a hidden field set, a
   personal-data page without `--out`) is the command line's own check,
   made before anything is sent, not the page's refusal of input, and
-  `configuration` and `credential_mismatch` are not input.
+  `configuration` and `credential_mismatch` are not input. The shared
+  codes `excluded` and `personal_data` are logged with reason `usage`.
 
 Every exit-1 and exit-2 refusal first writes one structured
 `admin_input_refused` line to standard error, with the same allow-listed
@@ -1543,6 +1561,13 @@ session is refused (`denied`). The view itself calls it, so the check runs
 as on the page. For an automation caller, its recording call (not a
 passive `record=False` check) also refuses, before anything changes, when
 the invocation was not given `--yes` (`confirmation_required`, exit 4).
+So a preview step, which changes nothing, must use the passive check,
+and only its confirm records: a preview needs no `--yes` and records no
+`automation_fresh_gate` event. This is a page requirement: the System
+health previews (`preview_backup`, `preview_debug_off`,
+`preview_acceptance` and `preview_debug_allow` in `system_health.py`)
+use the recording check today and must change to the passive one before
+their pages are reachable through `post`.
 
 Testing cleanup is also irreversible and asks for an acknowledgement, and
 needs `--yes` like the other fresh-gated actions. The Production confirmation needs
@@ -2026,11 +2051,41 @@ what it needs to run an Admin view without HTTP:
   test client does; nothing a web request sends sets the mark. A test
   shows that a web POST without a valid token still fails the CSRF check,
   whatever header, cookie or body it carries.
-- **Outcomes and markers.** #2779 records here how the adapter reads a
-  POST's `outcome` (`AUTO-R-018`: from the in-place answer or from the
-  page landed on) and which attribute of the shared components carries
-  each marker `AUTO-R-017` lists (live regions, unavailability and its
-  kind, notices, column ids, `confirm` forms).
+- **Outcomes.** The adapter declares a convention (`AUTO-R-018`'s third
+  way), which every Admin view keeps: a view redirects after a POST only
+  once its change committed. So a POST that redirects is `saved`, whatever
+  the page it lands on shows; one drawn in place with 200 (a preview or
+  review, nothing changed) is `none`; one answered with an error status,
+  or drawn in place with 200 and the in-place refusal mark that
+  `web.refusals` sets on the response (`IN_PLACE`), is `refused`, or
+  `invalid` when it is a 400 or carries field errors. `reason` is the
+  page's closed refusal reason, else the status's (400 `invalid`, 403
+  `denied`, 404 and 410 `not_available`, 409 `stale_version`). An outcome
+  marker on the landed page, once the shared components carry one, wins.
+- **Markers.** The shared components' attributes for the meanings
+  `AUTO-R-017` lists:
+  - a form without an `id`: its hidden `action` field names it;
+  - the menu: the `admin-sidebar` element, on the home page;
+  - an action unavailable without a form: the `disabled-control`
+    component (its disabled control's `aria-describedby` gives the
+    reason);
+  - a client prerequisite: `data-missing-hint`;
+  - a conditional field: `data-show-when`, on the field or an ancestor;
+  - a page or region that updates itself: `data-live-url`,
+    `data-refresh-url` or `data-reread-every`;
+  - a `confirm` form: `data-pk-confirm`, once the shared confirmation
+    components carry it; until then the adapter lists them
+    ([command-line confirmation](#command-line-confirmation));
+  - notice levels: the existing `notice-*` classes, mapped as
+    `notice-error` to `error` and `notice-info` to `info`, besides
+    `role="alert"` and `role="status"`;
+  - the error summary: `data-error-summary` on the `notice notice-error`
+    section that the base template draws from
+    `components/errors.html`, whose links point at the fields.
+
+  The kind of unavailability (`server` or `temporary`) and column ids
+  have no marker yet; #2779 adds them to the shared components and
+  records them here.
 - **The response.** The dispatcher follows redirects, gives a `file`
   route's bytes to the [download](#uploads-and-downloads) path, and hands
   every rendered page to the shared extractor.

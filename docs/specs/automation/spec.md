@@ -213,10 +213,14 @@ Administrator ([open points](#open-points)).
   polls, or a download), title, menu group, one-line purpose and
   arguments, generated from the URL resolver and the product's own
   registries.
-  - The adapter supplies each route's purpose from the product's own
-    source, such as its navigation registry or its help topics. A product
-    with roles, capabilities or an export permission adds the least role
-    or capability a route needs; these members are optional.
+  - The adapter supplies each route's kind and purpose from a per-route
+    registry of the product's own (Stewardship: its navigation registry
+    plus naming rules). `purpose` may be null until the product has the
+    source it comes from, such as its help topics. A route's `args` are
+    its route arguments and the query parameters that registry lists for
+    it. A product with roles, capabilities or an export permission adds
+    the least role or capability a route needs; these members are
+    optional.
   - An action, status or download route takes its title and purpose from
     the page that offers it.
   - The adapter's hand-named lists (exclusions, `confirm` forms,
@@ -231,8 +235,9 @@ Administrator ([open points](#open-points)).
   - *Why:* an agent can start from nothing and find any page the way a
     person does, and the list cannot go stale.
   - *Test:* every route in the admin route set appears in `pages`; a page
-    route missing a title or purpose fails the guard test, as does a
-    hand-named list entry that matches no route.
+    route missing a title, or a purpose once the product has its source,
+    fails the guard test, as does a hand-named list entry that matches no
+    route.
 
 ### Page documents
 
@@ -265,7 +270,8 @@ Administrator ([open points](#open-points)).
     its name, label, type, choices, whether it is required, its current
     value, its limits and its field errors. A conditional field
     ([UI-R-014](../ui-conventions/spec.md#controls-and-saving)) also gives
-    the field it depends on and the values that enable it.
+    the field it depends on and the values that enable it or, for a
+    negated condition, the values that disable it.
   - Submitters are the form's submit buttons, each with its name, value,
     label and availability; `action_label` is the label of the form's
     default submitter.
@@ -274,7 +280,8 @@ Administrator ([open points](#open-points)).
     `prerequisites`, in the page's words. Server unavailability sets
     `available` false with its reason; the dispatcher sends nothing
     (exit 1, or exit 3 when the adapter's kind marker says `temporary`:
-    an update or maintenance in progress), and the
+    an update or maintenance in progress, which the form or submitter
+    shows as `temporary` true), and the
     view refuses the form again if it is sent another way.
   - An action the page shows unavailable without a form (a disabled
     control with its reason) appears as a form with `available` false.
@@ -339,9 +346,10 @@ Administrator ([open points](#open-points)).
   | A submitter | `<button type="submit">` or `<input type="submit">`, with its `name` and `value` |
   | An unavailable control and its reason | `disabled` or `aria-disabled="true"`, with the reason in the element `aria-describedby` names ([UI-R-013](../ui-conventions/spec.md#controls-and-saving)) |
   | The kind of unavailability | The adapter's marker: `prerequisite`, `server`, or `temporary` (server unavailability while an update or maintenance is in progress; exit 3) |
-  | A conditional field | The adapter's marker, naming the field it depends on and the values that enable it, written `FIELD=VALUE[,VALUE…]` |
-  | A notice and its level | `role="status"` or `role="alert"`, or the product's notice component, with the adapter's level marker (`success`, `info`, `warning` or `error`) |
-  | A POST's outcome on the landed page | The adapter's outcome marker on the status line: `saved`, `refused`, `invalid` or `none`, with the closed reason and the line's words ([AUTO-R-018](#progressive-disclosure)) |
+  | A conditional field | The adapter's marker, naming the field it depends on and the values that enable it, written `FIELD=VALUE[,VALUE…]` (enabled by any listed value) or `FIELD!=VALUE` (enabled by any other value) |
+  | A notice and its level | `role="status"` or `role="alert"`, or the product's notice component, with the adapter's level marker (`success`, `info`, `warning` or `error`); an adapter may instead map the product's existing notice classes to those levels |
+  | The error summary | An `error` notice by the row above, with the adapter's error-summary marker on the summary element the product's base template draws; each of its links points at the field it concerns |
+  | A POST's outcome on the landed page | The adapter's outcome marker on the status line: `saved`, `refused`, `invalid` or `none`, with the closed reason and the line's words, unless the adapter declares a convention instead ([AUTO-R-018](#progressive-disclosure)) |
   | A table column's id | The adapter's column marker on each heading |
   | A page or region that updates itself | The adapter's live marker |
   | A form that needs `--yes` | The adapter's confirm marker, its value the kind's name ([AUTO-R-010](#confirmations-requests-and-files)) |
@@ -381,14 +389,21 @@ Administrator ([open points](#open-points)).
   and give the outcome's words, reason code or refusal only to an
   in-place request. The session adapter therefore declares how the
   dispatcher fills `outcome` (`result`, `reason`, `message`), in one of
-  two ways:
+  three ways:
   - the requests the dispatcher builds carry the product's in-place
     request headers, and the adapter maps the answer to `outcome`: the
     status, the outcome header, a JSON refusal and field errors (Sync:
     `X-ParishKit-Status` and its JSON `error` and `message`); the
-    dispatcher then reads the page landed on as `get` does; or
+    dispatcher then reads the page landed on as `get` does;
   - the product's views show the outcome on the page the browser lands on,
-    with the outcome marker ([AUTO-R-017](#page-documents)).
+    with the outcome marker ([AUTO-R-017](#page-documents)); or
+  - the adapter declares a convention every one of the product's views
+    keeps, by which the answer's shape (its status, whether it
+    redirected, field errors and the product's in-place refusal mark)
+    gives the outcome without a marker. The product's spec records the
+    convention (Stewardship:
+    [in-process dispatch](../stewardship/admin-automation/spec.md#in-process-dispatch)).
+    An outcome marker on the landed page, where one is present, wins.
 
   `result` is `none` only when the page says nothing changed. An outcome
   the adapter cannot read is never guessed: the command exits 6
@@ -625,7 +640,9 @@ session verbs.
 - In `get`, `ARG=VALUE` names a route argument or a query parameter of
   the page; in `post` the same is given as `--arg ARG=VALUE`, so a bare
   `NAME=VALUE` there is always a form field. The dispatcher places each
-  argument where the route takes it and refuses an unknown one.
+  argument where the route takes it and refuses, as a usage error, one
+  that is neither a route argument nor a query parameter the route
+  registry lists for the page ([AUTO-R-004](#discovery)).
 - `post PAGE --form ID` first reads `PAGE` as `get` does, then submits its
   form `ID`. `post --from FILE --form ID` takes the form from a saved page
   document instead, without reading the page again. `get --from FILE
@@ -662,7 +679,7 @@ empty or absent; the product's spec shows a full example.
 | Member | Content |
 | --- | --- |
 | `schema` | The document's schema version, such as `pk-page/1` |
-| `ok` | False when the command failed; `error` then holds a closed `code` and the page's own `message` |
+| `ok` | False when the command failed; `error` then holds a closed `code` and the page's own `message`, and the document keeps the members of any page it read |
 | `page` | `name` (route name), `args`, `title`, `group` (menu group) |
 | `status` | The HTTP status of the page printed, after any redirect |
 | `outcome` | For a POST: `result` (`saved`, `refused`, `invalid` or `none`), `reason` (the page's closed reason code, when it has one), `message` (what the page says) and `status` (the POST's own HTTP status) |
@@ -672,7 +689,7 @@ empty or absent; the product's spec shows a full example.
 | `data` | A status route's JSON answer, as the page's script receives it, redacted as [AUTO-R-019](#secrets-personal-data-and-logs) says |
 | `tables` | Each table: `id`, `caption`, `columns` (`id`, `label`) and `rows` (cells keyed by column id, with each row's own links and forms) |
 | `links` | Each link: `text`, and `page` with `args` for an admin page, or `url` otherwise |
-| `forms` | Each form, as [AUTO-R-006](#page-documents) lists: `id`, `target`, `method`, `action_label`, `submitters` (`name`, `value`, `label`, `available`, `reason`), `available`, `reason`, `prerequisites`, `confirm` (for a form that needs `--yes`), `fields` (with `depends_on` for a conditional field) and `hidden` |
+| `forms` | Each form, as [AUTO-R-006](#page-documents) lists: `id`, `target`, `method`, `action_label`, `submitters` (`name`, `value`, `label`, `available`, `reason`), `available`, `reason`, `prerequisites`, `confirm` (for a form that needs `--yes`), `temporary` (true on a form or submitter whose unavailability is temporary, exit 3; absent otherwise), `fields` (with `depends_on` for a conditional field: its `field` and either `values`, those that enable it, or `except`, those that disable it, for a negated condition whose field offers no choices) and `hidden` |
 | `menu` | The menu's groups and entries, on the home page only |
 | `session` | The automation session's public ID and deadline, never the Django session key |
 | `correlation_id` | The invocation's correlation ID |
@@ -697,8 +714,15 @@ A product may add members of its own; its spec lists them.
 | 7 | A watch timed out or was stopped |
 
 A failure prints one document with `ok` false and `error` holding a
-closed `code` and the page's own message, never exception text. A product
-spec lists its own codes within these exits.
+closed `code` and the page's own message, never exception text. When the
+command read a page before it failed (a refusal drawn in place, a form
+refused before sending), the document keeps that page's members too, so
+the caller sees its forms, notices and field errors. The shared code
+raises these codes itself: `usage`, `excluded` (an excluded page) and
+`personal_data` (a personal-data page without `--out`), exit 2;
+`denied` and `not_available`, exit 1; `unavailable` and `internal`,
+exit 3; `confirmation_required`, exit 4; `outcome_unknown`, exit 6. A
+product spec lists its own codes within these exits.
 
 ## How the products meet these rules
 
