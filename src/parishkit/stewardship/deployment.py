@@ -482,6 +482,7 @@ def load_deployment(
             "lock",
             "logging",
             "parishsoft",
+            "parishsoft_api_watch",
             "print_member",
             "print_ministries",
             "rosters",

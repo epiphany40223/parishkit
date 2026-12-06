@@ -29,6 +29,7 @@ CONSOLE_COMMANDS = (
     "pk-create-ps-ministry-rosters",
     "pk-sync-ps-to-ggroup",
     "pk-sync-ps-to-cc",
+    "pk-parishsoft-api-watch",
 )
 
 
