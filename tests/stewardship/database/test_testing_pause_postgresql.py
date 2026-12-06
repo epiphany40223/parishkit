@@ -66,7 +66,10 @@ from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_family_mail_dispatch_postgresql import claim as dispatch_claim
 from .test_family_mail_dispatch_postgresql import prepare
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_go_live_cleanup_postgresql import ready_cleanup  # noqa: F401
+from .test_go_live_cleanup_postgresql import (  # noqa: F401
+    db_snapshots,
+    ready_cleanup,
+)
 from .test_outbox_boundaries_postgresql import control as ledger_control
 from .test_outbox_postgresql import claim as task_claim
 from .test_outbox_postgresql import permit, submit

@@ -37,6 +37,7 @@ from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     completion_hidden,
     config_role,
+    db_snapshots,
     prepare,
     ready_cleanup,
     ready_links,

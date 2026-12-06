@@ -75,6 +75,7 @@ import json
 import os
 import secrets
 import shutil
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -269,6 +270,25 @@ SELECT format('REVOKE ALL ON SCHEMA public FROM %%I', %(role)s)
 """
 
 
+# The process-wide caches and log throttles in src keyed by database IDs,
+# as (module, attribute). Every copy of a snapshot repeats the same IDs, so
+# a value one test left could answer the next test's lookup; ``restore``
+# empties them. A module not yet imported has nothing to clear.
+ID_CACHES = (
+    ("parishkit.stewardship.reports.source_form", "_cache"),
+    ("parishkit.stewardship.accounts.families_choice", "_CACHE"),
+    ("parishkit.stewardship.credential_runtime", "_overdue_alerted"),
+    ("parishkit.stewardship.accounts.integration_selection", "_alerted"),
+)
+
+
+def clear_id_caches():
+    """Empty every ``ID_CACHES`` entry that is already imported."""
+    for module, attribute in ID_CACHES:
+        if module in sys.modules:
+            getattr(sys.modules[module], attribute).clear()
+
+
 class Fallback(Exception):
     """A reason to build normally instead of using a snapshot."""
 
@@ -289,6 +309,78 @@ class Pin:
     def patched(self):
         """Whether ``owner.name`` is no longer the expected object."""
         return getattr(self.owner, self.name) is not self.expected
+
+
+# The patches the Stewardship conftest's autouse fixtures make in every test
+# (``_close_family_mail_sessions``, ``_connection_reuse_off``), which are
+# no build input.
+AUTOUSE_PATCHES = frozenset(
+    {
+        "parishkit.stewardship.family_delivery_process.FamilyMailSession.__init__",
+        "parishkit.stewardship.jobs.connection_reuse._enabled",
+    }
+)
+
+
+def _owner(target):
+    """A patched object's dotted name: a module's, or a class's qualified one."""
+    if hasattr(target, "__qualname__"):
+        return f"{target.__module__}.{target.__qualname__}"
+    return getattr(target, "__name__", type(target).__name__)
+
+
+def applied_patches(monkeypatch, settings, since=(0, 0, 0)):
+    """What ``monkeypatch`` and pytest-django's ``settings`` have changed.
+
+    Returns ``(marks, changes)``. ``marks`` counts every change so far; pass
+    it back as ``since`` to see only later ones. ``changes`` are the changes
+    after ``since`` as sorted unique text: ``owner.attribute`` for a
+    setattr, ``[key]`` for a setitem or setenv, and ``settings.NAME=value``
+    for a setting. Values are compared only for settings: patched-in
+    callables are new objects in every test. This reads the two fixtures'
+    private undo lists, which is all they offer.
+    """
+    setattrs, setitems = monkeypatch._setattr, monkeypatch._setitem
+    overrides = settings._to_restore
+    changes = {f"{_owner(target)}.{name}" for target, name, _ in setattrs[since[0] :]}
+    changes |= {f"[{name}]" for _, name, _ in setitems[since[1] :]}
+    changes |= {
+        f"settings.{name}={value!r}"
+        for override in overrides[since[2] :]
+        for name, value in override.options.items()
+    }
+    return (len(setattrs), len(setitems), len(overrides)), sorted(changes)
+
+
+def earlier_patches(monkeypatch, settings):
+    """The patches made before a fixture started, other than the autouse ones.
+
+    A wrapper fixture that patches anything before requesting a converted
+    fixture may have changed what it builds, and a key cannot name an
+    input nobody listed. The converted fixture then builds normally, like
+    a patched ``Pin``, which catches only the inputs a key lists.
+    """
+    _, changes = applied_patches(monkeypatch, settings)
+    return [change for change in changes if change not in AUTOUSE_PATCHES]
+
+
+def definition_key(base, request, names):
+    """``base`` plus a digest of the definitions ``names`` resolve to here.
+
+    Fixture names resolve per test module, so a module that defines its own
+    version of a fixture the build uses would otherwise restore a snapshot
+    built with another module's version. Keyed by definition, each version
+    gets its own snapshot. Reads pytest's private fixture manager, which is
+    the only way to ask which definition a name resolves to.
+    """
+    found = []
+    for name in names:
+        definitions = request._fixturemanager.getfixturedefs(name, request.node)
+        func = definitions[-1].func if definitions else None
+        where = "missing" if func is None else f"{func.__module__}.{func.__qualname__}"
+        found.append(f"{name}={where}")
+    digest = hashlib.sha256("\n".join(found).encode()).hexdigest()[:12]
+    return f"{base}@{digest}"
 
 
 class LiveRoles:
@@ -898,6 +990,7 @@ class Snapshots:
         from django.contrib.contenttypes.models import ContentType
 
         ContentType.objects.clear_cache()
+        clear_id_caches()
         if files is not None:
             # Empty or absent (checked above), so this replaces, not merges.
             shutil.copytree(snapshot.files, files, symlinks=True, dirs_exist_ok=True)

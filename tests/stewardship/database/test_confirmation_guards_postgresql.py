@@ -33,6 +33,7 @@ from .campaign_builders import campaign_clock
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     prepare,
     ready_cleanup,
     ready_links,

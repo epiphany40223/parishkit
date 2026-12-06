@@ -56,6 +56,7 @@ from .test_setup_credential_installation_postgresql import MATERIAL
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

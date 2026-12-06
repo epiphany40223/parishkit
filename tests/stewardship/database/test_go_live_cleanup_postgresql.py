@@ -2,10 +2,14 @@
 
 # ruff: noqa: F811 -- imported fixtures are injected by pytest name.
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 from django.core import signing
 from django.db import DatabaseError, connection
 from django.db.models import F
+from django.test import RequestFactory
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import (
@@ -13,7 +17,12 @@ from parishkit.stewardship.accounts import (
     go_live_commands,
     go_live_progress,
 )
+from parishkit.stewardship.accounts.admin_session_store import (
+    SessionStore as AdminSessionStore,
+)
+from parishkit.stewardship.accounts.authority import AuthorityStore
 from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
+from parishkit.stewardship.accounts.configuration_schema import validate_sections
 from parishkit.stewardship.accounts.content_models import ContentVersion
 from parishkit.stewardship.accounts.credential_files import CredentialFiles
 from parishkit.stewardship.accounts.credential_installation import CredentialInstaller
@@ -34,9 +43,19 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.source.setup_completion import complete_setup
 
+from . import test_setup_preparation_postgresql as setup_inputs
+from . import test_setup_preview_postgresql as preview_inputs
 from .campaign_builders import campaign_clock
 from .credential_builders import keys, rehearse, sign_in_testing
 from .preview_builders import previews_aged
+from .setup_request_budgets import short_request_budgets
+from .snapshots import (  # noqa: F401
+    Pin,
+    applied_patches,
+    db_snapshots,
+    definition_key,
+    earlier_patches,
+)
 from .test_admin_navigation_postgresql import flow_steps
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_campaign_mail_postgresql import deliver
@@ -54,18 +73,40 @@ from .test_source_refreshing_postgresql import fake_provider
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-@pytest.fixture
-def ready_cleanup(setup_service, monkeypatch, tmp_path, config_role, settings):
-    """Reuse real setup once per case; replace only external source/mail/DNS calls.
+def lasting_patches(monkeypatch, settings, *, mail=True, go_live=True):
+    """The patches and settings ``ready_cleanup`` leaves for its tests.
+
+    The build applies each group where its own steps first need it:
+    ``mail`` (the provider accepts the test mail) before delivering that
+    mail, and ``go_live`` (the public web address, the deployment profile
+    and the address check) at the end, so the mail is rendered as before.
+    A replay applies both. Build and replay share this one definition, so
+    the values cannot drift apart.
+    """
+    if mail:
+        monkeypatch.setattr(
+            "parishkit.stewardship.accounts.campaign_mail_tasks.submit_sample",
+            lambda *args, **kwargs: DeliveryOutcome.ACCEPTED,
+        )
+    if go_live:
+        settings.STEWARDSHIP_PUBLIC_ORIGIN = "http://localhost:8000"
+        settings.STEWARDSHIP_DEPLOYMENT_PROFILE = "test"
+        monkeypatch.setattr(go_live_commands, "check_public_origin", lambda *args: True)
+
+
+def build_ready_cleanup(setup_service, monkeypatch, tmp_path, settings):
+    """Run a real setup; replace only external source/mail/DNS calls.
 
     The campaign comes from a setup confirmed before #142 (``before_142``),
     as Production's did: it has its Families and codes once setup finishes.
+    Returns the Admin's login, the setup service, the campaign and the
+    source provider's calls so far (``replay_ready_cleanup`` needs them).
     """
     before_142(monkeypatch)
     request, _, identifier = prepared(setup_service, monkeypatch, tmp_path)
     ring = keys()
     task = queued(setup_service, identifier)
-    fake_provider(monkeypatch, pages())
+    _, calls = fake_provider(monkeypatch, pages())
     load(
         setup_service,
         task,
@@ -105,10 +146,7 @@ def ready_cleanup(setup_service, monkeypatch, tmp_path, config_role, settings):
             template.record_id,
             preview_token=signing.dumps(preview.binding(), salt=campaign_mail.SALT),
         )
-    monkeypatch.setattr(
-        "parishkit.stewardship.accounts.campaign_mail_tasks.submit_sample",
-        lambda *args, **kwargs: DeliveryOutcome.ACCEPTED,
-    )
+    lasting_patches(monkeypatch, settings, go_live=False)
     result = deliver(
         (setup_service, None, None, tmp_path / "google_workspace" / "credential")
     )
@@ -124,10 +162,104 @@ def ready_cleanup(setup_service, monkeypatch, tmp_path, config_role, settings):
             .first(),
         )
     assert FamilySession.objects.exists()
-    settings.STEWARDSHIP_PUBLIC_ORIGIN = "http://localhost:8000"
-    settings.STEWARDSHIP_DEPLOYMENT_PROFILE = "test"
-    monkeypatch.setattr(go_live_commands, "check_public_origin", lambda *args: True)
-    return request, setup_service, campaign
+    lasting_patches(monkeypatch, settings, mail=False)
+    return request, setup_service, campaign, calls
+
+
+def replay_ready_cleanup(recipe, monkeypatch, tmp_path, settings, since):
+    """Rebuild a restored ``ready_cleanup``'s Python state from its recipe.
+
+    The snapshot already holds the build's rows and files. This applies the
+    patches and settings the build leaves for the test, in their final form,
+    and fails the test if their names (and the settings' values) differ
+    from the build's, since they can no longer be built. It then rebuilds
+    the login (the same Admin session, loaded), the service over this
+    test's ``tmp_path`` and the build's campaign object.
+    """
+    before_142(monkeypatch)
+    short_request_budgets(monkeypatch)
+    # The build's provider has served these calls; a later call gets the
+    # pages that remain, exactly as after a build.
+    remaining, calls = fake_provider(monkeypatch, pages())
+    del remaining[: len(recipe["calls"])]
+    calls.extend(recipe["calls"])
+    lasting_patches(monkeypatch, settings)
+    _, replayed = applied_patches(monkeypatch, settings, since)
+    assert replayed == recipe["patches"], (replayed, recipe["patches"])
+    session_key, modified = recipe["session"]
+    login = RequestFactory().post("/admin/setup")
+    login.session = AdminSessionStore(session_key=session_key)
+    login.session.items()  # Loaded, as the build's session was.
+    login.session.modified = modified
+    login.portal_session = recipe["portal_session"]
+    login.principal = recipe["principal"]
+    service = SimpleNamespace(
+        store=AuthorityStore(tmp_path, validate_sections),
+        configured=setup_is_complete,
+    )
+    return login, service, recipe["campaign"]
+
+
+# The build inputs that wrapper fixtures patch before they request
+# ``ready_cleanup`` (``ready_links``, ``scheduled``, ``delivery_scheduled``,
+# ``two_families`` and the dated reference inputs). Any of them patched, or
+# any other earlier patch, means a normal build (#2742).
+CLEANUP_PINS = (
+    Pin(sys.modules[__name__], "keys", keys),
+    Pin(sys.modules[__name__], "pages", pages),
+    Pin(setup_inputs, "first_campaign", setup_inputs.first_campaign),
+    Pin(setup_inputs, "schedule", setup_inputs.schedule),
+    Pin(preview_inputs, "with_schedules", preview_inputs.with_schedules),
+)
+# The fixtures a build of ``ready_cleanup`` uses that a test module could
+# define its own version of.
+CLEANUP_FIXTURES = ("bootstrapped", "config_role", "setup_service")
+
+
+@pytest.fixture
+def ready_cleanup(request, monkeypatch, tmp_path, config_role, settings, db_snapshots):
+    """Reuse real setup once per case, from a database snapshot when one fits.
+
+    The first test in a session builds it (``build_ready_cleanup``) and
+    snapshots the database and ``tmp_path``; later tests restore a copy and
+    replay the build's Python state (``replay_ready_cleanup``), #2742.
+    ``setup_service`` (and with it ``bootstrapped``) is requested only for
+    a build: a restore needs an empty ``tmp_path``, and the snapshot holds
+    those rows and files. Returns the Admin's login, the setup service and
+    the campaign.
+    """
+    earlier = earlier_patches(monkeypatch, settings)
+    since, _ = applied_patches(monkeypatch, settings)
+    built = []
+
+    def build():
+        """Build for real and return what a restoring test needs to replay."""
+        service = request.getfixturevalue("setup_service")
+        built.extend(build_ready_cleanup(service, monkeypatch, tmp_path, settings))
+        login, _, campaign, calls = built
+        return {
+            "session": (login.session.session_key, login.session.modified),
+            "portal_session": login.portal_session,
+            "principal": login.principal,
+            "campaign": campaign,
+            "calls": list(calls),
+            "patches": applied_patches(monkeypatch, settings, since)[1],
+        }
+
+    if earlier:
+        if db_snapshots.enabled:
+            db_snapshots.say(
+                f"snapshot ready_cleanup: building, patched first: {', '.join(earlier)}"
+            )
+        build()
+    else:
+        # The fixtures a build uses resolve in each test's module, so the
+        # key names the definitions it got here.
+        key = definition_key("ready_cleanup", request, CLEANUP_FIXTURES)
+        recipe, _ = db_snapshots.prepare(key, build, pins=CLEANUP_PINS, files=tmp_path)
+    if built:
+        return tuple(built[:3])
+    return replay_ready_cleanup(recipe, monkeypatch, tmp_path, settings, since)
 
 
 def test_ready_admin_creates_exact_sealed_cleanup_and_replays(ready_cleanup):

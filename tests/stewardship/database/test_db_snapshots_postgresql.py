@@ -834,3 +834,67 @@ def test_usage_file_records_only_into_the_runners_file(tmp_path):
     baseline = Options(ci_evidence=str(tmp_path / "baseline-1.json"), ci_baseline="1/4")
     with pytest.raises(RuntimeError, match="baseline run never uses"):
         snapshot_module.usage_file(baseline)
+
+
+def test_restore_empties_the_caches_keyed_by_database_ids(snapshots):
+    """Every copy repeats the snapshot's IDs, so no ID-keyed cache survives."""
+    import importlib
+
+    caches = [
+        getattr(importlib.import_module(module), attribute)
+        for module, attribute in snapshot_module.ID_CACHES
+    ]
+    helper = snapshots()
+    helper.freeze("rows")
+    for cache in caches:
+        cache["left by an earlier test"] = object()
+
+    assert helper.restore("rows") is not None
+    assert all(len(cache) == 0 for cache in caches)
+
+
+def test_applied_and_earlier_patches_name_what_changed(monkeypatch, settings):
+    """Changes are named once each; only the autouse patches are not earlier."""
+    target = types.ModuleType("probe_module")
+    target.value = 1
+    since, _ = snapshot_module.applied_patches(monkeypatch, settings)
+    monkeypatch.setattr(target, "value", 2)
+    monkeypatch.setattr(target, "value", 3)
+    monkeypatch.setenv("PARISHKIT_PROBE", "1")
+    settings.STEWARDSHIP_PUBLIC_ORIGIN = "http://example.org"
+
+    _, changes = snapshot_module.applied_patches(monkeypatch, settings, since)
+
+    assert changes == [
+        "[PARISHKIT_PROBE]",
+        "probe_module.value",
+        "settings.STEWARDSHIP_PUBLIC_ORIGIN='http://example.org'",
+    ]
+    assert snapshot_module.earlier_patches(monkeypatch, settings) == changes
+
+
+def test_the_definition_key_names_each_fixtures_definition():
+    """A module that defines its own version of a fixture gets its own key."""
+
+    def first():
+        """One definition."""
+
+    def second():
+        """Another module's definition of the same name."""
+
+    def request_with(func):
+        """A fixture request whose ``setup_service`` resolves to ``func``."""
+        manager = types.SimpleNamespace(
+            getfixturedefs=lambda name, node: [types.SimpleNamespace(func=func)]
+        )
+        return types.SimpleNamespace(_fixturemanager=manager, node=None)
+
+    names = ("setup_service",)
+    key = snapshot_module.definition_key("ready_cleanup", request_with(first), names)
+    assert key.startswith("ready_cleanup@")
+    assert key == snapshot_module.definition_key(
+        "ready_cleanup", request_with(first), names
+    )
+    assert key != snapshot_module.definition_key(
+        "ready_cleanup", request_with(second), names
+    )

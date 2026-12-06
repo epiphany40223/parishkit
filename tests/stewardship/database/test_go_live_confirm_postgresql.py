@@ -52,6 +52,7 @@ from .leader_builders import grant_role
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     prepare,
     ready_cleanup,
     ready_links,

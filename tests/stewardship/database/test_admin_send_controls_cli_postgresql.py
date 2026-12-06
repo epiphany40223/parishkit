@@ -53,6 +53,7 @@ from .test_setup_mail_views_postgresql import web_login
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,
