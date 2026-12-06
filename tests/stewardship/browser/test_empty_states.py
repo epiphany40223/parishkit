@@ -8,7 +8,7 @@ still closed, no script error, and nothing moving once the page has loaded.
 
 import pytest
 
-from .waits import has_text, visible
+from .waits import visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -48,10 +48,6 @@ EMPTY_PAGES = {
     ),
     "/source-form-none": ("Every campaign Family can open the form,",),
 }
-# The Filters panel beside each empty table with one (#227): its summary and
-# whether it arrives open, from the same count the message is chosen by, so
-# the two can't disagree.
-FILTER_PANELS = {}
 
 
 @pytest.mark.parametrize("path", sorted(EMPTY_PAGES))
@@ -70,10 +66,6 @@ def test_empty_state_says_why_and_stays_put(page, component_origin, path):
     for message in messages:
         expect(message).to_have_count(1)
         visible(message)
-    if path in FILTER_PANELS:
-        filters = page.locator("section[data-filter-panel]")
-        has_text(filters.get_by_role("heading", level=2), FILTER_PANELS[path])
-        visible(filters.get_by_role("button", name="Apply filters"))
     before = [message.bounding_box() for message in messages]
     # Anything the page's scripts draw after load (times, counts, in-place
     # regions) must not move a message under the reader (no layout shift).

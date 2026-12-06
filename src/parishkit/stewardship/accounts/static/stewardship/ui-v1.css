@@ -762,12 +762,6 @@ input[data-time-entry=list] { max-width: 24rem; }
 /* Not in a filter bar, whose gap spaces its items (below, #1332). */
 .hint-row-messages:not(.filter-bar > *):has(> [data-complete-hint]:not([hidden]), > .field-error-line > .field-error-size:not(:empty)) { margin-block: 0 1rem; }
 .hint-row-messages:has(> .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
-/* A form whose message line sits apart from its gate's reserved hint row
-   (the Additional information queue's Submitted dates, #1469): the hint,
-   in the server's words, is held hidden while the line shows them, so the
-   form says it once. Both keep their room, so nothing moves either way and
-   an unrefused page lays out as before. */
-.filter-line-hides-hint:has(> .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
 /* A reason line that keeps one line's height while empty, so its text
    coming or going never moves what follows (no layout shift; the Restore
    review's held-email rows, #537). */
@@ -1542,64 +1536,6 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
    height while empty, three on a phone (.reserve-lines-wrap), and ui-v1.js
    says at most two sentences there, so its text never moves the page. */
 .export-status { margin-block: 0 .25rem; }
-/* A worklist's always-open Filters box (Census changes, #1682): the open
-   disclosure's box, its title a heading the size and place of a disclosure's
-   summary line, so the page reads as the other reports do with their panels
-   open. */
-section.filter-panel { border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--paper); padding: 0 1rem 1rem; margin-block: 1rem; }
-section.filter-panel > h2 { margin: 0; padding-block: .6rem; font-size: 1rem; line-height: 1.5; }
-/* A report's Filters panel (#227, the filterpanel tag). At phone width its
-   box gives up its side gutters and borders, so its filter bar keeps the
-   full width it had before the panel and a label and its "i" keep one line. */
-@media (max-width: 40rem) { :is(details, section).filter-panel { padding-inline: 0; border-inline: 0; border-radius: 0; } }
-/* A long filter form in the panel is a grid (#1411), so it takes a few rows
-   rather than one per field: one column on a phone, and from 40rem as many
-   14rem columns as fit (two or three on a tablet, four on a laptop, where
-   the form's 60rem cap stops it). Each field is a div cell with its label
-   tight above its box, without the theme's 1rem gap above a label; cells
-   align at the bottom, so the boxes line up when a label wraps. Apply takes
-   the next cell, beside the last field when there is room. The reserved
-   complete-gate hint and the time-zone note each take a full row, as
-   before, so nothing moves when they fill. A range fieldset (Financial
-   stewardship's dates and amounts) spans two columns, its two ends side by
-   side, and on a phone stacks them; the theme floats a legend, which in a
-   grid fieldset makes it a plain item, so it is given the fieldset's first
-   row. A search keeps one cell, its long label wrapping, so the fields
-   after it fill the row instead of leaving a hole at its end. The Family
-   directory's form keeps its filter bar (.filter-bar, below): its short
-   fields already share rows, and in the grid's equal columns it measured
-   taller. */
-:is(details, section).filter-panel > form:not(.filter-bar) { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem 1rem; align-items: end; margin-top: .25rem; }
-:is(details, section).filter-panel > form:not(.filter-bar) label { margin: 0 0 .25rem; font-size: .925rem; }
-:is(details, section).filter-panel > form:not(.filter-bar) > :is(p, [data-complete-hint]) { grid-column: 1 / -1; margin: 0; }
-:is(details, section).filter-panel > form:not(.filter-bar) > button { justify-self: start; margin: 0; }
-:is(details, section).filter-panel > form:not(.filter-bar) > fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem 1rem; align-items: end; margin: 0; padding: .5rem .75rem .75rem; }
-:is(details, section).filter-panel > form:not(.filter-bar) > fieldset > legend { grid-column: 1 / -1; margin: 0; font-size: .925rem; }
-/* A range's reserved message line (#1332) spans its fieldset after both
-   ends, or the form after Apply when the range has no fieldset. */
-:is(details, section).filter-panel > form:not(.filter-bar) > .field-error-line,
-:is(details, section).filter-panel > form:not(.filter-bar) > fieldset > .field-error-line { grid-column: 1 / -1; margin: 0; }
-/* A range whose message line sits in its fieldset, apart from the gate's
-   reserved hint row (Financial stewardship's dates and amounts, #1469):
-   the hint, in the server's words, is held hidden while a line shows them,
-   so the form says it once. Both keep their room (visibility only), so
-   nothing moves either way and an unrefused page lays out as before. The
-   class is the one the Additional information queue's form uses for a
-   line that is the form's own child. */
-.filter-line-hides-hint:has(> fieldset > .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
-/* The theme's short-field rule (a date's div, from 48rem, above) gives a
-   date cell an end margin and caps its box at 14rem, which left the dates
-   narrower than the selects beside them and ragged against the row above.
-   The attribute selector outranks that rule, so every cell fills its
-   track and every box fills its cell. */
-:is(details, section).filter-panel[data-filter-panel] > form:not(.filter-bar) > div,
-:is(details, section).filter-panel[data-filter-panel] > form:not(.filter-bar) > fieldset > div { margin: 0; }
-:is(details, section).filter-panel[data-filter-panel] > form:not(.filter-bar) > div > input,
-:is(details, section).filter-panel[data-filter-panel] > form:not(.filter-bar) > fieldset > div > input { max-width: none; }
-@media (min-width: 40rem) {
-  :is(details, section).filter-panel > form:not(.filter-bar) { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
-  :is(details, section).filter-panel > form:not(.filter-bar) > fieldset { grid-column: span 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 /* Compact filter bars: short fields share one row on wider screens. */
 .filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem 1rem; }
 .filter-bar label { margin: 0 0 .25rem; font-size: .925rem; }
@@ -2133,44 +2069,10 @@ label.limitation { display: block; margin-block: 1rem; font-weight: 600; }
   font: inherit;
 }
 
-/* The Financial stewardship report's Family table (#1544, ui-conventions
-   "Table fit and row height"): short rows that fit beside the Admin menu
-   at laptop width. The table
-   is a .data-table.whole-words (#931), which already gives it the .nowrap
-   and .numeric cell classes and between-word wrapping, so a table wider than
-   the screen scrolls in its .table-scroll box. Only what is specific to
-   this report is here: one-line rows are centred vertically (the shared
-   table aligns to the top for multi-line rows) with tighter padding and a
-   slightly smaller body, so typical rows fit beside the Admin menu; a tip's
-   bubble inside a no-wrap cell wraps its own text again; cells are
-   positioned so the Staff chip's absolutely placed screen-reader text stays
-   inside its cell and the scroll box, never widening the page (as in #933). */
-.financial-table.data-table th, .financial-table.data-table td,
-.financial-table.data-table tbody th, .financial-table.data-table tbody td { position: relative; padding: .45rem .5rem; vertical-align: middle; }
-.financial-table tbody { font-size: .9375rem; }
-.financial-table .toggletip-bubble { white-space: normal; }
-
 /* Two related values stacked in one table cell, each on its own line
    (ui-conventions "Table fit and row height", #1544), with the heading
    naming them in the same order on its own stacked lines. */
 .data-table .stack-line { display: block; }
-
-/* Family codes are short fixed-length tokens; never wrap one mid-code. */
-td.family-code, td.family-code code { white-space: nowrap; }
-/* The Open form link's screen-reader text is positioned absolutely; keep it
-   inside its cell, so a wide table scrolls in its region instead of widening
-   the page when the code column is off-screen (#933). */
-td.family-code { position: relative; }
-/* Contact details open inside the last column. The two-column dl grid used
-   elsewhere gives its value column a zero minimum, so in an auto-width table
-   cell the long labels took all the room and the values collapsed to zero
-   width. Stack label and value here, and keep the column from collapsing. */
-td.contact-details { min-width: 16rem; }
-/* The visually hidden Family names are absolutely positioned; anchor them to
-   the summary so they cannot widen the page (#1654). */
-td.contact-details summary { position: relative; }
-td.contact-details dl { display: block; }
-td.contact-details dd { margin: 0 0 .5rem; }
 
 /* Hosted files (#346): images in parish content fit their column, and the
    library's placeholder fields are wide enough to read. */
@@ -2868,12 +2770,12 @@ fieldset.editor-mode-panel { margin: 0; padding: 0; border: 0; border-radius: 0;
    on Edit's Change the repeat (#2235); so would
    the wizard's suggested report times, with the next row below (#2038).
    A select is held at its minimum height and keeps the global 2px border. */
-:is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(:is(details, section).filter-panel > form > div, :is(details, section).filter-panel > form > fieldset > div, .log-filters .filter-bar > div) > input)[aria-invalid=true] { border-width: 1px; box-shadow: inset 0 0 0 1px var(--error-border); }
-:is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(:is(details, section).filter-panel > form > div, :is(details, section).filter-panel > form > fieldset > div, .log-filters .filter-bar > div) > input)[aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px var(--error-border), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+:is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(.log-filters .filter-bar > div) > input)[aria-invalid=true] { border-width: 1px; box-shadow: inset 0 0 0 1px var(--error-border); }
+:is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(.log-filters .filter-bar > div) > input)[aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px var(--error-border), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* Forced colors draw no shadow: an outline inside the border marks it,
    except under keyboard focus, where the global 3px focus ring shows. */
 @media (forced-colors: active) {
-  :is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(:is(details, section).filter-panel > form > div, :is(details, section).filter-panel > form > fieldset > div, .log-filters .filter-bar > div) > input)[aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
+  :is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(.log-filters .filter-bar > div) > input)[aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
 .schedule-row-messages { padding-top: .5rem; min-height: calc(1lh + .5rem); }
 .schedule-row-messages > * { margin: 0; }

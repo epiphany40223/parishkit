@@ -91,6 +91,10 @@ CONVERTED_GROUPS = {
         "report-empty.html",
         "campaign-comparison.html",
         "campaign-comparison-error.html",
+        "financial-report.html",
+        "financial-report-error.html",
+        "directory.html",
+        "directory-error.html",
     ),
     # A5m: the Mail pages (#2766, #2770).
     "mail": (),
