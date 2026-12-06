@@ -71,14 +71,15 @@
 .money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-radius: var(--radius) 0 0 var(--radius); background: var(--surface-subtle); color: var(--text-muted); font-weight: 600; }
 .money-input > input { border-start-start-radius: 0; border-end-start-radius: 0; }
 .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-color: var(--danger); }
-/* A field's error and refusal lines: the family's .field-error, reserved. */
-.field-error-line { min-height: 1.25rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
+/* A field's error and refusal lines: the family's .field-error, reserved.
+   It takes its box's width, never widening it (a binary choice's). */
+.field-error-line { width: 0; min-width: 100%; min-height: 1.25rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
 .errorlist { margin: 0; padding: 0; list-style: none; color: var(--danger); font-size: var(--text-sm); font-weight: 600; }
 /* A control's reserved status line (UI-R-010): the family's .status-line. */
-.action-status, .reserve-lines-wrap { min-height: 2lh; margin: var(--s2) 0; font-size: var(--text-sm); }
+.action-status { min-height: 2lh; margin: var(--s2) 0; color: var(--text); font-size: var(--text-sm); font-weight: 600; }
+.reserve-lines-wrap { min-height: 2lh; margin: var(--s2) 0; font-size: var(--text-sm); }
 /* A narrow screen wraps a waiting note or refusal onto a third line. */
 @media (max-width: 40rem) { .reserve-lines-wrap { min-height: 3lh; } }
-.action-status { color: var(--text); font-weight: 600; }
 .action-status > p { margin: 0; }
 .export-status { margin: 0 0 var(--s1); }
 /* A label with its "i" on one line (the classic .label-row). */
@@ -108,7 +109,6 @@ fieldset.choice-pair { margin: 0 0 var(--s4); }
 .choice-pair-options > label:has(> input:disabled) > input { cursor: not-allowed; }
 fieldset.choice-pair:has(input[aria-invalid="true"]) > .choice-pair-options { border-color: var(--danger); }
 fieldset.choice-pair > .help { margin-top: var(--s1); }
-.field-error-line { width: 0; min-width: 100%; }
 
 /* ---- The "i" toggletip (ui-v1.js places its bubble) ---------------------- */
 
