@@ -58,10 +58,13 @@ output per group:
 | Templates under `src/` | `postgresql`, `browser`, `compose` |
 | Static assets under `src/` | `browser`, `compose` |
 | Python the browser tests can reach (see below) | all |
-| Other application Python and `tests/stewardship/*.py` | all but `browser` |
-| Browser tests (`tests/stewardship/browser/`) | `browser`, `compose`, `operational` |
-| Database tests (`tests/stewardship/database/`) | `postgresql`, `compose`, `operational` |
-| `tools/`, `scripts/`, `tests/test_*.py` | `compose`, `operational` |
+| Other application Python | all but `browser` |
+| `tests/stewardship/*.py` the browser tests can reach | all but `compose` |
+| Other `tests/stewardship/*.py` | `postgresql`, `operational` |
+| Test fixtures (`tests/stewardship/fixtures/`) | as other paths, `compose` kept |
+| Browser tests (`tests/stewardship/browser/`) | `browser`, `operational` |
+| Database tests (`tests/stewardship/database/`) | `postgresql`, `operational` |
+| `tools/`, `scripts/`, `tests/test_*.py` | `operational` |
 | CI, deployment and test infrastructure (see below) | all |
 | Anything else | all |
 
@@ -77,18 +80,31 @@ infrastructure means `.github/`, `deploy/` (including the Dockerfile),
 tooling and the shared conftests. "Anything else" includes requirements,
 `pyproject.toml`, `README.md` (an image input) and any new top-level path.
 
-A mixed change runs the union. Any path the development `tests` service
-bind-mounts also runs `compose` (all of `tests/`, selected scripts and tools,
-the stewardship specs, plans and development docs, and the workflows):
-compose-core runs a few tests inside the image over those mounts
-(`test_compose.IMAGE_TESTS`) beside its smoke of the built image, no longer the
-complete suite
+A mixed change runs the union. Compose-core builds the image, smokes it, runs
+the few tests that need the image (`test_compose.IMAGE_TESTS`) and then its
+host-side container tests
 ([#2790](https://github.com/epiphany40223/parishkit/issues/2790); see
-[Compose validation](../development/stewardship-compose.md#validation)). The
-classifier reads the mounts from
-`deploy/stewardship/compose.development.yaml`; if it cannot, compose-core
-runs. Files a database test reads from the checkout (the
-`DATABASE_INPUTS` patterns: everything under `tools/stewardship-ops/` and the
+[Compose validation](../development/stewardship-compose.md#validation)), so
+besides the image inputs above, `compose` also runs for whatever compose-core
+can observe ([#2800](https://github.com/epiphany40223/parishkit/issues/2800)):
+
+- any path the development `tests` service bind-mounts into the image (what
+  `IMAGE_TESTS` read, file by file, read from
+  `deploy/stewardship/compose.development.yaml`);
+- any checkout file the compose-core job's commands in `ci.yml` name (its
+  host-side test files, the CI helpers it runs, the Compose files);
+- the test modules those host-side tests import, and the sibling files and
+  checkout paths they name in string constants, whole or in pieces
+  (`ROOT / "tools" / "x"`), such as a probe script they run or an operator
+  tool they call;
+- any deleted path but documentation (a test may still name it).
+
+Other test, tool, script and documentation changes skip `compose`. If the
+classifier cannot read the Compose file, the workflow or a host-side test,
+compose-core runs. A path a test assembles any other way (a variable piece,
+an f-string) is not seen; a full run before each release covers that gap.
+Files a database test reads from the checkout (the `DATABASE_INPUTS`
+patterns: everything under `tools/stewardship-ops/` and the
 [mail send report](stewardship-mail-send-report.md) guide) also run
 `postgresql`.
 

@@ -45,7 +45,7 @@ SYNC_OUTPUTS = ("sync", "sync_image")
 def stewardship_groups(changed, root):
     """quality_paths' classification as test_classify pins it."""
     reachable = frozenset({pinned.UI, "tests/stewardship/browser_helpers.py"})
-    return paths.classify(changed, reachable, pinned.MOUNTS)
+    return paths.classify(changed, reachable, pinned.inputs())
 
 
 def stewardship_part(decision):

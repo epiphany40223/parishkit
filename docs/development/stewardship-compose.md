@@ -214,8 +214,14 @@ docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.
 docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml run --rm --no-deps tests <each IMAGE_TESTS node ID> --require-no-skips
 ```
 
-The test-only profile mounts test/wrapper/tool fixtures read-only, not credentials
-or the Docker socket. It does not inherit host Compose-smoke flags, preventing
+The test-only profile mounts, read-only and file by file, only what
+`IMAGE_TESTS` read: the shared conftests, those test modules and the test
+modules they import, and the fixtures and the specification they read (a
+structural test checks the import closure is covered), never credentials or
+the Docker socket. CI's path classifier runs compose-core for any change
+under these mounts, so keep them narrow
+([#2800](https://github.com/epiphany40223/parishkit/issues/2800)); a test added
+to `IMAGE_TESTS` brings its own mounts. It does not inherit host Compose-smoke flags, preventing
 recursive orchestration. Every test bind explicitly disables host-path creation;
 a missing source fails mounting instead of leaving an empty directory in the
 checkout. Structural and all-profile rendering tests enforce this invariant.
