@@ -13,7 +13,10 @@ fonts-dejavu-core), not only on macOS.
 
 import pytest
 
+from .campaign_work_components import HOME_HELD
 from .home_overview_components import PATH
+from .home_steps_components import HEALTH_PATH
+from .review_work_components import HOME_PATH as REVIEW_HOME_PATH
 from .test_family_response import expect
 
 pytestmark = pytest.mark.parametrize(
@@ -90,3 +93,31 @@ def test_overview_has_no_sideways_scroll_on_a_phone(page, component_origin):
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(component_origin + PATH)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+# Home in other states: the warning count line, a Review work split, and a
+# first campaign held by campaign work.
+STATES = [PATH, HEALTH_PATH, REVIEW_HOME_PATH, HOME_HELD]
+
+
+@pytest.mark.parametrize("path", STATES)
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1440])
+def test_converted_home_passes_axe_in_both_schemes(
+    page, component_origin, axe_source, width, scheme, path
+):
+    """UI-A-002 on the converted Home (#2757): each state axe-clean at 320
+    and 1440 px in light and dark, nothing scrolls sideways, and the Getting
+    started card marks the active campaign's part in words."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + path)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if path == PATH:
+        current = page.get_by_role("region", name="Getting started").locator(
+            '[aria-current="step"]'
+        )
+        expect(current).to_have_count(1)
+        expect(current).to_contain_text("During the campaign You are here")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == [], path

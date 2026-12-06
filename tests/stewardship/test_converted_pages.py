@@ -78,7 +78,7 @@ CONVERTED_GROUPS = {
     # A3: the review worklists (#2767, #2768).
     "worklists": (),
     # A4: Home (#2757).
-    "home": (),
+    "home": ("home.html",),
     # A5: the Reports pages (#2759, #2760).
     "reports": (),
     # A5m: the Mail pages (#2766, #2770).

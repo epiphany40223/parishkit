@@ -127,6 +127,17 @@ def test_the_admin_sheet_reads_only_tokens_that_exist():
     assert "light-dark(" not in css
 
 
+def test_the_overview_sheet_reads_only_tokens_that_exist():
+    """stewardship-overview.css, which converted pages link (#2757), is
+    built the same way: family and accent tokens only, none of its own."""
+    css = read(STATIC / "stewardship-overview.css")
+    assert DECLARED.findall(css) == []
+    known = {name for name, _ in DECLARED.findall(FAMILY)} | set(NAMES)
+    assert not re.findall(r"var\(--[\w-]+\s*,", css)
+    assert set(re.findall(r"var\(--([\w-]+)\)", css)) <= known
+    assert "light-dark(" not in css
+
+
 def class_names(css):
     """Every class a stylesheet's selectors name."""
     selectors = " ".join(re.findall(r"([^{}]+){", css))

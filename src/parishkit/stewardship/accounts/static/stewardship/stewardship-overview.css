@@ -1,0 +1,190 @@
+/*
+ * Stewardship's overview components on a converted Admin page (#2757, step
+ * A4 of #2420): Home's regions, the stat tiles, the link cards, the Review
+ * work split and the few classic parts they hold (the status lead, the
+ * toggletip and sized text), redrawn from family tokens.
+ *
+ * Only a converted page links it, from its own head block, after the
+ * sheets admin-page.html links; no classic page loads it, so it may name
+ * the classes the shared component templates draw (stat-tiles.html,
+ * link-cards.html, review-work-split.html, toggletip.html), which keep
+ * their classic look on classic pages. stewardship-admin.css cannot hold
+ * these: the bridge imports it on every classic page, and it names no
+ * classic class.
+ * Behaviour stays in ui-v1.js, through data attributes.
+ * Specification: docs/specs/stewardship/admin-portal/spec.md, "Home page";
+ * docs/specs/stewardship/ui-conventions/spec.md, "Overview pages" and
+ * "Stat tiles".
+ */
+
+/* ---- Home's regions ---------------------------------------------------- */
+
+/* One column of regions, evenly spaced. The security events region is
+   always drawn for its in-place answers (UI-R-010) and is empty while
+   nothing awaits, so it takes no room then. */
+.home { display: flex; flex-direction: column; gap: var(--s4); }
+.home > :empty { display: none; }
+/* Compact heading rows, so the overview fits a laptop window (1366 x 768)
+   in the wider Linux fonts too; links on a heading row wrap evenly. */
+.home .panel-header { padding-block: var(--s2); }
+.home .panel-header h2 { font-size: var(--text-lg); }
+.home .panel-header :is(p, a) { text-wrap: pretty; }
+
+/* Needs attention: compact notices side by side, each a line of text led
+   by its state word and icon, wrapping under each other when narrow. */
+.home-alerts { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.home-alerts > .notice { display: block; flex: 1 1 18rem; margin: 0; padding: var(--s2) var(--s3); }
+.home-alerts .btn { margin-inline-start: var(--s2); }
+
+/* The campaign panel: its links on the heading's row, the key facts on
+   one wrapping line, then the response tiles. */
+.home-panel-links { margin: 0; font-size: var(--text-md); }
+.home-facts { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s8); }
+.home-facts dd { font-variant-numeric: tabular-nums; }
+.home-participation { margin-top: var(--s4); }
+.home-participation-foot { margin: var(--s2) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+.home-campaign .panel-body > * + :is(p, dl) { margin-top: var(--s3); }
+
+.home-events { margin: var(--s3) 0 0; padding-inline-start: var(--s5); }
+.home-events > li + li { margin-top: var(--s4); }
+.home-events p { margin-bottom: var(--s2); }
+.home-catalog .panel-body > * + * { margin-top: var(--s3); }
+.home-catalog ul { margin-bottom: 0; }
+
+/* Getting started: the year's three parts in one panel, divided by rules
+   rather than boxed again inside it; the current part is marked by its
+   badge and an accent title. */
+.home-start .panel-header { justify-content: flex-start; column-gap: var(--s4); }
+.home-start .panel-header a { font-size: var(--text-md); }
+.home-start .panel-body { container: phases / inline-size; }
+.home-phases { display: grid; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.home-phases > li { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: var(--s1) var(--s2); }
+.home-phases > li + li { padding-top: var(--s3); border-top: 1px solid var(--border); }
+.home-phases h3 { font-size: var(--text-base); }
+.home-phases > [aria-current] h3 { color: var(--accent-text); }
+.home-phases p { flex-basis: 100%; font-size: var(--text-md); color: var(--text-muted); }
+/* With room for all three, they stand in a row with rules between. */
+@container phases (min-width: 40rem) {
+  .home-phases { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s6); }
+  .home-phases > li + li { padding: 0; padding-inline-start: var(--s6); border-top: 0; border-inline-start: 1px solid var(--border); }
+}
+
+/* ---- Status lead (components/status-lead.html) ------------------------- */
+
+/* A problem line's state word and icon, in the state's colour. */
+.level-icon { flex: none; width: 1rem; height: 1rem; vertical-align: -.15em; }
+.status-error { color: var(--danger); }
+.status-warning { color: var(--warning); }
+.status-word { font-weight: 600; }
+
+/* ---- Stat tiles (components/stat-tiles.html) ---------------------------- */
+
+/* A row of cards, each its label, a one-line value and its explanation;
+   a row's tiles stretch to one height, so their share bars line up. Every
+   value's line is 2rem tall whatever its size, so a value that changes in
+   place moves nothing (UI-R-011). A component row's columns are at least
+   12.5rem, wide enough for its longest value. */
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
+.stat-value { font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat-value-long { font-size: var(--text-xl); }
+.stat-value-longest { font-size: var(--text-lg); }
+.stat-detail { font-size: var(--text-sm); color: var(--text-muted); }
+/* On a phone the tiles stack, and a value shrinks with the room left for
+   it so it never widens the page: the room is the window less the page's
+   and the tile's gutters (5rem) and 20px for a scrollbar, and each size's
+   divisor is the 12.5rem tile's 10.5rem of room over that size. */
+@media (max-width: 40rem) {
+  .stat-tiles { grid-template-columns: minmax(0, 1fr); }
+  .stat-value { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 7, var(--text-2xl)); }
+  .stat-value-long { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 8.4, var(--text-xl)); }
+  .stat-value-longest { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 9.9, var(--text-lg)); }
+}
+/* An unknown value's "—" keeps its toggletip inside the value's line. */
+.stat-value .toggletip { vertical-align: top; margin-top: .25rem; }
+/* The share bar sits at the tile's foot. Its empty track has a control
+   edge (3:1), so a short bar still reads as part of a whole. */
+.stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
+.stat-bar progress { display: block; width: 100%; height: .625rem; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); overflow: hidden; appearance: none; }
+.stat-bar progress::-webkit-progress-bar { background: var(--surface-sunken); }
+.stat-bar progress::-webkit-progress-value { background: var(--accent); }
+.stat-bar progress::-moz-progress-bar { background: var(--accent); }
+
+/* ---- Link cards (components/link-cards.html) ---------------------------- */
+
+/* Each card is one link: its name, then its stages and note beneath, and
+   its count large at its end. The start edge only reinforces the count
+   (ui-conventions "Overview pages"): warning while above zero, accent at
+   zero, plain without a count. A greyed card is muted text, never a link. */
+.link-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.link-card { min-width: 0; border: 1px solid var(--border); border-inline-start-width: .25rem; border-radius: var(--radius); background: var(--surface); }
+.link-card > a:first-child, .link-card-off { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label count" "note count"; align-items: center; column-gap: var(--s3); height: 100%; padding: var(--s2) var(--s3); color: var(--text); text-decoration: none; }
+.link-card > a:hover { border-radius: inherit; background: var(--surface-hover); }
+.link-card > a:hover .link-card-label, .link-card > a:focus-visible .link-card-label { text-decoration: underline; }
+.link-card-label { grid-area: label; font-weight: 600; color: var(--accent-text); overflow-wrap: break-word; }
+.link-card-count { grid-area: count; font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; }
+.link-card-note { grid-area: note; font-size: var(--text-sm); color: var(--text-muted); }
+.link-card-off .link-card-label { color: var(--text-muted); }
+.link-card-off, .link-card > a:not(:has(> .link-card-count)) { column-gap: 0; }
+.link-card-attention { border-inline-start-color: var(--warning-border); }
+.link-card-clear { border-inline-start-color: var(--accent); }
+/* A card with the other mode's count: its small second link at the end,
+   below the card's own on a narrow card, inside the card either way. */
+.link-card-split { display: flex; flex-wrap: wrap; }
+.link-card-split > a:first-child { flex: 1 1 10rem; height: auto; }
+.link-card > a.link-card-other { display: flex; align-items: center; flex: 0 0 auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
+
+/* ---- The Review work split (review-work-split.html, nested on Home) ----- */
+
+/* One at a time beside the stream groups when the panel is wide, above
+   them when narrow; "or" between, as a rule. */
+.review-work-split { container: review-work / inline-size; }
+.review-work-split-row { display: flex; flex-direction: column; gap: var(--s3); }
+.review-work-wizard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-soft); }
+.review-work-wizard-text { display: flex; flex: 1 1 16rem; flex-direction: column; gap: var(--s1); }
+.review-work-kicker { display: block; font-size: var(--text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.review-work-wizard .review-work-kicker { color: var(--accent-text); }
+.review-work-wizard-help, .review-work-wizard-off { margin: 0; font-size: var(--text-md); color: var(--text-muted); }
+.review-work-wizard > .btn { max-width: 100%; white-space: normal; }
+.review-work-or { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
+.review-work-or::before, .review-work-or::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--border); }
+.review-work-tables { min-width: 0; }
+.review-work-tables > .review-work-kicker { margin-bottom: var(--s2); }
+.review-work-stream { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.review-work-stream + .review-work-stream { margin-top: var(--s3); }
+.review-work-stream > h3 { flex: 0 0 9rem; font-size: var(--text-base); }
+.review-work-stream > .link-cards { flex: 1 1 28rem; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); }
+@container review-work (min-width: 48rem) {
+  .review-work-split-row { flex-direction: row; align-items: stretch; gap: var(--s5); }
+  .review-work-wizard { flex: 0 0 13rem; flex-flow: column nowrap; align-items: stretch; gap: 0; }
+  .review-work-wizard-text { flex: none; }
+  .review-work-wizard > .btn, .review-work-wizard-off { margin-block: auto; }
+  .review-work-or { flex-direction: column; }
+  .review-work-or::before, .review-work-or::after { width: 1px; height: auto; }
+  .review-work-tables { flex: 1 1 auto; }
+  /* Beside the pane the groups are narrower: shorter stream names and
+     smaller cards keep each stream on one row at 1366 px; a count never
+     wraps. */
+  .review-work-wizard ~ .review-work-tables .review-work-stream > h3 { flex-basis: 7.5rem; }
+  .review-work-wizard ~ .review-work-tables .review-work-stream > .link-cards { flex-basis: 20rem; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); }
+  .review-work-wizard ~ .review-work-tables :is(.link-card > a:first-child, .link-card-off) { column-gap: var(--s2); padding-inline: var(--s2); }
+  .review-work-wizard ~ .review-work-tables .link-card-count { white-space: nowrap; }
+}
+
+/* ---- The classic parts the components hold ----------------------------- */
+
+/* The "i" toggletip (components/toggletip.html; ui-v1.js opens, places and
+   closes its bubble, which floats over the page and moves nothing). */
+.toggletip { display: inline-block; vertical-align: middle; }
+.toggletip-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: italic 700 var(--text-sm) / 1 var(--font); cursor: pointer; }
+.toggletip-button:hover, .toggletip-button[aria-expanded="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
+.toggletip-bubble { position: fixed; z-index: 3; display: block; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--text-md); font-weight: 400; line-height: 1.4; white-space: normal; }
+/* The first-campaign panel's own heading (home-first-campaign.html) at
+   the size of Home's panel headings. */
+.home-campaign [data-live-status="first-campaign"] > h2 { margin-bottom: var(--s2); font-size: var(--text-lg); }
+/* Text that is replaced in place keeps the room of both versions: an
+   invisible copy of the other sizes the line (home-first-campaign.html). */
+.sized-text { display: grid; margin-bottom: var(--s3); }
+.sized-text > * { grid-area: 1 / 1; margin: 0; }
+.sized-text > [aria-hidden="true"] { visibility: hidden; }
