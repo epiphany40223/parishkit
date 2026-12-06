@@ -48,6 +48,7 @@ from .backup_sealing import (
     parse_stored_key,
     seal,
 )
+from .child_stop import GRACE_SECONDS, KILL_WAIT_SECONDS, stop_children
 from .observability import Event, FailureKind, emit
 from .runtime_paths import (
     PROVISIONING_RECORD,
@@ -85,6 +86,35 @@ MAX_FILES_BYTES = 512 * 1024 * 1024
 # ASCII digits only: \d also matches other scripts' digits on str, which
 # strptime accepts too, so a non-ASCII name could pass as a set's time.
 SET_NAME = re.compile(r"^[0-9]{8}T[0-9]{6}Z$")
+# How long a scheduled run waits for the backup lock before it records a
+# timeout and exits (backup_commands holds the lock; the bound lives here so
+# BACKUP_RUN_MIN_OUTER_SECONDS can name it without a circular import).
+SCHEDULED_LOCK_SECONDS = 1800
+# pg_dump's own time limit (PS-R-012, #2671 H6): far above a parish
+# database's dump time (seconds to minutes) and well inside the twelve hours
+# between scheduled runs. Anything that limits a whole backup run (the
+# scripted upgrade's pre-upgrade backup) must allow
+# BACKUP_RUN_MIN_OUTER_SECONDS, so this stop and its timeout line come first
+# (PS-R-013).
+DUMP_SECONDS = 2 * 60 * 60
+# The stop's ``timeout`` in the process log (observability.TIMEOUT_LIMITS).
+DUMP_TIMEOUT = "backup_dump"
+# How long the sealer and the stderr reader get to see their pipes end once
+# pg_dump has ended or been stopped.
+STREAM_WAIT_SECONDS = 30
+# The least an outer limit on one whole backup run may be: the scheduled lock
+# wait, then the dump's limit with child_stop's grace and reap, then the two
+# thread joins after a stop (the sealer's and the stderr reader's). The files
+# step and the manifest come on top and have no bound of their own (the
+# files are capped by MAX_FILES_BYTES, a few seconds of work), so a caller
+# adds its own margin for them; the margin is not part of this floor.
+BACKUP_RUN_MIN_OUTER_SECONDS = (
+    SCHEDULED_LOCK_SECONDS
+    + DUMP_SECONDS
+    + GRACE_SECONDS
+    + KILL_WAIT_SECONDS
+    + 2 * STREAM_WAIT_SECONDS
+)
 DUMP = "database.pgdump.sealed"
 FILES = "files.tar.sealed"
 MANIFEST = "manifest.json"
@@ -190,13 +220,38 @@ def archive_files(configuration, sink):
     return total
 
 
-def dump_database(configuration, sink, *, recipient):
+def _dump_failed():
+    """Log the ``backup_dump_failed`` category for a dump that did not complete.
+
+    It tells the operator the database step failed, as distinct from the
+    configuration refusals the backup command reports by category.
+    """
+    emit(
+        Event.STARTUP_REJECTED,
+        level=logging.ERROR,
+        failure_kind=FailureKind.BACKUP_DUMP,
+    )
+
+
+def dump_database(configuration, sink, *, recipient, seconds=DUMP_SECONDS):
     """Run pg_dump into the sealer; return the plaintext size and digest.
 
-    The password reaches pg_dump through its environment, never its arguments.
-    A failed dump leaves the sealed output unusable and is reported as one
-    generic refusal plus the ``backup_dump_failed`` failure category in the
-    process log; pg_dump's own stderr is drained and discarded.
+    The password reaches pg_dump through its environment, never its arguments,
+    and its standard input is ``/dev/null`` (PS-R-005). A failed dump leaves
+    the sealed output unusable and is reported as one generic refusal plus
+    the ``backup_dump_failed`` failure category in the process log; pg_dump's
+    own stderr is drained and discarded.
+
+    pg_dump has ``seconds`` in all (PS-R-012, #2671 H6). The sealer reads its
+    output in a worker thread, so this thread keeps the limit even while the
+    sealer is blocked on a stalled dump. Past the limit pg_dump is stopped
+    with ``child_stop.stop_children`` (TERM, a grace, KILL, a bounded reap:
+    PS-R-013, PS-R-015) and the stop is logged with what, the limit and the
+    elapsed time (``backup_dump``, PS-R-014). A sealer failure, an interrupt
+    or any other error stops pg_dump the same way, with no timeout line, and
+    the original error is raised. pg_dump's custom format without
+    ``--jobs`` starts no children, so it is stopped by its ``Popen`` handle,
+    not as a group (the operations spec's restore-commands exception).
     """
     binary = shutil.which("pg_dump")
     if binary is None:
@@ -234,24 +289,77 @@ def dump_database(configuration, sink, *, recipient):
         while stream.read(65536):
             pass
 
-    with subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment
-    ) as process:
-        reader = threading.Thread(target=drain, args=(process.stderr,), daemon=True)
-        reader.start()
-        count, digest = seal(process.stdout, sink, recipient=recipient, kind="database")
-        # No time limit: a dump that never finishes is reported by the
-        # backup_rpo_breach overdue alert, not by this command.
-        process.wait()
-        reader.join(timeout=30)
-    if process.returncode != 0 or count == 0:
-        # Tell the operator the database step failed, as distinct from the
-        # configuration refusals the backup command reports by category.
+    started = time.monotonic()
+    process = subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=environment,
+    )
+    # From here on the ``try`` below owns the process, so a failure or an
+    # interrupt while the threads start still stops pg_dump.
+    sealed = {}
+    stopped = False
+
+    def seal_output():
+        """Seal pg_dump's output as it arrives; keep the result or the error."""
+        try:
+            sealed["result"] = seal(
+                process.stdout, sink, recipient=recipient, kind="database"
+            )
+        except BaseException as error:  # re-raised by the calling thread
+            sealed["error"] = error
+
+    def timed_out(elapsed):
+        """Log the stop with its limit and the time it ran (PS-R-014)."""
         emit(
-            Event.STARTUP_REJECTED,
-            level=logging.ERROR,
-            failure_kind=FailureKind.BACKUP_DUMP,
+            Event.TASK_TIMED_OUT,
+            level=logging.WARNING,
+            timeout=DUMP_TIMEOUT,
+            limit_seconds=int(seconds),
+            elapsed_seconds=int(elapsed),
         )
+
+    reader = threading.Thread(target=drain, args=(process.stderr,), daemon=True)
+    sealer = threading.Thread(target=seal_output, daemon=True)
+    try:
+        reader.start()
+        sealer.start()
+        sealer.join(seconds)
+        if sealer.is_alive():
+            raise subprocess.TimeoutExpired(command, seconds)
+        if "error" not in sealed:
+            # The output has ended; pg_dump's exit is under the same limit.
+            process.wait(timeout=max(0.0, started + seconds - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        # The timeout line comes right after the reap. A pg_dump that
+        # survives KILL is left unreaped (PS-R-015); the line and the
+        # refusal still say the dump did not finish.
+        stop_children([process], then=lambda: timed_out(time.monotonic() - started))
+        # Set only after the stop ran, as child_stop.run_limited does, so an
+        # interrupt landing before it still reaches the stop in ``finally``.
+        stopped = True
+        sealer.join(STREAM_WAIT_SECONDS)
+        _dump_failed()
+        raise ConfigError("The database dump took too long.") from None
+    finally:
+        # Every other way out (a sealer failure, an interrupt, any error)
+        # leaves pg_dump running: stop it here, with no timeout line.
+        if not stopped and process.returncode is None:
+            stop_children([process])
+        # A thread that never started (its start failed) cannot be joined.
+        if reader.ident is not None:
+            reader.join(timeout=STREAM_WAIT_SECONDS)
+        # A pipe is closed only once its reader is done with it.
+        for thread, stream in ((sealer, process.stdout), (reader, process.stderr)):
+            if not thread.is_alive():
+                stream.close()
+    if "error" in sealed:
+        raise sealed["error"]
+    count, digest = sealed["result"]
+    if process.returncode != 0 or count == 0:
+        _dump_failed()
         raise ConfigError("The database dump did not complete.")
     return count, digest
 

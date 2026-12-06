@@ -21,7 +21,7 @@ from pathlib import Path
 from parishkit import __version__
 from parishkit.config import ConfigError
 
-from .backup import MANIFEST, BackupKeyUnusable
+from .backup import MANIFEST, SCHEDULED_LOCK_SECONDS, BackupKeyUnusable
 from .backup_sealing import (
     WRONG_PASSPHRASE,
     Recipient,
@@ -416,7 +416,6 @@ def reusable_upgrade_backup():
 # the overdue-backup alert fires (accepted on #530 over a new lock file,
 # which every host would need provisioned and mounted).
 BACKUP_LOCK = (736241, 1)
-SCHEDULED_LOCK_SECONDS = 1800
 # The migration that creates the request record (frozen file 0062).
 BACKUP_REQUESTS = ("stewardship_jobs", "0023_backup_request")
 
