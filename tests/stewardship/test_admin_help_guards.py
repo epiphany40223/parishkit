@@ -325,9 +325,13 @@ ABOUT_AFTER_HEADING = re.compile(r"</h1>\s*(?:{% if [^%]*%}\s*)?{% aboutpage ", 
 # draws, so it stands directly under admin-page.html's page header
 # (stewardship-parts.css draws it on its own line there). Only a tag that
 # draws nothing, one that names a value ({% tag ... as name %}), may come
-# before it; the same single {% if %} holding only the panel is allowed.
+# before it; the same single {% if %} holding only the panel is allowed, and
+# so is the .heading-row div that gives the panel and a disclosure (Ministry
+# requests' By Ministry) one row under the header: the panel stays its first
+# child.
 ABOUT_OPENS_CONTENT = re.compile(
     r"{% block content %}\s*(?:{% \w+ [^%]* as \w+ %}\s*)?"
+    r"(?:<div class=\"heading-row\"[^>]*>\s*)?"
     r"(?:{% if [^%]*%}\s*)?{% aboutpage ",
     re.S,
 )
@@ -391,8 +395,14 @@ def test_converted_pages_are_scanned_from_their_content_block():
     assert ABOUT_OPENS_CONTENT.search(
         "{% block content %}{% steps_for review as steps %} {% aboutpage 'x' %}"
     )
+    assert ABOUT_OPENS_CONTENT.search(
+        '{% block content %}\n<div class="heading-row" data-x="y">\n{% aboutpage 1 %}'
+    )
     assert not ABOUT_OPENS_CONTENT.search(
         "{% block content %}<p>Hi.</p>{% aboutpage 'x' %}"
+    )
+    assert not ABOUT_OPENS_CONTENT.search(
+        '{% block content %}<div class="other">{% aboutpage 1 %}'
     )
     assert (
         intro_words(
