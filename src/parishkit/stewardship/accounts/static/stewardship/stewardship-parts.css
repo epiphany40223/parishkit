@@ -204,9 +204,14 @@ details.hub-unchanged { margin: var(--s3) 0; }
 
 /* ---- Dialogs: the family's .dialog ---------------------------------------- */
 
-dialog.confirm-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: min(84vh, calc(100dvh - 2rem)); margin: 12vh auto auto; padding: var(--s5); overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); }
+/* The scrim behind a dialog is a wide shadow of the dialog itself, not its
+   ::backdrop: a backdrop inherits no token before Safari 17.4, Chrome 122
+   and Firefox 120 (UI-B-001, tests/test_browser_floor.py), and this sheet
+   may not set one of its own. The inactivity dialog keeps session-v1.css's
+   own backdrop. */
+
+dialog.confirm-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: min(84vh, calc(100dvh - 2rem)); margin: 12vh auto auto; padding: var(--s5); overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop), 0 0 0 100vmax var(--scrim); }
 dialog.confirm-dialog:has(.dialog-fields) { width: min(42rem, calc(100vw - 2rem)); }
-dialog.confirm-dialog::backdrop { background: var(--scrim); }
 .confirm-dialog h2 { margin: 0 0 var(--s3); font-size: var(--text-lg); }
 .confirm-dialog > p { font-size: var(--text-md); }
 .dialog-fields { margin: var(--s4) 0 var(--s2); }
@@ -217,7 +222,6 @@ dialog.confirm-dialog::backdrop { background: var(--scrim); }
 /* The inactivity warning (admin-session.html, session-v1.js): session-v1.css
    names classic tokens a converted page lacks, so these take its place. */
 [data-admin-session] dialog.session-dialog { padding: var(--s6); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); }
-[data-admin-session] dialog.session-dialog::backdrop { background: var(--scrim); }
 [data-admin-session] .session-dialog h2 { font-size: var(--text-xl); }
 [data-admin-session] .session-dialog-countdown { color: var(--warning); }
 [data-admin-session] .session-dialog-error { color: var(--danger); }
