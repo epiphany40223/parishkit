@@ -1,0 +1,181 @@
+{
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2793's earlier head: a green pull_request run whose path filter skipped the Stewardship browser jobs and every Sync job.",
+ "number": 2793,
+ "responses": {
+  "repos/epiphany40223/parishkit/pulls/2793": {
+   "number": 2793,
+   "state": "open",
+   "draft": false,
+   "merged_at": null,
+   "head": {
+    "sha": "bf9039a88877a62572b0be279cee948a3d3240a8",
+    "ref": "pr/test-db-snapshot"
+   },
+   "labels": [],
+   "base": {
+    "ref": "main"
+   }
+  },
+  "repos/epiphany40223/parishkit/actions/workflows/ci.yml/runs?head_sha=bf9039a88877a62572b0be279cee948a3d3240a8&per_page=100": {
+   "total_count": 1,
+   "workflow_runs": [
+    {
+     "id": 47665442771,
+     "name": "CI",
+     "event": "pull_request",
+     "status": "completed",
+     "conclusion": "success",
+     "head_sha": "bf9039a88877a62572b0be279cee948a3d3240a8",
+     "created_at": "2026-12-06T15:12:04Z",
+     "run_attempt": 1
+    }
+   ]
+  },
+  "repos/epiphany40223/parishkit/actions/runs/47665442771/jobs?filter=latest&per_page=100&page=1": {
+   "total_count": 22,
+   "jobs": [
+    {
+     "id": 146132222815,
+     "name": "validate",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146132224566,
+     "name": "main-tree-evidence",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146136306313,
+     "name": "stewardship-compose-core",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306374,
+     "name": "stewardship-operational",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306468,
+     "name": "stewardship-postgresql-shard (10)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306477,
+     "name": "stewardship-postgresql-shard (1)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306478,
+     "name": "stewardship-postgresql-shard (4)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306485,
+     "name": "stewardship-postgresql-shard (8)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306519,
+     "name": "stewardship-postgresql-shard (5)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306521,
+     "name": "stewardship-postgresql-shard (3)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306533,
+     "name": "stewardship-postgresql-shard (2)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306540,
+     "name": "stewardship-postgresql-shard (7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306543,
+     "name": "stewardship-postgresql-shard (6)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306544,
+     "name": "stewardship-postgresql-shard (9)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136306627,
+     "name": "stewardship-browser",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146136307863,
+     "name": "sync-browser-engine",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146136308121,
+     "name": "stewardship-browser-engine",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146136308279,
+     "name": "sync-image",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146136308303,
+     "name": "sync-browser",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146136308400,
+     "name": "sync-tests",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146169308471,
+     "name": "stewardship-compose",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146172976011,
+     "name": "stewardship-postgresql",
+     "status": "completed",
+     "conclusion": "success"
+    }
+   ]
+  },
+  "repos/epiphany40223/parishkit/actions/jobs/146132222815/logs": [
+   "2026-12-06T15:21:46.3713460Z ##[group]Run python tools/ci/affected.py --event \"$EVENT\" --jobs \"$JOBS\" --product \"$PRODUCT\" --ref \"$REF\" --output \"$GITHUB_OUTPUT\"",
+   "2026-12-06T15:21:53.8739201Z postgresql=true",
+   "2026-12-06T15:21:53.8739806Z browser=false",
+   "2026-12-06T15:21:53.8740029Z compose=true",
+   "2026-12-06T15:21:53.8740285Z operational=true",
+   "2026-12-06T15:21:53.8740774Z sync=false",
+   "2026-12-06T15:21:53.8740988Z sync_image=false"
+  ]
+ }
+}

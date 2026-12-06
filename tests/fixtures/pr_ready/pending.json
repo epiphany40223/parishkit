@@ -1,0 +1,169 @@
+{
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2793: a queued pull_request run whose validate finished (browser and Sync filtered out).",
+ "number": 2793,
+ "responses": {
+  "repos/epiphany40223/parishkit/pulls/2793": {
+   "number": 2793,
+   "state": "open",
+   "draft": false,
+   "merged_at": null,
+   "head": {
+    "sha": "8e5b1cec8036e3cd194b707006aa75b103592cae",
+    "ref": "pr/test-db-snapshot"
+   },
+   "labels": [],
+   "base": {
+    "ref": "main"
+   }
+  },
+  "repos/epiphany40223/parishkit/actions/workflows/ci.yml/runs?head_sha=8e5b1cec8036e3cd194b707006aa75b103592cae&per_page=100": {
+   "total_count": 1,
+   "workflow_runs": [
+    {
+     "id": 47700488021,
+     "name": "CI",
+     "event": "pull_request",
+     "status": "queued",
+     "conclusion": null,
+     "head_sha": "8e5b1cec8036e3cd194b707006aa75b103592cae",
+     "created_at": "2026-12-06T20:54:05Z",
+     "run_attempt": 1
+    }
+   ]
+  },
+  "repos/epiphany40223/parishkit/actions/runs/47700488021/jobs?filter=latest&per_page=100&page=1": {
+   "total_count": 20,
+   "jobs": [
+    {
+     "id": 146243176368,
+     "name": "validate",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146243178201,
+     "name": "main-tree-evidence",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146298263309,
+     "name": "stewardship-operational",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263321,
+     "name": "stewardship-compose-core",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263384,
+     "name": "stewardship-postgresql-shard (5)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263412,
+     "name": "stewardship-postgresql-shard (4)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263414,
+     "name": "stewardship-postgresql-shard (6)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263417,
+     "name": "stewardship-postgresql-shard (8)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263424,
+     "name": "stewardship-postgresql-shard (3)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263431,
+     "name": "stewardship-postgresql-shard (1)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263439,
+     "name": "stewardship-postgresql-shard (10)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263450,
+     "name": "stewardship-postgresql-shard (7)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263463,
+     "name": "stewardship-postgresql-shard (2)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263548,
+     "name": "stewardship-postgresql-shard (9)",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298263693,
+     "name": "stewardship-browser",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 146298264528,
+     "name": "sync-tests",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146298264789,
+     "name": "sync-image",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146298264841,
+     "name": "stewardship-browser-engine",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146298265405,
+     "name": "sync-browser-engine",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146298265618,
+     "name": "sync-browser",
+     "status": "completed",
+     "conclusion": "skipped"
+    }
+   ]
+  },
+  "repos/epiphany40223/parishkit/actions/jobs/146243176368/logs": [
+   "2026-12-06T23:39:34.0379974Z ##[group]Run python tools/ci/affected.py --event \"$EVENT\" --jobs \"$JOBS\" --product \"$PRODUCT\" --ref \"$REF\" --output \"$GITHUB_OUTPUT\"",
+   "2026-12-06T23:39:43.4911602Z postgresql=true",
+   "2026-12-06T23:39:43.4911928Z browser=false",
+   "2026-12-06T23:39:43.4912188Z compose=true",
+   "2026-12-06T23:39:43.4912431Z operational=true",
+   "2026-12-06T23:39:43.4912908Z sync=false",
+   "2026-12-06T23:39:43.4913125Z sync_image=false"
+  ]
+ }
+}

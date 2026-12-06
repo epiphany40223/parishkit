@@ -1,0 +1,304 @@
+"""tools/ci/pr_ready.py judges a PR's CI from recorded gh api responses (#2817).
+
+Each fixture under tests/fixtures/pr_ready holds the trimmed responses one
+real ``pr-ready`` call fetched; the needs-skip and old-head cases edit a
+recorded green run. No test touches the network or git.
+"""
+
+import copy
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "ci_pr_ready", ROOT / "tools" / "ci" / "pr_ready.py"
+)
+pr_ready = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(pr_ready)
+
+FIXTURES = ROOT / "tests" / "fixtures" / "pr_ready"
+REPO = "repos/epiphany40223/parishkit"
+RUNS = f"{REPO}/actions/workflows/ci.yml/runs"
+
+
+def load(name):
+    """Return a fixture's PR number and its recorded responses."""
+    data = json.loads((FIXTURES / f"{name}.json").read_text())
+    return data["number"], data["responses"]
+
+
+def fetcher(responses):
+    """Stand in for gh api: serve recorded responses, as gh would.
+
+    A log the recording could not fetch (a cancelled validate has none)
+    raises RuntimeError like gh; any other unrecorded path fails the test.
+    """
+
+    def fetch(path):
+        if path.endswith("/logs"):
+            if path not in responses:
+                raise RuntimeError(f"gh api {path} failed: HTTP 404")
+            return "\n".join(responses[path])
+        return copy.deepcopy(responses[path])
+
+    return fetch
+
+
+def judge(name=None, responses=None, number=None, merge=None):
+    """Run check() on a fixture (or edited responses); return lines, verdict."""
+    if name:
+        number, responses = load(name)
+    return pr_ready.check(number, fetch=fetcher(responses), merge_tree=merge)
+
+
+def jobs_of(responses):
+    """Return the recorded job list of a fixture's only run."""
+    return next(body for path, body in responses.items() if "/jobs?" in path)["jobs"]
+
+
+def test_filter_skips_are_ready():
+    """Skipped jobs whose validate output was false leave the PR ready."""
+    lines, verdict = judge("ready-filter-skips", merge=lambda n, sha: None)
+    assert verdict == "READY"
+    text = "\n".join(lines)
+    assert "sync-tests  (filter skip: sync=false)" in text
+    assert "sync-image  (filter skip: sync_image=false)" in text
+    assert "sync-browser  (filter skip: sync=false)" in text
+    assert "stewardship-browser-engine  (its aggregate judges this skip)" in text
+    assert "merge-tree vs origin/main: clean" in text
+
+
+def test_green_run_reports_outputs_engines_and_other_runs():
+    """A green run is ready; the plan, label and other runs are reported."""
+    lines, verdict = judge("green")
+    assert verdict == "READY"
+    assert "browser engines: chromium (4 jobs); label 'ci: all-engines': not set" in (
+        lines
+    )
+    assert any(line.startswith("validate outputs: postgresql=true") for line in lines)
+    assert any("other run on this head (not judged)" in line for line in lines)
+    # Natural order: shard (2) before shard (10).
+    shards = [line for line in lines if "postgresql-shard" in line]
+    assert shards[1].endswith("(2)") and shards[-1].endswith("(10)")
+
+
+def test_needs_skip_on_a_sync_job_is_not_ready():
+    """A skipped sync-tests whose validate output was not false is a needs skip."""
+    number, responses = load("green")
+    for job in jobs_of(responses):
+        if job["name"] == "sync-tests":
+            job["conclusion"] = "skipped"
+    _, verdict = judge(responses=responses, number=number)
+    assert verdict == (
+        "NOT READY: sync-tests skipped but validate's sync is true (needs skip)"
+    )
+
+
+def test_cancelled_run_is_not_ready():
+    """A cancelled run, and its cancelled and failed jobs, are reasons."""
+    lines, verdict = judge("cancelled")
+    assert verdict.startswith("NOT READY: run concluded cancelled; ")
+    assert "validate cancelled" in verdict
+    assert "stewardship-compose failure" in verdict
+    assert any("validate log unavailable" in line for line in lines)
+    assert "validate outputs: postgresql=? browser=?" in "\n".join(lines)
+
+
+def test_pending_run_waits():
+    """A queued run with nothing failed yet is WAIT, not READY."""
+    lines, verdict = judge("pending")
+    assert verdict.startswith("WAIT: ")
+    assert "run queued" in verdict
+    assert "browser engines: none (browser=false); label" in "\n".join(lines)
+
+
+def moved_head(head_runs):
+    """Return green's PR on a new head whose CI runs are HEAD_RUNS."""
+    number, recorded = load("green")
+    pull = copy.deepcopy(recorded[f"{REPO}/pulls/{number}"])
+    runs = next(body for path, body in recorded.items() if "head_sha=" in path)
+    pull["head"]["sha"] = "a" * 40
+    responses = {
+        f"{REPO}/pulls/{number}": pull,
+        f"{RUNS}?head_sha={'a' * 40}&per_page=100": {
+            "total_count": len(head_runs),
+            "workflow_runs": head_runs,
+        },
+        f"{RUNS}?event=pull_request&branch={pull['head']['ref']}&per_page=1": {
+            "total_count": 1,
+            "workflow_runs": [runs["workflow_runs"][0]],
+        },
+    }
+    return number, responses, runs["workflow_runs"]
+
+
+def test_run_on_an_older_head_is_not_ready():
+    """With no run on the current head, the newest PR run's older head is named."""
+    number, responses, _ = moved_head([])
+    _, verdict = judge(responses=responses, number=number)
+    assert verdict == (
+        "NOT READY: no pull_request run on head aaaaaaaaaaaa (just pushed? rerun "
+        "shortly); newest PR run 47668584156 is on 5c39393ae5b2"
+    )
+
+
+def test_a_dispatched_run_alone_is_never_judged():
+    """A dispatch on the head is named, not judged, when no PR run exists.
+
+    A product=stewardship dispatch turns Sync's outputs false, so judging it
+    would accept Sync's skips as filter skips.
+    """
+    number, recorded = load("green")
+    runs = next(body for path, body in recorded.items() if "head_sha=" in path)
+    dispatch = next(r for r in runs["workflow_runs"] if r["event"] != "pull_request")
+    number, responses, _ = moved_head([dispatch])
+    _, verdict = judge(responses=responses, number=number)
+    assert verdict.startswith("NOT READY: no pull_request run on head aaaaaaaaaaaa")
+    assert verdict.endswith("; workflow_dispatch run 47668582387 not judged")
+
+
+def test_unretargeted_stacked_pr_is_not_ready():
+    """A PR based on another branch was tested against that base."""
+    number, responses = load("green")
+    responses[f"{REPO}/pulls/{number}"]["base"]["ref"] = "pr/parent"
+    lines, verdict = judge(responses=responses, number=number)
+    assert lines[0].startswith("PR #2797 pr/ci-pr-chromium-only -> pr/parent head")
+    assert verdict == (
+        "NOT READY: base is pr/parent, not main (retarget it, then rerun CI)"
+    )
+
+
+def test_unmodelled_skip_and_missing_aggregate_are_reasons():
+    """A skip no aggregate judges, or a finished run's missing aggregate, blocks."""
+    number, responses = load("green")
+    jobs = jobs_of(responses)
+    jobs.append(
+        {
+            "id": 1,
+            "name": "sync-new-job",
+            "status": "completed",
+            "conclusion": "skipped",
+        }
+    )
+    jobs[:] = [job for job in jobs if job["name"] != "sync-browser"]
+    _, verdict = judge(responses=responses, number=number)
+    assert (
+        verdict
+        == "NOT READY: unmodelled job sync-new-job skipped; sync-browser missing"
+    )
+
+
+def test_unreadable_validate_log_leaves_sync_skips_pending():
+    """Unknown outputs after a successful validate wait instead of failing."""
+    number, responses = load("ready-filter-skips")
+    for path in [path for path in responses if path.endswith("/logs")]:
+        del responses[path]
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict.startswith("WAIT: 3 pending (sync-browser skip unverified")
+    assert any("validate log unavailable" in line for line in lines)
+
+
+def test_jobs_are_read_page_by_page():
+    """A run with more jobs than one page holds is read to its total."""
+    pages = {
+        "repos/o/r/actions/runs/7/jobs?filter=latest&per_page=100&page=1": {
+            "total_count": 2,
+            "jobs": [{"name": "a"}],
+        },
+        "repos/o/r/actions/runs/7/jobs?filter=latest&per_page=100&page=2": {
+            "total_count": 2,
+            "jobs": [{"name": "b"}],
+        },
+    }
+    assert pr_ready.fetch_jobs(pages.__getitem__, "o/r", 7) == [
+        {"name": "a"},
+        {"name": "b"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("code", "stdout", "expected"),
+    [
+        (0, "tree\n", None),
+        (
+            1,
+            "tree\na.py\nb.py\n\nAuto-merging a.py\nCONFLICT (content)\n",
+            "conflicts with origin/main: a.py, b.py",
+        ),
+        (128, "", "merge-tree not checked: fatal: bad object"),
+    ],
+)
+def test_merge_tree_reads_git_exit_status(monkeypatch, code, stdout, expected):
+    """git merge-tree exit 0 is clean, 1 lists conflicts, other is unchecked."""
+    calls = []
+
+    def fake_run(args, limit):
+        calls.append(args[:2])
+        if args[1] == "fetch":
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return subprocess.CompletedProcess(args, code, stdout, "fatal: bad object\n")
+
+    monkeypatch.setattr(pr_ready, "run", fake_run)
+    assert pr_ready.git_merge_tree(5, "abc") == expected
+    assert calls == [["git", "fetch"], ["git", "merge-tree"]]
+
+
+def test_failed_aggregate_is_not_ready():
+    """Failed jobs and the aggregates they fail are all named."""
+    lines, verdict = judge("failed-aggregate")
+    assert verdict == (
+        "NOT READY: stewardship-compose failure; stewardship-compose-core failure; "
+        "stewardship-postgresql failure; stewardship-postgresql-shard (1) failure"
+    )
+    # Before #2797's plan line, engines come from the job names.
+    assert "browser engines: chromium firefox webkit; label" in "\n".join(lines)
+
+
+def test_merge_conflict_and_draft_are_reasons():
+    """A merge-tree conflict and a draft PR each block an otherwise green PR."""
+    number, responses = load("green")
+    responses[f"{REPO}/pulls/{number}"]["draft"] = True
+    _, verdict = judge(
+        responses=responses,
+        number=number,
+        merge=lambda n, sha: "conflicts with origin/main: a.py",
+    )
+    assert verdict == (
+        "NOT READY: PR is a draft (its heavy jobs do not run); "
+        "conflicts with origin/main: a.py"
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        (
+            "2026-12-06T16:44:45.8269738Z sync_image=false",
+            ({"sync_image": "false"}, None),
+        ),
+        (
+            "2026-12-06T16:44:46Z CI_BROWSER_PLAN pull_request: 4 job(s) "
+            "testing chromium",
+            ({}, (4, "chromium")),
+        ),
+        ("2026-12-06T16:44:45Z echo sync=true", ({}, None)),
+        # A later step echoing an output line does not override the classifier.
+        ("T1 sync=false\nT2 sync=true", ({"sync": "false"}, None)),
+    ],
+)
+def test_validate_outputs_parse_only_printed_lines(line, expected):
+    """Only the classifier's own lines and the plan line count as outputs."""
+    assert pr_ready.validate_outputs(line) == expected
+
+
+def test_main_exit_status_follows_the_verdict(monkeypatch, capsys):
+    """main prints the report and exits 0 READY, 1 NOT READY, 3 WAIT."""
+    for name, status in (("green", 0), ("failed-aggregate", 1), ("pending", 3)):
+        number, responses = load(name)
+        monkeypatch.setattr(pr_ready, "gh", fetcher(responses))
+        assert pr_ready.main([str(number), "--no-merge-tree"]) == status
+        assert capsys.readouterr().out.splitlines()[-1].split(":")[0] in pr_ready.EXIT

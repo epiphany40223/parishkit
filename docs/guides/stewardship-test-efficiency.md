@@ -705,6 +705,25 @@ leaves its old required context unreported and blocks every PR until the
 ruleset is updated. Update the ruleset in the same change that renames a
 required job or matrix value.
 
+### Checking a pull request
+
+`tools/ci/pr-ready N` checks the mechanical part of the merge-readiness
+checklist ([#2817](https://github.com/epiphany40223/parishkit/issues/2817)).
+It judges only PR N's own `pull_request` run on its current head, never a
+dispatched run, and ends with one line: `READY`, `NOT READY: reasons` or
+`WAIT: pending` (exit status 0, 1 or 3; 2 for a `gh` or `git` error). It
+flags a missing run on the current head, a draft, a base other than `main`, a
+cancelled or pending run, any job that did not succeed or skip, and a
+`git merge-tree` conflict with `origin/main`. `--no-merge-tree` skips that
+check and its `git fetch`. It reads `validate`'s outputs from that job's log,
+where `tools/ci/affected.py` and the browser plan print them. Aggregates
+judge their own jobs' skips. `sync-tests` and `sync-image` have no aggregate
+yet (#2814), so the tool accepts their skip, and `sync-browser`'s, only when
+`validate`'s `sync` or `sync_image` output was `false`. It reports the
+browser engines and the `ci: all-engines` label without judging them.
+Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
+dispatches, cancels or edits.
+
 ## PostgreSQL partition packing
 
 After launch, several PRs' CI runs overlap, so runner slots and runner-minutes

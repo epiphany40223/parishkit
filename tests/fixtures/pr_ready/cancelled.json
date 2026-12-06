@@ -1,0 +1,128 @@
+{
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2807: a pull_request run cancelled while validate ran; validate has no log.",
+ "number": 2807,
+ "responses": {
+  "repos/epiphany40223/parishkit/pulls/2807": {
+   "number": 2807,
+   "state": "open",
+   "draft": false,
+   "merged_at": null,
+   "head": {
+    "sha": "053e27855dde010081d317127a7ede378e04ace3",
+    "ref": "pr/release-1.40.0"
+   },
+   "labels": [],
+   "base": {
+    "ref": "main"
+   }
+  },
+  "repos/epiphany40223/parishkit/actions/workflows/ci.yml/runs?head_sha=053e27855dde010081d317127a7ede378e04ace3&per_page=100": {
+   "total_count": 2,
+   "workflow_runs": [
+    {
+     "id": 47695176627,
+     "name": "CI",
+     "event": "pull_request",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "head_sha": "053e27855dde010081d317127a7ede378e04ace3",
+     "created_at": "2026-12-06T20:03:09Z",
+     "run_attempt": 1
+    },
+    {
+     "id": 47695174017,
+     "name": "CI (jobs: all)",
+     "event": "workflow_dispatch",
+     "status": "queued",
+     "conclusion": null,
+     "head_sha": "053e27855dde010081d317127a7ede378e04ace3",
+     "created_at": "2026-12-06T20:03:08Z",
+     "run_attempt": 1
+    }
+   ]
+  },
+  "repos/epiphany40223/parishkit/actions/runs/47695176627/jobs?filter=latest&per_page=100&page=1": {
+   "total_count": 13,
+   "jobs": [
+    {
+     "id": 146226409250,
+     "name": "validate",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 146226410882,
+     "name": "main-tree-evidence",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146226569858,
+     "name": "sync-browser",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 146226569907,
+     "name": "stewardship-postgresql",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 146226569912,
+     "name": "stewardship-browser",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 146226570001,
+     "name": "stewardship-compose",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 146226570748,
+     "name": "stewardship-compose-core",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 146226570814,
+     "name": "sync-browser-engine",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 146226571034,
+     "name": "sync-tests",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 146226571228,
+     "name": "stewardship-postgresql-shard",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 146226571377,
+     "name": "sync-image",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 146226571477,
+     "name": "stewardship-operational",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 146226571667,
+     "name": "stewardship-browser-engine",
+     "status": "completed",
+     "conclusion": "cancelled"
+    }
+   ]
+  }
+ }
+}
