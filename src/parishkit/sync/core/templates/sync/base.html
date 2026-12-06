@@ -11,12 +11,20 @@ document as running JavaScript before first paint, so the no-JS panel never
 flashes. The colour scheme needs no script at all: data-theme above is the
 account's saved appearance (UI-V-002), supplied by sign-in; no attribute means
 Match this device.
+
+The sidebar, top bar, drawer and skip link are the family's shared shell
+(UI-R-007; docs/specs/ui-conventions/spec.md, "The shell"): sync.css imports
+its shell.css after the family layer, and shell.js runs the drawer. Its
+markup contract is the data-shell, data-nav-toggle and data-skip-link
+attributes below. It loads before sync.js, so the drawer is wired first,
+as when sync.js held it (its first init).
 {% endcomment %}
 <script src="{% static 'parishkit/theme.js' %}"></script>
 <link rel="stylesheet" href="{% static 'sync/sync.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/shell.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/states.css' %}">
 {% block head %}{% comment %}A page's own component stylesheet.{% endcomment %}{% endblock %}
+<script src="{% static 'parishkit/shell.js' %}" defer></script>
 <script src="{% static 'sync/sync.js' %}" defer></script>
 </head>
 {% comment %}The session addresses (token refresh, state re-check) are rendered
@@ -29,8 +37,8 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
   <p>Turn it on in your browser settings, then reload this page.</p>
 </div>
 <div class="js-required">
-<a class="skip-link" href="#main">Skip to content</a>
-<div class="shell{% if not nav_groups %} shell-bare{% endif %}">
+<a class="pk-skip-link" data-skip-link href="#main">Skip to content</a>
+<div class="shell{% if not nav_groups %} shell-bare{% endif %}" data-shell>
 {% if nav_groups %}
   <header class="topbar">
     <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
@@ -43,7 +51,7 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
   <aside class="sidebar" id="sidebar">
     {% comment %}The parish logo (#2437) replaces the initials mark; the parish
     name comes from Settings. Until then the mark and name are the product's.{% endcomment %}
-    <a class="brand" href="{% url 'sync:dashboard' %}">
+    <a class="sidebar-brand" href="{% url 'sync:dashboard' %}">
       <span class="brand-mark" aria-hidden="true">{% firstof parish_initials "PK" %}</span>
       <span>
         {% if parish_name %}<span class="brand-name">{{ parish_name }}</span><span class="brand-product">ParishKit Sync</span>{% else %}<span class="brand-name">ParishKit Sync</span>{% endif %}

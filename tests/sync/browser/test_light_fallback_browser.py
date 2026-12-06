@@ -45,7 +45,12 @@ pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
 # What the route renames light-dark( to: a function no engine knows.
 UNKNOWN = "pk-no-light-dark("
 # The sheets that declare light-dark() values on the pages compared.
-SHEETS = ("parishkit/parishkit.css", "sync/sync.css", "sync/components/signin.css")
+SHEETS = (
+    "parishkit/parishkit.css",
+    "parishkit/shell.css",
+    "sync/sync.css",
+    "sync/components/signin.css",
+)
 
 # (name, path, signed in, status, provider configured): a representative
 # set, to keep the run short. Sign-in with a configured provider has the
@@ -184,7 +189,7 @@ def look(browser_engine, prepare, status, scheme="light", pinned=False, **old):
         colours = page.evaluate(SNAPSHOT)
         resolved = page.evaluate(RESOLVE, TOKENS)
         page.keyboard.press("Shift")
-        page.locator(".skip-link").focus()
+        page.locator("[data-skip-link]").focus()
         ring = page.evaluate(FOCUS_RING)
         return {
             "colours": colours,
@@ -227,14 +232,14 @@ def check(browser_engine, prepare, status, signin=False):
     (``VARIANTS``) with the same page in light in an unmodified browser."""
     reference = look(browser_engine, prepare, status)
     name, focus_visible, style, width, colour = reference["ring"]
-    assert (name, focus_visible, style, width) == ("skip-link", True, "solid", "2px")
+    assert (name, focus_visible, style, width) == ("pk-skip-link", True, "solid", "2px")
     assert colour == "rgb(37, 99, 235)"  # Sync's light --focus
     for scheme, pinned in VARIANTS:
         old = look(browser_engine, prepare, status, scheme, pinned, drop="")
         label = f"{scheme} device" + (", Dark pinned" if pinned else "")
-        # The emulation took: the family and Sync sheets came through the
-        # rewrite with their light-dark() uses (and signin.css on sign-in).
-        wanted = {"parishkit/parishkit.css", "sync/sync.css"}
+        # The emulation took: the family, shell and Sync sheets came through
+        # the rewrite with their light-dark() uses (and signin.css on sign-in).
+        wanted = {"parishkit/parishkit.css", "parishkit/shell.css", "sync/sync.css"}
         wanted |= {"sync/components/signin.css"} if signin else set()
         assert {s for s, uses in old["rewritten"].items() if uses} >= wanted, label
         assert differences(reference["colours"], old["colours"]) == [], label

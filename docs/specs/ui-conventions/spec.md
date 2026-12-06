@@ -578,21 +578,20 @@ and their rules apply to any product that needs one:
 
 The family's sidebar shell
 ([UI-R-007](#pages-and-navigation)) is `shell.css` and `shell.js` in the
-shared `parishkit.ui` app. A page loads `shell.css` after `parishkit.css`
-and before its product layer, and `shell.js` with `defer`. Where the
-product's sheet imports `parishkit.css` (as Sync's does), that sheet imports
-`parishkit.css` and then `shell.css` itself, before its own rules, so the
-page links only the product sheet and keeps the order; linking `shell.css`
-beside it would put it before the imported family layer or after the
-product's own rules. Sync's shell is
-its reference: the shared files keep Sync's values and behaviour, with a
-few fixes that Sync takes when it adopts them (a long name with no break
-wraps, the current entry includes `aria-current="true"`, and the narrow
-query is `(max-width: 59.99rem)`). Sync and
-then Stewardship adopt it in steps 2 and 3 of
-[#2627](https://github.com/epiphany40223/parishkit/issues/2627); until a
-product adopts it, that product's own shell stands and its UI spec
-describes it.
+shared `parishkit.ui` app. A page loads `shell.css` after the family
+layer and its light values (`parishkit.css`, then `fallback-light.css`;
+see [Tokens](#tokens)) and before its product layer, and `shell.js` with
+`defer`. Where the product's sheet imports `parishkit.css` (as Sync's
+does), that sheet imports `parishkit.css`, `fallback-light.css` and then
+`shell.css` itself, before its own rules, so the page links only the
+product sheet and keeps the order; linking `shell.css` beside it would put
+it before the imported family layer or after the product's own rules. It was built from Sync's shell and keeps its values
+and behaviour, with a few fixes (a long name with no break wraps, the
+current entry includes `aria-current="true"`, and the narrow query is
+`(max-width: 59.99rem)`). Sync adopted it in step 2 of
+[#2627](https://github.com/epiphany40223/parishkit/issues/2627), dropping
+its own copy, and Stewardship adopts it in step 3; until then
+Stewardship's own shell stands and its UI spec describes it.
 
 **What it holds.** A 15rem sidebar with, in order: the brand (the parish
 logo or initials, the parish name and the product beneath), the
@@ -640,9 +639,10 @@ children are the top bar, the drawer and the page; `data-nav-toggle` marks
 the menu button, whose `aria-controls` names the drawer; and
 `data-skip-link` marks the skip link, which stands before the shell. The
 script sets `data-nav-open` on the shell while the drawer is open. Two class
-names differ from Sync's, because Stewardship's classic stylesheet
-(`ui-v1.css`) styles Sync's and classic pages will stand in the shell: the
-brand link is `.sidebar-brand` and the skip link `.pk-skip-link`.
+names differ from Sync's old ones (`.brand`, `.skip-link`), because
+Stewardship's classic stylesheet (`ui-v1.css`) styles those and classic
+pages will stand in the shell: the brand link is `.sidebar-brand` and the
+skip link `.pk-skip-link`.
 
 ```html
 <a class="pk-skip-link" data-skip-link href="#main">Skip to content</a>

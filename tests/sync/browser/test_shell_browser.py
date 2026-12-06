@@ -25,8 +25,9 @@ def focused_inside(page, selector):
 
 def test_drawer_opens_inert_page_escape_closes_focus_returns(page, app):
     """Below 60rem the sidebar is a drawer: opening moves focus into it and
-    makes the page behind inert; Escape closes it and focus returns to the
-    menu button; widening the window closes it too."""
+    makes the page behind inert, the skip link with it (the shared shell,
+    UI-R-007, UI-A-005); Escape closes it and focus returns to the menu
+    button; widening the window closes it too."""
     page.set_viewport_size(NARROW)
     visit(page, app.url("/"))
     sidebar = page.locator("#sidebar")
@@ -40,6 +41,7 @@ def test_drawer_opens_inert_page_escape_closes_focus_returns(page, app):
     expect(toggle).to_have_attribute("aria-expanded", "true")
     assert focused_inside(page, "#sidebar")
     assert page.locator("main").get_attribute("inert") is not None
+    assert page.locator("[data-skip-link]").get_attribute("inert") is not None
     # The closed drawer's links are out of the tab order; open, they are in.
     expect(page.locator("#sidebar a").first).to_be_visible()
 
@@ -48,6 +50,7 @@ def test_drawer_opens_inert_page_escape_closes_focus_returns(page, app):
     expect(toggle).to_have_attribute("aria-expanded", "false")
     assert page.evaluate("document.activeElement.hasAttribute('data-nav-toggle')")
     assert page.locator("main").get_attribute("inert") is None
+    assert page.locator("[data-skip-link]").get_attribute("inert") is None
 
     # The scrim (a click on the shell itself, outside the drawer) closes it.
     toggle.click()
@@ -64,6 +67,7 @@ def test_drawer_opens_inert_page_escape_closes_focus_returns(page, app):
     # The media query's change event is asynchronous, so wait for it.
     expect(page.locator(".shell")).not_to_have_attribute("data-nav-open", "")
     expect(page.locator("main")).not_to_have_attribute("inert", "")
+    expect(page.locator("[data-skip-link]")).not_to_have_attribute("inert", "")
 
 
 @pytest.mark.parametrize(
@@ -167,7 +171,7 @@ def test_skip_link_is_the_first_stop(page, app):
     """UI-A-005: Tab reaches the skip link first, visibly; it leads to main."""
     visit(page, app.url("/"))
     page.keyboard.press("Tab")
-    skip = page.locator(".skip-link")
+    skip = page.locator("[data-skip-link]")
     expect(skip).to_be_focused()
     expect(skip).to_be_in_viewport()
     page.keyboard.press("Enter")
