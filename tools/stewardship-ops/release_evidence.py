@@ -253,12 +253,20 @@ RECHECK = (
     ("ruff", "format", "--check", "."),
     ("pytest", "tests/test_import_boundary.py", "-p", "no:cacheprovider", "-q"),
 )
-# The command limited() is running, which stop() kills if this process is
-# stopped. While limited() is starting one (STARTING), stop() leaves the
-# signal in PENDING for limited() to act on once the command exists.
-RUNNING = None
+# The first HUP, INT or TERM this process got (PENDING), which stop() turns
+# into an exit with 128 plus its number. While limited() is starting a
+# command (STARTING) or stopping one (STOPPING), stop() only records it, and
+# limited() exits once the command exists or the stop has ended (PS-R-016).
 STARTING = False
+STOPPING = False
 PENDING = None
+# A stopped command's group gets TERM, then GRACE_SECONDS to end, then KILL;
+# its leader is then reaped within REAP_SECONDS (PS-R-013, PS-R-015). The
+# outer limits around recheck allow for one such stop. The grace ends well
+# before a GitHub Actions cancel escalates from INT to TERM (7.5 s), so this
+# process's own stop comes first (PS-R-013).
+GRACE_SECONDS = 5
+REAP_SECONDS = 5
 # wait's overall deadline (time.monotonic()), None otherwise: while it is
 # set, limited() and nap() cap each call and retry pause by the time left,
 # so a wait ends at its limit however its polls spend the time (#2209).
@@ -266,7 +274,7 @@ DEADLINE = None
 # The limit of each recheck command; each finishes in well under a minute.
 # release.sh and release.yml's step bound the whole recheck at more than
 # all of these plus its git calls (test_release_evidence.py computes that
-# worst case from these limits), so a check's own limit (which kills its
+# worst case from these limits), so a check's own limit (which stops its
 # process group) fires first.
 RECHECK_SECONDS = 600
 
@@ -346,17 +354,141 @@ def ignorable(product, path):
     return docs_safe(path) or other_product_only(product, path)
 
 
+def note(message):
+    """One line on stderr that never raises, for a stop or a signal's exit.
+
+    It goes straight to the file descriptor: a closed or broken stderr must
+    not replace the stop or the exit status it reports (PS-R-005).
+    """
+    # AttributeError, ValueError: stderr was closed when Python started
+    # (None) or has been closed since.
+    with contextlib.suppress(OSError, AttributeError, ValueError):
+        os.write(sys.stderr.fileno(), f"release_evidence: {message}\n".encode())
+
+
+def leader_ended(process):
+    """Whether a command's leader has ended, without reaping it (PS-R-009).
+
+    ``os.waitid`` with ``WNOWAIT`` looks without reaping, so the leader
+    stays a zombie and its group number cannot be reused. Python before
+    3.13 has no ``os.waitid`` on macOS: there the answer is always "not
+    yet", and the whole grace runs before KILL (PS-R-013). Raises
+    ``ChildProcessError`` when the leader was already reaped.
+    """
+    if not hasattr(os, "waitid"):
+        return False
+    flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+    return os.waitid(os.P_PID, process.pid, flags) is not None
+
+
+def signal_group(process, signum):
+    """Send signum to a command's process group, if it may be (PS-R-008/009).
+
+    limited() starts every command in a session of its own, so its group is
+    the PID Popen returned (PS-R-004, PS-R-006). The group is signalled only
+    while Popen has not reaped the leader (a set returncode means its number
+    may already be someone else's), and never when it is 1 or less or is
+    this process's own PID or group. Returns whether it was sent.
+    """
+    pgid = process.pid
+    if (
+        process.returncode is not None
+        or type(pgid) is not int
+        or pgid <= 1
+        or pgid in (os.getpid(), os.getpgrp())
+    ):
+        return False
+    # ProcessLookupError: nothing is left in the group. PermissionError:
+    # macOS refuses killpg to a group holding only an exited, unreaped
+    # leader. Either way the group is still ours (its leader is unreaped)
+    # and has nothing left to signal.
+    try:
+        os.killpg(pgid, signum)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def stop_group(process, what, unreaped=False):
+    """Stop a command's group: TERM, a grace, KILL, then a bounded reap.
+
+    PS-R-013 and PS-R-015. TERM goes to the group, then the grace runs until
+    the leader ends (seen without reaping it, where the platform can) or
+    GRACE_SECONDS pass. KILL then always goes to the group before the reap:
+    a member that ignores TERM (a helper git started) would otherwise
+    outlive a leader that ended. That is safe because the leader is still
+    unreaped, so its group number cannot have been reused. The reap waits
+    REAP_SECONDS; a leader still there then is left unreaped, so its number
+    is not reused, and reported. A leader already reaped is never
+    signalled (PS-R-009).
+
+    Signals are only recorded meanwhile (STOPPING), so a second Ctrl-C
+    cannot cut the stop short (PS-R-016). Returns whether the leader was
+    reaped. unreaped says the caller knows the leader is unreaped (a
+    timeout: Popen raises TimeoutExpired only before reaping it), so the
+    poll() check below, which would reap it, is skipped.
+    """
+    global STOPPING
+    STOPPING = True
+    try:
+        if process.returncode is not None:
+            return True
+        # A signal can land after Popen's own wait reaped the leader but
+        # before it set returncode. Where os.waitid exists, leader_ended()
+        # raises then, and nothing is sent to a number that may be reused.
+        # Without it (macOS before Python 3.13), poll() asks instead: it
+        # sets returncode for a leader reaped or exited, which is then not
+        # signalled, at the cost of not stopping a member that outlived an
+        # exited leader there.
+        if not unreaped and not hasattr(os, "waitid") and process.poll() is not None:
+            return True
+        try:
+            leader_ended(process)
+            signal_group(process, signal.SIGTERM)
+            deadline = time.monotonic() + GRACE_SECONDS
+            while time.monotonic() < deadline and not leader_ended(process):
+                time.sleep(0.1)
+        except ChildProcessError:
+            note(
+                f"{what}: its process was reaped before it could be stopped; "
+                "its group is not signalled and may still be running"
+            )
+            return False
+        signal_group(process, signal.SIGKILL)
+        try:
+            process.wait(timeout=REAP_SECONDS)
+        except subprocess.TimeoutExpired:
+            note(
+                f"{what}: its process group did not end {REAP_SECONDS} s after "
+                "KILL; its leader is left unreaped and the call did not finish"
+            )
+            return False
+        return True
+    finally:
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                with contextlib.suppress(OSError):
+                    stream.close()
+        STOPPING = False
+
+
 def limited(what, limit, command, cwd=None, stream=False):
     """Run a command (in cwd) with a time limit; log and raise TimedOut past it.
 
-    The command runs in its own process group, and a timeout kills the whole
-    group: a helper that git starts (ssh, a remote helper) would otherwise
-    keep the output pipes open and the wait would hang. With stream, its
-    output goes straight to this process's stderr as it runs (a long check
-    shows progress, and a hung one leaves its partial output), and the
-    result carries none.
+    The command runs in its own session and process group (PS-R-004), and a
+    timeout stops the whole group (stop_group(): TERM, a grace, KILL): a
+    helper that git starts (ssh, a remote helper) would otherwise keep the
+    output pipes open and the wait would hang. The timeout is logged (what,
+    the limit and the elapsed time, PS-R-014) before the stop, so the record
+    exists whatever ends this process during the grace. A signal (stop()
+    raises SystemExit) or any other error while waiting stops the group the
+    same way, with no timeout record, and propagates; a signal received
+    during the stop then ends this process with 128 plus its number. With
+    stream, its output goes straight to this process's stderr as it runs (a
+    long check shows progress, and a hung one leaves its partial output),
+    and the result carries none.
     """
-    global RUNNING, STARTING
+    global STARTING, STOPPING
     start = time.monotonic()
     if DEADLINE is not None:
         # Whole seconds, rounded up: the message stays readable. Past the
@@ -386,21 +518,35 @@ def limited(what, limit, command, cwd=None, stream=False):
         if PENDING is not None:
             sys.exit(128 + PENDING)
         raise
-    RUNNING = process
-    STARTING = False
-    if PENDING is not None:
-        stop(PENDING, None)
+    # The stop is in the outer handler, so it also runs when the timeout's
+    # own handler is cut short (a signal while the record is written).
+    timed_out = False
     try:
-        stdout, stderr = process.communicate(timeout=limit)
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.communicate()
-        elapsed = time.monotonic() - start
-        message = f"{what} (limit {limit} s, elapsed {elapsed:.0f} s)"
-        log(f"timed out: {message}")
-        raise TimedOut(message) from None
-    finally:
-        RUNNING = None
+        try:
+            # Inside the try, so a signal from here on stops the command.
+            STARTING = False
+            if PENDING is not None:
+                sys.exit(128 + PENDING)
+            stdout, stderr = process.communicate(timeout=limit)
+        except subprocess.TimeoutExpired:
+            # First, so a signal from here on is only recorded: the outer
+            # handler then still stops the group before exiting (PS-R-016).
+            STOPPING = True
+            timed_out = True
+            elapsed = time.monotonic() - start
+            message = f"{what} (limit {limit} s, elapsed {elapsed:.0f} s)"
+            # A broken stderr must not replace the stop or the timeout
+            # (PS-R-014); recheck still prints the message on stdout.
+            with contextlib.suppress(OSError, AttributeError, ValueError):
+                log(f"timed out: {message}")
+            raise TimedOut(message) from None
+    except BaseException:
+        ended = stop_group(process, what, unreaped=timed_out)
+        if PENDING is not None:
+            outcome = "stopped" if ended else "could not stop"
+            note(f"stopped by signal {PENDING}; {outcome} the running command")
+            sys.exit(128 + PENDING)
+        raise
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
@@ -421,30 +567,39 @@ def nap(seconds):
 
 
 def stop(signum, _frame):
-    """Kill the running command's process group, then exit (SIGTERM, SIGINT).
+    """Exit with 128 plus signum (HUP, INT, TERM), stopping any command first.
 
     limited() starts each command in its own session, so neither a
-    terminal's Ctrl-C nor the TERM release.sh's ops_limited sends this
-    process reaches it; without this, a re-check's ruff or pytest would
-    keep running after release.sh had removed its worktree and exited.
-    While limited() is starting a command, the signal waits for it there.
-    The message goes straight to the file descriptor: print() is not
-    reentrant, and the signal may arrive inside another log().
+    terminal's Ctrl-C or hangup nor the TERM release.sh's ops_limited sends
+    this process reaches it; without this, a re-check's ruff or pytest would
+    keep running after release.sh had removed its worktree and exited. The
+    SystemExit this raises lands in limited()'s wait, which stops the
+    command's group (stop_group()) and says so. While limited() is starting
+    or stopping a command, the signal is only recorded, for limited() to act
+    on when that is done. A later signal is caught and does nothing, never
+    set to "ignore", so it cannot cut a stop short (PS-R-016).
     """
     global PENDING
-    if STARTING:
-        PENDING = signum
+    if PENDING is not None:
         return
-    if RUNNING is not None:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(RUNNING.pid, signal.SIGKILL)
-        message = (
-            f"release_evidence: stopped by signal {signum}; "
-            "killed the running command\n"
-        )
-        with contextlib.suppress(OSError):
-            os.write(sys.stderr.fileno(), message.encode())
-    sys.exit(128 + signum)
+    PENDING = signum
+    if not (STARTING or STOPPING):
+        sys.exit(128 + signum)
+
+
+def handle_signals():
+    """Catch HUP, INT and TERM with stop(); set SIGCHLD to its default.
+
+    A SIGCHLD inherited as "ignore" would let the kernel reap commands by
+    itself, so a recorded group number could be reused (PS-R-003, PS-R-009).
+    A signal ignored or blocked when this process started is still caught
+    (PS-R-016): the mask is emptied, which the commands it starts then
+    inherit (PS-R-003).
+    """
+    signal.pthread_sigmask(signal.SIG_SETMASK, set())
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, stop)
 
 
 def differing_paths(checkout, remote, base, target):
@@ -1230,7 +1385,9 @@ def wait(args):
     retry pause inside a poll by the time left, the last pause is cut to the
     time left, and a result that arrives after the deadline is not accepted,
     though it is logged. Past it, wait logs what it waited for, the limit and
-    the time spent.
+    the time spent. A call stopped at the deadline may add its stop
+    (stop_group(): at most GRACE_SECONDS plus REAP_SECONDS, usually far less
+    where the end of the call can be seen during the grace).
     """
     global DEADLINE
     # time is looked up at each call, so tests can stand in for the clock.
@@ -1313,6 +1470,5 @@ def judge(args, line, polls):
 if __name__ == "__main__":
     # A stopped release_evidence.py never leaves a command it started. Set
     # here, not in main(), so tests calling main() keep pytest's handlers.
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
+    handle_signals()
     sys.exit(main())

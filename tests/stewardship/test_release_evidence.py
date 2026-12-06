@@ -633,7 +633,8 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
     assert budget.count(evidence.RECHECK_SECONDS) == checks
     assert sleeps == [REAL_PROBE_RETRY_SECONDS] * (evidence.PROBE_ATTEMPTS - 1)
     assert REAL_PROBE_RETRY_SECONDS > 0
-    worst = sum(budget) + sum(sleeps)
+    # One call can pass its limit, and its stop adds the grace and the reap.
+    worst = sum(budget) + sum(sleeps) + evidence.GRACE_SECONDS + evidence.REAP_SECONDS
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     (step,) = [
         step
@@ -752,14 +753,15 @@ def require_runnable_stand_ins(directory):
         pytest.skip("the temporary directory cannot run stand-in programs")
 
 
-@pytest.mark.parametrize("signum", ["SIGTERM", "SIGINT"])
+@pytest.mark.parametrize("signum", ["SIGHUP", "SIGTERM", "SIGINT"])
 def test_a_stopped_script_kills_the_command_it_runs(tmp_path, signum):
-    """SIGTERM or SIGINT to the script kills the command limited() runs.
+    """SIGHUP, SIGTERM or SIGINT to the script stops the command limited() runs.
 
-    limited() runs each command in its own session, which neither signal
-    reaches; release.sh's ops_limited TERMs this process, and a re-check's
-    check must not outlive it (or the worktree it runs in). This runs the
-    real entry point: recheck's first git call is a stand-in that sleeps.
+    PS-R-016. limited() runs each command in its own session, which no such
+    signal reaches; release.sh's ops_limited TERMs this process, and a
+    re-check's check must not outlive it (or the worktree it runs in). This
+    runs the real entry point: recheck's first git call is a stand-in that
+    sleeps.
     """
     import signal
     import time
@@ -806,42 +808,436 @@ def test_a_stopped_script_kills_the_command_it_runs(tmp_path, signum):
     script.send_signal(number)
     _, err = script.communicate(timeout=30)
     assert script.returncode == 128 + number, err
-    assert "killed the running command" in err
+    assert "stopped the running command" in err
     wait_gone(pid, deadline)
 
 
-def test_a_signal_while_a_command_starts_kills_it_once_started(monkeypatch):
-    """A signal inside Popen (before limited() has the process) waits for it.
+# A process group number above every system's PID limit, so no real
+# process has it (PS-R-017).
+FAKE_PID = 2**30 + 7
 
-    stop() only records it while STARTING; limited() then stops at once,
-    killing the command it just started.
+
+class FakeProcess:
+    """A Popen stand-in for the stop tests: nothing real is started.
+
+    ``ends_at`` is the fake clock time at which the leader ends (None:
+    never, as a command that ignores TERM); ``reaps`` is whether wait()
+    can reap it after KILL.
+    """
+
+    def __init__(self, clock, ends_at=None, reaps=True):
+        self.pid = FAKE_PID
+        self.returncode = None
+        self.stdout = self.stderr = None
+        self.clock = clock
+        self.ends_at = ends_at
+        self.reaps = reaps
+        self.waits = []
+
+    def ended(self):
+        """Whether the fake leader has ended by now on the fake clock."""
+        return self.ends_at is not None and self.clock.now >= self.ends_at
+
+    def poll(self):
+        """Popen.poll for a platform without os.waitid: the fake's state."""
+        return self.returncode
+
+    def wait(self, timeout=None):
+        """Reap, as Popen.wait does, unless this fake never ends."""
+        self.waits.append((self.clock.now, timeout))
+        if not self.reaps:
+            raise subprocess.TimeoutExpired("fake", timeout)
+        self.returncode = -9
+        return self.returncode
+
+
+class FakeClock:
+    """time.monotonic and time.sleep for the stop tests."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        """The fake time."""
+        return self.now
+
+    def sleep(self, seconds):
+        """Advance the fake time instead of sleeping."""
+        self.now += seconds
+
+
+@pytest.fixture
+def stubbed(monkeypatch):
+    """Stub every kill path and process start for the stop tests (PS-R-017).
+
+    os.killpg records (time, group, signal); os.kill and Popen fail the test;
+    the clock is fake; leader_ended reads the fake process, unless a test
+    replaces it. Returns (clock, sent).
     """
     import signal
-    import time
 
-    monkeypatch.setattr(evidence, "STARTING", True)
+    clock = FakeClock()
+    sent = []
+
+    def killpg(pgid, signum):
+        """Record a group signal; refuse any group the test did not fake."""
+        assert pgid == FAKE_PID, f"refused: killpg({pgid}, {signum})"
+        sent.append((clock.now, pgid, signal.Signals(signum).name))
+
+    def refuse(*args, **kwargs):
+        """Fail the test: nothing real may be signalled or started here."""
+        pytest.fail(f"a real signal or process start: {args!r}")
+
+    monkeypatch.setattr(evidence.os, "killpg", killpg)
+    monkeypatch.setattr(evidence.os, "kill", refuse)
+    monkeypatch.setattr(evidence.subprocess, "Popen", refuse)
+    monkeypatch.setattr(evidence.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(evidence.time, "sleep", clock.sleep)
+    monkeypatch.setattr(evidence, "leader_ended", lambda process: process.ended())
     monkeypatch.setattr(evidence, "PENDING", None)
+    monkeypatch.setattr(evidence, "STARTING", False)
+    monkeypatch.setattr(evidence, "STOPPING", False)
+    return clock, sent
+
+
+def test_stop_sends_kill_only_after_the_grace(stubbed):
+    """A command that ignores TERM gets KILL after the grace, then is reaped.
+
+    PS-R-013, PS-R-015: TERM to the group, GRACE_SECONDS, KILL to the
+    group, then a reap bounded at REAP_SECONDS.
+    """
+    clock, sent = stubbed
+    start = clock.now
+    process = FakeProcess(clock)
+    assert evidence.stop_group(process, "a call") is True
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+    (term_at, _, _), (kill_at, _, _) = sent
+    assert term_at == start
+    assert kill_at >= start + evidence.GRACE_SECONDS
+    assert kill_at < start + evidence.GRACE_SECONDS + 1
+    assert process.waits == [(kill_at, evidence.REAP_SECONDS)]
+    assert evidence.STOPPING is False
+
+
+def test_stop_kills_the_group_when_the_leader_ends_on_term(stubbed):
+    """A leader that ends on TERM cuts the grace short; KILL still goes to
+    its group before the reap, for a member that ignored TERM (PS-R-013)."""
+    clock, sent = stubbed
+    process = FakeProcess(clock, ends_at=clock.now)
+    assert evidence.stop_group(process, "a call") is True
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+    assert sent[1][0] - sent[0][0] < 1
+    assert len(process.waits) == 1
+
+
+def test_stop_sends_nothing_to_a_reaped_command(stubbed):
+    """Once Popen has reaped the leader, nothing goes to its group (PS-R-009)."""
+    clock, sent = stubbed
+    process = FakeProcess(clock)
+    process.returncode = 0
+    assert evidence.stop_group(process, "a call") is True
+    assert sent == [] and process.waits == []
+
+
+def test_stop_sends_nothing_when_the_leader_was_reaped_unseen(stubbed, monkeypatch):
+    """A leader reaped before Popen set returncode (a signal between its
+    wait and that) gets no signal: waitid says it is gone (PS-R-009)."""
+    clock, sent = stubbed
+
+    def gone(_process):
+        raise ChildProcessError(10, "No child processes")
+
+    monkeypatch.setattr(evidence, "leader_ended", gone)
+    err = []
+    monkeypatch.setattr(evidence, "note", err.append)
+    assert evidence.stop_group(FakeProcess(clock), "a call") is False
+    assert sent == []
+    assert "reaped before it could be stopped" in err[0]
+
+
+def test_stop_reports_a_group_that_will_not_end(stubbed, monkeypatch):
+    """A leader still there REAP_SECONDS after KILL is left unreaped and
+    reported; it is never signalled again (PS-R-015)."""
+    clock, sent = stubbed
+    err = []
+    monkeypatch.setattr(evidence, "note", err.append)
+    process = FakeProcess(clock, reaps=False)
+    assert evidence.stop_group(process, "git fetch") is False
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+    assert process.returncode is None
+    assert "git fetch: its process group did not end 5 s after KILL" in err[0]
+
+
+@pytest.mark.parametrize(
+    "pid", [0, 1, -1, "own pid", "own group"], ids=lambda value: str(value)
+)
+def test_signal_group_refuses_forbidden_groups(stubbed, pid):
+    """No signal to group 1 or less, this process's PID or its group
+    (PS-R-008); the recording killpg would fail the test if one were sent."""
+    clock, sent = stubbed
+    process = FakeProcess(clock)
+    process.pid = {"own pid": os.getpid(), "own group": os.getpgrp()}.get(pid, pid)
+    assert evidence.signal_group(process, 15) is False
+    assert sent == []
+
+
+def limited_with(monkeypatch, clock, communicate):
+    """Make the real limited() start a FakeProcess whose communicate() is
+    given; returns the fake process and the stop_group calls, in order."""
+    process = FakeProcess(clock)
+    process.communicate = lambda timeout=None: communicate(process, timeout)
+    stops = []
+    real_stop_group = evidence.stop_group
+
+    def recording_stop_group(proc, what, unreaped=False):
+        """Note the call, then run the real stop over the stubs."""
+        stops.append(what)
+        return real_stop_group(proc, what, unreaped=unreaped)
+
+    monkeypatch.setattr(evidence.subprocess, "Popen", lambda *a, **k: process)
+    monkeypatch.setattr(evidence, "stop_group", recording_stop_group)
+    return process, stops
+
+
+def test_a_timeout_is_recorded_before_the_stop(stubbed, monkeypatch):
+    """Past its limit the call is logged (what, limit, elapsed) first, then
+    its group is stopped TERM, grace, KILL, and TimedOut is raised (PS-R-014,
+    PS-R-013)."""
+    clock, sent = stubbed
+    order = []
+    monkeypatch.setattr(evidence, "log", order.append)
+
+    def hangs(process, timeout):
+        clock.now += timeout
+        raise subprocess.TimeoutExpired("git", timeout)
+
+    process, stops = limited_with(monkeypatch, clock, hangs)
+    with pytest.raises(evidence.TimedOut, match=r"git fetch \(limit 60 s"):
+        evidence.limited("git fetch", 60, ["git", "fetch"])
+    assert order == ["timed out: git fetch (limit 60 s, elapsed 60 s)"]
+    assert stops == ["git fetch"]
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+
+
+@pytest.mark.parametrize("signame", ["SIGHUP", "SIGINT", "SIGTERM"])
+def test_a_signal_mid_call_stops_the_command(stubbed, monkeypatch, signame):
+    """HUP, INT or TERM during the wait stops the command's group and exits
+    with 128 plus the signal (PS-R-016, PS-R-013)."""
+    import signal
+
+    clock, sent = stubbed
+    signum = getattr(signal, signame)
+    err = []
+    monkeypatch.setattr(evidence, "note", err.append)
+
+    def interrupted(process, timeout):
+        evidence.stop(signum, None)
+
+    process, stops = limited_with(monkeypatch, clock, interrupted)
+    with pytest.raises(SystemExit) as stopped:
+        evidence.limited("ruff check .", 600, ["ruff"])
+    assert stopped.value.code == 128 + signum
+    assert stops == ["ruff check ."]
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+    assert err == [f"stopped by signal {signum}; stopped the running command"]
+
+
+def test_a_signal_after_the_wait_reaped_sends_nothing(stubbed, monkeypatch):
+    """A signal that lands once communicate() has reaped the command (before
+    limited() returns) sends nothing to its group (PS-R-009) and still
+    exits with 128 plus its number."""
+    import signal
+
+    clock, sent = stubbed
+    monkeypatch.setattr(evidence, "note", lambda message: None)
+
+    def reaped_then_signalled(process, timeout):
+        process.returncode = 0
+        evidence.stop(signal.SIGTERM, None)
+
+    process, stops = limited_with(monkeypatch, clock, reaped_then_signalled)
+    with pytest.raises(SystemExit) as stopped:
+        evidence.limited("git rev-parse", 60, ["git"])
+    assert stopped.value.code == 128 + signal.SIGTERM
+    assert stops == ["git rev-parse"] and sent == []
+
+
+def test_a_later_signal_does_not_cut_a_stop_short(stubbed, monkeypatch):
+    """A Ctrl-C during a timeout's grace is recorded, not raised: KILL and
+    the reap still happen, then the run exits 130 (PS-R-016)."""
+    import signal
+
+    clock, sent = stubbed
+    monkeypatch.setattr(evidence, "log", lambda message: None)
+    real_sleep = clock.sleep
+
+    def sleep_then_interrupt(seconds):
+        """The first grace slice brings a Ctrl-C."""
+        if evidence.PENDING is None:
+            evidence.stop(signal.SIGINT, None)
+        real_sleep(seconds)
+
+    monkeypatch.setattr(evidence.time, "sleep", sleep_then_interrupt)
+
+    def hangs(process, timeout):
+        raise subprocess.TimeoutExpired("git", timeout)
+
+    process, _ = limited_with(monkeypatch, clock, hangs)
+    with pytest.raises(SystemExit) as stopped:
+        evidence.limited("git fetch", 60, ["git", "fetch"])
+    assert stopped.value.code == 128 + signal.SIGINT
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+    assert process.returncode is not None
+    # A second signal after the first is a no-op, never an exit of its own.
+    assert evidence.stop(signal.SIGTERM, None) is None
+
+
+def test_handle_signals_catches_hup_int_and_term(monkeypatch):
+    """The entry point catches HUP, INT and TERM with stop(), and puts
+    SIGCHLD back to its default so no command is reaped behind Popen's back
+    (PS-R-016, PS-R-003, PS-R-009)."""
+    import signal
+
+    installed = {}
+    masks = []
+    monkeypatch.setattr(
+        evidence.signal,
+        "signal",
+        lambda signum, handler: installed.__setitem__(signum, handler),
+    )
+    monkeypatch.setattr(
+        evidence.signal, "pthread_sigmask", lambda how, mask: masks.append((how, mask))
+    )
+    evidence.handle_signals()
+    # A signal blocked at start is unblocked, and commands get an empty mask.
+    assert masks == [(signal.SIG_SETMASK, set())]
+    assert installed == {
+        signal.SIGCHLD: signal.SIG_DFL,
+        signal.SIGHUP: evidence.stop,
+        signal.SIGINT: evidence.stop,
+        signal.SIGTERM: evidence.stop,
+    }
+
+
+def test_a_signal_while_a_command_starts_stops_it_once_started(stubbed, monkeypatch):
+    """A signal inside Popen (before limited() has the process) waits for it.
+
+    stop() only records it while STARTING; limited() then stops the command
+    it just started, TERM then KILL to its group, and exits (PS-R-016).
+    """
+    import signal
+
+    clock, sent = stubbed
+    monkeypatch.setattr(evidence, "note", lambda message: None)
+    monkeypatch.setattr(evidence, "STARTING", True)
     evidence.stop(signal.SIGTERM, None)
     assert evidence.PENDING == signal.SIGTERM
     monkeypatch.setattr(evidence, "STARTING", False)
-    started = []
-    real_popen = subprocess.Popen
 
-    def popen(*args, **kwargs):
-        """Popen, remembering the process for the assertion below."""
-        process = real_popen(*args, **kwargs)
-        started.append(process)
-        return process
+    def never_waited(process, timeout):
+        pytest.fail("limited() waited for a command it should have stopped")
 
-    monkeypatch.setattr(evidence.subprocess, "Popen", popen)
+    limited_with(monkeypatch, clock, never_waited)
     with pytest.raises(SystemExit) as stopped:
         evidence.limited("sleep", 60, ["sleep", "60"])
     assert stopped.value.code == 128 + signal.SIGTERM
-    (process,) = started
-    process.wait(timeout=30)
-    wait_gone(process.pid, time.monotonic() + 30)
-    assert evidence.RUNNING is not None
-    monkeypatch.setattr(evidence, "RUNNING", None)
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+
+
+def test_a_signal_while_the_timeout_is_logged_still_stops(stubbed, monkeypatch):
+    """A signal that lands while the timeout record is written still stops
+    the group, TERM then KILL, and exits with 128 plus it (PS-R-016)."""
+    import signal
+
+    clock, sent = stubbed
+    err = []
+    monkeypatch.setattr(evidence, "note", err.append)
+    monkeypatch.setattr(evidence, "log", lambda m: evidence.stop(signal.SIGTERM, None))
+
+    def hangs(process, timeout):
+        raise subprocess.TimeoutExpired("git", timeout)
+
+    limited_with(monkeypatch, clock, hangs)
+    with pytest.raises(SystemExit) as stopped:
+        evidence.limited("git fetch", 60, ["git", "fetch"])
+    assert stopped.value.code == 128 + signal.SIGTERM
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+    assert err == [f"stopped by signal {signal.SIGTERM}; stopped the running command"]
+
+
+def test_a_broken_stderr_does_not_skip_the_stop(stubbed, monkeypatch):
+    """A timeout record that cannot be written changes nothing: the group is
+    stopped and TimedOut still carries what, the limit and the elapsed time
+    (PS-R-014)."""
+    clock, sent = stubbed
+
+    def broken(message):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    monkeypatch.setattr(evidence, "log", broken)
+
+    def hangs(process, timeout):
+        clock.now += timeout
+        raise subprocess.TimeoutExpired("git", timeout)
+
+    limited_with(monkeypatch, clock, hangs)
+    with pytest.raises(evidence.TimedOut, match=r"^git fetch \(limit 60 s, elapsed 60"):
+        evidence.limited("git fetch", 60, ["git", "fetch"])
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+
+
+def test_without_waitid_a_reaped_leader_is_not_signalled(stubbed, monkeypatch):
+    """Where os.waitid is missing (macOS before Python 3.13), poll() finds a
+    leader already reaped or exited, and nothing is sent (PS-R-009)."""
+    clock, sent = stubbed
+    monkeypatch.delattr(evidence.os, "waitid", raising=False)
+    process = FakeProcess(clock)
+    process.poll = lambda: 0
+    assert evidence.stop_group(process, "a call") is True
+    assert sent == []
+
+
+def test_without_waitid_a_timeout_still_stops_the_group(stubbed, monkeypatch):
+    """A timeout leaves the leader unreaped (Popen raises TimeoutExpired
+    before reaping), so even without os.waitid the group gets TERM then KILL:
+    a helper that outlived an exited leader is still ended (PS-R-013). The
+    poll() check, which would reap the leader first, is skipped."""
+    clock, sent = stubbed
+    monkeypatch.delattr(evidence.os, "waitid", raising=False)
+    process = FakeProcess(clock)
+
+    def no_poll():
+        pytest.fail("poll() must not run on the timeout path")
+
+    process.poll = no_poll
+    evidence.stop_group(process, "git fetch", unreaped=True)
+    assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+
+
+@pytest.mark.skipif(not hasattr(os, "waitid"), reason="needs os.waitid")
+def test_leader_ended_looks_without_reaping():
+    """The real leader_ended(): False while the leader runs, True once it
+    exits (still unreaped, so Popen can reap it), ChildProcessError once
+    reaped (PS-R-009). The child is never signalled."""
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        stdin=subprocess.PIPE,
+    )
+    try:
+        assert evidence.leader_ended(process) is False
+        process.stdin.close()
+        deadline = time.monotonic() + 30
+        while not evidence.leader_ended(process):
+            assert time.monotonic() < deadline, "the child never exited"
+            time.sleep(0.05)
+        assert process.returncode is None
+    finally:
+        if process.stdin and not process.stdin.closed:
+            process.stdin.close()
+        process.wait(timeout=30)
+    assert process.returncode == 0
+    with pytest.raises(ChildProcessError):
+        evidence.leader_ended(process)
 
 
 def test_recheck_refuses_a_command_that_cannot_start(monkeypatch):
