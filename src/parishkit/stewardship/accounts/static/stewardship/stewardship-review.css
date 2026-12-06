@@ -14,6 +14,13 @@
  * "Wizard navigation".
  */
 
+/* A review panel spaces its own children (a stream panel's flex gap, a
+   step's rules below), so the room stewardship-parts.css puts between a
+   classic panel's children does not apply. First in the sheet, so the
+   rules below still set a child's own margin (an override left for
+   #2804). */
+:is(.review-work, .leader-step) > * + * { margin-top: 0; }
+
 /* ---- My review work: Staff's stream panels -------------------------------- */
 
 /* My review work (#1690) is an overview page, so all five stream panels fit

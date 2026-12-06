@@ -93,6 +93,13 @@ NARROWER_OVERRIDES = {
         ),
         ".export-pane > form > .export-status": ".export-pane > form > p",
     },
+    # The review pages (#2756).
+    "stewardship-review.css": {
+        ":is(.review-work, .leader-step) > * + *": (
+            ".page :where(.panel:not(:has(> :is(.panel-header, .panel-body))))"
+            " > :where(* + *)"
+        ),
+    },
 }
 
 

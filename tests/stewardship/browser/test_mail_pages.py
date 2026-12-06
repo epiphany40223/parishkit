@@ -1,18 +1,27 @@
-"""The mail control pages on the converted base (#2766, A5m of #2420).
+"""The Mail pages on the converted base (A5m of #2420).
 
 Pause and resume mail, the Mail queue (with Stop this send and Send to the
 rest), Family email history, Family portal availability and Families on the
-form now stand on admin-page.html in the family look. Each state here loads
+form now (#2766), and Sent mail (with its bulk bar), Mail message, Refused
+addresses, Refused address and Held emails (#2770), stand on
+admin-page.html in the family look. Each state here loads
 no ui-v1.css, fits 1366 and 320 px with no sideways page scroll (UI-R-030),
 passes axe in light and dark (UI-A-002), and keeps the heading the base
 draws with its About panel first after it. Their behaviour (previews,
-Confirm, Stop this send and Send to the rest in place, polls and re-reads)
-is test_send_progress.py's, test_delivery_pause.py's, test_auto_refresh.py's
-and the database tests', unchanged.
+Confirm, Stop this send and Send to the rest in place, polls and re-reads,
+filters, bulk actions, answers, clearance and held-email decisions) is in
+their own browser tests (test_send_progress.py, test_delivery_pause.py,
+test_auto_refresh.py, test_sent_mail_filters.py, test_outgoing_mail.py,
+test_delivery_outcome.py, test_refused_addresses.py, test_held_emails.py)
+and the database tests, unchanged.
 """
 
 import pytest
 
+from .delivery_components import BULK_ACTION, CLEARED
+from .held_emails_components import PAGE as HELD
+from .held_emails_components import PREVIEW as HELD_PREVIEW
+from .held_emails_components import SIGNED_OUT as HELD_REFUSED
 from .send_history_components import PAGE as HISTORY
 from .send_progress_components import (
     FINISHED,
@@ -44,6 +53,26 @@ PAGES = {
     HISTORY: "Family email history",
     "/family-portal": "Family portal availability",
     "/presence": "Families on the form now",
+    "/deliveries-names": "Sent mail",
+    "/deliveries-holds": "Sent mail",
+    BULK_ACTION: "Sent mail",
+    BULK_ACTION + "-result": "Sent mail",
+    "/delivery": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-failed": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-unknown-paused": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-note-only": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-bounce-unavailable": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-cancelled": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-sending": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-delivered-refused": "Initial invitation to Castellanos, Maximiliana",
+    "/delivery-refusals": "Refused addresses",
+    "/delivery-refusal": "Refused address",
+    "/delivery-refusal-busy": "Refused address",
+    "/delivery-refusal-long": "Refused address",
+    CLEARED: "Refused address",
+    HELD: "Held emails",
+    HELD_PREVIEW: "Held emails",
+    HELD_REFUSED: "Held emails",
 }
 
 # The page's own layout: whether ui-v1.css is loaded, whether the page

@@ -1059,7 +1059,11 @@ def test_delivery_forms_apply_once_with_current_session_and_csrf(
             assert (b"(not sure it arrived)" in result.content) == (action == "note")
             if action == "accept":
                 assert b"Sending it again is not available" not in result.content
-                assert b"data-in-place-focus>Delivered</h2>" in result.content
+                # The heading is the state's icon and word (#2770).
+                assert re.search(
+                    rb"data-in-place-focus><svg [^>]*>.*?</svg>Delivered</h2>",
+                    result.content,
+                )
             if action == "confirm_unsent":
                 # The Admin record is not presented as a provider refusal.
                 assert b"Not sent, per provider records; no resend" in result.content
@@ -1290,7 +1294,7 @@ def test_clear_is_unavailable_while_campaign_work_holds_it(response_service, goo
     assert 'id="refusal-clear-unavailable"' in html
     assert "other campaign work" in html
     assert (
-        'disabled aria-describedby="refusal-clear-unavailable" '
+        'aria-disabled="true" aria-describedby="refusal-clear-unavailable" '
         'class="btn btn-primary">Clear verified refusal</button>'
     ) in html
     assert response.status_code != 302
@@ -1344,7 +1348,7 @@ def test_clear_names_each_missing_condition(
         )
     assert words in html
     assert (
-        'disabled aria-describedby="refusal-clear-unavailable" '
+        'aria-disabled="true" aria-describedby="refusal-clear-unavailable" '
         'class="btn btn-primary">Clear verified refusal</button>'
     ) in html
     assert response.status_code != 302

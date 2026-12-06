@@ -297,7 +297,9 @@ def test_known_refusals_are_shown_unavailable_with_why(
     page.evaluate(RESTORE)
     for index in range(controls.count()):
         control = controls.nth(index)
-        assert control.is_disabled()
+        # Disabled, or on a converted page the family's focusable
+        # unavailable button (UI-R-013).
+        assert control.is_disabled() or control.get_attribute("aria-disabled") == "true"
         assert reason in control.get_attribute("aria-describedby").split()
     named = page.locator(f"#{reason}")
     visible(named)

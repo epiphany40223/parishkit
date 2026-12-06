@@ -93,7 +93,7 @@ def test_delivery_resolutions_wait_for_a_note():
     html = delivery_page("/delivery")
     forms = re.findall(r'<form id="answer-[^>]*resolution/[^>]*>', html)
     assert len(forms) == 4 and all("data-require-complete" in form for form in forms)
-    notes = re.findall(r'<textarea id="note-[^>]*>', html)
+    notes = re.findall(r'<textarea class="textarea" id="note-[^>]*>', html)
     assert len(notes) == len(forms)
     for note in notes:
         assert 'data-missing-hint="Enter the note."' in note, note
@@ -116,7 +116,7 @@ def test_refusal_removal_waits_for_a_note_and_its_tick():
     """Clear verified refusal uses the gate, with its hint after it."""
     html = delivery_page("/delivery-refusal")
     assert tag(html, r'<form method="post" action="[^"]*"[^>]*data-require-complete>')
-    note = tag(html, r'<textarea id="verification-note"[^>]*>')
+    note = tag(html, r'<textarea class="textarea" id="verification-note"[^>]*>')
     assert 'data-missing-hint="Describe how you verified the mailbox."' in note
     box = tag(html, r'<input type="checkbox" name="verified"[^>]*>')
     assert 'data-missing-hint="Tick the box to confirm that you verified' in box

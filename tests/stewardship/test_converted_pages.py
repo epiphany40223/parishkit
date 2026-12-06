@@ -99,6 +99,11 @@ CONVERTED_GROUPS = {
         "family-email-sends.html",
         "family-portal-maintenance.html",
         "presence.html",
+        "deliveries.html",
+        "delivery.html",
+        "delivery-refusals.html",
+        "delivery-refusal.html",
+        "held-emails.html",
     ),
     # A5c: the Campaign setup pages (#2776).
     "campaign": (),
@@ -127,6 +132,7 @@ CONVERTED_PARTS_GROUPS = {
         "mail-queue-stop.html",
         "mail-queue-rest.html",
         "mail-queue-status.html",
+        "delivery-answer.html",
     },
     # A5c.
     "campaign": set(),
