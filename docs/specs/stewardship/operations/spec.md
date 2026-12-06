@@ -3450,6 +3450,17 @@ database's own time. Entries written inside
 SECURITY DEFINER functions run as the schema owner and are not limited by it.
 A new write path therefore needs a forward migration that extends the list.
 
+The pre-flight tool, `tools/stewardship-preflight.py`, is a recorded
+exception to the process-safety rule that every timeout leaves a persistent
+record (PS-R-014 in ParishKit's process-safety rules, proposed in
+[#2638](https://github.com/epiphany40223/parishkit/issues/2638)). It is a
+developer tool that a person runs at a terminal, not part of a deployment,
+and it keeps no log file: its record of a stopped call (what, the limit
+and the elapsed time) is its terminal output only, as its
+[guide](../../../guides/stewardship-browser-ci.md#local-linux-firefox-and-webkit-runs-1156)
+describes. Decided on 2026-12-05
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+
 `/health/live` confirms the web process loop only. `/health/ready` confirms the
 database, migrations, Valkey limiter store, and configuration needed for the
 deployment's current setup phase; it must not call external services per probe.

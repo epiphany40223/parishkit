@@ -1,12 +1,16 @@
-"""The pre-flight tool's changed-file selection and duplicate-name check (#1156)."""
+"""The pre-flight tool's file selection and duplicate-name check (#1156) and
+its process safety (#2671)."""
 
 from __future__ import annotations
 
+import ast
+import os
 import shutil
 import subprocess
 import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -224,3 +228,551 @@ def test_python_checks_import_this_checkout_first(monkeypatch):
     first, rest = preflight.python_env()["PYTHONPATH"].split(":", 1)
     assert first == str(preflight.ROOT / "src")
     assert rest == "/elsewhere"
+
+
+# ---------------------------------------------------------------------------
+# Process safety (PS-R-…, #2671). Every kill path in this file is stubbed
+# (PS-R-017): os.killpg is a recorder for every test (the autouse fixture
+# below), and the processes that get stopped are fakes.
+# ---------------------------------------------------------------------------
+
+# Above every system's PID limit, so no real process has it (PS-R-017).
+FAKE_PID = 999_999_999
+TERM = preflight.signal.SIGTERM
+KILL = preflight.signal.SIGKILL
+INT = preflight.signal.SIGINT
+
+
+class FakeProcess:
+    """A stand-in Popen handle whose communicate() follows a script.
+
+    Each communicate() call takes the next outcome: an exception to raise,
+    a callable to call first (it may deliver a signal or raise), or a
+    (stdout, stderr) pair, which also marks the process reaped. Every call
+    records its timeout in ``timeouts`` (and in ``log``, when given, beside
+    the signals); a call without one fails, since limited() and stop()
+    must never wait unbounded (PS-R-012, PS-R-015).
+    """
+
+    def __init__(self, *outcomes, log=None, **kwargs):
+        self.pid = FAKE_PID
+        self.returncode = None
+        self.outcomes = list(outcomes)
+        self.timeouts = []
+        self.log = log
+        self.kwargs = kwargs
+
+    def communicate(self, input=None, timeout=None):
+        assert timeout is not None, "communicate() without a timeout"
+        self.timeouts.append(timeout)
+        if self.log is not None:
+            self.log.append(("communicate", timeout))
+        outcome = self.outcomes.pop(0)
+        if callable(outcome):
+            outcome = outcome()
+        if isinstance(outcome, BaseException):
+            raise outcome
+        self.returncode = 0
+        return outcome
+
+
+def timed_out():
+    """The TimeoutExpired a communicate() slice raises."""
+    return preflight.subprocess.TimeoutExpired("x", 0)
+
+
+@pytest.fixture(autouse=True)
+def signals(monkeypatch):
+    """Record every killpg; fail on any other kill (PS-R-017).
+
+    Autouse: every test here that starts a real program (git, a Python
+    probe) goes through limited(), whose stop path would signal it. Each
+    test also starts with no interrupt recorded.
+    """
+    sent = []
+
+    def refuse(*args):
+        raise AssertionError(f"unexpected os.kill{args}")
+
+    monkeypatch.setattr(
+        preflight.os, "killpg", lambda pid, sig: sent.append((pid, sig))
+    )
+    monkeypatch.setattr(preflight.os, "kill", refuse)
+    monkeypatch.setattr(preflight, "_signals", preflight.SignalState())
+    return sent
+
+
+def ends_on_term(signals):
+    """A leader_ended stand-in: the leader ends once TERM has been sent."""
+    return lambda _process: (FAKE_PID, TERM) in signals
+
+
+def test_stop_kills_at_once_a_call_that_ends_on_term(signals, monkeypatch):
+    """PS-R-013: TERM, and once the leader ends no more grace; KILL goes to
+    the group before the reap, while the leader is unreaped (PS-R-009)."""
+    monkeypatch.setattr(preflight, "leader_ended", ends_on_term(signals))
+    process = FakeProcess(("", ""), log=signals)
+    started = preflight.time.monotonic()
+    assert preflight.stop(process, grace=5) == ""
+    assert preflight.time.monotonic() - started < 5
+    assert signals == [(FAKE_PID, TERM), (FAKE_PID, KILL), ("communicate", 5)]
+
+
+def test_stop_kills_the_group_after_the_grace(signals, monkeypatch):
+    """PS-R-013: a call that ignores TERM gets KILL to its group, not before."""
+    monkeypatch.setattr(preflight, "leader_ended", lambda _process: False)
+    started = preflight.time.monotonic()
+    assert preflight.stop(FakeProcess(("", "")), grace=0.3) == ""
+    assert preflight.time.monotonic() - started >= 0.3
+    assert signals == [(FAKE_PID, TERM), (FAKE_PID, KILL)]
+
+
+def test_stop_signals_nothing_once_the_call_was_reaped(signals, monkeypatch):
+    """PS-R-009: a reaped leader's PID and group may be reused; drop them.
+
+    stop() returns at once: os.waitid on a reaped child would raise."""
+
+    def reaped(_process):
+        raise ChildProcessError
+
+    monkeypatch.setattr(preflight, "leader_ended", reaped)
+    process = FakeProcess()
+    process.returncode = -9
+    assert preflight.stop(process, grace=0) == ""
+    assert signals == []
+
+
+def test_stop_survives_macos_refusing_kill_to_an_exited_leader(monkeypatch):
+    """PS-R-013/016: macOS answers killpg to a group holding only an
+    exited, unreaped leader with EPERM; the stop still ends and reaps."""
+    sent = []
+
+    def killpg(pid, sig):
+        sent.append(sig)
+        if sig == KILL:
+            raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(preflight.os, "killpg", killpg)
+    monkeypatch.setattr(preflight, "leader_ended", lambda _process: False)
+    process = FakeProcess(("", ""))
+    assert preflight.stop(process, grace=0) == ""
+    assert sent == [TERM, KILL]
+    assert process.returncode == 0
+
+
+def test_an_interrupt_exits_128_plus_n_when_macos_refuses_kill(monkeypatch):
+    """PS-R-016: with killpg refused (EPERM), Ctrl-C mid-call still ends
+    the tool with 130, not a traceback and exit 1."""
+    monkeypatch.setattr(
+        preflight.os, "killpg", Mock(side_effect=PermissionError(1, "EPERM"))
+    )
+    monkeypatch.setattr(preflight, "leader_ended", lambda _process: False)
+    monkeypatch.setattr(preflight, "GRACE", 0)
+    monkeypatch.setattr(preflight, "handle_signals", lambda: None)
+    fake_popen(
+        monkeypatch, lambda: preflight.on_signal(INT, None) or timed_out(), ("", "")
+    )
+    monkeypatch.setattr(
+        preflight, "main", lambda: preflight.limited(["git", "status"], 60)
+    )
+    assert preflight.entry() == 128 + INT
+
+
+def test_stop_reports_a_group_that_will_not_end(signals, monkeypatch):
+    """PS-R-015: a group KILL cannot end is reported, not reaped forever."""
+    monkeypatch.setattr(preflight, "leader_ended", lambda _process: False)
+    stuck = FakeProcess(timed_out())
+    assert "did not end after KILL" in preflight.stop(stuck, grace=0)
+    assert stuck.returncode is None
+    assert stuck.timeouts == [0]
+
+
+def test_stop_kills_a_member_without_pipes_that_outlives_its_leader(monkeypatch):
+    """PS-R-013: the leader ends on TERM; a member that ignores TERM and
+    holds no output pipe is invisible to communicate(), which returns at
+    once. It still gets KILL, sent while the leader is unreaped."""
+    alive = {"leader", "member"}
+
+    def killpg(pid, sig):
+        assert pid == FAKE_PID
+        assert "leader" in alive or process.returncode is None, "after reaping"
+        if sig == TERM:
+            alive.discard("leader")  # the member ignores TERM
+        if sig == KILL:
+            alive.clear()
+
+    monkeypatch.setattr(preflight.os, "killpg", killpg)
+    monkeypatch.setattr(preflight, "leader_ended", lambda _p: "leader" not in alive)
+    process = FakeProcess(("", ""))  # no pipes held: the reap is immediate
+    assert preflight.stop(process, grace=5) == ""
+    assert alive == set()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "waitid"), reason="no os.waitid (macOS before 3.13)"
+)
+def test_leader_ended_sees_an_exit_without_reaping_it():
+    """PS-R-009/013: the grace loop's check leaves the leader unreaped."""
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    deadline = preflight.time.monotonic() + 30
+    while not preflight.leader_ended(process):
+        assert preflight.time.monotonic() < deadline, "the child never ended"
+        preflight.time.sleep(0.05)
+    assert process.returncode is None
+    assert process.wait(timeout=30) == 0
+
+
+def fake_popen(monkeypatch, *outcomes):
+    """Make limited() start a FakeProcess; return the list of those started."""
+    started = []
+
+    def popen(command, **kwargs):
+        started.append(FakeProcess(*outcomes, command=command, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(preflight.subprocess, "Popen", popen)
+    return started
+
+
+def interrupt_then_slice_ends():
+    """A communicate() outcome: Ctrl-C arrives mid-wait, then the slice ends."""
+    preflight.on_signal(INT, None)
+    return timed_out()
+
+
+def test_limited_stops_and_records_a_call_past_its_limit(signals, monkeypatch, capsys):
+    """PS-R-004/005/012/013/014: own session, /dev/null, stopped, recorded."""
+    monkeypatch.setattr(preflight, "leader_ended", ends_on_term(signals))
+    started = fake_popen(monkeypatch, timed_out(), ("", ""))
+    with pytest.raises(preflight.TimedOut) as raised:
+        preflight.limited(["git", "status"], 0, what="git status")
+    assert str(raised.value).startswith("stopped git status at its 0 s limit after ")
+    assert str(raised.value) in capsys.readouterr().out
+    assert signals == [(FAKE_PID, TERM), (FAKE_PID, KILL)]
+    kwargs = started[0].kwargs
+    assert kwargs["start_new_session"] is True
+    assert kwargs["stdin"] == preflight.subprocess.DEVNULL
+    assert started[0].timeouts == [0, preflight.GRACE]
+
+
+def test_limited_waits_in_short_slices_up_to_its_limit(monkeypatch):
+    """PS-R-012/016: no wait is longer than POLL, so a held signal is seen."""
+    started = fake_popen(monkeypatch, timed_out(), timed_out(), ("out", "err"))
+    completed = preflight.limited(["git", "status"], 60)
+    assert (completed.returncode, completed.stdout) == (0, "out")
+    assert len(started[0].timeouts) == 3
+    assert all(0 < timeout <= preflight.POLL for timeout in started[0].timeouts)
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), "interrupted", OSError()])
+def test_limited_stops_the_call_when_anything_interrupts_it(
+    signals, monkeypatch, error
+):
+    """PS-R-016: an error mid-call stops the call's group, then propagates."""
+    if error == "interrupted":
+        error = preflight.Interrupted(preflight.signal.SIGHUP)
+    monkeypatch.setattr(preflight, "leader_ended", ends_on_term(signals))
+    fake_popen(monkeypatch, error, ("", ""))
+    with pytest.raises(type(error)):
+        preflight.limited(["git", "status"], 5)
+    assert signals == [(FAKE_PID, TERM), (FAKE_PID, KILL)]
+
+
+def test_a_held_interrupt_stops_the_call_and_says_so(signals, monkeypatch, capsys):
+    """PS-R-016: Ctrl-C during a call is held, seen between slices, and the
+    call's group is stopped before Interrupted propagates."""
+    monkeypatch.setattr(preflight, "leader_ended", ends_on_term(signals))
+    started = fake_popen(monkeypatch, interrupt_then_slice_ends, ("", ""))
+    with pytest.raises(preflight.Interrupted) as raised:
+        preflight.limited(["git", "status"], 60, what="git status")
+    assert raised.value.signum == INT
+    assert signals == [(FAKE_PID, TERM), (FAKE_PID, KILL)]
+    assert started[0].returncode == 0
+    assert "stopped git status after " in capsys.readouterr().out
+
+
+def test_an_interrupt_reports_a_group_that_will_not_end(monkeypatch, capsys):
+    """PS-R-015: the interrupt path prints stop()'s note too."""
+    monkeypatch.setattr(preflight, "leader_ended", lambda _process: False)
+    monkeypatch.setattr(preflight, "GRACE", 0)
+    fake_popen(monkeypatch, KeyboardInterrupt(), timed_out())
+    with pytest.raises(KeyboardInterrupt):
+        preflight.limited(["git", "status"], 60, what="git status")
+    out = capsys.readouterr().out
+    assert "stopped git status after " in out
+    assert "did not end after KILL" in out
+
+
+def test_ctrl_c_during_a_timeouts_stop_lets_the_stop_finish(
+    signals, monkeypatch, capsys
+):
+    """PS-R-016: a Ctrl-C while a timed-out call is being stopped is held:
+    KILL is still sent, the call is reaped and the timeout recorded, and
+    only then does Interrupted propagate (in place of TimedOut)."""
+    checks = []
+
+    def leader_ended(_process):
+        if not checks:
+            preflight.on_signal(INT, None)  # arrives during the grace
+        checks.append(True)
+        return False
+
+    monkeypatch.setattr(preflight, "leader_ended", leader_ended)
+    monkeypatch.setattr(preflight, "GRACE", 0.2)
+    started = fake_popen(monkeypatch, timed_out(), ("", ""))
+    with pytest.raises(preflight.Interrupted):
+        preflight.limited(["git", "status"], 0, what="git status")
+    assert signals == [(FAKE_PID, TERM), (FAKE_PID, KILL)]
+    assert started[0].returncode == 0
+    assert "stopped git status at its 0 s limit" in capsys.readouterr().out
+
+
+def test_a_cleanup_call_runs_to_its_end_through_an_interrupt(signals, monkeypatch):
+    """PS-R-016: with stop_on_interrupt=False the interrupt waits for the
+    call (nothing is signalled), then propagates."""
+    started = fake_popen(monkeypatch, interrupt_then_slice_ends, ("", ""))
+    with pytest.raises(preflight.Interrupted):
+        preflight.limited(["docker", "rm"], 60, stop_on_interrupt=False)
+    assert signals == []
+    assert started[0].returncode == 0
+
+
+def test_held_raises_a_signal_once_the_outermost_hold_ends(monkeypatch):
+    """PS-R-016: inside held() a signal is only recorded; it is raised when
+    the outermost hold ends, also in place of an error, and only once."""
+    with pytest.raises(preflight.Interrupted) as raised, preflight.held():
+        with preflight.held():
+            preflight.on_signal(preflight.signal.SIGHUP, None)
+        reached = True
+        raise preflight.TimedOut("stopped")
+    assert reached
+    assert raised.value.signum == preflight.signal.SIGHUP
+    with preflight.held():
+        pass  # already raised: not raised again
+
+
+def test_limited_runs_a_real_call_in_its_own_session_with_null_stdin(signals):
+    """PS-R-004/005: a real child leads its own session and reads /dev/null."""
+    probe = "import os, sys; print(sys.stdin.read() == '', os.getsid(0) == os.getpid())"
+    completed = preflight.limited([sys.executable, "-c", probe], 60)
+    assert completed.returncode == 0
+    assert completed.stdout.split() == ["True", "True"]
+    assert signals == []
+
+
+def test_first_signal_interrupts_and_later_ones_do_nothing():
+    """PS-R-016: the first HUP/INT/TERM raises; later ones are caught no-ops."""
+    with pytest.raises(preflight.Interrupted) as raised:
+        preflight.on_signal(TERM, None)
+    assert raised.value.signum == TERM
+    assert preflight.on_signal(INT, None) is None
+    assert preflight.on_signal(preflight.signal.SIGHUP, None) is None
+
+
+def test_handle_signals_catches_hup_int_term_and_resets_sigchld(monkeypatch):
+    """PS-R-003/016: HUP, INT and TERM go to on_signal, SIGCHLD to its
+    default, and nothing is set to "ignore"."""
+    installed = {}
+    monkeypatch.setattr(
+        preflight.signal,
+        "signal",
+        lambda signum, handler: installed.__setitem__(signum, handler),
+    )
+    preflight.handle_signals()
+    assert installed == {
+        preflight.signal.SIGCHLD: preflight.signal.SIG_DFL,
+        preflight.signal.SIGHUP: preflight.on_signal,
+        INT: preflight.on_signal,
+        TERM: preflight.on_signal,
+    }
+
+
+def test_an_interrupt_exits_with_128_plus_the_signal(monkeypatch):
+    """PS-R-016: a shell caller sees 129, 130 or 143."""
+    monkeypatch.setattr(preflight, "handle_signals", lambda: None)
+
+    def interrupted():
+        raise preflight.Interrupted(preflight.signal.SIGHUP)
+
+    monkeypatch.setattr(preflight, "main", interrupted)
+    assert preflight.entry() == 128 + preflight.signal.SIGHUP
+
+
+@pytest.mark.parametrize("value", ["60", "1800", "7200"])
+def test_browser_timeout_accepts_whole_seconds_in_bounds(value):
+    """PS-R-012: --browser-timeout within 60 to 7200 seconds."""
+    args = preflight.parse_args(["--browser-timeout", value])
+    assert args.browser_timeout == int(value)
+
+
+@pytest.mark.parametrize("value", ["0", "59", "7201", "-5", "+90", "9_0", "1e3", ""])
+def test_browser_timeout_refuses_values_out_of_bounds(value, capsys):
+    """PS-R-012: anything else is refused with the bounds in the message."""
+    with pytest.raises(SystemExit) as raised:
+        preflight.parse_args(["--browser-timeout", value])
+    assert raised.value.code == 2
+    assert "whole number of seconds from 60 to 7200" in capsys.readouterr().err
+
+
+def test_every_program_starts_through_limited():
+    """PS-R-001/012: one Popen, in limited(); no other spawn, no shell=True."""
+    source = SCRIPT.read_text()
+    forbidden = {("os", "system"), ("os", "popen"), ("os", "execv")} | {
+        ("subprocess", name)
+        for name in ("run", "call", "check_call", "check_output", "Popen", "getoutput")
+    }
+    found = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, ast.FunctionDef):
+            continue
+        for node in ast.walk(function):
+            func = node.func if isinstance(node, ast.Call) else None
+            if (
+                isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Name)
+                and (func.value.id, func.attr) in forbidden
+            ):
+                found.append((function.name, func.attr))
+    assert found == [("limited", "Popen")]
+    assert "shell=True" not in source
+
+
+@pytest.fixture
+def browser_run(monkeypatch):
+    """check_browsers with the image, the checkout and every call faked.
+
+    Returns (calls, outcomes): each limited() call's command, keyword
+    arguments and whether signals were held (``held()``) are appended to
+    calls; outcomes maps a command's second word to what to raise or
+    return, or to a callable that gives it.
+    """
+    calls, outcomes = [], {}
+
+    def limited(command, limit, **kwargs):
+        calls.append((command, kwargs, preflight._signals.holding > 0))
+        outcome = outcomes.get(
+            command[1], subprocess.CompletedProcess(command, 0, b"1 passed", b"")
+        )
+        if callable(outcome) and not isinstance(outcome, BaseException):
+            outcome = outcome()
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(preflight, "limited", limited)
+    monkeypatch.setattr(preflight, "browser_image", lambda: "image:tag")
+    monkeypatch.setattr(preflight, "all_files", lambda: [])
+    monkeypatch.setattr(preflight.shutil, "which", lambda _name: "/usr/bin/docker")
+    return calls, outcomes
+
+
+ODD_FILE = "tests/stewardship/browser/test_a b';$(touch x) -k.py"
+
+
+def container_name(command):
+    """The --name value of a docker run command."""
+    return command[command.index("--name") + 1]
+
+
+def assert_removed(calls):
+    """The last call removed the run's container by its exact name, as a
+    cleanup step an interrupt does not stop (PS-R-010, PS-R-016)."""
+    (run, _, _), (remove, kwargs, held) = calls[0], calls[-1]
+    assert remove == ["docker", "rm", "-f", container_name(run)]
+    assert kwargs == {"stop_on_interrupt": False}
+    assert held
+
+
+def test_browser_container_is_bounded_and_takes_files_as_arguments(browser_run):
+    """PS-R-019 and PS-R-001: the recipe states init, pids, network, user,
+    HOME and the exact name; the script is constant and the files arrive as
+    positional arguments, unchanged."""
+    calls, _outcomes = browser_run
+    result = preflight.check_browsers([ODD_FILE], 60)
+    assert result.status == "pass"
+    ((command, _kwargs, _held),) = calls
+    pairs = set(zip(command, command[1:], strict=False))
+    assert {
+        ("--pids-limit", "4096"),
+        ("--network", "none"),
+        ("--user", preflight.BROWSER_USER),
+        ("-e", f"HOME={preflight.BROWSER_HOME}"),
+    } <= pairs
+    assert "--init" in command
+    image = command.index("image:tag")
+    assert command[image:] == [
+        "image:tag",
+        "bash",
+        "-c",
+        preflight.BROWSER_SCRIPT,
+        "bash",
+        "firefox or webkit",
+        ODD_FILE,
+    ]
+
+
+def test_browser_container_name_is_unique_beyond_the_pid(browser_run):
+    """PS-R-019: the PID plus a random suffix, so a reused PID cannot meet
+    a container that an earlier, killed run left behind."""
+    calls, _outcomes = browser_run
+    preflight.check_browsers([ODD_FILE], 60)
+    preflight.check_browsers([ODD_FILE], 60)
+    first, second = (container_name(command) for command, _, _ in calls)
+    assert first.startswith(f"parishkit-preflight-{os.getpid()}-")
+    assert first != second
+
+
+def test_browser_timeout_removes_exactly_its_container(browser_run, capsys):
+    """PS-R-010/014: the timeout is recorded and the named container removed."""
+    calls, outcomes = browser_run
+    outcomes["run"] = preflight.TimedOut("stopped container at its 60 s limit")
+    result = preflight.check_browsers([ODD_FILE], 60)
+    assert_removed(calls)
+    assert result.status == "FAIL"
+    assert result.detail.startswith("stopped container at its 60 s limit")
+
+
+def test_browser_interrupt_removes_its_container_then_propagates(browser_run):
+    """PS-R-016: Ctrl-C mid-run still removes the container by its name."""
+    calls, outcomes = browser_run
+    outcomes["run"] = preflight.Interrupted(INT)
+    with pytest.raises(preflight.Interrupted):
+        preflight.check_browsers([ODD_FILE], 60)
+    assert_removed(calls)
+
+
+def test_ctrl_c_during_removal_after_a_timeout_still_removes(browser_run):
+    """PS-R-016: a Ctrl-C while the timed-out container is being removed is
+    held until the removal ends, then propagates."""
+    calls, outcomes = browser_run
+    outcomes["run"] = preflight.TimedOut("stopped container at its 60 s limit")
+
+    finished = []
+
+    def removed():
+        preflight.on_signal(INT, None)
+        finished.append(True)
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    outcomes["rm"] = removed
+    with pytest.raises(preflight.Interrupted):
+        preflight.check_browsers([ODD_FILE], 60)
+    assert_removed(calls)
+    assert finished
+
+
+def test_ctrl_c_right_after_a_browser_timeout_still_removes(browser_run):
+    """PS-R-016: a signal that arrives as the run times out, before the
+    removal starts, cannot skip the removal: the run and its removal are
+    held as one region, so the signal is raised only after both."""
+    calls, outcomes = browser_run
+
+    def run_times_out():
+        preflight.on_signal(INT, None)
+        return preflight.TimedOut("stopped container at its 60 s limit")
+
+    outcomes["run"] = run_times_out
+    with pytest.raises(preflight.Interrupted):
+        preflight.check_browsers([ODD_FILE], 60)
+    assert_removed(calls)
+    assert calls[0][2], "the docker run was not held"
