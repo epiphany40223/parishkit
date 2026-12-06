@@ -3562,7 +3562,8 @@ The long-paragraph, introduction and internal-field
 checks each keep a short, reviewed list of exceptions, and the long-paragraph
 and introduction exceptions must shrink as their pages are converted. A
 browser test checks on every component fixture with an About panel that the
-closed control is drawn on the heading's line, to its right.
+closed control is drawn on the heading's line, to its right, or, on a
+[converted page](../ui/spec.md#help), first under the heading line.
 
 ### No Technical details panes
 

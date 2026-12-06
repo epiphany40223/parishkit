@@ -1,6 +1,8 @@
-{% load i18n %}{% comment %}
+{% load i18n static %}{% comment %}
   The figures status of the Response dashboard and Campaign comparison (#1586; UX
-  conventions, "Pages that update themselves"). Each page draws it inside
+  conventions, "Pages that update themselves"), both converted pages
+  (#2759): its Updating notice is the family's information notice, with
+  its icon. Each page draws it inside
   its figures' in-place region, and the passive status read
   (workspace_views.dashboard_status, never audited) answers with it
   alone. live-status-v1.js polls that read (data-live-url): backing off
@@ -17,4 +19,4 @@
   line (status.retry): watched every 60 seconds, with no Updating notice,
   so the page brings the figures in by itself once they can be read and
   never asks for a reload. Nothing here names a figure.
-{% endcomment %}{% with status=figures_status %}<div class="figures-status" data-live-status="figures" data-live-url="{{ status.url }}" role="status"{% if status.retry %} data-live-retry{% endif %}{% if status.follow and not status.newer %} data-live-pending{% if status.retry %} data-live-interval="60000"{% elif not status.updating %} data-live-interval="30000"{% endif %}{% endif %}>{% if status.updating %}{% if status.view == 'comparison' %}<p class="notice notice-info">{% translate "Updating — the latest complete figures are shown. They may not yet include the newest ParishSoft data or responses. The new figures appear here by themselves once they are ready." %}</p>{% else %}<p class="notice">{% translate "Updating — the latest complete chart is shown below when available. It may not yet include the newest ParishSoft data or responses counted above. The new chart appears here by itself once it is ready." %}</p>{% endif %}{% endif %}{% if status.newer %}<a hidden data-live-follow data-reread href="#{{ status.region }}">{% translate "Show the newest figures" %}</a>{% endif %}</div>{% endwith %}
+{% endcomment %}{% with status=figures_status %}<div class="figures-status" data-live-status="figures" data-live-url="{{ status.url }}" role="status"{% if status.retry %} data-live-retry{% endif %}{% if status.follow and not status.newer %} data-live-pending{% if status.retry %} data-live-interval="60000"{% elif not status.updating %} data-live-interval="30000"{% endif %}{% endif %}>{% if status.updating %}<p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% if status.view == 'comparison' %}{% translate "Updating — the latest complete figures are shown. They may not yet include the newest ParishSoft data or responses. The new figures appear here by themselves once they are ready." %}{% else %}{% translate "Updating — the latest complete chart is shown below when available. It may not yet include the newest ParishSoft data or responses counted above. The new chart appears here by itself once it is ready." %}{% endif %}</span></p>{% endif %}{% if status.newer %}<a hidden data-live-follow data-reread href="#{{ status.region }}">{% translate "Show the newest figures" %}</a>{% endif %}</div>{% endwith %}

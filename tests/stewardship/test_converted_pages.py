@@ -68,7 +68,12 @@ CONVERTED_GROUPS = {
     # A4: Home (#2757).
     "home": (),
     # A5: the Reports pages (#2759, #2760).
-    "reports": (),
+    "reports": (
+        "response-dashboard.html",
+        "report-empty.html",
+        "campaign-comparison.html",
+        "campaign-comparison-error.html",
+    ),
     # A5m: the Mail pages (#2766, #2770).
     "mail": (),
     # A5c: the Campaign setup pages (#2776).
@@ -86,7 +91,10 @@ CONVERTED_PARTS_GROUPS = {
     # A4.
     "home": set(),
     # A5.
-    "reports": set(),
+    "reports": {
+        "report-figures-status.html",
+        "campaign-comparison-bands.html",
+    },
     # A5m.
     "mail": set(),
     # A5c.

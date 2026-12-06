@@ -163,7 +163,9 @@ def test_dark_mode_draws_the_page_and_its_charts_dark(
     assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == (
         "dark"
     )
-    panel = page.locator("#comparison-families-heading").locator("xpath=..")
+    # The chart's panel, whose header holds its heading (#2759).
+    heading = page.locator("#comparison-families-heading")
+    panel = heading.locator("xpath=ancestor::section[1]")
     assert panel.evaluate("e => getComputedStyle(e).backgroundColor") == rgb(
         DARK_BRIDGED["paper"]
     )
