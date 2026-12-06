@@ -341,7 +341,7 @@ if [ "$check_ok" = 0 ]; then
     # dev deployment still holding the old X25519 key deploys anyway, so
     # name what its backups need rather than leave just the error line.
     if grep -q '^ERROR: upgrade refused:' "$check_err"; then
-        echo "    backups will refuse (CRITICAL) until the backup_data credential ($root/credentials/backup_data/credential by default) holds an ML-KEM-1024 public key made with openssl; see \"Switching to the openssl key\" in docs/guides/stewardship-backup-runbook.md"
+        echo "    backups will refuse (CRITICAL) until the backup_data credential ($root/credentials/backup_data/credential by default) holds an ML-KEM-1024 public key made with openssl; see \"Installing the public key\" in docs/guides/stewardship-backup-runbook.md"
     fi
 fi
 # Disposable pre-launch data: keep only the previous tree.

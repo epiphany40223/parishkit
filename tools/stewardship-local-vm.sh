@@ -413,12 +413,9 @@ backup_pair() {
     # the release image makes a pair, since it is synthetic and never a
     # parish's: run/local/backup-key.pem, the private key (the image's user
     # owns it, so a local restore drill's backup-open can read it), and
-    # run/local/backup-key.pub, the public key file. Their folder is the
-    # image user's, which the switch's host half refuses as a hand-off, so
-    # backup_key_switch hands over a copy from a root-owned folder. The
-    # runtime root's run/ is never archived, so the pair travels with
-    # snapshots and stays out of every backup. A pair already there is kept
-    # and used again, so a repeated switch hands over the same key and no
+    # run/local/backup-key.pub, the public key file. The runtime root's run/
+    # is never archived, so the pair travels with snapshots and stays out of
+    # every backup. A pair already there is kept and used again, so no
     # private key that may have sealed a set is ever replaced. Prints the
     # public key's fingerprint, as the fixed openssl command prints it.
     local tag=$1 dir="$root/run/local"
@@ -465,58 +462,6 @@ ensure_backup_key() {
     [[ $fingerprint =~ ^[0-9a-f]{16}$ ]] || refuse "openssl printed no fingerprint for the backup public key."
     private_file "$credential" <"$root/run/local/backup-key.pub"
     echo "    recipient fingerprint $fingerprint; private key $root/run/local/backup-key.pem"
-}
-
-backup_key_switch() {
-    # backup_key_switch TAG: rehearse the one-time switch to the openssl key
-    # (#2548; operations specification, "Switching to the openssl key") on
-    # its success path. When TAG brings the switch (its command list has
-    # backup-key-check) and the installed backup_data file is not a PEM
-    # public key yet (the X25519 line backup-keygen made), make the pair
-    # with TAG's openssl and hand the upgrade its public key file and
-    # fingerprint, as Production's operator does with
-    # STEWARDSHIP_BACKUP_PUBLIC_KEY and STEWARDSHIP_BACKUP_KEY_FINGERPRINT;
-    # the host half stages, checks and installs it after the backup key
-    # migration.
-    # The key file is found as the host half finds it, from the rendered
-    # backup-worker.yaml, never by assuming the default path. The sets taken
-    # before the switch and the old private key (run/local/backup-key) are
-    # left for the developer to practise the backup runbook's "Deleting every
-    # pre-switch set" on by hand.
-    #
-    # The host half admits the public key file only as Production's
-    # operator hands it over: the file and its folder owned by root or the
-    # sudo user (here the Lima user, not the image's 10001 that owns
-    # run/local), neither writable by group or others, no symbolic link,
-    # at most 4,096 bytes. So the copy it reads sits in its own root-owned
-    # 0700 folder under run/, which is never archived.
-    local tag=$1 commands file fingerprint handoff="$root/run/backup-key-handoff"
-    unset STEWARDSHIP_BACKUP_PUBLIC_KEY STEWARDSHIP_BACKUP_KEY_FINGERPRINT
-    # Captured first: a failed run, or grep closing the pipe early, must
-    # never read as "no backup-key-check" and skip the switch unsaid. Every
-    # release lists retarget-image; anything else is no command list.
-    commands=$("${isolated[@]}" "$tag" --help 2>/dev/null) || commands=""
-    grep -qE '[{,]retarget-image[,}]' <<<"$commands" ||
-        refuse "Could not list the commands of $tag, so whether it brings the backup key switch is not known; refusing."
-    grep -qE '[{,]backup-key-check[,}]' <<<"$commands" || return 0
-    file=$(jq -er '.deployment.secrets.backup_data' "$services/backup-worker.yaml") ||
-        refuse "Could not read the backup_data key file's path from $services/backup-worker.yaml; refusing."
-    if grep -q -e '-----BEGIN PUBLIC KEY-----' "$file" 2>/dev/null; then
-        return 0
-    fi
-    step "Switching the backup key to an openssl ML-KEM-1024 pair (the switch's rehearsal)"
-    fingerprint=$(backup_pair "$tag") || exit 1
-    [[ $fingerprint =~ ^[0-9a-f]{16}$ ]] || refuse "openssl printed no fingerprint for the backup public key."
-    [ ! -L "$handoff" ] || refuse "The key hand-off folder $handoff is a symbolic link; refusing."
-    install -d -o 0 -g 0 -m 0700 "$handoff"
-    install -o 0 -g 0 -m 0644 "$root/run/local/backup-key.pub" "$handoff/stewardship-backup.pub"
-    export STEWARDSHIP_BACKUP_PUBLIC_KEY="$handoff/stewardship-backup.pub"
-    export STEWARDSHIP_BACKUP_KEY_FINGERPRINT="$fingerprint"
-    echo "    new recipient fingerprint $fingerprint, private key $root/run/local/backup-key.pem;"
-    echo "    the sets taken before the switch and the old private key $root/run/local/backup-key stay"
-    echo "    until you delete them by hand (backup runbook, 'Deleting every pre-switch set')"
-    echo "    Every snapshot under /opt/parishkit-snapshots and every earlier copy of this VM keeps the"
-    echo "    old private key and the old-key sets: the runbook's 'copies anywhere else' step covers them"
 }
 
 # ---------------------------------------------------------------------------
@@ -1307,7 +1252,6 @@ cmd_deploy() {
     docker image inspect "$tag" >/dev/null 2>&1 || refuse "The image $tag is not built; refusing."
     return_points
     ensure_backup_key "$tag"
-    backup_key_switch "$tag"
     previous=$IMAGE
     step "Deploying $tag over $previous with the scripted upgrade's host half (local mode)"
     run_host_half "$host_script" "$tag" "$schema_change" upgrade

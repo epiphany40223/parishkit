@@ -732,8 +732,8 @@ DESCRIPTIONS = {
         "A backup was refused before it wrote anything, because no usable "
         "backup encryption key is installed: the key file is missing or "
         "holds a key in the old format. No backup is taken until the server "
-        "operator installs the parish's new public key as the backup "
-        "runbook's switch steps say."
+        "operator installs the parish's public key as the backup "
+        "runbook describes under Installing the public key."
     ),
     "admin_input_refused": _(
         "An Admin page or pk-admin command refused what the person "

@@ -34,9 +34,7 @@ _COMMAND_OPTIONS = {
     "collect-static": {"destination"},
     "provision-runtime": {"config", "image", "checkout", "bind_source_root"},
     "retarget-image": {"config", "image"},
-    # --backup-public-key: the switch's staged new key (#2548), given only
-    # to an image that lists backup-key-check.
-    "upgrade-check": {"config", "confirm_deployment", "backup_public_key"},
+    "upgrade-check": {"config", "confirm_deployment"},
     # PostgreSQL's per-login source rules (#2111): the password-free probe
     # from inside one service, and the reload check the upgrade runs.
     "database-sources": {"config"},
@@ -50,7 +48,6 @@ _COMMAND_OPTIONS = {
     # encrypted key's passphrase comes from a prompt or a file, never an
     # option value or the environment.
     "backup-open": {"key", "input", "destination", "passphrase_file"},
-    # Also the switch's marker: an image that lists it has the openssl design.
     "backup-key-check": {"public_key"},
     # Compares a backup set with this image before a restore (#608).
     "restore-check": {"manifest", "dump"},
@@ -288,7 +285,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         "name",
         "passphrase-file",
         "public-key",
-        "backup-public-key",
     ):
         parser.add_argument("--" + option)
     parser.add_argument(
@@ -545,7 +541,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ConfigError("Explicit deployment configuration required.")
             configuration = load_deployment(args.config)
             deployment = _uuid(args.confirm_deployment)
-            require_backup_key(configuration, args.backup_public_key)
+            require_backup_key(configuration)
             query = upgrade_noop_query(configuration, deployment)
         except BackupKeyRefused as error:
             print(f"ERROR: upgrade refused: {error}", file=sys.stderr)

@@ -2052,34 +2052,15 @@ tree refreshed in place with the replaced tree kept, web first and then
 everything else, and the checks. A deployment installed before `up` installed
 the backup recipient key gets one from `deploy` first, since the required
 backup needs it. A deployment whose key is still the X25519 one (the
-public line `backup-keygen` made, with its private key at
-`run/local/backup-key`) is switched by `deploy` exactly as the
-operations specification's
-[switch](../operations/spec.md#switching-to-the-openssl-key) switches
-Production, which this rehearses: `deploy` makes the new ML-KEM-1024
-pair first, as `up` does (with the new image's `openssl`), hands the upgrade the new public key file's path in the
-VM as `STEWARDSHIP_BACKUP_PUBLIC_KEY` and its fingerprint as
-`STEWARDSHIP_BACKUP_KEY_FINGERPRINT`, finds the installed key file the
-way the host half does (from the VM's rendered
-`config/services/backup-worker.yaml`, never by assuming the default
-path). It keeps nothing for opening the VM's older sets, since there is
-no backward compatibility: the old private key at `run/local/backup-key`
-goes when the deletion step below is practised. The rehearsal covers
-the switch's success path only: `deploy --rollback` is image-only and is
-refused once the backup key migration (`…_backup_key_openssl`) has
-committed, so it cannot reach a release from before the switch, and the
-switch's failure and restore paths are covered by the code change's
-host-stub tests. The switch's
-[deletion of every pre-switch set](../operations/spec.md#switching-to-the-openssl-key)
-is a hand-run runbook step, which `deploy` does not do: the VM keeps its
-older sets, and has no Drive copies, so the step can be practised on it
-by hand. Its "anywhere else" step covers pk-local's own copies: every
-snapshot saved before the old private key is deleted holds that key, and
-many hold older sets, as does any copy of the VM. A same-host restore of
-the closing set on pk-local rehearses the drill only; it is not the
-disposable-host drill. The developer guide's
+public line `backup-keygen` made) is refused, as Production is, by the
+new image's [key guard](../operations/spec.md#sealed-backup-files): an
+upgrade never installs or replaces a key, and the
+[one-time switch](../operations/spec.md#backup-encryption-key) that
+`deploy` once rehearsed is gone
+([#2564](https://github.com/epiphany40223/parishkit/issues/2564)). The
+developer guide's
 [backups and restores](../../../guides/stewardship-local-environment.md#backups-and-restores)
-gives the pk-local forms. A VM that ran the unreleased RSA build is
+says how to give such a VM an openssl pair. A VM that ran the unreleased RSA build is
 `reset` to a snapshot from before it first, since the ML-KEM build
 admits no RSA key or RSA-format set. A `deploy` refuses unless a snapshot exists
 to return to (it names the `reset` that restores each one, oldest first,
