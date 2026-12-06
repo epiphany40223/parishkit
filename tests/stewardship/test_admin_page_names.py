@@ -189,10 +189,16 @@ def _names(fragment):
 
 
 def _title_and_heading(template):
-    """The translated names in the browser title block and the ``<h1>``."""
+    """The translated names in the browser title block and the ``<h1>``.
+
+    A converted page (admin-page.html, #2615) gives its base the heading's
+    text in a heading block instead of writing its own ``<h1>``.
+    """
     source = _source(template)
     title = re.search(r"{% block title %}(.*?){% endblock %}", source, re.S)
-    heading = re.search(r"<h1[^>]*>(.*?)</h1>", source, re.S)
+    heading = re.search(r"<h1[^>]*>(.*?)</h1>", source, re.S) or re.search(
+        r"{% block heading %}(.*?){% endblock %}", source, re.S
+    )
     assert title and heading, template
     return _names(title.group(1)), _names(heading.group(1))
 
