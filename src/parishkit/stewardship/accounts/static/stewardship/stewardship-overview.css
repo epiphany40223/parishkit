@@ -2,8 +2,9 @@
  * Stewardship's overview components on a converted Admin page (#2757, step
  * A4 of #2420): Home's regions, the stat tiles, the link cards, the Review
  * work split and the few classic parts they hold (the status lead, the
- * toggletip and sized text), redrawn from family tokens; also the
- * inactivity dialog, which the converted base draws.
+ * toggletip and sized text), redrawn from family tokens. The shared
+ * partials' rules (stewardship-parts.css, which admin-page.html links
+ * first) are not repeated here.
  *
  * Only a converted page links it, from its own head block, after the
  * sheets admin-page.html links; no classic page loads it, so it may name
@@ -73,7 +74,6 @@
 /* ---- Status lead (components/status-lead.html) ------------------------- */
 
 /* A problem line's state word and icon, in the state's colour. */
-.level-icon { flex: none; width: 1rem; height: 1rem; vertical-align: -.15em; }
 .status-error { color: var(--danger); }
 .status-warning { color: var(--warning); }
 .status-word { font-weight: 600; }
@@ -126,13 +126,11 @@
 .link-card-label { grid-area: label; font-weight: 600; color: var(--accent-text); overflow-wrap: break-word; }
 .link-card-count { grid-area: count; font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; }
 .link-card-note { grid-area: note; font-size: var(--text-sm); color: var(--text-muted); }
-.link-card-off .link-card-label { color: var(--text-muted); }
 .link-card-off, .link-card > a:not(:has(> .link-card-count)) { column-gap: 0; }
 .link-card-attention { border-inline-start-color: var(--warning-border); }
 .link-card-clear { border-inline-start-color: var(--accent); }
 /* A card with the other mode's count: its small second link at the end,
    below the card's own on a narrow card, inside the card either way. */
-.link-card-split { display: flex; flex-wrap: wrap; }
 .link-card-split > a:first-child { flex: 1 1 10rem; height: auto; }
 .link-card > a.link-card-other { display: flex; align-items: center; flex: 0 0 auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
 
@@ -177,7 +175,6 @@
 
 /* The "i" toggletip (components/toggletip.html; ui-v1.js opens, places and
    closes its bubble, which floats over the page and moves nothing). */
-.toggletip { display: inline-block; vertical-align: middle; }
 .toggletip-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: italic 700 var(--text-sm) / 1 var(--font); cursor: pointer; }
 .toggletip-button:hover, .toggletip-button[aria-expanded="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
 .toggletip-bubble { position: fixed; z-index: 3; display: block; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--text-md); font-weight: 400; line-height: 1.4; white-space: normal; }
@@ -189,27 +186,3 @@
 .sized-text { display: grid; margin-bottom: var(--s3); }
 .sized-text > * { grid-area: 1 / 1; margin: 0; }
 .sized-text > [aria-hidden="true"] { visibility: hidden; }
-
-/* ---- Notices ui-v1.js draws ------------------------------------------- */
-
-/* A refused or unreachable in-place save (Acknowledge) gets ui-v1.js's
-   classic error notice (showRefusal, showUnreachable), and the form errors
-   (components/errors.html) use the same class: the family's danger notice.
-   The same rules as stewardship-parts.css's in #2756 (see below). */
-.notice-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
-.notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
-.notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
-
-/* ---- The inactivity dialog (admin-session.html, session-v1.js) --------- */
-
-/* admin-page.html draws the session warning on a converted page too, but
-   session-v1.css names classic tokens such a page lacks (--paper, --ink,
-   --heading-2), which would leave the dialog see-through with a body-size
-   heading; these take their place from family tokens. They are the same
-   rules as stewardship-parts.css's in #2756, which admin-page.html will
-   load on every converted page: whichever change lands second keeps one
-   copy. session-v1.css's own backdrop stays (UI-B-001). */
-[data-admin-session] dialog.session-dialog { padding: var(--s6); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); }
-[data-admin-session] .session-dialog h2 { font-size: var(--text-xl); }
-[data-admin-session] .session-dialog-countdown { color: var(--warning); }
-[data-admin-session] .session-dialog-error { color: var(--danger); }
