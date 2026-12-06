@@ -49,8 +49,11 @@ Administrator ([open points](#open-points)).
   Each product writes its own host half (Stewardship's is a POSIX shell
   wrapper; Sync's belongs in its Python host command). The framing between
   host and container (the session preamble and file frames on standard
-  input) is defined once in the shared package, starting from
-  Stewardship's, so every host half sends the same frames. `--out` files
+  input) is a versioned, product-neutral wire format, specified here once
+  with shared test vectors: shared code in the container parses it, and
+  each host half writes it independently, since a host half cannot import
+  the shared package (Sync's host command is a stdlib-only zipapp;
+  Stewardship's is a shell wrapper). Frame names carry no product prefix. `--out` files
   are written on the host, never in the container (Sync's container has a
   read-only root file system).
 - **Each product owns its sessions,** within a shared minimum. How a
@@ -270,8 +273,9 @@ Administrator ([open points](#open-points)).
     supplies the change or the selection; the form lists it under
     `prerequisites`, in the page's words. Server unavailability sets
     `available` false with its reason; the dispatcher sends nothing
-    (exit 1), and the view refuses the form again if it is sent another
-    way.
+    (exit 1, or exit 3 when the adapter's kind marker says `temporary`:
+    an update or maintenance in progress), and the
+    view refuses the form again if it is sent another way.
   - An action the page shows unavailable without a form (a disabled
     control with its reason) appears as a form with `available` false.
   - *Why:* an agent submits a form exactly as offered, with the button
@@ -296,8 +300,9 @@ Administrator ([open points](#open-points)).
     be reached.
   - *Test:* the guard test fails an action whose submission needs a
     value, field or submitter that is not in the server-rendered form: an
-    empty hidden field that script sets, a submit control outside any
-    form, or a dialog whose inputs script creates.
+    empty hidden field that script sets, a submit control associated
+    with no form (neither inside one nor attached by its `form`
+    attribute), or a dialog whose inputs script creates.
 - **AUTO-R-007 Stable keys and a schema version.** Scripts key on route
   names, form ids, field names and column ids, never on labels. Every
   document carries a schema version; adding members keeps it, and removing
@@ -333,13 +338,13 @@ Administrator ([open points](#open-points)).
   | A control outside its form | Its `form` attribute |
   | A submitter | `<button type="submit">` or `<input type="submit">`, with its `name` and `value` |
   | An unavailable control and its reason | `disabled` or `aria-disabled="true"`, with the reason in the element `aria-describedby` names ([UI-R-013](../ui-conventions/spec.md#controls-and-saving)) |
-  | The kind of unavailability | The adapter's marker, `prerequisite` or `server` |
-  | A conditional field | The adapter's marker, naming the field it depends on and the values that enable it |
+  | The kind of unavailability | The adapter's marker: `prerequisite`, `server`, or `temporary` (server unavailability while an update or maintenance is in progress; exit 3) |
+  | A conditional field | The adapter's marker, naming the field it depends on and the values that enable it, written `FIELD=VALUE[,VALUE…]` |
   | A notice and its level | `role="status"` or `role="alert"`, or the product's notice component, with the adapter's level marker (`success`, `info`, `warning` or `error`) |
   | A POST's outcome on the landed page | The adapter's outcome marker on the status line: `saved`, `refused`, `invalid` or `none`, with the closed reason and the line's words ([AUTO-R-018](#progressive-disclosure)) |
   | A table column's id | The adapter's column marker on each heading |
   | A page or region that updates itself | The adapter's live marker |
-  | A form that needs `--yes` | The adapter's confirm marker, with its kind ([AUTO-R-010](#confirmations-requests-and-files)) |
+  | A form that needs `--yes` | The adapter's confirm marker, its value the kind's name ([AUTO-R-010](#confirmations-requests-and-files)) |
   | A time | `<time datetime>`, never the browser-local text |
 
   - *Why:* one generic extractor must not grow a branch per product, and
@@ -458,10 +463,16 @@ Administrator ([open points](#open-points)).
     context. Host root can read the stored secrets anyway, so printing them
     adds risk and no ability.
   - *Test:* the guard test seeds known secrets (credential values, the
-    sign-in provider's client secret) and the session's key and secret,
-    renders every page in every output mode, and fails if any appears in a
-    document, `data`, an error, `--html` or `--text` output, or a log
-    record.
+    sign-in provider's client secret, including values with quotes and
+    line breaks) and the session's key and secret. It renders every page
+    in every output mode, and also submits each form that holds a secret
+    with another field invalid, so the re-rendered page is checked too. It
+    fails if a seeded value appears, raw, HTML-escaped or JSON-escaped, in
+    a document, `data`, an error, `--html` or `--text` output, or a log
+    record. The CSRF token is checked by structure, not by value (Django
+    masks it differently on every render): no output carries a
+    `csrfmiddlewaretoken` field's value or the product's CSRF token
+    element.
 - **AUTO-R-013 Personal data stays out of the terminal.** Personal data
   means data about the people the product serves, as each product's spec
   defines it (Stewardship: Family-level data; Sync: see
@@ -636,7 +647,8 @@ session verbs.
   form with more than one submitter needs it; an unavailable submitter is
   refused like an unavailable form.
 - A form with server unavailability is refused before anything is sent
-  (exit 1, with the page's reason); a client prerequisite never blocks it.
+  (exit 1 with the page's reason, or exit 3 when the reason is marked
+  temporary); a client prerequisite never blocks it.
 - A POST that redirects is followed (at most a few hops, all within the
   admin route set) and the page landed on is printed with the POST's
   outcome ([AUTO-R-018](#progressive-disclosure)). A view that answers in
@@ -750,7 +762,7 @@ Left for the Administrator to decide; this spec does not decide them.
   reveal, marked as automation.
 - **Sync's maximum automation session lifetime.** Sync's web sessions end
   after 12 hours; Stewardship's automation sessions last at most 30 days.
-  Decided with Sync's adapter issue.
+  Decided by the Administrator with Sync's adapter issue.
 
 ## Changing this spec
 
