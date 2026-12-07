@@ -80,9 +80,9 @@ def _current(caller, service, campaign_id, *, passive=True):
 def progress(caller, service, campaign_id):
     """Task success alone never clears the durable scheduled-mail preparation hold.
 
-    ``caller`` is an ``AdminCaller``: the Production progress page and the
-    ``go-live progress`` command (ADM-11) read through this one function.
-    Each outcome row carries its stored ``key`` beside the page's label.
+    ``caller`` is an ``AdminCaller``: the Production progress page reads
+    through this one function. Each outcome row carries its stored
+    ``key`` beside the page's label.
     """
     with work_transaction():
         actor, receipt = _current(caller, service, campaign_id)
@@ -150,8 +150,7 @@ def retry_shown(request, service, campaign_id, *, control):
     failure checked is the one retried. Otherwise it was already retried (a
     resend after a lost answer) or has moved on: nothing is done, and the
     page shows how it stands now. Returns whether a retry was asked for.
-    ``request`` is the page's request or ``pk-admin go-live retry``'s
-    ``AdminCaller`` (#1809).
+    ``request`` is the page's request.
     """
     if type(control) is not str or len(control) > 4096:
         raise signing.BadSignature("Invalid Production progress control.")

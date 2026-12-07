@@ -227,13 +227,12 @@ def _review(request, service, campaign_id):
 def review_cancel(caller, service, campaign_id):
     """The Cancel go-live dialog's Review, request-free: ``(refused, values)``.
 
-    Shared with ``pk-admin go-live cancel-preview`` (#1809). ``refused`` is
-    None for a full review, whose ``values`` hold the ``confirmation``, the
-    ``inventory`` shown and the signed ``review`` binding; "blocking" for
-    mail that blocks it (``values`` hold the ``confirmation`` and the
-    ``inventory``); "opened" for go-live this Administrator already
-    cancelled (Check opens); else ``_unavailable_refusal``'s key, with no
-    values.
+    ``refused`` is None for a full review, whose ``values`` hold the
+    ``confirmation``, the ``inventory`` shown and the signed ``review``
+    binding; "blocking" for mail that blocks it (``values`` hold the
+    ``confirmation`` and the ``inventory``); "opened" for go-live this
+    Administrator already cancelled (Check opens); else
+    ``_unavailable_refusal``'s key, with no values.
     """
     try:
         actor, confirmation, inventory = withdrawal_commands.review(
@@ -295,11 +294,10 @@ def _apply(request, service, campaign_id):
     return _answer(request, service, values)
 
 
-def apply_cancel(caller, service, campaign_id, *, review, reason, record=None):
+def apply_cancel(caller, service, campaign_id, *, review, reason):
     """Cancel go-live from a cancellation built now: the dialog's Apply.
 
-    Request-free, so the page and ``pk-admin go-live cancel`` share it
-    (#1809). In order: the binding ``review`` must be this Administrator's
+    In order: the binding ``review`` must be this Administrator's
     (else ``PermissionError``, a 403); a resend of an Apply that already
     cancelled cancels nothing more (its request key made it happen once);
     the reason must be more than spaces and at most 2,000 characters; the
@@ -307,9 +305,7 @@ def apply_cancel(caller, service, campaign_id, *, review, reason, record=None):
     request key, and must still be available, on the same confirmation and
     with the same counts and nothing blocking. Only then is its signed
     intent minted, from that build, and go-live cancelled by its owner,
-    which re-checks everything under the campaign lock and in SQL;
-    ``record`` is the owner's hook for the command line's own event, in its
-    transaction.
+    which re-checks everything under the campaign lock and in SQL.
 
     Returns None once go-live is cancelled (now, or already by this
     Administrator), else ``(refused, inventory)``: the dialog's refusal key
@@ -345,9 +341,7 @@ def apply_cancel(caller, service, campaign_id, *, review, reason, record=None):
     ):
         return "changed", None
     try:
-        withdrawal_commands.withdraw(
-            caller, service, campaign_id, token=token, record=record
-        )
+        withdrawal_commands.withdraw(caller, service, campaign_id, token=token)
     except StaleRecordError:
         # The campaign started, delivery was paused, or the work changed
         # under the campaign lock: say which (nothing was cancelled).

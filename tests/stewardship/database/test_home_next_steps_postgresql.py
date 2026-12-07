@@ -263,7 +263,7 @@ def test_home_and_go_live_count_the_rules_families_as_the_dashboard_does(
         .startswith(f"out of {dashboard.active.families} (")
     )
 
-    # Go live's Check, Confirm Production and ``pk-admin go-live`` counts.
+    # Go live's Check and Confirm Production counts.
     impact = go_live_impact(harness.campaign.pk)
     assert impact.families == rows.count()
     assert impact.active == dashboard.active.families

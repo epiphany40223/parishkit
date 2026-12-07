@@ -125,7 +125,7 @@ def summary(actor, configuration, now, *, home=False):
             # Families, the rule's ``portal_eligible`` rows: "eligible" and
             # "eligible_responded" (#2331). The command line's status read
             # also reports "active"; it counts the same rule's Families, as
-            # ``pk-admin go-live``'s "active" does, so one key names one set.
+            # the Go live page's "active" does, so one key names one set.
             # (The row's ``active`` column is ParishSoft's active flag OR the
             # rule, so it also holds Families the rule does not select.)
             counts = FamilyCampaign.objects.filter(campaign=campaign).aggregate(

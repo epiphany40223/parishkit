@@ -180,8 +180,7 @@ def _retry(request, service, campaign_id, actor, row, value):
     The owner's control (``go_live_progress``) is minted now, so no page
     age reaches the Administrator. Called inside ``_act``'s transaction,
     after the control matched the step read there. Returns whether a retry
-    was asked for (``pk-admin go-live retry`` reports a no-op as nothing to
-    retry; the page ignores it). Cleanup is the only stage with a task to
+    was asked for (the page ignores it). Cleanup is the only stage with a task to
     retry since go-live stopped preparing links (#205).
     """
     controls = go_live_progress.progress(request, service, campaign_id, row.pk)

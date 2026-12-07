@@ -82,10 +82,9 @@ def collect_inputs(caller, service, campaign_id):
     and expiry for callers that start no refresh (``start_cleanup`` without
     an attempt, the local seeding tool).
 
-    ``caller`` is an ``AdminCaller``: the Go live page's Check step and the
-    ``go-live readiness`` command (ADM-11) read through this one function.
-    The page's views still pass ``go_live_commands`` their request, which
-    ``principal`` converts; ``pk-admin`` passes its caller (#1809).
+    ``caller`` is an ``AdminCaller``: the Go live page's Check step reads
+    through this one function. The page's views still pass
+    ``go_live_commands`` their request, which ``principal`` converts.
     """
     with work_transaction():
         principal(caller, service, passive=True)
