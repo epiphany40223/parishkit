@@ -32,10 +32,12 @@ interface" and "In-process dispatch" say:
   Administrator as actor, the automation session as subject), after the
   view returned; the page's own events say what was done.
 
-This first slice declares personal data for only a few pages; every other
-page has no declaration and is refused (AUTO-R-013 has no default) until
-the next slice declares it. ``--watch``, uploads, downloads, ``--out``,
-``--secret`` and Django session reuse across invocations come later.
+Every route in the admin route set declares whether it shows personal
+data (``PERSONAL`` and ``NOT_PERSONAL``); a personal-data page is refused
+until ``--out`` exists. ``--watch``, uploads, downloads, ``--out``,
+``--secret`` and Django session reuse across invocations come later. (System
+health's previews still call the recording privileged check, which asks a
+preview for --yes.)
 """
 
 import contextlib
@@ -128,15 +130,207 @@ EXCLUDED = {
 # shows a stored secret today; a route that ever does is named here.
 REVEALS_SECRETS = frozenset()
 
-# Personal-data declarations (AUTO-R-013): True for a page that shows
-# Family-level personal data, False for one that does not. A route with no
-# entry is refused like a personal-data page. This first slice declares
-# only the pages its tests read; the next slice declares every route. (System
-# health waits for it too: its previews call the recording privileged check,
-# which would ask a preview for --yes.)
+# Personal-data declarations (AUTO-R-013; the spec's "Personal data on the
+# command line"): the routes whose answer shows Family-level personal data
+# (Family names, contact details and codes, directories, financial detail,
+# information and Ministry follow-up items, delivery recipients, the
+# Testing Families list, the names behind chosen-Family DUIDs, a Family's
+# timeline) and the ParishSoft people behind Ministry leaders and name
+# suggestions. An action route is declared by what it draws in place when
+# it does not redirect. When unsure, a route is declared personal: that
+# only asks for --out. Every other route in the admin route set shows no
+# personal data (NOT_PERSONAL); a route in neither has no declaration and
+# is refused (no default), which the guard test fails on.
+PERSONAL = frozenset(
+    {
+        # Families and their responses.
+        "family_directory",
+        "family_directory_export",
+        "find_family",
+        "timeline",
+        "timeline_export",
+        "family_open_form",
+        "presence",
+        "source_form",
+        "review_wizard",
+        "review_wizard_page",
+        "go_live_families",
+        "reminder_workgroup",
+        # Reports with Family rows, and their exports.
+        "financial_report",
+        "financial_export",
+        "pledges_to_enter",
+        "pledges_to_enter_export",
+        "limitations_report",
+        "limitations_export",
+        "census_changes",
+        "census_changes_export",
+        "update_parishsoft",
+        "update_parishsoft_confirmation",
+        "update_parishsoft_retries",
+        "information_queue",
+        "information_export",
+        "information_item",
+        "information_contacts_status",
+        "ministry_report",
+        "ministry_followup_export",
+        "ministry_followup_item",
+        "ministry_followup_update",
+        "ministry_followup_roster",
+        "parishsoft_fixes",
+        "parishsoft_fixes_status",
+        "past_campaign_review",
+        "past_campaign_import",
+        "report_export_download",
+        "weekly_digest_snapshot",
+        "weekly_digest_item",
+        "daily_digest_snapshot",
+        "daily_digest_download",
+        "report_email_render",
+        "report_email_send",
+        "report_email_send_item",
+        # Mail recipients.
+        "mail_queue",
+        "family_email_sends",
+        "deliveries",
+        "delivery",
+        "delivery_resolve",
+        "delivery_bounce_report",
+        "delivery_refusals",
+        "delivery_refusal",
+        "delivery_refusal_clear",
+        "held_emails",
+        "campaign_mail",
+        "campaign_mail_families",
+        # ParishSoft people: Ministry leaders and name suggestions.
+        "ministries",
+        "ministry_leaders_status",
+        "ministry_leaders_export",
+        "user_name_suggestions",
+        "user_leader_import",
+        "user_leaders_status",
+        "user_leader_emails",
+        # Users draws the ParishSoft Ministry leaders without a user; a
+        # user's timeline shows the Families the user belongs to.
+        "users",
+        "user_timeline",
+        # The Families on the form now, by name, with format=json.
+        "presence_count",
+        # System health's Accept-this-change-once preview, drawn in place,
+        # lists example Families by name and DUID.
+        "system_health",
+        # Log lines may carry recipients' addresses.
+        "logs",
+        "logs_export",
+    }
+)
+NOT_PERSONAL = frozenset(
+    {
+        "index",
+        # Integrations and background work.
+        "integrations",
+        "integration_settings",
+        "integration_status",
+        "refresh_schedule_check",
+        "dismiss_credential_result",
+        "background",
+        "background_task_page",
+        "background_task_status",
+        "retry_family_preparation",
+        "retry_report_email",
+        "retry_export_cleanup",
+        "background_tasks",
+        "background_counts",
+        "background_task",
+        # Parish settings, logos and hosted files.
+        "parish_root",
+        "parish_settings",
+        "branding_settings",
+        "branding_asset",
+        "hosted_files",
+        "hosted_file_upload",
+        "hosted_file_delete",
+        "hosted_file_rename",
+        "past_campaigns",
+        "past_campaign_removal",
+        "past_campaign_archive",
+        # ParishSoft loads and configuration requests: counts and states.
+        "source_refresh",
+        "campaign_load_status",
+        "configuration_request",
+        # Mail controls, counts and report email settings.
+        "mail_root",
+        "delivery_control",
+        "mail_queue_status",
+        "report_emails",
+        "report_email_changes",
+        "report_email_send_now",
+        "report_email_preview_image",
+        "report_email_test",
+        "report_email_new",
+        "report_email_schedule_preview",
+        "report_email_edit",
+        "report_email_send_image",
+        "family_portal",
+        # Campaign settings, content, images and schedules.
+        "campaign_root",
+        "campaign_settings",
+        "campaign_end_date_check",
+        "campaign_work_status",
+        "campaign_create",
+        "campaign_create_families",
+        "campaign_step_continue",
+        "campaign_clone",
+        "content_catalog",
+        "content_delete",
+        "content_history",
+        "content_history_revision",
+        "content_edit",
+        "content_revision",
+        "content_plain_text",
+        "artwork_settings",
+        "artwork_upload",
+        "schedule_settings",
+        "schedule_new",
+        "schedule_delete",
+        "schedule_email_test",
+        "schedule_suggested",
+        "schedule_repeat_dates",
+        "schedule_calendar",
+        "schedule_edit",
+        "share_settings",
+        "go_live",
+        "go_live_prepare",
+        "go_live_confirm",
+        "production_progress",
+        # Dashboards and comparisons: totals only; export requests.
+        "reports",
+        "response_dashboard",
+        "response_dashboard_status",
+        "report_export_create",
+        "campaign_comparison",
+        "campaign_comparison_export",
+        "report_export",
+        "report_export_cancel",
+        "report_export_retry",
+        "daily_digest_chart",
+        # The portal's own users (administrators' addresses are not
+        # personal data under AUTO-R-013) and system pages; System
+        # health's polled status leaves out the in-place preview.
+        "user_new",
+        "user_delete",
+        "user_edit",
+        "security_event_acknowledge",
+        "critical_events_acknowledge",
+        "automation_access",
+        "system",
+        "system_health_status",
+        "maintenance",
+    }
+)
 PERSONAL_DATA = {
-    "index": False,
-    "delivery_control": False,
+    **dict.fromkeys(NOT_PERSONAL, False),
+    **dict.fromkeys(PERSONAL, True),
 }
 
 # Forms whose submission needs --yes (AUTO-R-010; the spec's
@@ -159,8 +353,14 @@ MARKUP = Markup(
     # The spec's "Markers": the existing notice classes give the levels
     # (besides role="alert" and role="status", which the extractor reads
     # anyway), and base.html draws components/errors.html's summary with
-    # data-error-summary.
-    notice_classes={"notice-error": "error", "notice-info": "info"},
+    # data-error-summary. A plain "notice" is the portal's default kind, a
+    # warning (UI conventions, Notices); it comes last, so a level class
+    # beside it wins.
+    notice_classes={
+        "notice-error": "error",
+        "notice-info": "info",
+        "notice": "warning",
+    },
     error_summary_attribute="data-error-summary",
 )
 

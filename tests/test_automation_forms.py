@@ -4,6 +4,7 @@ Product-neutral: no product module, database or view is involved
 (AUTO-R-006, 007, 009, 010, 012, 019, 020).
 """
 
+import html
 import io
 import json
 import logging
@@ -282,6 +283,27 @@ def test_output_redacts_known_secrets_raw_and_json_escaped():
     assert "S3CRET" not in text and text.count(cli.REDACTED) == 2
     # A short value is never searched for: it could match ordinary text.
     assert cli.redact("abc", ["abc"]) == "abc"
+
+
+def test_output_redacts_html_escaped_secrets_too():
+    """A secret drawn into a page is HTML-escaped, and JSON-escaped once
+    printed in a document; every one of its forms is redacted (AUTO-R-019)."""
+    secret = "<k&y\"one'\nline-2>"
+    forms = cli.secret_forms(secret)
+    assert {
+        secret,
+        "&lt;k&amp;y&quot;one&#x27;\nline-2&gt;",
+        "&lt;k&amp;y\"one'\nline-2&gt;",
+        "<k&y\\\"one'\\nline-2>",
+        "&lt;k&amp;y&quot;one&#x27;\\nline-2&gt;",
+    } <= forms
+    text = json.dumps(
+        {
+            "html": f'<input value="{html.escape(secret)}">',
+            "text": html.escape(secret, quote=False),
+        }
+    )
+    assert "line-2" not in cli.redact(text, [secret])
 
 
 def test_the_invocation_log_names_closed_facts_only(caplog):

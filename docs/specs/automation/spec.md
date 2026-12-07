@@ -348,7 +348,7 @@ spec and decided its two open points on 2026-12-06
   | An unavailable control and its reason | `disabled` or `aria-disabled="true"`, with the reason in the element `aria-describedby` names ([UI-R-013](../ui-conventions/spec.md#controls-and-saving)) |
   | The kind of unavailability | The adapter's marker: `prerequisite`, `server`, or `temporary` (server unavailability while an update or maintenance is in progress; exit 3) |
   | A conditional field | The adapter's marker, naming the field it depends on and the values that enable it, written `FIELD=VALUE[,VALUE…]` (enabled by any listed value) or `FIELD!=VALUE` (enabled by any other value) |
-  | A notice and its level | `role="status"` or `role="alert"`, or the product's notice component, with the adapter's level marker (`success`, `info`, `warning` or `error`); an adapter may instead map the product's existing notice classes to those levels |
+  | A notice and its level | `role="status"` or `role="alert"`, or the product's notice component, with the adapter's level marker (`success`, `info`, `warning` or `error`); an adapter may instead map the product's existing notice classes to those levels, its level classes first and the base class every notice carries giving the default level |
   | The error summary | An `error` notice by the row above, with the adapter's error-summary marker on the summary element the product's base template draws; each of its links points at the field it concerns |
   | A POST's outcome on the landed page | The adapter's outcome marker on the status line: `saved`, `refused`, `invalid` or `none`, with the closed reason and the line's words, unless the adapter declares a convention instead ([AUTO-R-018](#progressive-disclosure)) |
   | A table column's id | The adapter's column marker on each heading |
@@ -723,6 +723,13 @@ raises these codes itself: `usage`, `excluded` (an excluded page) and
 `denied` and `not_available`, exit 1; `unavailable` and `internal`,
 exit 3; `confirmation_required`, exit 4; `outcome_unknown`, exit 6. A
 product spec lists its own codes within these exits.
+
+Once a POST is sent, any error raised while the dispatcher follows the
+POST's redirects, a redirect to sign-in that the adapter refuses
+included, is `outcome_unknown` (exit 6), never a refusal or a session
+error, since the view may have acted before it stopped. A redirect the
+dispatcher stops at without an error (to a page whose document may not
+be printed, or past its hop limit) still prints the POST's outcome.
 
 ## How the products meet these rules
 

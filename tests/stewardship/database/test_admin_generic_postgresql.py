@@ -299,7 +299,7 @@ def test_refusals_before_anything_is_sent(scheduled, monkeypatch, tmp_path):
         (("get", "login"), 2, "excluded"),
         (("get", "automation_sessions"), 2, "excluded"),
         (("get", "no_such_page"), 2, "usage"),
-        # No personal-data declaration yet: refused, nothing read.
+        # A personal-data page without --out: refused, nothing read.
         (("get", "mail_queue"), 2, "personal_data"),
         (
             ("post", "delivery_control", "--form", "preview_pause", "action=x"),

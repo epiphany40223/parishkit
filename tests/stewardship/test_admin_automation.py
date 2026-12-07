@@ -75,6 +75,19 @@ def test_the_route_set_is_the_admin_namespace_with_its_marks():
     )
 
 
+def test_every_route_in_the_admin_route_set_declares_personal_data():
+    """No default (AUTO-R-013): each reachable route is declared once, as
+    personal or not, and an excluded route needs no declaration."""
+    assert not admin_automation.PERSONAL & admin_automation.NOT_PERSONAL
+    routes = admin_automation.StewardshipAdapter().routes()
+    reachable = {route.name for route in routes if not route.excluded}
+    declared = admin_automation.PERSONAL | admin_automation.NOT_PERSONAL
+    assert sorted(reachable - declared) == []
+    assert sorted(declared - reachable) == []
+    marked = {route.name: route.personal_data for route in routes}
+    assert marked["family_directory"] is True and marked["index"] is False
+
+
 def test_the_generic_verbs_go_to_the_shared_command_line(monkeypatch):
     """``pk-stewardship admin get`` is the generic interface, not a twin."""
     monkeypatch.setattr(
@@ -150,8 +163,44 @@ def test_a_redirect_to_sign_in_ends_only_a_refused_session(monkeypatch):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("admits", [False, True])
+def test_a_post_redirected_to_sign_in_is_an_unknown_outcome(monkeypatch, admits):
+    """Once a POST is sent, a redirect to ``login`` is ``outcome_unknown``
+    (exit 6) whether or not the session still admits: the view may have
+    acted before its session ended (the spec's exit table)."""
+    from django.http import HttpResponseRedirect
+    from django.urls import reverse
+
+    from parishkit.automation import errors
+    from parishkit.automation.dispatch import Dispatcher
+
+    adapter, invocation, _ = landing_adapter(monkeypatch, admits=admits)
+    dispatcher = object.__new__(Dispatcher)
+    dispatcher.namespace, dispatcher.host = "admin", "campaign.example.org"
+    dispatcher.build = lambda method, path, **options: (method, path)
+    sent = []
+
+    def send(request):
+        """The POST's answer: a redirect to sign-in; nothing else is sent."""
+        sent.append(request)
+        return HttpResponseRedirect(reverse("admin:login"))
+
+    dispatcher.send = send
+    with pytest.raises(errors.OutcomeUnknown) as unknown:
+        dispatcher.dispatch(
+            "post",
+            "delivery_control",
+            data={"action": "confirm"},
+            landing=lambda landed: adapter.landing(invocation, landed),
+        )
+    assert adapter.classify(unknown.value, sent=True) == "outcome_unknown"
+    assert adapter.exit_of("outcome_unknown") == errors.UNKNOWN
+    assert [method for method, _ in sent] == ["post"]
+
+
 def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
-    """``notice-error`` and ``notice-info`` give the levels, and the summary
+    """``notice-error`` and ``notice-info`` give the levels, a plain
+    ``notice`` is a warning (the portal's default kind), and the summary
     ``base.html`` draws from ``components/errors.html`` carries the marker,
     so its links give field errors and no other error notice's do (the
     spec's "Markers")."""
@@ -167,6 +216,7 @@ def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
     html = f"""<main>{summary}
 <p class="notice notice-info">Mail is paused.</p>
 <p class="notice notice-error">Not saved. <a href="#note">See the note</a></p>
+<p class="notice" role="status">Mail is held until the campaign starts.</p>
 <form method="post"><input type="hidden" name="action" value="save">
 <label for="reason">Reason</label><input id="reason" name="reason">
 <label for="note">Note</label><input id="note" name="note">
@@ -180,6 +230,7 @@ def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
         "error",
         "info",
         "error",
+        "warning",
     ]
     assert document["notices"][0]["text"].endswith("Enter a reason.")
     [form] = document["forms"]
