@@ -1012,21 +1012,25 @@ a called service needs. Before any session use it compares its loaded
 (the proof `acknowledge-credential` checks) and refuses with exit 2 when they
 differ, for example during a key rotation.
 
-The Family keyrings load only for a `post` to the delivery page's
-resolution that retries, or its resend that resends, a Family email (#682),
-and the Family code keyring only for a `post` that creates a
-Family-directory or mail-merge export; the dispatcher knows these forms by
-their route and form id. For a retry or resend it loads the `general_encryption`
-and `token_public` rings the web's retry seals with, read then and checked
-against the web's published receipts the same way (exit 2 when they differ,
-or when a ring cannot be read). A rotation holding the credential key lock,
-or a database key inventory that moved past the web's rings, refuses the
-sealing inside the transaction, which rolls back: exit 3 (`unavailable`). It
-never loads the code MAC ring, which preparation does not use, or the
+`get` and `post` then give the views they run the web's request
+runtimes, through the web's own startup step
+(`runtime_web.install_request_runtimes`): the authority runtime and the
+Family runtime, whose keyrings are the web's `general_encryption`,
+`family_code_mac` and `token_public` rings. No sign-in limiter is
+assembled: the few Admin actions that consult one, such as Open form's
+hand-off and user name suggestions, answer as in a limiter outage (their
+503, exit 3). The Family directory and a Family's timeline decrypt codes
+with them, and a Family email's retry or resend (#682) seals with them.
+They are read at admission and checked against the web's published
+receipts the same way (exit 2 when one differs or cannot be read, for
+example during a rotation of these rings). A rotation holding the
+credential key lock, or a database key inventory that moved past the
+web's rings, refuses a retry's or resend's sealing inside the
+transaction, which rolls back: exit 3 (`unavailable`). It never loads the
 private token ring, which the web never holds. The files are already
 readable by this process (the web's user and mounts), so this adds no
-access; it keeps that key material out of every other command, and a
-rotation of these rings refuses only Family retries and resends.
+access. The deprecated per-page commands load these rings only for their
+Family retries, resends and exports, until #2780 removes them.
 
 It holds at most one database connection and closes it between `--watch`
 polls.
@@ -2089,6 +2093,16 @@ what it needs to run an Admin view without HTTP:
   access gate and every other request-level refusal or redirect applies as
   on the web. A test lists the web's middleware and fails when one is
   neither run nor named here as browser-only (`AUTO-R-014`).
+- **Streamed pages.** The reports, the Family directory and a Family's
+  timeline stream their page under a campaign read guard, which on the
+  web needs the server's socket so its deadline can stop the transport.
+  A request the dispatcher built (by its class alone) has the dispatcher
+  as its transport instead, as the
+  [shared rules](../../automation/spec.md#exit-codes) say; every web
+  request still needs its socket. The command session's Django session
+  starts each request unmodified, as the web loads it afresh, so the
+  session middleware saves only a change that request made, never inside
+  a streamed page's read-only transaction.
 - **CSRF exemption.** The dispatcher runs under the web's own settings
   module and marks each request object it builds as exempt, as Django's
   test client does; nothing a web request sends sets the mark. A test
@@ -2137,8 +2151,8 @@ what it needs to run an Admin view without HTTP:
   route's bytes to the [download](#uploads-and-downloads) path, and hands
   every rendered page to the shared extractor.
 - **Product marks.** The adapter names the [excluded pages](#excluded-pages),
-  the pages that show Family-level personal data, the forms that load the
-  Family keyrings, and how `pages` finds each page's purpose and role.
+  the pages that show Family-level personal data, and how `pages` finds
+  each page's purpose and role.
 
 The deprecated per-page commands called the services below their views
 through request-free functions that earlier pull requests extracted

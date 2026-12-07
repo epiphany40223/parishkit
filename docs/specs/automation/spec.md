@@ -731,6 +731,15 @@ error, since the view may have acted before it stopped. A redirect the
 dispatcher stops at without an error (to a page whose document may not
 be printed, or past its hop limit) still prints the POST's outcome.
 
+The dispatcher is the transport of the answers its requests get: it reads
+a streamed answer whole and closes it on the request's own thread,
+whether or not the page is printed, as the web's server does. A product
+whose stream stops its transport at a deadline stops the dispatcher's
+through the request (`abort_transport`, on the dispatcher's request class
+alone), as the web's server socket is shut; the dispatcher then discards
+what it read, which may be cut short, as it does when a stream fails
+part-way: `unavailable`, or `outcome_unknown` after a POST.
+
 ## How the products meet these rules
 
 - **Stewardship:** its
