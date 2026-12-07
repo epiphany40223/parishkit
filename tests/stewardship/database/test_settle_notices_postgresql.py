@@ -299,6 +299,53 @@ def test_the_command_line_settles_a_notice_as_the_page_does(
     assert document["result"]["choices"] == [], document
 
 
+def test_pk_admin_post_settles_a_notice_as_the_page_does(
+    response_service, google, auth_service, monkeypatch, tmp_path
+):
+    """Through ``pk-admin`` (#2780): the notice's page asks what was found,
+    offering no resend; "It was not sent" with a note records it as not
+    sent, and its page then asks nothing more."""
+    from .test_admin_generic_postgresql import page_out
+    from .test_admin_generic_postgresql import runner as generic_runner
+    from .test_admin_generic_test_sends_postgresql import rings
+
+    message = uncertain_notice(response_service.service.store)
+    run = generic_runner(auth_service, monkeypatch, tmp_path, rings())
+    _, secret, _ = paired(auth_service)
+    target = f"message_id={message.pk}"
+    code, shown, summary = page_out(run, "get", "delivery", target, secret=secret)
+    assert code == 0, summary
+    answers = {
+        item["hidden"]["action"]: item
+        for item in shown["forms"]
+        if item["target"]["page"] == "delivery_resolve"
+    }
+    assert set(answers) == {"accept", "confirm_unsent", "note"}
+    code, _, summary = page_out(
+        run,
+        "post",
+        "--from",
+        run.save(shown, "notice"),
+        "--form",
+        answers["confirm_unsent"]["id"],
+        f"note={NOTE}",
+        secret=secret,
+    )
+    assert code == 0, summary
+    message.refresh_from_db()
+    assert message.state == "permanent_failure"
+    [receipt] = DeliveryResolution.objects.all()
+    assert receipt.action == "confirm_unsent" and receipt.evidence_note == NOTE
+    code, shown, summary = page_out(run, "get", "delivery", target, secret=secret)
+    assert code == 0, summary
+    # Only the page's evidence note is left; no answer is asked for.
+    assert {
+        item["hidden"]["action"]
+        for item in shown["forms"]
+        if item["target"]["page"] == "delivery_resolve"
+    } <= {"note"}
+
+
 def test_an_unsettled_notice_holds_the_halt_until_it_is_settled(
     response_service, google, admin
 ):

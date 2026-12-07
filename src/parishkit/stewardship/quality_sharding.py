@@ -405,6 +405,7 @@ SNAPSHOT_AFFINITY = {
         _modules(
             "admin_delivery_control_cli",
             "admin_generic",
+            "admin_generic_mail",
             "admin_generic_reviews",
             "admin_send_controls_cli",
             "delivery_closed",

@@ -177,6 +177,14 @@ def form(document, identifier):
     return found
 
 
+def page_out(run, *argv, secret):
+    """One command under ``--out -``, as a personal-data page is read or
+    posted: (exit code, the page document or None, the summary document)."""
+    code, payload, err = run.raw(*argv, "--out", "-", secret=secret)
+    summary = json.loads(err.splitlines()[-1])
+    return code, json.loads(payload) if payload else None, summary
+
+
 def posts():
     """How many generic POST events have been recorded."""
     return AuditEvent.objects.filter(event_type="admin_cmd_post").count()

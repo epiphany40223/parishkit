@@ -878,6 +878,54 @@ def test_the_command_line_stops_a_send_as_the_page_does(
         assert code == 1 and document["error"]["code"] == "stale_version", document
 
 
+def test_pk_admin_post_stops_a_send_as_the_page_does(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """``pk-admin get mail_queue`` offers Stop this send; posting it draws
+    the page's review with its counts, changing nothing; its Stop needs
+    ``--yes`` (a privileged action) and records the stop and the page's
+    event once, and the same form again records nothing more (#2780)."""
+    from .test_admin_generic_postgresql import form, page_out
+    from .test_admin_generic_postgresql import runner as generic_runner
+
+    harness, _ = families
+    run = generic_runner(auth_service, monkeypatch, tmp_path, harness.rings)
+    _, secret, _ = paired(auth_service)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        code, queue, summary = page_out(run, "get", "mail_queue", secret=secret)
+        assert code == 0, summary
+        assert form(queue, "stop_preview")["available"]
+        code, review, summary = page_out(
+            run,
+            "post",
+            "--from",
+            run.save(queue, "queue"),
+            "--form",
+            "stop_preview",
+            secret=secret,
+        )
+        assert code == 0, summary
+        assert form(review, "stop_confirm")["available"]
+        assert not FamilySendStop.objects.exists()
+        saved = run.save(review, "review")
+        argv = ("post", "--from", saved, "--form", "stop_confirm")
+        code, _, summary = page_out(run, *argv, secret=secret)
+        assert code == 4 and summary["error"]["code"] == "confirmation_required"
+        assert not FamilySendStop.objects.exists()
+        for _ in range(2):
+            code, _, summary = page_out(run, *argv, "--yes", secret=secret)
+            assert code == 0, summary
+        recorded = FamilySendStop.objects.get()
+        assert recorded.impact["skipped"] == EXTRA + 1
+        assert AuditEvent.objects.filter(event_type="family_send_stopped").count() == 1
+
+
 def stop_after_first_send(harness, monkeypatch):
     """A provider whose first send lands, then the invitation is stopped."""
     _one_batch(monkeypatch)
