@@ -413,39 +413,20 @@ audits the rest.
 
 - **Stewardship:** the operator scripts' helpers in
   [`tools/stewardship-ops/lib.sh`](../../../tools/stewardship-ops/lib.sh)
-  (`ops_limited`, `ops_timeout`, `is_pid` and the refused-value report;
+  (`ops_limited`, `ops_job`, `ops_stop_job`, `ops_timeout`, `is_pid` and
+  the refused-value report;
   see the [operator script guide](../../guides/stewardship-operator-scripts.md#settings-and-safety))
   and their tests, `tests/stewardship/test_ops_pid_checks.py`
   ([#2562](https://github.com/epiphany40223/parishkit/issues/2562)); the
   services' timeout records in
   [observability and health](../stewardship/operations/spec.md#observability-and-health).
   Known gaps:
-  - `ops_limited` starts its call without job control, so the call stays
-    in the script's group with INT ignored (PS-R-003, PS-R-004). A separate
-    watcher process stops it by PID with TERM only, with no grace or KILL,
-    so a call that ignores TERM leaves the wait hanging (PS-R-013,
-    [shell scripts](#shell-scripts)). Its INT and TERM trap exits without
-    waiting for the call or the watcher (PS-R-015).
-  - On a call that reaches its limit, `ops_limited` signals its watcher
-    after the watcher has exited, and `ops_stop_sleep` signals the
-    watcher's sleep after the watcher has waited for it, so both may
-    already have been reaped (PS-R-009, [shell scripts](#shell-scripts)).
-    The sleep's PID is read from a file, which is neither a mark nor a
-    walk of the tool's own tree (PS-R-011).
-  - `lib.sh` and the `#!/bin/sh` scripts do not detect a signal ignored
-    at their start ([shell scripts](#shell-scripts)).
-  - Interrupts: TERM during a limited call exits 130, not 143; HUP is not
-    trapped; TERM outside a limited call leaves the foreground child
-    running; the script-wide INT trap acts only once the current command
-    returns (PS-R-016).
-  - `ops_log` and `ops_timeout` write to standard error outside a
-    subshell, so a closed standard error ends the script (PS-R-005).
+  - The `#!/bin/sh` scripts do not detect a signal ignored at their start
+    ([shell scripts](#shell-scripts)).
   - `pk-admin`'s interrupt handler sets PIPE to "ignore" before it starts
     the stopper, which inherits it (PS-R-003). It keeps no persistent log,
     so its abandoned 10- and 5-second waits and its refused values are
     only on standard error (PS-R-007, PS-R-014).
-  - `STEWARDSHIP_REMOTE_SECONDS` and `STEWARDSHIP_GH_SECONDS` have no
-    upper bound (PS-R-012).
   - The isolated-only tests carry the `container_only` marker
     (`ContainerOnlyGate` in [`tests/conftest.py`](../../../tests/conftest.py),
     [#2743](https://github.com/epiphany40223/parishkit/issues/2743)), which
