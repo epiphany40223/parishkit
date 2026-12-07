@@ -24,7 +24,6 @@ from uuid import UUID, uuid4
 import pytest
 
 from parishkit.automation.document import validate
-from parishkit.stewardship.accounts import go_live_check
 from parishkit.stewardship.accounts.authentication import AuthRuntime, runtime
 from parishkit.stewardship.accounts.automation_models import AutomationNotice
 from parishkit.stewardship.accounts.models import PortalSession
@@ -299,10 +298,9 @@ def test_start_go_live_reviews_and_applies_and_records_the_irreversible_step(
     assert checked["outcome"]["result"] == "saved"
     start = form(checked, "review")
     assert start["available"] and start["hidden"] == {"action": "review"}
-    # The page keeps its passed check in the browser's session, which one
-    # invocation's command session does not yet hand to the next (the
-    # admin-automation spec's "Django session reuse"): stand in for it.
-    monkeypatch.setattr(go_live_check, "kept_check", lambda *args: True)
+    # The page keeps its passed check in the session, which this next
+    # invocation reads from the view state the last one kept (the
+    # admin-automation spec's "Django session reuse").
     code, review, _ = run(
         "post",
         "--from",
