@@ -22,7 +22,7 @@ ENGINES = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 CHROMIUM = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
-FAMILY_SURFACE = {"light": "rgb(255, 255, 255)", "dark": "rgb(21, 23, 28)"}
+FAMILY_SURFACE = {"light": "rgb(255, 255, 255)", "dark": "rgb(27, 30, 36)"}
 
 
 def style(locator, name):

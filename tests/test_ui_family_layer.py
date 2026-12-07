@@ -4,7 +4,8 @@
 (UI-V-004); ``fallback-light.css`` repeats the light half of every
 ``light-dark()`` token in ``parishkit.css`` and sets the light scheme, nothing
 else. Neither may carry a product's hue. Which of them Sync loads (the
-fallback, by its import) is pinned in tests/sync/test_static.py.
+fallback, by its import) is pinned in tests/sync/test_static.py. Also, in
+``parishkit.css`` itself, cards read as raised in both schemes (#2802).
 """
 
 import re
@@ -345,3 +346,47 @@ def test_the_family_keeps_a_hidden_element_hidden():
         ("display", "flex") in body or ("display", "grid") in body for _, body in shown
     )
     assert (["[hidden]"], [("display", "none !important")]) in rules(FAMILY)
+
+
+def luminance(colour):
+    """Return a ``#rrggbb`` colour's WCAG relative luminance."""
+    channels = [int(colour[index : index + 2], 16) / 255 for index in (1, 3, 5)]
+    linear = [
+        value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+        for value in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def depth_inversions(css):
+    """Name each scheme in which ``--surface-subtle``, the chrome layer, is
+    not darker than ``--surface``, the work area and its cards."""
+    halves = {
+        name: re.search(rf"{name}: light-dark\((#\w{{6}}), (#\w{{6}})\);", css).groups()
+        for name in ("--surface", "--surface-subtle")
+    }
+    return [
+        scheme
+        for scheme, index in (("light", 0), ("dark", 1))
+        if luminance(halves["--surface-subtle"][index])
+        >= luminance(halves["--surface"][index])
+    ]
+
+
+def test_cards_read_as_raised_in_both_schemes():
+    """The chrome layer is darker than the work area in light and dark, so
+    a card on it is raised, never sunken (#2802)."""
+    assert depth_inversions(FAMILY) == []
+
+
+def test_an_inverted_dark_depth_is_caught():
+    """Mutation check: the dark values before #2802 fail."""
+    old = FAMILY.replace(
+        "--surface: light-dark(#ffffff, #1b1e24);",
+        "--surface: light-dark(#ffffff, #15171c);",
+    ).replace(
+        "--surface-subtle: light-dark(#f6f7f9, #15171c);",
+        "--surface-subtle: light-dark(#f6f7f9, #1b1e24);",
+    )
+    assert old != FAMILY
+    assert depth_inversions(old) == ["dark"]
