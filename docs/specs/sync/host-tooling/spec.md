@@ -449,7 +449,26 @@ skips a check. Tests build a `FakeHost`:
    namespace of their own (a container), so even a mistaken broadcast
    reaches only the sandbox. Their harness also refuses, before the call,
    any signal to a target it did not start (R-PROC-16). Their CI job lands
-   with the first of them.
+   with the first of them. The one named departure: the Podman fact (that
+   conmon and aardvark-dns leave the Podman client's group, see
+   [Processes](#processes-and-signals)) needs Podman, and Podman nested in
+   the tier P container would need `--privileged`, so it runs on the CI
+   runner itself, as root as on the hosts, in a job of its own,
+   `sync-podman`. Its tests are in a directory of their own, collected
+   only on Linux with `PARISHKIT_RUN_SYNC_PODMAN_TESTS=1` and in GitHub
+   Actions; only that job sets the variable, it collects nothing else,
+   and tier P's job never runs Podman. The test process sends no signal
+   (its harness refuses every one, with a failing example for each
+   refused call). It starts Podman, which pulls one pinned image through
+   mirror.gcr.io, creates one network (and with it aardvark-dns) and runs
+   one container, all named for the run, and a short `sleep` as a
+   control; it removes the container and the network by exact name. The
+   job's one signal is Podman's own: `podman rm --force` kills its
+   container. Sync's release evidence does not require the job, so a run
+   in which it was skipped or is missing still counts; one in which it
+   failed does not, as for any failed Sync job: a red fact means the
+   design's assumption must be proved again (after a runner image changes
+   Podman, say), with a pin update.
 3. **Structural tests** (tier S): the rules below, over the source, with
    `ast`.
 4. **End-to-end** (tier E): the real installer on a disposable machine (see

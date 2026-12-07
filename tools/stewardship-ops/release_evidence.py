@@ -190,6 +190,7 @@ CI_JOBS = {
     "main-tree-evidence": None,
     "sync-tests": "sync",
     "sync-process": "sync",
+    "sync-podman": "sync",
     "sync-browser-engine": "sync",
     "sync-browser": "sync",
     "sync-image": "sync",

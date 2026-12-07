@@ -29,7 +29,12 @@ def test_the_tier_lists_name_only_test_modules():
         assert not name.rsplit("/", 1)[-1].startswith("test_"), name
 
 
-ON = {"PARISHKIT_RUN_SYNC_PROCESS_TESTS": "1", "PARISHKIT_RUN_SYNC_E2E_TESTS": "1"}
+ON = {
+    "PARISHKIT_RUN_SYNC_PROCESS_TESTS": "1",
+    "PARISHKIT_RUN_SYNC_E2E_TESTS": "1",
+    "PARISHKIT_RUN_SYNC_PODMAN_TESTS": "1",
+    "GITHUB_ACTIONS": "true",
+}
 LISTED = tiers.LOGIC | tiers.STRUCTURAL | tiers.HELPERS
 
 
@@ -51,6 +56,34 @@ LISTED = tiers.LOGIC | tiers.STRUCTURAL | tiers.HELPERS
         ("e2e/test_x.py", "linux", ON, False),
         ("e2e/test_x.py", "linux", {"PARISHKIT_RUN_SYNC_PROCESS_TESTS": "1"}, True),
         ("e2e/test_x.py", "darwin", ON, True),
+        # The Podman fact has a gate of its own: tier P's variable does not
+        # collect it, nor its variable tier P.
+        ("podman/test_x.py", "linux", ON, False),
+        ("podman", "linux", ON, False),
+        ("podman/test_x.py", "linux", {"PARISHKIT_RUN_SYNC_PROCESS_TESTS": "1"}, True),
+        ("process/test_x.py", "linux", {"PARISHKIT_RUN_SYNC_PODMAN_TESTS": "1"}, True),
+        ("podman/test_x.py", "darwin", ON, True),
+        # ... and only in GitHub Actions: not on a developer's Linux machine
+        # with the variable copied.
+        (
+            "podman/test_x.py",
+            "linux",
+            {"PARISHKIT_RUN_SYNC_PODMAN_TESTS": "1"},
+            True,
+        ),
+        (
+            "podman/test_x.py",
+            "linux",
+            {"PARISHKIT_RUN_SYNC_PODMAN_TESTS": "1", "GITHUB_ACTIONS": "1"},
+            True,
+        ),
+        # Tier P needs no CI: its container recipe runs it too.
+        (
+            "process/test_x.py",
+            "linux",
+            {"PARISHKIT_RUN_SYNC_PROCESS_TESTS": "1"},
+            False,
+        ),
         # Off Linux, only listed Python files; anything else fails closed,
         # whatever its name.
         ("test_guard.py", "darwin", {}, False),
@@ -160,9 +193,11 @@ def test_the_wiring_gates_its_directory_and_nothing_else(tmp_path, monkeypatch, 
 
 
 def test_this_directory_is_gated(request, monkeypatch):
-    # conftest.py wires the gate for this directory: the process tests'
-    # directory is left out here without its variable, on any platform.
+    # conftest.py wires the gate for this directory: the process tests' and
+    # the Podman fact's directories are left out here without their
+    # variables, on any platform.
     monkeypatch.delenv("PARISHKIT_RUN_SYNC_PROCESS_TESTS", raising=False)
+    monkeypatch.delenv("PARISHKIT_RUN_SYNC_PODMAN_TESTS", raising=False)
     conftest = next(
         plugin
         for plugin in request.config.pluginmanager.get_plugins()
@@ -172,9 +207,10 @@ def test_this_directory_is_gated(request, monkeypatch):
     gate = conftest.GATE
     before = set(gate.reasons)
     try:
-        assert request.config.hook.pytest_ignore_collect(
-            collection_path=HERE / "process", config=request.config
-        )
+        for directory in ("process", "podman"):
+            assert request.config.hook.pytest_ignore_collect(
+                collection_path=HERE / directory, config=request.config
+            )
     finally:
         gate.reasons.intersection_update(before)  # this run left nothing out
 
@@ -189,6 +225,20 @@ def test_require_refuses_off_its_job():
     ]:
         with pytest.raises(pytest.UsageError, match=variable):
             tiers.require(variable, platform, environ)
+
+
+def test_require_refuses_the_podman_fact_outside_github_actions():
+    variable = "PARISHKIT_RUN_SYNC_PODMAN_TESTS"
+    tiers.require(variable, "linux", {variable: "1", "GITHUB_ACTIONS": "true"})
+    for environ in [
+        {variable: "1"},
+        {variable: "1", "GITHUB_ACTIONS": "false"},
+        {"GITHUB_ACTIONS": "true"},
+    ]:
+        with pytest.raises(pytest.UsageError, match="GitHub Actions"):
+            tiers.require(variable, "linux", environ)
+    with pytest.raises(pytest.UsageError, match="GitHub Actions"):
+        tiers.require(variable, "darwin", {variable: "1", "GITHUB_ACTIONS": "true"})
 
 
 def requires_first(source, variable):
@@ -211,7 +261,11 @@ def requires_first(source, variable):
 
 
 def test_every_module_of_the_gated_directories_requires_its_job():
-    # None exist yet; the first tier P pull request adds them.
+    assert {str(directory) for directory, _, _ in tiers.GATED} == {
+        "process",
+        "e2e",
+        "podman",
+    }
     for directory, variable, _ in tiers.GATED:
         for path in (HERE / directory).rglob("*.py"):
             assert requires_first(path.read_text(encoding="utf-8"), variable), path

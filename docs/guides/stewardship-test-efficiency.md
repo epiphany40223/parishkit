@@ -149,7 +149,7 @@ groups described above. Three more outputs decide the rest:
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group.
 - `sync` runs Sync's test jobs, `sync-tests`, `sync-process`,
-  `sync-browser-engine` and `sync-browser`, for Sync's paths,
+  `sync-podman`, `sync-browser-engine` and `sync-browser`, for Sync's paths,
   infrastructure, shared non-Python files, and shared Python inside the
   static import closure of Sync's test run. Stewardship's own paths skip
   it.
