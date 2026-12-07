@@ -25,6 +25,11 @@
 
 OPS_TIMEOUT_STATUS=3
 
+# STEWARDSHIP_SSH_OPTIONS, stewardship_ssh_setup and stewardship_ssh_failed:
+# every ssh call requires a post-quantum key exchange (#2594).
+# shellcheck source=ssh-kex.sh disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/ssh-kex.sh"
+
 # Ctrl-C ends a script with status 130 once its current command returns;
 # ops_limited stops a limited call at once rather than waiting for it.
 trap 'exit 130' INT
@@ -64,8 +69,9 @@ ops_require_github_remote() {
 }
 
 # Refuse unless STEWARDSHIP_HOST is set, and refuse a project, database or
-# limit that is not plainly what it claims to be, before anything reaches
-# ssh. Values are %q-quoted for the host anyway; this keeps a typo from
+# limit that is not plainly what it claims to be, or an ssh without a
+# post-quantum key exchange, before anything reaches the host. Values are
+# %q-quoted for the host anyway; this keeps a typo from
 # turning into a confusing remote error.
 ops_require_host() {
     if [ -z "${STEWARDSHIP_HOST:-}" ]; then
@@ -86,6 +92,7 @@ ops_require_host() {
     if ! [[ ${STEWARDSHIP_REMOTE_SECONDS:-360} =~ ^[1-9][0-9]*$ ]]; then
         ops_refuse "STEWARDSHIP_REMOTE_SECONDS must be a whole number of seconds, 1 or more"
     fi
+    stewardship_ssh_setup || exit 1
 }
 
 # Refuse a time zone that is not an IANA-style name, such as UTC or
@@ -166,6 +173,9 @@ ops_limited() {
         ops_timeout "$what" "$limit s" "$start"
     fi
     rm -f "$flag"
+    # Explained here, not by ops_ssh testing this call's status, which would
+    # turn set -e off in all of the above.
+    if [ "$1" = ssh ]; then stewardship_ssh_failed "$status" || true; fi
     return "$status"
 }
 
@@ -230,14 +240,17 @@ ops_stop_sleep() {
 
 # Run a command on the host, within STEWARDSHIP_REMOTE_SECONDS. ssh joins
 # its arguments into one string for the remote shell, so each argument is
-# %q-quoted to arrive unchanged. The ssh options make a dead network fail
-# within about a minute instead of hanging.
+# %q-quoted to arrive unchanged. The ssh options require a post-quantum key
+# exchange (ssh-kex.sh) and make a dead network fail within about a minute
+# instead of hanging. ssh stays ops_limited's own child, so a timeout stops
+# ssh itself, and ops_limited explains a failed connection's status 255.
 ops_ssh() {
     local remote
     remote=$(printf '%q ' "$@")
     # shellcheck disable=SC2029 # $remote is meant to expand here, %q-quoted
     ops_limited "${STEWARDSHIP_REMOTE_SECONDS:-360}" "ssh to the host ($1 ${2-})" \
-        ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+        ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" \
+        -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
         -- "$STEWARDSHIP_HOST" "$remote"
 }
 

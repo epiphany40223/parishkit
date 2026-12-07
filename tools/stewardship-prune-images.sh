@@ -8,7 +8,11 @@
 # upgrade or rollback; an operator may also run it on the host directly,
 # for example as a preview:
 #
-#   ssh HOST bash -s -- --dry-run < tools/stewardship-prune-images.sh
+#   ssh -o KexAlgorithms=sntrup761x25519-sha512@openssh.com -o ControlPath=none \
+#       HOST bash -s -- --dry-run < tools/stewardship-prune-images.sh
+#
+# (Those options require a post-quantum key exchange, as the tools' own ssh
+# calls do: #2594.)
 #
 # Usage: stewardship-prune-images.sh [--repo REPO] [--keep N]
 #            [--protect IMAGE]... [--dry-run] [--keep-build-cache]

@@ -74,6 +74,11 @@
 
 set -euo pipefail
 
+# STEWARDSHIP_SSH_OPTIONS, stewardship_ssh_setup and stewardship_ssh_failed:
+# both ssh calls require a post-quantum key exchange (#2594).
+# shellcheck source=stewardship-ops/ssh-kex.sh disable=SC1091
+. "$(CDPATH='' cd "$(dirname "$0")" && pwd)/stewardship-ops/ssh-kex.sh"
+
 host=${STEWARDSHIP_HOST:?set STEWARDSHIP_HOST to the ssh destination}
 uuid=${STEWARDSHIP_UUID:?set STEWARDSHIP_UUID to the deployment UUID}
 root=${STEWARDSHIP_ROOT:-/opt/parishkit}
@@ -125,6 +130,8 @@ limited() {
     return "$rc"
 }
 
+stewardship_ssh_setup
+
 if [ -n "$release" ]; then
     # Only a digest of this repository names one exact, published image; a
     # tag could move, and another repository is not what production admits.
@@ -155,7 +162,8 @@ else
         [ -e "$path" ] && printf '%s\0' "$path"
     done | tar --null -T - -czf - |
         limited "$upload_limit" "the checkout upload to ${host}" \
-            ssh "$host" "rm -rf $qbuild && mkdir -p $qbuild && tar -xzf - -C $qbuild"
+            ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" "$host" "rm -rf $qbuild && mkdir -p $qbuild && tar -xzf - -C $qbuild" ||
+        stewardship_ssh_failed "$?"
 fi
 
 # Everything else runs on the host. The script is uploaded to a file and run
@@ -165,7 +173,10 @@ fi
 args=$(printf '%q ' "$build" "$repo" "$tag" "$root" "$project" "$yaml" "$uuid" "$debug")
 # The ninth argument is the released image (empty for a checkout build).
 args+=$(printf '%q ' "$release")
-limited "$deploy_limit" "the deploy on ${host}" ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <<'REMOTE'
+# Its status is kept rather than left to set -e, so a refused connection
+# (255) is explained before the script exits with it.
+set +e
+limited "$deploy_limit" "the deploy on ${host}" ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" "$host" "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <<'REMOTE'
 set -euo pipefail
 build=$1 repo=$2 tag=$3 root=$4 project=$5 yaml=$6 uuid=$7 release=${9:-}
 if [ -n "$release" ]; then
@@ -505,3 +516,6 @@ if [ "${#bad[@]}" -gt 0 ] || [ "$healthy" -ne 1 ]; then
 fi
 step "Deployed ${image}; all ${#wanted[@]} online services are running and healthy"
 REMOTE
+status=$?
+set -e
+stewardship_ssh_failed "$status"

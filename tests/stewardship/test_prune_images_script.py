@@ -21,6 +21,7 @@ import subprocess
 import sys
 import textwrap
 
+from tests.stewardship.test_ops_ssh_kex import SSH_Q
 from tests.stewardship.test_upgrade_script import (
     OFFICIAL_REPO,
     PRUNE,
@@ -385,7 +386,7 @@ def run_upgrade(
     executable_stub(
         bin_dir,
         "ssh",
-        f"""echo "ssh $*" >>"{calls}"; cat >/dev/null
+        f"""{SSH_Q}echo "ssh $*" >>"{calls}"; cat >/dev/null
 n=$(wc -l <"{calls}")
 if [ "$n" -eq 1 ]; then
     echo "==> Upgraded"
@@ -543,7 +544,7 @@ def test_a_hung_pruning_is_killed_logged_and_never_fails_the_upgrade(tmp_path):
     executable_stub(
         bin_dir,
         "ssh",
-        f"""cat >/dev/null
+        f"""{SSH_Q}cat >/dev/null
 if [ ! -e "$0.seen" ]; then
     touch "$0.seen"
     echo "==> Upgraded"

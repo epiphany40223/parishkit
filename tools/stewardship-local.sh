@@ -110,6 +110,10 @@ build=/var/tmp/parishkit-local-build
 snapshots=/opt/parishkit-snapshots
 state=$HOME/.parishkit-local
 here=$(cd "$(dirname "$0")" && pwd)
+# STEWARDSHIP_SSH_OPTIONS, stewardship_ssh_setup and stewardship_ssh_failed
+# (#2594), for ssh_vm.
+# shellcheck source=stewardship-ops/ssh-kex.sh disable=SC1091
+. "$here/stewardship-ops/ssh-kex.sh"
 remote=$here/stewardship-local-vm.sh
 # The scripted upgrade's host half (shared with Production), which `deploy`
 # uploads to a fixed path in the VM and the VM half runs in local mode.
@@ -185,13 +189,18 @@ require_running() {
     esac
 }
 ssh_vm() {
-    # ssh_vm LIMIT WHAT ARGS...: Lima's generated ssh configuration, without
-    # its connection multiplexing (a shared master would outlive this run),
-    # under a time limit. ssh joins ARGS into one string for the VM's shell,
-    # so every value in them is %q-quoted (PS-R-001).
+    # ssh_vm LIMIT WHAT ARGS...: Lima's generated ssh configuration, with the
+    # options every operator tool passes (#2594): a post-quantum key
+    # exchange, which the VM's OpenSSH takes, and no connection multiplexing
+    # (a shared master would also outlive this run). Run under a time limit.
+    # ssh joins ARGS into one string for the VM's shell, so every value in
+    # them is %q-quoted (PS-R-001). The status is ssh's (or the remote
+    # command's).
     local limit=$1 what=$2
     shift 2
-    limited "$limit" "$what" ssh -F "$lima_home/$vm/ssh.config" -o ControlPath=none "lima-$vm" "$@"
+    stewardship_ssh_setup || return
+    limited "$limit" "$what" ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" -F "$lima_home/$vm/ssh.config" "lima-$vm" "$@" ||
+        stewardship_ssh_failed "$?"
 }
 run_remote() {
     # Upload the VM half to a file and run it there as root. It is uploaded
