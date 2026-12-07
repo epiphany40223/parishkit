@@ -332,6 +332,32 @@ def refuse_own_demotion(records, patch, email):
             raise UserRefused("own_administrator")
 
 
+def high_impact(records, patch):
+    """Whether a recorded users patch grants, demotes or deletes an Administrator.
+
+    ``records`` are the request's base ``login_rules`` and ``patch`` its
+    operations, as ``refuse_own_demotion`` reads them: an added user whose
+    role is Administrator, a saved user whose role changes to or from
+    Administrator, or a deleted Administrator. These are the portal's high
+    impact changes (admin-automation spec, "High-impact changes"), read
+    from what the request does rather than from the signed review, so the
+    Users page, its row Delete and any other path agree.
+    """
+    users = saved_users(records)
+    for operation in patch:
+        if operation.get("section") != "login_rules":
+            continue
+        before = (users.get(operation.get("id")) or {}).get("role")
+        after = (
+            None
+            if operation.get("operation") == "remove"
+            else (operation.get("values") or {}).get("role", before)
+        )
+        if (before == "administrator") != (after == "administrator"):
+            return True
+    return False
+
+
 class LookupLimited(RuntimeError):
     """The Administrator has used up the hourly Name lookups (SQLSTATE 53400)."""
 

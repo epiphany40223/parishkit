@@ -7,10 +7,11 @@ dispatcher): ``get users`` and ``get user_timeline`` (personal data, so
 only to ``--out`` from a full-scope session) and the Timeline's filters as
 the page's query. New user's and Edit user's Save with their review
 dialog's Apply work through ``post`` too, each the pages' own
-configuration request. ``users preview`` and ``users confirm`` stay for
-now: only they record the automation ``policy_change`` notice of a
-high-impact change. Import Ministry leaders and Email Ministry leaders are
-proved beside their page tests (test_leader_import_postgresql.py and
+configuration request; a high-impact change (granting Administrator)
+records the automation ``policy_change`` notice and its incident in the
+page's own path, as the retired ``users confirm`` did (#2779). Import
+Ministry leaders and Email Ministry leaders are proved beside their page
+tests (test_leader_import_postgresql.py and
 test_leader_emails_cli_postgresql.py).
 """
 
@@ -19,10 +20,12 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship.accounts.automation_models import AutomationNotice
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.policy_models import PolicySecurityEvent
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.jobs.operational_models import OperationalIncident
 
 from ..policy_factory import address, domain
 from .admin_cli_helpers.generic import form, generic, out
@@ -63,6 +66,14 @@ def sample(service, google):
 def events(kind):
     """How many audit events of ``kind`` are recorded."""
     return AuditEvent.objects.filter(event_type=kind).count()
+
+
+def policy_notices():
+    """The automation ``policy_change`` notices and incidents recorded."""
+    return (
+        AutomationNotice.objects.filter(kind="policy_change").count(),
+        OperationalIncident.objects.filter(kind="automation_policy_change").count(),
+    )
 
 
 def applied(store, known):
@@ -129,7 +140,9 @@ def test_users_are_added_and_changed_through_post(
 ):
     """New user and Edit user: Save draws the review, whose Apply records
     the pages' request; granting Administrator raises the portal's security
-    event; the same Apply again changes nothing."""
+    event and records the automation policy notice, as demoting another
+    Administrator does and a new Ministry leader does not; the same Apply
+    again changes nothing."""
     secret = sample(auth_service, google)
     store = auth_service.store
     run = generic(auth_service, monkeypatch, tmp_path)
@@ -163,6 +176,8 @@ def test_users_are_added_and_changed_through_post(
     applied(store, known)
     assert users(store)["new@example.org"] == ("New, Nell", "ministry_leader")
     assert events("user_change_requested") == 1
+    # Not a high-impact change: no policy notice.
+    assert policy_notices() == (0, 0)
 
     # Edit user: grant Administrator.
     leader = user_id(store, "leader@example.org")
@@ -186,11 +201,14 @@ def test_users_are_added_and_changed_through_post(
     assert code == 0 and landed["outcome"]["result"] == "saved", landed
     applied(store, known)
     assert users(store)["leader@example.org"][1] == "administrator"
-    # The portal's own security event. The automation policy_change notice
-    # is still recorded only by the kept ``users confirm`` (#2780 report).
+    # The portal's own security event, and the automation policy notice and
+    # incident the page's path records for a session (#2779).
     assert PolicySecurityEvent.objects.filter(
         target="leader@example.org", kind="administrator_granted"
     ).exists()
+    assert policy_notices() == (1, 1)
+    [notice] = AutomationNotice.objects.filter(kind="policy_change")
+    assert notice.command_type == "admin_cmd_post"
     # The same Apply again returns the first request and records nothing.
     known = requests()
     code, again, _ = run(
@@ -198,3 +216,32 @@ def test_users_are_added_and_changed_through_post(
     )
     assert code == 0 and again["outcome"]["result"] == "saved", again
     assert requests() == known
+    assert policy_notices() == (1, 1)
+
+    # Edit user: demote another Administrator, also high impact.
+    second = user_id(store, "second@example.org")
+    code, entry, _ = run("get", "user_edit", f"user_id={second}", secret=secret)
+    assert code == 0, entry
+    code, review, _ = run(
+        "post",
+        "--from",
+        run.save(entry, "demote"),
+        "--form",
+        "user-entry-form",
+        "role=staff",
+        secret=secret,
+    )
+    assert code == 0, review
+    known = requests()
+    code, landed, _ = run(
+        "post",
+        "--from",
+        run.save(review, "demote-review"),
+        "--form",
+        "user-review-apply",
+        secret=secret,
+    )
+    assert code == 0 and landed["outcome"]["result"] == "saved", landed
+    applied(store, known)
+    assert users(store)["second@example.org"][1] == "staff"
+    assert AutomationNotice.objects.filter(kind="policy_change").count() == 2

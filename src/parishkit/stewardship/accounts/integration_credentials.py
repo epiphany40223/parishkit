@@ -42,7 +42,7 @@ from .request_models import ConfigurationChangeRequest
 from .request_patch import OPTIONAL_INTEGRATIONS, credential_request_schema
 from .secret_models import SECRET_PENDING, SecretReplacementRequest
 from .secret_requests import cancel_secret_request
-from .sessions import authenticated_admin, sign_in_instant
+from .sessions import authenticated_admin, record_policy_change, sign_in_instant
 from .setup_credentials import admit_candidate
 
 # Derives the selection request's key from the secret request's identity, so
@@ -438,7 +438,9 @@ def save_credential(
     ``request`` is the page's request or an ``AdminCaller`` (``pk-admin
     integration key replace``). ``attach``, if given, is called with the
     new selection request inside its durable transaction (``record_request``),
-    so a command's own audit event commits with it.
+    so a command's own audit event commits with it. A key replacement is a
+    policy change: an automation caller records the ``policy_change`` notice
+    and incident in that transaction too (``record_policy_change``, #2779).
     """
     # Checked before the key is sealed, in its own transaction: an automation
     # caller needs a live full-scope session. It records nothing
@@ -528,6 +530,12 @@ def save_credential(
             sign_in_instant(request)
             return True
 
+    def attach_all(created):
+        """The caller's rows, then an automation session's policy notice."""
+        if attach is not None:
+            attach(created)
+        record_policy_change(request, actor.identity)
+
     base = service.store.active()
     if base is None or base.digest != intent["base"]:
         raise StaleRecordError("The integration settings changed.")
@@ -547,7 +555,7 @@ def save_credential(
             correlation_id=current_correlation(),
             admit=admit,
             request_schema=credential_request_schema(base.document()),
-            attach=attach,
+            attach=attach_all,
         )
     except Exception:
         cancel_secret_request(

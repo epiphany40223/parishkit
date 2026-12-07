@@ -274,6 +274,8 @@ def confirm_finish(request, service, actor, target):
             current_scope=scope,
             request_schema=_preview_schema(request, request_id),
             privileged=True,
+            # Selecting a new integration key is a policy change.
+            policy_change=True,
         )
     except OrganizationLocked:
         raise _locked() from None

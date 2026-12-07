@@ -772,6 +772,9 @@ def backup_key_page(request, service, actor):
             salt=SALT,
             current_scope=lambda service: (editable_configuration(service), None),
             privileged=True,
+            # Replacing the backup key is a policy change (admin-automation
+            # spec, "Notifications").
+            policy_change=True,
         )
     if action == "challenge":
         allowed = {"action", "csrfmiddlewaretoken", "public_key"}

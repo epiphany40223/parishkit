@@ -10,12 +10,13 @@ refresh schedule in its editor) and ``get integration_status target=T``
 (the status line its page follows, with a key change or an access check);
 Save with a changed refresh schedule draws the page's review, which records
 nothing; the Off-site backups page's Test access queues the page's
-check; a finished key change's line is dismissed by its own form. Nothing
-here contacts Google: a check is only queued. The settings changes, key
-changes and the backup key change stay with their own commands for now
-(``integration preview``/``confirm``, ``integration key *`` and
-``integration backup-key challenge``/``preview``/``confirm``): only they
-record the automation ``policy_change`` notice.
+check; a finished key change's line is dismissed by its own form; a Slack
+settings change and Slack's removal record the automation
+``policy_change`` notice in the page's own path, which another
+integration's settings change does not (#2779). Nothing here contacts
+Google: a check is only queued. Key changes are proved in
+test_admin_generic_keys_postgresql.py and the backup key change in
+test_admin_generic_reviews_postgresql.py.
 """
 
 import json
@@ -23,6 +24,7 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship.accounts.automation_models import AutomationNotice
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.accounts.secret_requests import (
     cancel_secret_request,
@@ -30,6 +32,7 @@ from parishkit.stewardship.accounts.secret_requests import (
 )
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.jobs.backup_models import BackupDriveProbe
+from parishkit.stewardship.jobs.operational_models import OperationalIncident
 
 from . import campaign_builders
 from .admin_cli_helpers.generic import form, generic
@@ -87,6 +90,81 @@ def targeting(document, page):
         for item in document["forms"]
         if item["available"] and (item["target"] or {}).get("page") == page
     ]
+
+
+def policy_notices():
+    """The automation ``policy_change`` notices and incidents recorded."""
+    return (
+        AutomationNotice.objects.filter(kind="policy_change").count(),
+        OperationalIncident.objects.filter(kind="automation_policy_change").count(),
+    )
+
+
+def reviewed_apply(run, secret, target, form_id, *fields):
+    """Post a settings page's form, then its review answer's Apply with --yes.
+
+    Returns the Apply's landed document. Without ``--yes`` the privileged
+    Apply is refused before anything is sent.
+    """
+    code, page, _ = run(
+        "get", "integration_settings", f"target={target}", secret=secret
+    )
+    assert code == 0, page
+    code, review, err = run(
+        "post",
+        "--from",
+        run.save(page, target),
+        "--form",
+        form_id,
+        *fields,
+        secret=secret,
+    )
+    assert code == 0 and review["outcome"]["result"] == "none", (review, err)
+    apply = form(review, "integration-review-apply")
+    assert apply["confirm"] == "privileged", apply
+    saved = run.save(review, f"{target}-review")
+    code, refused, _ = run(
+        "post", "--from", saved, "--form", "integration-review-apply", secret=secret
+    )
+    assert code == 4 and refused["error"]["code"] == "confirmation_required"
+    code, landed, err = run(
+        "post",
+        "--from",
+        saved,
+        "--form",
+        "integration-review-apply",
+        "--yes",
+        secret=secret,
+    )
+    assert code == 0 and landed["outcome"]["result"] == "saved", (landed, err)
+    return landed
+
+
+def test_slack_changes_through_post_record_the_policy_notice(
+    configured, monkeypatch, tmp_path
+):
+    """Slack's settings change and its removal are notification settings:
+    each Apply through ``post`` records the policy notice and incident, as
+    ``integration confirm`` did; Google Workspace's settings change does
+    not."""
+    run = generic(configured, monkeypatch, tmp_path)
+    _, secret, row = paired(configured)
+    reviewed_apply(
+        run,
+        secret,
+        "google_workspace",
+        "integration-form",
+        "delegated_email=office@example.org",
+    )
+    assert policy_notices() == (0, 0)
+    reviewed_apply(run, secret, "slack", "integration-form", "channel_id=C0456DEF")
+    assert policy_notices() == (1, 1)
+    [notice] = AutomationNotice.objects.filter(kind="policy_change")
+    assert notice.automation_session_id == row.pk
+    assert notice.command_type == "admin_cmd_post"
+    reviewed_apply(run, secret, "slack", "integration-remove")
+    # One per invocation: the removal is its own.
+    assert AutomationNotice.objects.filter(kind="policy_change").count() == 2
 
 
 def test_integrations_are_read_through_get(configured, monkeypatch, tmp_path):

@@ -201,6 +201,9 @@ def test_settings_and_backup_key_reviews_apply_through_post(
     assert applied["outcome"]["result"] == "saved"
     assert ConfigurationChangeRequest.objects.count() == before + 1
     assert events("automation_fresh_gate") == 1 and notices("fresh_gated") == 1
+    # Replacing the backup key is a policy change: the page's own path
+    # records the automation notice (#2779); Parish settings recorded none.
+    assert notices("policy_change") == 1
     for output in run.outputs:
         assert proof not in output and secret not in output
 

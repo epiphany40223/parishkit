@@ -1145,6 +1145,11 @@ def integration_settings(request, target=None):
                             None,
                         ),
                         privileged=True,
+                        # Slack is notification settings: an automation
+                        # session's change or removal tells every
+                        # Administrator (admin-automation spec,
+                        # "Notifications").
+                        policy_change=target == "slack",
                     )
                 )
         else:

@@ -99,6 +99,7 @@ from .user_changes import (
     UserRefused,
     acting_email,
     clean_email,
+    high_impact,
     member_names,
     only_administrator,
     own_user_ids,
@@ -273,6 +274,19 @@ def _audit_change(actor):
     return attach
 
 
+def _high_impact(request):
+    """``confirm_intent``'s ``policy_change`` test for a recorded user change.
+
+    True when the request grants, demotes or deletes an Administrator, so an
+    automation session that makes it records the ``policy_change`` notice
+    and incident with it (admin-automation spec, "High-impact changes";
+    #2779). Read from the request's own base and patch.
+    """
+    return high_impact(
+        request.base.canonical_document["sections"]["login_rules"], request.patch
+    )
+
+
 def _recheck(request, service, actor):
     """Refuse an answer whose reader lost access while it was built."""
     current = principal(
@@ -374,6 +388,7 @@ def users(request):
                 current_scope=_scope,
                 capability=Capability.MANAGE_USERS,
                 attach=_audit_change(actor),
+                policy_change=_high_impact,
             )
             _recheck(request, service, actor)
             response["Cache-Control"] = "no-store"
@@ -783,6 +798,7 @@ def user_delete(request):
             current_scope=_scope,
             capability=Capability.MANAGE_USERS,
             attach=_audit_change(actor),
+            policy_change=_high_impact,
         )
         admin_navigation.remember_origin(request, receipt.request_id, path=listing)
         _recheck(request, service, actor)
