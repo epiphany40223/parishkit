@@ -163,6 +163,41 @@ def test_a_redirect_to_sign_in_ends_only_a_refused_session(monkeypatch):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("admits", [False, True])
+def test_a_post_redirected_to_sign_in_is_an_unknown_outcome(monkeypatch, admits):
+    """Once a POST is sent, a redirect to ``login`` is ``outcome_unknown``
+    (exit 6) whether or not the session still admits: the view may have
+    acted before its session ended (the spec's exit table)."""
+    from django.http import HttpResponseRedirect
+    from django.urls import reverse
+
+    from parishkit.automation import errors
+    from parishkit.automation.dispatch import Dispatcher
+
+    adapter, invocation, _ = landing_adapter(monkeypatch, admits=admits)
+    dispatcher = object.__new__(Dispatcher)
+    dispatcher.namespace, dispatcher.host = "admin", "campaign.example.org"
+    dispatcher.build = lambda method, path, **options: (method, path)
+    sent = []
+
+    def send(request):
+        """The POST's answer: a redirect to sign-in; nothing else is sent."""
+        sent.append(request)
+        return HttpResponseRedirect(reverse("admin:login"))
+
+    dispatcher.send = send
+    with pytest.raises(errors.OutcomeUnknown) as unknown:
+        dispatcher.dispatch(
+            "post",
+            "delivery_control",
+            data={"action": "confirm"},
+            landing=lambda landed: adapter.landing(invocation, landed),
+        )
+    assert adapter.classify(unknown.value, sent=True) == "outcome_unknown"
+    assert adapter.exit_of("outcome_unknown") == errors.UNKNOWN
+    assert [method for method, _ in sent] == ["post"]
+
+
 def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
     """``notice-error`` and ``notice-info`` give the levels, a plain
     ``notice`` is a warning (the portal's default kind), and the summary
