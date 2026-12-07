@@ -249,7 +249,7 @@ def test_release_runs_only_for_scoped_stewardship_tags(tmp_path):
     name = release_step("publish-image", "Name the image")["run"]
     output = tmp_path / "output"
     result = subprocess.run(
-        # A shell function stands in for git: the in-image test run mounts
+        # A shell function stands in for git: the image's Compose services mount
         # /tmp noexec, so a stub script there would never execute and the
         # real git (no repository) would answer instead.
         ["bash", "-e", "-c", "git() { echo abc123; }\n" + name],

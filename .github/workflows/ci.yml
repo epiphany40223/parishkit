@@ -499,13 +499,13 @@ jobs:
     needs: validate
     if: ${{ needs.validate.outputs.compose != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
     runs-on: ubuntu-latest
-    # Measured in October 2026: about 17 minutes for the topology step (about
-    # 14 minutes of it the in-image unit suite) plus about 10-11 minutes for
-    # the operational step, about 28 minutes in total. 50 minutes leaves
-    # headroom for busy runners (#2313); 30 cancelled runs mid-way through the
-    # operational step. Keep room for the in-image baseline's own 25-minute
-    # limit in test_compose.py (#1278).
-    timeout-minutes: 50
+    # Measured in December 2026: about 34 minutes, 14 of them an in-image
+    # rerun of the whole unit suite that validate and the database shards
+    # already run on the same tree. The topology step now runs a smoke of
+    # the built image instead (#2790): expected about 3-4 minutes, then about
+    # 14-15 minutes for the operational step, about 20 minutes in total. 35
+    # minutes leaves headroom for busy runners (#2313).
+    timeout-minutes: 35
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -526,8 +526,8 @@ jobs:
         run: tools/ci-docker-mirror.sh
 
       - name: Build development application image
-        # web is the application stage; tests adds the in-image baseline's
-        # test tools (#2494).
+        # web is the application stage; tests adds the test tools for the
+        # few tests that run inside the image (#2494, #2790).
         run: docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml build web tests
 
       - name: Verify real service mount isolation
@@ -535,7 +535,10 @@ jobs:
           PARISHKIT_RUN_ISOLATION_TESTS: "1"
         run: python -m pytest tests/stewardship/test_container_isolation.py --require-no-skips -q
 
-      - name: Validate topology, in-image tests, reload, and persistence
+      - name: Validate topology, image smoke, reload, and persistence
+        # The built-image checks (lock, imports, entry points, Django checks,
+        # shipped files, database clients) and test_compose.IMAGE_TESTS in
+        # the image, not the whole unit suite again (#2790).
         env:
           PARISHKIT_RUN_COMPOSE_TESTS: "1"
           PARISHKIT_RUN_COMPOSE_SMOKE: "1"

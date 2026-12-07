@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 import warnings
 from collections import Counter
 from pathlib import Path
@@ -17,7 +18,9 @@ from uuid import uuid4
 
 import pytest
 import yaml
+from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 from parishkit.stewardship import runtime_topology
 from parishkit.stewardship.deployment import SECRET_NAMES
@@ -27,14 +30,29 @@ from parishkit.stewardship.urls import internal_patterns
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy/stewardship"
 FIXTURES = Path(__file__).with_name("fixtures")
-# The in-image run executes the whole default (non-database) suite. On
-# 2026-10-14 CI it took 468-594s; by October 2026 the suite had grown to
-# 27,228 tests taking a measured 845s, and a train adding about 60 more
-# exceeded the old 900s limit (#2313). 1500s is a guard against a hung
-# container rather than a performance budget (#500, #1278).
-# The test prints elapsed against this limit on success; raise it, or split
-# the run into parallel parts, when that figure approaches the limit.
-BASELINE_TIMEOUT = 1500
+# The few tests that prove something only inside the image, run there by
+# the lifecycle check with the development overlay's mounts. The image once
+# re-ran the whole default suite here, about 14 of compose-core's minutes,
+# though validate and the database shards already run that suite on the
+# same tree (#2790); the built-image checks below cover the rest of what
+# only the image can show. Add a test here only when it needs the image.
+IMAGE_TESTS = (
+    # The image under test was built from this checkout's build inputs:
+    # every other check here would mean little against a stale image.
+    "tests/stewardship/test_build.py::test_image_build_inputs_match_checkout",
+    # The operations specification's openssl commands for backup keys
+    # agree with the server code. CI's runners have no OpenSSL 3.5 (ML-KEM),
+    # so the image's is the only one, and there a missing one fails.
+    "tests/stewardship/test_backup_sealing.py"
+    "::test_the_openssl_commands_agree_with_the_server",
+    # Charts render in a helper process with an empty environment (vl-convert's
+    # embedded runtime); the image's fonts decide the output, and nothing
+    # else renders a chart in the image.
+    "tests/stewardship/test_chart_rendering.py"
+    "::test_the_empty_environment_renders_what_vl_convert_renders",
+)
+# Those tests take seconds; this bounds a hung container, not their pace.
+IMAGE_TESTS_TIMEOUT = 300
 
 
 def collection_manifest(output):
@@ -50,25 +68,14 @@ def collection_manifest(output):
     return Counter(nodes)
 
 
-def assert_collection_parity(host_output, image_output):
-    """Compare exact IDs and multiplicity, ignoring only collection order."""
-    host = collection_manifest(host_output)
-    image = collection_manifest(image_output)
-    missing = sorted((host - image).elements())
-    unexpected = sorted((image - host).elements())
-    assert not missing and not unexpected, (
-        f"Host/container collection differs. Missing in image: {missing}; "
-        f"unexpected in image: {unexpected}"
-    )
-
-
-def baseline_summary(output):
+def run_summary(output):
     """Keep success totals without replaying captured, potentially huge test IDs.
 
     Progress remains in the original captured output for timeout diagnostics.
     Some parameterized IDs contain megabytes of synthetic input; replaying all
-    progress to the hosted runner can overwhelm its log processing. Collection
-    parity is checked against the untouched output before calling this helper.
+    progress to the hosted runner can overwhelm its log processing. The
+    collection manifest is checked against the untouched output before
+    calling this helper.
     """
     return "\n".join(
         line
@@ -93,24 +100,6 @@ def test_collection_manifest_rejects_missing_or_invalid_evidence(output):
     """Empty, malformed, or ambiguous evidence must never look like parity."""
     with pytest.raises((AssertionError, ValueError)):
         collection_manifest(output)
-
-
-def test_collection_parity_ignores_order_and_unrelated_output():
-    """Terminal headings and order are irrelevant; parameterized IDs stay exact."""
-    assert_collection_parity(
-        'header\nPARISHKIT_TEST_NODEIDS=["test[a]", "test[b]"]\n2 tests collected',
-        'PARISHKIT_TEST_NODEIDS=["test[b]", "test[a]"]\n2 passed',
-    )
-
-
-@pytest.mark.parametrize("image", [["a"], ["a", "c"], ["a", "b", "b"]])
-def test_collection_parity_detects_missing_replaced_and_duplicate_tests(image):
-    """Equal counts cannot hide a replacement, and duplicates remain visible."""
-    with pytest.raises(AssertionError, match="Host/container collection differs"):
-        assert_collection_parity(
-            'PARISHKIT_TEST_NODEIDS=["a", "b"]',
-            "PARISHKIT_TEST_NODEIDS=" + json.dumps(image),
-        )
 
 
 def test_collection_manifest_hook_reports_parameterized_and_skipped_tests(tmp_path):
@@ -562,20 +551,21 @@ def test_ignore_pattern_translation():
             ignore_pattern(unsupported)
 
 
-@pytest.mark.skipif(
-    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
-    reason="explicit opt-in required for built-image checks",
-)
-def test_built_image_installs_only_the_application_lock():
-    """The application image (the Dockerfile's default stage, which releases
-    ship) has no development, Sync or Slack packages (#2494): nothing only
-    requirements/dev.txt pins is installed, beyond the build lock's tools.
-    The tests stage, used only for the in-image baseline, adds them."""
-    rebuild = "Rebuild the development image"
-    script = (
-        "import importlib.metadata as m, json\n"
-        "print(json.dumps(sorted(d.metadata['Name'] for d in m.distributions())))\n"
-    )
+# Every built-image check below runs the application stage (the image
+# releases ship) by the tag Compose builds, with no mounts and no network,
+# so it sees only what the image itself ships. Together they are the image
+# smoke that replaced the in-image rerun of the whole unit suite (#2790):
+# the host jobs already run that suite on the same tree.
+APPLICATION_IMAGE = "parishkit-stewardship:development"
+REBUILD = "Rebuild the development image"
+
+
+def run_in_image(script, timeout=60):
+    """Run ``script`` with the application image's Python; return its stdout.
+
+    A failure shows Docker's own error (a missing image, a failed script),
+    not only its exit code.
+    """
     result = subprocess.run(
         [
             "docker",
@@ -585,26 +575,82 @@ def test_built_image_installs_only_the_application_lock():
             "none",
             "--entrypoint",
             "python",
-            "parishkit-stewardship:development",
+            APPLICATION_IMAGE,
             "-c",
             script,
         ],
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,
+        timeout=timeout,
     )
-    assert result.returncode == 0, f"{rebuild} if it is missing: {result.stderr}"
-    installed = {canonicalize_name(name) for name in json.loads(result.stdout)}
-    application = locked_names("stewardship.txt")
-    application |= locked_names("stewardship-build.txt")
-    development_only = locked_names("dev.txt") - application
+    assert result.returncode == 0, f"{REBUILD} if it is missing: {result.stderr}"
+    return result.stdout
+
+
+# Prints every installed distribution's version and the marker environment
+# the locks' lines are evaluated in (packaging is in the build lock).
+IMAGE_DISTRIBUTIONS = """\
+import importlib.metadata as m, json
+from packaging.markers import default_environment
+print(json.dumps({
+    "installed": {d.metadata["Name"]: d.version for d in m.distributions()},
+    "environment": default_environment(),
+}))
+"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_installs_exactly_the_application_lock():
+    """The application image (the Dockerfile's default stage, which releases
+    ship) installs exactly what its two locks pin, at the pinned versions,
+    plus parishkit itself and the base image's pip (#2790). So it has no
+    development, Sync or Slack packages (#2494): nothing only
+    requirements/dev.txt pins. The tests stage adds those for the image's
+    test subset; nothing here sees it."""
+    image = json.loads(run_in_image(IMAGE_DISTRIBUTIONS))
+    installed = {
+        canonicalize_name(name): str(Version(version))
+        for name, version in image["installed"].items()
+    }
+    environment = image["environment"]
+    pinned = locked_pins("stewardship.txt", environment)
+    build = locked_pins("stewardship-build.txt", environment)
+    # The two locks agree wherever they overlap (packaging, for one).
+    differ = sorted(n for n in pinned.keys() & build.keys() if pinned[n] != build[n])
+    assert not differ, f"the two locks pin different versions: {differ}"
+    pinned |= build
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    expected = {**pinned, "parishkit": str(Version(project["version"]))}
+    # pip comes with the pinned base image; no lock pins it.
+    pip = installed.pop("pip", None)
+    assert pip and "pip" not in expected
+    assert installed == expected, f"{REBUILD} if a lock changed"
+    development_only = locked_names("dev.txt") - pinned.keys()
     assert {"pytest", "ruff", "pydantic", "slack-sdk"} <= development_only
-    unexpected = sorted(installed & development_only)
-    assert not unexpected, (
-        f"development-only packages in the image; {rebuild}: {unexpected}"
-    )
-    assert {"django", "google-auth", "gunicorn", "parishkit"} <= installed
+    assert {"django", "google-auth", "gunicorn"} <= pinned.keys()
+
+
+def locked_pins(name, environment):
+    """``{name: version}`` for each requirements/ lock line whose marker
+    holds in ``environment`` (a universal lock may pin a package per
+    platform, but never twice for one)."""
+    pins = {}
+    for line in (ROOT / "requirements" / name).read_text().splitlines():
+        if not line[:1].isalnum():
+            continue
+        requirement = Requirement(line)
+        if requirement.marker and not requirement.marker.evaluate(environment):
+            continue
+        (specifier,) = requirement.specifier
+        assert specifier.operator == "==", line
+        package = canonicalize_name(requirement.name)
+        assert package not in pins, f"{name} pins {package} twice"
+        pins[package] = str(Version(specifier.version))
+    return pins
 
 
 # Imports every non-Sync parishkit module in the image after django.setup()
@@ -646,27 +692,7 @@ def test_built_image_imports_every_shipped_module():
     """
     from .test_build import CI_HOST_MODULES
 
-    rebuild = "Rebuild the development image"
-    result = subprocess.run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--network",
-            "none",
-            "--entrypoint",
-            "python",
-            "parishkit-stewardship:development",
-            "-c",
-            IMAGE_IMPORT_SWEEP,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=300,
-    )
-    assert result.returncode == 0, f"{rebuild} if it is missing: {result.stderr}"
-    sweep = json.loads(result.stdout.splitlines()[-1])
+    sweep = json.loads(run_in_image(IMAGE_IMPORT_SWEEP, timeout=300).splitlines()[-1])
     expected = CI_HOST_MODULES | {"parishkit.stewardship.settings.production"}
     assert sweep["failed"].keys() == expected, sweep["failed"]
     assert (
@@ -675,6 +701,108 @@ def test_built_image_imports_every_shipped_module():
     )
     # A real sweep, not an empty package.
     assert sweep["imported"] > 1000
+
+
+# Runs each of parishkit's installed console scripts with --help and prints
+# its exit code and output. Sync's own script is installed metadata too (one
+# pyproject), but Sync is not in this image (#2208), so it is left out.
+IMAGE_ENTRY_POINTS = """\
+import importlib.metadata as m, json, subprocess
+results = {}
+for entry in m.distribution("parishkit").entry_points:
+    if entry.group != "console_scripts" or entry.value.startswith("parishkit.sync."):
+        continue
+    ran = subprocess.run([entry.name, "--help"], capture_output=True, text=True,
+                         timeout=60)
+    results[entry.name] = [ran.returncode, ran.stdout, ran.stderr[-2000:]]
+print(json.dumps(results))
+"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_console_scripts_answer_help():
+    """Every console script pyproject.toml declares (but Sync's) is installed
+    in the application image and starts there: ``--help`` exits 0 with its
+    usage, so its module, argument parser and imports load (#2790)."""
+    scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
+    expected = {
+        name
+        for name, target in scripts.items()
+        if not target.startswith("parishkit.sync.")
+    }
+    assert "pk-stewardship" in expected
+    results = json.loads(run_in_image(IMAGE_ENTRY_POINTS, timeout=300))
+    assert results.keys() == expected, f"{REBUILD} if pyproject.toml changed"
+    for name, (code, output, error) in results.items():
+        assert code == 0 and output.startswith(f"usage: {name}"), (name, error)
+
+
+# Django's system checks and the migration check (validate runs only the
+# latter, on the host), against the code and migrations the image ships.
+IMAGE_DJANGO_CHECKS = """\
+import json, os, subprocess, sys
+os.environ["DJANGO_SETTINGS_MODULE"] = "parishkit.stewardship.settings.test"
+results = {}
+for command in (["check", "--fail-level", "WARNING"],
+                ["makemigrations", "--check", "--dry-run"]):
+    ran = subprocess.run([sys.executable, "-m", "django", *command],
+                         capture_output=True, text=True, timeout=120)
+    results[" ".join(command)] = [ran.returncode, ran.stdout + ran.stderr]
+print(json.dumps(results))
+"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_passes_django_checks_and_ships_every_migration():
+    """The image's Django configuration passes its system checks, warnings
+    included, and the migrations it ships match its models: a migration the
+    build context left out would show as a pending change here (#2790).
+
+    No ``--deploy``: production settings refuse standalone use, and the
+    operational scenarios migrate and start this image's production profile
+    against PostgreSQL with a real deployment configuration.
+    """
+    results = json.loads(run_in_image(IMAGE_DJANGO_CHECKS, timeout=300))
+    for command, (code, output) in results.items():
+        assert code == 0, (command, output)
+    assert "no issues" in results["check --fail-level WARNING"][1]
+    assert "No changes detected" in results["makemigrations --check --dry-run"][1]
+
+
+# The PostgreSQL client programs Stewardship runs (backups dump with
+# pg_dump; restore checks read sets with pg_restore) and their versions.
+IMAGE_DATABASE_CLIENTS = """\
+import json, subprocess
+print(json.dumps({
+    name: subprocess.run([name, "--version"], capture_output=True, text=True,
+                         timeout=30).stdout
+    for name in ("pg_dump", "pg_restore")
+}))
+"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_database_clients_match_the_server():
+    """The image's pg_dump and pg_restore are the PostgreSQL server's major
+    version (runtime_topology.POSTGRES_IMAGE), as the Dockerfile's pinned
+    client must be: an older pg_dump refuses a newer server (#2790)."""
+    server = re.match(r"postgres:(\d+)\.", runtime_topology.POSTGRES_IMAGE)
+    assert server, runtime_topology.POSTGRES_IMAGE
+    clients = json.loads(run_in_image(IMAGE_DATABASE_CLIENTS))
+    for name, version in clients.items():
+        assert re.match(rf"{name} \(PostgreSQL\) {server[1]}\.\d+", version), (
+            name,
+            version,
+        )
 
 
 def locked_names(name):
@@ -704,7 +832,6 @@ def test_built_image_ships_stewardship_source_without_sync():
     every check here uses: compose_environment drops STEWARDSHIP_IMAGE. An
     image built before this rule still has Sync, hence the rebuild hints.
     """
-    rebuild = "Rebuild the development image"
     script = (
         "import importlib.util, json, pathlib\n"
         "root = pathlib.Path('/app')\n"
@@ -715,33 +842,12 @@ def test_built_image_ships_stewardship_source_without_sync():
         " 'stewardship': importlib.util.find_spec('parishkit.stewardship')"
         " is not None}))\n"
     )
-    result = subprocess.run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--network",
-            "none",
-            "--entrypoint",
-            "python",
-            "parishkit-stewardship:development",
-            "-c",
-            script,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
-    # Show Docker's own error (a missing image, a failed script), not only
-    # its exit code.
-    assert result.returncode == 0, f"{rebuild} if it is missing: {result.stderr}"
-    image = json.loads(result.stdout)
+    image = json.loads(run_in_image(script))
     shipped = set(image["files"])
-    assert not image["sync"], f"parishkit.sync imports in the image; {rebuild}"
+    assert not image["sync"], f"parishkit.sync imports in the image; {REBUILD}"
     assert image["stewardship"]
     stale = [path for path in shipped if path.startswith("src/parishkit/sync/")]
-    assert not stale, f"Sync files in the image; {rebuild}: {stale}"
+    assert not stale, f"Sync files in the image; {REBUILD}: {stale}"
     expected = image_source_expected()
     # The checkout still has Sync; only the image leaves it out.
     assert not [path for path in expected if path.startswith("src/parishkit/sync/")]
@@ -752,7 +858,7 @@ def test_built_image_ships_stewardship_source_without_sync():
     ):
         assert required in expected, required
     missing = sorted(expected - shipped)
-    assert not missing, f"{rebuild}; missing: {missing}"
+    assert not missing, f"{REBUILD}; missing: {missing}"
 
 
 @pytest.mark.skipif(
@@ -1032,7 +1138,8 @@ def test_postgres_volume_traversal_after_privilege_drop(tmp_path, restrict_paren
     reason="explicit opt-in required for disposable local Docker services",
 )
 def test_development_container_lifecycle(tmp_path):
-    """Start isolated services; verify reload, private ports, and replacement.
+    """Run IMAGE_TESTS in the image, then start isolated services; verify
+    reload, private ports, and replacement.
 
     Use a copied source tree so no test mutates the developer's live checkout.
     Cleanup removes only this UUID-named project's containers/networks, never
@@ -1122,13 +1229,13 @@ def test_development_container_lifecycle(tmp_path):
             )
             if diagnose_timeout:
                 output = (
-                    baseline_summary(result.stdout)
+                    run_summary(result.stdout)
                     + result.stderr
                     + diagnostics.stdout
                     + diagnostics.stderr
                 )
                 pytest.fail(
-                    f"Disposable Compose baseline exited {result.returncode}:\n"
+                    f"Disposable Compose image tests exited {result.returncode}:\n"
                     + "\n".join(output.splitlines()[-40:])[-8000:],
                     pytrace=False,
                 )
@@ -1171,80 +1278,33 @@ def test_development_container_lifecycle(tmp_path):
             assert volume["Name"] == native_volume
             assert volume["Labels"]["parishkit.test"] == project
             environment["STEWARDSHIP_POSTGRES_PATH"] = volume["Mountpoint"]
-        # Collect independently on the host; never use the outer invocation's
-        # selection (-k, a single test file, etc.) as the complete baseline.
-        host_environment = {
-            key: value
-            for key, value in environment.items()
-            if not key.startswith("PYTEST_")
-        }
-        host_environment["DJANGO_SETTINGS_MODULE"] = (
-            "parishkit.stewardship.settings.test"
-        )
-        host_collection = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "tests",
-                "--collect-only",
-                "--collection-manifest",
-                "-q",
-                "-o",
-                "addopts=",
-                "-p",
-                "no:cacheprovider",
-            ],
-            cwd=ROOT,
-            env=host_environment,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=120,
-        )
-        # Parity needs only collection: compare in seconds, before execution,
-        # so a mount omission fails fast with its missing/unexpected IDs.
-        image_collection = compose(
-            "run",
-            "--rm",
-            "--no-deps",
-            "tests",
-            "tests",
-            "--collect-only",
-            "--collection-manifest",
-            "-q",
-            "-o",
-            "addopts=",
-            "-p",
-            "no:cacheprovider",
-            diagnose_timeout=True,
-        )
-        assert_collection_parity(host_collection.stdout, image_collection.stdout)
-        # Separately execute the default suite in the image (M0.02). Its own
-        # manifest is checked again, so the executed selection stays exact.
+        # Run only the tests that need the image (IMAGE_TESTS), each by its
+        # node ID: --require-no-skips makes a skip fail, and the manifest
+        # proves exactly those ran, so none can silently drop out.
         started = time.monotonic()
-        baseline = compose(
+        image_tests = compose(
             "run",
             "--rm",
             "--no-deps",
             "tests",
-            "tests",
+            *IMAGE_TESTS,
             "--collection-manifest",
-            "--ci-progress",
+            "--require-no-skips",
             "-q",
             "-o",
             "addopts=",
             "-p",
             "no:cacheprovider",
-            timeout=BASELINE_TIMEOUT,
+            timeout=IMAGE_TESTS_TIMEOUT,
             diagnose_timeout=True,
         )
-        assert_collection_parity(host_collection.stdout, baseline.stdout)
-        print(baseline_summary(baseline.stdout))
+        ran = collection_manifest(image_tests.stdout)
+        assert ran == Counter(IMAGE_TESTS), f"Image ran other than IMAGE_TESTS: {ran}"
+        print(run_summary(image_tests.stdout))
         # Show drift toward the limit in ordinary logs, before it fails a run.
         print(
-            f"In-image baseline took {time.monotonic() - started:.0f}s "
-            f"of its {BASELINE_TIMEOUT}s limit"
+            f"In-image tests took {time.monotonic() - started:.0f}s "
+            f"of its {IMAGE_TESTS_TIMEOUT}s limit"
         )
         compose("up", "--wait", "--wait-timeout", "90", "web", "postgres", "valkey")
         assert compose("exec", "-T", "web", "id", "-u").stdout.strip() == "10001"

@@ -33,9 +33,9 @@ def stewardship_python(directory):
 def tracked_paths():
     """Every path git tracks in this checkout; skip where there is none.
 
-    The application image runs these tests without git or a checkout (the
-    in-image suite); validate's host runs always have both (an
-    actions/checkout clone), so the tests that need it run there. Only
+    The application image has neither git nor a checkout, should these tests
+    run there; validate's host runs always have both (an actions/checkout
+    clone), so the tests that need it run there. Only
     those two cases skip: any other git failure (such as "dubious
     ownership", or a .git that points at a missing git directory) fails, so
     a broken checkout cannot quietly skip a pin.

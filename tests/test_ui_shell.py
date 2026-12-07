@@ -266,8 +266,8 @@ def test_the_check_pages_keep_the_markup_contract(name):
 
 
 def test_the_specs_example_keeps_the_markup_contract():
-    """The UI conventions' example is what a product copies. (The image's own
-    run has no such document.)"""
+    """The UI conventions' example is what a product copies. (An image
+    without the checkout's docs has no such document.)"""
     if not SPEC.is_file():
         pytest.skip("the UI conventions are not in this image")
     examples = re.findall(r"```html\n(.*?)```", SPEC.read_text("utf-8"), re.DOTALL)

@@ -1296,15 +1296,15 @@ def openssl_with_ml_kem():
 
 OPENSSL = openssl_with_ml_kem()
 # The release image keeps its build inputs here, and only it does: CI runs
-# this suite inside it (the in-image baseline).
+# the interop test below inside it (test_compose.IMAGE_TESTS).
 IN_IMAGE = (ROOT / "baked-build-inputs").is_dir()
 
 
 def require_openssl(openssl, in_image):
     """Skip without a new enough ``openssl``, but fail inside the image.
 
-    CI's interop evidence is the in-image run, which cannot use
-    ``--require-no-skips``, so an image that lost or downgraded ``openssl``
+    CI's interop evidence is the in-image run (which also passes
+    ``--require-no-skips``), so an image that lost or downgraded ``openssl``
     must fail here rather than skip unnoticed.
     """
     if openssl is not None:

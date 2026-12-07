@@ -899,8 +899,9 @@ def run_host(
     `timeout` stand-in, so the host's GNU `timeout` runs (Linux only).
     """
     if shutil.which("jq") is None or shutil.which("sha256sum") is None:
-        # The runner has both; only the in-image run (which does not see
-        # this variable) may skip, as the dev deploy tests do.
+        # The runner has both; only a run off CI (such as in the image,
+        # which does not see this variable) may skip, as the dev deploy
+        # tests do.
         if os.environ.get("GITHUB_ACTIONS") == "true":
             pytest.fail(
                 "the CI runner lacks jq or sha256sum; host-half tests cannot run"
