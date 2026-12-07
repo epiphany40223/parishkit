@@ -1495,6 +1495,223 @@ def test_packed_job_stops_started_children_when_a_launch_fails(
     assert clusters.provided is None and clusters.finished
 
 
+def timing(name, elapsed, limit=ci.SHARD_TIMEOUT):
+    """One child's timing record, as ``write_timings`` stores it."""
+    return {"name": name, "elapsed": elapsed, "limit": limit}
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "warned"),
+    # Just under 80%, exactly 80%, and the green 1,790 s run that preceded
+    # a failure at the deadline.
+    [(1439.9, False), (1440.0, True), (1790.0, True)],
+)
+def test_margin_warning_flags_children_at_or_over_the_threshold(elapsed, warned):
+    """A child that passed but used most of its deadline is a GitHub warning
+    naming the job, the child, its seconds, limit, share and runner."""
+    assert ci.MARGIN_WARNING_FRACTION == 0.8
+    warning = ci.margin_warning(2, timing("baseline 3/6", elapsed), "GitHub Actions 7")
+    if not warned:
+        assert warning is None
+        return
+    assert warning.startswith("::warning title=CI deadline margin::CI job 2: ")
+    assert f"baseline 3/6 took {elapsed:,.0f}s of its 1,800s deadline" in warning
+    # A bare % would start a workflow-command escape: it must be %25.
+    used = f"{elapsed / 1800:.0%}".replace("%", "%25")
+    assert f"({used}, warns at 80%25) on runner GitHub Actions 7." in warning
+    assert "stewardship-test-efficiency.md#deadline-margin-warnings" in warning
+
+
+def test_margin_warning_stays_one_escaped_line():
+    """A runner name with a line break or percent sign cannot end the
+    annotation early or forge an escape; an unknown runner is left out."""
+    warning = ci.margin_warning(1, timing("partition 1", 1700), "odd\r\nname 5%")
+    assert "\n" not in warning and "\r" not in warning
+    assert "odd%0D%0Aname 5%25" in warning
+    assert " on runner " not in ci.margin_warning(1, timing("partition 1", 1700), "")
+
+
+def test_margin_table_lists_every_child_and_bolds_the_near_ones():
+    """The job summary shows each child's margin, near ones in bold."""
+    table = ci.margin_table(
+        4, [timing("partition 9", 1001.4), timing("baseline 1/6", 1500)], ""
+    )
+    assert table.startswith("### CI job 4: deadline margin\n\nRunner: unknown.")
+    assert "| partition 9 | 1,001 s | 1,800 s | 56% |\n" in table
+    assert "| baseline 1/6 | 1,500 s | 1,800 s | **83%** |\n" in table
+    assert table.endswith("|\n\n")
+
+
+def test_margin_threshold_is_documented():
+    """The guide names the constant and its value, so a retune of either is
+    one place to look."""
+    guide = (ROOT / "docs/guides/stewardship-test-efficiency.md").read_text()
+    assert "### Deadline margin warnings" in guide
+    assert "`MARGIN_WARNING_FRACTION`" in guide
+    assert f"{ci.MARGIN_WARNING_FRACTION:.0%}" in guide
+
+
+class DoneChild:
+    """Stand in for a child that exits on its own at once, with status 0."""
+
+    def __init__(self, command, **options):
+        self.stdout = io.BytesIO()
+
+    def wait(self, timeout=None):
+        """The child has already exited."""
+        return 0
+
+
+def test_run_child_times_only_a_child_that_exits_on_its_own(monkeypatch):
+    """A finished child's seconds are recorded under its phase; one stopped
+    at its deadline has already failed loudly and is not."""
+    timings = {}
+    monkeypatch.setattr(ci.subprocess, "Popen", DoneChild)
+    ci.run_child(["pytest"], phase="baseline 2/6", timeout=600, timings=timings)
+    assert list(timings) == ["baseline 2/6"] and timings["baseline 2/6"] >= 0
+    monkeypatch.setattr(ci.subprocess, "Popen", HungChild)
+    forbid_pid_signals(monkeypatch)
+    with pytest.raises(subprocess.TimeoutExpired):
+        ci.run_child(["pytest"], phase="database", timeout=600, timings=timings)
+    assert list(timings) == ["baseline 2/6"]
+
+
+@pytest.mark.parametrize("status", [0, 1, "timeout"])
+def test_shard_records_each_childs_timing(repository, tmp_path, monkeypatch, status):
+    """A carrier shard writes its database run's and each baseline part's
+    seconds against SHARD_TIMEOUT, database first, whether they pass, fail
+    or one times out; a timed-out part has no row, its siblings do."""
+    seconds = {
+        "database": 900.04,
+        **{phase: 1000.0 + n for n, phase in enumerate(PARTS)},
+    }
+    late = PARTS[-1] if status == "timeout" else None
+
+    def run(command, **kwargs):
+        """Finish at once, reporting this child's stand-in seconds."""
+        if kwargs["phase"] == late:
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        kwargs["timings"][kwargs["phase"]] = seconds[kwargs["phase"]]
+        return subprocess.CompletedProcess(command, 1 if status == 1 else 0)
+
+    monkeypatch.setattr(ci, "run_child", run)
+    monkeypatch.setattr(ci, "merge_coverage", Mock())
+    output = tmp_path / "shard"
+    # A passing stand-in writes no evidence (tests.json), so the shard stops
+    # short of its receipt either way; the timings are written first, as
+    # the assertion below proves.
+    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
+        ci.run_shard(repository, output, 1, 8)
+    assert json.loads((output / ci.TIMINGS_FILE).read_text()) == [
+        timing("partition 1", 900.0),
+        *(timing(phase, 1000.0 + n) for n, phase in enumerate(PARTS) if phase != late),
+    ]
+
+
+def test_timings_keep_one_order_whatever_order_the_parts_finish(tmp_path):
+    """The baseline parts finish in any order, so write_timings sorts them:
+    the database run first, then the parts by number (10 after 2)."""
+    finished = {
+        "baseline 10/12": 3.0,
+        "baseline 2/12": 2.0,
+        "database": 1.0,
+        "baseline 1/12": 4.0,
+    }
+    ci.write_timings(tmp_path, 7, finished)
+    assert json.loads((tmp_path / ci.TIMINGS_FILE).read_text()) == [
+        timing("partition 7", 1.0),
+        timing("baseline 1/12", 4.0),
+        timing("baseline 2/12", 2.0),
+        timing("baseline 10/12", 3.0),
+    ]
+
+
+def test_ordinary_shard_records_its_database_timing(repository, tmp_path, monkeypatch):
+    """A partition without baseline parts records only its database run."""
+
+    def run(command, **kwargs):
+        """Fail at once after 1,234 s, so the shard stops before evidence."""
+        kwargs["timings"][kwargs["phase"]] = 1234.0
+        return subprocess.CompletedProcess(command, 1)
+
+    monkeypatch.setattr(ci, "run_child", run)
+    assert ci.run_shard(repository, tmp_path / "shard", 3, 8) == 1
+    assert json.loads((tmp_path / "shard" / ci.TIMINGS_FILE).read_text()) == [
+        timing("partition 3", 1234.0)
+    ]
+
+
+def test_packed_job_reports_margins_and_never_fails_for_them(
+    repository, tmp_path, monkeypatch, capsys
+):
+    """The job annotates each child near its deadline in its own unprefixed
+    output, where GitHub reads workflow commands, adds a margin table to
+    its summary, and still passes; an unreadable record changes nothing."""
+    launched = []
+    elapsed = {3: 700, 4: 1600, 5: None}
+
+    def launch(command, **kwargs):
+        """A passing partition that wrote its timings (5's are unreadable)."""
+        child = Child(command, launched, **kwargs)
+        directory = Path(command[command.index("--output") + 1])
+        directory.mkdir(parents=True)
+        seconds = elapsed[child.index]
+        (directory / ci.TIMINGS_FILE).write_text(
+            "not json"
+            if seconds is None
+            else json.dumps([timing(f"partition {child.index}", seconds)])
+        )
+        return child
+
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("RUNNER_NAME", "GitHub Actions 12")
+    monkeypatch.setattr(ci.subprocess, "Popen", launch)
+    assert ci.run_job(repository, tmp_path / "job", 3, 14) == 0
+    printed = capsys.readouterr().out
+    assert (
+        "WARNING: CI job 3: deadline margins not reported (JSONDecodeError" in printed
+    )
+    assert not summary.exists()
+
+    elapsed[5] = 1450
+    launched.clear()
+    assert ci.run_job(repository, tmp_path / "job2", 3, 14) == 0
+    lines = capsys.readouterr().out.splitlines()
+    warnings = [line for line in lines if line.startswith("::warning ")]
+    assert len(warnings) == 2
+    assert "partition 4 took 1,600s" in warnings[0]
+    assert "partition 5 took 1,450s" in warnings[1]
+    assert "on runner GitHub Actions 12." in warnings[0]
+    table = summary.read_text()
+    assert "Runner: GitHub Actions 12." in table
+    assert "| partition 3 | 700 s | 1,800 s | 39% |" in table
+    assert "| partition 4 | 1,600 s | 1,800 s | **89%** |" in table
+
+
+def test_workflow_shard_step_surfaces_the_margin_report():
+    """The packed shard step runs ``quality_ci job`` with its output going
+    straight to the log, so the margin annotations reach GitHub, with the
+    runner's own job summary, and it may not swallow a real failure."""
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    job = jobs["stewardship-postgresql-shard"]
+    (step,) = [
+        step
+        for step in job["steps"]
+        if "parishkit.stewardship.quality_ci job" in step.get("run", "")
+    ]
+    command = next(
+        line for line in step["run"].splitlines() if "quality_ci job" in line
+    )
+    assert not any(token in command for token in ("|", ">", "2>&1", "tee"))
+    assert "continue-on-error" not in step and "continue-on-error" not in job
+    for scope in (job, step):
+        assert "GITHUB_STEP_SUMMARY" not in scope.get("env", {})
+        assert "RUNNER_NAME" not in scope.get("env", {})
+
+
 def test_shard_passes_its_private_temporary_root(repository, tmp_path, monkeypatch):
     """The database run uses the temporary root the shard was given; the
     baseline beside it uses a sibling, since pytest empties its root."""
