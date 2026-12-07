@@ -15,7 +15,6 @@ import pytest
 from django.urls import reverse
 
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
-from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint
 from parishkit.stewardship.jobs.queues import WorkQueue
@@ -25,10 +24,11 @@ from parishkit.stewardship.reports.export_tasks import export_handler
 from parishkit.stewardship.reports.financial import FinancialQuery
 
 from ..test_financial_answers import CHECK, OPTIONS
+from .admin_cli_helpers.export import download, read_only_session
+from .admin_cli_helpers.family_export import render, reports_root  # noqa: F401
+from .admin_cli_helpers.report import cli  # noqa: F401
 from .auth_builders import signed_in
 from .response_builders import activate_response_service
-from .test_admin_export_cli_postgresql import download, read_only_session
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_directory_responses_postgresql import quality_funnel  # noqa: F401
 from .test_export_views_postgresql import post, restricted_download_pool
@@ -58,33 +58,11 @@ def count(event_type):
     return AuditEvent.objects.filter(event_type=event_type).count()
 
 
-def render(service, root, export_id):
-    """Run the real worker's render of one export."""
-    request = ExportRequest.objects.get(pk=export_id)
-    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
-        assert execute_hint(
-            request.task_id,
-            queue=WorkQueue.GENERAL,
-            worker_id=uuid4(),
-            handlers={TASK_TYPE: export_handler(store=service.store, root=root)},
-        )
-
-
-@pytest.fixture
-def reports_root(tmp_path, settings):
-    """The application's export store, private as the web requires."""
-    root = tmp_path / "reports"
-    root.mkdir(mode=0o700)
-    settings.STEWARDSHIP_REPORTS_ROOT = root
-    settings.STEWARDSHIP_DOWNLOAD_POOL = DownloadPool(ReadLimits(process_pool_size=1))
-    return root
-
-
 def test_a_financial_export_is_the_pages(
     response_service,
     google,
     cli,  # noqa: F811
-    reports_root,
+    reports_root,  # noqa: F811
     settings,
 ):
     """The page's record, event and file; nothing of a Family on the terminal."""
@@ -212,7 +190,7 @@ def test_ministry_and_information_exports(
     response_service,
     google,
     cli,  # noqa: F811
-    reports_root,
+    reports_root,  # noqa: F811
 ):
     """A Ministry list and the information queue."""
     from parishkit.stewardship.reports.information import InformationQuery
@@ -378,7 +356,7 @@ def test_the_directory_and_mail_merge_exports(
     live_response_service,
     google,
     cli,  # noqa: F811
-    reports_root,
+    reports_root,  # noqa: F811
     settings,
     with_keyrings,
 ):
@@ -485,7 +463,7 @@ def test_the_directory_export_refusals(
     live_response_service,
     google,
     cli,  # noqa: F811
-    reports_root,
+    reports_root,  # noqa: F811
     with_keyrings,
 ):
     """A read-only session is refused, and a busy key lock is exit 3."""
@@ -535,7 +513,7 @@ def test_a_testing_directory_export_from_the_command_line(
     quality_funnel,  # noqa: F811
     google,
     cli,  # noqa: F811
-    reports_root,
+    reports_root,  # noqa: F811
     with_keyrings,
 ):
     """``--filter mode=testing`` exports the active rehearsal (#933).

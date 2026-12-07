@@ -16,7 +16,7 @@ import pytest
 from parishkit.stewardship import admin_cli, admin_settings
 from parishkit.stewardship.admin_parity import LEDGER
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000081")
 SNAPSHOT = UUID("00000000-0000-4000-8000-000000000082")

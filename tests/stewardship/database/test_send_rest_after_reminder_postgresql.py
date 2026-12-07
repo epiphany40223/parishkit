@@ -54,10 +54,10 @@ from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.jobs.send_progress import count_send, read_send
 
 from ..campaign_factory import schedule as schedule_row
+from .admin_cli_helpers.sample import runner
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
@@ -866,8 +866,8 @@ def test_sent_mail_never_resends_a_reminder_the_family_skips(
     invitation came after a stopped reminder's time (#2563): Sent mail says
     why, offers no resend and refuses one on the page and the command line
     (``invitation_after_reminder``), and Send again leaves it out."""
-    from .test_admin_delivery_cli_postgresql import resolve
-    from .test_admin_task_retry_cli_postgresql import runner as keyed_runner
+    from .admin_cli_helpers.delivery import resolve
+    from .admin_cli_helpers.task_retry import runner as keyed_runner
 
     harness, path = families
     admin, _ = signed_in()

@@ -17,7 +17,7 @@ import pytest
 from parishkit.stewardship import admin_cli, admin_delivery_control
 from parishkit.stewardship.accounts import delivery_control_commands as commands
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000092")
 KEY = "00000000-0000-4000-8000-000000000093"

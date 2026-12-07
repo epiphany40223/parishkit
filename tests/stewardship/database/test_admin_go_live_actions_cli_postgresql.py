@@ -41,8 +41,8 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status
 
-from .test_admin_go_live_cli_postgresql import approved, confirmed, page_browser
-from .test_admin_status_cli_postgresql import one, runner, without_web_runtimes
+from .admin_cli_helpers.go_live import approved, confirmed, page_browser
+from .admin_cli_helpers.status import one, runner, without_web_runtimes
 from .test_background_grants_postgresql import task_login
 from .test_go_live_confirm_postgresql import (  # noqa: F401
     bootstrapped,

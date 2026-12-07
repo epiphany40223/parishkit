@@ -25,8 +25,8 @@ from parishkit.stewardship.reports.exact_models import (
 from parishkit.stewardship.reports.exact_tasks import exact_handler
 from parishkit.stewardship.reports.export_tasks import export_handler
 
-from .test_admin_export_cli_postgresql import download, read_only_session
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
+from .admin_cli_helpers.export import download, read_only_session
+from .admin_cli_helpers.report import cli  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_workspace_postgresql import http_scenario  # noqa: F401

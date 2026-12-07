@@ -14,7 +14,7 @@ from parishkit.stewardship import admin_campaign_create, admin_cli
 from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 
-from .test_admin_reads import FORBIDDEN
+from .admin_cli_helpers.reads import FORBIDDEN
 
 VERSION = "b" * 64
 

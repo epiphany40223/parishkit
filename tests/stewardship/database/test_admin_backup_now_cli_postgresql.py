@@ -18,9 +18,9 @@ from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.jobs.backup_models import BackupRequest
 
+from .admin_cli_helpers.sample import runner
 from .auth_builders import unguarded
 from .automation_builders import as_staff, paired
-from .test_admin_test_sample_cli_postgresql import runner
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

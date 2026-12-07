@@ -20,7 +20,7 @@ from parishkit.stewardship import admin_cli, admin_refresh
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 NOW = datetime(2054, 10, 6, 15, 30, tzinfo=UTC)
 KEY = UUID("00000000-0000-4000-8000-00000000000f")

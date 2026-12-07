@@ -22,16 +22,16 @@ from parishkit.stewardship.accounts.schedule_changes import describe
 from parishkit.stewardship.campaigns.recurrence import canonical_rule
 from parishkit.stewardship.storage import StaleRecordError
 
-from .campaign_factory import campaign as campaign_record
-from .campaign_factory import financial
-from .campaign_factory import schedule as schedule_record
-from .test_admin_reads import (
+from .admin_cli_helpers.reads import (
     FORBIDDEN,
     REVIEWED_AT,
     SERIES,
     SERIES_RULE,
     members,
 )
+from .campaign_factory import campaign as campaign_record
+from .campaign_factory import financial
+from .campaign_factory import schedule as schedule_record
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000001")
 SCHEDULE = "00000000-0000-4000-8000-000000000003"

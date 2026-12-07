@@ -17,36 +17,26 @@ from parishkit.stewardship.accounts import sessions
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.reports import census_change_views
 from parishkit.stewardship.responses import census_resolution
-from parishkit.stewardship.responses.models import ProposalResolution, ProposedChange
+from parishkit.stewardship.responses.models import ProposalResolution
 
-from .auth_builders import signed_in
-from .automation_builders import as_staff
-from .test_admin_census_cli_postgresql import submitted, with_roles
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_status_cli_postgresql import (
+from .admin_cli_helpers.census import submitted, with_roles
+from .admin_cli_helpers.census_resolve import count, rows
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.status import (
     admin,  # noqa: F401
     one,
     session,
 )
+from .auth_builders import signed_in
+from .automation_builders import as_staff
 from .test_publication_plans_postgresql import approve
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 EVENT = "admin_cmd_census_resolve"
 UPDATED = "census_change_updated"
-
-
-def rows():
-    """The scenario's By-hand address change and automatic name change."""
-    found = {row.field: row for row in ProposedChange.objects.all()}
-    return found["home_address"], found["first_name"]
-
-
-def count(event_type):
-    """How many events of ``event_type`` have been recorded."""
-    return AuditEvent.objects.filter(event_type=event_type).count()
 
 
 def resolve(

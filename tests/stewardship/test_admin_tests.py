@@ -17,7 +17,7 @@ import pytest
 
 from parishkit.stewardship import admin_changes, admin_cli, admin_tests
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 NOW = datetime(2054, 10, 6, 15, 30, tzinfo=UTC)
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000001")
@@ -373,7 +373,7 @@ def test_the_families_token_binds_the_recipient_by_digest():
 
 def test_the_names_export_is_only_its_status_document():
     """--names adds the export's ``export status`` document, never a name (#817)."""
-    from .test_admin_exports import queued
+    from .admin_cli_helpers.exports import queued
 
     status = queued().to_document()
     model = families_preview()

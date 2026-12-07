@@ -14,9 +14,6 @@ from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship.accounts import automation_sessions as automation
-from parishkit.stewardship.accounts.automation_models import AutomationSession
-from parishkit.stewardship.accounts.policy import current_principal
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.jobs.models import TaskRun
@@ -24,6 +21,9 @@ from parishkit.stewardship.reports.report_email_models import (
     ReportEmailManualRequest,
 )
 
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.report import cli, parity  # noqa: F401
+from .admin_cli_helpers.report_email import _preview, _refusal, _values
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .digest_snapshot_builders import (
@@ -39,24 +39,12 @@ from .report_builders import (
     settle_messages,
 )
 from .report_builders import weekly_allocated as allocated
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_report_cli_postgresql import cli, parity  # noqa: F401
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_emails_page_postgresql import apply_requests
 from .test_saved_daily_digest_postgresql import read
 from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-def revoke(service, secret):
-    """Revoke the session ``secret`` names, as its owner would.
-
-    Shared by the command suites that check a revoked session's refusal.
-    """
-    row = AutomationSession.objects.get(secret_digest=automation.secret_digest(secret))
-    actor = current_principal(service.store, row.principal_id)
-    automation.revoke(row.pk, actor, reason="revoked_by_owner")
 
 
 def count(event_type):
@@ -496,30 +484,6 @@ MORNING = {
 }
 
 
-def _values(**values):
-    """A ``create`` entry's values: a one-time report to All Staff."""
-    return {
-        "name": "Staff requests",
-        "recipients": [{"group": "staff"}],
-        "schedule": {"type": "once", "date": "2054-10-30", "time": "09:00:00"},
-        "as_of": "send_time",
-        "blocks": [{"block": "additional_information", "version": 1, "options": {}}],
-    } | values
-
-
-def _preview(run, *entries):
-    """``report-email preview`` of ``entries``: its exit code and document."""
-    version = SystemConfiguration.objects.get().active_configuration.digest
-    return run(
-        "report-email",
-        "preview",
-        "--expected-version",
-        version,
-        "--changes",
-        json.dumps({"changes": list(entries)}),
-    )
-
-
 def _reports():
     """The applied report emails' values, by name."""
     document = SystemConfiguration.objects.get().active_configuration.canonical_document
@@ -582,17 +546,6 @@ def test_create_and_edit_are_reviewed_and_confirmed(
         assert values["schedule"] == MORNING
         assert values["recipients"] == [{"group": "staff"}]
         assert values["as_of"] == "previous_day_end"
-
-
-def _refusal(run, values):
-    """The field problems of a refused ``create`` of ``values`` (exit 1,
-    ``invalid``): each document field's code and message."""
-    code, document = _preview(run, {"operation": "create", "values": values})
-    assert code == 1 and document["error"]["code"] == "invalid", document
-    return {
-        problem["field"]: (problem["code"], problem["message"])
-        for problem in document["error"]["fields"]
-    }
 
 
 def test_create_runs_the_pages_checks_naming_each_field(

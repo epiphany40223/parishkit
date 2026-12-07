@@ -25,7 +25,7 @@ from parishkit.stewardship.reports.pledge_review import (
 )
 from parishkit.stewardship.responses.financial import FREQUENCIES
 
-from .test_admin_cli import run
+from .admin_cli_helpers.cli import run
 from .test_pledge_review import item, pledge_row, review
 
 STAFF = Principal(uuid4(), frozenset({"staff"}), frozenset())

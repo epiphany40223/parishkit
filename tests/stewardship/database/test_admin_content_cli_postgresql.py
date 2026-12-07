@@ -6,25 +6,23 @@ read the Pages and emails and Content history pages through the pages' own
 pieces, so their rows match the pages'.
 """
 
-from dataclasses import replace
 from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship.accounts import sessions
 from parishkit.stewardship.accounts.content_forms import (
     OFFERED_EMAIL_LABELS,
     page_slots,
 )
 from parishkit.stewardship.audit.models import AuditEvent
-from parishkit.stewardship.campaigns.models import Campaign, CampaignWorkGate
+from parishkit.stewardship.campaigns.models import CampaignWorkGate
 
 from ..content_factory import content
+from .admin_cli_helpers.content import as_staff, draft
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .auth_builders import unguarded
 from .automation_builders import paired
-from .campaign_builders import add_draft
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_content_resave_lists_postgresql import stale_rows
 from .test_content_views_postgresql import added, plant_stale
 
@@ -35,31 +33,6 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def admin(auth_service, google, monkeypatch):
     """Commands over the authentication service the pages run on."""
     return runner(auth_service, monkeypatch)
-
-
-def draft(store):
-    """A real applied current draft campaign and its first mail schedule."""
-    result, _, schedule = add_draft(store, store.active(), uuid4())
-    assert result.state == "applied"
-    return Campaign.objects.get(), schedule
-
-
-def as_staff(monkeypatch):
-    """Give the session's principal only Staff, as a non-Administrator.
-
-    Pairing needs an Administrator, so the admission's principal is changed
-    afterwards; the pages' ``CONFIGURE`` check refuses it.
-    """
-    real = sessions.authenticated_admin
-
-    def staff(*arguments, **options):
-        """The real admission, its principal holding only Staff."""
-        principal = real(*arguments, **options)
-        if principal is None:
-            return None
-        return replace(principal, roles=frozenset({"staff"}))
-
-    monkeypatch.setattr(sessions, "authenticated_admin", staff)
 
 
 def test_content_list_is_the_pages_list(admin):

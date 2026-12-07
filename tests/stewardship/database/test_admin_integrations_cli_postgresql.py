@@ -22,9 +22,9 @@ from parishkit.stewardship.accounts.secret_requests import stage_secret_request
 from parishkit.stewardship.audit.models import AuditEvent
 
 from . import campaign_builders
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .automation_builders import as_staff, paired
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 
 pytestmark = pytest.mark.django_db(transaction=True)
 FOLDER = "1AbCdEfGhIjKlMnOpQrStUv"

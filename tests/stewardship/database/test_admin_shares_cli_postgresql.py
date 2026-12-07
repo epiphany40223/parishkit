@@ -27,12 +27,12 @@ from parishkit.stewardship.campaigns.models import Campaign, CampaignWorkGate
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..test_share_forms import data_for
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
+from .admin_cli_helpers.settings import shares_draft
 from .auth_builders import unguarded
 from .automation_builders import as_staff, paired
 from .campaign_builders import add_draft, change, command
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_settings_cli_postgresql import shares_draft
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_campaign_views_postgresql import post
 from .test_parish_views_postgresql import token

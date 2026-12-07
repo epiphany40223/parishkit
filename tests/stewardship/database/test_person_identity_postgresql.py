@@ -31,10 +31,10 @@ from parishkit.stewardship.jobs.outbox_validation import DeliveryIdentity
 
 from ..policy_factory import user
 from ..test_outbox_validation import rendering
+from .admin_cli_helpers.status import admin, one  # noqa: F401
 from .auth_builders import signed_in
 from .automation_builders import paired
 from .response_builders import activate_response_service
-from .test_admin_status_cli_postgresql import admin, one  # noqa: F401
 from .test_outbox_postgresql import permit
 from .test_sent_mail_postgresql import call_as
 from .test_timelines_postgresql import as_web

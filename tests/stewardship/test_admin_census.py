@@ -20,7 +20,7 @@ from parishkit.stewardship import admin_census, admin_changes, admin_cli
 from parishkit.stewardship.accounts.policy import Capability
 from parishkit.stewardship.responses.models import RESOLUTION_ACTIONS, REVIEW_DECISIONS
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 PROPOSAL = UUID("00000000-0000-4000-8000-000000000001")
 RESOLUTION = UUID("00000000-0000-4000-8000-000000000002")

@@ -52,10 +52,10 @@ from parishkit.stewardship.reports.report_email_test import (
 )
 from parishkit.stewardship.storage import StaleRecordError
 
+from .admin_cli_helpers.report import cli  # noqa: F401
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .report_builders import WEEKLY_INSTANT, add_digest, begin, set_user
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_delivery_resolution_postgresql import resolve
 from .test_family_mail_dispatch_postgresql import claim
@@ -434,7 +434,7 @@ def test_send_test_is_the_rows_test(live_response_service, google, cli, monkeypa
     read-only session is denied."""
     from parishkit.stewardship.reports import report_email_test
 
-    from .test_admin_report_email_cli_postgresql import read_only_session
+    from .admin_cli_helpers.export import read_only_session
 
     harness = live_response_service
     with campaign_clock(WEEKLY_INSTANT):

@@ -52,6 +52,7 @@ from parishkit.stewardship.reports.report_email_preview import (
 )
 from parishkit.stewardship.source.snapshot_models import SourceSnapshotPin
 
+from .admin_cli_helpers.report import cli  # noqa: F401
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .report_builders import (
@@ -62,7 +63,6 @@ from .report_builders import (
     set_user,
     weekly_allocated,
 )
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_email_copy_postgresql import listed_request

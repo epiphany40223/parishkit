@@ -13,13 +13,11 @@ started, and a scheduled and an active Production confirmation.
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
 import json
-from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from django.db.models import F
-from django.test import Client
 from django.urls import reverse
 
 from parishkit.stewardship import admin_cli
@@ -31,10 +29,8 @@ from parishkit.stewardship.accounts.automation_models import (
     AutomationSession,
 )
 from parishkit.stewardship.accounts.campaign_mail_models import CampaignMailTest
-from parishkit.stewardship.accounts.confirmation_commands import confirm
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.policy import current_principal
-from parishkit.stewardship.accounts.sessions import database_now, issue_admin
 from parishkit.stewardship.accounts.setup_completion import setup_is_complete
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.catchup_tasks import catchup_handler
@@ -49,10 +45,10 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
 
-from . import test_setup_preparation_postgresql as setup_inputs
-from .automation_builders import approve_now, paired, start
+from .admin_cli_helpers.go_live import approved, confirmed, page_browser
+from .admin_cli_helpers.status import admin, one, runner, session  # noqa: F401
+from .automation_builders import paired
 from .campaign_builders import add_draft
-from .test_admin_status_cli_postgresql import admin, one, runner, session  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
@@ -62,7 +58,6 @@ from .test_confirmation_readiness_postgresql import (  # noqa: F401
     ready_links,
     setup_service,
 )
-from .test_confirmation_sql_postgresql import fresh
 from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 from .test_taskrun_postgresql import act
@@ -79,80 +74,6 @@ def command_session():
     """The (single) command session the command line opened."""
     return PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
-    )
-
-
-def approved(service, login, *, scope="full"):
-    """An automation session approved by the setup's Administrator; its secret.
-
-    Approval needs a browser session signed in within five minutes, so the
-    Administrator signs in again first, as on the approval page.
-    """
-    issue_admin(
-        login,
-        login.portal_session.principal_id,
-        store=service.store,
-        authenticated_at=database_now(),
-    )
-    secret, code = start(service, scope=scope)
-    approve_now(service, code, scope={"read-only": "read_only"}.get(scope, scope))
-    return secret
-
-
-def page_browser(login):
-    """A browser on the Administrator's current session."""
-    browser = Client(enforce_csrf_checks=True)
-    browser.cookies["pk_admin"] = login.session.session_key
-    return browser
-
-
-def confirmed(request, monkeypatch, *, days):
-    """Install, clean, prepare and confirm a campaign starting ``days`` from now.
-
-    As test_withdrawal_postgresql's ``scheduled`` fixture, with the dates
-    relative to the SQL clock: a future start is confirmed as scheduled (no
-    initial mail to prepare), a past one becomes active with a catch-up
-    preparation.
-    """
-    start_date = database_now().date() + timedelta(days=days)
-    original_campaign, original_schedule = (
-        setup_inputs.first_campaign,
-        setup_inputs.schedule,
-    )
-    monkeypatch.setattr(
-        setup_inputs,
-        "first_campaign",
-        lambda *args, **kwargs: original_campaign(
-            *args,
-            **(
-                kwargs
-                | {
-                    "start_date": start_date.isoformat(),
-                    "end_date": (start_date + timedelta(days=30)).isoformat(),
-                }
-            ),
-        ),
-    )
-    monkeypatch.setattr(
-        setup_inputs,
-        "schedule",
-        lambda *args, **kwargs: original_schedule(
-            *args, **(kwargs | {"date": start_date.isoformat()})
-        ),
-    )
-    links = request.getfixturevalue("ready_links")
-    transition, arguments = prepare(links)
-    with web_login():
-        _, _, token = fresh(arguments)
-        receipt = confirm(*arguments, token=token, typed="Production")
-    campaign = transition.campaign
-    campaign.refresh_from_db()
-    return SimpleNamespace(
-        login=arguments[0],
-        service=arguments[1],
-        campaign=campaign,
-        receipt=receipt,
-        path=reverse("admin:production_progress"),
     )
 
 

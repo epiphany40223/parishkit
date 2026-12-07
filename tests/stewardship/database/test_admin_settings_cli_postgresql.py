@@ -11,18 +11,18 @@ from uuid import uuid4
 import pytest
 
 from parishkit.stewardship.accounts.admin_editing import editable_configuration
-from parishkit.stewardship.accounts.share_forms import default_share_options
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.lifecycle import Action
 from parishkit.stewardship.campaigns.models import Campaign
 
-from ..campaign_factory import campaign, financial
+from ..campaign_factory import campaign
 from ..test_source_corpus import source
+from .admin_cli_helpers.content import as_staff
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
+from .admin_cli_helpers.settings import shares_draft
 from .automation_builders import paired
 from .campaign_builders import add_draft, command
-from .test_admin_content_cli_postgresql import as_staff
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_branding_postgresql import asset, bundle
 from .test_ministry_views_postgresql import two_ministries
 from .test_source_families_postgresql import (
@@ -43,19 +43,6 @@ READS = [
 def admin(auth_service, google, monkeypatch):
     """Commands over the authentication service the pages run on."""
     return runner(auth_service, monkeypatch)
-
-
-def shares_draft(store):
-    """A real applied current draft with the financial module and options."""
-    options = default_share_options()
-    result, _, _ = add_draft(
-        store,
-        store.active(),
-        uuid4(),
-        campaign(modules=["financial"], financial=financial(), share_options=options),
-    )
-    assert result.state == "applied"
-    return Campaign.objects.get(), options
 
 
 def read(admin, secret, *argv):

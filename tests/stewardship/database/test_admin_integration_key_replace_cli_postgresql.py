@@ -28,14 +28,14 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.accounts.secret_models import SecretReplacementRequest
 from parishkit.stewardship.audit.models import AuditEvent
 
-from . import test_admin_test_sample_cli_postgresql as sample_cli
-from .automation_builders import as_staff, paired
-from .test_admin_integration_keys_cli_postgresql import (  # noqa: F401
+from .admin_cli_helpers import sample as sample_cli
+from .admin_cli_helpers.integration_keys import (  # noqa: F401
     existing_web_login,
     keys,
 )
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
+from .automation_builders import as_staff, paired
 from .test_configuration_service_postgresql import (  # noqa: F401
     as_config_installer,
     config_role,

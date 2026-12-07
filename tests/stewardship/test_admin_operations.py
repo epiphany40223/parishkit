@@ -21,7 +21,7 @@ from parishkit.stewardship import admin_cli, admin_operations
 from parishkit.stewardship.jobs import task_retries
 from parishkit.stewardship.jobs.storage import TaskStatus
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 ROOT = UUID("00000000-0000-4000-8000-000000000002")
 RUN = UUID("00000000-0000-4000-8000-00000000000e")

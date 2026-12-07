@@ -23,7 +23,7 @@ from parishkit.stewardship.admin_changes import InvalidChange
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.web.refusals import UserFacingError
 
-from .test_admin_reads import FORBIDDEN
+from .admin_cli_helpers.reads import FORBIDDEN
 
 REVISION = "00000000-0000-4000-8000-000000000073"
 OTHER = "00000000-0000-4000-8000-000000000074"

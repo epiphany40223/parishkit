@@ -9,7 +9,6 @@ answers it does not run.
 """
 
 from copy import deepcopy
-from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -21,15 +20,15 @@ from parishkit.stewardship.accounts.integration_credentials import CredentialSum
 from parishkit.stewardship.accounts.secret_requests import (
     cancel_secret_request,
     clean_secret_request,
-    stage_secret_request,
 )
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.jobs.backup_models import BackupDriveProbe
 
 from . import campaign_builders
+from .admin_cli_helpers.integration_actions import staged
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .automation_builders import as_staff, paired
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 
 pytestmark = pytest.mark.django_db(transaction=True)
 PROBE = "admin_cmd_integration_backup_probe"
@@ -247,22 +246,6 @@ def test_a_pending_or_other_line_dismisses_nothing(admin, monkeypatch):
     code, document, _ = dismiss(admin, secret, "slack", request_id)
     assert code == 0 and document["result"]["dismissed"] is False
     assert count(PAGE_DISMISS) == 0 and count(DISMISS) == 0
-
-
-def staged(row):
-    """Stage a synthetic ParishSoft key change (no key); return its id."""
-    request_id = uuid4()
-    stage_secret_request(
-        request_id=request_id,
-        target="parishsoft",
-        staging_reference=uuid4(),
-        actor_id=row.principal_id,
-        reauthenticated_at=timezone.now() - timedelta(minutes=1),
-        expires_at=timezone.now() + timedelta(minutes=10),
-        expected_fingerprint="a" * 64,
-        correlation_id=uuid4(),
-    )
-    return request_id
 
 
 def finished(row):

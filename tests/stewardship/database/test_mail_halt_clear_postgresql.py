@@ -40,10 +40,10 @@ from parishkit.stewardship.jobs.mail_halt_models import (
 from parishkit.stewardship.jobs.service_status_models import ServiceStatus
 from parishkit.stewardship.service_status import ServiceStatusReporter
 
+from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_delivery_resolution_postgresql import failed_delivery
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401

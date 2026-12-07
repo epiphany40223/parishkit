@@ -8,22 +8,21 @@ copies and the page's audit rows are the page's.
 """
 
 import json
-from dataclasses import replace
 from uuid import uuid4
 
 import pytest
 
 from parishkit.stewardship.accounts import hosted_file_storage as storage
-from parishkit.stewardship.accounts import sessions
 from parishkit.stewardship.accounts.automation_models import AutomationNotice
 from parishkit.stewardship.accounts.hosted_file_models import HostedFile
 from parishkit.stewardship.audit.models import AuditEvent
 
 from .. import hosted_file_samples as samples
 from ..content_factory import content
+from .admin_cli_helpers.files_change import as_staff
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .automation_builders import paired
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_hosted_files_postgresql import (
     ORIGIN,
     draft,
@@ -66,24 +65,6 @@ def rename(admin, secret, file_id, slug):
 def events(kind):
     """How many events of ``kind`` are recorded."""
     return AuditEvent.objects.filter(event_type=kind).count()
-
-
-def as_staff(monkeypatch):
-    """Give every admission the session's principal holding only Staff.
-
-    Pairing needs an Administrator, so the page's ``CONFIGURE`` check is
-    shown a Staff principal this way.
-    """
-    real = sessions.authenticated_admin
-
-    def staff(*arguments, **options):
-        """The real admission, its principal holding only Staff."""
-        principal = real(*arguments, **options)
-        if principal is None:
-            return None
-        return replace(principal, roles=frozenset({"staff"}))
-
-    monkeypatch.setattr(sessions, "authenticated_admin", staff)
 
 
 def test_unused_files_are_deleted_at_the_prompt(admin, media):  # noqa: F811

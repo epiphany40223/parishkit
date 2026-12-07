@@ -28,15 +28,15 @@ from parishkit.stewardship.reports.information import (
 from parishkit.stewardship.reports.ministries import MinistryQuery, ministry_page
 
 from ..test_financial_answers import CHECK, OPTIONS
-from .auth_builders import signed_in
-from .response_builders import activate_response_service
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_status_cli_postgresql import (
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.report import cli, events, parity  # noqa: F401
+from .admin_cli_helpers.status import (
     admin,  # noqa: F401
     one,
     session,
 )
-from .test_admin_task_retry_cli_postgresql import approved_by_browser, runner
+from .auth_builders import signed_in
+from .response_builders import activate_response_service
 from .test_background_grants_postgresql import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_financial_report_postgresql import pledge
@@ -61,56 +61,6 @@ def outcomes(event_type):
             event__event_type=event_type
         ).values_list("context", flat=True)
     )
-
-
-def events(event_type):
-    """The ``event_type`` events so far: (outcome, context members) counted."""
-    return Counter(
-        (context["outcome"], frozenset(context))
-        for context in AuditContext.objects.filter(
-            event__event_type=event_type
-        ).values_list("context", flat=True)
-    )
-
-
-def parity(event_type, page, command):
-    """A page view and a command record the same events of ``event_type``.
-
-    ``page()`` views the page on the restricted web login and ``command()``
-    runs the command; each must record events with the same outcomes and
-    the same context members.
-    """
-    before = events(event_type)
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        page()
-    viewed = events(event_type) - before
-    command()
-    run = events(event_type) - before - viewed
-    assert viewed and run == viewed, (viewed, run)
-
-
-@pytest.fixture
-def cli(settings, monkeypatch):
-    """``run(*argv)`` with a full-scope session approved from the one browser.
-
-    Returns (exit code, document). Built after the scenario's browser signed
-    in, so the session acts as that page's own Administrator.
-    """
-
-    def build():
-        """The runner and its session, once the browser has signed in."""
-        commands = runner(settings.STEWARDSHIP_AUTH_RUNTIME, monkeypatch)
-        secret = approved_by_browser(commands.service)
-
-        def run(*argv, secret=secret):
-            """One command that prints exactly one document."""
-            code, document, _ = commands(*argv, secret=secret)
-            return code, document
-
-        run.service, run.secret = commands.service, secret
-        return run
-
-    return build
 
 
 def test_participation_responses_information_and_the_list(http_scenario, cli):  # noqa: F811
@@ -310,7 +260,7 @@ def test_participation_responses_information_and_the_list(http_scenario, cli):  
     )
 
 
-def test_ministry_summary_and_request_counts(response_service, google, cli):
+def test_ministry_summary_and_request_counts(response_service, google, cli):  # noqa: F811
     """The Ministry summary's command, and one list's count without its Members.
 
     The list's own page (Members joining) was retired (#1157); the command's
@@ -441,7 +391,7 @@ def harness_admin(run):
     return row.principal_id
 
 
-def test_financial_summary_without_rows(response_service, google, cli):
+def test_financial_summary_without_rows(response_service, google, cli):  # noqa: F811
     """The financial report's summary over every pledge, never a Family row."""
     harness = response_service
     financial_source(harness, modules=["financial"], options=map(asdict, OPTIONS))

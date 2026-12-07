@@ -11,8 +11,6 @@ both downloads are the same bytes.
 """
 
 import hashlib
-import io
-import json
 import socket
 from uuid import UUID, uuid4
 
@@ -25,13 +23,11 @@ from parishkit.stewardship.accounts.automation_models import AutomationSession
 from parishkit.stewardship.accounts.policy import current_principal
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
-from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.reports.export_models import ExportRequest
 
-from .test_admin_status_cli_postgresql import without_web_runtimes
-from .test_admin_task_retry_cli_postgresql import approved_by_browser, runner
-from .test_background_grants_postgresql import task_login
+from .admin_cli_helpers.export import download, read_only_session
+from .admin_cli_helpers.task_retry import approved_by_browser, runner
 from .test_export_cleanup_postgresql import expire_publication
 from .test_export_jobs_postgresql import run_export, scenario  # noqa: F401
 from .test_export_views_postgresql import (  # noqa: F401
@@ -64,36 +60,6 @@ def cli(http_scenario, settings, monkeypatch):  # noqa: F811
     return run, approved_by_browser(admin.service)
 
 
-def stream(*argv, secret):
-    """``export download --stream``: (exit code, standard output bytes, document).
-
-    The document is the one line on standard error; standard output holds
-    the file alone.
-    """
-    raw, err = io.BytesIO(), io.StringIO()
-    stdout = io.TextIOWrapper(raw, encoding="utf-8")
-    with (
-        task_login(ServiceRole.WEB, exact=True, reconnect=True),
-        without_web_runtimes(),
-    ):
-        code = admin_cli.main(
-            [*argv, "--config", "web.yaml", "--session-stdin"],
-            stdin=io.BytesIO(f"pk-admin-session/1 {secret} {'a' * 64}\n".encode()),
-            stdout=stdout,
-            stderr=err,
-        )
-    stdout.flush()
-    [document] = [
-        json.loads(line) for line in err.getvalue().splitlines() if '"schema"' in line
-    ]
-    return code, raw.getvalue(), document
-
-
-def download(export_id, secret):
-    """``export download EXPORT_ID --stream`` for this session."""
-    return stream("export", "download", str(export_id), "--stream", secret=secret)
-
-
 def page_download(http_scenario, settings, request):  # noqa: F811
     """The export page's download of ``request``: its streamed bytes.
 
@@ -113,31 +79,6 @@ def page_download(http_scenario, settings, request):  # noqa: F811
     finally:
         server.close()
         peer.close()
-
-
-def read_only_session(service):
-    """A read-only session approved from the scenario's signed-in browser.
-
-    As ``approved_by_browser``, whose approval this is with the lower scope.
-    """
-    from django.db import transaction
-
-    from parishkit.stewardship.accounts.models import PortalSession
-
-    from .automation_builders import pairing, start
-
-    secret, code = start(service, scope="read-only")
-    portal = PortalSession.objects.get(revoked_at__isnull=True)
-    principal = current_principal(service.store, portal.principal_id)
-    with transaction.atomic():
-        automation.approve(
-            principal,
-            portal,
-            pairing(service).request(code),
-            scope="read_only",
-            days=30,
-        )
-    return secret
 
 
 def contexts(event_type):

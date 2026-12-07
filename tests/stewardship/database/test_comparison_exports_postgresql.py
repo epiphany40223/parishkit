@@ -39,9 +39,9 @@ from parishkit.stewardship.reports.export_tasks import export_handler
 from parishkit.stewardship.web.dates import parish_zone
 
 from ..export_urls import export_action
+from .admin_cli_helpers.report import cli  # noqa: F401
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_campaign_comparison_postgresql import (  # noqa: F401
     CURRENT_YEAR,

@@ -30,8 +30,8 @@ from parishkit.stewardship.jobs.operational_models import (
     OperationalNotice,
 )
 
+from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_backup_key_postgresql import URL, field
 from .test_backup_postgresql import key_episode, observe, recorded

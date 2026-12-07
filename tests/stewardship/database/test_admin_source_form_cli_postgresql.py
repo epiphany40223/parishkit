@@ -19,13 +19,13 @@ from parishkit.stewardship.reports import source_form
 from parishkit.stewardship.source.family_names import family_display_name
 from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in
 from .automation_builders import paired
 from .response_builders import response_source
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_report_cli_postgresql import cli  # noqa: F401
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_source_families_postgresql import prepare, promote
 
 pytestmark = pytest.mark.django_db(transaction=True)

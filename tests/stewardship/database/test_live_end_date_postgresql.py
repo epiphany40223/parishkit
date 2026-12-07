@@ -35,11 +35,11 @@ from parishkit.stewardship.campaigns.models import (
 from parishkit.stewardship.campaigns.work_locks import WORK_ORDER_LOCK
 
 from ..policy_factory import address
+from .admin_cli_helpers.schedule import admin, confirm, events, preview
 from .auth_builders import signed_in
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change, command
 from .response_builders import activate_response_service
-from .test_admin_schedule_cli_postgresql import admin, confirm, events, preview
 from .test_campaign_views_postgresql import post, requested
 from .test_ministry_responses_postgresql import revisit
 from .test_parish_views_postgresql import token
@@ -723,7 +723,7 @@ def test_the_command_line_cancels_a_stuck_end_change(admin, google, monkeypatch)
     from parishkit.stewardship.campaigns.live_end_date import refusal_text
     from parishkit.stewardship.runtime_process import next_configuration_request
 
-    from .test_admin_schedule_cli_postgresql import one
+    from .admin_cli_helpers.schedule import one
 
     store = admin.service.store
     campaign = live(store)
@@ -813,7 +813,7 @@ def test_a_change_never_prepared_is_refused_with_a_reason(admin, google, monkeyp
     from parishkit.stewardship.admin_changes import UNPREPARED
     from parishkit.stewardship.campaigns.models import CampaignConfigurationAbort
 
-    from .test_admin_schedule_cli_postgresql import one
+    from .admin_cli_helpers.schedule import one
 
     store = admin.service.store
     live(store)

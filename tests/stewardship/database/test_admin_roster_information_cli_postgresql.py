@@ -32,11 +32,11 @@ from parishkit.stewardship.workflows.models import (
     MinistryWorkflowRevision,
 )
 
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.report import parity
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.roster_information import cli  # noqa: F401
 from .auth_builders import signed_in
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_report_cli_postgresql import parity
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_task_retry_cli_postgresql import approved_by_browser, runner
 from .test_export_views_postgresql import post
 from .test_information_followup_postgresql import search
 from .test_ministry_followup_postgresql import edit, requests
@@ -55,30 +55,6 @@ UPDATED = "information_updated"
 UPDATE_EVENT = "admin_cmd_followup_information_update"
 TEXT = "PRIVATE-TEXT please call our household"
 NOTE = "PRIVATE-NOTE called them back"
-
-
-@pytest.fixture
-def cli(settings, monkeypatch):
-    """``run(*argv, answer=b"")`` with a full-scope session from the browser.
-
-    Returns (exit code, document); ``answer`` follows the preamble on
-    standard input (a prompt's typed line, or a ``-`` input).
-    """
-
-    def build():
-        """The runner and its session, once the browser has signed in."""
-        commands = runner(settings.STEWARDSHIP_AUTH_RUNTIME, monkeypatch)
-        secret = approved_by_browser(commands.service)
-
-        def run(*argv, secret=secret, answer=b""):
-            """One command that prints exactly one document."""
-            code, document, _ = commands(*argv, secret=secret, answer=answer)
-            return code, document
-
-        run.service, run.secret = commands.service, secret
-        return run
-
-    return build
 
 
 def count(event_type):
@@ -145,7 +121,7 @@ def tick(run, target, choice="--set", *, version=None, key=None, note=None):
     )
 
 
-def test_the_tick_is_the_page_s_once_per_key(response_service, google, cli):
+def test_the_tick_is_the_page_s_once_per_key(response_service, google, cli):  # noqa: F811
     """Set, repeat, clear, a stale sequence and a refused tick, with the
     service's event and the command's, as the request page's tick records."""
     browser, join, leave = resolved(response_service)
@@ -210,7 +186,7 @@ def test_the_tick_is_the_page_s_once_per_key(response_service, google, cli):
     assert "@" not in str(document)
 
 
-def test_the_bulk_mark_is_the_list_s_all_or_none(response_service, google, cli):
+def test_the_bulk_mark_is_the_list_s_all_or_none(response_service, google, cli):  # noqa: F811
     """The list's bulk mark: asks first, all or none, a repeat replays, the
     command's event once per run that marked something."""
     _, join, leave = resolved(response_service)
@@ -255,7 +231,7 @@ def test_the_bulk_mark_is_the_list_s_all_or_none(response_service, google, cli):
     assert code == 1 and document["error"]["code"] == "invalid", document
 
 
-def test_roster_refusals(response_service, google, cli, monkeypatch):
+def test_roster_refusals(response_service, google, cli, monkeypatch):  # noqa: F811
     """Staff tick; a Ministry leader is denied before anything (and before
     the bulk prompt); another campaign's request is not available; a
     read-only or ended session changes nothing."""
@@ -303,7 +279,7 @@ def test_roster_refusals(response_service, google, cli, monkeypatch):
     assert MinistryRosterEntry.objects.count() == entries
 
 
-def test_a_request_that_takes_no_tick_is_refused(response_service, google, cli):
+def test_a_request_that_takes_no_tick_is_refused(response_service, google, cli):  # noqa: F811
     """A request still open takes no tick: ``invalid`` at ``request``, and
     nothing is recorded (the service's own eligibility check, end to end)."""
     harness = setup(response_service)
@@ -357,7 +333,9 @@ def latest_notes(item):
 
 
 def test_the_item_read_is_the_page_s_without_its_words(
-    live_response_service, google, cli
+    live_response_service,
+    google,
+    cli,  # noqa: F811
 ):
     """The item page's read and event; no Family, text or notes printed."""
     browser, item = information(live_response_service)
@@ -384,7 +362,7 @@ def test_the_item_read_is_the_page_s_without_its_words(
     assert code == 0, document
 
 
-def test_the_save_is_the_page_s_once_per_key(live_response_service, google, cli):
+def test_the_save_is_the_page_s_once_per_key(live_response_service, google, cli):  # noqa: F811
     """A Save through the page's service, kept values, the clearing
     confirmation, a stale version, and a key shared with the page."""
     browser, item = information(live_response_service)
@@ -465,7 +443,7 @@ def test_the_save_is_the_page_s_once_per_key(live_response_service, google, cli)
     assert NOTE not in str(document)
 
 
-def test_information_refusals(live_response_service, google, cli, monkeypatch):
+def test_information_refusals(live_response_service, google, cli, monkeypatch):  # noqa: F811
     """A Ministry leader is denied; another campaign's item is not
     available; a read-only or ended session changes nothing."""
     from parishkit.stewardship import admin_report_reads

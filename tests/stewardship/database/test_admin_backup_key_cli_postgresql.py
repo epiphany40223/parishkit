@@ -27,10 +27,10 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent, OperationalLog
 
 from ..backup_keys import proof_code, stored
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.sample import runner
 from .automation_builders import as_staff, paired
 from .campaign_builders import change
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_backup_key_postgresql import configured, keypair, private_texts
 from .test_backup_postgresql import recorded
 

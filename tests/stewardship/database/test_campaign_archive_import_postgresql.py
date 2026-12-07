@@ -32,10 +32,10 @@ from parishkit.stewardship.reports.archive_models import (
 from parishkit.stewardship.storage import StaleRecordError
 
 from ..archive_factory import campaign, set_metadata, workbook_bytes
+from .admin_cli_helpers.files_change import as_staff
+from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in
 from .automation_builders import paired
-from .test_admin_files_change_cli_postgresql import as_staff
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)

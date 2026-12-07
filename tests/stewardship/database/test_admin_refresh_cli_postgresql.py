@@ -22,8 +22,8 @@ from parishkit.stewardship.source.refresh_models import (
 from parishkit.stewardship.source.requests import TASK_TYPE
 
 from ..test_source_corpus import source
+from .admin_cli_helpers.task_retry import runner
 from .automation_builders import paired
-from .test_admin_task_retry_cli_postgresql import runner
 from .test_source_families_postgresql import (
     publish,
     source_singletons,  # noqa: F401

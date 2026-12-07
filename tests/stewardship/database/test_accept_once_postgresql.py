@@ -49,10 +49,10 @@ from parishkit.stewardship.source.refresh_models import (
 from ..log_samples import sample as log_sample
 from ..policy_factory import address
 from ..test_source_corpus import source
+from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in, stale_sign_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import change
-from .test_admin_test_sample_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_security_events_postgresql import home
 from .test_source_families_postgresql import (

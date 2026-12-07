@@ -30,11 +30,11 @@ from parishkit.stewardship.jobs.delivery_resolution_models import DeliveryResolu
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status
 
+from .admin_cli_helpers.delivery import NOTE
+from .admin_cli_helpers.delivery import resolve as cli_resolve
+from .admin_cli_helpers.task_retry import runner
 from .auth_builders import unguarded
 from .automation_builders import paired
-from .test_admin_delivery_cli_postgresql import NOTE
-from .test_admin_delivery_cli_postgresql import resolve as cli_resolve
-from .test_admin_task_retry_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
 from .test_mail_halt_clear_postgresql import (
     dispatch_settle,

@@ -22,7 +22,7 @@ from parishkit.stewardship.accounts.backup_destination import (
 from parishkit.stewardship.accounts.integration_credentials import CredentialSummary
 from parishkit.stewardship.admin_parity import LEDGER
 
-from .test_admin_reads import FORBIDDEN, members
+from .admin_cli_helpers.reads import FORBIDDEN, members
 
 DIGEST = "d" * 64
 REQUEST = UUID("00000000-0000-4000-8000-000000000463")

@@ -21,15 +21,15 @@ from parishkit.stewardship.accounts import sessions
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.reports import limitation_views
 
+from .admin_cli_helpers.census_export import workbook
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.logs import counted, stream
+from .admin_cli_helpers.report import cli, parity  # noqa: F401
+from .admin_cli_helpers.report_email import revoke
+from .admin_cli_helpers.status import admin, session  # noqa: F401
 from .auth_builders import signed_in
 from .automation_builders import as_staff
 from .response_builders import activate_response_service
-from .test_admin_census_export_cli_postgresql import workbook
-from .test_admin_export_cli_postgresql import read_only_session
-from .test_admin_logs_cli_postgresql import counted, stream
-from .test_admin_report_cli_postgresql import cli, parity  # noqa: F401
-from .test_admin_report_email_cli_postgresql import revoke
-from .test_admin_status_cli_postgresql import admin, session  # noqa: F401
 from .test_information_followup_postgresql import search
 from .test_limitations_report_postgresql import submit_live
 from .test_ministry_responses_postgresql import start
