@@ -29,6 +29,11 @@ INSTALL_LOG = LOG_DIR / "install.log"
 DEPLOYMENT_LOCK = PurePosixPath("/run/parishkit-sync-install.lock")
 INTENT_LOCK = PurePosixPath("/run/parishkit-sync-install.intent")
 
+# What every program the tools start reads as standard input, and its
+# search path (each program is named by an absolute path all the same).
+DEV_NULL = PurePosixPath("/dev/null")
+PROGRAM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+
 # The host command, and where the image keeps the host files the installer
 # copies out after verifying it.
 HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")

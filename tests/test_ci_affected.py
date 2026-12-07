@@ -596,6 +596,62 @@ def test_sync_tests_are_their_own_job_outside_validate():
     )
 
 
+SYNC_PROCESS_GATE = "PARISHKIT_RUN_SYNC_PROCESS_TESTS"
+
+
+def process_gate_elsewhere(workflow):
+    """Whether anything but the sync-process job sets the tier P gate: another
+    job, or a workflow-level env that every job would inherit."""
+    jobs = {
+        name: job for name, job in workflow["jobs"].items() if name != "sync-process"
+    }
+    return SYNC_PROCESS_GATE in yaml.safe_dump({**workflow, "jobs": jobs})
+
+
+def test_sync_process_runs_the_host_process_tests_in_a_container():
+    """sync-process (#2225) runs Sync's host process tests (tier P), which
+    start real children and send real signals, in a container of their own
+    (a PID namespace) on Ubuntu 24.04's own python3 (3.12.3, the hosts').
+
+    It follows validate's sync output as sync-tests does, with a time
+    limit, contents: read only, a pinned image run with --init and a PID
+    limit, and its gate, which nothing else in the workflow sets. Its
+    image comes through the registry mirror and apt retries a slow mirror
+    (#892, #2053). It runs the whole of tests/sync/host with no skip
+    allowed, then checks the process tests were collected. No other job
+    needs it.
+    """
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    jobs = workflow["jobs"]
+    job = jobs["sync-process"]
+    assert job["needs"] == "validate"
+    assert job["if"] == jobs["sync-tests"]["if"]
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert 0 < job["timeout-minutes"] <= 20
+    assert job["permissions"] == {"contents": "read"}
+    image = job["container"]["image"]
+    assert image.startswith("mirror.gcr.io/library/ubuntu:24.04@sha256:")
+    assert job["container"]["options"].split() == ["--init", "--pids-limit", "512"]
+    assert job["env"] == {SYNC_PROCESS_GATE: "1"}
+    assert not process_gate_elsewhere(workflow)
+    # Mutation check: a workflow-level env, which every job inherits, is caught.
+    assert process_gate_elsewhere({**workflow, "env": {SYNC_PROCESS_GATE: "1"}})
+    steps = {step["name"]: step for step in job["steps"]}
+    install = steps["Install Ubuntu's Python"]["run"]
+    assert "3.12.3" in install
+    for apt in (line for line in install.splitlines() if "apt-get" in line):
+        assert "-o Acquire::Retries=3 -o Acquire::http::Timeout=30" in apt
+    run = steps["Sync host tests, process tests included"]["run"]
+    assert run.startswith("python -m pytest tests/sync/host ")
+    assert "--ds=parishkit.sync.settings.test" in run
+    assert "--require-no-skips" in run
+    check = steps["Check the process tests were collected"]["run"]
+    assert "tests.sync.host.process." in check
+    assert not any(
+        "sync-process" in str(other.get("needs", "")) for other in jobs.values()
+    )
+
+
 # The command that runs Sync's browser and axe tests, and its collection
 # gate: tests/sync/conftest.py collects tests/sync/browser only with it.
 SYNC_BROWSER_GATE = "PARISHKIT_RUN_SYNC_BROWSER_TESTS"
@@ -853,7 +909,8 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     Django step is skipped when its output is false, as are the heavy jobs
     (their groups are all false for a Sync-only change, as
     test_a_sync_only_change_runs_only_sync shows), which leaves Sync's own
-    jobs, sync-tests, sync-browser and sync-image.
+    jobs, sync-tests, sync-process, sync-browser-engine, sync-browser and
+    sync-image.
     """
     steps = validate_steps()
     gated = {

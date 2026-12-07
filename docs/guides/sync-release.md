@@ -28,8 +28,11 @@ Stewardship release or deployment window.
    `src/parishkit/sync/version.py` to the new X.Y.Z (semantic versioning;
    never lower than the last `sync-v*` tag).
 2. **Full CI on main.** Once it has merged, while it is main's head:
-   `gh workflow run ci.yml --ref main -f jobs=all`, and wait for it to pass.
-   Its `sync-image` job must be green.
+   `gh workflow run ci.yml --ref main -f product=sync` (titled
+   "CI (sync: all)"), and wait for it to pass. Its `sync-image` and
+   `sync-process` jobs must be green. Dispatch `-f jobs=all` instead only
+   when Stewardship also needs a run of that commit, so that a Sync release
+   never races Stewardship's own release evidence.
 3. **Dry run.** `gh workflow run sync-release.yml --ref main -f mode=dry-run`.
    It checks the version, the locks, the evidence and the vulnerability
    gate, builds the image, writes its SBOM and smoke-tests it, and

@@ -150,6 +150,26 @@ FAILING = [
         {"import:datetime", "datetime.datetime.now"},
     ),
     ("import zipfile\n", {"import:zipfile"}),
+    # Importing the real machine, however it is named.
+    ("from . import syscalls\n", {"import:parishkit.sync.host.syscalls"}),
+    (
+        "from .syscalls import Syscalls\nSyscalls()\n",
+        {"import:parishkit.sync.host.syscalls"},
+    ),
+    (
+        "import parishkit.sync.host.syscalls as s\n",
+        {"import:parishkit.sync.host.syscalls"},
+    ),
+    ("from .host import Host\n", {"import:parishkit.sync.host.host"}),
+    # ... or reached through the package once something imported it.
+    (
+        "import parishkit.sync.host\nparishkit.sync.host.syscalls.Syscalls()\n",
+        {"import:parishkit.sync.host.syscalls"},
+    ),
+    (
+        "from parishkit.sync import host\nhost.syscalls.Syscalls()\n",
+        {"import:parishkit.sync.host.syscalls"},
+    ),
 ]
 
 
@@ -245,6 +265,7 @@ def test_a_declaration_allows_a_name_and_unused_ones_are_found():
 PROCESS = "spawning, signalling, waiting or reaping"
 INDIRECT = "reaching names indirectly"
 WHOLE = "declaring a pattern or a whole module"
+MACHINE = "building the real machine"
 
 
 @pytest.mark.parametrize(
@@ -310,6 +331,9 @@ WHOLE = "declaring a pattern or a whole module"
         ("state", "inspect.stack", INDIRECT),
         ("state", "gc.get_referrers", INDIRECT),
         ("state", "pickle.loads", INDIRECT),
+        ("supervise", "import:parishkit.sync.host.syscalls", MACHINE),
+        ("state", "import:parishkit.sync.host.host", MACHINE),
+        ("output", "os.killpg", PROCESS),
     ],
 )
 def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
@@ -318,7 +342,15 @@ def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
 
 @pytest.mark.parametrize(
     ("module", "name"),
-    [("state", "posixpath.join"), ("state", "os.getpid"), ("build", ".write_bytes")],
+    [
+        ("state", "posixpath.join"),
+        ("state", "os.getpid"),
+        ("build", ".write_bytes"),
+        ("command", "import:parishkit.sync.host.syscalls"),
+        ("installer", "import:parishkit.sync.host.host"),
+        ("syscalls", "os.killpg"),
+        ("syscalls", "path:/proc"),
+    ],
 )
 def test_a_declaration_no_rule_forbids_is_not_misowned(module, name):
     assert structure.misowned({module: {name}}) == []
@@ -446,9 +478,11 @@ def read_only_opens(source):
     return True
 
 
-def test_runtime_opens_files_only_to_read_them():
-    # Its open() is allowed for the kernel's name; it may write nothing.
-    assert read_only_opens(SOURCES["runtime"])
+@pytest.mark.parametrize("module", ["runtime", "syscalls"])
+def test_modules_that_open_files_only_read_them(module):
+    # runtime's open() reads the kernel's name, syscalls' a group's members
+    # from /proc; neither may write.
+    assert read_only_opens(SOURCES[module])
 
 
 @pytest.mark.parametrize(

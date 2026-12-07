@@ -21,10 +21,11 @@ name: CI
 # failed, cancelled or unexpected skip. tools/ci/affected.py wraps that
 # classifier per product (#2207): Stewardship's groups come from it over
 # every path except Sync's own, and a Sync-only change runs only validate's
-# lint and Sync's jobs (sync-tests, sync-browser-engine, sync-browser and
-# sync-image). A pull request's Stewardship browser jobs test Chromium alone
-# unless it carries the "ci: all-engines" label; every dispatch tests every
-# engine (#2788). Sync's browser jobs test every engine on every run.
+# lint and Sync's jobs (sync-tests, sync-process, sync-browser-engine,
+# sync-browser and sync-image). A pull request's Stewardship browser jobs
+# test Chromium alone unless it carries the "ci: all-engines" label; every
+# dispatch tests every engine (#2788). Sync's browser jobs test every engine
+# on every run.
 
 # A dispatch names its product and job selection: "CI (jobs: all)" for every
 # product, as before products existed, and "CI (stewardship: all)" or
@@ -140,8 +141,9 @@ jobs:
 
       # Stewardship's heavy groups (postgresql, browser, compose,
       # operational), plus "stewardship" for the Stewardship steps below and
-      # "sync" for Sync's test jobs (sync-tests, sync-browser-engine and
-      # sync-browser), and "sync_image" for sync-image (sync's decision plus
+      # "sync" for Sync's test jobs (sync-tests, sync-process,
+      # sync-browser-engine and sync-browser), and "sync_image" for
+      # sync-image (sync's decision plus
       # whatever else Sync's image ships). Every output is true for any
       # event but a pull request or an "affected" dispatch, except the other
       # product's outputs in a one-product dispatch, which are false.
@@ -291,6 +293,53 @@ jobs:
 
       - name: Sync tests
         run: python -m pytest tests --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -q
+
+  # Sync's host process tests (tier P, #2225; host-tooling spec, Tiers):
+  # syscalls and supervise against real children and real signals, so they
+  # run only here, in a container (a PID namespace of its own, so a wrong
+  # target can only be a process in it), with Ubuntu 24.04's own python3
+  # (3.12.3, the hosts'). The whole of tests/sync/host runs, so the guard's
+  # tier L tests prove on that Python the audit events the guard relies
+  # on. tests/sync/host/tiers.py collects tier P only where
+  # PARISHKIT_RUN_SYNC_PROCESS_TESTS=1, which no other job sets; the last
+  # step checks they were collected. No other job needs it.
+  sync-process:
+    needs: validate
+    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    container:
+      image: mirror.gcr.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      options: --init --pids-limit 512
+    env:
+      PARISHKIT_RUN_SYNC_PROCESS_TESTS: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Ubuntu's Python
+        run: |
+          apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ca-certificates git python3 python3-venv
+          test "$(python3 -c 'import platform; print(platform.python_version())')" = 3.12.3
+          python3 -m venv /opt/venv
+          echo /opt/venv/bin >> "$GITHUB_PATH"
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          tools/ci-pip-install.sh -r requirements/stewardship-build.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
+
+      - name: Sync host tests, process tests included
+        run: python -m pytest tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --junitxml=test-results/sync-process.xml
+
+      - name: Check the process tests were collected
+        run: grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
 
   # Sync's Playwright and axe checks (#2458; UI-A-002 in
   # docs/specs/ui-conventions/spec.md). A job of its own, so back-end-only
