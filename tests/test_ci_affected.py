@@ -55,8 +55,8 @@ def stewardship_part(decision):
 
 @pytest.fixture
 def cached_closure(monkeypatch):
-    """Reuse the browser closure test_quality_paths computed (several seconds)."""
-    monkeypatch.setattr(paths, "browser_modules", lambda root: pinned.REACHABLE)
+    """Reuse the browser closure test_quality_paths computes (several seconds, once)."""
+    monkeypatch.setattr(paths, "browser_modules", lambda root: pinned.reachable())
 
 
 # The unpatched closure function, kept before the fixture below replaces it.
