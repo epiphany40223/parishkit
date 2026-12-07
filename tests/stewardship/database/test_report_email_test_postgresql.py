@@ -1,8 +1,8 @@
 # ruff: noqa: F811 -- pytest resolves the imported fixture dependencies.
 """Send a test to me of a report email, on the restricted logins (#2036).
 
-The report-emails spec's "Send a test to me": the Report emails row action,
-the editor's button and ``report-email send-test`` draw the report as
+The report-emails spec's "Send a test to me": the Report emails row action
+and the editor's button draw the report as
 Preview does and queue one ``ReportEmailTest``; the worker makes its one
 ``admin_report_test`` message and mail dispatch sends the kept email to the
 Administrator (the Testing recipient in Testing). It never counts as a
@@ -52,7 +52,6 @@ from parishkit.stewardship.reports.report_email_test import (
 )
 from parishkit.stewardship.storage import StaleRecordError
 
-from .admin_cli_helpers.report import cli  # noqa: F401
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .report_builders import WEEKLY_INSTANT, add_digest, begin, set_user
@@ -425,59 +424,6 @@ def test_paused_production_mail_refuses_a_test(live_response_service, google):
         assert refusal["errors"][0]["code"] == "not_available"
         assert refusal["refusal"]["message"].startswith("Mail is paused")
         assert not ReportEmailTest.objects.exists()
-
-
-def test_send_test_is_the_rows_test(live_response_service, google, cli, monkeypatch):
-    """``report-email send-test`` queues the row's test, keyed: a repeated key
-    returns it unchanged, even one racing the first; another while it is
-    pending is stale_version; an unknown report is not_available; a
-    read-only session is denied."""
-    from parishkit.stewardship.reports import report_email_test
-
-    from .admin_cli_helpers.export import read_only_session
-
-    harness = live_response_service
-    with campaign_clock(WEEKLY_INSTANT):
-        identifier, _browser = weekly_started(harness)
-        run = cli()
-        key = uuid4()
-        argv = ("report-email", "send-test", str(identifier), "--request-key", str(key))
-        code, document = run(*argv)
-        assert code == 0, document
-        result = document["result"]
-        assert result["created"] and result["id"] == str(key)
-        assert result["recipient"] == "self"
-        assert result["subject"].startswith("[TEST] ")
-        row = ReportEmailTest.objects.get(pk=key)
-        assert result["task"]["id"] == str(row.task_id)
-        assert AuditEvent.objects.filter(event_type=EVENT).count() == 1
-        code, document = run(*argv)
-        assert code == 0 and document["result"]["created"] is False
-        assert AuditEvent.objects.filter(event_type=EVENT).count() == 1
-        # A replay racing the first call misses it before the lock and
-        # finds it pending under the lock: still that test, not stale.
-        lookups = []
-        real = report_email_test._replayed
-
-        def racing(*args):
-            """Miss the first lookup, as a call racing the first would."""
-            lookups.append(args)
-            return None if len(lookups) == 1 else real(*args)
-
-        monkeypatch.setattr(report_email_test, "_replayed", racing)
-        code, document = run(*argv)
-        assert code == 0 and document["result"]["created"] is False, document
-        assert len(lookups) == 2
-        monkeypatch.setattr(report_email_test, "_replayed", real)
-        assert AuditEvent.objects.filter(event_type=EVENT).count() == 1
-        code, document = run("report-email", "send-test", str(identifier))
-        assert code == 1 and document["error"]["code"] == "stale_version", document
-        code, document = run("report-email", "send-test", str(uuid4()))
-        assert code == 1 and document["error"]["code"] == "not_available", document
-        reader = read_only_session(run.service)
-        code, document = run(*argv[:3], secret=reader)
-        assert code == 1 and document["error"]["code"] == "denied"
-        assert ReportEmailTest.objects.count() == 1
 
 
 def unresolved(family_mail):

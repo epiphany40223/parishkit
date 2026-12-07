@@ -1308,7 +1308,6 @@ def test_the_prompting_list_names_every_prompting_command():
         if spec.prompts and spec.name not in YES_ONLY
     }
     assert set(listed.split()) == prompting
-    assert "report-email_send-now" in prompting
     assert "portal_maintenance_set" in prompting
     # Retired in favour of pk-admin post (#2780): never listed again.
     assert "files_delete" not in prompting and "system_backup-now" not in prompting

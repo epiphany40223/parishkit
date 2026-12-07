@@ -14,8 +14,7 @@ exception is a list block's count ("12 open requests"), read from the
 snapshot's block data, which the saved copy page reads anyway.
 
 Nothing here takes a request or checks authority; ``report_email_views``
-and ``admin_report_emails`` admit first and call ``listing`` inside their
-own read snapshot.
+admits first and calls ``listing`` inside its own read snapshot.
 """
 
 import re

@@ -1,13 +1,13 @@
 """The Participation charts block's "which charts" option (#1956).
 
-New report email's Charts checkboxes and ``report-email preview`` store a
-chosen subset and refuse an empty one, or pledges in a campaign without
-financial stewardship; a send draws and captures only the chosen charts
-(report-emails spec, "Participation charts block" and "Blocks field").
-The fixture campaign has no financial stewardship.
+New report email's Charts checkboxes store a chosen subset and refuse an
+empty one, or pledges in a campaign without financial stewardship; a send
+draws and captures only the chosen charts (report-emails spec,
+"Participation charts block" and "Blocks field"). The fixture campaign has
+no financial stewardship. test_report_email_charts.py checks the stored
+values' own refusals (an unknown chart), which only the retired
+``report-email preview`` could send (#2780).
 """
-
-from uuid import uuid4
 
 import pytest
 from django.urls import reverse
@@ -15,10 +15,7 @@ from django.urls import reverse
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.report_email_models import ReportEmailSnapshot
 
-from .admin_cli_helpers.report import cli  # noqa: F401
-from .admin_cli_helpers.report_email import _preview, _refusal, _values
-from .auth_builders import signed_in
-from .campaign_builders import campaign_clock, complete_empty_catchup
+from .campaign_builders import campaign_clock
 from .report_builders import DAILY_INSTANT, add_report, allocated
 from .report_builders import WEEKLY_INSTANT as INSTANT
 from .test_background_grants_postgresql import task_login
@@ -75,54 +72,6 @@ def test_new_offers_and_stores_the_chosen_charts(live_response_service, google):
         apply_requests(harness.service.store)
         (entry,) = reports()["All"]["values"]["blocks"]
         assert entry == charts_block()
-
-
-def test_preview_create_checks_the_charts(
-    live_response_service,
-    google,
-    cli,  # noqa: F811
-):
-    """``report-email preview`` refuses an empty or unknown choice and pledges
-    without financial stewardship, at ``values.blocks``; a subset passes."""
-    from .report_builders import users_form
-
-    harness = live_response_service
-    with campaign_clock(INSTANT):
-        users_form(harness.service.store)
-        complete_empty_catchup(harness.campaign, uuid4())
-        signed_in()
-        run = cli()
-        for charts in ([], ["unknown"], ["pledges", "first_submissions"]):
-            problems = _refusal(run, _values(blocks=[charts_block(charts)]))
-            assert problems["values.blocks"][1].startswith("Blocks: Check the blocks")
-        problems = _refusal(run, _values(blocks=[charts_block(["pledges"])]))
-        assert problems == {
-            "values.blocks": (
-                "invalid",
-                "Charts: Effective annual pledges needs financial stewardship, "
-                "which this campaign does not have.",
-            )
-        }
-        entry = {
-            "operation": "create",
-            "values": _values(blocks=[charts_block(["first_submissions"])]),
-        }
-        code, document = _preview(run, entry)
-        assert code == 0, document
-        # Every chart the campaign offers is stored as no choice, as New
-        # stores it (test_new_offers_and_stores_the_chosen_charts).
-        entry = {
-            "operation": "create",
-            "values": _values(name="All", blocks=[charts_block(FAMILIES)]),
-        }
-        code, document = _preview(run, entry)
-        assert code == 0, document
-        token = document["result"]["preview"]["token"]
-        code, document = run("report-email", "confirm", "--token", token)
-        assert code == 0, document
-        apply_requests(run.service.store)
-        (stored,) = reports()["All"]["values"]["blocks"]
-        assert stored == charts_block()
 
 
 def test_edit_keeps_a_saved_pledges_choice_until_the_boxes_change(

@@ -18,7 +18,6 @@ from parishkit.stewardship import (
     admin_followup,
     admin_history,
     admin_pledges,
-    admin_report_emails,
     admin_roster_tick,
     admin_worklists,
 )
@@ -35,10 +34,6 @@ ROLE_FIRST = {
     "export directory": Capability.FAMILY_CODES,
     "export postal": Capability.FAMILY_CODES,
     "export family-timeline": Capability.CAMPAIGN_REPORT,
-    # Report emails' Send now (#1786): Send now is a background action.
-    "report-email send-now": Capability.BACKGROUND_WORK,
-    # Its confirm asks about a send after the campaign ends (#1786).
-    "report-email confirm": None,
     "census resolve": Capability.VIEW_CENSUS,
     "history remove": None,
     # Update ParishSoft's Update and Run again (#1755): an Administrator's,
@@ -88,7 +83,6 @@ LATER = (
     (admin_cli, "_input"),
     (admin_cli, "_request_key"),
     (admin_cli, "confirm"),
-    (admin_report_emails, "send_now_lines"),
     (family_maintenance, "clean_message"),
 )
 

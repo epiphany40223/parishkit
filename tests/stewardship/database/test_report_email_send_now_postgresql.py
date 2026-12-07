@@ -1,8 +1,8 @@
 """Send now of a report email, from Report emails' row action (#1786).
 
 An explicit, separately audited, idempotent Administrator request: the
-page's Send now (``report_email_views.report_email_send_now``) and
-``report-email send-now`` call ``report_email_manual.request_send_now``,
+page's Send now (``report_email_views.report_email_send_now``, also as
+``pk-admin post`` submits it) calls ``report_email_manual.request_send_now``,
 whose database guard checks the report's current revision and that no
 other send of it is still being prepared or delivered.
 """

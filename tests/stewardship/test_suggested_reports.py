@@ -4,7 +4,7 @@
 suggested Family schedules (report-emails spec, "Suggested report
 emails"): each not yet named by a report of the campaign, ticked when
 drawn, with a time required only while ticked. A ticked row becomes a
-``report-email preview`` ``create`` entry whose values are the starting
+``create`` entry of ``report_email_changes`` whose values are the starting
 point's with the typed time in the campaign's zone.
 """
 
@@ -121,8 +121,8 @@ def test_each_ticked_report_is_its_starting_point_with_the_time(zone, typed, sto
     """A create entry per ticked row: the starting point plus the time.
 
     The time is typed in the browser's zone and stored in the campaign's;
-    the entry makes valid report values (``report_of``, as the
-    ``report-email preview`` command builds them).
+    the entry makes valid report values (``report_of``, as New report
+    email's ``create`` entry holds them).
     """
     assert VALUES["timezone"] == "America/New_York"
     ticked = form(

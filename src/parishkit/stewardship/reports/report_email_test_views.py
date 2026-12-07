@@ -83,7 +83,7 @@ def test_answer(request, service, actor, values, *, definition_id, landing):
     script's fetch gets JSON; a page's form post is redirected to
     ``landing`` once the test is queued.
     """
-    _row, preview, _created = request_test(
+    _row, preview = request_test(
         actor.identity,
         values,
         definition_id=definition_id,

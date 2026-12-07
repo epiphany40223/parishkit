@@ -40,7 +40,7 @@ The session commands (``login start``, ``login wait``, ``logout``,
 status command (``schedule show``) follows (PR 3), built on the read
 models of ``admin_reads``. The Home, go-live, Testing send, refresh,
 Background work, mail queue, mail control, Sent mail, mail halt and
-Report emails read commands were retired by #2780 in favour of ``pk-admin
+Report emails commands were retired by #2780 in favour of ``pk-admin
 get``/``post`` on their pages.
 The schedule change commands (``schedule preview`` and
 ``schedule confirm``, in ``admin_changes``) and ``config request show``
@@ -1954,83 +1954,6 @@ def report_data_to_fix(args, preamble, runtime, context):
     return read_data_to_fix(context["caller"], runtime)
 
 
-def report_email_send_test(args, preamble, runtime, context):
-    """Send a test of one report email to the caller, as its row does (#2036)."""
-    from .accounts.policy import Capability
-    from .admin_report_emails import send_test
-
-    # The role first (#1341): denied before any input or lookup.
-    _role_first(context, runtime, Capability.CONFIGURE)
-    return send_test(
-        context["caller"],
-        runtime,
-        args.report_id,
-        campaign_id=args.campaign,
-        request_key=_request_key(args, context),
-        context=context,
-    )
-
-
-def report_email_send_now(args, preamble, runtime, context):
-    """Send one report email now, as its row's Send now does (#1786).
-
-    The prompt repeats the row's dialog (its recipient count and, with the
-    open requests block, that it repeats requests earlier sends listed),
-    or ``--yes`` takes it, before a request key is made.
-    """
-    from .accounts.policy import Capability
-    from .admin_report_emails import send_now, send_now_lines
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime, Capability.BACKGROUND_WORK)
-    lines, revision = send_now_lines(
-        context["caller"], runtime, args.report_id, campaign_id=args.campaign
-    )
-    confirm(context, lines)
-    return send_now(
-        context["caller"],
-        runtime,
-        args.report_id,
-        campaign_id=args.campaign,
-        request_key=_request_key(args, context),
-        context=context,
-        revision=revision,
-    )
-
-
-def report_email_preview(args, preamble, runtime, context):
-    """Review a Pause, Resume, Delete or Skip of report emails (#1786)."""
-    from .admin_report_emails import CHANGES_LIMIT, preview
-
-    return preview(
-        context["caller"],
-        runtime,
-        args.campaign,
-        expected_version=args.expected_version,
-        changes=_input(args.changes, context, CHANGES_LIMIT),
-    )
-
-
-def report_email_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed report email change (#1786)."""
-    from .admin_report_emails import TOKEN_LIMIT
-    from .admin_report_emails import confirm as confirm_change
-
-    # The role first (#1341): denied before the token is read or anything
-    # is asked.
-    _role_first(context, runtime)
-    return confirm_change(
-        context["caller"],
-        runtime,
-        args.campaign,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-        # A send after the campaign's end is asked at the prompt, as the
-        # page's tick asks (decision 9); --yes answers it.
-        ask=lambda lines: confirm(context, lines),
-    )
-
-
 def _uuid(value):
     """A canonical UUID option value; anything else is a usage error."""
     from uuid import UUID
@@ -2918,60 +2841,6 @@ def _census_edit_options(parser):
     )
 
 
-def _report_email_options(parser):
-    """The campaign and report of ``report-email send-now`` and ``send-test``."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "report_id",
-        type=_uuid,
-        metavar="REPORT",
-        help="the report email's id, as pk-admin get report_emails shows it",
-    )
-
-
-def _report_email_preview_options(parser):
-    """Options of ``report-email preview``: the campaign, version and change."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the configuration version: the base_digest of the Report emails "
-        "page's forms (pk-admin get report_emails)",
-    )
-    parser.add_argument(
-        "--changes",
-        required=True,
-        help=(
-            'the change document as JSON, {"changes": [ENTRY, ...]}: '
-            '{"operation": "create", "values": VALUES}, {"operation": "edit", '
-            '"id": REPORT, "values": VALUES}, or {"operation": '
-            '"pause|resume|delete|skip|unskip", "id": REPORT} (a skip or '
-            'unskip adds "sends": [SLOT, ...], the slot keys the Edit page\'s '
-            "send choices offer, each once); VALUES holds the stored values it sets "
-            "(name, subject, intro_html, intro_text, recipients, schedule, "
-            "as_of, blocks, content_required). Or - to read it from standard "
-            "input"
-        ),
-    )
-
-
-def _report_email_confirm_options(parser):
-    """Options of ``report-email confirm``: the campaign and the preview's token."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from report-email preview, or - for standard input",
-    )
-
-
-def _report_email_send_now_options(parser):
-    """Options of ``report-email send-now`` and ``send-test``: report and key."""
-    _report_email_options(parser)
-    _request_key_option(parser)
-
-
 def _pairing_options(parser):
     """Options of ``login start``; the wrapper passes the same ones."""
     parser.add_argument("--name", required=True, help="the session file's name")
@@ -3623,12 +3492,6 @@ def _report_specs():
     from .admin_exact_exports import ExactChange, ExactStatus
     from .admin_exports import ExportChange, ExportDownload, ExportStatus
     from .admin_limitations_export import LimitationsExport
-    from .admin_report_emails import (
-        ReportEmailConfirm,
-        ReportEmailPreview,
-        ReportEmailSendNow,
-        ReportEmailSendTest,
-    )
     from .admin_report_reads import (
         ComparisonReport,
         FinancialReport,
@@ -3873,59 +3736,6 @@ def _report_specs():
             options=(_export_family_timeline_options,),
             request_key=True,
             fresh_gated=True,
-            prompts=True,
-        ),
-        # Report emails (#1786). #2780 retired their reads; these stay while
-        # the list's Send a test to me, Send now, Pause and Resume, and New's
-        # recipients and blocks, are chosen through a script that pk-admin
-        # post cannot run.
-        CommandSpec(
-            "report-email send-test",
-            "Send yourself a test of one report email, as its Send a test to me does.",
-            report_email_send_test,
-            "full",
-            True,
-            ReportEmailSendTest.field_names(),
-            8,
-            options=(_report_email_send_now_options,),
-            request_key=True,
-            audit_event="report_email_test_sent",
-        ),
-        CommandSpec(
-            "report-email send-now",
-            "Send one report email now, as its Send now does.",
-            report_email_send_now,
-            "full",
-            True,
-            ReportEmailSendNow.field_names(),
-            8,
-            options=(_report_email_send_now_options,),
-            request_key=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "report-email preview",
-            "Review a new report email, an edit, a pause, resume, deletion or "
-            "skipped send of report emails.",
-            report_email_preview,
-            "full",
-            False,
-            ReportEmailPreview.field_names(),
-            8,
-            options=(_report_email_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "report-email confirm",
-            "Confirm a reviewed report email change. A change that makes a "
-            "report send after the campaign ends asks first; --yes answers it.",
-            report_email_confirm,
-            "full",
-            True,
-            ReportEmailConfirm.field_names(),
-            8,
-            options=(_report_email_confirm_options,),
             prompts=True,
         ),
         # The aggregate report reads (PR 8c, ``admin_report_reads``).

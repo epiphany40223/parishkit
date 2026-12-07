@@ -888,7 +888,7 @@ def test_an_unknown_outcome_names_the_request_to_read(monkeypatch):
 )
 def test_the_digest_entries_are_gone(entry):
     """A digest's ``skip`` and ``comparison`` left with the digests (#1786):
-    report emails are changed with ``report-email preview``."""
+    report emails are changed on their own pages."""
     with pytest.raises(ValueError, match="not valid"):
         admin_changes.parse_changes(json.dumps({"schedules": [entry]}))
 

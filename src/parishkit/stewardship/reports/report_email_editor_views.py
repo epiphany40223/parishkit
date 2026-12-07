@@ -17,7 +17,7 @@ The report-emails spec ("New and Edit report email", "Review and Apply",
   form in the shared review dialog: a field the server refuses answers this
   page again with the errors (400), and an accepted review the dialog's
   fragment, built and signed by ``report_email_changes.build_review`` with
-  the ``create`` or ``edit`` entry ``report-email preview`` takes too.
+  a ``create`` or ``edit`` entry.
 - ``action=skip_preview`` and ``action=unskip_preview`` (Skip selected
   sends and Send selected sends, from the Next sends table, each naming
   one or more ``send`` slot keys) and ``action=delete_preview`` (Delete)

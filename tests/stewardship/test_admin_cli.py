@@ -108,12 +108,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "export roster",
         "report source-form",
         "report data-to-fix",
-        # Report emails (#1786), which replaced the digest commands; their
-        # reads were retired by #2780.
-        "report-email send-test",
-        "report-email send-now",
-        "report-email preview",
-        "report-email confirm",
         "export financial",
         "export information",
         "export ministry",
@@ -239,8 +233,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert options["--state"]["required"]
     assert options["--state"]["choices"] == ["closed", "open"]
     assert not options["--message"]["required"]
-    # Send now asks at the prompt (#1786).
-    assert entries["report-email send-now"]["prompts"]
     for name in reads:
         # Read-only status: any session, no state change, no watch.
         assert entries[name]["scope"] == "read_only", name
@@ -411,15 +403,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     }
     assert ministry["--requests"]["choices"] == ["join", "leave"]
     assert "fact_set_id" in entries["report participation"]["result_fields"]
-    # Report emails (#1786): Send now is a keyed change that needs a
-    # full-scope session and --yes, its dialog's question.
-    # Send a test to me (#2036) is a keyed, full-scope change, with no prompt:
-    # it sends only to the caller.
-    test = entries["report-email send-test"]
-    assert test["scope"] == "full" and test["changes_state"]
-    assert test["request_key"] and not test["prompts"]
-    assert test["audit_event"] == "report_email_test_sent"
-    assert test["arguments"] == ["REPORT"]
     # The Family-level exports: full-scope, keyed changes that create an
     # export record (fetched with export fetch), never a search option.
     # The campaign archive (#1018 part (a)) is the same kind of keyed,
@@ -443,18 +426,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         options = {option["name"]: option for option in entry["options"]}
         assert options["--format"]["choices"] == ["csv", "xlsx", "pdf"], name
         assert options["--timezone"]["required"] and "--search" not in options
-    manual = entries["report-email send-now"]
-    assert manual["scope"] == "full" and manual["changes_state"]
-    assert manual["request_key"] and manual["prompts"]
-    assert manual["audit_event"] == "admin_cmd_report_email_send_now"
-    assert manual["arguments"] == ["REPORT"]
-    assert manual["result_fields"] == ["created", "request_key", "report_id", "task"]
-    assert "--yes" in {option["name"] for option in manual["options"]}
-    change = entries["report-email confirm"]
-    assert change["scope"] == "full" and change["changes_state"]
-    assert change["audit_event"] == "admin_cmd_report_email_confirm"
-    preview = entries["report-email preview"]
-    assert preview["expected_version"] and not preview["changes_state"]
     # census resolve: a Census changes row's Record outcome, keyed and
     # versioned, full scope, not fresh-gated, as its page asks for no recent
     # sign-in. Every outcome can be undone now (#1840), so nothing asks,
@@ -612,9 +583,6 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_export_exact_cancel",
         "admin_cmd_export_exact_retry",
         "admin_cmd_export_family_timeline",
-        # report-email send-now and confirm (#1786).
-        "admin_cmd_report_email_send_now",
-        "admin_cmd_report_email_confirm",
         # census resolve: a Census changes row's Record outcome (#528).
         "admin_cmd_census_resolve",
         # census review: an Automatic row's Review (#528, ADM-09).
@@ -671,6 +639,10 @@ RETIRED_EVENTS = (
     "admin_cmd_send_stop_confirm",
     "admin_cmd_send_rest_confirm",
     "admin_cmd_system_mail_clear",
+    # report-email send-now and confirm (#1786), retired once the Report
+    # emails list and editor post as drawn (#2779 slice 2g).
+    "admin_cmd_report_email_send_now",
+    "admin_cmd_report_email_confirm",
 )
 
 

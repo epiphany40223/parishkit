@@ -234,15 +234,14 @@ SITES = {
             "reports/timeline_views.py",
         },
     ),
-    # A report email's Send now (#1786): Report emails' row action and
-    # ``report-email send-now``.
+    # A report email's Send now (#1786): Report emails' row action.
     "reports/report_email_manual.py::request_send_now": site(
         "report_email_prepare",
         WEB,
-        {"reports/report_email_views.py", "admin_report_emails.py"},
+        {"reports/report_email_views.py"},
     ),
-    # Send a test to me (#2036): Report emails' row action, the editor's
-    # button and ``report-email send-test``, through request_test.
+    # Send a test to me (#2036): Report emails' row action and the editor's
+    # button, through request_test.
     "reports/report_email_test.py::_queue": site("report_email_test", WEB),
     # Finishing setup's Load again (#2506): a retry of the failed final load,
     # which SQL admits from web only as that retry (frozen file 0205).

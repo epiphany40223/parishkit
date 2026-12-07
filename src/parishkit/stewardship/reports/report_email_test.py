@@ -1,8 +1,8 @@
 """Send a test to me: one copy of a report email to its Administrator (#2036).
 
-The report-emails spec's "Send a test to me". The Report emails row action,
-the editor's button (``report_email_test_views``) and ``pk-admin
-report-email send-test`` call ``request_test``: the report (or the editor's
+The report-emails spec's "Send a test to me". The Report emails row action
+and the editor's button (``report_email_test_views``, also as ``pk-admin
+post`` submits them) call ``request_test``: the report (or the editor's
 unsaved form) is drawn as Preview draws it (``report_email_preview_views
 .draw``), and one ``ReportEmailTest`` keeps that email with its
 ``report_email_test`` task, under the work lock. Its database guard (frozen
@@ -137,25 +137,6 @@ def pending(actor_id, definition_id):
     ).exists()
 
 
-def _replayed(request_id, actor_id, definition_id):
-    """The test an earlier call with this request key made, or None.
-
-    Its bindings only: web may not read a test's address or email again.
-    The key names one Administrator's test of one report.
-    """
-    previous = (
-        ReportEmailTest.objects.only("id", "requested_by_id", "definition_id", "mode")
-        .filter(pk=request_id)
-        .first()
-    )
-    if previous is not None and (previous.requested_by_id, previous.definition_id) != (
-        actor_id,
-        definition_id,
-    ):
-        raise ValueError("The report email test key is already bound.")
-    return previous
-
-
 def _refused(error):
     """Whether the database refused the test (its guard or one-pending index)."""
     return isinstance(error, IntegrityError) and getattr(
@@ -163,15 +144,15 @@ def _refused(error):
     ) in {"23514", "23505"}
 
 
-def request_test(actor_id, values, *, definition_id, request_id=None, scope=None):
+def request_test(actor_id, values, *, definition_id, scope=None):
     """Draw ``values`` now and queue one test of it to its Administrator.
 
     ``definition_id`` is the saved report's id (None for an unsaved New
-    form); ``request_id`` the request's id (the command line's request key;
-    a new one otherwise). ``scope`` is the caller's command scope (a context
-    manager that rechecks the session around the write), or None. Returns
-    ``(row, preview, created)``; a replayed ``request_id`` returns its
-    test with ``preview`` None. Raises the Preview refusals
+    form). ``scope`` is the caller's command scope (a context manager that
+    rechecks the session around the write), or None. Returns ``(row,
+    preview)``; each call is a new request, since the retired
+    ``report-email send-test`` took the only request key (#2780). Raises
+    the Preview refusals
     (``UserFacingMissing``), ``UserFacingStale`` while a test of the report
     is pending and ``UserFacingUnavailable`` while Production mail is paused
     or the campaign has ended. Nothing is written before the compile.
@@ -185,10 +166,7 @@ def request_test(actor_id, values, *, definition_id, request_id=None, scope=None
         definition_id is None or isinstance(definition_id, UUID)
     ):
         raise ValueError("A report email test requires canonical identities.")
-    request_id = request_id or uuid4()
-    previous = _replayed(request_id, actor_id, definition_id)
-    if previous is not None:
-        return previous, None, False
+    request_id = uuid4()
     with read_transaction():
         system = SystemConfiguration.objects.select_related(
             "active_configuration__parish", "current_campaign__active_configuration"
@@ -201,21 +179,15 @@ def request_test(actor_id, values, *, definition_id, request_id=None, scope=None
     try:
         with scope or nullcontext(), work_transaction():
             row = _queue(actor_id, definition_id, request_id, preview, campaign.pk)
-    except (IntegrityError, UserFacingStale) as error:
-        # A concurrent call with the same request key made it first (its
-        # test is pending under the lock, or its key is taken): this call is
-        # that test's replay, not a second test.
-        previous = _replayed(request_id, actor_id, definition_id)
-        if previous is not None:
-            return previous, None, False
-        if isinstance(error, UserFacingStale):
-            raise
+    except IntegrityError as error:
+        # A concurrent test of the report made it first: the guard or the
+        # one-pending index refused this one.
         if _refused(error) and pending(actor_id, definition_id):
             raise UserFacingStale(
                 PENDING, fix=PENDING_FIX, reason="test_pending"
             ) from None
         raise
-    return row, preview, True
+    return row, preview
 
 
 def _queue(actor_id, definition_id, request_id, preview, campaign_id):

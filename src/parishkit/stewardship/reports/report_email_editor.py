@@ -291,8 +291,8 @@ def leader_addresses(users):
 def recipient_entries(entries, users):
     """Check a report's recipient entries against the portal ``users`` now.
 
-    The one recipient check of the page and ``report-email preview``
-    (``value_problems``). A ``user`` must be an Administrator or Staff user
+    The one recipient check of the page and the campaign wizard's suggested
+    reports (``value_problems``). A ``user`` must be an Administrator or Staff user
     now; a ``group`` is All Administrators or All Staff; an ``address`` is
     one valid address, stored in lower case. An address that is a current
     user's own (compared without regard to letter case) is that user's
@@ -801,7 +801,8 @@ def one_time_due(schedule, zone):
 # (``report_values.PARTS``): the field it is shown at (None: the page's
 # summary only), its problem in plain words and its code. On the page only
 # the subject and introduction can fail here, every other value being built
-# from checked fields; a ``report-email preview`` document can fail any.
+# from checked fields; a change built elsewhere (the campaign wizard's
+# suggested reports) is checked the same way.
 PART_PROBLEMS = {
     "form": (
         None,
@@ -875,7 +876,8 @@ def name_taken(name, others):
 def value_problems(values, *, saved, others, users, campaign, now, sent):
     """What keeps one report's complete values from being saved.
 
-    The checks the page and ``report-email preview`` share, each as
+    The checks the page and the campaign wizard's suggested reports share,
+    each as
     ``(field, coded ValidationError)``: the recipients against the portal
     ``users`` now (``recipient_entries``, which also stores a current
     user's address as that user, so it updates ``values["recipients"]`` in
