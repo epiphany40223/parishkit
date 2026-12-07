@@ -1062,10 +1062,11 @@ runtimes, through the web's own startup step
 (`runtime_web.install_request_runtimes`): the authority runtime and the
 Family runtime, whose keyrings are the web's `general_encryption`,
 `family_code_mac` and `token_public` rings. No sign-in limiter is
-assembled: the few Admin actions that consult one, such as Open form's
-hand-off and user name suggestions, answer as in a limiter outage (their
-503, exit 3). The Family directory and a Family's timeline decrypt codes
-with them, and a Family email's retry or resend (#682) seals with them.
+assembled: the few Admin actions that consult one, such as user name
+suggestions, answer as in a limiter outage (their 503, exit 3); Open
+form's hand-off, which also consults it, is [excluded](#excluded-pages).
+The Family directory and a Family's timeline decrypt codes with them, and
+a Family email's retry or resend (#682) seals with them.
 They are read at admission and checked against the web's published
 receipts the same way (exit 2 when one differs or cannot be read, for
 example during a rotation of these rings). A rotation holding the
@@ -2293,11 +2294,16 @@ reason (`AUTO-R-002`):
 - **Campaign purge**, when it lands: it stays a guarded Admin web workflow
   with no console equivalent, as the
   [architecture](../architecture/spec.md#public-interfaces) requires.
-- **Any route that answers with a secret or token** (`AUTO-R-019`):
-  #2779 confirms that no `admin:` route does so today; one that ever does
-  is excluded, with no exception (the Administrator's decision of
-  2026-12-06 in the top-level
-  [decided points](../../automation/spec.md#decided-points)).
+- **Any route that answers with a secret or token** (`AUTO-R-019`), with
+  no exception (the Administrator's decision of 2026-12-06 in the
+  top-level [decided points](../../automation/spec.md#decided-points)):
+  automation never retrieves a secret. #2779 found one: Open form's
+  hand-off (`family_open_form`, #529), a browser-only action whose answer
+  is a one-use secret that the browser redeems to open the Family form.
+  Every read of it and post to it is refused, so the Open form buttons of
+  the Family directory and a Family's timeline cannot be used from the
+  command line, and `pages` lists it as returning a secret or token. A
+  route that ever does so is named here too.
 
 Restore release, reopen, archive and return to Testing have no pages yet;
 each workflow's own specification decides whether its final confirmation

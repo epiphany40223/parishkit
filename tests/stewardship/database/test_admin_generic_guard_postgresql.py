@@ -445,6 +445,14 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
     records = [record.getMessage() + repr(vars(record)) for record in caplog.records]
     assert [fact for text in records for fact in facts if mentions(text, fact)] == []
 
+    # The directory's Open form buttons target the hand-off, which is
+    # excluded as answering with a one-use secret (AUTO-R-019).
+    targets = {
+        (form.get("target") or {}).get("page")
+        for form in _forms(documents[("family_directory", ())])
+    }
+    assert "family_open_form" in targets and routes["family_open_form"].secret
+
     # Nothing failed unexpectedly, and the data reaches every page and
     # status read of the set, but those listed as unreached.
     assert failures == []

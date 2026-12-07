@@ -258,6 +258,25 @@ def test_a_route_that_reveals_a_secret_is_always_excluded(monkeypatch):
             command.route("index", reading=reading)
 
 
+def test_open_forms_hand_off_is_excluded_as_returning_a_secret():
+    """Open form's hand-off answers with a one-use secret a browser redeems,
+    so it is never read or posted to and ``pages`` lists why (AUTO-R-019;
+    the spec's "Excluded pages")."""
+    from parishkit.automation import cli as shared
+    from parishkit.automation import errors
+
+    adapter = admin_automation.StewardshipAdapter()
+    routes = {route.name: route for route in adapter.routes()}
+    route = routes["family_open_form"]
+    assert route.secret
+    assert route.listing()["excluded"] == "returns a secret or token"
+    command = object.__new__(shared.Command)
+    command.routes = routes
+    for reading in (True, False):
+        with pytest.raises(errors.Excluded):
+            command.route("family_open_form", reading=reading)
+
+
 def test_secret_fields_are_declared_on_real_routes_with_the_pages_limits():
     """The key and the backup key's public key and code take only --secret,
     under the tags and limits the host wrapper's secret_row names (AUTO-R-011;
