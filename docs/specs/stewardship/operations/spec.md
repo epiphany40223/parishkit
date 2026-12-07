@@ -142,7 +142,7 @@ MAC keys already escrowed are kept until every retained backup that still
 holds [retired rehearsal reservations](../architecture/spec.md#retired-rehearsal-credentials)
 has aged out.
 
-Scheduled, operator-requested, and purge-triggered application backups are
+Scheduled and operator-requested application backups are
 claimed only by `backup-worker` through its dedicated queue. The web and general
 worker may create an authorized durable backup TaskRun but never receive target
 credentials or the data-backup key. The backup worker cannot claim source,
@@ -161,7 +161,7 @@ logs. Normal application services cannot invoke this profile.
 
 ### Secret escrow recovery verification
 
-Before approving an exceptional purge, an authorized operator uses an isolated
+To verify escrow, an authorized operator uses an isolated
 off-host recovery environment to retrieve and verify the selected data backup
 and matching escrow bundle. Using independently held recovery private material,
 the operator verifies that the bundle decrypts, contains every credential/key
@@ -176,8 +176,10 @@ of backup/bundle references and manifest digests, required credential/key and
 recovery-key fingerprints, completion time, and pass/fail. It never prints key
 values, decrypted records, or credentials; temporary plaintext follows the
 isolated recovery environment's restrictive storage and cleanup procedure.
-The Admin records successful evidence through the
-[purge workflow](../admin-portal/spec.md#campaign-purge).
+The retired campaign purge design had the Admin record this evidence in the
+portal; with one campaign per installation and no purge
+([One campaign per installation](../spec.md#one-campaign-per-installation)),
+the summary stays with the operator.
 Normal web/worker/backup services receive neither recovery private material nor
 permission to invoke the escrow profile. The application checks manifest
 binding and freshness, while trusting the named operator's attestation of the
@@ -1945,7 +1947,7 @@ uploader since its contract release, #235, so the backup profile, which
 reads the whole credentials tree and all database data, no longer has the
 application egress v1 accepted for it), and the
 consistent manifests, isolated
-backup-worker routing, purge-triggered backup, revalidation, escrow workflow
+backup-worker routing, revalidation, escrow workflow
 and key rotation described here are deferred past the launch. In their
 place, an Administrator may replace the public key new backups are sealed to,
 after proving they hold its private key, as the
@@ -1956,9 +1958,8 @@ made and proved with `openssl`, and the sealed file format are below under
 [Backup encryption key](#backup-encryption-key) and
 [Sealed backup files](#sealed-backup-files).
 
-The application provides a shared backup service invoked by its scheduled task,
-operator command, or guarded campaign-purge web workflow, or for a request
-an Administrator makes on the
+The application provides a shared backup service invoked by its scheduled task
+or operator command, or for a request an Administrator makes on the
 [System health](../admin-portal/spec.md#take-a-backup-now) page. Each
 invocation
 creates one consistent backup set containing:
@@ -2001,16 +2002,10 @@ applied `(app, name)` migration set, read in the backup's own session under
 the shared startup lease
 ([#608](https://github.com/epiphany40223/parishkit/issues/608)).
 
-The purge web action can enqueue this service only for an Admin-owned
-PurgeRequest that has reached quiescence. The web process never receives backup
-credentials or performs the backup inline; `backup-worker` reads the existing
-credential reference. Purge-triggered backups follow ordinary
-retention and are additionally referenced immutably by the PurgeRequest.
-The same isolated service supports guarded revalidation of the selected backup
-without creating a new backup or resetting retention, as defined by the
-[purge workflow](../admin-portal/spec.md#campaign-purge). Verification failures
-are recorded durably with sanitized diagnostics; no backup credentials or
-decrypted contents are returned to the web process.
+The web process never receives backup credentials or performs the backup
+inline; `backup-worker` reads the existing credential reference. Verification
+failures are recorded durably with sanitized diagnostics; no backup
+credentials or decrypted contents are returned to the web process.
 
 ### Backup encryption key
 
@@ -3103,10 +3098,6 @@ holds the details and what the drill changed in the procedure; a
 replacement or drill host then needed a registry login for `pk-restore`'s
 image pull, which the package's change to public on 2026-11-29 removed.
 
-Campaign purge accepts only the verified, post-quiescence backup created for
-that PurgeRequest. Ordinary scheduled backup references never satisfy purge
-readiness.
-
 ## Temporary retention and housekeeping
 
 Generated export files are point-in-time: they are kept only for a short
@@ -3170,8 +3161,10 @@ unrestricted generic cache cleanup. This is an explicit exception for disposable
 derived calculations, not a change to source/submission or pinned-report
 retention.
 
-Live campaign data otherwise remains indefinitely until the Admin web purge
-defined by the [Admin specification](../admin-portal/spec.md#campaign-purge).
+Live campaign data otherwise remains for the installation's life. There is no
+campaign purge: an installation runs one campaign and is taken down after its
+archive workbook is downloaded
+([One campaign per installation](../spec.md#one-campaign-per-installation)).
 
 ### Point-in-time exports
 
@@ -3997,9 +3990,8 @@ Required suites include:
 - recovery tests for close-before-start delivery when both boundaries are
   overdue, atomic ordered restore catch-up, and re-emission of lost broker
   hints for already-existing due records without redispatching unknown mail;
-- purge/successor exclusion tests covering every nonterminal request state,
-  creation/confirmation/claim races, and permitted successor creation after
-  successful purge despite its retained tombstone gate;
+- second-campaign refusal tests proving that no draft can be created while
+  the deployment has a current campaign;
 - report security tests for non-identifying cursors, requester/scope reuse,
   application-only file serving, and owner-only storage without a proxy mount;
 - outbox tests for paused direct receipts without schedule membership, durable
@@ -4177,11 +4169,10 @@ At minimum, end-to-end tests demonstrate:
    deployment startup with Family access gated, restricted maintenance refresh/
    test-send/hold work while ordinary work remains blocked, and atomic Admin-
    approved release of restored `draft`, future `scheduled`, current `active`,
-   expired-to-`closed`, already `closed`, archived-current-pointer, historical
-   archived, purged, and no-current cases. The results exactly match the Admin
-   restore mapping: in particular, archived-current preserves its pointer and
-   Production until separate Return to Testing, while interrupted purge state
-   blocks release pending explicit recovery.
+   expired-to-`closed`, already `closed`, and no-current cases, matching the
+   Admin restore mapping. (The archived and purge cases are retired with
+   archive and purge, #145; the mapping keeps them only while the database
+   admits those states.)
    First-Admin setup additionally proves that watchdog/expiry cleanup
    prevents a late worker from restoring discarded staging. A simulated two-hour overrun is treated as a failed/stuck import and
    leaves redacted diagnostic correlation for operator investigation.
@@ -4229,22 +4220,13 @@ At minimum, end-to-end tests demonstrate:
    continued live submission and held receipts, pre-provider race checks,
    atomic coalescing/resume, and post-close held-message resolution.
 9. Closed campaign explicit reopen directly to `active`, atomic access-token/
-   Production activation, no replay of work skipped while closed, archive,
-   guarded post-archive return to Testing, denial of successor draft before
-   both steps complete (successor drafts are now refused outright in the Admin
-   portal, per the
-   [navigation decisions](../admin-portal/spec.md#navigation-decisions)), guarded unarchive to `closed`, and denial of unarchive
-   after purge preparation begins.
-10. Web purge blocked for every non-archived campaign, stale backup, or wrong
-    confirmation; atomic gate acquisition; concurrent admission rejection;
-    cancellation of queued/retrying work; drain/reconciliation of running and
-    externally uncertain work; post-quiescence inventory/backup freshness;
-    durable preparation/resumption/cancellation; request/Campaign state
-    consistency; gate release only on cancellation/pre-delete failure; atomic
-    worker-claim recheck; pre-delete rollback; successful resumable batched
-    purge and atomic visible tombstone transition; interrupted-batch recovery;
-    retryable database/file cleanup; retained parish-owned audit of read-only
-    report access without inventory invalidation; and failure notification.
+   Production activation, no replay of work skipped while closed, and refusal
+   of any second campaign
+   ([One campaign per installation](../spec.md#one-campaign-per-installation)).
+10. Retired: campaign purge, with archive, unarchive and Return to Testing, left
+    the design with the single-campaign decision
+    ([One campaign per installation](../spec.md#one-campaign-per-installation));
+    the number is kept so later scenarios keep theirs.
 
 ## CI and local validation
 

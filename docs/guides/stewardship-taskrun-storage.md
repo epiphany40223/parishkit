@@ -1,7 +1,7 @@
 # Stewardship TaskRun storage foundation
 
 This delivers DAT-01.05's base record/claim metadata and retry-chain foundation.
-The [data contract](../specs/stewardship/data/spec.md#job-outbox-audit-and-purge-records)
+The [data contract](../specs/stewardship/data/spec.md#job-outbox-and-audit-records)
 and [canonical task transitions](../specs/stewardship/background-processing/spec.md#durable-scheduling-and-task-execution)
 remain authoritative. [Task evidence](../tasks/stewardship/data.md#dat-01-storage-conventions-and-base-records)
 and [review milestones](../tasks/stewardship/milestones.md#taskrun-storage-increment)

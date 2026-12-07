@@ -15,11 +15,10 @@ application necessarily differs, as called out below.
 
 ## Goals and boundaries
 
-One deployment serves exactly one parish. It supports many archived historical
-annual campaigns, but exactly one campaign at a time is treated as the current
-campaign through preparation, execution, close, and reconciliation. A
-successor cannot be created until the current campaign is archived and the
-deployment has completed the guarded return to Testing. A campaign may enable
+One deployment serves exactly one parish and runs exactly one campaign, for
+its whole life, through preparation, execution, close, and reconciliation
+(see [One campaign per installation](#one-campaign-per-installation)). A later
+campaign is a fresh installation. A campaign may enable
 any combination of census, Ministry stewardship, and financial stewardship,
 with at least one enabled.
 
@@ -59,7 +58,7 @@ Implementation tracking: [plans](../../plans/stewardship/README.md) and
 - [Data and reconciliation](data/spec.md): durable records, snapshots, campaign
   lifecycle, merge rules, and ParishSoft publication.
 - [Administration portal](admin-portal/spec.md): login, setup, configuration,
-  authorization, workflows, activity indicators, logs, and purge.
+  authorization, workflows, activity indicators, and logs.
 - [Parishioner portal](parishioner-portal/spec.md): Family access, data-entry
   flow, validation, submission, and repeat visits.
 - [Background processing](background-processing/spec.md): polling, mail,
@@ -147,7 +146,6 @@ including everything below it
 | Resolve unsupported census work | Yes | Yes | No | Submit own proposals |
 | Review/edit/publish API-writable census work | Yes | View only | No | No |
 | View system/audit logs | Yes | No | No | No |
-| Purge an archived campaign | Yes, guarded workflow | No | No | No |
 
 "Read-only" for Staff and Ministry leaders therefore has explicit operational
 exceptions: Staff may maintain follow-up/manual-resolution state, and assigned
@@ -156,21 +154,17 @@ allows editing a Family submission or configuration.
 
 ## Campaign lifecycle
 
-A campaign has `draft`, `scheduled`, `active`, `closed`, `archived`, `purging`,
-`purge_cleanup_failed`, and `purged` states. State transitions are explicit and
-audited, although entering `active` and `closed` is driven by the configured
-local dates once the campaign is live. The sole portal exception is a Testing
-rehearsal against the current `draft` campaign during that campaign's resolved
-date interval; it does not change lifecycle state or admit Production
-background work.
+A campaign moves through `draft`, `scheduled`, `active` and `closed`. State
+transitions are explicit and audited, although entering `active` and `closed`
+is driven by the configured local dates once the campaign is live. The sole
+portal exception is a Testing rehearsal against the current `draft` campaign
+during that campaign's resolved date interval; it does not change lifecycle
+state or admit Production background work.
 
 1. **Draft**: configuration is editable and Testing mode is mandatory. Creation
    must satisfy the complete
-   [authoritative database guard](data/spec.md#campaign), including exclusion
-   of every nonterminal purge request, not just purge lifecycle states.
-   The prior campaign
-   must be archived and the Admin must explicitly return the deployment to
-   Testing.
+   [authoritative database guard](data/spec.md#campaign); the portal offers it
+   only while the deployment has never had a campaign.
 2. **Scheduled**: Production readiness has passed, but the local start date has
    not arrived. An Admin may use the guarded pre-start withdrawal workflow to
    return it to `draft` and Testing.
@@ -180,38 +174,15 @@ background work.
    `closed`; portal submissions and scheduled sends at exactly that instant are
    rejected.
 4. **Closed**: Family access is denied, but reporting and reconciliation remain
-   available.
-5. **Archived**: the campaign is retained and read-only except for permitted
-   workflow notes, guarded return to `closed`, and the guarded purge operation.
-6. **Purging**: an archived campaign has entered the irreversible guarded purge
-   job and is inaccessible except for Admin purge status.
-7. **Purge cleanup failed**: database-owned campaign data is no longer visible,
-   but generated-file cleanup needs an idempotent retry. The campaign cannot be
-   restored to an earlier lifecycle state.
-8. **Purged**: only the non-sensitive tombstone and purge audit metadata remain.
+   available. Apart from reopen (below), `closed` is the last state: the
+   campaign stays the current campaign, in Production, for the rest of the
+   installation's life.
 
-v1 builds the states through `closed`. Archive, unarchive, reopen, Return to
-Testing and purge are cut from v1
-([v1 launch scope](../../plans/stewardship/v1-launch.md#cut-from-v1), items 1
-and 2; [#527](https://github.com/epiphany40223/parishkit/issues/527)); the
-rules below keep their intended design, and the
-[campaign data model](data/spec.md#campaign) says what exists today.
-
-The only purge transitions are `archived` to `purging`; `purging` to `archived`
-only if the job fails before its first deletion batch commits; `purging` to
-`purged` or `purge_cleanup_failed`; and `purge_cleanup_failed` back through
-cleanup to `purged`. After irreversible deletion starts, the campaign remains
-inaccessible until cleanup succeeds.
-
-The only unarchive transition is `archived` to `closed`. It is permitted only
-while the Campaign is still exactly `archived` and is still the global current-
-campaign pointer, no other campaign is `draft`, `scheduled`, `active`, or
-`closed`, and it has no nonterminal `PurgeRequest` or conflicting campaign work.
-Once Return to Testing clears that pointer, the historical Campaign cannot be
-unarchived. The transition requires explicit
-confirmation and audit. It preserves the global mode and does not enable
-Family access or restart schedules; those effects require the distinct closed-
-campaign reopen workflow.
+Reopen is cut from v1
+([v1 launch scope](../../plans/stewardship/v1-launch.md#cut-from-v1), item 2;
+[#527](https://github.com/epiphany40223/parishkit/issues/527)); the rule below
+keeps its intended design, and the [campaign data model](data/spec.md#campaign)
+says what exists today.
 
 The only reopen transition is `closed` to `active`. The Admin proposes an
 extended closing date and passes the guarded readiness workflow; the end-date
@@ -242,8 +213,8 @@ when creating it, starting on the browser's zone (see the admin portal's
 [Create the campaign](admin-portal/spec.md#create-the-campaign), #1330).
 Admins may edit that campaign value while it remains `draft`. Production
 readiness resolves boundaries and future schedule instants from it and locks it
-for the remainder of the campaign's life, including closed, archived, and
-historical reporting. Changing the Parish time zone later affects only general
+for the remainder of the campaign's life, including after it closes and in
+its archive workbook. Changing the Parish time zone later affects only general
 presentation and subsequently created drafts; it never rebuckets or reschedules
 an existing campaign. A `scheduled` campaign must use Cancel go-live
 to return to `draft` before its timezone can change.
@@ -273,25 +244,12 @@ must pass the complete readiness workflow again. Reopening a closed campaign
 likewise requires readiness validation, explicit
 confirmation, and an audit event before its atomic transition to `active`.
 
-Successor-campaign preparation is intentionally sequential. The administration
-UI and server both enforce the complete
-[draft-creation guard](data/spec.md#campaign), including unfinished purge
-preparation as well as campaign lifecycle restrictions. The server checks it
-transactionally rather than relying on disabled controls. Closing a
-campaign stops Family access and live schedules but leaves it as the sole
-current campaign in Production while reporting and reconciliation finish. The
-Admin must resolve remaining campaign work, archive the campaign, and then use
-the guarded web workflow to return the deployment to Testing before creating a
-successor draft. Return to Testing opens the only exceptional-purge window; an
-Admin either completes the guarded purge then or defers it until the next
-campaign has also been archived and returned to Testing. Creating the successor
-draft closes that window. Archived campaigns remain available for historical
-reporting when not purged.
-
-In the Admin portal, successor drafts and historical-campaign reporting are
-superseded by the [navigation decisions](admin-portal/spec.md#navigation-decisions):
-the deployment moves to a single campaign (#145), and until then those
-controls are greyed out and refused by the server.
+Closing a campaign stops Family access and live schedules but leaves it as
+the sole current campaign in Production while reporting and reconciliation
+finish. The administration UI and server both enforce the complete
+[draft-creation guard](data/spec.md#campaign), so no second campaign can be
+created; the server checks it transactionally rather than relying on
+disabled controls.
 
 Temporarily stopping outgoing campaign email uses the Campaign's independent
 live-delivery pause, not a transition from Production to Testing. An active
@@ -299,13 +257,47 @@ campaign remains active, Family access/submissions remain live, and production
 messages are durably held until the guarded resume/coalescing workflow. Testing
 mode is reserved for draft preparation, pre-start Production withdrawal, or a
 deployment without a current Production campaign. A closed current campaign
-remains Production until archive and Return to Testing.
+remains Production.
 
 All configured Family mail times must fall within the open campaign interval
 and be chronological. Financial stewardship describes a period whose inclusive
 end date is the day before the first anniversary of its start. An overlap
 between campaign dates and that period is allowed only after a visible warning
 and Admin confirmation.
+
+### One campaign per installation
+
+The Administrator decided on 2026-12-06
+([#145](https://github.com/epiphany40223/parishkit/issues/145),
+[#143](https://github.com/epiphany40223/parishkit/issues/143)) that a
+Stewardship installation runs exactly one campaign, forever. It never runs one
+campaign and then a different one. A later campaign is a fresh installation:
+before the old installation is taken down, the Administrator downloads its
+[archive workbook](campaign-history/spec.md), and the new installation imports
+it as a past campaign for comparisons. Year-over-year comparisons come from
+those imported workbooks, never from an earlier campaign kept in the database.
+
+The earlier multi-campaign designs are retired: Copy campaign (cloning a
+campaign into a successor draft), archive and unarchive, Return to Testing
+after archive, successor drafts, historical-campaign reporting and campaign
+purge. Only Copy campaign reached the portal, as a greyed-out control the
+server refuses, and #145 removes it now. The others were never built as a
+portal page or command, and the close-out wizard
+([#527](https://github.com/epiphany40223/parishkit/issues/527)) no longer needs
+an in-place next campaign. Some code paths remain until #145 removes them
+after the current campaign and its close-out:
+
+- The database still admits the `archived`, `purging`, `purge_cleanup_failed`
+  and `purged` states, and its campaign transition guard still names archive,
+  unarchive and Return to Testing. Nothing creates those states. #145's
+  forward migration (PR D) narrows them.
+- Python lifecycle actions and branches for those states (#145 PR C, then
+  PR D) stay while the database admits the states.
+
+Reopening a closed campaign (above; cut from v1 and not built yet) and Cancel
+go-live are single-campaign operations and stay. The `campaign_id` columns and
+the current-campaign pointer also stay: Family code and link digests include
+the campaign id, so nothing rewrites it.
 
 ## End-to-end sequence
 
@@ -331,7 +323,8 @@ Publishing census changes in step 7 is not built yet (#528).
 7. Staff and assigned leaders perform follow-up while Admins review and publish
    supported census changes in batches.
 8. The campaign closes; remaining Ministry, financial, and unsupported census
-   work is exported/resolved and the campaign is archived.
+   work is exported/resolved, and the Administrator downloads the campaign's
+   archive workbook before the installation is taken down.
 
 ## Global presentation rules
 
@@ -372,9 +365,9 @@ particular, email links use opaque tokens rather than embedding the manual code
 in a URL;
 the manual code uses eight letters from a confusable-free alphabet rather than
 six alphanumeric characters to resist credential guessing; campaign history is
-retained; Staff has the named workflow-write exceptions; whole local days
-replace the earlier 12:01/11:59 wording; safety-critical operational
-notifications reach all current Admins instead of using the Testing-recipient
-override; parish-specific configuration is authoritative in versioned YAML with
-immutable PostgreSQL applied snapshots; and campaign purge is an Admin web
-workflow rather than an offline command.
+retained as imported archive workbooks; Staff has the named workflow-write
+exceptions; whole local days replace the earlier 12:01/11:59 wording;
+safety-critical operational notifications reach all current Admins instead
+of using the Testing-recipient override; parish-specific configuration is authoritative in versioned YAML with
+immutable PostgreSQL applied snapshots; and an installation runs one campaign,
+so there is no campaign purge.

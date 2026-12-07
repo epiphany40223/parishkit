@@ -364,7 +364,7 @@ publication outcomes; the earlier open checkpoint is superseded for this scope.
 Scope and dependencies: [DAT-09 work package](../../plans/stewardship/data.md#dat-09-publication-retention-and-purge-schema-behavior).
 
 - [ ] DAT-09.01 — Implement immutable publication plans and entity outcomes.
-- [ ] DAT-09.02 — Implement purge requests, backup/recovery evidence, gates, and checkpoints.
+- [ ] DAT-09.02 — Implement purge requests, backup/recovery evidence, gates, and checkpoints. (Retired: one campaign per installation, #145.)
 - [ ] DAT-09.03 — Implement source, Testing, and campaign retention services.
 - [ ] DAT-09.04 — Test publication/purge races, fencing, and recovery.
 

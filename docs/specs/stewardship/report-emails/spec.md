@@ -525,8 +525,8 @@ nothing about when they send.
 When the campaign closes, a report keeps sending as its schedule says. An
 archive ends every report: archive inventories and resolves report sends as
 [archive and post-close sends](#archive-and-post-close-sends) says, and no
-send is made for an archived campaign. Return to Testing and reopen follow
-the campaign lifecycle unchanged.
+send is made for an archived campaign. Reopen follows the campaign lifecycle
+unchanged.
 
 ### Catch-up, recovery and holds
 
@@ -644,6 +644,11 @@ Report sends use the shared machinery unchanged:
   work.
 
 ### Archive and post-close sends
+
+Archive is retired: an installation runs one campaign
+([One campaign per installation](../spec.md#one-campaign-per-installation)).
+The rules below matter only to the archive transition the database admits
+until #145 removes it, which nothing calls.
 
 Archive preparation and the scheduler share one inventory of report send
 obligations, replacing today's daily and weekly digest obligations in

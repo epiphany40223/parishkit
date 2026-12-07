@@ -177,7 +177,7 @@ Scope and dependencies: [ADM-06 work package](../../plans/stewardship/admin-port
 - [ ] ADM-06.01 — Build state-aware restore inventory, fresh-token preparation, and release.
 - [x] ADM-06.02 — Build delivery pause, resume, and post-close resolution.
 - [ ] ADM-06.03 — Build staged token preparation and guarded campaign reopen.
-- [ ] ADM-06.04 — Build archive, unarchive, Return, and obligation resolution.
+- [ ] ADM-06.04 — Build archive, unarchive, Return, and obligation resolution. (Retired: one campaign per installation, #145.)
 - [ ] ADM-06.05 — Test lifecycle races and durable post-close coverage.
 
 Evidence: The [delivery-pause acceptance](../../guides/stewardship-delivery-pause.md#acceptance-and-delivery-boundary)
@@ -295,6 +295,8 @@ Scope and dependencies: [ADM-09 work package](../../plans/stewardship/admin-port
 Evidence: Not started.
 
 ## ADM-10: Exceptional campaign purge web workflow
+
+Retired: an installation runs one campaign and has no campaign purge (#145).
 
 Scope and dependencies: [ADM-10 work package](../../plans/stewardship/admin-portal.md#adm-10-exceptional-campaign-purge-web-workflow).
 

@@ -194,8 +194,10 @@ action checks how long ago the Admin signed in; there is no step-up.
    active, background token-generation preparation/progress/retry/cancel,
    short pointer activation with pinned-input rechecks, future-only schedules,
    and no replay of skipped work.
-4. Implement archive eligibility, unarchive-to-closed guards, and the dedicated
-   post-archive Return to Testing workflow that clears the current pointer and
+4. (Retired: one campaign per installation, #145; archive, unarchive and
+   Return to Testing will not be built.) Implement archive eligibility,
+   unarchive-to-closed guards, and the dedicated post-archive Return to
+   Testing workflow that clears the current pointer and
    presents the purge-before-successor decision window. Inventory all receipt/
    digest obligations, including unmaterialized future slots, and provide
    explicit reasoned skip resolutions with coverage preview and safe work
@@ -316,10 +318,14 @@ evidence on #528, a reviewed change replacing the gateway's
 
 ### ADM-10: Exceptional campaign purge web workflow
 
+Retired: an installation runs one campaign and has no campaign purge
+(#145, [One campaign per installation](../../specs/stewardship/spec.md#one-campaign-per-installation)).
+The steps below are kept as a record and will not be built.
+
 1. Build `/admin/operations/purge/` eligibility selection and durable request
    resume/cancel/status UI; require completed Return to Testing, a null current
    pointer, and the canonical
-   [purge eligibility guard](../../specs/stewardship/data/spec.md#job-outbox-audit-and-purge-records).
+   [purge eligibility guard](../../specs/stewardship/data/spec.md#job-outbox-and-audit-records).
    Explain the recurring window without treating archived successors as blockers.
 2. Acquire the campaign work gate, show/cancel/drain conflicting work, reconcile
    external uncertainty, and record quiescence.

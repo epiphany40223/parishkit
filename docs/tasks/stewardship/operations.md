@@ -179,7 +179,7 @@ Scope and dependencies: [OPS-07 work package](../../plans/stewardship/operations
 - [ ] OPS-07.01 — Implement temporary retention and owner-only export storage.
 - [ ] OPS-07.02 — Implement separate protected source-snapshot and derived-fact compactors.
 - [ ] OPS-07.03 — Constrain cleanup to safe owned records and paths.
-- [ ] OPS-07.04 — Integrate gated Testing and exceptional purge cleanup.
+- [ ] OPS-07.04 — Integrate gated Testing and exceptional purge cleanup. (The purge part is retired: one campaign per installation, #145.)
 - [ ] OPS-07.05 — Test retention boundaries, permissions, paths, and races.
 
 Evidence: Not started.

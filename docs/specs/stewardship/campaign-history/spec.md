@@ -296,11 +296,11 @@ Nothing here changes the format; a file this system writes imports like any
 converted one, once its campaign is no longer the current one
 ([decision 5](#administrator-decisions)).
 
-Only the current campaign can be exported. Until the single-campaign model
-([#145](https://github.com/epiphany40223/parishkit/issues/145)) and the
-close-out wizard ([#527](https://github.com/epiphany40223/parishkit/issues/527))
-settle what happens to a finished campaign, the Administrator exports the
-final file before the next campaign is created.
+Only the current campaign can be exported. An installation runs one campaign
+([One campaign per installation](../spec.md#one-campaign-per-installation),
+[#145](https://github.com/epiphany40223/parishkit/issues/145)): the
+Administrator downloads the final file before the installation is taken down,
+and the fresh installation for a later campaign imports it.
 
 ### What the export reads
 
@@ -512,8 +512,9 @@ changes it:
    [#1398](https://github.com/epiphany40223/parishkit/issues/1398) replaced
    the earlier shared retention); the Drive folder keeps the file, as
    [decision 3](#administrator-decisions) holds for imports.
-7. **Which campaign:** only the current one (default) until #145 and #527;
-   the final file must be downloaded before the next campaign is created.
+7. **Which campaign:** only the current one, the installation's only
+   campaign (#145); the final file must be downloaded before the
+   installation is taken down.
 
 ## Import
 
@@ -1595,8 +1596,10 @@ Part (a), the [archive export](#archive-export), follows in its own slices
   before it). A final request is admitted by the SQL guard only for a
   closed or archived campaign; the stewardship year in its parameters is
   the Python rule's (`year_from_values`), not bound in SQL.
-- **A3. Close-out.** The #527 wizard's archive step, built with #527 (after
-  [#145](https://github.com/epiphany40223/parishkit/issues/145)).
+- **A3. Close-out.** Built with the #527 close-out wizard. Under the
+  single-campaign model
+  ([#145](https://github.com/epiphany40223/parishkit/issues/145)) it has no
+  archive step: it ends with the final file.
 
 ## Administrator decisions
 

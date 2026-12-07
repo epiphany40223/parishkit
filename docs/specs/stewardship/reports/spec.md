@@ -887,7 +887,7 @@ read every row.
 A Family counts once in a stage when, by the as-of instant:
 
 - **Invited:** an `initial`
-  [outbox message](../data/spec.md#job-outbox-audit-and-purge-records) to it
+  [outbox message](../data/spec.md#job-outbox-and-audit-records) to it
   in the mode was delivered (its finished instant).
 - **Link followed:** the
   [Family engagement record](../data/spec.md#family-engagement)'s
@@ -1394,9 +1394,9 @@ sign-in, and it sends a digest of the lines the table drew, so an answer
 with the same lines is empty and records nothing, while one with changed
 lines records the view with `automatic: true` in its context, as a
 report's automatic re-read does (#1620, #2197).
-The subject is a soft reference with no foreign key, so, like other report
-access audit, the event is outside the purge inventory (see
-[audit records](../data/spec.md#job-outbox-audit-and-purge-records)). The
+The subject is a soft reference with no foreign key, like other report
+access audit (see
+[audit records](../data/spec.md#job-outbox-and-audit-records)). The
 reads are a handful of small statements and none runs per row: the emails,
 form opens and submissions through their Family indexes, the skips through
 the campaign's invitation schedules, and the sign-ins, sign-outs and session
@@ -1658,8 +1658,8 @@ own code, link or session.
   current Production campaign once it has started and while it is
   `scheduled`, `active` or `closed`, whether or not the close has been
   processed yet. Testing mode, a campaign not yet started and an `archived`
-  (or later) campaign stay refused; the single-campaign interim has no
-  archive flow yet, so in practice the campaign stays closed. The form,
+  (or later) campaign stay refused; an installation runs one campaign and
+  has no archive flow, so in practice the campaign stays closed. The form,
   submit and receipt guards admit the closed campaign for that session only.
 - **Kept through the close.** Processing the close revokes every Family's own
   session, as before, but not a session Open form started
