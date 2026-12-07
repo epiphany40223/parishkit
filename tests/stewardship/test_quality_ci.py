@@ -514,8 +514,8 @@ def test_baseline_parts_balance_the_slow_baseline_cases():
     """The slowest baseline cases land in different parts, and the ordinary
     cases fill the others up to the same estimated seconds (#2508)."""
     slow = [
-        "tests/stewardship/test_participation_rendering.py::"
-        "test_annual_and_multi_year_documents_render_all_observations[3653]",
+        "tests/stewardship/test_quality_select.py::"
+        "test_real_suite_import_graph_traces_shared_test_helpers",
         "tests/stewardship/test_admin_error_codes.py::"
         "test_every_validation_error_the_tests_draw_has_a_code",
     ]

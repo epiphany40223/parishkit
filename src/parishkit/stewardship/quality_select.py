@@ -269,13 +269,18 @@ def import_graph(root):
     test module.
     """
     imported_by = {}
+    # The same helper modules are imported by hundreds of files, so each
+    # name's files are looked up once (17,000 lookups were 3,000 names).
+    files = {}
     try:
         for path in _python_files(root / "tests/stewardship"):
             source = path.relative_to(root).as_posix()
             for name in _imported_names(path, root):
                 if not name.startswith("tests."):
                     continue
-                for target in _module_files(root, name):
+                if name not in files:
+                    files[name] = _module_files(root, name)
+                for target in files[name]:
                     target = target.relative_to(root).as_posix()
                     if target != source:
                         imported_by.setdefault(target, set()).add(source)

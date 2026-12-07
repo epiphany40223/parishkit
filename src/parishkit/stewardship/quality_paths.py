@@ -183,22 +183,23 @@ def _imported_names(path, root):
     # __init__ is its own package.
     package = package[:-1]
     names = []
+    # One type test per node: this loop runs for every node of every test
+    # file, and under CI's coverage each extra line per node cost seconds
+    # (#2794). ast.parse makes nodes of exactly these classes.
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
+        kind = type(node)
+        if kind is ast.Constant:
+            if isinstance(node.value, str) and DOTTED.fullmatch(node.value):
+                names.append(node.value)
+        elif kind is ast.Import:
             names.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
+        elif kind is ast.ImportFrom:
             base = node.module or ""
             if node.level:
                 anchor = package[: len(package) - node.level + 1]
                 base = ".".join([*anchor, *([base] if base else [])])
             names.append(base)
             names.extend(f"{base}.{alias.name}" for alias in node.names)
-        elif (
-            isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and DOTTED.fullmatch(node.value)
-        ):
-            names.append(node.value)
     return names
 
 

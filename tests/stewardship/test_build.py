@@ -1289,18 +1289,30 @@ def is_type_checking(test):
 
 def code_nodes(nodes):
     """Every node under ``nodes`` that can run: ast.walk minus annotations
-    and ``if TYPE_CHECKING:`` blocks."""
+    and ``if TYPE_CHECKING:`` blocks.
+
+    A list, built without generators: the reach tests walk the whole
+    package twice, and under CI's coverage tracer every generator step
+    (ast.iter_fields, a generator expression, this function itself) is a
+    traced call. Built with generators, the first reach test in each baseline part
+    took about 35 s (#2794).
+    """
+    found = []
     stack = list(nodes)
     while stack:
         node = stack.pop()
-        yield node
-        for field, value in ast.iter_fields(node):
+        found.append(node)
+        for field in node._fields:
             if field in ("annotation", "returns"):
                 continue
             if field == "body" and is_type_checking(getattr(node, "test", None)):
                 continue
-            children = value if isinstance(value, list) else [value]
-            stack.extend(child for child in children if isinstance(child, ast.AST))
+            value = getattr(node, field, None)
+            if isinstance(value, list):
+                stack.extend([child for child in value if isinstance(child, ast.AST)])
+            elif isinstance(value, ast.AST):
+                stack.append(value)
+    return found
 
 
 def absolute_module(node, package):

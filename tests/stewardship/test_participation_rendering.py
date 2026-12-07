@@ -3,6 +3,7 @@
 import csv
 import io
 import math
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -369,9 +370,51 @@ def test_serialized_thread_rendering_is_deterministic():
     assert all(result == results[0] for result in results)
 
 
+def record_table_pages(monkeypatch, drawn=None):
+    """Record each PDF table page's row indices as ``participation_pdf`` draws it.
+
+    ``drawn``, when given, is the row indices whose pages get their table
+    drawn; every other table page keeps its frame (title, section and page
+    number) and is still saved into the file, but its table (heading row,
+    rows and rules) is not drawn. Laying out the text of every row of a
+    ten-year PDF (306 pages) was nearly all of this file's run time (#2794).
+    The skipped pages' cells differ from the drawn ones only in their dates
+    and counts, which ``daily_pdf_rows`` and ``table_pages`` still format,
+    wrap and paginate for every row; only a ``drawn`` of None (the annual
+    case) draws the table on every page in sequence. The returned list
+    fills during the render.
+    """
+    from parishkit.stewardship.reports import pdf_design
+
+    real = pdf_design.draw_table
+    pages = []
+
+    def draw_table(table, frame):
+        """Wrap one section's real drawing: record every page, draw some."""
+        draw = real(table, frame)
+
+        def recorded(canvas, page):
+            """Record ``page``'s rows; draw them unless it is skipped."""
+            rows = [index for index, _ in page]
+            pages.append(rows)
+            if drawn is None or drawn.intersection(rows):
+                draw(canvas, page)
+
+        return recorded
+
+    monkeypatch.setattr(pdf_design, "draw_table", draw_table)
+    return pages
+
+
 @pytest.mark.parametrize("count", [366, 3653])
-def test_annual_and_multi_year_documents_render_all_observations(count):
-    """Exercise full-size inputs; do not hide scale problems with three-row fixtures."""
+def test_annual_and_multi_year_documents_render_all_observations(count, monkeypatch):
+    """Exercise full-size inputs; do not hide scale problems with three-row fixtures.
+
+    Every day is a table row, a bar and a point of the chart, and a row of
+    the PDF's daily table, on exactly one page that the file holds. The
+    annual PDF lays out every page's rows; the ten-year one lays out the
+    pages of its first, middle and last days (``record_table_pages``).
+    """
     value = document()
     first = date(2026, 1, 1)
     source = datetime(2037, 1, 1, tzinfo=UTC)
@@ -392,8 +435,19 @@ def test_annual_and_multi_year_documents_render_all_observations(count):
         ),
     )
     assert len(participation_table(value)) == count
+    with participation_figure(value) as figure:
+        assert len(figure.axes[0].patches) == count
+        assert len(figure.axes[1].lines[0].get_xdata()) == count
     assert encoded(value, "png").startswith(b"\x89PNG")
-    assert encoded(value, "pdf").startswith(b"%PDF")
+    drawn = None if count == 366 else {0, count // 2, count - 1}
+    # Summary pages are tables too; without one, every recorded row is daily.
+    assert value.summary is None
+    pages = record_table_pages(monkeypatch, drawn)
+    data = encoded(value, "pdf")
+    assert data.startswith(b"%PDF")
+    assert [index for page in pages for index in page] == list(range(count))
+    # The chart's page, then every table page.
+    assert len(re.findall(rb"/Type /Page(?!s)", data)) == 1 + len(pages)
 
 
 def test_no_financial_column_axis_or_hidden_value_when_disabled():
