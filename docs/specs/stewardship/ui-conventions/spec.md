@@ -1948,7 +1948,13 @@ line, `components/review-outcome.html`. An editor's form names the dialog
 with `data-review-open`; its Review answers a fragment marked
 `data-review-answer` (with `data-review-done`, the start of the status
 line), whose hidden fields Apply posts, the signed preview marked
-`data-review-preview`. A field in the answer marked `data-review-require`
+`data-review-preview`. Those fields sit in the answer's own server-rendered
+Apply form (the `reviewapply` template tag: where Apply posts, the CSRF
+token, the action and the fields, its `id` the dialog's Apply form id,
+its address the one the dialog names), and Apply posts that form's
+fields, so the browser and the command line's generic `post` submit the
+same form
+([admin automation](../admin-automation/spec.md#output-documents)). A field in the answer marked `data-review-require`
 (the Confirm Production dialog's typed word and the Cancel go-live
 dialog's reason) names Apply's form in its
 `form` attribute, so Apply posts it, and holds Apply until it is valid
