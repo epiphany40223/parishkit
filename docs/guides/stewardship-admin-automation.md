@@ -297,8 +297,10 @@ identifiers and UTC instants only: no Family names, email addresses, codes
 or other personal data. A read-only session can run every one of them. Each
 records the same view event in System logs as its page (`task list` and
 `task show` Background work's, `mail queue` and `send history` Sent
-mail's); `schedule show`, `go-live readiness` and `go-live progress` record
-none, like their pages.
+mail's); `schedule show` records none, like its page. [Going
+live](#going-live), at the end of this section, is the exception: it runs
+the Go live pages through `get` and `post`, and one of them shows personal
+data.
 
 Home and System health are read as pages
 ([pages and forms](#pages-and-forms-pages-get-post-and-help)):
@@ -319,8 +321,6 @@ pk-admin task show TASK_ID --watch 5
 pk-admin mail queue --watch 10
 pk-admin send history
 pk-admin schedule show
-pk-admin go-live readiness
-pk-admin go-live progress --watch 30
 ```
 
 Each command's `result` member holds the fields below. Instants are UTC
@@ -381,141 +381,50 @@ another. An unknown campaign, or no current campaign, is exit 1
 background work holds while mail is being sent, is exit 1
 (`stale_version`), as on the Dates and mail schedules page.
 
-### `go-live readiness` and `go-live progress`
-
-These matter again for the next campaign. Both read the current campaign
-unless `--campaign UUID` names another. The
-[Go live page's](../specs/stewardship/admin-portal/spec.md#go-live-page)
-actions follow in [Going live](#going-live).
-
-`go-live readiness` is the Go live page's Check step: its preview of the
-current Testing draft, without its public web address check:
-
-| Field | What it holds |
-| --- | --- |
-| `campaign_id`, `observed_at`, `target_state` | The draft, when it was read, and what confirming would make it (`scheduled`, `active` or `closed`) |
-| `checks_passed`, `problems` | Whether the settings and data checks passed, and the codes of those that did not (for example `full_refresh_required`, `family_test_mail_required`), which the page explains in words |
-| `family_templates` | The selected Family mail templates, by record id |
-| `source` | The full ParishSoft refresh the preview relies on: `state` (`ready` or why not; `full_refresh_stale` does not block, since Start go-live queues its own refresh), `current_id`, `full_id`, `observed_at`, `expires_at` |
-| `families` | Family mail impact counts: `families` (every campaign row), `active` (the campaign Families, those the Families rule selects, as in `status`, #2331), `eligible` and `not_eligible` (campaign Families with and without an eligible email address), `deliverable`, `messages` due at once, `coalesced_slots`, `skipped_slots`, `blocked_families` |
-| `admin_reports` | Admin report mail impact counts: `daily_messages`, `weekly_messages`, `coalesced_slots`, `empty_weekly_reports`, `blocked_groups` |
-| `cleanup` | The Testing data cleanup would delete: `submissions`, `families`, `messages`, `unresolved`, `total`, `inventory` (`category`, `count`) and `message_states` (`state`, `count`) |
-| `mail_test_id` | The successful Family test email that counts, or `null` |
-| `cleanup_requests` | The ten most recent cleanup requests: `id`, `state`, `created_at` |
-| `version` | Changes whenever anything the preview counts changes |
-
-The Admin report recipients and the Testing Families are not shown; the
-Testing Families list is `go-live families`, a streamed file. A campaign
-that is not the current Testing draft is exit 1 (`stale_version`), as on
-the page.
-
-`go-live progress` is the Production activation page:
-
-| Field | What it holds |
-| --- | --- |
-| `campaign_id`, `campaign_state` | The campaign and its state (`scheduled`, `active` or `closed`) |
-| `confirmation_id`, `confirmed_at` | The Production confirmation |
-| `withdrawal_available` | Whether the page offers Cancel go-live (before the start only) |
-| `preparation` | The initial mail preparation, or `null` when the campaign was confirmed before its start and has none: `complete`, `task_id` (follow it with `task show`), `task_state`, `updated_at`, `phase`, `items_completed`, `groups_completed`, `failure` (a stored code, or `null`) and `retry_available` (the page offers mail preparation's **Retry**) |
-| `outcomes` | Each count the confirmation previewed, by `key` (`family_messages`, `daily_messages`, `weekly_messages`, `coalesced_slots`, `active_families`, `eligible_families`, `no_email_families`): `preview`, `actual`, `difference`, and `complete` once that count is final |
-
-A campaign that is not the current Production campaign, a Testing draft
-included, is exit 1 (`denied`), as on the page; the current Production
-campaign with no confirmation receipt is exit 1 (`not_available`).
-
 ### Going live
 
 The [Go live page's](../specs/stewardship/admin-portal/spec.md#go-live-page)
-actions (ADM-11 PR 12,
-[#1809](https://github.com/epiphany40223/parishkit/issues/1809)), on the
-current campaign, in the order of the
+steps and Production activation run through `get` and `post`, as the
+pages run them; the `go-live` commands are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). In the
+order of the
 [launch runbook's Production activation](stewardship-launch-runbooks.md#production-activation):
 
 ```sh
-pk-admin go-live preview                  # Check readiness and public web address
-pk-admin go-live families > testing.csv   # the Testing responses list
-pk-admin go-live start --token TOKEN      # Start go-live (prompts)
-pk-admin go-live status --watch 30        # the Prepare step
-pk-admin go-live retry                    # a failed part's Retry
-pk-admin go-live refresh-again            # Refresh and check again (prompts)
-pk-admin go-live stop                     # Stop go-live (prompts)
-pk-admin go-live confirm-preview          # Confirm Production's review
-pk-admin go-live confirm --token TOKEN    # Confirm Production (type Production)
-pk-admin go-live progress --watch 30      # Production activation
-pk-admin go-live cancel-preview --reason "Dates changed"
-pk-admin go-live cancel --token TOKEN     # Cancel go-live (prompts)
+pk-admin get go_live                               # Check
+pk-admin post go_live --form verify > checked.json # readiness and public web address
+pk-admin get go_live_families --out testing.json   # Testing responses
+pk-admin post --from checked.json --form review > start.json
+pk-admin post --from start.json --form go-live-start-review-apply --yes
+pk-admin get go_live_prepare                       # Prepare
+pk-admin post go_live_prepare --form retry         # a failed box's Retry
+pk-admin post go_live_prepare --form again         # Refresh and check again
+pk-admin post go_live_prepare --form review_stop > stop.json
+pk-admin post --from stop.json --form go-live-stop-review-apply --yes
+pk-admin post go_live --form retry_stop            # Retry stopping go-live
+pk-admin post go_live_confirm --form review > confirm.json
+pk-admin post --from confirm.json --form go-live-confirm-review-apply \
+    typed=Production --yes
+pk-admin get production_progress                   # Production activation
+pk-admin post production_progress --form retry     # mail preparation's Retry
+pk-admin post production_progress --form review_cancel > cancel.json
+pk-admin post --from cancel.json --form production-cancel-review-apply \
+    reason=- --yes < reason.txt
 ```
 
-Every action needs a full-scope session; `go-live status` and `go-live
-families` also run on a read-only one. Each runs the page's own code, so
-the page's rules and server checks apply unchanged. A preview's token
-records what it showed; its confirming command builds everything again
-and refuses with exit 1 (`stale_version`) when anything it showed changed,
-so a token never expires by age alone. Exit 1 `stale_version` also means
-the step is not where the action needs it (go-live already stopped, the
-Family links not checked yet, Production already confirmed, the public web
-address check failing): read `go-live status` or `go-live progress` and
-act again. An exact repeat of `start`, `confirm` or `cancel` with the same
-token does nothing new and says so (`created` false); a repeated `start`
-asks nothing, while `confirm` and `cancel` ask again first. Another
-Administrator's token is exit 1 (`denied`) before any prompt.
-
-- `go-live preview` runs the public web address check, then reads readiness.
-  It prints `campaign_id`, `origin_verified`, `startable`, `readiness` (the
-  `go-live readiness` document) and `preview.token` (null unless
-  `startable`), the token `go-live start` takes.
-- `go-live start --token TOKEN` is Start go-live: typing `yes` (or
-  `--yes`) acknowledges that Testing data is deleted and cannot be
-  restored, that Testing sign-ins end now, and that Family codes and links
-  keep working. It runs the
-  public web address check again first. It prints `created`, `request_id`
-  and `status` (the `go-live status` document). It notifies the
-  Administrators that an automation session took an irreversible action.
-- `go-live status` is the Prepare step: `state` (`running`, `failed`,
-  `again`, `ready`, `closed`, `stopped`, `not_started` or `confirmed`),
-  `reason`, `request_id`, the three `boxes` (`cleanup`, `refresh`,
-  `links`, each with its `state`), `done`, `total`,
-  `generation_id`, `failed_at`, `stop_kind`,
-  `stopped_by_other`, which actions the page offers (`retry_available`,
-  `again_available`, `stop_available`, `confirm_available`) and
-  `stopping` (a stop still running or failed on Check, else `null`).
-  `--watch` stops once the state is no longer `running` and no stop is
-  still `stopping`.
-- `go-live retry` retries the failed part the current step offers a Retry
-  for: mail preparation on Production activation, a failed box on Prepare,
-  or a failed stop on Check. It changes no data and does not prompt.
-  Nothing failed is exit 1 (`not_available`). It prints `step`, `retried`
-  and `status`.
-- `go-live refresh-again` and `go-live stop` are Refresh and check again
-  and Stop go-live. Each prompts with the page's words and prints
-  `status`; `refresh-again` also prints `attempt`.
-- `go-live confirm-preview` is Confirm Production's review: `request_id`,
-  `generation_id`, `target_state` (`active`: go live now; `scheduled`:
-  schedule the campaign), `starts_at`, `start_passed`, the
-  `counts` the
-  confirmation binds and `preview.token`.
-- `go-live confirm --token TOKEN` asks you to type `Production` (or take
-  `--yes`), runs the public web address check again, rebuilds the preview
-  and confirms only if nothing changed (emails that fell due since the
-  review change the counts). It prints `created`, `confirmation_id`,
-  `target_state` and `progress` (the `go-live progress` document), and
-  notifies the Administrators of an irreversible action.
-- `go-live cancel-preview --reason TEXT` (or `--reason -` to read it from
-  standard input) is Cancel go-live's review, before the campaign starts:
-  `confirmation_id`, `reason`, `inventory` (`occurrences`, `cancellable`,
-  `messages`, `failed`, `delivered`, `blocking`), `cancellable` and
-  `preview.token` (null while mail blocks it: resolve that mail first).
-- `go-live cancel --token TOKEN` prompts, rebuilds the cancellation and
-  cancels only if nothing changed. It prints `created`, `withdrawal_id`
-  and `campaign_id`, and notifies the Administrators of an irreversible
-  action. The campaign is a Testing draft again.
-- `go-live families` writes the Testing responses list (`duid`, `name`,
-  by DUID) as CSV to standard output, and its document (`campaign_id`,
-  `count`, `file_name`, `content_type`, `size`, `sha256`) to standard
-  error. It holds Family names: keep the file private.
-
-Each action records `admin_cmd_go_live_<verb>` in System logs beside the
-page's own events.
+Each post runs the page's own code, so the page's rules and server checks
+apply unchanged, and a page offers a form only when the step allows it.
+Start go-live, Confirm Production and Cancel go-live are irreversible:
+their Apply forms need `--yes`, and the Administrators are notified that
+an automation session took an irreversible action. Stop go-live's Apply
+needs `--yes` too, as the page asks about it first. Testing responses shows
+Family names, so it is read with `--out`, from a full-scope session, and
+its file kept private; it holds one page of the list (50 Families by
+default), so follow its pager with `get --from testing.json --form ID`.
+Prepare, Production activation and Check mark themselves as running
+while their work runs (Prepare's boxes, mail preparation, a stop), so
+`--watch 30` on `go_live_prepare`, `production_progress` or `go_live`
+follows that work and ends once the step waits for you (#2830).
 
 ### `system mail-clear-preview` and `system mail-clear`
 
@@ -564,13 +473,10 @@ pk-admin system mail-clear --token TOKEN
 
 ### Watching and errors
 
-`--watch SECONDS` (2 to 300) on `task show`, `mail queue` and
-`go-live progress` prints one document per poll, `final` false until the
-last. It stops with exit 0 once the task has finished, once nothing is
-queued and no send is in progress or about to start, or once Production
-preparation is complete,
-absent or its task has stopped (a failed task waits for the page's retry,
-and `retry_available` says so). It stops with exit 7 and the last state
+`--watch SECONDS` (2 to 300) on `task show` and `mail queue` prints one
+document per poll, `final` false until the last. It stops with exit 0 once
+the task has finished, or once nothing is queued and no send is in
+progress or about to start. It stops with exit 7 and the last state
 after `--timeout` seconds (default and maximum three hours;
 `watch_timeout`), and with exit 5 if the session ends.
 Ctrl-C (or TERM, or a closed terminal or SSH session) stops the watch inside
@@ -4044,3 +3950,11 @@ Each change is recorded in System logs as on the page
   rehearsal has started and the Family links are made, because Testing uses
   each Family's real code and link. `go-live start`'s prompt says that
   Testing sign-ins end and that Family codes and links keep working.
+- `pk-admin/1` (#2780): a removal, kept on version 1. The `go-live`
+  commands (`readiness`, `progress`, `preview`, `start`, `status`,
+  `retry`, `refresh-again`, `stop`, `confirm-preview`, `confirm`,
+  `cancel-preview`, `cancel` and `families`) are gone (an unknown command,
+  exit 2 `usage`), and `admin_cmd_go_live_*` events are no longer
+  recorded; earlier events keep them. Stop go-live's Apply, which the page
+  asks about first, now needs `--yes` (`destructive`). Use `get` and `post` on the Go live
+  pages and Production activation instead ([Going live](#going-live)).
