@@ -630,116 +630,76 @@ irreversible actions, and endings.
 
 ## ParishSoft refresh
 
-`refresh start` asks for a full ParishSoft refresh now, as **Refresh now**
-on the Refresh from ParishSoft page does. It needs a full-scope session and
-asks for no confirmation, as the page asks for none. `refresh status` shows
-what the page shows; any session may run it.
+**Refresh now** on the Refresh from ParishSoft page
+(`source_refresh`) asks for a full ParishSoft refresh now. Read the page,
+then post its form, the one holding the hidden `request_key` (its `id` is
+in the page document); it needs a full-scope session and asks for no
+confirmation, as the page asks for none. The `refresh start` and `refresh
+status` commands are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 ```sh
-pk-admin refresh status
-pk-admin refresh start --request-key "$(uuidgen | tr A-Z a-z)"
+pk-admin get source_refresh > refresh.json
+pk-admin post --from refresh.json --form FORM_ID
 pk-admin get background_task_page task_id=TASK_ROOT_ID
 ```
 
-Pass your own `--request-key` (a UUID), or the command makes one and writes
-it to standard error before it acts. Repeating it
-with the same key returns the same refresh and changes nothing; a key used
-on the page works here, and the other way round. A new request while a full
-refresh is already waiting joins that one, as on the page; while one is
-running, it queues one full refresh to run after it. The key must be a
-version 4 UUID (`uuidgen` makes one).
-
-| Field | What it holds |
-| --- | --- |
-| `created` | `refresh start`: false when this key was used before; the original refresh is returned |
-| `request_key` | `refresh start`: the key, yours or the one made for you |
-| `refresh` | `refresh start`: `command_id` (the key), `request_id` and `task_root_id` (read it with `get background_task_page`) |
-| `running`, `waiting` | `refresh status`: whether a refresh is running, and whether a full refresh waits that a new request would join |
-| `lateness_minutes` | `refresh status`: how late a scheduled full refresh may be before it counts as overdue |
-| `source` | `refresh status`: the latest full refresh facts, as in `status`'s `source` without `refreshed_at` |
-
-A key used for another refresh is exit 1 (`invalid`). If ParishSoft is not
-configured, or the configured organization changed, it is exit 3
-(`unavailable`), as the page reports. Exit 6 (`outcome_unknown`) names the
-key in `error.request_id`: repeat the command with it. System logs show
-each new request as `admin_cmd_refresh_start`.
+The page's request key is drawn with the page, so posting the same saved
+page again returns the same refresh and changes nothing. A new request
+while a full refresh is already waiting joins that one, as on the page;
+while one is running, it queues one full refresh to run after it. The page
+shows whether a refresh is running or waiting and the latest full refresh's
+facts. If ParishSoft is not configured, or the configured organization
+changed, the page refuses the request (exit 3, `unavailable`), as it
+reports.
 
 ## Sample test emails
 
-`test sample-preview` and `test sample` are **Preview and test email** and
-its **Send this test email**: one fictional message from an email revision,
-sent only to the Testing recipient, never to a Family. Both need a
-full-scope session.
+**Preview and test email** and its **Send this test email**
+(`campaign_mail`, for one email revision) send one fictional message, only
+to the Testing recipient, never to a Family. The page signs its preview
+into the send form's hidden `preview_token`, so posting that form sends
+what the page showed. Read and post it with `--out` from a full-scope
+session; `test sample-preview` and `test sample` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 ```sh
-pk-admin test sample-preview REVISION_ID --request-key "$(uuidgen | tr A-Z a-z)" > preview.json
-jq -r .result.preview.token preview.json | pk-admin test sample --token - --yes
+pk-admin get campaign_mail revision_id=REVISION_ID --out sample.json
+pk-admin post --from sample.json --form FORM_ID --out sent.json
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `subject` | `test sample-preview`: the sample's subject, as the page shows it. Read the message itself on the page |
-| `testing_recipient_set` | `test sample-preview`: whether a Testing recipient is configured (its address stays on the page) |
-| `pending`, `unknown` | `test sample-preview`: a test is still being sent; an earlier test's outcome is unknown |
-| `tests` | `test sample-preview`: the page's recent tests: `id`, `state`, `created_at` and `current` (same configuration and email) |
-| `preview` | `test sample-preview`: `token`, which `test sample` takes |
-| `created`, `request_key`, `test` | `test sample`: false when this token was sent before; the key; the test's `id`, `state`, `task_id` and `created_at` |
-
-A token made on the page works here and the other way round, and sending
-the same token again returns the same test. While an earlier test's outcome
-is unknown, `test sample` shows the page's words, "A previous test may have
-arrived; I want to send another test.", and waits for `yes` (or takes
-`--yes`). An old preview, or a test still being sent, is exit 1
-(`stale_version`): preview again. System logs show each send as
-`admin_cmd_test_sample`.
+Posting the same saved page again sends nothing more. While an earlier
+test's outcome is unknown, the form asks you to tick "A previous test may
+have arrived; I want to send another test." (`acknowledge_unknown=on`). An
+old page, or a test still being sent, is refused (`stale_version`): read
+the page again.
 
 ## Chosen-Family tests
 
-`test families-preview` and `test families` are **Send to chosen
-Families**: the current Testing draft's invitation or reminder, rendered
-for up to ten real Families with their real codes and links, and
-sent only to the Testing recipient, never to the Families. Both need a
-full-scope session; `test status` (any session) lists recent tests.
+**Send to chosen Families** (`campaign_mail_families`) renders the current
+Testing draft's invitation or reminder for up to ten real Families, with
+their real codes and links, and sends it only to the Testing recipient,
+never to the Families. Its Check form (`preview`) takes the DUIDs, one
+field of up to ten separated by spaces, and draws
+the review; the review's send form takes the acknowledgement the page
+makes you tick, and, a privileged action, needs `--yes`. Read and post them
+with `--out` from a full-scope session; `test families-preview`, `test
+families` and `test status` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 ```sh
-pk-admin test families-preview REVISION_ID --family 1234 --family 5678 > preview.json
-jq -r .result.preview.token preview.json | pk-admin test families --token - --yes
-pk-admin test status
+pk-admin get campaign_mail_families revision_id=REVISION_ID --out families.json
+pk-admin post --from families.json --form preview "families=1234 5678" \
+    --out review.json
+pk-admin post --from review.json --form FORM_ID acknowledge=on --yes \
+    --out sent.json
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `families` | `test families-preview`: each DUID you gave, in order, with `eligible` and `eligibility` (`eligible`, `unknown`, `ineligible`, `undeliverable` or `stale_source`) |
-| `available`, `in_progress` | `test families-preview`: how many more tests may start, and how many are in progress (at most ten) |
-| `held`, `credentials_ready` | `test families-preview`: campaign work or a restore review holds sending; the campaign's Testing rehearsal and Family links are ready |
-| `preview` | `test families-preview`: `token`, which `test families` takes |
-| `export` | `test families-preview --names`: the names export's `export status` document (null without `--names`) |
-| `created`, `request_key`, `tickets` | `test families`: false when this token was sent before; the key; each ticket's `id`, `sequence` (the order of your DUIDs), `state` and `task_id` |
-| `tickets` | `test status`: recent tickets' `id`, `created_at`, `request_key`, `sequence`, `state` and `message_state`, without DUIDs |
-
-The preview never shows Family names. To check them, add `--names` with
-`--timezone`: the preview also requests an export of each DUID with the
-name the page shows, and `export fetch` downloads it. The file is CSV unless
-you add `--format xlsx` or `--format pdf`. Delete the file once used.
-
-```sh
-pk-admin test families-preview REVISION_ID --family 1234 --family 5678 \
-    --names --timezone America/New_York > preview.json
-export_id="$(jq -r .result.export.id preview.json)"
-pk-admin export status "$export_id" --watch 5
-pk-admin export fetch "$export_id"
-```
-
-Repeating it with the same `--request-key` returns the same export; System
-logs show `export_requested` and `admin_cmd_export_family_test_names`. `test
-families` always shows the page's words, "I understand that these real
-Families' names and codes will be sent to the Testing recipient.", and
-waits for `yes` (or takes `--yes`). It is a privileged action, so the
-dashboard shows an automation notice and
-System logs show `automation_fresh_gate` with `admin_cmd_test_families`. A
-token made on the page works here and the other way round; sending it again
-sends nothing more. An old preview, a Family that can no longer be tested,
-or too many tests in progress is exit 1 (`stale_version`): preview again.
+The review names each Family and whether it can be tested, and how many
+more tests may start. Sending it again sends nothing more. The dashboard
+shows an automation notice and System logs show `automation_fresh_gate`. An
+old review, a Family that can no longer be tested, or too many tests in
+progress is refused (`stale_version`): check again.
 
 ## Family portal maintenance
 
