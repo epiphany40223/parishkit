@@ -5,7 +5,8 @@ choice saved, every Admin page,
 including sign-in and a setup step, draws from the dark tokens in
 ``web/design_tokens.py``: no visible element keeps a light surface or the
 light ink, and the page has no colour-contrast violation. The Family portal
-stays light, and so does an email sample preview (a light card). The
+stays light (its converted pages pin the family layer's light values,
+#2633), and so does an email sample preview (a light card). The
 header's Appearance switch overrides the device in place, is remembered by
 the browser, applies before the body is parsed and reaches other tabs; it
 sits at the header's top right, on a phone too, and works from the keyboard. The
@@ -18,6 +19,7 @@ import pytest
 
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS, hex6
 
+from ..test_stewardship_accent import COLORS as FAMILY_COLORS
 from .artwork_components import PAGE as ARTWORK
 from .keyboard import tab_to_next, tab_to_previous
 from .system_health_components import PAGE as SYSTEM_HEALTH
@@ -160,16 +162,24 @@ def test_admin_page_stays_light_when_the_system_is_light(page, component_origin)
     ) == rgb(COLORS["page"])
 
 
-def test_family_page_stays_light_in_the_dark_scheme(page, component_origin):
-    """The Family portal is not part of the dark scheme (Admin only)."""
+@pytest.mark.parametrize("path", ["/family-login", "/family"])
+def test_family_page_stays_light_in_the_dark_scheme(page, component_origin, path):
+    """The Family portal is not part of the dark scheme yet: the form on the
+    classic tokens, the converted pages on the family layer's light ones
+    (the Stewardship UI spec's exception to UI-V-001, #2633)."""
     page.emulate_media(color_scheme="dark")
-    page.goto(component_origin + "/family-login")
+    page.goto(component_origin + path)
     visible(page.locator("main"))
     body = page.locator("body")
-    assert body.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
-        COLORS["page"]
+    page_colour, ink = (
+        (COLORS["page"], COLORS["ink"])
+        if path == "/family"
+        else (FAMILY_COLORS["light"]["surface-subtle"], FAMILY_COLORS["light"]["text"])
     )
-    assert body.evaluate("el => getComputedStyle(el).color") == rgb(COLORS["ink"])
+    assert body.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
+        page_colour
+    )
+    assert body.evaluate("el => getComputedStyle(el).color") == rgb(ink)
 
 
 def test_printed_admin_page_stays_light(page, component_origin):
@@ -308,6 +318,9 @@ def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
     page.goto(component_origin + "/home")
     choose(page, "dark")
     page.goto(component_origin + "/family-login")
+    visible(page.locator("main"))
+    assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
+    page.goto(component_origin + "/family")
     visible(page.locator("main"))
     assert page_colour(page) == rgb(COLORS["page"])
     page.emulate_media(color_scheme="light", media="print")

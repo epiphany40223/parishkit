@@ -1,14 +1,16 @@
-{% extends 'stewardship/base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/family-base.html' %}{% load i18n static stewardship %}
 {% comment %}
   Shown for every Family page while an Administrator has closed the Family
   portal for maintenance (family_maintenance.py). It reads nothing about the
   Family and offers only a way to check again; answers already saved are safe.
+  On the Family base (#2633) the Administrator's message is an information
+  notice.
 {% endcomment %}
 {% block title %}{% translate "Temporarily unavailable" %}{% endblock %}
-{% block content %}<section class="flow panel">
+{% block content %}
   <h1>{% translate "Sorry, the site is temporarily unavailable" %}</h1>
   <p>{% translate "The parish is doing some maintenance on this site. Please try again a little later." %}</p>
-  {% if message %}<p class="notice">{{ message }}</p>{% endif %}
+  {% if message %}<div class="notice notice-info"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{{ message }}</p></div></div>{% endif %}
   <p>{% translate "Anything you already submitted is safe." %}</p>
-  <p>{% button variant="primary" href=retry|default:'/' %}{% translate "Try again" %}{% endbutton %}</p>
-</section>{% endblock %}
+  <p>{% button variant="primary" href=retry|default:'/' class="fam-block" %}{% translate "Try again" %}{% endbutton %}</p>
+{% endblock %}

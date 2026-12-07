@@ -47,6 +47,7 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
         "classic-bridge.css",
         "stewardship-accent.css",
         "stewardship-admin.css",
+        "stewardship-family.css",
     ):
         path = tmp_path / "stewardship" / name
         assert path.is_file()
@@ -54,9 +55,13 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
     # The shared family layer (#2615), each file byte for byte.
     family = Path(parishkit.ui.__file__).parent / "static/parishkit"
     shared = {path.name: path.read_bytes() for path in family.iterdir()}
-    assert {"parishkit.css", "fallback-light.css", "icons.svg", "theme.js"} <= set(
-        shared
-    )
+    assert {
+        "parishkit.css",
+        "fallback-light.css",
+        "comfortable.css",
+        "icons.svg",
+        "theme.js",
+    } <= set(shared)
     collected = tmp_path / "parishkit"
     assert {p.name: p.read_bytes() for p in collected.iterdir()} == shared
     assert all(p.stat().st_mode & 0o777 == 0o600 for p in collected.iterdir())

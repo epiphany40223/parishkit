@@ -72,7 +72,7 @@ def test_family_form_shows_campaign_title_and_no_footer():
     [
         ("stewardship/family-login.html", {}),
         ("stewardship/family-unavailable.html", {}),
-        ("stewardship/denied.html", {"retry_path": "/", "kind": "code"}),
+        ("stewardship/family-denied.html", {"retry_path": "/", "kind": "code"}),
     ],
 )
 def test_family_pages_have_no_product_footer(template, context):
