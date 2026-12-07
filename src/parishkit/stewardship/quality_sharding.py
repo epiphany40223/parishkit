@@ -20,6 +20,8 @@ BROWSER_ENGINES = ("chromium", "firefox", "webkit")
 # on that run, the quarters take about 1,430 s and the paired sevenths 1,580
 # to 1,690 s, 47 to 56% of the budget, so a runner 60% slower still
 # finishes. (Firefox was halved in #1380 and the pair split in five in #1529.)
+# By the hints refitted in #2739 the quarters take about 815 s and the paired
+# sevenths 1,000 to 1,250 s, 27 to 42% of the budget.
 # WebKit, the slowest engine, runs last in its job so it inherits whatever
 # time Chromium leaves of its reserved share (quality_browser.partition_limit,
 # #1112). When a job's tests near 60% of the budget again, refit the hints
@@ -43,11 +45,11 @@ BROWSER_JOBS = (
 # the nightly run on main, #2787) still runs BROWSER_JOBS, every engine, so
 # one shows within a day. Chromium alone runs in quarters, one per job, not
 # in BROWSER_JOBS's seven paired jobs, which would each sit half idle. By
-# the hints below Chromium's suite is about 5,270 s (CI run 47634433843's
-# 2,963 cases), so a quarter is about 1,320 s, 44% of the budget, and still
-# 66% on a runner 50% slower; thirds would be 1,760 s, 88% on that runner.
-# (Measured, that run's quarters took 632 to 792 s of tests: the Chromium
-# hints run high, #2739.) The label below asks a pull request's run for
+# the hints below (refitted in #2739) Chromium's suite is about 2,560 s (CI
+# run 47789334927's 2,992 cases), so a quarter is about 640 s, 21% of the
+# budget, and 32% on a runner 50% slower; thirds would be about 850 s, 43%
+# on that runner. (The earlier hints, about twice too high, put a quarter at
+# 1,320 s and thirds at 88%.) The label below asks a pull request's run for
 # every engine; a run reads it when it starts, so it takes effect at the
 # pull request's next run (a push, or reopening it).
 BROWSER_PR_JOBS = (
@@ -79,49 +81,54 @@ def browser_job_engines(jobs):
 
 
 # Scheduling hints only, fitted by quality_browser_hints to the per-test
-# CI_PROGRESS seconds of every browser job of CI run 39905434294, attempts 1
-# to 4 (#2051; docs/guides/stewardship-browser-ci.md says how to refit). A
-# test file costs its engine's fixed seconds (opening pages and module
-# fixtures) plus its per-case seconds for each case, plus any
+# CI_PROGRESS seconds of every browser job of CI runs 47722100940,
+# 47738692802 and 47759604805 (every engine) and of the Chromium-only jobs of
+# pull request runs 47766853859, 47785958155, 47788780596, 47789074215 and
+# 47789334927 (#2739; docs/guides/stewardship-browser-ci.md says how to
+# refit). A test file costs its engine's fixed seconds (opening pages and
+# module fixtures) plus its per-case seconds for each case, plus any
 # BROWSER_FILE_EXTRA_SECONDS: fixed waits in that file that cost about the
-# same on every engine. Replayed on that run, every partition's estimate fell
-# within about 7% of its actual seconds; the previous fit (run 38719928786,
-# #1380) had fallen 1.2 to 2.1 times low as the suite grew. Hints never select
-# or exclude a test; they only balance whole files (which keeps module-scoped
-# fixtures together) across an engine's partitions, and give each
-# partition's logged estimate.
+# same on every engine. Replayed on those runs, every partition's estimate
+# fell within about 13% of its actual seconds; the previous fit (run
+# 39905434294, #2051) had come out 1.2 to 2.5 times high as the suite got
+# faster. Hints never select or exclude a test; they only balance whole
+# files (which keeps module-scoped fixtures together) across an engine's
+# partitions, and give each partition's logged estimate.
 BROWSER_ENGINE_SECONDS = {
     # engine: (seconds per file, seconds per case)
-    "chromium": (14, 0.26),
-    "firefox": (19, 0.81),
-    "webkit": (12, 1.19),
+    "chromium": (1, 0.33),
+    "firefox": (2, 0.72),
+    "webkit": (2, 1.02),
 }
 BROWSER_FILE_EXTRA_SECONDS = {
-    "test_system_health.py": 530,
-    "test_campaign_stepper.py": 111,
-    "test_about_page.py": 74,
-    "test_export_in_place.py": 69,
-    "test_family_pledge_walks.py": 49,
+    "test_system_health.py": 544,
+    "test_campaign_stepper.py": 127,
+    "test_about_page.py": 104,
+    "test_export_in_place.py": 65,
+    "test_family_pledge_walks.py": 48,
     "test_live_status_in_place.py": 40,
-    "test_refresh_stage_boxes.py": 32,
-    "test_system_health_clear_halt.py": 31,
-    "test_refresh_schedule_editor.py": 27,
-    "test_send_progress.py": 24,
-    "test_go_live_prepare.py": 21,
+    "test_participation_in_place.py": 37,
+    "test_send_progress.py": 34,
+    "test_system_health_clear_halt.py": 34,
+    "test_refresh_stage_boxes.py": 33,
+    "test_leader_import_then_email.py": 24,
     "test_schedule_calendar.py": 21,
-    "test_family_acceptance.py": 19,
+    "test_family_acceptance.py": 21,
+    "test_go_live_prepare.py": 18,
     "test_admin_stepper_row.py": 18,
-    "test_financial_report.py": 17,
     "test_report_workspace.py": 17,
-    "test_schedule_fields.py": 17,
+    "test_refresh_schedule_editor.py": 17,
+    "test_schedule_list.py": 15,
+    "test_financial_report.py": 15,
     "test_campaign_comparison.py": 14,
-    "test_family_financial.py": 13,
-    "test_go_live_confirm.py": 13,
-    "test_report_email_editor.py": 12,
-    "test_setup_mail.py": 12,
-    "test_schedule_list.py": 11,
-    "test_setup_back_path.py": 10,
-    "test_time_entry.py": 10,
+    "test_schedule_fields.py": 13,
+    "test_review_worklist_compact.py": 12,
+    "test_editor_gates.py": 12,
+    "test_family_test_pick.py": 12,
+    "test_actor_links.py": 10,
+    "test_schedule_new_pane.py": 10,
+    "test_automation.py": 10,
+    "test_admin_javascript_gate.py": 10,
 }
 
 
