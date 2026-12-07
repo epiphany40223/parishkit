@@ -54,7 +54,6 @@ from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.jobs.send_progress import count_send, read_send
 
 from ..campaign_factory import schedule as schedule_row
-from .admin_cli_helpers.sample import runner
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change
@@ -443,28 +442,6 @@ def test_a_stopped_reminder_is_sent_only_to_families_invited_before_its_time(
             )
             == 1
         )
-        # The command line says what the page says: the same count, time and
-        # line about the Families that skip the reminder.
-        command = runner(auth_service, monkeypatch)
-        _, secret, _ = paired(auth_service)
-        code, document, _ = command("send", "rest-preview", secret=secret)
-        assert code == 0, document
-        result = document["result"]
-        assert (result["kind"], result["families"], result["reason"]) == (
-            "reminder",
-            1,
-            None,
-        )
-        code, _, errors = command(
-            "send",
-            "rest-confirm",
-            "--token",
-            result["preview"]["token"],
-            secret=secret,
-            answer=b"no\n",
-        )
-        assert code == 4 and "its send time becomes now" in errors
-        assert LATE in errors and str(rests.REMINDERS_SKIPPED) not in errors
         send_rest(admin, harness, [LATE, "Families who get it: 1."])
         made_at(first, now)
         renewed = reminder()
@@ -599,7 +576,7 @@ def test_an_invitation_in_the_campaigns_first_minute_cant_be_sent_to_the_rest(
 ):
     """An invitation at the campaign's very start can't move a minute
     earlier: the line says so with the button unavailable, and the preview
-    and ``send rest-preview`` have nothing to confirm."""
+    has nothing to confirm."""
     harness, path = families
     admin, _ = signed_in()
     original = invitation()
@@ -627,8 +604,6 @@ def test_an_invitation_in_the_campaigns_first_minute_cant_be_sent_to_the_rest(
         definition=moved,
         at=starts_at,
     )
-    command = runner(auth_service, monkeypatch)
-    _, secret, _ = paired(auth_service)
     with campaign_clock(later):
         page = admin.get(PAGE).content.decode()
         assert offer_state(page) == "rule"
@@ -637,10 +612,6 @@ def test_an_invitation_in_the_campaigns_first_minute_cant_be_sent_to_the_rest(
         assert 'aria-disabled="true"' in line and 'type="submit"' not in line
         body = post(admin, action="rest_preview").content.decode()
         assert "data-rest-refused-rule" in body and 'name="token"' not in body
-        code, document, _ = command("send", "rest-preview", secret=secret)
-        assert code == 0, document
-        assert document["result"]["reason"] == "rule"
-        assert document["result"]["preview"] is None
     assert not requested().exists()
 
 
@@ -758,6 +729,7 @@ def test_the_resume_plan_and_planning_skip_a_stopped_reminders_resend(
     google,  # noqa: F811
     monkeypatch,
     reader,
+    tmp_path,
 ):
     """In Production, paused after reminder 1's Send to the rest: the resume
     plan materializes it only for the Family invited before its time, and
@@ -821,22 +793,34 @@ def test_the_resume_plan_and_planning_skip_a_stopped_reminders_resend(
         assert rows[late[0]] == ("invitation_after_reminder", "skipped", True)
         assert not set(late[1:]) & set(rows)
         if reader == "resume":
-            # The resume an Administrator makes, whose effect applies the plan.
-            command = runner(auth_service, monkeypatch)
+            # The resume an Administrator makes, whose effect applies the
+            # plan: Pause and resume mail's, through pk-admin post.
+            from .test_admin_generic_postgresql import runner as generic_runner
+
+            run = generic_runner(auth_service, monkeypatch, tmp_path, harness.rings)
             _, secret, _ = paired(auth_service)
-            code, document, _ = command(
-                "send", "resume-preview", "--reason", "Reviewed", secret=secret
+            code, page, _ = run("get", "delivery_control", secret=secret)
+            assert code == 0, page
+            code, preview, _ = run(
+                "post",
+                "--from",
+                run.save(page, "controls"),
+                "--form",
+                "preview_resume",
+                "reason=Reviewed",
+                secret=secret,
             )
-            assert code == 0, document
-            code, document, _ = command(
-                "send",
+            assert code == 0, preview
+            code, landed, _ = run(
+                "post",
+                "--from",
+                run.save(preview, "preview"),
+                "--form",
                 "confirm",
-                "--token",
-                document["result"]["preview"]["token"],
                 "--yes",
                 secret=secret,
             )
-            assert code == 0, document
+            assert code == 0, landed
         else:
             with scheduler_session() as guard:
                 result = plan_family(guard, family_id=late[0], worker_id=uuid4())
@@ -864,11 +848,9 @@ def test_sent_mail_never_resends_a_reminder_the_family_skips(
 ):
     """A reminder email whose occurrence was skipped because the Family's
     invitation came after a stopped reminder's time (#2563): Sent mail says
-    why, offers no resend and refuses one on the page and the command line
-    (``invitation_after_reminder``), and Send again leaves it out."""
-    from .admin_cli_helpers.delivery import resolve
-    from .admin_cli_helpers.task_retry import runner as keyed_runner
-
+    why, offers no resend and refuses one on the page (``pk-admin post``
+    posts the same form; ``invitation_after_reminder``), and Send again
+    leaves it out."""
     harness, path = families
     admin, _ = signed_in()
     first_due = add_reminder(harness)
@@ -917,16 +899,6 @@ def test_sent_mail_never_resends_a_reminder_the_family_skips(
         assert escape(str(INVITATION_AFTER_REMINDER_TEXT)) in (
             response.content.decode()
         )
-        command = keyed_runner(
-            auth_service,
-            monkeypatch,
-            lambda: (harness.rings.general, harness.rings.public),
-        )
-        _, secret, _ = paired(auth_service)
-        code, refused, _ = resolve(command, secret, failed, "retry_failed", uuid4())
-        assert code == 1 and refused["error"]["code"] == "stale_version"
-        assert refused["error"]["reason"] == "invitation_after_reminder"
-        assert refused["error"]["message"] == str(INVITATION_AFTER_REMINDER_TEXT)
     failed.refresh_from_db()
     assert failed.state == "permanent_failure"
 

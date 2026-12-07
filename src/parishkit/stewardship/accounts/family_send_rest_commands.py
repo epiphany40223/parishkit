@@ -1,10 +1,10 @@
 """Send to the rest (#2546): an Administrator's preview and confirm.
 
-The Mail queue's offer line below its Family send panel and ``pk-admin send
-rest-preview`` / ``send rest-confirm`` call these functions with their
-caller, so both channels check and record the same way. They act on the
-stopped send the offer line names (``jobs.send_rest_offer.read_offer``,
-the same choice in both), whatever send the panel shows; the preview names
+The Mail queue's offer line below its Family send panel (in a browser or
+through ``pk-admin post mail_queue``) calls these functions with its
+caller. They act on the stopped send the offer line names
+(``jobs.send_rest_offer.read_offer``), whatever send the panel shows; the
+preview names
 it and its signed binding names its revision. A stopped send
 (#531) is never reopened: the stop is permanent and the database refuses
 new work of it. Instead the preview builds the schedule change that gives
@@ -90,8 +90,7 @@ CHANGE_WAITING = _(
 SCHEDULE_CHANGE_WAITING = _(
     "A change to this send's schedule is waiting to be applied."
 )
-# The preview's lines (the panel draws them and ``pk-admin send
-# rest-confirm`` prints them at its prompt).
+# The preview's lines, which the panel draws.
 NOT_AGAIN = _("Families who already got it are not emailed again.")
 NO_FAMILY = _("No Family is left to email.")
 # For an invitation: the Families it reaches skip the reminders already
@@ -205,8 +204,8 @@ class RestRequest:
 def _stopped(runtime, campaign, now):
     """The stopped send the offer line names, read in full.
 
-    The offer's own choice (``read_offer``), so the preview and ``pk-admin
-    send rest-preview`` name the send the line names. Refused
+    The offer's own choice (``read_offer``), so the preview names the
+    send the line names. Refused
     (``StaleRecordError``) with no current campaign or no stopped send
     left to send, and while its own Send to the rest is being applied. A
     revision not yet due is previewed with nothing to confirm (``notdue``),
@@ -652,7 +651,7 @@ def _recorded_count(request_id):
     return event.auditcontext.context.get("count")
 
 
-def confirm(caller, service, *, token, record=None):
+def confirm(caller, service, *, token):
     """Record the schedule change the preview names; return a RestRequest.
 
     The change is recorded as the Dates and mail schedules page's
@@ -662,8 +661,7 @@ def confirm(caller, service, *, token, record=None):
     configuration and the campaign's work under the work lock. In the
     request's own transaction this also rechecks the send and recounts its
     Families (``_recheck``) and records ``family_send_rest_requested`` with
-    that count; then ``record(request)``, when given, records the command's
-    own event (``pk-admin send rest-confirm``). An exact replay of the same
+    that count. An exact replay of the same
     preview returns the request it made (``created`` False) with the count
     its event recorded. Refused with ``StaleRecordError`` when the preview
     expired, the send changed, another change waits or no Family is left,
@@ -704,8 +702,6 @@ def confirm(caller, service, *, token, record=None):
             subject_id=request.pk,
             context=context,
         )
-        if record is not None:
-            record(request)
         # Either mode's pause, read under the work lock (#2558).
         created.append((families, campaign.delivery_paused))
 

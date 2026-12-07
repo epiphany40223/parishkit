@@ -1,8 +1,8 @@
 """Stop this send (#531): an Administrator's preview and confirm.
 
-The Mail queue's Family send panel and ``pk-admin send stop-preview`` /
-``send stop-confirm`` call these functions with their caller, so both
-channels check and record the same way. The preview names the send the
+The Mail queue's Family send panel (in a browser or through ``pk-admin
+post mail_queue``) calls these functions with its caller. The preview
+names the send the
 panel shows (one revision of one invitation or reminder schedule, in the
 current mode and Production cycle) and how many of its emails a stop would
 keep from going out now; it changes nothing. Confirm records one
@@ -43,9 +43,7 @@ from .admin_editing import editable_configuration, principal
 from .sessions import sign_in_instant
 
 SALT = "stewardship-family-send-stop-v1"
-# The preview's caution. The panel draws it and ``pk-admin send
-# stop-confirm`` prints it at its prompt, so the two say the same thing
-# (``caution``).
+# The preview's caution, which the panel draws (``caution``).
 CAUTION = _(
     "Email may keep going out while you read this. Confirming stops every "
     "email of this send that has not gone out at that moment and records "
@@ -243,7 +241,7 @@ def binding(token):
     return value
 
 
-def confirm(caller, service, *, token, record=None):
+def confirm(caller, service, *, token):
     """Record the stop the preview names; return ``(stop, created)``.
 
     Runs in the campaign's own transaction, under the campaign and
@@ -253,9 +251,7 @@ def confirm(caller, service, *, token, record=None):
     preview returns the stop it made (``created`` False). Refused with
     ``StaleRecordError`` when the preview expired, the send changed or
     finished, or it was already stopped; ``ForeignPreview`` when the
-    preview is another Administrator's. ``record(stop)``, when given, runs
-    in the same transaction right after a new stop is recorded, so
-    ``pk-admin send stop-confirm`` records its command event with it.
+    preview is another Administrator's.
     """
     value = binding(token)
     campaign_id = UUID(value["campaign"])
@@ -337,6 +333,4 @@ def confirm(caller, service, *, token, record=None):
             subject_id=stop.pk,
             context={"outcome": Outcome.SUCCEEDED, "count": impact["skipped"]},
         )
-        if record is not None:
-            record(stop)
         return stop, True

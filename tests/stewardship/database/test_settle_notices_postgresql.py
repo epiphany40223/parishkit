@@ -2,8 +2,8 @@
 
 A notice to the Administrators whose provider answer was lost stays Not
 sure it arrived; it belongs to no campaign and is never sent again. Its
-Mail message page and ``pk-admin delivery resolve`` settle it with "It was
-sent" (accept) or "It was not sent" (confirm_unsent), each with a note,
+Mail message page (in a browser or through ``pk-admin post``) settles it
+with "It was sent" (accept) or "It was not sent" (confirm_unsent), each with a note,
 through the resolution guard frozen file 0190 replaces; resending is
 refused by Python and by the guard alone. Until it is settled it holds a
 recorded mail halt from being cleared, and it counts as review needed.
@@ -31,8 +31,6 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.storage import _status
 
 from .admin_cli_helpers.delivery import NOTE
-from .admin_cli_helpers.delivery import resolve as cli_resolve
-from .admin_cli_helpers.task_retry import runner
 from .auth_builders import unguarded
 from .automation_builders import paired
 from .test_background_grants_postgresql import task_login
@@ -58,9 +56,9 @@ GUARD = "stewardship_delivery_resolution_guard_v1"
 
 
 @pytest.fixture
-def admin(auth_service, monkeypatch):
-    """Commands over the shared authentication service."""
-    return runner(auth_service, monkeypatch)
+def admin(auth_service):
+    """The shared authentication service, as ``admin.service``."""
+    return SimpleNamespace(service=auth_service)
 
 
 def uncertain_notice(store, *, fail=True):
@@ -214,26 +212,13 @@ def test_the_page_settles_a_notice_without_offering_a_resend(
 def test_resending_a_notice_is_refused_by_python_and_by_the_guard(
     response_service, google, admin
 ):
-    """A notice is never sent again: the page's server and the command line
-    refuse a resend, and the guard alone refuses one inserted directly."""
+    """A notice is never sent again: the page's server refuses a resend
+    (``pk-admin post`` posts the same form), Python refuses one, and the
+    guard alone refuses one inserted directly."""
     message = uncertain_notice(response_service.service.store)
-    browser, secret, row = paired(admin.service)
+    browser, _, row = paired(admin.service)
     response = post(browser, message, "resend", duplicate_acknowledged="yes")
     assert response.status_code == 403
-    code, document, _ = admin(
-        "delivery",
-        "resend",
-        str(message.pk),
-        "--expected-version",
-        str(message.version),
-        "--note",
-        NOTE,
-        "--request-key",
-        str(uuid4()),
-        "--yes",
-        secret=secret,
-    )
-    assert code == 1 and document["error"]["code"] == "denied", document
     with pytest.raises(PermissionError), task_login(ServiceRole.WEB, exact=True):
         resolve_delivery(
             admin.service.store,
@@ -264,39 +249,6 @@ def test_resending_a_notice_is_refused_by_python_and_by_the_guard(
     message.refresh_from_db()
     assert message.state == "delivery_unknown"
     assert not DeliveryResolution.objects.exists()
-
-
-def test_the_command_line_settles_a_notice_as_the_page_does(
-    response_service, google, admin
-):
-    """``delivery show`` asks the notice's question; ``delivery resolve``
-    records it as not sent, and a later retry is refused."""
-    message = uncertain_notice(response_service.service.store)
-    _, secret, _ = paired(admin.service)
-    code, document, _ = admin("delivery", "show", str(message.pk), secret=secret)
-    assert code == 0, document
-    shown = document["result"]
-    assert shown["outcome"] == "needs_resolution"
-    assert [
-        (each["choice"], each["action"], each["unavailable"])
-        for each in shown["choices"]
-    ] == [
-        ("sent", "accept", None),
-        ("not_sent", "confirm_unsent", None),
-        ("unsure", "note", None),
-    ]
-    assert "resend" not in shown["actions"]
-    key = uuid4()
-    code, document, _ = cli_resolve(admin, secret, message, "confirm_unsent", key)
-    assert code == 0, document
-    assert document["result"]["resolution"]["action"] == "confirm_unsent"
-    message.refresh_from_db()
-    assert message.state == "permanent_failure"
-    assert DeliveryResolution.objects.get(pk=key).evidence_note == NOTE
-    code, document, _ = cli_resolve(admin, secret, message, "retry_failed", uuid4())
-    assert code == 1 and document["error"]["code"] == "denied", document
-    code, document, _ = admin("delivery", "show", str(message.pk), secret=secret)
-    assert document["result"]["choices"] == [], document
 
 
 def test_pk_admin_post_settles_a_notice_as_the_page_does(

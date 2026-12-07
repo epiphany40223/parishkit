@@ -51,7 +51,6 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.send_progress import read_send
 
 from ..policy_factory import address
-from .admin_cli_helpers.sample import runner
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock, change, complete_empty_catchup
@@ -818,66 +817,6 @@ def test_only_an_administrator_may_stop_a_send(
     assert not FamilySendStop.objects.exists()
 
 
-def test_the_command_line_stops_a_send_as_the_page_does(
-    families,  # noqa: F811
-    auth_service,  # noqa: F811
-    google,  # noqa: F811
-    monkeypatch,
-):
-    """``send stop-preview`` prints the page's counts and token; ``send
-    stop-confirm`` asks, then records the stop, the page's event and its
-    own; a repeat records nothing; nothing left is stale_version."""
-    harness, _ = families
-    command = runner(auth_service, monkeypatch)
-    _, secret, _ = paired(auth_service)
-    with campaign_clock(due()):
-        plan()
-        prepare_all(harness)
-        code, document, _ = command("send", "stop-preview", secret=secret)
-        assert code == 0, document
-        result = document["result"]
-        assert result["kind"] == "initial" and result["mode"] == "testing"
-        assert result["impact"]["skipped"] == EXTRA + 1
-        token = result["preview"]["token"]
-        assert not FamilySendStop.objects.exists()
-        for answer in (b"", b"no\n"):
-            code, refused, errors = command(
-                "send", "stop-confirm", "--token", token, secret=secret, answer=answer
-            )
-            assert code == 4 and refused["error"]["code"] == "confirmation_required"
-            assert "Stop the invitation email send in testing" in errors
-            assert str(stops.REMINDERS_WAIT) in errors
-            assert f"Emails to cancel now: {EXTRA + 1}." in errors
-        code, refused, _ = command(
-            "send", "stop-confirm", "--token", token + "x", "--yes", secret=secret
-        )
-        assert code == 1 and refused["error"]["code"] == "invalid"
-        assert not FamilySendStop.objects.exists()
-        code, document, _ = command(
-            "send", "stop-confirm", "--token", token, secret=secret, answer=b"yes\n"
-        )
-        assert code == 0, document
-        recorded = FamilySendStop.objects.get()
-        assert document["result"]["created"] is True
-        assert document["result"]["stop_id"] == str(recorded.pk)
-        assert document["result"]["impact"] == recorded.impact
-        assert AuditEvent.objects.filter(event_type="family_send_stopped").count() == 1
-        assert (
-            AuditEvent.objects.filter(event_type="admin_cmd_send_stop_confirm").count()
-            == 1
-        )
-        code, document, _ = command(
-            "send", "stop-confirm", "--token", token, "--yes", secret=secret
-        )
-        assert code == 0 and document["result"]["created"] is False
-        assert (
-            AuditEvent.objects.filter(event_type="admin_cmd_send_stop_confirm").count()
-            == 1
-        )
-        code, document, _ = command("send", "stop-preview", secret=secret)
-        assert code == 1 and document["error"]["code"] == "stale_version", document
-
-
 def test_pk_admin_post_stops_a_send_as_the_page_does(
     families,  # noqa: F811
     auth_service,  # noqa: F811
@@ -1079,11 +1018,9 @@ def test_an_unknown_count_of_families_not_reached_is_not_known_yet(
     google,  # noqa: F811
     monkeypatch,
 ):
-    """While the Family list is refreshed, the page and the command line say
-    "not known yet" for the Families not reached, never 0, and the stop
-    records that count as null (#531 review)."""
-    from parishkit.stewardship import admin_delivery_control
-
+    """While the Family list is refreshed, the page says "not known yet" for
+    the Families not reached, never 0, and the stop records that count as
+    null (#531 review)."""
     harness, _ = families
     admin, _ = signed_in()
     for name in ("read_send", "count_send"):
@@ -1103,8 +1040,6 @@ def test_an_unknown_count_of_families_not_reached_is_not_known_yet(
         assert "Families not reached yet: 0" not in body
         token = token_of(preview)
         assert stops.binding(token)["impact"]["unreached"] is None
-        lines = "\n".join(admin_delivery_control.stop_prompt_lines(token))
-        assert "Families not reached yet: not known yet." in lines
         done = post(admin, action="stop_confirm", token=token)
         assert done.status_code == 200 and "data-stop-done" in done.content.decode()
     assert FamilySendStop.objects.get().impact["unreached"] is None
@@ -1191,14 +1126,12 @@ def test_a_stopped_sends_email_is_not_sent_again(
     monkeypatch,
 ):
     """Sent mail offers no resend of a stopped send's email, says why, and
-    refuses one on the page and the command line; Send again leaves it out
-    (#531 review; pending the Administrator's decision)."""
+    refuses one on the page (``pk-admin post`` posts the same form); Send
+    again leaves it out (#531 review; pending the Administrator's
+    decision)."""
     from parishkit.stewardship.jobs.delivery_resolution_models import (
         DeliveryResolution,
     )
-
-    from .admin_cli_helpers.delivery import resolve
-    from .admin_cli_helpers.task_retry import runner as keyed_runner
 
     harness, path = families
     admin, _ = signed_in()
@@ -1235,16 +1168,6 @@ def test_a_stopped_sends_email_is_not_sent_again(
         )
         assert response.status_code == 409
         assert escape(str(SEND_STOPPED_TEXT)) in response.content.decode()
-        command = keyed_runner(
-            auth_service,
-            monkeypatch,
-            lambda: (harness.rings.general, harness.rings.public),
-        )
-        _, secret, _ = paired(auth_service)
-        code, refused, _ = resolve(command, secret, first, "retry_failed", uuid4())
-        assert code == 1 and refused["error"]["code"] == "stale_version"
-        assert refused["error"]["reason"] == "send_stopped"
-        assert refused["error"]["message"] == str(SEND_STOPPED_TEXT)
     first.refresh_from_db()
     assert first.state == "permanent_failure"
     assert not DeliveryResolution.objects.exists()

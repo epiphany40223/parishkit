@@ -286,22 +286,31 @@ def test_paused_mail_refuses_the_review_and_apply(production, admin):  # noqa: F
     assert not LeaderEmailRequest.objects.exists() and events(EVENT) == 0
 
 
-def test_delivery_list_takes_the_ministry_leader_purpose(production, admin):  # noqa: F811
-    """``delivery list --purpose leader_email`` lists the Ministry leader
-    emails, as Sent mail's Purpose filter does (#1562), with no address."""
+def test_sent_mail_takes_the_ministry_leader_purpose(
+    production,  # noqa: F811
+    admin,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """``pk-admin get deliveries purpose=leader_email`` lists the Ministry
+    leader emails, as Sent mail's Purpose filter does (#1562, #2780)."""
+    from .test_admin_generic_postgresql import page_out, runner
+    from .test_admin_generic_test_sends_postgresql import rings
+
     harness, _browser = production
     rows = prepared(harness.service.store, ["leader-9@example.org"])
     _, secret, _ = paired(admin.service)
-    code, document = one(
-        admin, "delivery", "list", "--purpose", "leader_email", secret=secret
+    run = runner(admin.service, monkeypatch, tmp_path, rings())
+    code, listed, summary = page_out(
+        run, "get", "deliveries", "purpose=leader_email", secret=secret
     )
-    assert code == 0, document
-    result = document["result"]
-    assert result["purpose"] == "leader_email"
-    listed = [row["id"] for row in result["deliveries"]]
-    assert listed == [str(rows["leader-9@example.org"].outbox_id)]
-    assert result["deliveries"][0]["purpose"] == "leader_email"
-    assert "leader-9@example.org" not in json.dumps(document)
+    assert code == 0, summary
+    assert str(rows["leader-9@example.org"].outbox_id) in json.dumps(listed)
+    code, others, summary = page_out(
+        run, "get", "deliveries", "purpose=initial", secret=secret
+    )
+    assert code == 0, summary
+    assert str(rows["leader-9@example.org"].outbox_id) not in json.dumps(others)
 
 
 def test_a_changed_or_expired_review_is_stale(

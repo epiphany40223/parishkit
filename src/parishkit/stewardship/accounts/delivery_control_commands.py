@@ -40,9 +40,8 @@ RESOLVABLE_LABELS = {
     # Report emails (#1786) replaced the two digests.
     "admin_report": _("Report emails"),
 }
-# The preview panels' cautions and a resolution's coverage labels. The page
-# draws them and ``pk-admin send confirm`` prints them at its prompt (#463),
-# so the two say the same thing.
+# The preview panels' cautions and a resolution's coverage labels, which the
+# page draws (#463).
 CAUTIONS = {
     "pause": _(
         "Email may keep going out while you read this. Confirming holds every "
@@ -389,9 +388,9 @@ def page(request, service, campaign_id):
 def controls(campaign, runtime):
     """The page's count-only status of the current campaign's mail.
 
-    Request-free, so the page (``page``) and ``pk-admin send controls`` read
-    the same inventory, sender check, availability, resolution choices, next
-    send and recovery impacts. The caller has admitted the reader and holds
+    Request-free: the page (``page``) reads the inventory, sender check,
+    availability, resolution choices, next send and recovery impacts
+    through it. The caller has admitted the reader and holds
     the transaction; the recovery impacts are read only while paused, as the
     page shows them only then.
     """
@@ -419,7 +418,7 @@ def _testing_health(campaign):
     """``health``'s shape in Testing: ready exactly while paused, never required.
 
     The sender check guards live email only; Testing email goes to the
-    Testing recipient (#531, admin-automation "send controls").
+    Testing recipient (#531).
     """
     return {
         "ready": campaign.delivery_paused,
@@ -544,13 +543,10 @@ def _binding(token):
     return value
 
 
-def confirm(request, service, campaign_id, *, token, record=None):
+def confirm(request, service, campaign_id, *, token):
     """Commit control and holds together; current authority still gates exact replay.
 
-    ``record(command)``, when given, runs in the same transaction right after
-    a new control is recorded, so ``pk-admin send confirm`` records its own
-    command event with it (#463); an exact replay returns the original
-    control and calls nothing. The page passes none.
+    An exact replay returns the original control.
     """
     binding = _binding(token)
     with campaign_transaction(campaign_id, correlation_id=current_correlation()) as (
@@ -660,6 +656,4 @@ def confirm(request, service, campaign_id, *, token, record=None):
             authenticated_at=sign_in_instant(request),
             correlation_id=current_correlation(),
         )
-        if record is not None:
-            record(command)
         return command

@@ -41,7 +41,6 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.send_progress import read_send
 
 from . import response_builders
-from .admin_cli_helpers.sample import runner
 from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
@@ -880,8 +879,8 @@ def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(
     """The invitation is stopped after one Family got it; then the first
     reminder, which only that Family is owed, is stopped too, so no Family
     is left to email from it. The newer stop no longer hides the older
-    one: the line, the preview and ``send rest-preview`` all name the
-    invitation, by its revision, and it is ready although the reminder's
+    one: the line and the preview name the invitation, and it is ready
+    although the reminder's
     time has passed (#2563). Once the rest got the invitation, the line
     names the reminder with nobody left: the Families reached late skip
     it."""
@@ -889,14 +888,11 @@ def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(
     admin, _ = signed_in()
     add_reminder(harness)
     provider, _, _ = stopped_after_first(harness, path, monkeypatch)
-    stopped = invitation()
     reminder = schedule("reminder")
     _, _, later = stopped_after_first(
         harness, path, monkeypatch, provider=provider, definition=reminder
     )
     assert len(provider.calls) == 2
-    command = runner(auth_service, monkeypatch)
-    _, secret, _ = paired(auth_service)
     with campaign_clock(later):
         # The reminder's own state is nobody left; it is not the one named.
         assert (
@@ -911,12 +907,6 @@ def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(
         assert "Invitation email stopped" in line
         assert "Reminder email stopped" not in line
         assert f"{EXTRA} Families not reached." in line
-        code, document, _ = command("send", "rest-preview", secret=secret)
-        assert code == 0, document
-        result = document["result"]
-        assert result["revision_id"] == str(stopped.current_revision_id)
-        assert (result["kind"], result["reason"]) == ("initial", None)
-        assert result["families"] == EXTRA and result["problems"] == []
         body = post(admin, action="rest_preview").content.decode()
         assert body.split("data-rest-context>")[1].startswith("Invitation email")
         assert escape(str(rests.REMINDERS_SKIPPED)) in body
@@ -1037,69 +1027,6 @@ def test_a_pending_change_to_the_email_refuses_send_to_the_rest(
         assert refused.status_code == 409
         assert escape(str(rests.CHANGE_WAITING)) in refused.content.decode()
     assert not requested().exists()
-
-
-def test_the_command_line_sends_to_the_rest_as_the_page_does(
-    families,  # noqa: F811
-    auth_service,  # noqa: F811
-    google,  # noqa: F811
-    monkeypatch,
-):
-    """``send rest-preview`` prints the page's count, reason and token;
-    ``send rest-confirm`` asks, then passes the fresh gate (recording
-    ``automation_fresh_gate`` once) and records the change, the page's
-    event and its own; a repeat passes the gate again but records nothing;
-    while it waits there is nothing left to preview (stale_version)."""
-    harness, path = families
-    signed_in()
-    _, _, later = stopped_after_first(harness, path, monkeypatch)
-    command = runner(auth_service, monkeypatch)
-    _, secret, _ = paired(auth_service)
-    gate = AuditEvent.objects.filter(event_type="automation_fresh_gate")
-    with campaign_clock(later):
-        code, document, _ = command("send", "rest-preview", secret=secret)
-        assert code == 0, document
-        result = document["result"]
-        assert result["kind"] == "initial" and result["mode"] == "testing"
-        assert result["families"] == EXTRA and result["blocking"] == 0
-        assert (result["sent"], result["failed"], result["reason"]) == (1, 0, None)
-        assert result["problems"] == []
-        token = result["preview"]["token"]
-        for answer in (b"", b"no\n"):
-            code, refused, errors = command(
-                "send", "rest-confirm", "--token", token, secret=secret, answer=answer
-            )
-            assert code == 4 and refused["error"]["code"] == "confirmation_required"
-            assert "Send the stopped invitation email in testing" in errors
-            assert f"Families who get it: {EXTRA}." in errors
-            assert str(rests.NOT_AGAIN) in errors
-            assert str(rests.REMINDERS_SKIPPED) in errors
-            assert "its send time becomes just before its own" in errors
-        code, refused, _ = command(
-            "send", "rest-confirm", "--token", token + "x", "--yes", secret=secret
-        )
-        assert code == 1 and refused["error"]["code"] == "invalid"
-        assert not requested().exists() and not gate.exists()
-        code, document, _ = command(
-            "send", "rest-confirm", "--token", token, secret=secret, answer=b"yes\n"
-        )
-        assert code == 0, document
-        request = requested().get()
-        assert document["result"]["created"] is True
-        assert document["result"]["families"] == EXTRA
-        assert document["result"]["request"]["request_id"] == str(request.pk)
-        assert AuditEvent.objects.filter(event_type=REQUESTED).count() == 1
-        assert gate.count() == 1
-        events = AuditEvent.objects.filter(event_type="admin_cmd_send_rest_confirm")
-        assert events.count() == 1
-        code, document, _ = command(
-            "send", "rest-confirm", "--token", token, "--yes", secret=secret
-        )
-        assert code == 0 and document["result"]["created"] is False
-        assert document["result"]["families"] == EXTRA
-        assert events.count() == 1 and gate.count() == 1
-        code, document, _ = command("send", "rest-preview", secret=secret)
-        assert code == 1 and document["error"]["code"] == "stale_version", document
 
 
 def test_pk_admin_post_sends_to_the_rest_as_the_page_does(

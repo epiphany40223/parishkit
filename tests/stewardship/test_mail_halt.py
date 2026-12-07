@@ -1,13 +1,12 @@
 """Clear a halted mail sender without a database (ADM-13 PR 4a, #530).
 
-The halt identity in the stop marker, the circuit's lift, the clear's
-reasons in their order and the command's wait for the mailbox check. The
+The halt identity in the stop marker, the circuit's lift and the clear's
+reasons in their order. The
 records, guards and the consumers' handshake with them are in
 ``database/test_mail_halt_clear_postgresql.py``.
 """
 
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -238,46 +237,3 @@ def test_the_reasons_come_in_order(halt, mailbox, unsettled, expected):
     assert reason(halt, mailbox, unsettled, NOW) == expected
     if expected is not None:
         assert mail_halt_clear.REASONS[expected]
-
-
-def test_the_command_waits_for_a_live_check(monkeypatch):
-    """It reads the preview again until the check answers, within its bound."""
-    live = SimpleNamespace(halt=HALT, check=check("waiting", finished=None))
-    done = SimpleNamespace(
-        halt=HALT,
-        check=check("passed"),
-        waiting=3,
-        unsettled=0,
-        unsettled_ids=(),
-        paused=False,
-        reason=None,
-        token="signed",
-    )
-    reads = [live, live, done]
-    monkeypatch.setattr(
-        mail_halt_clear, "preview_clear", lambda caller, store: ("actor", reads.pop(0))
-    )
-    monkeypatch.setattr(
-        mail_halt_clear, "read_preview", lambda store, actor: reads.pop(0)
-    )
-    slept = []
-    result = mail_halt_clear.mail_clear_preview(
-        object(), SimpleNamespace(store=None), sleep=slept.append, clock=lambda: 0.0
-    )
-    assert slept == [2, 2] and not reads
-    document = result.to_document()
-    assert document["mailbox_check"]["status"] == "passed"
-    assert document["preview"] == {"token": "signed"} and document["waiting"] == 3
-    # Past its bound it stops waiting and prints the live check.
-    stuck = SimpleNamespace(**{**vars(done), "check": live.check, "token": None})
-    monkeypatch.setattr(
-        mail_halt_clear, "preview_clear", lambda caller, store: ("actor", stuck)
-    )
-    times = iter([0.0, 500.0])
-    result = mail_halt_clear.mail_clear_preview(
-        object(),
-        SimpleNamespace(store=None),
-        sleep=slept.append,
-        clock=lambda: next(times),
-    )
-    assert result.mailbox_check["status"] == "waiting" and slept == [2, 2]

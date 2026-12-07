@@ -219,8 +219,7 @@ _STOP_REFUSALS = {"signed_out": 403, "busy": 409, "invalid": 400, "denied": 403}
 def _stop_step(action, request, service):
     """Run one Stop this send step; return what its region shows.
 
-    The preview and the confirmation are ``family_send_stop_commands``'
-    (which ``pk-admin send stop-preview`` and ``send stop-confirm`` share),
+    The preview and the confirmation are ``family_send_stop_commands``',
     and check the Administrator themselves; Send to the rest's are
     ``family_send_rest_commands``'. Cancel (and Send to the rest's Keep it
     stopped) only closes the preview, so it only rechecks the

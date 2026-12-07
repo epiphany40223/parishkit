@@ -16,7 +16,6 @@ from parishkit.stewardship import (
     admin_backup_key,
     admin_changes,
     admin_cli,
-    admin_delivery_control,
     admin_followup,
     admin_history,
     admin_hosted_files,
@@ -26,7 +25,6 @@ from parishkit.stewardship import (
     admin_report_emails,
     admin_roster_tick,
     admin_worklists,
-    mail_halt_clear,
     system_health,
 )
 from parishkit.stewardship.accounts import family_maintenance
@@ -39,13 +37,8 @@ ROLE_FIRST = {
     "system debug-off": None,
     "system refresh-accept": None,
     "system debug-allow": None,
-    # Clear the halt's confirmation (ADM-13 PR 4a): before the token is read.
-    "system mail-clear": None,
     "config request cancel": None,
     "portal maintenance set": None,
-    "delivery resend": Capability.BACKGROUND_WORK,
-    "delivery refusal-clear": Capability.BACKGROUND_WORK,
-    "delivery bounce-report": Capability.BACKGROUND_WORK,
     "export archive": None,
     "export financial": Capability.FINANCIAL_DETAIL,
     "export directory": Capability.FAMILY_CODES,
@@ -63,12 +56,6 @@ ROLE_FIRST = {
     "integration key replace": None,
     # The Backup encryption key page's Confirm.
     "integration backup-key confirm": None,
-    # Pause and resume mail's Confirm (PR 7b, #463).
-    "send confirm": None,
-    # The Mail queue's Stop this send Confirm (#531).
-    "send stop-confirm": None,
-    # The Mail queue's Send to the rest confirm (#2546).
-    "send rest-confirm": None,
     # The Email Ministry leaders Apply (#1622); its --confirm path.
     "users email-leaders": Capability.MANAGE_USERS,
     # Update ParishSoft's Update and Run again (#1755): an Administrator's,
@@ -123,7 +110,6 @@ LATER = (
     (system_health, "debug_off_preview_lines"),
     (system_health, "debug_allow_preview_lines"),
     (system_health, "accept_prompt_lines"),
-    (mail_halt_clear, "clear_prompt_lines"),
     (admin_report_emails, "send_now_lines"),
     (family_maintenance, "clean_message"),
     (admin_integration_changes, "applied_settings"),
@@ -132,8 +118,6 @@ LATER = (
     (admin_cli, "read_secret"),
     (admin_integration_keys, "review_replacement"),
     (admin_backup_key, "prompt_lines"),
-    (admin_delivery_control, "confirm_prompt_lines"),
-    (admin_delivery_control, "confirm_control"),
 )
 
 

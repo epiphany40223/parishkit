@@ -221,8 +221,8 @@ class UpdateCheck(ReadModel):
     """The check a ``census update-check`` queued, or found for its key.
 
     ``task`` is the preflight task's ``id`` and ``state``; follow it with
-    ``task show TASK_ID --watch``, then read the plan with ``census
-    update-plan``.
+    ``pk-admin get background_task_page task_id=TASK_ID``, then read the
+    plan with ``census update-plan``.
     """
 
     created: bool

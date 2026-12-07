@@ -1,6 +1,6 @@
 """The read models of ``pk-stewardship admin`` and their documents (ADM-11 PR 3).
 
-Pure tests: a golden document for each of the eight read models, built through
+Pure tests: a golden document for each read model, built through
 the same projection functions the commands use; an exact allowlist of every
 member name each document may carry, at any depth, with a personal-data
 pattern no member may match; the JSON conversion of instants and
@@ -17,9 +17,7 @@ from uuid import UUID
 import pytest
 
 from parishkit.stewardship import admin_cli, admin_reads
-from parishkit.stewardship.jobs.send_history import ListedSend, SendKey, SendRow
-from parishkit.stewardship.jobs.send_progress import SendCounts, progress
-from parishkit.stewardship.jobs.task_reads import task_metadata
+from parishkit.stewardship.jobs.send_progress import SendCounts
 from parishkit.stewardship.source.data_age import Connection
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.system_health import (
@@ -78,37 +76,6 @@ def counts(**values):
         now=NOW,
     )
     return SendCounts(**(base | values))
-
-
-# The finished send above, as every send document shows it.
-FINISHED_SEND = {
-    "kind": "initial",
-    "active": False,
-    "paused": False,
-    "stalled": False,
-    "held": False,
-    "total": 10,
-    "done": 10,
-    "percent": 100,
-    "sent": 8,
-    "failed": 1,
-    "uncertain": 1,
-    "remaining": 0,
-    "unprepared": 0,
-    "unplanned": 0,
-    "waiting": 0,
-    "unreachable": 2,
-    "not_needed": 3,
-    "workgroup_skipped": 0,
-    "stopped": 0,
-    "stopped_at": None,
-    "rate_per_minute": 0.5,
-    "started_at": iso(NOW - timedelta(minutes=30)),
-    "last_settled_at": iso(NOW - timedelta(minutes=10)),
-    "finished_at": iso(NOW - timedelta(minutes=10)),
-    "finish_at": None,
-    "minutes_left": None,
-}
 
 
 def status():
@@ -182,118 +149,6 @@ def status():
         {"count": 3},
         4,
     )
-
-
-def task_row(state="queued"):
-    """A task run's columns, as task_reads reads them."""
-    return SimpleNamespace(
-        pk=TASK,
-        root_id=TASK,
-        parent_id=None,
-        retry_sequence=0,
-        task_type="source_refresh",
-        state=state,
-        action="created",
-        version=1,
-        attempt=0,
-        initiated_by_id=None,
-        phase="queued",
-        progress_current=0,
-        progress_total=4,
-        created_at=NOW,
-        updated_at=NOW,
-        not_before=NOW,
-        heartbeat_at=None,
-        # Only a running task holds a lease.
-        lease_expires_at=NOW + timedelta(minutes=1) if state == "running" else None,
-    )
-
-
-TASK_DOCUMENT = {
-    "id": str(TASK),
-    "root_id": str(TASK),
-    "parent_id": None,
-    "retry_sequence": 0,
-    "type": "source_refresh",
-    "state": "queued",
-    "action": "created",
-    "version": 1,
-    "attempt": 0,
-    "initiator_id": None,
-    "progress": {"phase": "queued", "current": 0, "total": 4, "percent": 0.0},
-    "created_at": iso(NOW),
-    "updated_at": iso(NOW),
-    "not_before": iso(NOW),
-    "heartbeat_at": None,
-    "lease_expires_at": None,
-    "active": False,
-}
-
-
-def task_list():
-    """One page of one queued task."""
-    return admin_reads.TaskList(
-        as_of=NOW,
-        counts={
-            "active": 0,
-            "queued": 1,
-            "running": 0,
-            "retry_wait": 0,
-            "abandoned": 0,
-        },
-        state="nonterminal",
-        task_type=None,
-        page=1,
-        size=50,
-        sort="-created",
-        has_next=False,
-        matching=1,
-        matching_capped=False,
-        tasks=[task_metadata(task_row(), NOW)],
-    )
-
-
-def task_show(state="queued"):
-    """One task in ``state`` with one history event."""
-    return admin_reads.TaskShow(
-        as_of=NOW,
-        task=task_metadata(task_row(state), NOW),
-        latest_run_id=str(TASK),
-        page=1,
-        size=20,
-        sort="-version",
-        has_next=False,
-        matching=1,
-        matching_capped=False,
-        events=[
-            {
-                "version": 1,
-                "at": NOW,
-                "action": "created",
-                "state": "queued",
-                "attempt": 0,
-                "progress": {"phase": "queued", "current": 0, "total": 4},
-            }
-        ],
-    )
-
-
-def send_history():
-    """One page holding one finished invitation."""
-    row = SendRow(
-        listed=ListedSend(
-            key=SendKey(DEFINITION, REVISION, "production", 1),
-            kind="initial",
-            scheduled=NOW - timedelta(hours=1),
-            number=None,
-            replaced=False,
-        ),
-        current=True,
-        earlier=False,
-        send=progress(counts()),
-        emails={"cancelled": 2},
-    )
-    return admin_reads.SendHistory(CAMPAIGN, 1, 1, 1, 25, [admin_reads.send_row(row)])
 
 
 SERIES_CONFIGURATION = SimpleNamespace(
@@ -484,52 +339,6 @@ GOLDEN = {
             "presence": {"count": 3},
         },
     ),
-    "task list": (
-        task_list,
-        {
-            "as_of": iso(NOW),
-            "counts": {
-                "active": 0,
-                "queued": 1,
-                "running": 0,
-                "retry_wait": 0,
-                "abandoned": 0,
-            },
-            "state": "nonterminal",
-            "task_type": None,
-            "page": 1,
-            "size": 50,
-            "sort": "-created",
-            "has_next": False,
-            "matching": 1,
-            "matching_capped": False,
-            "tasks": [TASK_DOCUMENT],
-        },
-    ),
-    "task show": (
-        task_show,
-        {
-            "as_of": iso(NOW),
-            "task": TASK_DOCUMENT,
-            "latest_run_id": str(TASK),
-            "page": 1,
-            "size": 20,
-            "sort": "-version",
-            "has_next": False,
-            "matching": 1,
-            "matching_capped": False,
-            "events": [
-                {
-                    "version": 1,
-                    "at": iso(NOW),
-                    "action": "created",
-                    "state": "queued",
-                    "attempt": 0,
-                    "progress": {"phase": "queued", "current": 0, "total": 4},
-                }
-            ],
-        },
-    ),
     "system health": (
         system_health,
         {
@@ -635,70 +444,6 @@ GOLDEN = {
             },
         },
     ),
-    "mail queue": (
-        lambda: admin_reads.MailQueueRead(
-            CAMPAIGN,
-            "production",
-            False,
-            dict.fromkeys(("queued", "sending", "retry_wait", "paused"), 0),
-            0,
-            [
-                {
-                    "purpose": "initial",
-                    "queued": 0,
-                    "sending": 0,
-                    "retry_wait": 0,
-                    "paused": 0,
-                }
-            ],
-            False,
-            admin_reads._send_counts(progress(counts())),
-        ),
-        {
-            "campaign_id": str(CAMPAIGN),
-            "mode": "production",
-            "paused": False,
-            "counts": {"queued": 0, "sending": 0, "retry_wait": 0, "paused": 0},
-            "other_mode_queued": 0,
-            "kinds": [
-                {
-                    "purpose": "initial",
-                    "queued": 0,
-                    "sending": 0,
-                    "retry_wait": 0,
-                    "paused": 0,
-                }
-            ],
-            "upcoming": False,
-            "send": FINISHED_SEND,
-        },
-    ),
-    "send history": (
-        send_history,
-        {
-            "campaign_id": str(CAMPAIGN),
-            "page": 1,
-            "pages": 1,
-            "count": 1,
-            "size": 25,
-            "sends": [
-                {
-                    "send": f"{DEFINITION}:{REVISION}:production:1",
-                    "number": None,
-                    "mode": "production",
-                    "cycle": 1,
-                    "scheduled_at": iso(NOW - timedelta(hours=1)),
-                    "replaced": False,
-                    "current": True,
-                    "earlier": False,
-                    "live": False,
-                    "cancelled": 2,
-                    "minutes": 20,
-                    **FINISHED_SEND,
-                }
-            ],
-        },
-    ),
     "schedule show": (
         schedule_show,
         {
@@ -770,11 +515,6 @@ EXTRA = {
     ],
 }
 
-# Every member name each document may carry, at any depth: the allowlist.
-# A new member must be added here deliberately, after checking it carries
-# no personal data.
-SEND_MEMBERS = set(FINISHED_SEND)
-TASK_MEMBERS = set(TASK_DOCUMENT) | {"phase", "current", "total", "percent"}
 ALLOWED = {
     "system health": {
         "checked_at",
@@ -925,74 +665,6 @@ ALLOWED = {
         "presence",
         "count",
     },
-    "task list": {
-        "as_of",
-        "counts",
-        "active",
-        "queued",
-        "running",
-        "retry_wait",
-        "abandoned",
-        "state",
-        "task_type",
-        "page",
-        "size",
-        "sort",
-        "has_next",
-        "matching",
-        "matching_capped",
-        "tasks",
-        *TASK_MEMBERS,
-    },
-    "task show": {
-        "as_of",
-        "task",
-        "latest_run_id",
-        "page",
-        "size",
-        "sort",
-        "has_next",
-        "matching",
-        "matching_capped",
-        "events",
-        "at",
-        *TASK_MEMBERS,
-    },
-    "mail queue": {
-        "campaign_id",
-        "mode",
-        "paused",
-        "counts",
-        "queued",
-        "sending",
-        "retry_wait",
-        "other_mode_queued",
-        "kinds",
-        "purpose",
-        "upcoming",
-        "send",
-    }
-    | SEND_MEMBERS,
-    "send history": {
-        "campaign_id",
-        "page",
-        "pages",
-        "count",
-        "size",
-        "sends",
-        "send",
-        "number",
-        "mode",
-        "cycle",
-        "scheduled_at",
-        "replaced",
-        "current",
-        "earlier",
-        "live",
-        "cancelled",
-        "minutes",
-    }
-    | SEND_MEMBERS,
     "schedule show": {
         "campaign_id",
         "version",
@@ -1102,36 +774,6 @@ def test_sections_the_reader_cannot_see_are_none():
         "presence",
     ):
         assert document[name] is None, name
-
-
-def queue_read(send=None, *, upcoming=False, queued=0):
-    """A ``mail queue`` document with ``queued`` emails waiting, else empty."""
-    tally = {"queued": queued, "sending": 0, "retry_wait": 0, "paused": 0}
-    return admin_reads.MailQueueRead(
-        CAMPAIGN, "production", False, tally, 0, [], upcoming, send
-    )
-
-
-def test_when_a_mail_queue_watch_stops():
-    """A running send or a queued email keeps a watch going; nothing stops it."""
-    running = progress(counts(remaining=5, recent=5, last_settled_at=None))
-    model = queue_read(admin_reads._send_counts(running))
-    assert model.to_document()["send"]["rate_per_minute"] == float(Decimal("0.3"))
-    assert not model.terminal
-    finished = GOLDEN["mail queue"][0]()
-    assert finished.terminal
-    assert queue_read().terminal
-    # A Production send about to start keeps the watch going, and so does a
-    # queued email of any kind (#1562).
-    assert not queue_read(upcoming=True).terminal
-    assert not queue_read(queued=1).terminal
-
-
-def test_task_show_stops_once_the_task_is_terminal():
-    """Queued, running and waiting tasks are followed; finished ones are not."""
-    assert not task_show("running").terminal and not task_show("retry_wait").terminal
-    assert task_show("succeeded").terminal and task_show("failed").terminal
-    assert admin_reads.TaskList.terminal
 
 
 def test_catalog_result_fields_are_each_models_fields():
