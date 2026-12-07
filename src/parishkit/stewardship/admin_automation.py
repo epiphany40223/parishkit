@@ -375,6 +375,10 @@ MARKUP = Markup(
         "notice": "warning",
     },
     error_summary_attribute="data-error-summary",
+    # An Apply answered in place with 200 after its change committed (Update
+    # ParishSoft's run queued) marks its status line, so its outcome is
+    # saved rather than the convention's none (AUTO-R-018).
+    outcome_attribute="data-pk-outcome",
 )
 
 # The status a refused page answers with, as its closed reason.
