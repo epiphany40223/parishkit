@@ -1,0 +1,72 @@
+name: Nightly evidence
+
+# One full CI run of main's head a night (#2787), instead of the backfill
+# full run ci.yml's main-tree-evidence used to dispatch after almost every
+# merge (about 16% of all runner time, for evidence few releases used).
+# tools/ci/main-evidence.sh nightly asks release_evidence.py, for each
+# product, which full run decides for main's head, and dispatches one full
+# run on main of only the products that have none: "CI (sync: all)" or
+# "CI (stewardship: all)" for one, "CI (jobs: all)" for both. A passed or
+# still pending deciding run covers its product, which gets no new run (it
+# would become that product's deciding run and could withdraw or delay its
+# evidence mid-release); a failed one gets none either, for a human to
+# decide. See "Nightly evidence" in docs/guides/stewardship-test-efficiency.md.
+#
+# It dispatches rather than running the suite itself: release evidence
+# counts only a workflow_dispatch of ci.yml with a full-run title
+# (release_evidence.py's FULL_RUN_TITLES), and such a run has its own,
+# never-cancelled concurrency group in ci.yml, so no push to main can cancel
+# it and withdraw the commit's evidence.
+
+on:
+  schedule:
+    # 06:23 UTC: 01:23 EST (UTC-5) or 02:23 EDT (UTC-4), one to two hours
+    # before the nightly Stewardship release cutoff (about 03:23 US Eastern,
+    # set by the operators' release schedule, not in this repository), off
+    # the hour. GitHub's cron is UTC only. A full run often takes longer
+    # than that, so a release of main's head may still wait for it.
+    - cron: "23 6 * * *"
+  # The coordinator's on-demand check: the same skip-or-dispatch decision now.
+  # A full run regardless is "gh workflow run ci.yml --ref main -f jobs=all"
+  # (add "-f product=sync" or "-f product=stewardship" for one product).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One check at a time, so a manual run during the scheduled one sees the
+# run that one dispatched instead of dispatching a second. A running check
+# is never cancelled; GitHub keeps only the newest pending one, which makes
+# the same decision.
+concurrency:
+  group: nightly-evidence
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    # About two minutes normally (a dispatch then waits up to a minute for
+    # its run to be listed); up to three rounds of two selects when main
+    # moves during the check, each with release_evidence.py's own gh and
+    # git limits.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # gh run list and gh run view read the candidate runs; gh workflow run
+      # dispatches the full run.
+      actions: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          # Main's head, whatever ref a manual dispatch named; candidate
+          # commits are diffed against it.
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The runner's own python3 suffices, as in main-tree-evidence.
+      - name: Dispatch a full CI run on main unless one covers it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/main-evidence.sh nightly

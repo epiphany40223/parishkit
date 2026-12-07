@@ -173,6 +173,9 @@ services:
         source: ../../tools/ci/affected.py
         target: /app/tools/ci/affected.py
       - <<: *test-bind
+        source: ../../tools/ci/main-evidence.sh
+        target: /app/tools/ci/main-evidence.sh
+      - <<: *test-bind
         source: ../../tools/stewardship-grype-review-dates.py
         target: /app/tools/stewardship-grype-review-dates.py
       - <<: *test-bind
@@ -244,6 +247,9 @@ services:
       - <<: *test-bind
         source: ../../.github/workflows/security-scan.yml
         target: /app/.github/workflows/security-scan.yml
+      - <<: *test-bind
+        source: ../../.github/workflows/nightly-evidence.yml
+        target: /app/.github/workflows/nightly-evidence.yml
       - <<: *test-bind
         source: ../../deploy/stewardship
         target: /app/deploy/stewardship

@@ -541,7 +541,7 @@ def test_main_narrows_a_dispatch_to_one_product(tmp_path, monkeypatch):
 @pytest.mark.parametrize("ref", ["refs/heads/pr/topic", "refs/tags/x", ""])
 @pytest.mark.parametrize("jobs", ["all", "affected"])
 def test_a_sync_dispatch_off_main_is_refused(tmp_path, monkeypatch, capsys, ref, jobs):
-    """A Sync-only dispatch is main's backfill only (#2208).
+    """A Sync-only dispatch is for main only (#2208, #2787).
 
     On a branch it would skip every Stewardship job whatever the branch
     changes, so validate fails at once and nothing reads as green.
@@ -552,7 +552,7 @@ def test_a_sync_dispatch_off_main_is_refused(tmp_path, monkeypatch, capsys, ref,
     with pytest.raises(SystemExit) as raised:
         affected.main([*argv, "--ref", ref, "--output", str(output)])
     assert raised.value.code == 2
-    assert "product=sync dispatches are main-tree-evidence's backfill" in (
+    assert "product=sync dispatches are Sync evidence runs on refs/heads/main" in (
         capsys.readouterr().err
     )
     assert not output.exists()

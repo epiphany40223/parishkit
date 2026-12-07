@@ -77,6 +77,17 @@ it keeps no log.
   one that changes Stewardship or shared paths stops the train. The
   [release-train procedure](stewardship-test-efficiency.md#release-trains)
   says when to run it.
+- The `Nightly evidence` workflow
+  ([`.github/workflows/nightly-evidence.yml`](../../.github/workflows/nightly-evidence.yml))
+  checks main's head at 06:23 UTC (01:23 EST, 02:23 EDT), before the
+  nightly release cutoff, and dispatches one full run on main of the
+  products no passing or pending full run covers (`CI (stewardship: all)`,
+  `CI (sync: all)`, or `CI (jobs: all)` for both). A release of main's head
+  then finds its evidence, or watches that run if it is still going. Never
+  cancel that run. Check on demand with
+  `gh workflow run nightly-evidence.yml`; the
+  [nightly evidence](stewardship-test-efficiency.md#nightly-evidence) rules
+  say when it refuses.
 - [`tools/stewardship-ops/ci-watch.sh`](../../tools/stewardship-ops/ci-watch.sh)
   watches one GitHub Actions run and returns at the first failed job,
   rather than when the slowest shard finishes, or at a merge conflict on
@@ -98,7 +109,7 @@ it keeps no log.
   `CI (jobs: all)` or `CI (stewardship: all)` run on the same tree, or one
   differing only in documentation or Sync's own paths, whose Stewardship
   and shared jobs passed: the run you name, an existing one such as the
-  nightly train head's, or, when none passed or is running, one it
+  release train's run or the `Nightly evidence` run on main's head, or, when none passed or is running, one it
   dispatches on main with all jobs, but only while main is still the
   release commit; otherwise it refuses and prints the commands below), runs
   the checks `release.yml` will run on the
@@ -157,9 +168,12 @@ start a run that covers it:
 - On main, when main has moved past the commit only in docs-safe paths or
   Sync's own, so that
   `tools/stewardship-ops/release_evidence.py covers --evidence <main's head> --commit <RELEASE-COMMIT>`
-  exits 0: `gh workflow run ci.yml --ref main -f jobs=all`, then pass that
-  run's id the same way. Its tree covers the commit, so `release.sh` accepts
-  it.
+  exits 0: a full Stewardship run on main. The `Nightly evidence` run
+  dispatches one by itself; to have it now, run
+  `gh workflow run ci.yml --ref main -f jobs=all -f product=stewardship`
+  (Stewardship only, so a run covering Sync on main stays Sync's evidence),
+  then pass that run's id the same way. Its tree covers the commit, so
+  `release.sh` accepts it.
 
 Whenever the evidence run's tree differs from the release commit (a train
 that ended `TREE-COVERED`, or the run on main above), `release.sh` runs the

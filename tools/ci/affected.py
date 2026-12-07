@@ -393,7 +393,7 @@ def main(argv=None):
     # A pull request has no dispatch inputs, so the workflow passes "".
     parser.add_argument("--jobs", choices=("", "all", "affected"), default="all")
     parser.add_argument("--product", choices=("", "all", *PRODUCTS), default="all")
-    # The dispatched ref: a one-product Sync dispatch is main's backfill only.
+    # The dispatched ref: a one-product Sync dispatch is for main only.
     parser.add_argument("--ref", default="")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
@@ -406,7 +406,7 @@ def main(argv=None):
         # and its green checks could pass for Stewardship's. Branches use
         # product=all with jobs=affected instead (#2208).
         parser.error(
-            f"product=sync dispatches are main-tree-evidence's backfill on "
+            f"product=sync dispatches are Sync evidence runs on "
             f"{MAIN_REF} only, not {args.ref or 'an unknown ref'}; dispatch a "
             "branch with product=all (the default) and jobs=affected"
         )

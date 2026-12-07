@@ -39,17 +39,17 @@ BROWSER_JOBS = (
 )
 
 # A pull request's run tests Chromium alone (#2788): engine-specific breaks
-# are rare, and every dispatched full run (main-tree-evidence's run after a
-# merge, release trains and evidence, and the nightly run once #2787 lands)
-# still runs BROWSER_JOBS, every engine, so one shows within a day. Chromium alone runs
-# in quarters, one per job, not in BROWSER_JOBS's seven paired jobs, which
-# would each sit half idle. By the hints below Chromium's suite is about
-# 5,270 s (CI run 47634433843's 2,963 cases), so a quarter is about 1,320 s,
-# 44% of the budget, and still 66% on a runner 50% slower; thirds would be
-# 1,760 s, 88% on that runner. (Measured, that run's quarters took 632 to
-# 792 s of tests: the Chromium hints run high, #2739.) The label below asks
-# a pull request's run for every engine; a run reads it when it starts, so
-# it takes effect at the pull request's next run (a push, or reopening it).
+# are rare, and every dispatched full run (release trains and evidence, and
+# the nightly run on main, #2787) still runs BROWSER_JOBS, every engine, so
+# one shows within a day. Chromium alone runs in quarters, one per job, not
+# in BROWSER_JOBS's seven paired jobs, which would each sit half idle. By
+# the hints below Chromium's suite is about 5,270 s (CI run 47634433843's
+# 2,963 cases), so a quarter is about 1,320 s, 44% of the budget, and still
+# 66% on a runner 50% slower; thirds would be 1,760 s, 88% on that runner.
+# (Measured, that run's quarters took 632 to 792 s of tests: the Chromium
+# hints run high, #2739.) The label below asks a pull request's run for
+# every engine; a run reads it when it starts, so it takes effect at the
+# pull request's next run (a push, or reopening it).
 BROWSER_PR_JOBS = (
     "chromium:1/4",
     "chromium:2/4",

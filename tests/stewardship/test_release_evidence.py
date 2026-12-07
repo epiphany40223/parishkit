@@ -2367,17 +2367,43 @@ def test_release_sh_finds_runs_named_as_its_dispatch():
     assert title == dispatch_title("all", "all") == evidence.FULL_RUN_TITLE
 
 
-def test_main_tree_evidence_asks_every_product():
-    """main-tree-evidence's product list is release_evidence.py's (#2208)."""
-    import yaml
+MAIN_EVIDENCE = ROOT / "tools" / "ci" / "main-evidence.sh"
 
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    (step,) = [
-        step
-        for step in workflow["jobs"]["main-tree-evidence"]["steps"]
-        if "run" in step
+
+def test_main_tree_evidence_asks_every_product():
+    """main-evidence.sh's product list is release_evidence.py's (#2208).
+
+    It is main-tree-evidence's check and the nightly run's (#2787).
+    """
+    assert f'products="{" ".join(evidence.PRODUCTS)}"' in MAIN_EVIDENCE.read_text()
+
+
+def test_nightly_runs_are_their_products_evidence():
+    """Each nightly dispatch counts for exactly the products it was for (#2787).
+
+    The nightly run dispatches "CI (jobs: all)" when no product is covered
+    (every product's jobs, Sync's included, so it is each product's and a
+    train's evidence), and "CI (sync: all)" or "CI (stewardship: all)" when
+    one is, so the covered product's deciding run is never replaced. Those
+    are also the on-demand dispatches the guide names; sync-release.yml
+    asks for --product sync, which accepts both "CI (jobs: all)" and
+    "CI (sync: all)".
+    """
+    (command,) = [
+        line.strip()
+        for line in MAIN_EVIDENCE.read_text().splitlines()
+        if line.strip().startswith("gh workflow run ")
     ]
-    assert f'products="{" ".join(evidence.PRODUCTS)}"' in step["run"]
+    assert '--ref main -f jobs=all -f product="${product}"' in command
+    title = dispatch_title("all", "all")
+    assert title == evidence.FULL_RUN_TITLE
+    for product in (*evidence.PRODUCTS, evidence.ALL):
+        assert title in evidence.FULL_RUN_TITLES[product], product
+    for product in evidence.PRODUCTS:
+        own = dispatch_title(product, "all")
+        assert own in evidence.FULL_RUN_TITLES[product], product
+        others = [p for p in (*evidence.PRODUCTS, evidence.ALL) if p != product]
+        assert not [p for p in others if own in evidence.FULL_RUN_TITLES[p]]
 
 
 # A product's evidence needs its own and the shared jobs green, not the
@@ -2636,7 +2662,7 @@ def test_a_sync_success_needs_sync_tests_to_have_passed(monkeypatch, record, exp
 
 # Landing a release train (merge-train.sh) is not a release: with
 # --product all nothing is forgiven for any product (#2208).
-# main-tree-evidence asks each product in turn instead.
+# main-evidence.sh asks each product in turn instead.
 
 
 def test_all_ignores_only_docs_safe_paths():
@@ -2654,11 +2680,11 @@ def test_all_keeps_a_failed_runs_own_conclusion(monkeypatch):
 
 
 def test_only_the_train_asks_for_all():
-    """merge-train.sh passes --product all; releases and main-tree-evidence do not."""
+    """merge-train.sh passes --product all; releases and main's checks do not."""
     for path, wanted in (
         ("tools/stewardship-ops/merge-train.sh", True),
-        # main-tree-evidence asks each product instead.
-        (".github/workflows/ci.yml", False),
+        # main-tree-evidence and the nightly run ask each product instead.
+        ("tools/ci/main-evidence.sh", False),
         ("tools/stewardship-ops/release.sh", False),
         (".github/workflows/release.yml", False),
     ):
