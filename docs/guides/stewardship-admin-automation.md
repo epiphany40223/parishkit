@@ -4,13 +4,35 @@ The Admin automation command line lets an operator, a script or an AI
 assistant on the deployment host run Admin commands as a named
 Administrator, without clicking through pages. The
 [Admin automation specification](../specs/stewardship/admin-automation/spec.md)
-defines it; this guide says how to use it. It is delivered in steps
+defines it; this guide says how to use it
 ([ADM-11](../tasks/stewardship/admin-portal.md#adm-11-admin-automation-interface)).
-This version has the session commands (`login start`, `login wait`,
-`logout`, `whoami`, `sessions` and `commands`), the
-[status commands](#status-commands) and
-[schedule changes](#schedule-changes). The other areas follow in later
-releases, each listed in the command catalog.
+It has the session commands (`login start`, `login wait`, `logout` and
+`whoami`) and the generic interface,
+[`pages`, `get`, `post` and `help`](#pages-and-forms-pages-get-post-and-help),
+which reaches every Admin page that automation does not exclude. Every
+other command (`sessions`, `commands` and each area's commands, from the
+[status commands](#status-commands) on) is deprecated:
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780) removes
+them, area by area. Most of their sections below start by naming the
+pages that replace them, and `pk-admin pages --search WORD` finds the
+rest; use those in new scripts. Until #2780 removes a command, keep using
+it where its page cannot do the work through `post` yet:
+
+- **Review dialogs.** A change confirmed in a Review dialog cannot be
+  applied through `post` yet: its preview works, but the dialog's signed
+  preview is not inside a form the page document offers, so its **Apply**
+  cannot be sent. That covers most settings and content changes
+  (schedules, Pages and emails, Campaign settings, Create the campaign,
+  Campaign images, Parish, Ministry, logo and Share option settings,
+  Integrations and the Backup encryption key, Past campaigns, Report
+  emails, Portal users and Ministry leaders, the No-reminders WorkGroup),
+  Update ParishSoft, Sent mail's bulk actions and System health's Take a
+  backup now and debug logging switches. The notes below that say "Review
+  dialog" mean this.
+- **Command only.** Some reads, exports and actions no page offers: those
+  the specifications mark "command only (#2780)", and the follow-up and
+  census commands named in their sections' notes. They stay until the
+  Administrator decides whether a page gains them.
 
 Anyone who can run Docker on the host already controls the deployment; the
 command line adds no limits on top of that, only notices and audit (see the
@@ -54,7 +76,7 @@ The wrapper reads these settings (all optional):
 | `PK_ADMIN_PROJECT` | `stewardship` | The Compose project name |
 | `PK_ADMIN_WEB_CONFIG` | `ROOT/config/services/web.yaml` | The web configuration, as the web container sees it |
 | `PK_ADMIN_SESSION` | none | The session to use when `--session` is not given |
-| `PK_ADMIN_EXPORT_DIR` | `SESSION_DIR/exports` | Where `export fetch` saves files (see [report exports](#report-exports)) |
+| `PK_ADMIN_EXPORT_DIR` | `SESSION_DIR/exports` | Where a plain `--out` name and `export fetch` save files (see [Pages and forms](#pages-and-forms-pages-get-post-and-help) and [report exports](#report-exports)) |
 | `PK_ADMIN_MACHINE_ID` | `/etc/machine-id` | The machine identity file the host digest is computed from |
 
 ## Pairing a session
@@ -98,11 +120,19 @@ irreversible ones, without asking again, once those commands are released.
 
 ```sh
 pk-admin whoami
-pk-admin sessions
-pk-admin commands
 pk-admin --session ops whoami
-pk-admin status
+pk-admin pages
+pk-admin get index
 ```
+
+**Deprecated** (#2780): `pk-admin sessions`, `pk-admin commands` and
+`pk-admin status`. Automation access (`pk-admin get automation_access`),
+`pk-admin pages` and `pk-admin get index` replace them. The documents,
+fields and streamed files described next are the deprecated commands'
+(`pk-admin/1`); the generic verbs' documents are in
+[Pages and forms](#pages-and-forms-pages-get-post-and-help). Choosing the
+session, forwarding standard input, deleting session files and exit 127
+apply to every command.
 
 The session is `--session NAME`, else `PK_ADMIN_SESSION`, else the only file
 in the directory; with several files and no choice the wrapper lists them
@@ -216,7 +246,8 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   them can be revoked there. Tick **Include ended sessions** to also see
   your own sessions that ended in the last 30 days, and choose a column
   heading to sort a table. Revocation takes effect at the next command.
-- `pk-admin sessions` lists your live sessions; add `--include-ended` for
+- `pk-admin get automation_access` reads the same page. The deprecated
+  `pk-admin sessions` lists your live sessions; add `--include-ended` for
   the ended ones and `--sort` to order them as the page does. Write a
   descending sort with `=`, as in `--sort=-ended`: a separate `-ended`
   would be read as an option.
@@ -254,6 +285,18 @@ ones still in use, must then be paired again. It is part of the
 v1 [manual restore](../plans/stewardship/v1-launch.md#manual-restore-for-v1-replaces-item-2).
 
 ## Status commands
+
+**Deprecated** (#2780): each of these reads its page with `pk-admin get`:
+`index` (`status`), `background` and `background_task_page task_id=ID`
+(`task list`, `task show`), `mail_queue` (`mail queue`),
+`family_email_sends` (`send history`), `schedule_settings`
+(`schedule show`), `go_live` and `production_progress` (`go-live
+readiness`, `go-live progress`) and `system_health` (`system health`).
+System health's actions are that page's forms, sent with `pk-admin post
+system_health` (Take a backup now and the debug logging switches: Review
+dialog). `mail_queue`, `family_email_sends` and `system_health`
+show personal data, so they are read only with `--out`, from a full-scope
+session; `--watch` follows a page that updates itself.
 
 These read what the matching Admin page shows, as counts, states,
 identifiers and UTC instants only: no Family names, email addresses, codes
@@ -704,6 +747,13 @@ applied, is exit 3 (`unavailable`), so try again shortly.
 
 ## Schedule changes
 
+**Deprecated** (#2780): use the forms of `schedule_settings`,
+`schedule_new`, `schedule_edit schedule_id=ID` and `schedule_delete`
+(Review dialog), and follow the change on `configuration_request
+request_id=ID`. Cancelling a stuck change stays `config request cancel`
+until Change status offers it
+([#2808](https://github.com/epiphany40223/parishkit/issues/2808)).
+
 `schedule preview` and `schedule confirm` change mail schedules and, while
 they may still change, the campaign dates (for a live campaign, its end date
 alone), through the same review and confirmation as the Dates and mail
@@ -967,6 +1017,8 @@ or too many tests in progress is exit 1 (`stale_version`): preview again.
 
 ## Family portal maintenance
 
+**Deprecated** (#2780): use `family_portal` and its forms.
+
 `portal maintenance show` and `portal maintenance set` are **Family portal
 availability**: whether Families can use the portal, and its Close and
 Reopen buttons. Any session may run `show`; `set` needs a full-scope
@@ -1001,6 +1053,10 @@ portal is already in changes nothing and is exit 1 (`stale_version`): read
 it again with `show`.
 
 ## Pause and resume mail
+
+**Deprecated** (#2780): use `delivery_control` and its forms (the
+[Pages and forms](#pages-and-forms-pages-get-post-and-help) example pauses
+mail).
 
 `send controls` is the read of **Pause and resume mail**: whether live mail
 to Families is paused, what is queued or held, and what can be paused,
@@ -1079,6 +1135,9 @@ The result is `created`, `command_id`, `action` and `status`, which is
 
 ## Stop this send
 
+**Deprecated** (#2780): use the forms of `mail_queue` (a personal-data
+page: `--out`, full scope).
+
 `send stop-preview` and `send stop-confirm` are the Mail queue's
 [Stop this send](../specs/stewardship/admin-portal/spec.md#stop-this-send):
 they stop the Family send the Family send panel shows, in Testing or
@@ -1122,6 +1181,9 @@ nothing. The Families a stop skipped get nothing more from that send; to
 email them, use `send rest-preview` and `send rest-confirm` (below).
 
 ## Send to the rest
+
+**Deprecated** (#2780): use the forms of `mail_queue` (a personal-data
+page: `--out`, full scope).
 
 `send rest-preview` and `send rest-confirm` are the Mail queue's
 [Send to the rest](../specs/stewardship/admin-portal/spec.md#send-to-the-rest):
@@ -1183,6 +1245,9 @@ request with `created` false and records nothing.
 
 ## Hosted files
 
+**Deprecated** (#2780): use `hosted_files`, `hosted_file_delete` and
+`hosted_file_rename file_id=ID` and their forms.
+
 `files list` is the **Hosted files** page's library: the files that pages
 and emails link to or show, and where each is used. Like the page, it
 needs an Administrator; a session of any scope may run it, and it records
@@ -1243,6 +1308,9 @@ current name changes nothing; otherwise System logs show the page's
 `hosted_file_slug_changed` and the command's `admin_cmd_files_rename`.
 
 ## Pages and emails
+
+**Deprecated** (#2780): use `content_catalog`, `content_history` and
+`content_edit kind=KIND slot=SLOT` and its forms (Review dialog).
 
 `content list` is the **Pages and emails** page's list for the current
 campaign, `content show` one page's or email's editor as it opens, and
@@ -1409,6 +1477,9 @@ request, and repeating it with the same token returns the same request.
 
 ## Campaign images
 
+**Deprecated** (#2780): use `artwork_settings` and its forms (Review
+dialog).
+
 `artwork show` is the read of **Campaign images**: the current campaign's
 email banner and Family page icons. Like the page, it needs an
 Administrator; a session of any scope may run it, and it records nothing
@@ -1460,6 +1531,9 @@ records `admin_cmd_artwork_remove` in System logs with the request;
 repeating it with the same token returns the same request.
 
 ## No-reminders WorkGroup
+
+**Deprecated** (#2780): use `reminder_workgroup` and its forms (a
+personal-data page: `--out`, full scope; Review dialog).
 
 `workgroup show` reads the current campaign's **No-reminders WorkGroup**:
 the ParishSoft Family WorkGroup whose Families get no Reminder emails.
@@ -1520,6 +1594,9 @@ exit 1 (`not_available`). `workgroup confirm` records
 it with the same token returns the same request.
 
 ## Campaign settings
+
+**Deprecated** (#2780): use `campaign_settings` and its forms (Review
+dialog).
 
 `campaign show` reads the current campaign's **Campaign settings**: each
 setting the page's form has, and which of them can change now. It needs
@@ -1593,6 +1670,9 @@ with the same token returns the same request.
 
 ## Create the campaign
 
+**Deprecated** (#2780): use `campaign_create` and its forms (Review
+dialog).
+
 `campaign create-preview` and `campaign create` are **Create the
 campaign**'s **Create the campaign and continue** review and the review
 dialog's **Apply**: they add the deployment's first campaign as a
@@ -1641,6 +1721,10 @@ the single-campaign change
 ([#145](https://github.com/epiphany40223/parishkit/issues/145)).
 
 ## Parish, Ministry, logo and Share option settings
+
+**Deprecated** (#2780): use `parish_settings`, `ministries` (a
+personal-data page: `--out`, full scope), `branding_settings` and
+`share_settings` and their forms (Review dialog).
 
 `parish show`, `ministries list`, `branding show` and `campaign shares`
 are the reads of **Parish settings**, **Ministries**, **Parish logos**
@@ -1795,6 +1879,9 @@ request.
 
 ## Parish logos
 
+**Deprecated** (#2780): use `branding_settings` and its forms (a logo is
+an upload, `FIELD=@PATH`; Review dialog).
+
 `branding preview` and `branding confirm` are the **Parish logos** page's
 upload, with its review, and the review's **Apply**. They need a
 full-scope session. `branding preview` reads one PNG, JPEG or WebP image
@@ -1839,6 +1926,15 @@ records `admin_cmd_branding_confirm` with the request; repeating
 `branding confirm` with the same token returns the same request.
 
 ## Integrations
+
+**Deprecated** (#2780): use `integrations`, `integration_settings
+target=TARGET` and its forms (a key is given with `--secret candidate=…`;
+the backup encryption key's page is `target=backup_key`), and
+`integration_status target=TARGET` for the line the settings page follows.
+Saving settings, replacing a key and changing the backup encryption key
+go through a Review dialog, and the backup key's challenge is not in the
+page document, so `integration key replace` and the `integration
+backup-key` commands stay until `post` can do both.
 
 `integration list`, `integration show` and `integration status` are the
 reads of **Integrations** and each integration's settings page. Like the
@@ -2299,6 +2395,10 @@ first: a session whose user is no longer an Administrator is exit 1
 
 ## Past campaigns
 
+**Deprecated** (#2780): use `past_campaigns` and its forms (a workbook is
+an upload, `FIELD=@PATH`; its review lands on a personal-data page, so
+`--out` and a full-scope session; Review dialog).
+
 The `history` commands import the archive workbooks of past campaigns for
 the campaign comparison report
 ([campaign history](../specs/stewardship/campaign-history/spec.md#command-line),
@@ -2352,6 +2452,9 @@ and counts), and the commands' `admin_cmd_history_preview`,
 
 ## Task retries
 
+**Deprecated** (#2780): use the **Retry** form on the failed task's
+`background_task_page task_id=ID`.
+
 `task retry` is the **Retry** button of a failed task on Background work,
 for the four kinds of work that page can retry: Family mail preparation,
 daily and weekly digest work, and export file cleanup. It needs a
@@ -2392,6 +2495,11 @@ its subject; it creates no automation notice.
 
 ## Confirmations
 
+**Deprecated** (#2780): this section is about the deprecated commands'
+prompts. The generic `post` never prompts: a form that needs confirmation
+needs `--yes` (exit 4 without it), as
+[Pages and forms](#pages-and-forms-pages-get-post-and-help) says.
+
 Every command for a privileged (fresh-gated) action, and every command whose page asks you to type a value or tick an
 acknowledgement, asks at a prompt before it acts, for example `test sample`
 while an earlier test's outcome is unknown, `delivery resend`, `delivery
@@ -2421,6 +2529,11 @@ automation notice; confirming Production and withdrawal are marked
 irreversible and also email and post to Slack.
 
 ## Sent mail
+
+**Deprecated** (#2780): use `deliveries`, `delivery message_id=ID`,
+`delivery_refusals` and `delivery_refusal refusal_id=ID` and their forms
+(all personal-data pages: `--out`, full scope; the bulk actions: Review
+dialog).
 
 The delivery commands read Sent mail and Refused addresses as their
 pages do, and resolve a delivery as its page's form does. Each read records
@@ -2555,6 +2668,11 @@ the note; follow it with `delivery refusal-show`. System logs show it as
 
 ## System logs
 
+**Deprecated** (#2780): read the page with `pk-admin get logs --out FILE`
+(a personal-data page: `--out`, full scope). Its download is posted and
+answered with the file itself, which `post` cannot save yet, so
+`logs export` stays until it can.
+
 `logs list` reads the System logs page and `logs export` its download, with
 the page's filters. Each records the page's event in System logs
 (`system_logs_viewed` or `system_logs_exported`, with the number of
@@ -2641,6 +2759,17 @@ keeps no record of a download, so neither does the command: there is
 nothing for `export fetch` to fetch.
 
 ## Reports
+
+**Deprecated** (#2780): read each report page with `get`:
+`response_dashboard`, `campaign_comparison`, `financial_report`,
+`limitations_report`, `information_queue`, `ministry_report`,
+`source_form`, `parishsoft_fixes`, `pledges_to_enter` and
+`census_changes`; their decisions are those pages' forms, and Update
+ParishSoft is `update_parishsoft` (Review dialog). All but
+`response_dashboard` and `campaign_comparison` show personal data:
+`--out`, full scope. No page offers `census review`, `census edit`,
+`census resolve-conflict`, or `census resolve`'s `ignored` and `reopened`
+yet: those stay, pending the Administrator's decision.
 
 The `report` commands read the campaign report pages and print their
 counts and totals. They never print a Family's or Member's name, DUID
@@ -3076,6 +3205,10 @@ Administrator's, is exit 1 (`invalid`).
 
 ## Report emails
 
+**Deprecated** (#2780): use `report_emails`, `report_email_new`,
+`report_email_edit report_id=ID` and `report_email_send send_id=ID` (a
+personal-data page: `--out`, full scope) and their forms (Review dialog).
+
 The `report-email` commands (#1786) are the **Mail › Report emails** page
 ([report emails](../specs/stewardship/report-emails/spec.md#command-line)):
 the campaign's report emails, their past sends and saved copies,
@@ -3166,6 +3299,20 @@ pk-admin report-email confirm --token TOKEN|-
 An unknown `REPORT` or `SEND` is exit 1 (`not_available`).
 
 ## Report exports
+
+**Deprecated** (#2780): request an export with its report page's export
+form, follow it on `report_export request_id=ID` (whose forms cancel and
+retry it) and save the file with `pk-admin get report_export_download
+request_id=ID --out FILE`. The Family-level exports are the export forms
+of `family_directory`, `financial_report`, `information_queue` and
+`timeline family_id=ID` (personal-data pages: `--out`, full scope), and
+the comparison and archive exports those of `campaign_comparison` and
+`past_campaigns`. The downloads a page answers with the file itself
+(`export limitations`, `export census`, `export pledges` and `followup
+export`) cannot be saved through `post` yet, so those commands stay until
+they can; `export roster`'s page is retired, so it has no page at all.
+The Additional information and Limitations decisions are the forms of
+`information_queue` and `limitations_report`.
 
 A report export (the Response dashboard's **Export**, and the export of
 every other report page) is a file the server makes in the background. From
@@ -3701,6 +3848,12 @@ error, as `logs export` does; the wrapper refuses to write it to a terminal.
 
 ## Portal users
 
+**Deprecated** (#2780): use `users`, `user_timeline user_id=ID`,
+`user_leader_import` and `user_leader_emails` (personal-data pages:
+`--out`, full scope), and the forms of `user_new`, `user_edit
+user_id=ID` and `user_delete` (Review dialog, as are the Ministry leader
+import and emails).
+
 `users list` reads the Portal users page, and `users preview-upgrade` its
 Upgrade preview panel ([#952](https://github.com/epiphany40223/parishkit/issues/952)).
 An Administrator's session, read-only or full, may run them; each records
@@ -3846,6 +3999,9 @@ again. Another Administrator's review is `denied`.
 
 ## Security events and critical problems
 
+**Deprecated** (#2780): read them on `index` and acknowledge them with its
+forms.
+
 `events list` reads what the Admin home page asks you to acknowledge: the
 **Security events awaiting acknowledgement** panel (a widening of who may
 sign in, or a replaced backup key) and the **critical problems** banner
@@ -3892,6 +4048,11 @@ event is exit 1 (`not_available`), and a token that `events list` did not
 print is exit 1 (`invalid`).
 
 ## Ministry follow-up
+
+**Deprecated** (#2780): use `ministry_report` and `ministry_followup_item
+request_id=ID` and their forms (personal-data pages: `--out`, full scope).
+No page offers `followup bulk` yet: it stays, pending the Administrator's
+decision.
 
 `followup list` reads the follow-up queue on **Ministry requests**, and
 `followup show` one request's page with its follow-up history.
@@ -3998,6 +4159,12 @@ The queue's **Export these requests** is `followup export`, see
 
 ## Roster tick and Additional information
 
+**Deprecated** (#2780): use the forms of `ministry_followup_item
+request_id=ID`, and read `information_item item_id=ID` (personal-data
+pages: `--out`, full scope). No page offers `followup roster-bulk` or
+`followup information-update` yet: they stay, pending the
+Administrator's decision.
+
 `followup roster-entered` sets or clears a resolved Ministry request's
 **Entered by hand** mark, as the tick on the request's page does, and
 `followup roster-bulk` marks several at once, as **Roster changes to
@@ -4099,6 +4266,9 @@ Each change is recorded in System logs as on the page
 `admin_cmd_followup_information_update` naming the session.
 
 ## Output changelog
+
+**Deprecated** (#2780): this changelog covers the deprecated commands'
+`pk-admin/1` documents only.
 
 - `pk-admin/1` (#2548): a deliberate change of meaning, kept on version 1.
   `integration backup-key challenge` takes an ML-KEM-1024 public key (the
