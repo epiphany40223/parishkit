@@ -97,7 +97,7 @@ def test_the_list_is_the_pages_rows(admin):
 
 
 def test_parishsoft_shows_its_settings_and_refresh_facts(admin):
-    """The stored organization, no key change yet, and ``refresh status``'s
+    """The stored organization, no key change yet, and ``status``'s refresh
     facts; no fingerprint is printed."""
     _, reader, _ = paired(admin.service, scope="read-only")
     events = AuditEvent.objects.count()
@@ -110,11 +110,12 @@ def test_parishsoft_shows_its_settings_and_refresh_facts(admin):
     assert result["settings"]["organization_name"] is None
     assert result["key"] is None
     assert result["offsite_backup"] is None and result["probe"] is None
-    refresh = read(admin, reader, "refresh", "status")["source"]
-    assert set(result["source"]) == set(refresh) - {"refreshed_at"}
-    assert result["source"]["data_as_of"] == refresh["data_as_of"]
     assert "a" * 64 not in str(result)
     assert AuditEvent.objects.count() == events
+    # ``status`` (which records the dashboard's view) prints the same facts.
+    refresh = read(admin, reader, "status")["source"]
+    assert set(result["source"]) == set(refresh) - {"refreshed_at"}
+    assert result["source"]["data_as_of"] == refresh["data_as_of"]
 
 
 def test_parishsoft_shows_the_name_the_current_load_recorded(admin, monkeypatch):

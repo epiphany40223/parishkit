@@ -89,7 +89,7 @@ SITES = {
         {"accounts/go_live_views.py"},
     ),
     "accounts/campaign_family_test.py::_enqueue": site(
-        # Called by request_tests (the Family test page and admin_tests).
+        # Called by request_tests (the Family test page).
         "family_mail_test",
         WEB,
     ),
@@ -204,11 +204,6 @@ SITES = {
             "reports/past_campaign_views.py",
         },
     ),
-    "reports/family_test_names.py::create_family_test_names_export": site(
-        "report_export",
-        WEB,
-        {"admin_tests.py"},
-    ),
     "reports/financial_exports.py::create_financial_export": site(
         "report_export",
         WEB,
@@ -279,7 +274,7 @@ SITES = {
         {"accounts/activation_progress.py"},
     ),
     "source/requests.py::request_refresh": site(
-        # The refresh page and command line (web), the refresh and go-live
+        # The refresh page (web), the refresh and go-live
         # producers (scheduler), the source handler's full fallback for a
         # delta left from before #1147 and an update run's final refresh
         # (#1688, worker).

@@ -73,7 +73,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "config request show",
         "config request cancel",
     }
-    refresh = {"refresh start", "refresh status"}
     portal = {"portal maintenance show", "portal maintenance set", "send controls"}
     # Pause and resume mail's controls (PR 7b, #463).
     portal |= {
@@ -137,13 +136,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "campaign create",
         "campaign shares-preview",
         "campaign shares-confirm",
-    }
-    tests = {
-        "test sample-preview",
-        "test sample",
-        "test families-preview",
-        "test families",
-        "test status",
     }
     operations = {
         "task retry",
@@ -280,8 +272,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         | reads
         | health
         | changes
-        | refresh
-        | tests
         | portal
         | configuration
         | operations
@@ -298,8 +288,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
             if name in session
             else 4
             if name in changes
-            else 6
-            if name in refresh | tests
             else 7
             if name in portal
             else 10
@@ -314,13 +302,12 @@ def test_the_catalog_lists_every_command_with_its_flags():
             if name in go_live
             else 3
         )
-        # Only the chosen-Family send, the code and financial exports and an
-        # integration settings change need a recent
-        # sign-in on their pages.
+        # Only the code and financial exports, an integration settings
+        # change and the other actions below need a recent sign-in on
+        # their pages.
         assert entry["fresh_gated"] == (
             name
             in {
-                "test families",
                 "portal maintenance set",
                 "system backup-now",
                 "system debug-off",
@@ -368,22 +355,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         ), name
         if name in acknowledged:
             assert entry["prompts"], name
-    # The sample test asks for the page's acknowledgement (PR 6b); its
-    # preview changes nothing and asks nothing.
-    preview, sample = entries["test sample-preview"], entries["test sample"]
-    assert sample["prompts"] and not preview["prompts"]
-    assert preview["scope"] == sample["scope"] == "full"
-    assert not preview["changes_state"] and preview["audit_event"] is None
-    assert sample["changes_state"]
-    assert sample["audit_event"] == "admin_cmd_test_sample"
-    assert preview["arguments"] == ["REVISION_ID"] and sample["arguments"] == []
-    assert sample["result_fields"] == ["created", "request_key", "test"]
-    assert preview["result_fields"][-1] == "preview"
-    # The chosen-Family send always asks, as its page always does (PR 6c).
-    chosen, review = entries["test families"], entries["test families-preview"]
-    assert chosen["prompts"] and chosen["changes_state"] and chosen["fresh_gated"]
-    assert chosen["audit_event"] == "admin_cmd_test_families"
-    assert chosen["result_fields"] == ["created", "request_key", "tickets"]
     # Email Ministry leaders (#1622): one command for the review and its
     # Apply, as users import-leaders; full scope and not fresh-gated, as the
     # page's review dialog asks for no recent sign-in, but --confirm prompts
@@ -406,25 +377,14 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert {"--preview", "--confirm", "--all", "--email", "--token"} <= {
         option["name"] for option in emails["options"]
     }
-    # The review changes nothing; its --names export records this (#817).
-    assert not review["prompts"] and not review["changes_state"]
-    assert review["audit_event"] == "admin_cmd_export_family_test_names"
-    # changes_state has no per-option form, so --names is the documented
-    # exception: the only read-only entry naming a command event.
-    assert {
+    # Every read-only entry records no command event: changes_state and
+    # audit_event agree (the --names exception went with its command, #2780).
+    assert not {
         name
         for name, entry in entries.items()
         if not entry["changes_state"]
         and (entry["audit_event"] or "").startswith("admin_cmd_")
-    } == {"test families-preview"}
-    options = {option["name"]: option for option in review["options"]}
-    assert options["--family"]["required"]
-    assert not options["--names"]["takes_value"]
-    assert not options["--timezone"]["required"]
-    assert options["--format"]["choices"] == ["csv", "xlsx", "pdf"]
-    assert review["result_fields"][-1] == "export"
-    status = entries["test status"]
-    assert status["scope"] == "read_only" and status["audit_event"] is None
+    }
     # The Family portal switch (PR 7a): any session reads it; changing it is
     # fresh-gated on the page, so it needs a full session and always asks.
     show, switch = entries["portal maintenance show"], entries["portal maintenance set"]
@@ -635,25 +595,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     options = {option["name"]: option for option in retry["options"]}
     assert not options["--request-key"]["required"]
     assert retry["result_fields"] == ["created", "request_key", "task"]
-    # A refresh request is keyed as the page's form is and records its
-    # admin_cmd_* event; its status is any session's read with no event.
-    start, status = entries["refresh start"], entries["refresh status"]
-    assert start["scope"] == "full" and start["changes_state"]
-    assert start["request_key"] and not start["expected_version"]
-    assert start["audit_event"] == "admin_cmd_refresh_start"
-    assert start["arguments"] == [] and not start["watch"]
-    options = {option["name"]: option for option in start["options"]}
-    assert not options["--request-key"]["required"]
-    assert start["result_fields"] == ["created", "request_key", "refresh"]
-    assert status["scope"] == "read_only" and not status["changes_state"]
-    assert status["audit_event"] is None and not status["watch"]
-    assert status["result_fields"] == [
-        "as_of",
-        "running",
-        "waiting",
-        "lateness_minutes",
-        "source",
-    ]
     # The delivery reads: any session, the page's view event; resolve is
     # keyed and versioned, with a full-scope session.
     for name in (
@@ -1028,11 +969,6 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_system_mail_clear",
         "admin_cmd_schedule_confirm",
         "admin_cmd_config_request_cancel",
-        "admin_cmd_refresh_start",
-        "admin_cmd_test_sample",
-        # test families-preview's --names export (#817).
-        "admin_cmd_export_family_test_names",
-        "admin_cmd_test_families",
         "admin_cmd_portal_maintenance_set",
         # send confirm: Pause and resume mail's Confirm (PR 7b, #463).
         "admin_cmd_send_confirm",
@@ -1125,6 +1061,28 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_census_update_rerun",
     ]
     for event in events:
+        assert Action(event) and event in DESCRIPTIONS, event
+
+
+# The event types of commands retired by #2780 whose events may already be
+# recorded: they stay registered and described, so the Logs page still
+# describes those past events (admin-automation spec, Audit attribution).
+RETIRED_EVENTS = (
+    "admin_cmd_refresh_start",
+    "admin_cmd_test_sample",
+    "admin_cmd_export_family_test_names",
+    "admin_cmd_test_families",
+)
+
+
+def test_a_retired_commands_events_stay_described():
+    """Past events of a retired command keep their type and description."""
+    from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
+    from parishkit.stewardship.audit.schemas import Action
+
+    catalogued = {entry["audit_event"] for entry in admin_cli.catalog()}
+    for event in RETIRED_EVENTS:
+        assert event not in catalogued, event
         assert Action(event) and event in DESCRIPTIONS, event
 
 
@@ -2114,26 +2072,6 @@ def test_every_pre_setup_import_is_django_free():
         if result.returncode:
             failed.append(module)
     assert not failed, f"These load Django models before setup: {failed}"
-
-
-def test_the_sample_prompt_asks_the_pages_own_acknowledgement():
-    """The prompt shows the words the page's checkbox shows, unchanged."""
-    from parishkit.stewardship.accounts.campaign_mail_views import CampaignMailForm
-    from parishkit.stewardship.admin_tests import UNKNOWN_ACKNOWLEDGEMENT
-
-    label = CampaignMailForm.base_fields["acknowledge_unknown"].label
-    assert str(label) == UNKNOWN_ACKNOWLEDGEMENT
-
-
-def test_the_families_prompt_asks_the_pages_own_acknowledgement():
-    """The prompt shows the words the page's checkbox shows, unchanged."""
-    from parishkit.stewardship.accounts.campaign_family_test_views import (
-        FamilyTestConfirmForm,
-    )
-    from parishkit.stewardship.admin_tests import FAMILIES_ACKNOWLEDGEMENT
-
-    label = FamilyTestConfirmForm.base_fields["acknowledge"].label
-    assert str(label) == FAMILIES_ACKNOWLEDGEMENT
 
 
 def code_mac_file(tmp_path):
