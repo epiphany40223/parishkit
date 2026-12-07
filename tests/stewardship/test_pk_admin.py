@@ -2186,3 +2186,340 @@ def test_a_code_typed_at_a_terminal_is_not_echoed(host):
     finally:
         os.close(terminal)
         os.close(controller)
+
+
+# The generic interface (#2779): pages, get, post and help.
+
+
+def generic_preamble():
+    """The preamble of ``host.session()``'s file."""
+    return preamble()
+
+
+def test_the_header_documents_the_generic_interface():
+    """The usage the wrapper prints names the generic verbs and how host
+    files reach the container (AUTO-R-011; the operator guide's section)."""
+    header = WRAPPER.read_text().split("\n\n", 1)[0]
+    for text in (
+        "pk-admin [--session NAME] pages [--search TEXT]",
+        "pk-admin [--session NAME] help [TOPIC]",
+        "get PAGE [ARG=VALUE ...]",
+        "[--watch SECONDS [--timeout SECONDS]] [--out FILE]",
+        "post PAGE --form ID [--arg ARG=VALUE ...]",
+        "[FIELD=VALUE ...] [FIELD=@PATH ...] [--secret FIELD=PATH|-]",
+        "post --from FILE --form ID",
+        "deprecated and removed by #2780",
+    ):
+        assert text in header, text
+
+
+def test_the_secret_rows_are_the_adapters():
+    """secret_field_row's tags and limits are the adapter's declarations."""
+    from parishkit.stewardship.admin_automation import StewardshipAdapter
+
+    text = WRAPPER.read_text()
+    body = text.split("secret_field_row() {", 1)[1].split("\n}\n", 1)[0]
+    limits = {
+        name: int(value)
+        for name, value in re.findall(r"^(\w+_LIMIT)=(\d+)$", text, re.M)
+    }
+    rows = {
+        field: (tag, limits[limit])
+        for field, tag, limit in re.findall(r'(\w+)\) echo "(\S+) \$(\w+) ', body)
+    }
+    declared = {
+        field: entry
+        for (_, field), entry in StewardshipAdapter().secret_fields().items()
+    }
+    assert rows == declared
+
+
+def test_a_generic_secret_file_is_a_frame_and_never_an_argument(host, tmp_path):
+    """--secret FIELD=PATH becomes FIELD=- in the container; the value
+    follows the preamble on its tagged line; the path is never sent."""
+    host.answer({"ok": True})
+    host.session()
+    path = key_file(tmp_path)
+    result = host.run(
+        "post",
+        "integration_settings",
+        "--arg",
+        "target=slack",
+        "--form",
+        "save",
+        "--secret",
+        f"candidate={path}",
+    )
+    assert result.returncode == 0, result.stderr
+    calls = host.calls()
+    assert "candidate=-" in calls and str(path) not in "\n".join(calls)
+    assert host.stdin() == generic_preamble() + key_line(KEY)
+    assert no_work_left(host)
+
+
+def test_a_generic_public_key_is_checked_as_the_deprecated_one_was(host, tmp_path):
+    """The PRIVATE KEY refusal and the file checks apply to --secret too."""
+    host.session()
+    path = key_file(tmp_path, private_pem(private_key()).encode("ascii"))
+    result = host.run(
+        "post",
+        "integration_settings",
+        "--arg",
+        "target=backup",
+        "--form",
+        "challenge",
+        "--secret",
+        f"public_key={path}",
+    )
+    assert result.returncode == 2 and b"key_private" in result.stderr
+    assert host.calls() is None
+    loose = key_file(tmp_path, KEY, mode=0o644)
+    result = host.run(
+        "post", "integration_settings", "--form", "f", "--secret", f"candidate={loose}"
+    )
+    assert result.returncode == 2 and host.calls() is None
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("post", "p", "--form", "f", "--secret", "reason=-"),
+        ("post", "p", "--form", "f", "--secret", "candidate"),
+        ("post", "p", "--form", "f", "--secret=candidate=-"),
+        ("post", "p", "--form", "f", "--secret", "candidate=-", "note=-"),
+        ("post", "p", "--form", "f", "--secret", "public_key=-"),
+        ("post", "p", "--form", "f", "--secret-file", "/x"),
+        ("get", "p", "--secret", "candidate=-"),
+        ("post", "p", "--form", "f", "--secret", "code=-", "--secret", "code=-"),
+    ],
+)
+def test_misused_generic_secrets_are_refused_before_anything_runs(host, arguments):
+    """Each is the wrapper's own usage refusal (exit 2)."""
+    host.session()
+    result = host.run(*arguments)
+    assert result.returncode == 2, result.stderr
+    assert host.calls() is None
+
+
+def test_an_upload_and_a_saved_document_are_frames(host, tmp_path):
+    """--from FILE and FIELD=@PATH reach the container as frames, in order,
+    the path never; a NAME=- input then follows as it is."""
+    import base64
+
+    host.answer({"ok": True})
+    host.session()
+    saved = tmp_path / "page.json"
+    saved.write_bytes(b'{"schema": "pk-page/1"}')
+    upload = tmp_path / "parish logo.png"
+    upload.write_bytes(b"\x89PNG\x00bytes")
+    result = host.run(
+        "post",
+        "--from",
+        str(saved),
+        "--form",
+        "f",
+        f"logo=@{upload}",
+        "reason=-",
+        stdin=b"why\n",
+    )
+    assert result.returncode == 0, result.stderr
+    calls = host.calls()
+    assert {"--from", "-", "logo=@-", "reason=-"} <= set(calls)
+    assert str(tmp_path) not in "\n".join(calls)
+    assert host.stdin() == (
+        generic_preamble()
+        + b"pk-admin-document/1 "
+        + base64.b64encode(saved.read_bytes())
+        + b"\npk-admin-file/1 logo parish_logo.png "
+        + base64.b64encode(upload.read_bytes())
+        + b"\nwhy\n"
+    )
+
+
+def test_an_upload_that_is_not_a_regular_file_is_refused(host, tmp_path):
+    """A link, a FIFO or a missing path is refused before anything runs."""
+    host.session()
+    target = tmp_path / "real.png"
+    target.write_bytes(b"x")
+    link = tmp_path / "link.png"
+    link.symlink_to(target)
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+    for path in (link, fifo, tmp_path / "missing"):
+        result = host.run("post", "p", "--form", "f", f"logo=@{path}")
+        assert result.returncode == 2, path
+        assert host.calls() is None
+    # A get takes no upload, and its host path never reaches the container.
+    result = host.run("get", "p", f"arg=@{target}")
+    assert result.returncode == 2 and host.calls() is None
+    # Only a value that starts with @ is an upload.
+    host.answer({"ok": True})
+    result = host.run("post", "p", "--form", "f", f"a=b=@{target}")
+    assert result.returncode == 0 and f"a=b=@{target}" in host.calls()
+    assert host.stdin() == generic_preamble()
+
+
+@pytest.mark.parametrize("field", ["candidate", "public_key", "code"])
+def test_a_secret_field_is_never_an_argument(host, field):
+    """FIELD=VALUE for a secret field is refused before docker runs, so the
+    value never shows in ps or the container's /proc (AUTO-R-011)."""
+    host.session()
+    for value in ("synthetic-secret-value", "-", "@/etc/hostname"):
+        result = host.run("post", "p", "--form", "f", f"{field}={value}")
+        assert result.returncode == 2 and b"--secret" in result.stderr
+        assert host.calls() is None
+
+
+def test_a_key_file_and_a_typed_value_go_together(host, tmp_path):
+    """With the key from a file, a FIELD=- value follows its frame."""
+    host.answer({"ok": True})
+    host.session()
+    path = key_file(tmp_path)
+    result = host.run(
+        "post",
+        "integration_settings",
+        "--form",
+        "f",
+        "--secret",
+        f"candidate={path}",
+        "reason=-",
+        stdin=b"rotated\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert host.stdin() == generic_preamble() + key_line(KEY) + b"rotated\n"
+
+
+# A stand-in docker for --out: the payload on standard output, then a log
+# line and the summary (FAKE_DOCKER_OUTPUT) on standard error.
+OUT_DOCKER = """#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$FAKE_DOCKER_ARGS"
+cat > "$FAKE_DOCKER_STDIN"
+cat "$FAKE_DOCKER_BODY"
+printf '{"event": "info line"}\\n' >&2
+if [ -f "$FAKE_DOCKER_OUTPUT" ]; then cat "$FAKE_DOCKER_OUTPUT" >&2; fi
+exit "${FAKE_DOCKER_STATUS:-0}"
+"""
+
+
+def run_out(host, body, *arguments, digest=None, status=0, error=None, file=None):
+    """Run ``get … --out`` against OUT_DOCKER; returns the result.
+
+    The summary names the payload's file when it has bytes, or when
+    ``file`` is true (an empty download), unless ``file`` is false.
+    """
+    state = host.root / "docker"
+    docker = host.root / "bin" / "docker"
+    docker.write_text(OUT_DOCKER)
+    docker.chmod(0o755)
+    (state / "body").write_bytes(body)
+    summary = {
+        "correlation_id": "c",
+        "ok": error is None,
+        "page": {"name": "p"},
+        "schema": "pk-page/1",
+    }
+    if error:
+        summary["error"] = {"code": error, "message": "text"}
+    if file if file is not None else bool(body):
+        summary["file"] = {
+            "sha256": digest or hashlib.sha256(body).hexdigest(),
+            "size": len(body),
+        }
+    (state / "output").write_text(json.dumps(summary, sort_keys=True) + "\n")
+    host.environment["FAKE_DOCKER_STATUS"] = str(status)
+    return host.run(*arguments, FAKE_DOCKER_BODY=str(state / "body"))
+
+
+def test_out_writes_an_owner_only_file_and_prints_only_its_receipt(host):
+    """The payload goes to a new 0600 file in the export directory; standard
+    output names only its path, size and SHA-256; it is never overwritten."""
+    host.session()
+    body = b'{"page": {"name": "people"}, "rows": ["Jane Family"]}\n'
+    result = run_out(host, body, "get", "people", "--out", "people.json")
+    assert result.returncode == 0, result.stderr
+    target = host.directory / "exports" / "people.json"
+    assert target.read_bytes() == body
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert json.loads(result.stdout) == {
+        "path": str(target),
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "size": len(body),
+    }
+    assert b"Jane Family" not in result.stdout + result.stderr
+    assert "--out" in host.calls() and "-" in host.calls()
+    assert "people.json" not in "\n".join(host.calls())
+    assert [p.name for p in target.parent.iterdir()] == ["people.json"]
+    again = run_out(host, body, "get", "people", "--out", "people.json")
+    assert again.returncode == 2 and b"never overwritten" in again.stderr
+    assert target.read_bytes() == body
+
+
+def test_an_out_file_that_does_not_match_its_summary_is_deleted(host):
+    """A size or digest mismatch leaves no file and exits 3."""
+    host.session()
+    result = run_out(host, b"bytes", "get", "e", "--out", "e.csv", digest="0" * 64)
+    assert result.returncode == 3, result.stderr
+    assert list((host.directory / "exports").iterdir()) == []
+
+
+def test_an_empty_download_is_a_file_and_no_file_is_said(host):
+    """A summary naming an empty file writes it; a success that names none
+    says so on standard error and writes nothing."""
+    host.session()
+    result = run_out(host, b"", "get", "e", "--out", "empty.csv", file=True)
+    assert result.returncode == 0, result.stderr
+    assert (host.directory / "exports" / "empty.csv").read_bytes() == b""
+    result = run_out(host, b"", "get", "e", "--out", "none.csv")
+    assert result.returncode == 0 and b"reported no file" in result.stderr
+    assert not (host.directory / "exports" / "none.csv").exists()
+
+
+def test_exports_clean_removes_a_killed_out_runs_temporary_file(host):
+    """Only the temporary file goes; a named --out file is the operator's."""
+    host.session()
+    exports = host.directory / "exports"
+    exports.mkdir(mode=0o700)
+    (exports / ".pk-admin-out-partial.AbC123").write_bytes(b"page")
+    (exports / "people.json").write_bytes(b"page")
+    result = host.run("exports", "clean")
+    assert result.returncode == 0 and json.loads(result.stdout) == {"removed": 1}
+    assert [p.name for p in exports.iterdir()] == ["people.json"]
+
+
+def test_an_out_run_that_wrote_nothing_leaves_no_file(host, tmp_path):
+    """A refusal before any payload passes its status through; an absolute
+    path is written beside itself."""
+    host.session()
+    result = run_out(host, b"", "get", "e", "--out", "e.csv", status=1, error="denied")
+    assert result.returncode == 1 and result.stdout == b""
+    assert list((host.directory / "exports").iterdir()) == []
+    target = tmp_path / "out" / "page.json"
+    target.parent.mkdir()
+    result = run_out(host, b"{}\n", "get", "p", "--out", str(target))
+    assert result.returncode == 0 and target.read_bytes() == b"{}\n"
+    assert [p.name for p in target.parent.iterdir()] == ["page.json"]
+
+
+@pytest.mark.parametrize("name", ["sub/x.json", ".hidden", "-x", 'q"uote'])
+def test_an_out_name_that_is_not_a_plain_name_is_refused(host, name):
+    """A relative --out is one plain name in the export directory."""
+    host.session()
+    result = host.run("get", "p", "--out", name)
+    assert result.returncode == 2 and host.calls() is None
+
+
+def test_a_generic_document_for_an_ended_session_removes_its_file(host):
+    """A pk-page/1 failure document with session_ended deletes the file."""
+    path = host.session("ops")
+    state = host.root / "docker"
+    document = {
+        "correlation_id": "c",
+        "error": {"code": "session_ended", "message": "text"},
+        "ok": False,
+        "schema": "pk-page/1",
+        "session": None,
+    }
+    (state / "output").write_text(json.dumps(document, sort_keys=True) + "\n")
+    host.environment["FAKE_DOCKER_STATUS"] = "5"
+    result = host.run("get", "index")
+    assert result.returncode == 5 and not path.exists()
