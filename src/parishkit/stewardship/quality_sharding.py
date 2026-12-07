@@ -430,11 +430,53 @@ BASELINE_CASE_SECONDS = {
 }
 BASELINE_DEFAULT_SECONDS = Fraction(1, 16)
 
+# Baseline tests that share one expensive setup per process (#2801). Each
+# baseline part is its own pytest process, so a setup shared through
+# functools.cache or a module-scoped fixture runs again in every part that
+# holds one of its tests. baseline_partition keeps each group's collected
+# tests in one part and counts the setup once. A group is (seconds of the
+# shared setup, members); a member names a test module (every test in it)
+# or a module and module-level test function (every parametrization).
+# Parts hold whole files (#2789), so a function member brings its whole
+# module along, and no test file may belong to two groups. A member that
+# matches no collected test is ignored, and a group with none collected
+# costs nothing; test_quality_ci checks that each member still names a real
+# test, so a rename cannot silently drop it.
+_BUILD = "tests/stewardship/test_build.py::"
+BASELINE_AFFINITY = {
+    # repository_modules/repository_units, one cached scan of the package:
+    # the first of these in a part took 34.6 to 36.5 s in all four parts of
+    # CI run 47634433843; #2794 cut the scan to about 6.3/9.1 of that.
+    "test_build package scan": (
+        24,
+        (
+            f"{_BUILD}test_namespace_imports_name_their_submodule",
+            f"{_BUILD}test_image_lock_covers_every_import_of_the_shipped_package",
+            f"{_BUILD}test_stewardship_never_reaches_a_package_the_image_lacks",
+            f"{_BUILD}test_reach_check_refuses_injected_uses",
+            f"{_BUILD}test_reach_check_accepts_what_stewardship_may_use",
+        ),
+    ),
+    # The module-scoped package_sources fixture parses the package: 11.3 and
+    # 11.8 s of setup in the two parts of that run that showed it.
+    "task creator sources": (12, ("tests/stewardship/test_task_creators.py",)),
+}
+
 
 def baseline_seconds(nodeid):
     """Estimate one baseline node's seconds for the part split."""
     case = nodeid.rsplit("::", 1)[-1]
     return BASELINE_CASE_SECONDS.get(case, BASELINE_DEFAULT_SECONDS)
+
+
+def affinity_group(nodeid):
+    """The name of the BASELINE_AFFINITY group holding a node, or None."""
+    path, _, case = nodeid.partition("::")
+    function = f"{path}::{case.split('[', 1)[0]}"
+    for name, (_, members) in BASELINE_AFFINITY.items():
+        if path in members or function in members:
+            return name
+    return None
 
 
 def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
@@ -449,13 +491,38 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
     order pytest collected them in. In December 2026 the heaviest file was
     about a fifth of a part, and the parts' estimates ended equal to the
     second.
+
+    Each BASELINE_AFFINITY group's files travel as one unit (#2801), named
+    by its first file and weighed as the shared setup once plus its files'
+    seconds; the part that unit lands in receives all of them. A group
+    within one file stays in one part anyway, so for it this only counts
+    its setup in the estimate; a group spanning files also keeps them
+    together.
     """
     if len(nodeids) != len(set(nodeids)):
         raise ValueError("Invalid or duplicate CI test partition")
     files = node_files(nodeids)
     seconds = {path: sum(map(baseline_seconds, nodes)) for path, nodes in files.items()}
-    share = partition(list(files), index, count, cost=seconds.get, first_share=1)
-    return sorted(node for path in share for node in files[path])
+    groups = {}
+    for node in nodeids:
+        if (name := affinity_group(node)) is not None:
+            groups.setdefault(name, set()).add(node.split("::", 1)[0])
+    # Each unit is one file, or a group's files under its first file's name.
+    units = {path: [path] for path in files}
+    grouped = set()
+    for name, paths in groups.items():
+        if grouped & paths:
+            raise ValueError("BASELINE_AFFINITY groups share a test file")
+        grouped |= paths
+        unit = min(paths)
+        for path in paths - {unit}:
+            units[unit] += units.pop(path)
+        seconds[unit] = sum(seconds[path] for path in units[unit])
+        seconds[unit] += BASELINE_AFFINITY[name][0]
+    share = partition(list(units), index, count, cost=seconds.get, first_share=1)
+    return sorted(
+        node for unit in share for path in units[unit] for node in files[path]
+    )
 
 
 def split_baseline(nodeids, count):

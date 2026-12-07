@@ -966,6 +966,22 @@ it should add little to validate. If one file grows to a large share of a
 part, split the file; dealing a file's nodes to several parts would bring
 back its collection in each.
 
+Each part is its own pytest process, so a setup that tests share through
+`functools.cache` or a module-scoped fixture runs again in every part that
+holds one of them
+([#2801](https://github.com/epiphany40223/parishkit/issues/2801)). In one
+full run, when parts were still dealt node by node, the package scan behind
+`test_build.py`'s image-lock and reach checks took about 35 s in all four
+parts, and `test_task_creators.py`'s parse about 11 s in each part that
+showed it. Parts now hold whole files, which keeps each of those in one
+part. `quality_sharding.BASELINE_AFFINITY` still names such groups:
+`baseline_partition` counts each group's shared setup once in its part's
+estimate, and keeps a group whose tests span several files in one part. A
+new group belongs there only when its setup is measurably shared and
+expensive. A member that names no collected test is ignored, and
+`test_quality_ci` checks that each member still names a real module-level
+test and that no test file belongs to two groups.
+
 ### Migrated template database
 
 Every partition's pytest session used to create and migrate its own empty
