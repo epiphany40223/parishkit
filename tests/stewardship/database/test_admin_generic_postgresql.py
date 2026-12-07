@@ -15,6 +15,7 @@ import contextlib
 import io
 import json
 import logging
+from uuid import uuid4
 
 import pytest
 from django.test import Client, override_settings
@@ -355,6 +356,20 @@ def test_refusals_before_anything_is_sent(scheduled, monkeypatch, tmp_path):
     cases = [
         (("get", "login"), 2, "excluded"),
         (("get", "automation_sessions"), 2, "excluded"),
+        # Open form's hand-off answers with a one-use secret: refused for a
+        # read and a post alike, before anything is sent (AUTO-R-019).
+        (("get", "family_open_form", f"family_id={uuid4()}"), 2, "excluded"),
+        (
+            (
+                "post",
+                "family_open_form",
+                f"--arg=family_id={uuid4()}",
+                "--form",
+                "open-form",
+            ),
+            2,
+            "excluded",
+        ),
         (("get", "no_such_page"), 2, "usage"),
         # A personal-data page without --out: refused, nothing read.
         (("get", "mail_queue"), 2, "personal_data"),
@@ -411,6 +426,10 @@ def test_the_home_page_has_the_menu_and_pages_lists_every_route(
     code, listing, _ = run("pages", "--search", "pause", secret=secret)
     assert code == 0
     assert "delivery_control" in [entry["name"] for entry in listing["pages"]]
+    # Open form's hand-off is listed as excluded, with the reason.
+    code, listing, _ = run("pages", secret=secret)
+    entries = {entry["name"]: entry for entry in listing["pages"]}
+    assert entries["family_open_form"]["excluded"] == "returns a secret or token"
     assert run.loaded == [FAMILY_RINGS]
 
 

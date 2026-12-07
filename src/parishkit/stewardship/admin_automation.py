@@ -132,8 +132,16 @@ EXCLUDED = {
 # Routes whose answer carries a secret or token: always excluded, with no
 # override (AUTO-R-019; the Administrator's decision of 2026-12-06 that
 # credential Reveal is never reachable through automation). No Admin page
-# shows a stored secret today; a route that ever does is named here.
-REVEALS_SECRETS = frozenset()
+# shows a stored secret today, but one answers with a one-use secret (below);
+# any route that ever answers with a secret or token is named here.
+REVEALS_SECRETS = frozenset(
+    {
+        # Open form's hand-off (#529) answers with a one-use secret that a
+        # browser redeems to open the Family form: a browser-only action
+        # whose answer is a secret, so automation never retrieves it.
+        "family_open_form",
+    }
+)
 
 # Personal-data declarations (AUTO-R-013; the spec's "Personal data on the
 # command line"): the routes whose answer shows Family-level personal data
@@ -405,9 +413,10 @@ class _NoLimiter:
     """The sign-in limiter, which the command process does not assemble.
 
     Any use raises ``LimiterUnavailable``, so an Admin action that consults
-    the limiter (Open form's hand-off, user name suggestions) answers with
-    its own limiter-outage 503, ``unavailable`` (exit 3), never an
-    unlimited use and never a crash.
+    the limiter (user name suggestions; Open form's hand-off is excluded
+    anyway, as ``REVEALS_SECRETS`` says) answers with its own
+    limiter-outage 503, ``unavailable`` (exit 3), never an unlimited use
+    and never a crash.
     """
 
     def __getattr__(self, name):
@@ -597,9 +606,10 @@ class StewardshipAdapter(SessionAdapter):
         installs the first two here as there. The Family keyrings are the
         running web's, checked against its published receipts
         (``admin_cli.load_keyrings``: exit 2 when they differ). No sign-in
-        limiter is assembled: the few Admin actions that consult one (Open
-        form's hand-off, user name suggestions) answer as in a limiter
-        outage (``_NoLimiter``).
+        limiter is assembled: the few Admin actions that consult one (user
+        name suggestions; Open form's hand-off is excluded, as
+        ``REVEALS_SECRETS`` says) answer as in a limiter outage
+        (``_NoLimiter``).
         """
         from django.conf import settings
 
