@@ -355,6 +355,7 @@ spec and decided its two open points on 2026-12-06
   | A page or region that updates itself | The adapter's live marker |
   | A form that needs `--yes` | The adapter's confirm marker, its value the kind's name ([AUTO-R-010](#confirmations-requests-and-files)) |
   | A time | `<time datetime>`, never the browser-local text |
+  | A value to read or copy that is not a field | `<output>`, by its `name`, listed in `outputs` and never submitted |
 
   - *Why:* one generic extractor must not grow a branch per product, and
     fixing the meanings once lets each product keep its components'
@@ -449,7 +450,10 @@ spec and decided its two open points on 2026-12-06
     view event the page's own re-read would not.
   - `FIELD=@PATH` uploads a file to a file field; `--out FILE` writes a
     download, or a page document, to an owner-only file on the host that
-    is never overwritten.
+    is never overwritten. A download is a `file` route's own answer: read
+    with `get`, or, where the view takes only its page form's POST (an
+    export answered with the file itself), with that form's `post`, which
+    is refused without `--out` before anything is sent.
   - A secret field (a password input, a key) takes its value only from a
     file or standard input, never from an argument, and the value is never
     printed, logged or put in a page document.
@@ -690,6 +694,7 @@ empty or absent; the product's spec shows a full example.
 | `tables` | Each table: `id`, `caption`, `columns` (`id`, `label`) and `rows` (cells keyed by column id, with each row's own links and forms) |
 | `links` | Each link: `text`, and `page` with `args` for an admin page, or `url` otherwise |
 | `forms` | Each form, as [AUTO-R-006](#page-documents) lists: `id`, `target`, `method`, `action_label`, `submitters` (`name`, `value`, `label`, `available`, `reason`), `available`, `reason`, `prerequisites`, `confirm` (for a form that needs `--yes`), `temporary` (true on a form or submitter whose unavailability is temporary, exit 3; absent otherwise), `fields` (with `depends_on` for a conditional field: its `field` and either `values`, those that enable it, or `except`, those that disable it, for a negated condition whose field offers no choices) and `hidden` |
+| `outputs` | Each value the page shows to read or copy that is not a field (an `<output>`): `name`, `label` and `value`; the same name and value shown in several places is listed once; absent when the page shows none |
 | `menu` | The menu's groups and entries, on the home page only |
 | `session` | The automation session's public ID and deadline, never the Django session key |
 | `correlation_id` | The invocation's correlation ID |

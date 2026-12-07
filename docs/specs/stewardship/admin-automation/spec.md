@@ -1138,7 +1138,16 @@ unchanged, until #2780. In Stewardship:
 - `notices` are the page's messages and its in-page status and alert
   regions. A Review dialog's Apply
   ([review dialog](../ui-conventions/spec.md#review-dialog)) is a form like
-  any other, with its signed token among its hidden fields.
+  any other, with its signed token among its hidden fields: the review
+  answer (the response to the page's Review, Save or Start) holds its own
+  Apply form, named after the dialog's Apply form (such as
+  `parish-review-apply`), with its target (the dialog's Apply address),
+  action and `confirm` mark, and the dialog's script posts that form's
+  fields. A page's own copy of the
+  dialog's Apply form holds no review and is refused if posted.
+- `outputs` lists the values the page shows for a person to read or copy
+  that are not fields (an `<output>` element): the Backup encryption key
+  change's challenge, by the name `challenge`.
 - A `<time>` element gives its `datetime` (UTC ISO 8601), never the
   browser-local text the page's script would show.
 - `live` is true while a live status region has not settled or the page
@@ -1228,8 +1237,8 @@ An example, abridged, the response to the pause preview in the
   and the view applies the page's own limit. A staged upload belongs to the
   automation session, not to one command session, so a later invocation
   can finish it (#1865).
-- **Downloads.** For a `file` route (an export's download, the System logs
-  export, the Census changes and Roster changes downloads) `get … --out
+- **Downloads.** For a `file` route (an export's download; the page
+  downloads its page's form posts are below) `get … --out
   FILE` streams the response's bytes, and nothing else, to standard
   output and its page document, with the file's size and SHA-256 digest,
   to standard error. The container sees `--out -`; what it streams may
@@ -1260,6 +1269,17 @@ An example, abridged, the response to the pause preview in the
   deletes the fetched files and the temporary file of an `--out` run that
   was killed before it could remove it; a named `--out` file is the
   operator's to delete once used.
+- **Page downloads.** An export its page's form posts and the view
+  answers with the file itself (a `web.exports.page_download` view: the
+  System logs, Limitations, Census changes, Pledges to enter, Ministry
+  follow-up and Ministry leaders exports) is a `file` route too, read
+  with that form's `post … --out FILE`, under the same guarantees: the
+  view's own 200 answer is the payload and nothing else, from a
+  full-scope session only. Without `--out` such a form is refused before
+  anything is sent (exit 2), and `get` of one is a usage error (exit 2),
+  since the view takes only its form's POST. Any other `post` under
+  `--out` whose 200 answer the view marks as an attachment
+  (`Content-Disposition: attachment`) is written the same way.
 - An export is asynchronous, as on the page: `post` the export form, follow
   the status page it lands on with `get --watch`, then `get` its download
   with `--out`.
@@ -1950,9 +1970,11 @@ new context keys:
   one still records its own notice and incident. Testing cleanup's gate
   (#547, in `go_live_commands.start_cleanup`) is not marked
   irreversible, so it records `fresh_gated`; its `irreversible` notice and
-  incident are recorded in the cleanup's own transaction, by `go-live
-  start`'s `record` hook (PR 12) and, for a `post`, by the page's path for
-  an automation caller (#2779).
+  incident are recorded in the cleanup's own transaction by
+  `start_cleanup` itself whenever the caller is an automation session (a
+  `post` of Start go-live's Apply, #2779), once a new request has begun
+  (never for a replay); the deprecated `go-live start` command's `record`
+  hook (PR 12) then finds that notice and records no second one.
 - **Reads** (`get`) record exactly the view events the page records (for
   example `delivery_viewed`, `system_logs_viewed`), because the view
   records them, and no others.
@@ -2131,9 +2153,25 @@ what it needs to run an Admin view without HTTP:
   - a conditional field: `data-show-when`, on the field or an ancestor;
   - a page or region that updates itself: `data-live-url`,
     `data-refresh-url` or `data-reread-every`;
-  - a `confirm` form: `data-pk-confirm`, once the shared confirmation
-    components carry it; until then the adapter lists them
+  - a `confirm` form: `data-pk-confirm`, which a review answer's Apply
+    form (the `reviewapply` tag: `privileged` for an integration, backup
+    key, System health or Update ParishSoft change, `irreversible` for
+    Start go-live, Confirm Production and Cancel go-live,
+    `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
+    replacement of an import and a report email that sends after the
+    campaign ends) and the
+    chosen-Family test's Send (`privileged`) carry; the adapter lists the
+    forms that do not carry it yet
     ([command-line confirmation](#command-line-confirmation));
+  - a POST's outcome on the page it answers with: `data-pk-outcome`
+    (`saved`), on an Apply that answers in place with 200 once its change
+    committed (Update ParishSoft's and Run again's "started" line), where
+    the convention below would read `none`. Like every marker it is read
+    from a page the document may print, so these personal-data routes'
+    Apply is posted with `--out`; without it the outcome reads `none`;
+  - a value to read or copy that is not a field: an `<output name>`
+    element (the Backup encryption key change's challenge), listed in
+    `outputs`;
   - notice levels: the existing notice classes
     ([shared visual style](../ui-conventions/spec.md#shared-visual-style),
     Notices), mapped as
