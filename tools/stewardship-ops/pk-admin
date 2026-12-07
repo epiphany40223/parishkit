@@ -45,25 +45,36 @@
 #       a page that shows personal data is read only this way. --watch
 #       re-reads a page that updates itself every SECONDS (2 to 300) until
 #       it settles or --timeout passes (default and most, 3 hours).
-#   pk-admin [--session NAME] AREA VERB [OPTIONS]
-#       Any other command, for example `whoami`, `sessions` or `commands`.
-#       The per-page commands are deprecated and removed by #2780; use the
-#       generic interface above.
-#   pk-admin [--session NAME] logs export [OPTIONS] >FILE
-#   pk-admin [--session NAME] export download EXPORT_ID --stream >FILE
-#       A command that streams a file writes its bytes to standard output
-#       and its document to standard error; it is refused when standard
-#       output is a terminal.
-#   pk-admin [--session NAME] export fetch EXPORT_ID
-#       Run `export status`, then `export download --stream` straight into
-#       an owner-only file in the export directory; check its size and
-#       SHA-256 against the status, name it EXPORT_ID-FILE_NAME (never
-#       overwriting) and print only its path, size and sha256.
+#   pk-admin [--session NAME] whoami
+#       Print the session in use. `login start`, `login wait`, `logout`
+#       and `whoami` are the session commands, which stay.
 #   pk-admin exports clean
 #       Delete every fetched export file (and any interrupted fetch or
 #       --out run's temporary file). Delete --out files yourself once used.
+#   pk-admin [--session NAME] AREA VERB [OPTIONS]
+#       Any other command, for example `sessions` or `commands`. Every one
+#       is deprecated and removed by #2780; use the generic interface
+#       above. Each deprecated command below says what replaces it, or
+#       why it stays for now.
+#   pk-admin [--session NAME] logs export [OPTIONS] >FILE
+#   pk-admin [--session NAME] export download EXPORT_ID --stream >FILE
+#       Deprecated: `get report_export_download request_id=ID --out FILE`
+#       replaces `export download`; `logs export` stays until its page's
+#       download, which is posted, can be saved with --out. A command
+#       that streams a file writes its bytes to standard output and its
+#       document to standard error; it is refused when standard output is
+#       a terminal.
+#   pk-admin [--session NAME] export fetch EXPORT_ID
+#       Deprecated: `get report_export_download request_id=ID --out FILE`
+#       replaces it. Run `export status`, then `export download --stream`
+#       straight into an owner-only file in the export directory; check its
+#       size and SHA-256 against the status, name it EXPORT_ID-FILE_NAME
+#       (never overwriting) and print only its path, size and sha256.
 #   pk-admin [--session NAME] integration key replace TARGET \
 #            --expected-version V (--secret-file PATH | --secret-stdin) [--yes]
+#       Deprecated, but it stays until `post` can apply the settings
+#       page's review dialog; `post integration_settings --arg
+#       target=TARGET` with `--secret candidate=PATH|-` then replaces it.
 #       Send a new integration key to the command after the preamble, never
 #       as an argument. --secret-file reads a regular file owned by you
 #       with no group or other permissions; --secret-stdin reads standard
@@ -75,6 +86,11 @@
 #            --public-key-file PATH
 #   pk-admin [--session NAME] integration backup-key preview --intent TOKEN \
 #            (--code-file PATH | --code-stdin)
+#       Deprecated, but they stay until `post` can show the page's
+#       challenge and apply its review dialog; the Backup encryption key
+#       page's forms, `post integration_settings --arg target=backup_key`
+#       with `--secret public_key=PATH` and `--secret code=PATH|-`, then
+#       replace them.
 #       Send the new backup public key (the file stewardship-backup.pub
 #       that openssl wrote; at most 16384 bytes of it are sent), or the
 #       16-character code the openssl command printed (at most 200 bytes),
@@ -88,15 +104,16 @@
 # else $PK_ADMIN_SESSION, else the only file in the directory. The secret is
 # never an argument of any program and never printed.
 #
-# Fetched exports go to the export directory: --export-dir, else
-# $PK_ADMIN_EXPORT_DIR, else the session directory's `exports`, which the
-# wrapper creates owned by you with mode 0700. Delete them once used.
+# --out files with a plain name, and fetched exports, go to the export
+# directory: --export-dir, else $PK_ADMIN_EXPORT_DIR, else the session
+# directory's `exports`, which the wrapper creates owned by you with mode
+# 0700. Delete them once used.
 #
 # Environment:
 #   PARISHKIT_ROOT          the deployment root (default /opt/parishkit)
 #   PK_ADMIN_SESSION        the session to use when --session is not given
-#   PK_ADMIN_EXPORT_DIR     where `export fetch` writes (default
-#                           SESSION_DIR/exports)
+#   PK_ADMIN_EXPORT_DIR     where a plain --out name and `export fetch`
+#                           write (default SESSION_DIR/exports)
 #   PK_ADMIN_COMPOSE_FILE   the rendered Compose file
 #                           (default ROOT/config/services/compose.json)
 #   PK_ADMIN_PROJECT        the Compose project name (default stewardship)
