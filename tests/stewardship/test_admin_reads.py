@@ -20,18 +20,6 @@ from parishkit.stewardship import admin_cli, admin_reads
 from parishkit.stewardship.jobs.send_history import ListedSend, SendKey, SendRow
 from parishkit.stewardship.jobs.send_progress import SendCounts, progress
 from parishkit.stewardship.jobs.task_reads import task_metadata
-from parishkit.stewardship.source.data_age import Connection
-from parishkit.stewardship.source.refresh_status import FullRefreshStatus
-from parishkit.stewardship.system_health import (
-    BackupRequestStatus,
-    DebugSwitchStatus,
-    DropAcceptanceStatus,
-    DropCount,
-    Problem,
-    Subject,
-    SystemHealth,
-    group_processes,
-)
 
 from .admin_cli_helpers.reads import (
     FORBIDDEN,
@@ -114,79 +102,6 @@ FINISHED_SEND = {
     "finish_at": None,
     "minutes_left": None,
 }
-
-
-def status():
-    """A Status built from a fixed home summary, with every section shown."""
-    campaign = SimpleNamespace(
-        pk=CAMPAIGN,
-        state="active",
-        version=7,
-        delivery_paused=False,
-        active_configuration=SimpleNamespace(
-            name="Stewardship 2055",
-            starts_at=NOW - timedelta(days=1),
-            ends_at=NOW + timedelta(days=30),
-        ),
-    )
-    data = {
-        "campaign": campaign,
-        "refreshed_at": NOW - timedelta(hours=1),
-        "full_refresh": FullRefreshStatus(
-            NOW - timedelta(hours=1),
-            None,
-            False,
-            None,
-            "daily",
-            NOW,
-            full_started_at=NOW - timedelta(hours=1, minutes=7),
-            data_as_of=NOW - timedelta(hours=1, minutes=7),
-            connection=Connection("working", NOW - timedelta(minutes=5)),
-        ),
-        # Members the page uses but the document must not copy are dropped.
-        "next_mail": {
-            "kind": "reminder",
-            "due_at": NOW + timedelta(days=2),
-            "subject": "x",
-        },
-        "families": {
-            "active": 10,
-            "eligible": 9,
-            "responded": 4,
-            "eligible_responded": 4,
-            "participation": object(),
-        },
-        "unreachable": 1,
-        "offsite_unset": True,
-        "unfinished_keys": [{"target": "slack", "label": "x", "stopped": "y"}],
-        "ministry_catalog": {
-            "refreshes": [{}, {}],
-            "missing": [{"name": "Choir"}],
-            "retired": [],
-            "campaign_id": CAMPAIGN,
-        },
-        "security_events": [{"target": "someone@example.org"}],
-        "recent_failures": [
-            {"id": TASK, "task_type": "source_refresh", "updated_at": NOW, "name": "x"}
-        ],
-    }
-    return admin_reads.Status.build(
-        SimpleNamespace(mode="production"),
-        data,
-        NOW,
-        {
-            "active": 1,
-            "queued": 2,
-            "running": 1,
-            "retry_wait": 0,
-            "abandoned": 0,
-            "delivery_unknown": 0,
-            "delivery_review": 0,
-            "delivery_review_other": 0,
-        },
-        {"count": 3},
-        4,
-    )
 
 
 def task_row(state="queued"):
@@ -460,146 +375,7 @@ def go_live_progress(task_state="running", *, complete=False, control=None):
     )
 
 
-def system_health():
-    """A System health read with a halted sender, a refused load and an incident.
-
-    The off-site copy's translated message and the pause's reason and actor
-    never reach the document.
-    """
-    processes = group_processes(
-        [
-            {
-                "service": "mail-dispatch",
-                "process": "main",
-                "target": None,
-                "started_at": NOW - timedelta(hours=1),
-                "reported_at": NOW,
-                "application_version": "1.4.2",
-                "debug_logging": False,
-                "sender_state": "halted",
-                "sender_since": NOW - timedelta(minutes=5),
-                "sender_until": None,
-            }
-        ],
-        NOW,
-    )
-    return SystemHealth(
-        checked_at=NOW,
-        mode="production",
-        problems=(
-            Problem("sender_halted", (Subject("mail-dispatch", "main"),), at=NOW),
-        ),
-        processes=processes,
-        missing_services=("scheduler",),
-        versions=("1.4.2",),
-        schema_current=True,
-        delivery_paused=False,
-        paused_at=None,
-        send_active=False,
-        planning_held=False,
-        retry_waiting=2,
-        retry_waiting_other=0,
-        next_retry_at=NOW,
-        daily_sent=9562,
-        daily_limit=9550,
-        daily_resume_at=NOW,
-        incidents={"backup_rpo_breach": NOW},
-        refresh=FullRefreshStatus(
-            NOW, None, False, connection=Connection("working", NOW)
-        ),
-        refused_at=NOW,
-        refused_counts=(DropCount("family", 1084, 612, 25, True),),
-        backup_at=NOW,
-        backup_key_matches=True,
-        backup_bytes=2048,
-        backup_version="1.4.2",
-        backup_request=BackupRequestStatus(
-            state="waiting",
-            status="held",
-            created_at=NOW,
-            held_at=NOW,
-            claimed_at=None,
-            finished_at=None,
-            failure_kind=None,
-        ),
-        offsite=SimpleNamespace(
-            kind="uploaded", message="Copied.", at=NOW, last_copy_at=NOW
-        ),
-        debug_switch=DebugSwitchStatus(
-            set_at=NOW, cleared_at=NOW, cleared_by="operator"
-        ),
-        drop_acceptance=DropAcceptanceStatus(
-            id=ACCEPTANCE,
-            created_at=NOW,
-            expires_at=NOW + timedelta(hours=24),
-            live=True,
-        ),
-    )
-
-
 GOLDEN = {
-    "status": (
-        status,
-        {
-            "as_of": iso(NOW),
-            "mode": "production",
-            "campaign": {
-                "id": str(CAMPAIGN),
-                "name": "Stewardship 2055",
-                "state": "active",
-                "version": 7,
-                "starts_at": iso(NOW - timedelta(days=1)),
-                "ends_at": iso(NOW + timedelta(days=30)),
-                "delivery_paused": False,
-            },
-            "source": {
-                "refreshed_at": iso(NOW - timedelta(hours=1)),
-                "full_succeeded_at": iso(NOW - timedelta(hours=1)),
-                "full_failed_at": None,
-                "full_failed_task_id": None,
-                "full_running": False,
-                "frequency": "daily",
-                "next_full_at": iso(NOW),
-                "full_started_at": iso(NOW - timedelta(hours=1, minutes=7)),
-                "data_as_of": iso(NOW - timedelta(hours=1, minutes=7)),
-                "connection": "working",
-                "connection_at": iso(NOW - timedelta(minutes=5)),
-                "overdue_full_at": None,
-                "out_of_date": False,
-                "late_minutes": None,
-                "held_for_send": False,
-                "resume_at": None,
-                "catching_up": False,
-            },
-            "next_mail": {"kind": "reminder", "due_at": iso(NOW + timedelta(days=2))},
-            "families": {
-                "active": 10,
-                "eligible": 9,
-                "responded": 4,
-                "eligible_responded": 4,
-            },
-            "unreachable_families": 1,
-            "offsite_backup": {"state": "unset"},
-            "unfinished_keys": [{"target": "slack"}],
-            "ministry_catalog": {"refreshes": 2, "missing": 1, "retired": 0},
-            "security_events": 1,
-            "recent_failures": [
-                {"id": str(TASK), "type": "source_refresh", "updated_at": iso(NOW)}
-            ],
-            "automation_notices": 4,
-            "tasks": {
-                "active": 1,
-                "queued": 2,
-                "running": 1,
-                "retry_wait": 0,
-                "abandoned": 0,
-                "delivery_unknown": 0,
-                "delivery_review": 0,
-                "delivery_review_other": 0,
-            },
-            "presence": {"count": 3},
-        },
-    ),
     "task list": (
         task_list,
         {
@@ -644,111 +420,6 @@ GOLDEN = {
                     "progress": {"phase": "queued", "current": 0, "total": 4},
                 }
             ],
-        },
-    ),
-    "system health": (
-        system_health,
-        {
-            "checked_at": iso(NOW),
-            "mode": "production",
-            "problems": [
-                {
-                    "kind": "sender_halted",
-                    "severity": "error",
-                    "tiles": ["mail"],
-                    "subjects": [
-                        {"service": "mail-dispatch", "process": "main", "target": None}
-                    ],
-                    "at": iso(NOW),
-                    "count": 0,
-                    "message_id": None,
-                }
-            ],
-            "processes": [
-                {
-                    "service": "mail-dispatch",
-                    "process": "main",
-                    "target": None,
-                    "running": True,
-                    "live": 1,
-                    "version": "1.4.2",
-                    "started_at": iso(NOW - timedelta(hours=1)),
-                    "reported_at": iso(NOW),
-                    "debug_logging": False,
-                    "sender_state": "halted",
-                    "sender_since": iso(NOW - timedelta(minutes=5)),
-                    "sender_until": None,
-                }
-            ],
-            "missing_services": ["scheduler"],
-            "versions": ["1.4.2"],
-            "schema_current": True,
-            "delivery_paused": False,
-            "paused_at": None,
-            "send_active": False,
-            "planning_held": False,
-            "links_missing": False,
-            "retry_waiting": 2,
-            "retry_waiting_other": 0,
-            "next_retry_at": iso(NOW),
-            "daily_sent": 9562,
-            "daily_limit": 9550,
-            "daily_resume_at": iso(NOW),
-            "incidents": [{"kind": "backup_rpo_breach", "since": iso(NOW)}],
-            "refresh": {
-                "full_succeeded_at": iso(NOW),
-                "full_failed_at": None,
-                "full_running": False,
-                "full_started_at": None,
-                "data_as_of": None,
-                "connection": "working",
-                "connection_at": iso(NOW),
-                "overdue_full_at": None,
-                "out_of_date": False,
-                "held_for_send": False,
-                "resume_at": None,
-                "next_full_at": None,
-            },
-            "refused_at": iso(NOW),
-            "refused_counts": [
-                {
-                    "measure": "family",
-                    "before": 1084,
-                    "after": 612,
-                    "limit_percent": 25,
-                    "failed": True,
-                }
-            ],
-            "backup_at": iso(NOW),
-            "backup_key_matches": True,
-            "backup_bytes": 2048,
-            "backup_version": "1.4.2",
-            "backup_request": {
-                "state": "waiting",
-                "status": "held",
-                "created_at": iso(NOW),
-                "held_at": iso(NOW),
-                "claimed_at": None,
-                "finished_at": None,
-                "failure_kind": None,
-            },
-            "offsite": {
-                "state": "uploaded",
-                "at": iso(NOW),
-                "last_copy_at": iso(NOW),
-            },
-            "debug_switch": {
-                "set_at": iso(NOW),
-                "cleared_at": iso(NOW),
-                "cleared_by": "operator",
-            },
-            # Who accepted is the page's alone, never the document's.
-            "drop_acceptance": {
-                "id": str(ACCEPTANCE),
-                "created_at": iso(NOW),
-                "expires_at": iso(NOW + timedelta(hours=24)),
-                "live": True,
-            },
         },
     ),
     "mail queue": (
@@ -949,195 +620,12 @@ GOLDEN = {
 }
 
 
-def status_with_backup():
-    """A Status whose off-site copy exists, for the backup members."""
-    from parishkit.stewardship.accounts.backup_destination import OffsiteStatus
-
-    return admin_reads.Status.build(
-        SimpleNamespace(mode="testing"),
-        {
-            "campaign": None,
-            "refreshed_at": None,
-            "full_refresh": FullRefreshStatus(None, None, False),
-            "offsite": OffsiteStatus("uploaded", "Copied.", NOW, NOW, "set-2054-10-05"),
-        },
-        NOW,
-        None,
-        None,
-    )
-
-
-# Further documents per command, so every allowlisted member appears in
-# some document and the allowlist can be checked for equality.
-EXTRA = {
-    "status": [
-        (
-            status_with_backup,
-            {
-                "state": "uploaded",
-                "at": iso(NOW),
-                "last_copy_at": iso(NOW),
-                "set_name": "set-2054-10-05",
-            },
-        )
-    ],
-}
-
 # Every member name each document may carry, at any depth: the allowlist.
 # A new member must be added here deliberately, after checking it carries
 # no personal data.
 SEND_MEMBERS = set(FINISHED_SEND)
 TASK_MEMBERS = set(TASK_DOCUMENT) | {"phase", "current", "total", "percent"}
 ALLOWED = {
-    "system health": {
-        "checked_at",
-        "mode",
-        "problems",
-        "kind",
-        # The problem's registry severity and the tiles that show it (#1214).
-        "severity",
-        "tiles",
-        "subjects",
-        # An unrecorded follow-up refusal's address count and its email's
-        # internal id (#1201): no address or name.
-        "count",
-        "message_id",
-        "service",
-        "process",
-        "target",
-        "at",
-        "processes",
-        "running",
-        "live",
-        "version",
-        "started_at",
-        "reported_at",
-        "debug_logging",
-        "sender_state",
-        "sender_since",
-        "sender_until",
-        "missing_services",
-        "versions",
-        "schema_current",
-        "delivery_paused",
-        "paused_at",
-        "send_active",
-        "planning_held",
-        "links_missing",
-        "retry_waiting",
-        "retry_waiting_other",
-        "next_retry_at",
-        "daily_sent",
-        "daily_limit",
-        "daily_resume_at",
-        "incidents",
-        "since",
-        "refresh",
-        "full_succeeded_at",
-        "full_failed_at",
-        "full_running",
-        "full_started_at",
-        "data_as_of",
-        "connection",
-        "connection_at",
-        "overdue_full_at",
-        "out_of_date",
-        "held_for_send",
-        "resume_at",
-        "next_full_at",
-        "refused_at",
-        "refused_counts",
-        "measure",
-        "before",
-        "after",
-        "limit_percent",
-        "failed",
-        "backup_at",
-        "backup_key_matches",
-        "backup_bytes",
-        "backup_version",
-        "backup_request",
-        "status",
-        "created_at",
-        "held_at",
-        "claimed_at",
-        "finished_at",
-        "failure_kind",
-        "offsite",
-        "state",
-        "last_copy_at",
-        "debug_switch",
-        "set_at",
-        "cleared_at",
-        "cleared_by",
-        "drop_acceptance",
-        "id",
-        "expires_at",
-    },
-    "status": {
-        "as_of",
-        "mode",
-        "campaign",
-        "id",
-        "name",
-        "state",
-        "version",
-        "starts_at",
-        "ends_at",
-        "delivery_paused",
-        "source",
-        "refreshed_at",
-        "full_succeeded_at",
-        "full_failed_at",
-        "full_failed_task_id",
-        "full_running",
-        "frequency",
-        "next_full_at",
-        "full_started_at",
-        "data_as_of",
-        "connection",
-        "connection_at",
-        "overdue_full_at",
-        "out_of_date",
-        "held_for_send",
-        "late_minutes",
-        "resume_at",
-        "catching_up",
-        "next_mail",
-        "kind",
-        "due_at",
-        "families",
-        "active",
-        "eligible",
-        "responded",
-        "eligible_responded",
-        "unreachable_families",
-        "offsite_backup",
-        "at",
-        "last_copy_at",
-        "set_name",
-        "unfinished_keys",
-        "target",
-        "ministry_catalog",
-        "refreshes",
-        "missing",
-        "retired",
-        "security_events",
-        "recent_failures",
-        "type",
-        "updated_at",
-        "automation_notices",
-        "tasks",
-        "queued",
-        "running",
-        "retry_wait",
-        "abandoned",
-        "delivery_unknown",
-        "delivery_review",
-        "delivery_review_other",
-        "presence",
-        "count",
-    },
     "task list": {
         "as_of",
         "counts",
@@ -1313,16 +801,12 @@ def test_each_documents_members_are_exactly_its_allowlist(command):
     """Across its documents, a command's members at any depth equal its allowlist.
 
     Equality, not inclusion: an allowlisted member that no document shows
-    would go unchecked, so every one appears in a golden or extra document.
+    would go unchecked, so every one appears in the golden document.
     No allowlisted name matches the personal-data pattern; ``name`` (the
     campaign's) and ``subject`` (a schedule's email subject) are
     configuration, never a Family's.
     """
     documents = [GOLDEN[command][0]().to_document()]
-    for build, expected in EXTRA.get(command, []):
-        document = build().to_document()
-        assert document["offsite_backup"] == expected
-        documents.append(document)
     found = {name for document in documents for name in members(document)}
     assert found == ALLOWED[command], command
     for name in ALLOWED[command]:
@@ -1332,15 +816,13 @@ def test_each_documents_members_are_exactly_its_allowlist(command):
 
 
 def test_every_command_has_a_golden_document_and_an_allowlist():
-    """The nine read commands, no more and no fewer.
+    """The read commands, no more and no fewer.
 
-    ``system backup-now`` (ADM-13 PR 3b) is catalogued with PR 3's System
-    health group but changes state, so it has no golden read document. Nor
-    has a preview such as ``system refresh-accept-preview`` (PR 5b, any
-    command whose result has ``preview``): it prints a signed binding
-    (``preview.token``), which this allowlist's
-    personal-data pattern refuses; tests/stewardship/test_system_health.py
-    checks its document.
+    ``status`` and ``system health`` are retired (``pk-admin get index`` and
+    ``get system_health``, #2780). A preview (any command whose result has
+    ``preview``, such as ``system mail-clear-preview``) has no golden read
+    document: it prints a signed binding (``preview.token``), which this
+    allowlist's personal-data pattern refuses.
     """
     reads = {
         spec.name
@@ -1350,33 +832,6 @@ def test_every_command_has_a_golden_document_and_an_allowlist():
         and "preview" not in spec.result_fields
     }
     assert reads == set(GOLDEN) == set(ALLOWED)
-
-
-def test_sections_the_reader_cannot_see_are_none():
-    """A summary without a section (no capability) leaves its member None."""
-    model = admin_reads.Status.build(
-        SimpleNamespace(mode="testing"),
-        {
-            "campaign": None,
-            "refreshed_at": None,
-            "full_refresh": FullRefreshStatus(None, None, False),
-        },
-        NOW,
-        None,
-        None,
-    )
-    document = model.to_document()
-    for name in (
-        "campaign",
-        "next_mail",
-        "families",
-        "offsite_backup",
-        "tasks",
-        "security_events",
-        "automation_notices",
-        "presence",
-    ):
-        assert document[name] is None, name
 
 
 def queue_read(send=None, *, upcoming=False, queued=0):
@@ -1469,10 +924,3 @@ def test_a_local_instant_is_printed_in_utc():
 
     local = datetime(2054, 10, 5, 9, tzinfo=ZoneInfo("America/New_York"))
     assert admin_reads.plain(local) == "2054-10-05T13:00:00+00:00"
-
-
-def test_a_system_health_watch_stops_once_everything_is_working():
-    """Problems keep a watch going; none ends it."""
-    assert not system_health().terminal
-    healthy = system_health()
-    assert SystemHealth(**{**healthy.__dict__, "problems": ()}).terminal

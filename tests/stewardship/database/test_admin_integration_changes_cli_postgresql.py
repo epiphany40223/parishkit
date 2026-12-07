@@ -513,11 +513,13 @@ def schedule_preview(admin, secret, schedule, *, changes=None, target="parishsof
     )
 
 
-def show_schedule(admin, secret):
-    """``integration show parishsoft``'s schedule as the page shows it."""
-    code, document, _ = admin("integration", "show", "parishsoft", secret=secret)
-    assert code == 0, document
-    return document["result"]["refresh_schedule"]
+def show_schedule(admin):
+    """The applied ParishSoft refresh schedule, as its editor reads it
+    (``converted_rules`` of the stored settings, as the retired
+    ``integration show`` printed it)."""
+    from parishkit.stewardship.source.refresh_rules import converted_rules
+
+    return converted_rules(records(admin)["parishsoft"]["settings"])
 
 
 def test_a_refresh_schedule_is_reviewed_and_applied(admin):
@@ -526,7 +528,7 @@ def test_a_refresh_schedule_is_reviewed_and_applied(admin):
     from parishkit.stewardship.source.refresh_rules import stored_settings
 
     _, secret, _ = paired(admin.service)
-    shown = show_schedule(admin, secret)
+    shown = show_schedule(admin)
     code, document, _ = schedule_preview(admin, secret, SCHEDULE)
     assert code == 0, document
     result = document["result"]
@@ -552,7 +554,7 @@ def test_a_refresh_schedule_is_reviewed_and_applied(admin):
     assert settings == {"organization_id": "12345"} | stored_settings(SCHEDULE) | {
         "refresh_schedule_mode": "advanced"
     }
-    assert show_schedule(admin, secret) == SCHEDULE
+    assert show_schedule(admin) == SCHEDULE
 
 
 # An older schedule, stored before the editor: two listed full times, one
@@ -609,7 +611,7 @@ def test_an_older_schedules_kept_times_stay_allowed(admin):
     the quarter hour is refused at its row."""
     replace_settings(admin.service.store, OLDER)
     _, secret, _ = paired(admin.service)
-    shown_schedule = show_schedule(admin, secret)
+    shown_schedule = show_schedule(admin)
     assert {"kind": "full", "at": "02:07"} in shown_schedule["rules"]
     edited = dict(shown_schedule)
     edited["rules"] = [*shown_schedule["rules"], {"kind": "full", "at": "18:00"}]
@@ -661,7 +663,7 @@ def test_an_unchanged_refresh_schedule_is_no_change(admin):
     apply_rules_schedule(admin.service.store)
     before = stored_schedule(admin.service.store)
     _, secret, _ = paired(admin.service)
-    shown = show_schedule(admin, secret)
+    shown = show_schedule(admin)
     assert [rule["kind"] for rule in shown["rules"]] == ["full"]
     shown["rules"].reverse()
     code, document, _ = schedule_preview(admin, secret, shown)

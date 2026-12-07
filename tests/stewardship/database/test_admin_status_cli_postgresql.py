@@ -40,40 +40,10 @@ from .test_taskrun_postgresql import act, new
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def test_status_reads_the_home_summary_and_audits_it_once(admin, google):  # noqa: F811
-    """The home page's read, counts only, audited as the page is."""
-    store = admin.service.store
-    _, row, _ = add_draft(store, store.active(), uuid4())
-    secret = session(admin, scope="read-only")
-    before = views("dashboard_viewed")
-    code, document = one(admin, "status", secret=secret)
-    assert code == 0 and document["ok"] and document["final"], document
-    result = document["result"]
-    assert result["mode"] == "testing"
-    assert result["campaign"]["id"] == row["id"]
-    assert result["campaign"]["state"] == "draft"
-    assert result["tasks"]["delivery_unknown"] == 0
-    # The status bar's two review-needed counts, per mode (#1576).
-    assert result["tasks"]["delivery_review"] == 0
-    assert result["tasks"]["delivery_review_other"] == 0
-    assert result["presence"] == {"count": 0}
-    assert result["offsite_backup"] == {"state": "unset"}
-    # The approval itself is an unacknowledged automation notice: a count.
-    assert result["automation_notices"] >= 1
-    assert set(result) == set(admin_cli.BY_NAME["status"].result_fields)
-    # The page's own view event, attributed to the approving Administrator.
-    assert views("dashboard_viewed") == before + 1
-    assert AuditEvent.objects.filter(
-        event_type="dashboard_viewed",
-        actor_id=AutomationSession.objects.get().principal_id,
-    ).exists()
-    assert "admin@example.org" not in json.dumps(document)
-
-
 def test_a_read_never_records_activity_on_its_command_session(admin, google):  # noqa: F811
     """Passive admission: a read-only session reads, and nothing is renewed."""
     secret = session(admin, scope="read-only")
-    code, _ = one(admin, "status", secret=secret)
+    code, _ = one(admin, "task", "list", secret=secret)
     assert code == 0
     command = PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
@@ -243,7 +213,7 @@ def test_a_session_revoked_during_a_watch_stops_it_with_exit_5(
 def test_heartbeat_never_revives_an_ended_command_session(admin, google):  # noqa: F811
     """A command session already revoked is not renewed."""
     secret = session(admin)
-    code, _ = one(admin, "status", secret=secret)
+    code, _ = one(admin, "task", "list", secret=secret)
     assert code == 0
     command = PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
@@ -312,17 +282,17 @@ def test_an_ended_session_is_exit_5_for_every_read(admin, google):  # noqa: F811
     row = AutomationSession.objects.get()
     actor = current_principal(admin.service.store, row.principal_id)
     automation.revoke(row.pk, actor, reason="revoked_by_owner")
-    for argv in (("status",), ("task", "list"), ("mail", "queue")):
+    for argv in (("task", "list"), ("mail", "queue")):
         code, document = one(admin, *argv, secret=secret)
         assert code == 5 and document["error"]["code"] == "session_ended", argv
 
 
 def test_an_unknown_secret_reads_nothing(admin, google):  # noqa: F811
     """No session, no read and no view event."""
-    before = views("dashboard_viewed")
-    code, document = one(admin, "status", secret=secrets.token_urlsafe(32))
+    before = views("background_viewed")
+    code, document = one(admin, "task", "list", secret=secrets.token_urlsafe(32))
     assert code == 5 and document["error"]["code"] == "session_missing"
-    assert views("dashboard_viewed") == before
+    assert views("background_viewed") == before
     assert UUID(document["correlation_id"])
 
 
@@ -387,7 +357,7 @@ def test_schedule_show_during_a_restore_review_is_unavailable(admin, google):  #
     secret = session(admin)
     with unguarded():
         SystemConfiguration.objects.update(restore_review_required=True)
-    for argv in (("schedule", "show"), ("status",), ("task", "list")):
+    for argv in (("schedule", "show"), ("task", "list")):
         code, document = one(admin, *argv, secret=secret)
         assert code == 3 and document["error"]["code"] == "unavailable", argv
 

@@ -1302,24 +1302,3 @@ def integration_origin(name, arguments):
     if target not in LABELS:
         return {}, {}
     return {"target": target}, {"integration_settings": LABELS[target]}
-
-
-def _selectable(configuration, receipt, target):
-    """Whether ``pk-admin integration key status`` reports Finish switching.
-
-    Offered only for the key the settings page says needs it.
-
-    An older key, or one whose integration was removed after it was in use,
-    is history: selecting it again would bring back a key nobody pasted or
-    checked just now (#338 review).
-    """
-    if receipt.state != "applied":
-        return False
-    if target not in ROTATING_TARGETS:
-        return False
-    latest = key_summary(configuration, target)
-    return (
-        latest is not None
-        and latest.kind == "unselected"
-        and latest.request_id == receipt.request_id
-    )

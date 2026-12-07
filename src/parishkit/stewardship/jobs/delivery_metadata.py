@@ -282,11 +282,6 @@ def recipient_scope(value):
         return ("name", value)
 
 
-def unknown_count():
-    """Count uncertainty, not failed Tasks or inferred non-acceptance."""
-    return messages().filter(state="delivery_unknown").count()
-
-
 def alert_counts(since, *, limit):
     """Read independent indexed warning totals in one Admin-shell round trip.
 

@@ -17,10 +17,10 @@ are read through the ``stewardship_leader_emails_v1`` definer
 (``leader_emails.read_facts``), so a posted address only chooses among the
 Ministry leader users read now; the request's guard reads them again itself.
 
-``pk-admin users email-leaders`` (#1622, ``admin_users``) builds the same
-review and records the same request through ``review_facts``,
-``review_plan``, ``review_token`` and ``apply_review``, so the page and the
-command line sign one binding and refuse alike.
+``pk-admin post`` of the Users page's Email selected and its review's
+Apply runs these same views (#2780; the ``users email-leaders`` command
+that shared ``review_facts``, ``review_plan``, ``review_token`` and
+``apply_review`` with them is retired).
 
 The review is also the second step of Users' import of Ministry leaders
 (#2419, admin-portal spec "Import, then email"; UX conventions, "Review

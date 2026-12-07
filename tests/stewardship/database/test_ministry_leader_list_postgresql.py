@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from django.db import DatabaseError, connection, transaction
 
-from parishkit.stewardship.accounts import ministry_leaders, ministry_views
+from parishkit.stewardship.accounts import ministry_views
 from parishkit.stewardship.accounts.leader_import import read_leaders
 from parishkit.stewardship.accounts.ministry_leaders import (
     LeaderListRefused,
@@ -30,10 +30,8 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..test_source_corpus import source
-from .admin_cli_helpers.report_email import revoke
-from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in
-from .automation_builders import as_staff, paired
+from .automation_builders import as_staff
 from .leader_builders import grant_role, leader
 from .test_background_grants_postgresql import task_login
 from .test_leader_import_postgresql import (  # noqa: F401
@@ -479,48 +477,23 @@ def file_rows(response):
     return list(csv.DictReader(io.StringIO(response.content.decode(), newline="")))
 
 
-def test_the_tabs_their_downloads_and_the_command_agree(
-    deployment,  # noqa: F811
-    auth_service,
-    monkeypatch,
-):
-    """The same leaders, in the same order, on the tab, in the file and from
-    ``ministries leaders``; each reads the definer once, and the download adds
-    its own count-only event."""
+def test_the_tabs_and_their_downloads_agree(deployment):  # noqa: F811
+    """The same leaders, in the same order, on the tab and in the file; each
+    reads the definer once, and the download adds its own count-only
+    event."""
     browser = deployment[1]
-    run = runner(auth_service, monkeypatch)
-    _, reader, _ = paired(run.service, scope="read-only")
-
-    def command(*argv):
-        """The command's result, which must succeed."""
-        code, document, _ = run("ministries", "leaders", *argv, secret=reader)
-        assert code == 0, document
-        return document["result"]
-
     drawn = panel(page(browser, "?tab=leaders"), "leaders")
     assert 'id="leaders-export"' in drawn
     assert listed().count() == 1
     rows = file_rows(download(browser, "leaders"))
     assert listed().count() == 2
-    printed = command()
-    assert listed().count() == 3 and printed["ministries"] is None
     names = [row["Member"] for row in rows]
     assert len(names) == len(EVERY) + 1 and "Example 9, Leader" in names
-    assert [row["name"] for row in printed["leaders"]] == names
     assert sorted(names, key=drawn.index) == names
-    for row, shown in zip(rows, printed["leaders"], strict=True):
-        assert row["Member DUID"] == str(shown["member_duid"])
-        assert row["Email"] == (shown["email"] or "No usable email in ParishSoft")
-        assert row["Ministries led"] == "\n".join(shown["ministries"])
     # The applied sort, not the page's default.
     descending = file_rows(download(browser, "leaders", sort="-name"))
     assert [row["Member"] for row in descending] == names[::-1]
     coverage = file_rows(download(browser, "by-ministry"))
-    printed = command("--by-ministry")
-    assert printed["leaders"] is None
-    assert [row["Ministry"] for row in coverage] == [
-        ministry["name"] for ministry in printed["ministries"]
-    ]
     choir = next(row for row in coverage if row["Ministry"] == "Choir")
     assert choir["Leaders"].endswith("\nNo leader is a user")
     events = AuditEvent.objects.filter(event_type="ministry_leaders_exported")
@@ -533,13 +506,9 @@ def test_the_tabs_their_downloads_and_the_command_agree(
     assert "@" not in trace and "Leader" not in trace.replace("leaders", "")
 
 
-def test_the_download_and_command_refusals(
-    deployment,  # noqa: F811
-    auth_service,
-    monkeypatch,
-):
+def test_the_download_refusals(deployment, monkeypatch):  # noqa: F811
     """A bad choice is 400, a read is 405 and neither reads a leader; a Staff
-    session is refused by both, recording no download."""
+    session is refused, recording no download."""
     browser = deployment[1]
     assert download(browser, "leaders", sort="duid").status_code == 400
     assert download(browser, "catalog").status_code == 400
@@ -547,72 +516,21 @@ def test_the_download_and_command_refusals(
     with web():
         assert browser.get(EXPORT).status_code == 405
     assert not listed().exists()
-    run = runner(auth_service, monkeypatch)
-    _, reader, _ = paired(run.service, scope="read-only")
     as_staff(monkeypatch)
-    code, document, _ = run("ministries", "leaders", secret=reader)
-    assert code == 1 and document["error"]["code"] == "denied", document
     assert download(browser, "leaders").status_code == 403
     assert not AuditEvent.objects.filter(
         event_type="ministry_leaders_exported"
     ).exists()
 
 
-@pytest.mark.parametrize(
-    ("ends", "error", "exit_code", "code"),
-    [
-        # The final recheck: the read answered, but the session ended.
-        (True, None, 5, "session_ended"),
-        (True, LeaderListRefused("refused"), 5, "session_ended"),
-        # Refused while Python still finds the session live: safe to retry.
-        (False, LeaderListRefused("refused"), 3, "unavailable"),
-        (False, DatabaseError("definer failed"), 3, "unavailable"),
-    ],
-)
-def test_the_command_reports_a_read_it_cannot_release(
-    deployment,  # noqa: F811
-    auth_service,
-    monkeypatch,
-    ends,
-    error,
-    exit_code,
-    code,
-):
-    """A session that ends while the leaders are read prints nothing, a
-    refused or failed read is never shown as an empty list."""
-    run = runner(auth_service, monkeypatch)
-    _, reader, _ = paired(run.service, scope="read-only")
-    real = ministry_leaders.read_leader_list
-
-    def read(key):
-        """The real read, after which the session ends or the error is raised."""
-        answer = real(key)
-        if ends:
-            revoke(run.service, reader)
-        if error is not None:
-            raise error
-        return answer
-
-    monkeypatch.setattr(ministry_leaders, "read_leader_list", read)
-    status, document, _ = run("ministries", "leaders", secret=reader)
-    assert (status, document["error"]["code"]) == (exit_code, code), document
-    assert not document.get("result")
-
-
-def test_no_campaign_has_nothing_to_download_or_print(
-    auth_service, google, monkeypatch
-):
+def test_no_campaign_has_nothing_to_download(auth_service, google):
     """Without a campaign that asks about Ministries the download is refused
-    in plain words and the command is ``not_available``; no leader is read."""
+    in plain words; no leader is read."""
     convert(auth_service.store)
     publish(source())
-    run = runner(auth_service, monkeypatch)
     browser, login = signed_in()
     assert login.status_code == 302
     response = download(browser, "leaders")
     assert response.status_code == 409
     assert "There is nothing to download now." in response.content.decode()
-    _, reader, _ = paired(run.service, scope="read-only")
-    code, document, _ = run("ministries", "leaders", secret=reader)
-    assert code == 1 and document["error"]["code"] == "not_available"
     assert not listed().exists()

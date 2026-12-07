@@ -1,18 +1,15 @@
-"""A key change's status, Finish switching and key replacement (ADM-11 PR 10).
+"""Finish switching and key replacement (ADM-11 PR 10).
 
-``integration key status`` is a key change's status, which the settings
-page's status line shows, and ``integration key finish-switching-preview``
-and ``integration key finish-switching`` are the settings page's **Finish
-switching to the new key** review and its Apply, in the page's review dialog
-(#1568; until then, the separate Key replacement status and Finish switching
-pages), through the page's own pieces (``secret_request_status`` and
-``_selectable``; ``_selection``, ``_changes``, the page's salt and
-``confirm_intent``), so the page and the command line cannot drift:
+``integration key finish-switching-preview`` and ``integration key
+finish-switching`` are the settings page's **Finish switching to the new
+key** review and its Apply, in the page's review dialog (#1568; until then,
+the separate Key replacement status and Finish switching pages), through
+the page's own pieces (``_selection``, ``_changes``, the page's salt and
+``confirm_intent``), so the page and the command line cannot drift. A key
+change's status line is ``pk-admin get integration_status target=TARGET``
+(#2780). Both stay as commands until the page's own path records the
+automation ``policy_change`` notice they record (#2780):
 
-- ``integration key status TARGET [--request-id ID]`` admits passively, as
-  the page does, and reads one of the session Administrator's own key
-  changes (by default the latest for TARGET): only its id, its state,
-  whether it is still running and whether the page offers Finish switching.
 - ``integration key finish-switching-preview TARGET`` admits as the page
   does (recording activity, so it needs a full-scope session), passes the
   page's privileged check with the live session, and prints the
@@ -75,32 +72,6 @@ def _organization_locked():
 
 
 @dataclass(frozen=True)
-class KeyStatus(ReadModel):
-    """``integration key status``: one key change, as its status page shows it.
-
-    ``state`` is the page's technical state (``staged``, ``testing``,
-    ``awaiting_ack``, ``applied``, ``cleanup_pending``, ``expired``, ...);
-    ``pending`` whether it is still being checked or installed (a watch stops
-    once it is not); ``selectable`` whether the page offers Finish switching.
-    As on the page, a change is no longer pending once the key is installed
-    and acknowledged, even while its automatic switch is still queued; the
-    settings page's line (``integration status``) says whether that switch
-    finished.
-    """
-
-    target: str
-    request_id: str
-    state: str
-    pending: bool
-    selectable: bool
-
-    @property
-    def terminal(self):
-        """A watch stops once the key change is no longer running."""
-        return not self.pending
-
-
-@dataclass(frozen=True)
 class FinishPreview(ReadModel):
     """``integration key finish-switching-preview``: the page's review.
 
@@ -128,43 +99,6 @@ class FinishConfirm(ReadModel):
 
     created: bool
     request: dict
-
-
-def read_key_status(caller, service, target, request_id=None):
-    """``integration key status``: one of the Administrator's own key changes.
-
-    As the page, only the session Administrator's own key changes are read
-    (``secret_request_status``): another Administrator's, another
-    integration's or an unknown one is ``not_available``, the page's 404.
-    Without ``request_id`` it is the Administrator's latest for ``target``.
-    """
-    from .accounts.integration_views import _selectable
-    from .accounts.secret_models import SECRET_PENDING, SecretReplacementRequest
-    from .accounts.secret_requests import secret_request_status
-    from .admin_integrations import _read
-
-    def read(configuration, actor):
-        """The page's receipt and its Finish switching offer, in one snapshot."""
-        rows = SecretReplacementRequest.objects.filter(
-            target=target, requested_by_id=actor.identity
-        )
-        if request_id is not None:
-            rows = rows.filter(pk=request_id)
-        chosen = (
-            rows.order_by("-created_at", "-pk").values_list("pk", flat=True).first()
-        )
-        if chosen is None:
-            raise LookupError("No such key change.")
-        receipt = secret_request_status(request_id=chosen, actor_id=actor.identity)
-        return KeyStatus(
-            target=target,
-            request_id=str(receipt.request_id),
-            state=receipt.state,
-            pending=receipt.state in SECRET_PENDING,
-            selectable=_selectable(configuration, receipt, target),
-        )
-
-    return _read(caller, service, read, missing="That key change is not available.")
 
 
 def _finish_request(target):
@@ -453,7 +387,8 @@ class ReplaceReview:
 class KeyReplacement(ReadModel):
     """``integration key replace``: the staged key change and its selection.
 
-    ``key_request_id`` is the key change ``integration key status`` follows
+    ``key_request_id`` is the key change whose status line ``pk-admin get
+    integration_status`` follows
     (staged, checked and installed by the target's installer); ``request``
     the configuration request that switches to the key once it is installed,
     as ``config request show`` reads it. No key or fingerprint is included.

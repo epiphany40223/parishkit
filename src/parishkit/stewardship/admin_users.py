@@ -21,11 +21,9 @@ confirm`` change schedules:
   (admin-automation specification, "High-impact changes"). A repeated
   confirm returns the original request and records nothing new.
 
-``users import-leaders`` (#952 slice 6) is the page's ParishSoft Ministry
-leaders table and its import: ``--preview`` prints the leaders without a
-user and the review of importing everyone (``--all``) or the chosen
-addresses (``--email``), and ``--confirm`` applies that review exactly as
-the page's Apply does, through ``confirm_users``.
+Both stay until the page's own path records that notice (#2780); the
+page's Import Ministry leaders and Email Ministry leaders are ``pk-admin
+post`` of its forms.
 
 The change document (default, pending Administrator confirmation) is JSON::
 
@@ -48,7 +46,6 @@ demote or delete that Administrator's own user (Administrator decision,
 their own session.
 """
 
-import contextlib
 import json
 from dataclasses import dataclass
 
@@ -56,7 +53,6 @@ from django.db import DatabaseError
 
 from .admin_changes import InvalidChange
 from .admin_reads import (
-    NotAvailable,
     ReadModel,
     Unavailable,
     _held,
@@ -305,20 +301,16 @@ def preview_users(caller, service, *, expected_version, changes):
     return model
 
 
-def confirm_users(
-    caller, service, *, token, context, command_action="ADMIN_CMD_USERS_CONFIRM"
-):
+def confirm_users(caller, service, *, token, context):
     """``users confirm``: the page's **Apply** for a reviewed user change.
 
     Admits as the page does, then ``confirm_intent`` checks the token
     (expired or out of date is ``stale_version``, altered ``invalid``,
     another Administrator's ``denied``) and records the request with its
     audit events (and, for a high-impact change, the automation notice) in
-    its own durable transaction. ``command_action`` names the ``Action`` of
-    the command's own event (``users import-leaders --confirm`` passes its
-    own). ``context["committed"]`` and ``context["request_id"]`` follow
-    ``schedule confirm``'s rules, so a later error is ``outcome_unknown``
-    naming the request.
+    its own durable transaction. ``context["committed"]`` and
+    ``context["request_id"]`` follow ``schedule confirm``'s rules, so a
+    later error is ``outcome_unknown`` naming the request.
     """
     from uuid import UUID
 
@@ -347,7 +339,7 @@ def confirm_users(
     def attach(request, extra):
         """Record the command's events with the request it created."""
         record_action(
-            getattr(Action, command_action),
+            Action.ADMIN_CMD_USERS_CONFIRM,
             actor_kind=ActorKind.PORTAL_USER,
             actor_id=actor.identity,
             subject_id=caller.automation_session_id,
@@ -391,373 +383,7 @@ def confirm_users(
     )
 
 
-@dataclass(frozen=True)
-class LeaderImport(ReadModel):
-    """``users import-leaders``: the leaders table, and its import's review.
-
-    ``--preview`` fills ``version`` (the applied configuration's digest),
-    ``leaders`` (each ParishSoft Ministry leader without a user, as the
-    page's second table lists them: ``email``, ``name``, ``member_duid`` and
-    the ``ministries`` they lead, by name), ``unreachable`` (leaders with no
-    usable email, only counted), and the import the chosen leaders would
-    make: ``added`` (each new user's ``id``, ``email``, ``name``,
-    ``member_duid`` and ``role``, always ``ministry_leader``), ``skipped``
-    (``email`` and ``reason``: ``user`` or ``not_listed``), ``remaining``
-    (chosen leaders past one change's limit) and ``preview.token``, which
-    ``--confirm`` takes (null when nobody is chosen or left to import).
-    ``--confirm`` fills ``created`` and ``request`` as ``users confirm``
-    does; the other fields are then null.
-    """
-
-    version: str | None = None
-    leaders: list | None = None
-    unreachable: int | None = None
-    added: list | None = None
-    skipped: list | None = None
-    remaining: int | None = None
-    preview: dict | None = None
-    created: bool | None = None
-    request: dict | None = None
-
-
-def _leaders(caller, service):
-    """The leaders without a user, read under this command's own session.
-
-    The definer records its own audit event and checks the command session
-    itself; a session it refuses is reported as ``_lookup_refused`` says.
-    """
-    from .accounts.leader_import import LeadersRefused, read_leaders
-
-    try:
-        return read_leaders(caller.session.session_key)
-    except LeadersRefused:
-        _lookup_refused(caller, service)
-
-
-def preview_import(caller, service, *, everyone, emails):
-    """``users import-leaders --preview``: the page's leaders table and review.
-
-    Admits as the page's Import does, reads the leaders, then, in one
-    read-only snapshot, plans importing everyone (``everyone``), the chosen
-    ``emails``, or nobody (neither: the list alone) with the page's code,
-    validates the resulting configuration and signs the review. Rechecks
-    access afterwards. Records only the definer's own audit event.
-    """
-    from uuid import uuid4
-
-    from parishkit.config import ConfigError
-
-    from .accounts.admin_editing import sign_preview
-    from .accounts.leader_import import plan_import, table_rows
-    from .accounts.policy import Capability
-    from .accounts.request_patch import build_candidate
-    from .accounts.user_changes import UserRefused, clean_email
-    from .accounts.user_views import SALT, _users
-    from .campaigns.work_locks import read_transaction
-    from .storage import StaleRecordError
-
-    actor = _admit(caller, service)
-    chosen = None
-    if not everyone:
-        try:
-            chosen = [clean_email(email) for email in emails]
-        except UserRefused as refused:
-            raise InvalidChange([_problem(refused)]) from None
-    leaders = _leaders(caller, service)
-
-    def step():
-        """Plan, validate and sign in one snapshot, as the page's review does."""
-        with read_transaction():
-            configuration, records = _users(service)
-            try:
-                plan = plan_import(records, leaders, chosen)
-            except UserRefused as refused:
-                raise InvalidChange([_problem(refused)]) from None
-            token = None
-            if plan.patch:
-                base = service.store.active()
-                if (
-                    base is None
-                    or base.digest != configuration.active_configuration.digest
-                ):
-                    raise StaleRecordError("The applied configuration changed.")
-                try:
-                    build_candidate(base, plan.patch, candidate_id=uuid4())
-                except ConfigError:
-                    raise InvalidChange(
-                        [
-                            {
-                                "field": "users",
-                                "code": "invalid",
-                                "message": "This import can't be made.",
-                            }
-                        ]
-                    ) from None
-                token = sign_preview(
-                    actor=actor,
-                    configuration=configuration,
-                    patch=plan.patch,
-                    salt=SALT,
-                    extra={"leader_import": True},
-                )
-            rows = table_rows(leaders)
-        return LeaderImport(
-            version=configuration.active_configuration.digest,
-            leaders=[
-                {
-                    "email": row["email"],
-                    "name": row["name"],
-                    "member_duid": row["member_duid"],
-                    "ministries": row["ministry_names"],
-                }
-                for row in rows
-            ],
-            unreachable=leaders.unreachable,
-            added=[
-                {
-                    "id": change.id,
-                    "email": change.email,
-                    "name": change.after["name"],
-                    "member_duid": row["member_duid"],
-                    "role": change.after["role"],
-                }
-                for change, row in zip(plan.changes, plan.added, strict=True)
-            ],
-            skipped=plan.skipped,
-            remaining=plan.remaining,
-            preview={"token": token},
-        )
-
-    model = _held(step)
-    _recheck(caller, service.store, actor, Capability.MANAGE_USERS)
-    return model
-
-
-def confirm_import(caller, service, *, token, context):
-    """``users import-leaders --confirm``: the import review's **Apply**.
-
-    Refuses (``invalid``) a token that is not an import review, so a
-    ``users preview`` token cannot be applied here. Otherwise it records the
-    request as the page's Apply does, through ``confirm_users``' path, with
-    ``admin_cmd_users_import_leaders`` and the page's import audit events
-    (``user_leaders_import_requested`` and one ``user_leader_imported`` per
-    new user) in the request's own durable transaction. An import grants
-    only Ministry leader, so it is never high impact.
-    """
-    from django.core import signing
-
-    from .accounts.user_views import SALT
-
-    try:
-        extra = signing.loads(token, salt=SALT).get("extra") or {}
-    except (signing.BadSignature, AttributeError, TypeError, ValueError):
-        raise ValueError("The preview token is not valid.") from None
-    if extra.get("leader_import") is not True:
-        raise ValueError("The preview token is not an import of leaders.")
-    confirmed = confirm_users(
-        caller,
-        service,
-        token=token,
-        context=context,
-        command_action="ADMIN_CMD_USERS_IMPORT_LEADERS",
-    )
-    return LeaderImport(created=confirmed.created, request=confirmed.request)
-
-
 # The Users page's Testing notice, for a review made in Testing (#1622).
 TESTING_NOTE = (
     "Testing mode: every email goes to the Testing recipient instead of the leader."
 )
-
-
-@dataclass(frozen=True)
-class LeaderEmails(ReadModel):
-    """``users email-leaders``: the Email Ministry leaders review, and its Apply.
-
-    ``--preview`` fills ``mode`` (``testing`` or ``production``) and ``note``
-    (the page's Testing notice in Testing, else None), ``emailed`` (each
-    leader who would be emailed, in Name order: ``email``, ``name`` and the
-    ``ministries`` the email lists, each ``duid``, ``name`` and its open
-    ``join`` and ``leave`` request counts), ``skipped`` (``email`` and
-    ``reason``: ``not_leader`` or ``no_ministry``), ``remaining`` (chosen
-    leaders past one Apply's limit of 100) and ``preview.token``, which
-    ``--confirm`` takes (null with nobody to email). ``--confirm`` fills
-    ``created`` (false for a repeated confirm), ``request_id`` and
-    ``recipient_count``; the review's fields are then null. No document
-    names a parishioner.
-    """
-
-    mode: str | None = None
-    note: str | None = None
-    emailed: list | None = None
-    skipped: list | None = None
-    remaining: int | None = None
-    preview: dict | None = None
-    created: bool | None = None
-    request_id: str | None = None
-    recipient_count: int | None = None
-
-
-def _not_now(error):
-    """The page's refusal of a review or Apply that can't be made now.
-
-    No current campaign with Ministries, an archived campaign or paused
-    mail is ``not_available`` (exit 1): nothing was read or recorded, and
-    retrying will not help until the Administrator changes it.
-    """
-    return NotAvailable(str(error))
-
-
-def preview_leader_emails(caller, service, *, everyone, emails):
-    """``users email-leaders --preview``: the page's Email Ministry leaders review.
-
-    Admits as the page's post does (recording activity, so it needs a
-    full-scope session), refuses as the page does while no email can be
-    sent, reads every leader's facts through the definer under this
-    command's own session (its own count-only audit event), then plans
-    emailing everyone (``everyone``) or the chosen ``emails`` and signs the
-    review, with the page's own functions. Rechecks access afterwards.
-    """
-    from .accounts.leader_email_views import review_facts, review_plan, review_token
-    from .accounts.leader_emails import LeaderEmailsRefused
-    from .accounts.policy import Capability
-    from .accounts.user_changes import UserRefused, clean_email
-    from .web.refusals import UserFacingError
-
-    actor = _admit(caller, service)
-    chosen = None
-    if not everyone:
-        try:
-            chosen = [clean_email(email) for email in emails]
-        except UserRefused as refused:
-            raise InvalidChange([_problem(refused)]) from None
-    try:
-        facts = review_facts(caller.session.session_key)
-    except UserFacingError as error:
-        raise _not_now(error) from None
-    except LeaderEmailsRefused:
-        _lookup_refused(caller, service)
-
-    def step():
-        """Plan and sign in one snapshot, as the page's review does."""
-        plan, configuration, runtime_row = review_plan(service, facts, chosen)
-        testing = runtime_row.mode == "testing"
-        return LeaderEmails(
-            mode=runtime_row.mode,
-            note=TESTING_NOTE if testing and plan.emailed else None,
-            emailed=[
-                {
-                    "email": item["email"],
-                    "name": item["name"],
-                    "ministries": [
-                        {
-                            "duid": ministry.duid,
-                            "name": str(ministry.name),
-                            "join": ministry.join,
-                            "leave": ministry.leave,
-                        }
-                        for ministry in item["facts"].ministries
-                    ],
-                }
-                for item in plan.emailed
-            ],
-            skipped=plan.skipped,
-            remaining=plan.remaining,
-            preview={"token": review_token(actor, configuration, runtime_row, plan)},
-        )
-
-    model = _held(step)
-    _recheck(caller, service.store, actor, Capability.MANAGE_USERS)
-    return model
-
-
-def leader_emails_prompt_lines(token):
-    """The ``--confirm`` prompt's summary, from the signed review ``token``.
-
-    How many Ministry leader users are emailed and where the mail goes, in
-    the review's words; never an address or name. An altered token is
-    ``invalid`` and an expired one the shared stale refusal, both before
-    the prompt; the rest is checked when the review is applied.
-    """
-    from django.core import signing
-
-    from .accounts.leader_email_views import SALT
-    from .web.refusals import load_preview
-
-    try:
-        intent = load_preview(token, salt=SALT)
-    except signing.BadSignature:
-        raise ValueError("The preview token is not valid.") from None
-    count = len(intent["addresses"])
-    noun = "user" if count == 1 else "users"
-    where = (
-        TESTING_NOTE
-        if intent["mode"] == "testing"
-        else "Production mode: each email goes to the leader."
-    )
-    return (
-        f"Email {count} Ministry leader {noun} how to sign in.",
-        where,
-        "The emails are queued when you confirm; a sent email cannot be recalled.",
-    )
-
-
-def confirm_leader_emails(caller, service, *, token, context):
-    """``users email-leaders --confirm``: the review's **Apply**.
-
-    Records the request exactly as the page's Apply does
-    (``apply_review``: the same guard, digest check and replay rule), with
-    ``admin_cmd_users_email_leaders`` (whose subject is the automation
-    session) in the same transaction, once. Refusals: an expired or changed
-    review is ``stale_version``, an altered token ``invalid``, another
-    Administrator's ``denied``, paused mail ``not_available``; each rolls
-    back, so none is ``outcome_unknown``. Nothing is sent here: the
-    background engine prepares and sends the emails.
-    """
-    from uuid import UUID
-
-    from django.core import signing
-
-    from .accounts.leader_email_views import SALT, apply_review
-    from .accounts.policy import Capability
-    from .audit.schemas import Action, ActorKind, Outcome
-    from .audit.services import record_action
-    from .campaigns.work_locks import work_transaction
-    from .observability import _guard_refusal
-    from .web.refusals import UserFacingError
-
-    actor = _admit(caller, service)
-    # The request's key, so a later outage names it (outcome_unknown); a
-    # token that does not carry one is refused by apply_review below.
-    with contextlib.suppress(signing.BadSignature, KeyError, TypeError, ValueError):
-        context["request_id"] = str(UUID(signing.loads(token, salt=SALT)["key"]))
-    written = []
-    try:
-        with work_transaction():
-            intent, created = apply_review(actor, token)
-            if created:
-                record_action(
-                    Action.ADMIN_CMD_USERS_EMAIL_LEADERS,
-                    actor_kind=ActorKind.PORTAL_USER,
-                    actor_id=actor.identity,
-                    subject_id=caller.automation_session_id,
-                    context={"outcome": Outcome.SUCCEEDED},
-                )
-                written.append(True)
-    except signing.BadSignature:
-        raise ValueError("The preview token is not valid.") from None
-    except UserFacingError as error:
-        raise _not_now(error) from None
-    except PermissionError as error:
-        _recheck(caller, service.store, actor, Capability.MANAGE_USERS)
-        raise error
-    except DatabaseError as error:
-        if written and not _guard_refusal(error):
-            context["committed"] = True
-        raise
-    context["committed"] = True
-    return LeaderEmails(
-        created=created,
-        request_id=intent["key"],
-        recipient_count=len(intent["addresses"]),
-    )

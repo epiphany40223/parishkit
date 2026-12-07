@@ -37,7 +37,7 @@ signal, so the watch in the container runs on (#598).
 
 The session commands (``login start``, ``login wait``, ``logout``,
 ``whoami``, ``sessions`` and ``commands``) came first (PR 2); the read-only
-status commands (``status``, ``task list``, ``task show``, ``send
+status commands (``task list``, ``task show``, ``send
 progress``, ``send history``, ``schedule show``, ``go-live readiness`` and
 ``go-live progress``) follow (PR 3), built on the read models of
 ``admin_reads``; ``mail queue`` replaced ``send progress`` (#1562).
@@ -53,20 +53,14 @@ Family-level exports (PR 8e, in ``admin_family_exports``), the Family
 portal maintenance switch (PR 7a, in ``admin_portal``), ``send
 controls`` (PR 7b, in ``admin_delivery_control``), ``report
 source-form`` (in ``admin_source_form``), ``report data-to-fix`` (in
-``admin_data_to_fix``), ``files list``, ``files
-delete`` and ``files rename`` (PR 10, in ``admin_hosted_files``),
+``admin_data_to_fix``),
 ``content list``, ``content show``, ``content history``, ``content preview``
 and ``content confirm`` (PR 10, in
 ``admin_content``; their ``--edit`` mode, #1873, is the content editor's
 Review and Apply, reading its fields from standard input after the
-preamble), ``integration list``, ``integration show``, ``integration status``
-and ``integration schedule-preview`` (PR 10, in ``admin_integrations``),
-``integration key replace`` (PR 10, in ``admin_integration_keys``), which
+preamble), ``integration key replace`` (PR 10, in ``admin_integration_keys``), which
 takes a key from the host wrapper on the line after the preamble,
-``parish show``, ``ministries list``, ``branding show`` and ``campaign
-shares`` (PR 10, in ``admin_settings``), ``parish preview`` and
-``parish confirm`` (PR 10, in ``admin_parish``), and ``events list`` and
-``events acknowledge`` (PR 11, in ``admin_events``). A
+and ``campaign shares`` (PR 10, in ``admin_settings``). A
 command that streams a file (``logs export``, ``export census``,
 ``export limitations``, ``export roster``, ``export pledges``, ``followup
 export`` and ``export download --stream``) writes the file's bytes, and nothing else,
@@ -81,9 +75,6 @@ is ``export roster`` (in ``admin_roster_export``), and ``report census`` (in
 ``artwork show``,
 ``artwork remove-preview`` and ``artwork remove`` (PR 10, in
 ``admin_artwork``) read Campaign images and remove one of them.
-``branding preview`` and ``branding confirm`` (#1865, in ``admin_branding``)
-are Parish logos' upload with its review and the review dialog's Apply; the
-preview reads the image from standard input after the preamble.
 ``workgroup show``, ``workgroup preview`` and ``workgroup confirm`` (PR 10,
 in ``admin_workgroup``) read and change the No-reminders WorkGroup.
 ``campaign show``, ``campaign preview`` and ``campaign confirm`` (PR 10, in
@@ -364,8 +355,8 @@ def configure_admin_process(configuration):
     values["DATABASES"] = {"default": database_settings(configuration)}
     values["STEWARDSHIP_OPERATIONAL_POLICY"] = configuration.operational_alerts
     values["STEWARDSHIP_REPORTS_ROOT"] = configuration.paths["reports"]
-    # The web's private media mount, where ``branding preview`` stages logos
-    # as the page's upload does (#1865); the web created and checked it.
+    # The web's private media mount, where Parish logos and Campaign images
+    # stage uploads, as the pages do (#1865); the web created and checked it.
     values["STEWARDSHIP_MEDIA_ROOT"] = configuration.paths["media"]
     # The census update-* commands obey the web's parishsoft_publication
     # setting, from the same deployment file, as the page does (#1755).
@@ -776,13 +767,6 @@ def commands(args, preamble, runtime, context):
     return {"commands": catalog()}
 
 
-def status(args, preamble, runtime, context):
-    """The Admin home summary with background and presence counts."""
-    from .admin_reads import read_status
-
-    return read_status(context["caller"], runtime, audit=context["audit"])
-
-
 def task_list(args, preamble, runtime, context):
     """One page of Background work, filtered and sorted as the page."""
     from .admin_reads import query, read_task_list
@@ -942,13 +926,6 @@ def send_rest_confirm(args, preamble, runtime, context):
 
 
 # --- end of Pause and resume mail's controls ----------------------------------
-
-
-def system_health(args, preamble, runtime, context):
-    """The System health page's problems and panels (ADM-13)."""
-    from .admin_reads import read_system_health
-
-    return read_system_health(context["caller"], runtime, audit=context["audit"])
 
 
 def send_history(args, preamble, runtime, context):
@@ -1617,44 +1594,6 @@ def content_history(args, preamble, runtime, context):
     return read_content_history(context["caller"], runtime, args.revision)
 
 
-def integration_list(args, preamble, runtime, context):
-    """The Integrations page: each integration and whether it is set up (PR 10)."""
-    from .admin_integrations import read_integration_list
-
-    return read_integration_list(context["caller"], runtime)
-
-
-def integration_show(args, preamble, runtime, context):
-    """One integration's settings page, as it opens (PR 10)."""
-    from .admin_integrations import read_integration_show
-
-    return read_integration_show(context["caller"], runtime, args.target)
-
-
-def integration_status(args, preamble, runtime, context):
-    """The status line an integration's settings page follows (PR 10)."""
-    from .admin_integrations import read_integration_status
-
-    return read_integration_status(context["caller"], runtime, args.target)
-
-
-def integration_schedule_preview(args, preamble, runtime, context):
-    """Preview the applied or a proposed ParishSoft refresh schedule (#632).
-
-    The role first (#1339): Staff is denied before standard input is read.
-    """
-    from .admin_integration_changes import CHANGES_LIMIT
-    from .admin_integrations import read_schedule_preview
-
-    _role_first(context, runtime)
-    schedule = args.refresh_schedule
-    return read_schedule_preview(
-        context["caller"],
-        runtime,
-        None if schedule is None else _input(schedule, context, CHANGES_LIMIT),
-    )
-
-
 def integration_preview(args, preamble, runtime, context):
     """Review a change to, or the removal of, an integration's settings (PR 10).
 
@@ -1712,45 +1651,6 @@ def integration_confirm(args, preamble, runtime, context):
     return confirm_integration(
         context["caller"], runtime, args.target, token=token, context=context
     )
-
-
-def integration_backup_probe(args, preamble, runtime, context):
-    """Queue the Off-site backups page's Test access check (PR 10)."""
-    from .admin_integration_actions import backup_probe
-
-    return backup_probe(context["caller"], runtime, folder=args.folder, context=context)
-
-
-def integration_dismiss(args, preamble, runtime, context):
-    """Dismiss a finished key change's status line (PR 10)."""
-    from .admin_integration_actions import dismiss_key
-
-    return dismiss_key(
-        context["caller"],
-        runtime,
-        args.target,
-        request_id=args.request_id,
-        context=context,
-    )
-
-
-def integration_key_status(args, preamble, runtime, context):
-    """One of the Administrator's own key changes, as its status page (PR 10).
-
-    Without ``--request-id`` the first read finds the latest one; a watch
-    then keeps following that key change (and logs it as the watch's
-    subject), even if a newer one starts meanwhile.
-    """
-    from uuid import UUID
-
-    from .admin_integration_keys import read_key_status
-
-    model = read_key_status(
-        context["caller"], runtime, args.target, request_id=args.request_id
-    )
-    if args.request_id is None:
-        args.request_id = UUID(model.request_id)
-    return model
 
 
 def integration_key_finish_switching_preview(args, preamble, runtime, context):
@@ -1921,50 +1821,6 @@ def integration_backup_key_confirm(args, preamble, runtime, context):
     return confirm_key(context["caller"], runtime, token=token, context=context)
 
 
-def integration_backup_key_confirm_opened(args, preamble, runtime, context):
-    """Confirm the newest backup was opened with the kept key (#2637).
-
-    The page's "I opened the newest backup with the kept private key",
-    which asks no confirmation, so this does not prompt.
-    """
-    from .admin_backup_key import confirm_opened
-
-    return confirm_opened(
-        context["caller"], runtime, fingerprint=args.fingerprint, context=context
-    )
-
-
-def parish_show(args, preamble, runtime, context):
-    """The Parish settings page's profile (PR 10)."""
-    from .admin_settings import read_parish
-
-    return read_parish(context["caller"], runtime)
-
-
-def parish_preview(args, preamble, runtime, context):
-    """Review a change to the parish profile (PR 10)."""
-    from .admin_parish import CHANGES_LIMIT, preview_parish
-
-    return preview_parish(
-        context["caller"],
-        runtime,
-        expected_version=args.expected_version,
-        changes=_input(args.changes, context, CHANGES_LIMIT),
-    )
-
-
-def parish_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed parish profile change as a configuration request (PR 10)."""
-    from .admin_parish import TOKEN_LIMIT, confirm_parish
-
-    return confirm_parish(
-        context["caller"],
-        runtime,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
-
-
 def workgroup_show(args, preamble, runtime, context):
     """The current campaign's No-reminders WorkGroup (PR 10)."""
     from .admin_workgroup import read_workgroup
@@ -2063,59 +1919,6 @@ def campaign_create(args, preamble, runtime, context):
     )
 
 
-def ministries_list(args, preamble, runtime, context):
-    """The Ministries page's catalog, every row (PR 10)."""
-    from .admin_settings import read_ministries
-
-    return read_ministries(context["caller"], runtime)
-
-
-def ministries_leaders(args, preamble, runtime, context):
-    """The Ministries page's Leaders or Leaders by Ministry tab (#2523)."""
-    from .admin_ministry_leaders import read_leaders
-
-    return read_leaders(context["caller"], runtime, by_ministry=args.by_ministry)
-
-
-def branding_show(args, preamble, runtime, context):
-    """The current parish logos Parish logos draws (PR 10)."""
-    from .admin_settings import read_branding
-
-    return read_branding(context["caller"], runtime)
-
-
-def branding_preview(args, preamble, runtime, context):
-    """Stage and review new parish logos from standard input (#1865).
-
-    The image's bytes follow the preamble (the wrapper forwards them for the
-    ``-`` input); nothing else is read.
-    """
-    from .admin_branding import preview_branding, read_image
-
-    return preview_branding(
-        context["caller"],
-        runtime,
-        read_image(context["stdin"]),
-        size=args.size,
-        expected_version=args.expected_version,
-        context=context,
-    )
-
-
-def branding_confirm(args, preamble, runtime, context):
-    """Apply reviewed parish logos as a configuration request (#1865)."""
-    from .admin_branding import confirm_branding
-    from .admin_changes import TOKEN_LIMIT
-
-    return confirm_branding(
-        context["caller"],
-        runtime,
-        args.bundle,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
-
-
 def campaign_shares(args, preamble, runtime, context):
     """A campaign's Share options and whether the page edits them (PR 10)."""
     from .admin_settings import read_shares
@@ -2128,32 +1931,6 @@ def artwork_show(args, preamble, runtime, context):
     from .admin_artwork import read_artwork
 
     return read_artwork(context["caller"], runtime)
-
-
-def events_list(args, preamble, runtime, context):
-    """Home's security events and critical-problem banner (PR 11)."""
-    from .admin_events import read_events
-
-    return read_events(context["caller"], runtime)
-
-
-def events_acknowledge(args, preamble, runtime, context):
-    """Acknowledge one security event, or the banner rows listed (PR 11).
-
-    Home asks for no confirmation, so this does not prompt.
-    """
-    from .admin_events import TOKEN_LIMIT, acknowledge
-
-    token = None
-    if args.critical is not None:
-        token = _input(args.critical, context, TOKEN_LIMIT)
-    return acknowledge(
-        context["caller"],
-        runtime,
-        event_id=args.security,
-        token=token,
-        context=context,
-    )
 
 
 def artwork_remove_preview(args, preamble, runtime, context):
@@ -2176,54 +1953,6 @@ def artwork_remove(args, preamble, runtime, context):
         args.slot,
         token=_input(args.token, context, TOKEN_LIMIT),
         context=context,
-    )
-
-
-def files_list(args, preamble, runtime, context):
-    """The Hosted files page's library, with each file's uses (PR 10)."""
-    from .admin_hosted_files import read_library
-
-    return read_library(context["caller"], runtime)
-
-
-def files_delete(args, preamble, runtime, context):
-    """Delete unused hosted files, as the page's Delete does (PR 10).
-
-    The chosen files are read first, so one in use is refused before the
-    prompt, as the page offers Delete only for unused files. A deletion
-    cannot be undone, so it prompts, naming the files, before any
-    transaction; when none of them is left, there is nothing to ask.
-    """
-    from .accounts.hosted_file_models import MAX_FILES
-    from .admin_hosted_files import delete_files, preview_deletion
-
-    ids = args.file_id
-    if len(ids) > MAX_FILES or len(set(ids)) != len(ids):
-        raise UsageError(f"Name at most {MAX_FILES} distinct files.")
-    found = preview_deletion(context["caller"], runtime, ids)
-    if found:
-        confirm(
-            context,
-            (
-                f"Delete {len(found)} hosted file(s): "
-                + ", ".join(row.slug for row in found)
-                + ".",
-                "This cannot be undone: their links stop working.",
-            ),
-        )
-    return delete_files(context["caller"], runtime, ids, context=context)
-
-
-def files_rename(args, preamble, runtime, context):
-    """Change an unused hosted file's placeholder name, as the page's Edit does.
-
-    The page asks for no confirmation, and the link never changes, so this
-    does not prompt.
-    """
-    from .admin_hosted_files import rename_file
-
-    return rename_file(
-        context["caller"], runtime, args.file_id, args.slug.strip(), context=context
     )
 
 
@@ -2304,94 +2033,6 @@ def history_remove(args, preamble, runtime, context):
     )
 
 
-def system_backup_now(args, preamble, runtime, context):
-    """Take a backup now, as System health's button does (ADM-13 PR 3b).
-
-    The request is privileged, so this always prompts, with the
-    page's preview (the last backup and its size, off-site copies,
-    retention, a send in progress), before any transaction; a request
-    already live or a restore under review is refused before the prompt.
-    ``--request-key`` names the request, so a repeat returns the first.
-    The request's guard binds the command session as it does a browser
-    session.
-    """
-    from .system_health import backup_now, backup_preview_lines
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    # A repeat with the key of a request already recorded asks nothing and
-    # returns that request, as the page's repeated confirmation does.
-    lines = backup_preview_lines(runtime.store, key=args.request_key)
-    if lines is not None:
-        confirm(context, lines)
-    return backup_now(
-        context["caller"],
-        runtime,
-        key=_request_key(args, context),
-        context=context,
-    )
-
-
-def system_debug_off(args, preamble, runtime, context):
-    """Turn off debug logging, as System health's button does (ADM-13 PR 6b).
-
-    Like ``system backup-now``: it always prompts, with the page's preview
-    (the services with debug logging on, what stays in the logs, and that
-    only the server operator clears the switch), before any transaction;
-    a switch already set is refused before the prompt. ``--request-key``
-    names the switch, so a repeat returns the first. The switch's guard
-    binds the command session as it does a browser session.
-    """
-    from .system_health import debug_off, debug_off_preview_lines
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    lines = debug_off_preview_lines(runtime.store, key=args.request_key)
-    if lines is not None:
-        confirm(context, lines)
-    return debug_off(
-        context["caller"],
-        runtime,
-        key=_request_key(args, context),
-        context=context,
-    )
-
-
-def system_refresh_accept_preview(args, preamble, runtime, context):
-    """Review accepting the refused ParishSoft change once, as System
-    health's Accept this change once preview (ADM-13 PR 5b).
-
-    Prints every count the refusal recorded and ``preview.token``, the
-    signed binding ``system refresh-accept`` takes. Changes nothing.
-    """
-    from .system_health import refresh_accept_preview
-
-    return refresh_accept_preview(context["caller"], runtime)
-
-
-def system_refresh_accept(args, preamble, runtime, context):
-    """Accept the reviewed refused change once, as System health's Confirm
-    does (ADM-13 PR 5b), and ask for a full refresh.
-
-    It always prompts with the counts that fell too far and the page's tick
-    box ("I checked this in ParishSoft, and the change is real") before any
-    transaction, after checking the token. The token's key names the
-    acceptance, so a repeat returns the first. The acceptance's guard binds
-    the command session as it does a browser session.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .system_health import accept_prompt_lines, refresh_accept
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(context, accept_prompt_lines(runtime, token, context["caller"]))
-    return refresh_accept(context["caller"], runtime, token=token, context=context)
-
-
 def system_mail_clear_preview(args, preamble, runtime, context):
     """Review clearing the halted mail sender, as System health's Clear the
     halt preview (ADM-13 PR 4a).
@@ -2427,28 +2068,6 @@ def system_mail_clear(args, preamble, runtime, context):
     token = _input(args.token, context, TOKEN_LIMIT)
     confirm(context, clear_prompt_lines(runtime, token, context["caller"]))
     return mail_clear(context["caller"], runtime, token=token, context=context)
-
-
-def system_debug_allow(args, preamble, runtime, context):
-    """Allow debug logging again, as System health's button does in Testing
-    (ADM-13 PR 6c).
-
-    It always prompts, with the page's preview, before any transaction; in
-    Production, or while no switch is set, it is refused before the prompt.
-    ``--switch`` names the switch to clear (by default the one set now), so
-    a repeat naming a switch this Administrator already cleared returns it.
-    The switch's guard binds the command session as it does a browser
-    session.
-    """
-    from .system_health import debug_allow, debug_allow_preview_lines
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    switch, lines = debug_allow_preview_lines(runtime.store, switch=args.switch)
-    if lines is not None:
-        confirm(context, lines)
-    return debug_allow(context["caller"], runtime, switch=switch, context=context)
 
 
 def portal_maintenance_set(args, preamble, runtime, context):
@@ -3404,28 +3023,6 @@ def delivery_bounce_report(args, preamble, runtime, context):
     )
 
 
-def users_list(args, preamble, runtime, context):
-    """The Portal users, sorted as the Users table (#952 slice 2)."""
-    from .admin_reads import read_users
-
-    return read_users(context["caller"], runtime, args.sort, audit=context["audit"])
-
-
-def users_timeline(args, preamble, runtime, context):
-    """One user's Timeline, as the page shows it (#1866)."""
-    from .admin_reads import read_user_timeline
-
-    return read_user_timeline(
-        context["caller"],
-        runtime,
-        args.user,
-        kind=args.kind or "all",
-        start=args.start or "",
-        end=args.end or "",
-        zone=args.zone or "",
-    )
-
-
 def users_preview(args, preamble, runtime, context):
     """Review a change to Admin portal users (#952 slice 5)."""
     from .admin_users import CHANGES_LIMIT, preview_users
@@ -3448,71 +3045,6 @@ def users_confirm(args, preamble, runtime, context):
         token=_input(args.token, context, TOKEN_LIMIT),
         context=context,
     )
-
-
-def users_import_leaders(args, preamble, runtime, context):
-    """Review or confirm importing ParishSoft Ministry leaders (#952 slice 6)."""
-    from .admin_users import TOKEN_LIMIT, confirm_import, preview_import
-
-    if args.confirm:
-        if args.token is None or args.all or args.email:
-            raise UsageError("--confirm takes only --token.")
-        return confirm_import(
-            context["caller"],
-            runtime,
-            token=_input(args.token, context, TOKEN_LIMIT),
-            context=context,
-        )
-    if args.token is not None or (args.all and args.email):
-        raise UsageError("--preview takes --all or --email, not both, and no --token.")
-    return preview_import(
-        context["caller"], runtime, everyone=args.all, emails=args.email or []
-    )
-
-
-def users_email_leaders(args, preamble, runtime, context):
-    """Review or confirm Email Ministry leaders, as the Users page does (#1622).
-
-    ``--preview`` takes ``--all`` or ``--email`` (repeatable), never both:
-    unlike the import's listing, there is nothing to read without a choice,
-    as the page's Email selected needs a ticked leader. ``--confirm`` sends
-    outbound mail, so, like ``send confirm`` and ``delivery resend``, it
-    prompts with the review's count and mode (``--yes`` answers it) after
-    checking the Administrator role and before any transaction.
-    """
-    from .accounts.policy import Capability
-    from .admin_users import (
-        TOKEN_LIMIT,
-        confirm_leader_emails,
-        leader_emails_prompt_lines,
-        preview_leader_emails,
-    )
-
-    if args.confirm:
-        if args.token is None or args.all or args.email:
-            raise UsageError("--confirm takes only --token (and --yes).")
-        # The role first (#1339): Staff is denied before any read or prompt.
-        _role_first(context, runtime, Capability.MANAGE_USERS)
-        token = _input(args.token, context, TOKEN_LIMIT)
-        confirm(context, leader_emails_prompt_lines(token))
-        return confirm_leader_emails(
-            context["caller"], runtime, token=token, context=context
-        )
-    if args.token is not None or args.all == bool(args.email):
-        raise UsageError("--preview takes --all or --email, not both, and no --token.")
-    if args.yes:
-        # The review sends nothing and asks nothing; --yes answers Apply.
-        raise UsageError("--yes goes with --confirm.")
-    return preview_leader_emails(
-        context["caller"], runtime, everyone=args.all, emails=args.email or []
-    )
-
-
-def users_preview_upgrade(args, preamble, runtime, context):
-    """The read-only users upgrade preview of Portal users (#952 slice 2)."""
-    from .admin_reads import read_users_upgrade
-
-    return read_users_upgrade(context["caller"], runtime, audit=context["audit"])
 
 
 def _uuid(value):
@@ -3715,38 +3247,6 @@ def _uuid4(value):
     return parsed
 
 
-def _backup_now_options(parser):
-    """Options of ``system backup-now``: the request key, a version 4 UUID,
-    which becomes the request's identity, as the page's preview key does."""
-    parser.add_argument(
-        "--request-key",
-        type=_uuid4,
-        help="a UUID that makes a repeat safe (default: a new one, "
-        "written to standard error)",
-    )
-
-
-def _debug_off_options(parser):
-    """Options of ``system debug-off``: the request key, a version 4 UUID,
-    which becomes the switch's identity, as the page's preview key does."""
-    parser.add_argument(
-        "--request-key",
-        type=_uuid4,
-        help="a UUID that makes a repeat safe (default: a new one, "
-        "written to standard error)",
-    )
-
-
-def _refresh_accept_options(parser):
-    """Options of ``system refresh-accept``: the preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from system refresh-accept-preview, or - for "
-        "standard input (then answer the prompt with --yes)",
-    )
-
-
 def _mail_clear_preview_options(parser):
     """Options of ``system mail-clear-preview``: whether to wait for the
     mailbox check."""
@@ -3764,17 +3264,6 @@ def _mail_clear_options(parser):
         required=True,
         help="preview.token from system mail-clear-preview, or - for "
         "standard input (then answer the prompt with --yes)",
-    )
-
-
-def _debug_allow_options(parser):
-    """Options of ``system debug-allow``: the switch to clear, which makes a
-    repeat safe (default: the switch set now)."""
-    parser.add_argument(
-        "--switch",
-        type=_uuid,
-        help="the debug-off switch to clear, as an earlier run printed it "
-        "(default: the switch set now)",
     )
 
 
@@ -3985,7 +3474,7 @@ def _content_show_options(parser):
 
 
 # The integration targets, spelled out because the parser is built before
-# Django is set up; a test keeps them equal to ``admin_integrations``'.
+# Django is set up: every settings page but the Backup encryption key's.
 INTEGRATION_SHOW_TARGETS = (
     "parishsoft",
     "google_workspace",
@@ -3993,20 +3482,6 @@ INTEGRATION_SHOW_TARGETS = (
     "slack",
     "backup",
 )
-INTEGRATION_STATUS_TARGETS = ("parishsoft", "google_workspace", "slack", "backup")
-# The integrations with a key change line to dismiss (the pages' rotating keys).
-INTEGRATION_DISMISS_TARGETS = ("parishsoft", "google_workspace", "slack")
-
-
-def _integration_show_options(parser):
-    """Options of ``integration show``: the integration, as ``integration list``."""
-    parser.add_argument("target", choices=INTEGRATION_SHOW_TARGETS, metavar="TARGET")
-
-
-def _integration_status_options(parser):
-    """Options of ``integration status``: the integration, and --watch."""
-    parser.add_argument("target", choices=INTEGRATION_STATUS_TARGETS, metavar="TARGET")
-    _watch_options(parser)
 
 
 def _integration_preview_options(parser):
@@ -4016,7 +3491,7 @@ def _integration_preview_options(parser):
         "--expected-version",
         required=True,
         type=_digest,
-        help="the version integration show printed",
+        help="the settings version (the settings page's base_digest)",
     )
     change = parser.add_mutually_exclusive_group()
     change.add_argument(
@@ -4035,16 +3510,6 @@ def _integration_preview_options(parser):
     )
 
 
-def _integration_schedule_preview_options(parser):
-    """Options of ``integration schedule-preview``: a proposed schedule, if any."""
-    parser.add_argument(
-        "--refresh-schedule",
-        help="a proposed refresh schedule as YAML or JSON in the stored "
-        "refresh_rules shape, or - to read it from standard input "
-        "(default: the applied schedule)",
-    )
-
-
 def _integration_confirm_options(parser):
     """Options of ``integration confirm``: the integration and the token."""
     parser.add_argument("target", choices=INTEGRATION_SHOW_TARGETS, metavar="TARGET")
@@ -4056,40 +3521,9 @@ def _integration_confirm_options(parser):
     )
 
 
-def _integration_backup_probe_options(parser):
-    """Options of ``integration backup-probe``: a folder link, or the saved one."""
-    parser.add_argument(
-        "--folder",
-        metavar="LINK",
-        help="the Google Drive folder link to check (default: the saved folder)",
-    )
-
-
-def _integration_dismiss_options(parser):
-    """Options of ``integration dismiss``: the integration and its key change."""
-    parser.add_argument("target", choices=INTEGRATION_DISMISS_TARGETS, metavar="TARGET")
-    parser.add_argument(
-        "--request-id",
-        required=True,
-        type=_uuid,
-        help="key.request_id from integration show or integration status",
-    )
-
-
 # The integrations whose key the settings pages replace; a test keeps them
 # equal to ``admin_integration_keys.KEY_TARGETS``.
 INTEGRATION_KEY_TARGETS = ("parishsoft", "google_workspace", "slack")
-
-
-def _integration_key_status_options(parser):
-    """Options of ``integration key status``: the integration, a key change, --watch."""
-    parser.add_argument("target", choices=INTEGRATION_KEY_TARGETS, metavar="TARGET")
-    parser.add_argument(
-        "--request-id",
-        type=_uuid,
-        help="one of your key changes (default: your latest for TARGET)",
-    )
-    _watch_options(parser)
 
 
 def _integration_key_target_options(parser):
@@ -4115,7 +3549,7 @@ def _integration_key_replace_options(parser):
         "--expected-version",
         required=True,
         type=_digest,
-        help="the version integration show printed",
+        help="the settings version (the settings page's base_digest)",
     )
     parser.add_argument(
         "--changes",
@@ -4166,26 +3600,6 @@ def _integration_backup_key_confirm_options(parser):
         help="preview.token from integration backup-key preview, or - for "
         "standard input (needs --yes)",
     )
-
-
-def _integration_backup_key_confirm_opened_options(parser):
-    """Options of ``integration backup-key confirm-opened``: the key opened."""
-    parser.add_argument(
-        "--fingerprint",
-        required=True,
-        type=_backup_fingerprint,
-        help="the fingerprint of the key the newest backup is sealed to, "
-        "which you opened it with",
-    )
-
-
-def _backup_fingerprint(value):
-    """A backup key fingerprint: 16 lowercase hex characters."""
-    import re
-
-    if re.fullmatch(r"[0-9a-f]{16}", value) is None:
-        raise argparse.ArgumentTypeError("must be 16 lowercase hex characters")
-    return value
 
 
 def _content_edit_options(parser, mode):
@@ -4254,22 +3668,6 @@ def _content_history_options(parser):
     )
 
 
-def _events_acknowledge_options(parser):
-    """Options of ``events acknowledge``: one security event, or the banner."""
-    target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument(
-        "--security",
-        type=_uuid,
-        metavar="EVENT_ID",
-        help="a security event's id from events list",
-    )
-    target.add_argument(
-        "--critical",
-        metavar="TOKEN",
-        help="critical.token from events list, or - for standard input",
-    )
-
-
 # Campaign images' slots, in the page's order. Spelled out because the parser
 # is built before Django is set up; a test keeps it equal to
 # ``campaigns.configuration.ARTWORK_SLOTS``.
@@ -4294,64 +3692,6 @@ def _artwork_remove_options(parser):
         "--token",
         required=True,
         help="preview.token from artwork remove-preview, or - for standard input",
-    )
-
-
-def _branding_preview_options(parser):
-    """Options of ``branding preview``: ``-``, the one size and the version.
-
-    The sizes are ``admin_branding.SIZES``, the page's, which a test keeps
-    equal to ``branding_slots.SLOTS``.
-    """
-    from .admin_branding import SIZES
-
-    parser.add_argument(
-        "file",
-        choices=("-",),
-        metavar="-",
-        help="read the image's bytes from standard input",
-    )
-    parser.add_argument(
-        "--size",
-        choices=SIZES,
-        help="replace only this size (Advanced); without it the image makes all four",
-    )
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version branding show printed",
-    )
-
-
-def _branding_confirm_options(parser):
-    """Options of ``branding confirm``: the staged bundle and the token."""
-    parser.add_argument(
-        "--bundle",
-        type=_uuid,
-        required=True,
-        help="bundle from branding preview",
-    )
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from branding preview, or - for standard input",
-    )
-
-
-def _files_delete_options(parser):
-    """Options of ``files delete``: the files, by ``files list`` id."""
-    parser.add_argument("file_id", type=_uuid, nargs="+", metavar="FILE_ID")
-
-
-def _files_rename_options(parser):
-    """Options of ``files rename``: the file and its new placeholder name."""
-    parser.add_argument("file_id", type=_uuid, metavar="FILE_ID")
-    parser.add_argument(
-        "--slug",
-        required=True,
-        help="the new placeholder name: lowercase letters, digits and single "
-        "hyphens, up to 64 characters",
     )
 
 
@@ -5226,36 +4566,12 @@ def _users_preview_options(parser):
         "--expected-version",
         required=True,
         type=_digest,
-        help="the version users list printed",
+        help="the users' version (the Portal users page's base_digest)",
     )
     parser.add_argument(
         "--changes",
         required=True,
         help="the change document as JSON, or - to read it from standard input",
-    )
-
-
-def _parish_preview_options(parser):
-    """Options of ``parish preview``: the profile's version and the change."""
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version parish show printed",
-    )
-    parser.add_argument(
-        "--changes",
-        required=True,
-        help="the change document as JSON, or - to read it from standard input",
-    )
-
-
-def _parish_confirm_options(parser):
-    """Options of ``parish confirm``: the preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from parish preview, or - for standard input",
     )
 
 
@@ -5318,7 +4634,7 @@ def _campaign_create_preview_options(parser):
         required=True,
         type=_digest,
         help="the version campaign create-preview is reviewed against "
-        "(parish show prints it)",
+        "(the Parish settings page's base_digest)",
     )
     parser.add_argument(
         "--changes",
@@ -5342,91 +4658,6 @@ def _users_confirm_options(parser):
         "--token",
         required=True,
         help="preview.token from users preview, or - for standard input",
-    )
-
-
-def _users_import_options(parser):
-    """Options of ``users import-leaders``: preview whom, or confirm a review."""
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument(
-        "--preview",
-        action="store_true",
-        help="list the leaders without a user and review importing the chosen ones",
-    )
-    mode.add_argument(
-        "--confirm", action="store_true", help="apply a reviewed import (--token)"
-    )
-    parser.add_argument(
-        "--all", action="store_true", help="with --preview: import every leader listed"
-    )
-    parser.add_argument(
-        "--email",
-        action="append",
-        help="with --preview: one leader's address to import (repeatable)",
-    )
-    parser.add_argument(
-        "--token",
-        help="with --confirm: preview.token from --preview, or - for standard input",
-    )
-
-
-def _users_email_options(parser):
-    """Options of ``users email-leaders``: review whom, or confirm a review."""
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument(
-        "--preview",
-        action="store_true",
-        help="review emailing the chosen Ministry leader users (sends nothing)",
-    )
-    mode.add_argument(
-        "--confirm", action="store_true", help="apply a reviewed send (--token)"
-    )
-    parser.add_argument(
-        "--all", action="store_true", help="with --preview: every Ministry leader user"
-    )
-    parser.add_argument(
-        "--email",
-        action="append",
-        help="with --preview: one Ministry leader user's address (repeatable)",
-    )
-    parser.add_argument(
-        "--token",
-        help="with --confirm: preview.token from --preview, or - for standard input",
-    )
-
-
-def _ministries_leaders_options(parser):
-    """Options of ``ministries leaders``: which of the two tabs (#2523)."""
-    parser.add_argument(
-        "--by-ministry",
-        action="store_true",
-        help="list each Ministry with its leaders, as Leaders by Ministry does",
-    )
-
-
-def _users_list_options(parser):
-    """Options of ``users list``: the Users table's sort (#952)."""
-    parser.add_argument(
-        "--sort",
-        help="email, name, role or last_login; --sort=-NAME (with =) reverses "
-        "it (default email; role and last_login start highest and newest)",
-    )
-
-
-def _users_timeline_options(parser):
-    """Options of ``users timeline``: the user and the page's filters."""
-    parser.add_argument(
-        "--user", required=True, type=_uuid, help="the user's ID, as users list prints"
-    )
-    parser.add_argument(
-        "--kind",
-        help="all (default; leaves page views out), sessions, actions, views, "
-        "roles, emails or form",
-    )
-    parser.add_argument("--from", dest="start", help="first day, YYYY-MM-DD, in --zone")
-    parser.add_argument("--to", dest="end", help="last day, YYYY-MM-DD, in --zone")
-    parser.add_argument(
-        "--zone", help="the IANA time zone of --from and --to, e.g. America/New_York"
     )
 
 
@@ -5521,31 +4752,12 @@ def _read_specs():
         MailQueueRead,
         ScheduleShow,
         SendHistory,
-        Status,
         TaskList,
         TaskShow,
     )
     from .mail_halt_clear import MailClear, MailClearPreview
-    from .system_health import (
-        BackupNow,
-        DebugAllow,
-        DebugOff,
-        RefreshAccept,
-        RefreshAcceptPreview,
-        SystemHealth,
-    )
 
     return (
-        CommandSpec(
-            "status",
-            "Show the campaign, source, backup and background work status.",
-            status,
-            "read_only",
-            False,
-            Status.field_names(),
-            3,
-            audit_event="dashboard_viewed",
-        ),
         CommandSpec(
             "task list",
             "List Background work tasks.",
@@ -5615,90 +4827,6 @@ def _read_specs():
             3,
             options=(_schedule_options,),
             audit_event=None,
-        ),
-        # System health (ADM-13 PR 2b): a read like the others above, so it
-        # is catalogued with them (ADM-11 PR 3's read commands).
-        CommandSpec(
-            "system health",
-            "Show the system's problems, services, mail senders and backups.",
-            system_health,
-            "read_only",
-            False,
-            SystemHealth.field_names(),
-            3,
-            options=(_watch_options,),
-            audit_event="system_health_viewed",
-            watch=True,
-        ),
-        # Take a backup now (ADM-13 PR 3b): keyed, privileged, prompting.
-        CommandSpec(
-            "system backup-now",
-            "Ask the server to take a backup now, as System health does.",
-            system_backup_now,
-            "full",
-            True,
-            BackupNow.field_names(),
-            3,
-            options=(_backup_now_options,),
-            fresh_gated=True,
-            prompts=True,
-            request_key=True,
-        ),
-        # Turn off debug logging (ADM-13 PR 6b): keyed, privileged, prompting.
-        CommandSpec(
-            "system debug-off",
-            "Turn off debug logging in every service, as System health does.",
-            system_debug_off,
-            "full",
-            True,
-            DebugOff.field_names(),
-            3,
-            options=(_debug_off_options,),
-            fresh_gated=True,
-            prompts=True,
-            request_key=True,
-        ),
-        # Accept this change once (ADM-13 PR 5b): the page's preview, then
-        # its confirmation with the preview's token, privileged, prompting
-        # with the page's tick box. The preview changes nothing and records
-        # nothing, as the page's preview step records nothing.
-        CommandSpec(
-            "system refresh-accept-preview",
-            "Review accepting a refused large ParishSoft change once, as "
-            "System health does.",
-            system_refresh_accept_preview,
-            "full",
-            False,
-            RefreshAcceptPreview.field_names(),
-            3,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "system refresh-accept",
-            "Accept a reviewed refused ParishSoft change once and ask for a full "
-            "refresh, as System health does.",
-            system_refresh_accept,
-            "full",
-            True,
-            RefreshAccept.field_names(),
-            3,
-            options=(_refresh_accept_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-        # Allow debug logging again (ADM-13 PR 6c): Testing only, keyed by
-        # the switch it clears, privileged, prompting.
-        CommandSpec(
-            "system debug-allow",
-            "Clear the debug-off switch in Testing, as System health does.",
-            system_debug_allow,
-            "full",
-            True,
-            DebugAllow.field_names(),
-            3,
-            options=(_debug_allow_options,),
-            fresh_gated=True,
-            prompts=True,
         ),
         # Clear the halt (ADM-13 PR 4a): the page's preview, which asks
         # for a mailbox check and records no audit event, then its
@@ -6341,11 +5469,11 @@ def _send_control_specs():
 
 
 def _file_specs():
-    """The hosted file library (PR 10, ``admin_hosted_files``) and content reads.
+    """The content reads and changes (``admin_content``).
 
-    The content reads (``admin_content``) are the Pages and emails, content
-    editor and Content history pages' reads; like ``files list``, any session runs
-    them and they record nothing, as the pages' GETs record nothing.
+    The content reads are the Pages and emails, content editor and Content
+    history pages' reads; any session runs them and they record nothing, as
+    the pages' GETs record nothing.
     """
     from .admin_content import (
         ContentConfirm,
@@ -6354,7 +5482,6 @@ def _file_specs():
         ContentPreview,
         ContentShow,
     )
-    from .admin_hosted_files import FileDeletion, FileRename, HostedFileLibrary
 
     return (
         CommandSpec(
@@ -6418,58 +5545,16 @@ def _file_specs():
             10,
             options=(_content_confirm_options,),
         ),
-        # The page's GET records no event.
-        CommandSpec(
-            "files list",
-            "List the hosted files, their links and where each is used.",
-            files_list,
-            "read_only",
-            False,
-            HostedFileLibrary.field_names(),
-            10,
-            audit_event=None,
-        ),
-        # The page's row actions: neither is privileged; a deletion cannot
-        # be undone, so it prompts.
-        CommandSpec(
-            "files delete",
-            "Delete unused hosted files; their links stop working.",
-            files_delete,
-            "full",
-            True,
-            FileDeletion.field_names(),
-            10,
-            options=(_files_delete_options,),
-            prompts=True,
-        ),
-        CommandSpec(
-            "files rename",
-            "Change an unused hosted file's placeholder name.",
-            files_rename,
-            "full",
-            True,
-            FileRename.field_names(),
-            10,
-            options=(_files_rename_options,),
-        ),
     )
 
 
 def _settings_specs():
-    """The configuration pages' reads (PR 10, ``admin_settings``).
+    """Share options' read (PR 10, ``admin_settings``).
 
-    Parish settings, Ministries, Parish logos and Share options: like
-    ``files list``, any session runs them and they record nothing, as the
-    pages' GETs record nothing. The parish profile's Review and Apply are
-    ``parish preview`` and ``parish confirm`` (``admin_parish``), as ``users
-    preview`` and ``users confirm``: full scope, as the page's posts record
-    activity; neither is privileged nor prompts, as its Apply is the
-    reviewed token. The other pages'
-    changes come later in PR 10.
+    Any session runs it and it records nothing, as the page's GET records
+    nothing.
     """
-    from .admin_ministry_leaders import MinistryLeaders
-    from .admin_parish import ParishConfirm, ParishPreview
-    from .admin_settings import BrandingShow, CampaignShares, MinistryList, ParishShow
+    from .admin_settings import CampaignShares
 
     def read(name, summary, handler, model, options=()):
         """One read's catalog entry: read-only, no state change, no event."""
@@ -6486,53 +5571,6 @@ def _settings_specs():
         )
 
     return (
-        read("parish show", "Show the parish profile.", parish_show, ParishShow),
-        CommandSpec(
-            "parish preview",
-            "Review a change to the parish profile.",
-            parish_preview,
-            "full",
-            False,
-            ParishPreview.field_names(),
-            10,
-            options=(_parish_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "parish confirm",
-            "Confirm a reviewed change to the parish profile.",
-            parish_confirm,
-            "full",
-            True,
-            ParishConfirm.field_names(),
-            10,
-            options=(_parish_confirm_options,),
-        ),
-        read(
-            "ministries list",
-            "List the Ministry catalog and whether each is in the campaign.",
-            ministries_list,
-            MinistryList,
-        ),
-        # Its Leaders tabs (#2523); the definer audits the read, as the tabs'.
-        CommandSpec(
-            "ministries leaders",
-            "List who leads which Ministries, as the Ministries page's tabs do.",
-            ministries_leaders,
-            "read_only",
-            False,
-            MinistryLeaders.field_names(),
-            10,
-            options=(_ministries_leaders_options,),
-            audit_event="ministry_leaders_listed",
-        ),
-        read(
-            "branding show",
-            "Show the current parish logos.",
-            branding_show,
-            BrandingShow,
-        ),
         read(
             "campaign shares",
             "Show a campaign's Share options.",
@@ -6664,41 +5702,6 @@ def _campaign_specs():
     )
 
 
-def _branding_specs():
-    """Parish logos' upload review and Apply (#1865, ``admin_branding``).
-
-    ``branding show`` (in ``_settings_specs``) is the read. Both need a full
-    scope, as the page's upload and Apply record activity, and both change
-    state: the preview stages the logos, as the page's upload does. Neither
-    is privileged nor prompts, as the page's Apply is the reviewed token.
-    """
-    from .admin_branding import BrandingConfirm, BrandingPreview
-
-    return (
-        CommandSpec(
-            "branding preview",
-            "Upload new parish logos from standard input and review them.",
-            branding_preview,
-            "full",
-            True,
-            BrandingPreview.field_names(),
-            10,
-            options=(_branding_preview_options,),
-            expected_version=True,
-        ),
-        CommandSpec(
-            "branding confirm",
-            "Apply reviewed parish logos.",
-            branding_confirm,
-            "full",
-            True,
-            BrandingConfirm.field_names(),
-            10,
-            options=(_branding_confirm_options,),
-        ),
-    )
-
-
 def _artwork_specs():
     """The Campaign images page's read and removal (PR 10, ``admin_artwork``).
 
@@ -6748,99 +5751,39 @@ def _artwork_specs():
 
 
 def _integration_specs():
-    """The Integrations pages' reads (PR 10, ``admin_integrations``).
+    """The Integrations pages' changes that stay as commands for now.
 
-    Like ``parish show``, any session runs them and they record nothing, as
-    the pages' GETs record nothing. ``integration status`` takes ``--watch``,
-    as the settings page follows its status line while a change runs.
-    ``integration schedule-preview`` is the ParishSoft page's live schedule
-    check, which records nothing either. A settings page's Save and Remove
-    are ``integration preview`` and ``integration confirm``
-    (``admin_integration_changes``), as ``parish preview`` and ``parish
-    confirm``: full scope, as the page's posts record activity.
-    ``integration confirm`` is privileged (#547) and prompts; the preview
-    records nothing. ``integration backup-probe`` (Test access) and
-    ``integration dismiss`` (a key change line's Dismiss) are full scope and
-    neither privileged nor prompting, as those pages ask for no confirmation
-    (``admin_integration_actions``). A key change's status page and Finish
-    switching are ``integration key status`` (any session, records nothing)
-    and ``integration key finish-switching-preview`` and
-    ``integration key finish-switching`` (``admin_integration_keys``), the
-    confirmation privileged and prompting, as ``integration confirm``.
-    ``integration key replace`` is a settings page's Save with a new key
-    (full scope, privileged and prompting); the host wrapper sends the key
-    after the preamble, never as an argument. ``integration backup-key
-    challenge``, ``preview`` and ``confirm`` are the Backup encryption key
-    page's steps (``admin_backup_key``): full scope; the first two record
-    nothing and take the public key or the proof code from the wrapper
-    after the preamble; the confirmation is privileged and prompting.
+    A settings page's Save and Remove are ``integration preview`` and
+    ``integration confirm`` (``admin_integration_changes``): full scope, as
+    the page's posts record activity; ``integration confirm`` is privileged
+    (#547) and prompts; the preview records nothing. Finish switching is
+    ``integration key finish-switching-preview`` and ``integration key
+    finish-switching`` (``admin_integration_keys``), the confirmation
+    privileged and prompting. ``integration key replace`` is a settings
+    page's Save with a new key (full scope, privileged and prompting); the
+    host wrapper sends the key after the preamble, never as an argument.
+    ``integration backup-key challenge``, ``preview`` and ``confirm`` are the
+    Backup encryption key page's steps (``admin_backup_key``): full scope;
+    the first two record nothing and take the public key or the proof code
+    from the wrapper after the preamble; the confirmation is privileged and
+    prompting. They stay until the pages' own path records the automation
+    ``policy_change`` notice these record (#2780); the Integrations pages'
+    reads and their other actions are retired in favour of ``pk-admin
+    get``/``post``.
     """
     from .admin_backup_key import (
         BackupKeyChallenge,
         BackupKeyConfirm,
-        BackupKeyOpened,
         BackupKeyPreview,
     )
-    from .admin_integration_actions import BackupProbe, KeyDismissal
     from .admin_integration_changes import IntegrationConfirm, IntegrationPreview
     from .admin_integration_keys import (
         FinishConfirm,
         FinishPreview,
         KeyReplacement,
-        KeyStatus,
-    )
-    from .admin_integrations import (
-        IntegrationList,
-        IntegrationShow,
-        IntegrationStatus,
-        SchedulePreview,
     )
 
     return (
-        CommandSpec(
-            "integration list",
-            "List the integrations and whether each is set up.",
-            integration_list,
-            "read_only",
-            False,
-            IntegrationList.field_names(),
-            10,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "integration show",
-            "Show one integration's settings and status.",
-            integration_show,
-            "read_only",
-            False,
-            IntegrationShow.field_names(),
-            10,
-            options=(_integration_show_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "integration status",
-            "Show whether an integration's key change or folder check is running.",
-            integration_status,
-            "read_only",
-            False,
-            IntegrationStatus.field_names(),
-            10,
-            options=(_integration_status_options,),
-            audit_event=None,
-            watch=True,
-        ),
-        CommandSpec(
-            "integration schedule-preview",
-            "Preview the ParishSoft refresh schedule's next seven days and cost.",
-            integration_schedule_preview,
-            "read_only",
-            False,
-            SchedulePreview.field_names(),
-            10,
-            options=(_integration_schedule_preview_options,),
-            audit_event=None,
-        ),
         CommandSpec(
             "integration preview",
             "Review a change to an integration's settings, or its removal.",
@@ -6864,39 +5807,6 @@ def _integration_specs():
             options=(_integration_confirm_options,),
             fresh_gated=True,
             prompts=True,
-        ),
-        CommandSpec(
-            "integration backup-probe",
-            "Check that off-site backups can be saved in a Google Drive folder.",
-            integration_backup_probe,
-            "full",
-            True,
-            BackupProbe.field_names(),
-            10,
-            options=(_integration_backup_probe_options,),
-        ),
-        CommandSpec(
-            "integration dismiss",
-            "Dismiss the result of a finished key change.",
-            integration_dismiss,
-            "full",
-            True,
-            KeyDismissal.field_names(),
-            10,
-            options=(_integration_dismiss_options,),
-        ),
-        CommandSpec(
-            "integration key status",
-            "Show the progress of one of your integration key changes.",
-            integration_key_status,
-            "read_only",
-            False,
-            KeyStatus.field_names(),
-            10,
-            options=(_integration_key_status_options,),
-            audit_event=None,
-            watch=True,
-            watch_subject="request_id",
         ),
         CommandSpec(
             "integration key finish-switching-preview",
@@ -6967,16 +5877,6 @@ def _integration_specs():
             options=(_integration_backup_key_confirm_options,),
             fresh_gated=True,
             prompts=True,
-        ),
-        CommandSpec(
-            "integration backup-key confirm-opened",
-            "Confirm the newest backup opens with the kept private key.",
-            integration_backup_key_confirm_opened,
-            "full",
-            True,
-            BackupKeyOpened.field_names(),
-            10,
-            options=(_integration_backup_key_confirm_opened_options,),
         ),
     )
 
@@ -7667,52 +6567,15 @@ def _report_specs():
 def _users_specs():
     """The users commands (#952), in the users group (ADM-11 PR 11).
 
-    ``users list`` and ``users preview-upgrade`` are passive reads any
-    session may run; each records the page's view event,
-    ``portal_users_viewed``. ``users timeline`` is one user's Timeline
-    (#1866), also passive, recording ``user_timeline_viewed``. ``users
-    preview`` and ``users confirm`` change users as the Users page does
-    (slice 5) and need a full-scope session, as
-    does ``users import-leaders``, the page's leaders table and import
-    (slice 6), and ``users email-leaders``, its Email Ministry leaders
-    review and Apply (#1622).
+    ``users preview`` and ``users confirm`` change users as the Users page
+    does (slice 5) and need a full-scope session. They stay until the
+    pages' own path records the automation ``policy_change`` notice of a
+    high-impact change (#2780); the other users commands are retired in
+    favour of ``pk-admin get``/``post``.
     """
-    from .admin_reads import UsersList, UsersUpgradePreview, UserTimelineRead
-    from .admin_users import LeaderEmails, LeaderImport, UsersConfirm, UsersPreview
+    from .admin_users import UsersConfirm, UsersPreview
 
     return (
-        CommandSpec(
-            "users list",
-            "List the Admin portal users with their roles and last sign-in.",
-            users_list,
-            "read_only",
-            False,
-            UsersList.field_names(),
-            11,
-            options=(_users_list_options,),
-            audit_event="portal_users_viewed",
-        ),
-        CommandSpec(
-            "users timeline",
-            "Show one user's timeline: sign-ins, actions, role changes, emails.",
-            users_timeline,
-            "read_only",
-            False,
-            UserTimelineRead.field_names(),
-            11,
-            options=(_users_timeline_options,),
-            audit_event="user_timeline_viewed",
-        ),
-        CommandSpec(
-            "users preview-upgrade",
-            "Show what the users upgrade would do with today's sign-in rules.",
-            users_preview_upgrade,
-            "read_only",
-            False,
-            UsersUpgradePreview.field_names(),
-            11,
-            audit_event="portal_users_viewed",
-        ),
         CommandSpec(
             "users preview",
             "Review a change to Admin portal users.",
@@ -7734,61 +6597,6 @@ def _users_specs():
             UsersConfirm.field_names(),
             11,
             options=(_users_confirm_options,),
-        ),
-        CommandSpec(
-            "users import-leaders",
-            "Import ParishSoft Ministry leaders as users, after a preview.",
-            users_import_leaders,
-            "full",
-            True,
-            LeaderImport.field_names(),
-            11,
-            options=(_users_import_options,),
-        ),
-        CommandSpec(
-            "users email-leaders",
-            "Email chosen Ministry leader users how to sign in, after a preview.",
-            users_email_leaders,
-            "full",
-            True,
-            LeaderEmails.field_names(),
-            11,
-            options=(_users_email_options,),
-            # Apply queues outbound mail, as test sample and send confirm do.
-            prompts=True,
-        ),
-    )
-
-
-def _events_specs():
-    """Home's acknowledgements (ADM-11 PR 11, ``admin_events``).
-
-    ``events list`` is a passive read any session may run; Home records no
-    event. ``events acknowledge`` is the pages' Acknowledge, which asks for
-    no confirmation, so it is neither privileged nor prompting.
-    """
-    from .admin_events import EventsAcknowledgement, EventsList
-
-    return (
-        CommandSpec(
-            "events list",
-            "List the security events and critical problems to acknowledge.",
-            events_list,
-            "read_only",
-            False,
-            EventsList.field_names(),
-            11,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "events acknowledge",
-            "Acknowledge a security event, or the critical problems listed.",
-            events_acknowledge,
-            "full",
-            True,
-            EventsAcknowledgement.field_names(),
-            11,
-            options=(_events_acknowledge_options,),
         ),
     )
 
@@ -9230,11 +8038,9 @@ COMMANDS = (
     + _operation_specs()
     + _report_specs()
     + _users_specs()
-    + _events_specs()
     + _followup_specs()
     + _history_specs()
     + _artwork_specs()
-    + _branding_specs()
     + _integration_specs()
     + _followup_more_specs()
     + _followup_export_specs()

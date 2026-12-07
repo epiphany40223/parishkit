@@ -4,8 +4,8 @@ Under the real web database role: the leaders definer (migration 0054)
 answers only a live Administrator session, agrees with 0042's leaders
 definition, audits each read by count; the Users page lists the leaders
 below the users table; Import selected and Import all review the chosen
-leaders and Apply records one configuration change with its audit rows;
-``pk-admin users import-leaders`` runs the same code.
+leaders and Apply records one configuration change with its audit rows, through
+``pk-admin get``/``post`` too (#2780).
 """
 
 import json
@@ -16,7 +16,6 @@ from uuid import UUID, uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 
-from parishkit.stewardship import admin_cli
 from parishkit.stewardship.accounts.admin_session_store import digest
 from parishkit.stewardship.accounts.leader_import import LeadersRefused, read_leaders
 from parishkit.stewardship.accounts.models import PortalSession
@@ -27,7 +26,7 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..policy_factory import address
-from .admin_cli_helpers.status import admin, one  # noqa: F401
+from .admin_cli_helpers.generic import form, generic, out
 from .auth_builders import signed_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import add_draft, change
@@ -907,83 +906,61 @@ def test_the_import_form_is_checked(deployment):
     assert ConfigurationChangeRequest.objects.count() == before
 
 
-def test_import_leaders_command_previews_and_confirms(admin, google):  # noqa: F811
-    """``users import-leaders`` lists the leaders and imports with the page's code."""
-    from parishkit.stewardship.accounts.configuration_installation import (
-        install_request,
-    )
-
-    store = admin.service.store
+def test_import_selected_reviews_and_applies_through_post(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """``pk-admin``: the Users page lists the leaders (personal data, so to
+    --out); Import selected posts the ticked leaders and draws the review,
+    whose Apply records the page's one configuration change (#2780)."""
+    store = auth_service.store
     add_rules(store, address("staff@example.org", ("staff",)))
     convert(store)
     leaders_source(store)
     google[0].update(email="admin@example.org", sub="synthetic-google-subject")
-    _browser, secret, _ = paired(admin.service)
-    code, document = one(admin, "users", "import-leaders", "--preview", secret=secret)
-    assert code == 0 and document["ok"], document
-    result = document["result"]
-    assert set(result) == set(admin_cli.BY_NAME["users import-leaders"].result_fields)
-    assert {row["email"]: row["member_duid"] for row in result["leaders"]} == {
-        email: duid for email, (_name, duid, _ministries) in LISTED.items()
-    }
-    assert result["unreachable"] == 1 and result["added"] == []
-    assert result["preview"] == {"token": None}
-    code, document = one(
-        admin,
-        "users",
-        "import-leaders",
-        "--preview",
-        "--email",
-        "ann@example.org",
-        "--email",
-        "staff@example.org",
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _browser, secret, _ = paired(auth_service)
+    code, page, summary = out(run, "get", "users", secret=secret)
+    assert code == 0, summary
+    chosen = form(page, "leader-import")
+    assert chosen["target"]["page"] == "user_leader_import"
+    [emails] = [field for field in chosen["fields"] if field["name"] == "email"]
+    assert {choice["value"] for choice in emails["choices"]} == set(LISTED)
+    code, review, summary = out(
+        run,
+        "post",
+        "--from",
+        run.save(page, "users"),
+        "--form",
+        "leader-import",
+        "--submit",
+        "scope=selected",
+        "email=ann@example.org",
         secret=secret,
     )
-    assert code == 0, document
-    result = document["result"]
-    assert [(row["email"], row["role"]) for row in result["added"]] == [
-        ("ann@example.org", "ministry_leader")
-    ]
-    assert result["skipped"] == [{"email": "staff@example.org", "reason": "user"}]
-    code, document = one(
-        admin,
-        "users",
-        "import-leaders",
-        "--confirm",
-        "--token",
-        result["preview"]["token"],
+    assert code == 0 and review["outcome"]["result"] == "none", summary
+    assert "ann@example.org" not in users(store)
+    before = ConfigurationChangeRequest.objects.count()
+    code, landed, summary = out(
+        run,
+        "post",
+        "--from",
+        run.save(review, "review"),
+        "--form",
+        "leader-review-apply",
         secret=secret,
     )
-    assert code == 0 and document["result"]["created"], document
-    receipt = install_request(
-        store,
-        request_id=UUID(document["result"]["request"]["request_id"]),
-        correlation_id=uuid4(),
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
+    assert ConfigurationChangeRequest.objects.count() == before + 1
+    request = ConfigurationChangeRequest.objects.latest("created_at")
+    from parishkit.stewardship.accounts.configuration_installation import (
+        install_request,
     )
+
+    receipt = install_request(store, request_id=request.pk, correlation_id=uuid4())
     assert receipt.state == "applied"
     assert users(store)["ann@example.org"] == ("Example 0, Leader", "ministry_leader")
-    for event_type in (
-        "admin_cmd_users_import_leaders",
-        "user_leaders_import_requested",
-        "user_leader_imported",
-    ):
+    for event_type in ("user_leaders_import_requested", "user_leader_imported"):
         assert AuditEvent.objects.filter(event_type=event_type).count() == 1
-    # A users preview token is not an import, and the modes do not mix.
-    code, document = one(
-        admin, "users", "import-leaders", "--confirm", "--token", "x", secret=secret
-    )
-    assert code == 1 and document["error"]["code"] == "invalid", document
-    code, document = one(
-        admin,
-        "users",
-        "import-leaders",
-        "--preview",
-        "--all",
-        "--email",
-        "a@b.org",
-        secret=secret,
-    )
-    assert code != 0 and not document["ok"], document
 
 
 def test_the_local_seeders_leader_import_takes_the_pages_path(deployment, monkeypatch):

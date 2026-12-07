@@ -1293,7 +1293,8 @@ def test_the_prompting_list_names_every_prompting_command():
     assert prompting >= {"delivery_resend", "delivery_refusal-clear"}
     assert "delivery_bounce-report" in prompting
     assert "portal_maintenance_set" in prompting
-    assert "files_delete" in prompting and "files_rename" not in prompting
+    # Retired in favour of pk-admin post (#2780): never listed again.
+    assert "files_delete" not in prompting and "system_backup-now" not in prompting
     # Every census outcome can be undone (#1840), so it asks nothing.
     assert "census_resolve" not in prompting
     assert "portal_maintenance" not in prompting
