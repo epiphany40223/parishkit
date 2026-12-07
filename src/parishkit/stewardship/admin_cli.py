@@ -691,7 +691,8 @@ def login_wait(args, preamble, runtime, context):
 def logout(args, preamble, runtime, context):
     """End this automation session (``logout``); the wrapper then deletes the file.
 
-    The session was live at admission, but another ending (a revocation in
+    Its kept view state is deleted in the same transaction. The session was
+    live at admission, but another ending (a revocation in
     the portal, for example) may commit before this one. Then nothing is
     changed, and the document says so with ``"ended": false``,
     ``"reason": "already_ended"`` and the ending that won. Either way the
@@ -699,6 +700,7 @@ def logout(args, preamble, runtime, context):
     """
     from django.db import transaction
 
+    from .accounts import automation_view_state
     from .accounts.automation_models import AutomationSession
     from .accounts.automation_sessions import end_session
 
@@ -709,6 +711,9 @@ def logout(args, preamble, runtime, context):
             reason="logout",
             actor_id=caller.principal.identity,
         )
+        # The view state later invocations would have read goes with the
+        # session (the spec's "Django session reuse").
+        automation_view_state.forget(preamble.secret)
     context["committed"] = True
     if ended:
         return {"ended": True, "end_reason": "logout"}

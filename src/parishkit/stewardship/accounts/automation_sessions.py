@@ -480,11 +480,15 @@ def open_command_session(secret, host_digest, *, store, pairing=None):
     Returns ``(session_row, django_session)``: a new Admin session for the
     principal, linked to the automation session, with the automation
     session's sign-in instant, a deadline at most four hours away and never
-    after the automation session's, and the automation marker in its data.
-    Raises ``SessionUnusable``. A host mismatch revokes the session; a session
-    whose Administrator lost the role, was removed or was recovered is ended
-    with that reason. Those endings commit before the refusal is raised.
+    after the automation session's, and the automation marker in its data,
+    beside the view state earlier invocations kept
+    (``automation_view_state``). Raises ``SessionUnusable``. A host mismatch
+    revokes the session; a session whose Administrator lost the role, was
+    removed or was recovered is ended with that reason. Those endings commit
+    before the refusal is raised, and an ended session's view state is
+    deleted.
     """
+    from . import automation_view_state as view_state
     from .policy import current_principal
     from .sessions import create_admin_session
 
@@ -522,12 +526,16 @@ def open_command_session(secret, host_digest, *, store, pairing=None):
         if principal is None:
             outcome = "session_missing" if row is None else "session_ended"
         else:
+            # The view state an earlier invocation kept (the spec's "Django
+            # session reuse"), less every admission key, which only this
+            # admission writes.
             session, portal = create_admin_session(
                 principal,
                 now=now,
                 authenticated_at=row.authenticated_at,
                 expires_at=min(now + COMMAND_LIFETIME, row.expires_at),
-                data={MARKER: str(row.pk), SCOPE_KEY: row.scope},
+                data=view_state.load(secret)
+                | {MARKER: str(row.pk), SCOPE_KEY: row.scope},
             )
             AutomationLogin.objects.create(
                 portal_session_id=portal.pk, automation_session=row
@@ -546,6 +554,9 @@ def open_command_session(secret, host_digest, *, store, pairing=None):
                 record_refusal(None)
         else:
             log_refusal()
+    elif outcome == "session_ended":
+        # Nothing reads an ended session's view state again.
+        view_state.forget(secret)
     if outcome is not None:
         raise SessionUnusable(outcome)
     return row, session
