@@ -75,6 +75,19 @@ def test_the_route_set_is_the_admin_namespace_with_its_marks():
     )
 
 
+def test_every_route_in_the_admin_route_set_declares_personal_data():
+    """No default (AUTO-R-013): each reachable route is declared once, as
+    personal or not, and an excluded route needs no declaration."""
+    assert not admin_automation.PERSONAL & admin_automation.NOT_PERSONAL
+    routes = admin_automation.StewardshipAdapter().routes()
+    reachable = {route.name for route in routes if not route.excluded}
+    declared = admin_automation.PERSONAL | admin_automation.NOT_PERSONAL
+    assert sorted(reachable - declared) == []
+    assert sorted(declared - reachable) == []
+    marked = {route.name: route.personal_data for route in routes}
+    assert marked["family_directory"] is True and marked["index"] is False
+
+
 def test_the_generic_verbs_go_to_the_shared_command_line(monkeypatch):
     """``pk-stewardship admin get`` is the generic interface, not a twin."""
     monkeypatch.setattr(
