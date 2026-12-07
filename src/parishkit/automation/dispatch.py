@@ -27,6 +27,7 @@ import sys
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.handlers.base import BaseHandler
 from django.core.signals import got_request_exception
 from django.test.client import RequestFactory
@@ -178,9 +179,18 @@ class Dispatcher:
             request = self.factory.get(path, data=query, secure=True, headers=headers)
         else:
             target = f"{path}?{urlencode(query, doseq=True)}" if query else path
-            request = self.factory.post(
-                target, data=data or {}, secure=True, headers=headers
-            )
+            # An upload is a (file name, bytes) pair; the factory encodes
+            # it into the multipart body a browser would send.
+            body = {
+                name: [
+                    SimpleUploadedFile(item[0], item[1])
+                    if isinstance(item, tuple)
+                    else item
+                    for item in (values if isinstance(values, list) else [values])
+                ]
+                for name, values in (data or {}).items()
+            }
+            request = self.factory.post(target, data=body, secure=True, headers=headers)
         # Django's own per-request CSRF exemption, set only here (M1).
         request._dont_enforce_csrf_checks = True
         self.prepare(request)
@@ -205,8 +215,21 @@ class Dispatcher:
             raise captured[0]
         return response
 
-    def dispatch(self, method, name, *, args=None, query=None, data=None, landing=None):
+    def dispatch(
+        self,
+        method,
+        name,
+        *,
+        args=None,
+        query=None,
+        data=None,
+        landing=None,
+        headers=None,
+    ):
         """Run ``method`` on page ``name`` and follow its redirects.
+
+        ``headers`` go on this dispatch's requests, redirects included (a
+        watch's passive-read marker).
 
         ``landing(page)`` checks each page a redirect reaches before it is
         read: it may raise (a redirect to the sign-in page means the session
@@ -222,20 +245,24 @@ class Dispatcher:
         """
         path, extra = self.path(name, args)
         query = {**extra, **(query or {})}
-        response = first = self.send(self.build(method, path, query=query, data=data))
+        response = first = self.send(
+            self.build(method, path, query=query, data=data, headers=headers)
+        )
         status = response.status_code
         route = {key: value for key, value in (args or {}).items() if key not in extra}
         landed = {"name": name, "args": route, "query": query}
         redirected = False
         try:
-            landed, redirected, response = self._follow(response, landed, landing)
+            landed, redirected, response = self._follow(
+                response, landed, landing, headers
+            )
         except Exception as error:
             if method != "post":
                 raise
             raise OutcomeUnknown("Following the POST failed.") from error
         return Response(status, landed, redirected, response, first)
 
-    def _follow(self, response, landed, landing):
+    def _follow(self, response, landed, landing, headers=None):
         """Follow ``response``'s redirects; returns (landed, redirected, response)."""
         redirected = False
         for _ in range(MAX_REDIRECTS):
@@ -256,5 +283,7 @@ class Dispatcher:
             redirected = True
             if landing is not None and landing(landed) is False:
                 break
-            response = self.send(self.build("get", parts.path, query=landed["query"]))
+            response = self.send(
+                self.build("get", parts.path, query=landed["query"], headers=headers)
+            )
         return landed, redirected, response

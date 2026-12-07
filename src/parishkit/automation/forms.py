@@ -6,7 +6,8 @@ the fields a person would fill in. Everything is checked before anything is
 sent:
 
 - an unknown field, a hidden field (except the request key, through
-  ``--request-key``), a secret or file field given as an argument, a value
+  ``--request-key``), a secret or file field given as an argument (a
+  secret takes ``--secret``, a file an upload), a value
   a choice does not offer, or a disabled field whose condition the
   submission does not meet is a usage error (exit 2);
 - a form the server shows unavailable is refused with its reason
@@ -19,13 +20,33 @@ Field values are never logged.
 
 from . import errors
 
+UPLOAD = "@-"
+
+
+def split_uploads(items):
+    """``NAME=VALUE`` items apart from the ``NAME=@-`` uploads.
+
+    Returns the other items and the upload field names, in command-line
+    order, which is the order the host half sends their frames in.
+    """
+    plain, uploads = [], []
+    for item in items:
+        name, separator, value = item.partition("=")
+        if separator and name and value == UPLOAD:
+            uploads.append(name)
+        else:
+            plain.append(item)
+    return plain, uploads
+
 
 def parse_assignments(items, *, stdin=None):
     """``NAME=VALUE`` arguments as a dict of name to a list of values.
 
     A repeated name gives a multiple choice several values. ``NAME=-``
     reads the value from standard input (at most one per invocation).
-    ``NAME=@PATH`` (an upload) is refused until uploads are built.
+    Uploads (``NAME=@-``) are taken apart first (``split_uploads``); any
+    other value starting with ``@`` names a path, which only the host half
+    can read, so it is refused.
     """
     values, read = {}, False
     for item in items:
@@ -33,7 +54,7 @@ def parse_assignments(items, *, stdin=None):
         if not separator or not name:
             raise errors.UsageError("A field is given as NAME=VALUE.")
         if value.startswith("@"):
-            raise errors.UsageError("Uploads are not available yet.")
+            raise errors.UsageError("Files reach the command through the host half.")
         if value == "-":
             if read or stdin is None:
                 raise errors.UsageError("Only one field may read standard input.")
@@ -61,17 +82,31 @@ def _met(depends_on, values):
 
 
 def submission(
-    form, assignments, *, yes=False, request_key=None, key_field=None, submitter=None
+    form,
+    assignments,
+    *,
+    yes=False,
+    request_key=None,
+    key_field=None,
+    submitter=None,
+    secrets=None,
+    uploads=None,
 ):
     """The data to post for ``form``, or a refusal before anything is sent.
 
     ``submitter`` picks a named submitter (``NAME`` or ``NAME=VALUE``);
     without one, the first submitter is used, as pressing the form's
-    primary action does. Returns a dict of name to a list of values.
+    primary action does. Returns a dict of name to a list of values; an
+    upload's value is a ``(file name, bytes)`` pair.
 
     For a multiple choice (checkboxes, a multiple select), ``NAME=`` with
     no value selects nothing, so a ticked box can be cleared.
+
+    ``secrets`` maps a secret field to the value ``--secret`` gave, and
+    ``uploads`` a file field to its list of ``(file name, bytes)``; a
+    secret field takes no other value and a file field nothing else.
     """
+    secrets, uploads = secrets or {}, uploads or {}
     fields = {field["name"]: field for field in form["fields"]}
     assignments = {
         name: (
@@ -99,6 +134,20 @@ def submission(
                 raise errors.UsageError("That choice is not offered.")
         if not field.get("multiple") and len(values) != 1:
             raise errors.UsageError("That field takes one value.")
+    for name in secrets:
+        if name in assignments or not (fields.get(name) or {}).get("secret"):
+            raise errors.UsageError("That field takes no --secret.")
+    for name, files in uploads.items():
+        field = fields.get(name)
+        if name in assignments or field is None or field["type"] != "file":
+            raise errors.UsageError("That field takes no upload.")
+        if not field.get("multiple") and len(files) != 1:
+            raise errors.UsageError("That field takes one file.")
+    given = {
+        **assignments,
+        **{name: [value] for name, value in secrets.items()},
+        **uploads,
+    }
     if request_key is not None and (
         key_field is None or key_field not in form["hidden"]
     ):
@@ -112,7 +161,7 @@ def submission(
     if request_key is not None:
         data[key_field] = [request_key]
     chosen = {
-        name: assignments.get(name, _as_list(field.get("value")))
+        name: given.get(name, _as_list(field.get("value")))
         for name, field in fields.items()
     }
     for name, field in fields.items():
@@ -123,7 +172,7 @@ def submission(
             # A disabled field without a condition is never sent.
             enabled = not field.get("disabled")
         if not enabled:
-            if name in assignments:
+            if name in given:
                 raise errors.UsageError("That field is not available.")
             continue
         if chosen[name]:

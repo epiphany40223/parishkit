@@ -256,3 +256,86 @@ def test_a_route_that_reveals_a_secret_is_always_excluded(monkeypatch):
     for reading in (True, False):
         with pytest.raises(errors.Excluded):
             command.route("index", reading=reading)
+
+
+def test_secret_fields_are_declared_on_real_routes_with_the_pages_limits():
+    """The key and the backup key's public key and code take only --secret,
+    under the tags and limits the host wrapper's secret_row names (AUTO-R-011;
+    the spec's "Secret replacement")."""
+    from parishkit.stewardship.accounts import backup_key, key_files
+
+    adapter = admin_automation.StewardshipAdapter()
+    declared = adapter.secret_fields()
+    routes = {route.name for route in adapter.routes()}
+    assert {page for page, _ in declared} <= routes
+    assert declared == {
+        ("integration_settings", "candidate"): (
+            "pk-admin-secret/1",
+            key_files.MAX_FILE_BYTES,
+        ),
+        ("integration_settings", "public_key"): (
+            "pk-admin-public-key/1",
+            backup_key.MAX_KEY_TEXT,
+        ),
+        ("integration_settings", "code"): ("pk-admin-proof/1", backup_key.MAX_FIELD),
+    }
+
+
+def test_a_watchs_later_reads_are_the_pages_own_passive_reads():
+    """The marker is the one the session policy reads (UI-S-003)."""
+    from parishkit.stewardship.accounts.sessions import passive_read
+
+    adapter = admin_automation.StewardshipAdapter()
+    request = RequestFactory().get(
+        "/admin/", headers=adapter.passive_headers(invocation=None)
+    )
+    assert passive_read(request)
+
+
+def test_between_reads_the_watch_beats_and_rechecks_its_session(monkeypatch):
+    """The connection is released, the command session beats at most once a
+    minute, and an ended automation session stops the watch (exit 5)."""
+    from parishkit.stewardship.accounts.automation_tokens import SessionUnusable
+
+    beats, closed = [], []
+    clock = iter([0.0, 100.0])
+    monkeypatch.setattr("time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        "parishkit.stewardship.accounts.automation_sessions.heartbeat",
+        lambda session: beats.append(session),
+    )
+    monkeypatch.setattr("django.db.connection.close", lambda: closed.append(1))
+    adapter, invocation, calls = landing_adapter(monkeypatch, admits=True)
+    adapter.watch_wait(invocation, 5)
+    assert beats == [] and closed == [1] and len(calls) == 1
+    adapter.watch_wait(invocation, 5)
+    assert len(beats) == 1 and calls[-1][2] is True
+    adapter, invocation, calls = landing_adapter(monkeypatch, admits=False)
+    clock = iter([200.0])
+    with pytest.raises(SessionUnusable) as ended:
+        adapter.watch_wait(invocation, 5)
+    assert ended.value.code == "session_ended"
+
+
+def test_a_watch_timeout_names_the_page_and_its_record(monkeypatch):
+    """``task_timed_out`` carries the route and the record's UUID (#807)."""
+    from uuid import uuid4
+
+    logged = []
+    monkeypatch.setattr(
+        "parishkit.stewardship.observability.emit",
+        lambda event, **fields: logged.append((event, fields)),
+    )
+    adapter = admin_automation.StewardshipAdapter()
+    record = uuid4()
+    invocation = type("I", (), {"correlation_id": str(uuid4())})()
+    adapter.watch_timed_out(
+        invocation, "configuration_request", {"request_id": str(record)}, 60, 61
+    )
+    [(event, fields)] = logged
+    assert event.value == "task_timed_out"
+    assert fields["watched_page"] == "configuration_request"
+    assert fields["subject_id"] == record
+    assert fields["timeout"] == "automation_watch"
+    assert (fields["limit_seconds"], fields["elapsed_seconds"]) == (60, 61)

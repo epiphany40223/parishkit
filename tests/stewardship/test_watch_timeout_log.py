@@ -100,3 +100,25 @@ def test_the_formatter_drops_hand_built_values(caplog):
     )
     [line] = formatted(caplog)
     assert line["extra"] == {"timeout": "automation_watch"}
+
+
+def test_a_generic_watch_names_its_page(caplog):
+    """``watched_page`` is a route name, only beside a watch's timeout, and
+    the formatter keeps it (#2779)."""
+    caplog.set_level(logging.WARNING, logger="parishkit.stewardship")
+    emit(
+        Event.TASK_TIMED_OUT,
+        level=logging.WARNING,
+        timeout="automation_watch",
+        limit_seconds=30,
+        elapsed_seconds=31,
+        watched_page="configuration_request",
+    )
+    [line] = formatted(caplog)
+    assert line[STRUCTURED_EXTRA_FIELD]["watched_page"] == "configuration_request"
+    for fields in (
+        {"timeout": "automation_watch", "watched_page": "not a name!"},
+        {"timeout": "provider_request", "watched_page": "index"},
+    ):
+        with pytest.raises(ValueError):
+            emit(Event.TASK_TIMED_OUT, level=logging.WARNING, **fields)

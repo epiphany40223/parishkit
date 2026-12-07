@@ -33,11 +33,16 @@ interface" and "In-process dispatch" say:
   view returned; the page's own events say what was done.
 
 Every route in the admin route set declares whether it shows personal
-data (``PERSONAL`` and ``NOT_PERSONAL``); a personal-data page is refused
-until ``--out`` exists. ``--watch``, uploads, downloads, ``--out``,
-``--secret`` and Django session reuse across invocations come later. (System
-health's previews still call the recording privileged check, which asks a
-preview for --yes.)
+data (``PERSONAL`` and ``NOT_PERSONAL``); a personal-data page is read only
+to an ``--out`` file. Django session reuse across invocations comes later.
+(System health's previews still call the recording privileged check, which
+asks a preview for --yes.)
+
+- **Files and watching.** ``--secret`` reaches only the fields
+  ``secret_fields`` declares, under the host wrapper's tags and limits; a
+  watch's later reads carry ``X-ParishKit-Read: passive``, and between
+  reads the adapter closes the database connection, beats the command
+  session and re-checks the automation session (``watch_wait``).
 """
 
 import contextlib
@@ -785,6 +790,96 @@ class StewardshipAdapter(SessionAdapter):
                 safe[key] = None
         with correlation(UUID(correlation_id)):
             emit(Event.TASK_COMPLETED, automation=safe)
+
+    def secret_fields(self):
+        """The fields only ``--secret`` fills: tag and limit (AUTO-R-011).
+
+        The admin-automation spec's "Secret replacement": the integration
+        key on Integration settings (a password input for most targets, but
+        a textarea for Google Workspace's service-account JSON, so it is
+        declared here rather than read from its type), and the Backup
+        encryption key change's public key and proof code. The host
+        wrapper's ``secret_row`` names the same tags and limits (a test
+        keeps them equal).
+        """
+        from .accounts import backup_key, key_files
+
+        return {
+            ("integration_settings", "candidate"): (
+                "pk-admin-secret/1",
+                key_files.MAX_FILE_BYTES,
+            ),
+            ("integration_settings", "public_key"): (
+                "pk-admin-public-key/1",
+                backup_key.MAX_KEY_TEXT,
+            ),
+            ("integration_settings", "code"): (
+                "pk-admin-proof/1",
+                backup_key.MAX_FIELD,
+            ),
+        }
+
+    def passive_headers(self, invocation):
+        """The page's own automatic re-read marker (``X-ParishKit-Read``)."""
+        from .accounts.sessions import PASSIVE_READ_HEADER
+
+        return {PASSIVE_READ_HEADER: "passive"}
+
+    def watch_wait(self, invocation, seconds):
+        """Between two reads: release the database, keep the command session.
+
+        The connection is closed so a long watch holds none while it waits;
+        the command session gets a heartbeat at most once a minute, so its
+        idle limit holds, and only while it is still live; then the
+        automation session is re-checked, so a session that ended, expired
+        or lost its Administrator stops the watch (exit 5).
+        """
+        import time
+
+        from django.db import connection
+
+        from . import admin_cli
+        from .accounts.automation_sessions import heartbeat
+        from .accounts.automation_tokens import SessionUnusable
+        from .accounts.sessions import authenticated_admin
+
+        connection.close()
+        time.sleep(seconds)
+        caller = invocation.state["caller"]
+        now = time.monotonic()
+        if (
+            now - invocation.state.setdefault("beat", now)
+            >= admin_cli.HEARTBEAT_SECONDS
+        ):
+            heartbeat(caller.portal_session)
+            invocation.state["beat"] = now
+        store = invocation.state["runtime"].store
+        if authenticated_admin(caller, store=store, read_only=True) is None:
+            raise SessionUnusable("session_ended")
+
+    def watch_timed_out(self, invocation, page, args, limit, elapsed):
+        """The ``task_timed_out`` WARNING, naming the page and its record (#807)."""
+        import logging
+
+        from .observability import Event, correlation, emit
+
+        subject = None
+        for value in args.values():
+            try:
+                subject = UUID(str(value))
+                break
+            except ValueError:
+                continue
+        with correlation(UUID(invocation.correlation_id)):
+            emit(
+                Event.TASK_TIMED_OUT,
+                level=logging.WARNING,
+                timeout="automation_watch",
+                limit_seconds=int(limit),
+                elapsed_seconds=int(elapsed),
+                watched_page=page,
+                subject_id=subject,
+            )
 
     def secrets(self, invocation):
         """The session secret, the command session's keys and the CSRF secrets."""
