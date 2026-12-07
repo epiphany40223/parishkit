@@ -149,7 +149,7 @@ html.admin-document.admin-document .classic-body { --warning-border: #8f4a0b; }
     --unavailable: #8f97a3;
     --rule-strong: #2c313a;
     --row-hover: #23272f;
-    --progress-track: #20242b;
+    --progress-track: #17191e;
   }
   html.admin-document.admin-document[data-theme="dark"] .classic-body { --warning-border: #f0b453; }
 }

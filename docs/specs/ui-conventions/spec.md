@@ -465,8 +465,14 @@ disagree on a number.
   17.4 and Firefox 120, so below them it would otherwise get no scrim.
 - `--surface-subtle` is darker than `--surface` in both schemes, so a
   card or panel on the chrome layer reads as raised, never sunken
-  ([#2802](https://github.com/epiphany40223/parishkit/issues/2802)); a
-  test keeps that order.
+  ([#2802](https://github.com/epiphany40223/parishkit/issues/2802)).
+  `--surface-sunken` is darker than `--surface` in both schemes too, so
+  an unavailable control, neutral badge, skeleton or progress track in a
+  card reads as recessed
+  ([#2812](https://github.com/epiphany40223/parishkit/issues/2812)); in
+  dark it lies between `--surface-subtle` and `--surface`, so the chrome
+  layer stays the darkest and no part turns near-black. Tests keep these
+  orders.
 - Colours, type sizes, spacing, corner radii and control heights come
   from tokens only. Layout widths and small one-off offsets (a column's
   minimum width, a hairline nudge) may be literal values in `rem`.
