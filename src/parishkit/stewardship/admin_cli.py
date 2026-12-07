@@ -289,8 +289,10 @@ class AdminRuntime:
     # deployment's download lifetime (``read_guards.ReadLimits``); None
     # uses the default lifetime.
     read_limits: object = None
-    # ``keyrings(names)`` loads the named web keyrings for one command that
-    # needs them (``load_keyrings``); None in a process that loads none.
+    # ``keyrings(names)`` loads the named web keyrings (``load_keyrings``):
+    # for the one per-page command that needs them, and for every generic
+    # ``get`` and ``post``, whose views read the web's Family runtime; None
+    # in a process that loads none.
     keyrings: object = None
 
     def configured(self):
@@ -382,10 +384,12 @@ FAMILY_KEYRINGS = ("general_encryption", "token_public")
 
 
 def load_keyrings(configuration, receipts, names):
-    """Read the named web keyrings for the one command that needs them.
+    """Read the named web keyrings for a command that needs them.
 
-    Only the command that uses a keyring loads it, and only once it knows
-    the request is new, so no other command holds this key material. Each
+    Of the per-page commands, only the one that uses a keyring loads it,
+    and only once it knows the request is new, so no other holds this key
+    material; the generic ``get`` and ``post`` load the web's Family
+    keyrings at admission, since the views they run read them. Each
     file is read once and its credential receipt must equal the one the
     running web published (``receipts``), as for the signing keyring: a
     difference, for example during a key rotation, is

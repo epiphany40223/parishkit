@@ -82,7 +82,8 @@ def admin(auth_service, monkeypatch):
 
 @contextlib.contextmanager
 def without_web_runtimes():
-    """Hide the web's request runtimes, which the command process never has."""
+    """Hide the web's request runtimes, which the per-page commands never
+    have; the generic interface's adapter installs its own."""
     from django.test import override_settings
 
     with override_settings(

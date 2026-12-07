@@ -339,3 +339,16 @@ def test_a_watch_timeout_names_the_page_and_its_record(monkeypatch):
     assert fields["subject_id"] == record
     assert fields["timeout"] == "automation_watch"
     assert (fields["limit_seconds"], fields["elapsed_seconds"]) == (60, 61)
+
+
+def test_the_command_process_limiter_refuses_every_use_as_an_outage():
+    """No sign-in limiter is assembled for dispatched views: an Admin action
+    that consults one gets ``LimiterUnavailable`` (its 503), never a crash."""
+    from parishkit.stewardship.accounts.limiting import LimiterUnavailable
+
+    limiter = admin_automation._NoLimiter()
+    for use in (lambda: limiter.client, lambda: limiter.counters([])):
+        with pytest.raises(LimiterUnavailable):
+            use()
+    # Python's protocol lookups are not uses: they find nothing, as usual.
+    assert not hasattr(limiter, "__deepcopy__")
