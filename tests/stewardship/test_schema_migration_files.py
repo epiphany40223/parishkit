@@ -689,6 +689,9 @@ FROZEN = {
     "0218_drop_export_capture_v1.sql": (
         "2113ce65dd67abc06e99c6377a8f79b0c6342088eb5dcc332a06f15e07058155"
     ),
+    "0219_origin_check_timeout.sql": (
+        "825d1266210f2ef5e46395ebfa3b7a88779d03be477311e7801a06b14f7364a9"
+    ),
 }
 
 

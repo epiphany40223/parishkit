@@ -1774,11 +1774,12 @@ CLOSURE_REPLACED_ONLY = {
     # body holds both, runs alone (0109's discard table cannot be made twice).
     # 0174 (#1554) widens 0122's with the organization choice's four keys,
     # and 0203 (#2343) widened 0174's with the verified-address check's two,
-    # which 0206 (#2387) takes out again, so 0206's replacement, whose body
-    # holds every other earlier key, runs alone.
+    # which 0206 (#2387) takes out again, and 0219 (#2671) widens 0206's
+    # with the origin check's timeout names, so 0219's replacement, whose
+    # body holds every other earlier key, runs alone.
     "stewardship_safe_context_v1": (
-        ("stewardship_accounts", "0045_drop_address_match"),
-        "were retired with that sign-in (#2387)",
+        ("stewardship_audit", "0010_origin_check_timeout"),
+        "'chart_render_worker','origin_check_worker')",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made
