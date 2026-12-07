@@ -107,7 +107,6 @@ def start_cleanup(
     preview_token,
     acknowledge,
     attempt=False,
-    record=None,
 ):
     """Recheck one exact preview; retry returns its original durable receipt.
 
@@ -124,19 +123,13 @@ def start_cleanup(
     go-live signs the preview again just before this call, so for it the
     lifetime bounds nothing: its Apply runs ``origin_check`` again first
     (``go_live_views.start_reviewed``), and the deployment origin and
-    profile the preview binds are compared here. ``pk-admin go-live start``
-    (#1809) shares that Apply.
+    profile the preview binds are compared here.
 
     The acknowledgement records the admitted session's sign-in instant as
     ``reauthenticated_at`` (a sign-in of any age, #1547); the SQL guard
     requires it to equal the live session's ``authenticated_at``, which is
     exactly what ``sign_in_instant`` returns. The later activation owner
     independently requires typed intent.
-
-    ``record(actor, status)`` runs once a new request has begun (never for
-    a replay), in the same transaction: the command line records its own
-    event and the irreversible notice there, so they commit or roll back
-    with the cleanup.
     """
     if (
         acknowledge is not True
@@ -234,13 +227,9 @@ def start_cleanup(
         # records the irreversible notice and the automation_irreversible
         # incident too, in this transaction, after the fresh_gated one the
         # gate above recorded (admin-automation spec, "Audit attribution";
-        # #2779). A web caller records nothing here; a second call in the
-        # same invocation (the retired go-live start's record hook) is
-        # suppressed by the notice already recorded.
+        # #2779). A web caller records nothing here.
         if caller.channel == AUTOMATION:
             sign_in_instant(request, irreversible=True)
-        if record is not None:
-            record(actor, status)
         return status
 
 

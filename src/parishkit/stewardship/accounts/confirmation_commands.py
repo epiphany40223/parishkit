@@ -130,7 +130,6 @@ def confirm(
     *,
     token,
     typed,
-    record=None,
 ):
     """Atomically consume one exact preview under installation/work/lifecycle order.
 
@@ -143,10 +142,6 @@ def confirm(
     readiness. The SQL login identifies the web service, not a browser user;
     its guard independently enforces durable scope/session/version invariants,
     but is not a second verifier of Django signatures or external DNS evidence.
-
-    ``record(actor, confirmation)`` runs after a new confirmation is
-    created (never for a replay), in this transaction: ``pk-admin go-live
-    confirm`` records its own event there (#1809).
     """
     if type(typed) is not str or typed.strip() != "Production":
         raise ValueError("Type Production to confirm this transition.")
@@ -244,6 +239,4 @@ def confirm(
             actor_id=actor.identity,
             correlation_id=current_correlation(),
         )
-        if record is not None:
-            record(actor, created)
         return created

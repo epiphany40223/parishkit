@@ -170,11 +170,10 @@ def _review(request, service, campaign_id):
 def review_confirm(caller, service, campaign_id):
     """The dialog's Review, request-free: ``(shown, refusal, review)``.
 
-    Shared with ``pk-admin go-live confirm-preview`` (#1809). ``review``
-    is the signed binding Apply compares (None when not ready); ``refusal``
-    is ``_not_ready``'s for a step that is not ready (None when it is, and
-    for this Administrator's own confirmation, which opens Production
-    activation instead); ``shown`` is the step read now.
+    ``review`` is the signed binding Apply compares (None when not ready);
+    ``refusal`` is ``_not_ready``'s for a step that is not ready (None when
+    it is, and for this Administrator's own confirmation, which opens
+    Production activation instead); ``shown`` is the step read now.
     """
     actor = principal(caller, service)
     shown = go_live_confirm.read(caller, service, campaign_id)
@@ -232,11 +231,10 @@ def _apply(request, service, campaign_id):
     return _answer(request, service, values)
 
 
-def apply_review(caller, service, campaign_id, *, review, typed, record=None):
+def apply_review(caller, service, campaign_id, *, review, typed):
     """Confirm Production from a preview re-checked now: the dialog's Apply.
 
-    Request-free, so the page and ``pk-admin go-live confirm`` share it
-    (#1809). In order: the binding ``review`` must be this Administrator's
+    In order: the binding ``review`` must be this Administrator's
     (else ``PermissionError``, a 403); a resend of an Apply that already
     confirmed confirms nothing more (its request key made it happen once);
     the typed word must be there; the step must still be ready and on the
@@ -244,9 +242,8 @@ def apply_review(caller, service, campaign_id, *, review, typed, record=None):
     built again, and its inputs digest, target and counts must match the
     Review's. Only then is the confirmation token minted, from that
     preview, and Production confirmed by its owner, which re-checks
-    everything under the final locks; ``record`` is the owner's hook for
-    the command line's own event, in its transaction. A confirmation or
-    stop that won a race is said as such.
+    everything under the final locks. A confirmation or stop that won a
+    race is said as such.
 
     Returns None once Production is confirmed (now, or already by this
     Administrator), else ``(refused, shown)``: the dialog's refusal key and,
@@ -302,7 +299,6 @@ def apply_review(caller, service, campaign_id, *, review, typed, record=None):
             prepared.pk,
             token=token,
             typed=typed,
-            record=record,
         )
     except (StaleRecordError, PermissionError, ObjectDoesNotExist):
         # Another Administrator's confirmation or stop won the final locks

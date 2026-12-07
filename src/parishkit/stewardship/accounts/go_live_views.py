@@ -512,12 +512,11 @@ def _apply_start(request, service, campaign_id):
 
 
 def start_reviewed(
-    caller, service, campaign_id, preview_token, *, kept=None, failed=None, record=None
+    caller, service, campaign_id, preview_token, *, kept=None, failed=None
 ):
     """Start go-live from a reviewed preview: the Start go-live dialog's Apply.
 
-    Request-free, so the page and ``pk-admin go-live start`` share it
-    (#1809). In order: the same preview again (a resend after a lost
+    In order: the same preview again (a resend after a lost
     answer) starts nothing more, its key making it happen once; go-live
     not idle is refused by what it is doing (``_in_progress_refusal``); a
     closed campaign, any readiness problem, a ``kept`` check (the page's
@@ -526,8 +525,7 @@ def start_reviewed(
     address check runs again (``failed(actor, inputs, origin, profile)``
     hears of a failure) and its failure is refused. Only then does
     ``start_cleanup`` start Testing cleanup and attempt 1, re-reading every
-    input under the work lock; ``record`` is its hook for the command
-    line's own event, in that transaction.
+    input under the work lock.
 
     Returns None once go-live is started (now, or already by this
     Administrator), else ``(refused, stage)``: the Start go-live dialog's
@@ -538,7 +536,7 @@ def start_reviewed(
     binding = _binding(preview_token)
     try:
         if _sent_before(campaign_id, binding):
-            _started(caller, service, campaign_id, binding, record=record)
+            _started(caller, service, campaign_id, binding)
             return None
         stage = go_live_check.progress(caller, service, campaign_id)
         if stage.state != "idle":
@@ -557,7 +555,7 @@ def start_reviewed(
             if failed is not None:
                 failed(actor, inputs, origin, profile)
             return "origin_unverified", None
-        _started(caller, service, campaign_id, binding, record=record)
+        _started(caller, service, campaign_id, binding)
         return None
     except StaleRecordError:
         # Lost to another Start, or the inputs moved under the work lock:
@@ -619,7 +617,7 @@ def _sent_before(campaign_id, binding):
     ).exists()
 
 
-def _started(caller, service, campaign_id, binding, *, record=None):
+def _started(caller, service, campaign_id, binding):
     """Start go-live from Apply's preview ``binding``.
 
     ``start_cleanup`` begins attempt 1 in the same transaction, so the
@@ -639,7 +637,6 @@ def _started(caller, service, campaign_id, binding, *, record=None):
         preview_token=signing.dumps(binding, salt=COMMAND_SALT),
         acknowledge=True,
         attempt=True,
-        record=record,
     )
 
 
@@ -702,12 +699,11 @@ def testing_families(request, campaign_id):
 def testing_scope(caller, service, campaign_id):
     """Admit passively and find the Testing draft's scope and source snapshot.
 
-    Shared by Testing responses and ``pk-admin go-live families``
-    (#1809), inside the caller's work transaction (passive admission and
-    the cleanup inventory refuse under a read-only snapshot). Returns
-    ``(scope, source_id)``: the source snapshot whose names the list shows,
-    or None when no usable refresh has promoted. A campaign that is not the
-    current Testing draft is ``UserFacingGone``.
+    Testing responses' read, inside the caller's work transaction (passive
+    admission and the cleanup inventory refuse under a read-only snapshot).
+    Returns ``(scope, source_id)``: the source snapshot whose names the list
+    shows, or None when no usable refresh has promoted. A campaign that is
+    not the current Testing draft is ``UserFacingGone``.
     """
     principal(caller, service, passive=True)
     configuration = editable_configuration(service)
