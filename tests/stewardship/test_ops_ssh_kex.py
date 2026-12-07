@@ -160,8 +160,13 @@ MENTIONS = {
     "deploy/stewardship/lima-local.yaml": ["apt-get install -y jq rsync"],
     "tools/stewardship-upgrade.sh": [
         f"host=${{STEWARDSHIP_HOST:?set STEWARDSHIP_HOST to {DESTINATION}}}",
-        'echo "TIMEOUT: the pruning ssh to $host killed after '
-        '$(( $(date -u +%s) - started ))s (limit ${prune_timeout}s)" >&2',
+        'echo "Neither timeout nor gtimeout is installed, so the ssh calls '
+        'could not be time-limited;" >&2',
+        "record_timeout \"TIMEOUT: the $mode's ssh to $host killed after "
+        "${elapsed}s (limit ${upgrade_timeout}s); the host half may still be "
+        'running, so check its log in /var/log on the host"',
+        'record_timeout "TIMEOUT: the pruning ssh to $host killed after '
+        '$(( $(date -u +%s) - started ))s (limit ${prune_timeout}s)"',
     ],
 }
 

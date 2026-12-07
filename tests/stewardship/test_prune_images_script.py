@@ -545,7 +545,7 @@ def test_a_hung_pruning_is_killed_logged_and_never_fails_the_upgrade(tmp_path):
 
     The stand-in's second call sleeps far past a 1 s limit; the run must end
     well before that sleep, exit 0, and log what was killed, the limit and
-    the elapsed time.
+    the elapsed time, on standard error and in the operator log (#2671).
     """
     bin_dir = tmp_path / "bin"
     executable_stub(
@@ -567,16 +567,19 @@ exec sleep 60""",
         "STEWARDSHIP_UUID": UUID,
         "STEWARDSHIP_IMAGE": IMAGE,
         "STEWARDSHIP_PRUNE_TIMEOUT": "1",
+        "STEWARDSHIP_OPS_LOG": str(tmp_path / "ops.log"),
     }
     result = subprocess.run(
         ["bash", str(SCRIPT)], env=env, text=True, capture_output=True, timeout=40
     )
     assert result.returncode == 0, result.stderr
-    assert re.search(
+    line = re.search(
         r"TIMEOUT: the pruning ssh to host.invalid killed after \d+s \(limit 1s\)",
         result.stderr,
     )
+    assert line
     assert "pruning old release images timed out" in result.stderr
+    assert line.group(0) in (tmp_path / "ops.log").read_text()
 
 
 def test_a_bad_prune_timeout_is_refused_before_ssh(tmp_path):
