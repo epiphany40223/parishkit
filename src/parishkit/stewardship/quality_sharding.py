@@ -156,8 +156,8 @@ def browser_label(engine, index, count):
     return engine if count == 1 else f"{engine} {index}/{count}"
 
 
-def browser_files(nodes):
-    """Group browser node IDs by their test file path."""
+def node_files(nodes):
+    """Group node IDs by their test file path, in first-seen order."""
     files = {}
     for node in nodes:
         files.setdefault(node.split("::", 1)[0], []).append(node)
@@ -173,7 +173,7 @@ def browser_file_seconds(path, size, engine):
 
 def browser_estimate(nodes, engine):
     """Estimated ENGINE seconds for NODES, the sum the split balances."""
-    files = browser_files(nodes)
+    files = node_files(nodes)
     return sum(
         browser_file_seconds(path, len(group), engine) for path, group in files.items()
     )
@@ -214,7 +214,7 @@ def browser_partition(cases, engine, index=1, count=1):
         raise ValueError("Browser collection must exercise every supported engine")
     if type(index) is not int or type(count) is not int or not 1 <= index <= count <= 8:
         raise ValueError("Invalid browser partition")
-    files = browser_files(node for node, owner in cases if owner == engine)
+    files = node_files(node for node, owner in cases if owner == engine)
     if len(files) < count:
         raise ValueError("Browser partition would select no tests")
 
@@ -438,15 +438,48 @@ def baseline_seconds(nodeid):
 
 
 def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
-    """Split the non-database baseline into ``count`` parts by node ID (#1205).
+    """Split the non-database baseline into ``count`` parts by test file.
 
-    The database hints above would misweight the database tests, which the
-    baseline collects and only skips, so the baseline has its own
-    (``baseline_seconds``): the hinted slow cases go first, heaviest first,
-    each into the least-loaded part, and the stable digest order then deals
-    the rest out evenly, whatever order pytest collected them in.
+    Each part is its own pytest process (#1205), and collection costs per
+    file, so a part that holds whole files collects only those files
+    (``split_baseline``, #2789). A file weighs its nodes' baseline seconds;
+    the database hints above would misweight the database tests, which the
+    baseline collects and only skips. Heaviest file first, each goes to the
+    least-loaded part, ties dealt by the stable file-name digest, whatever
+    order pytest collected them in. In December 2026 the heaviest file was
+    about a fifth of a part, and the parts' estimates ended equal to the
+    second.
     """
-    return partition(nodeids, index, count, cost=baseline_seconds, first_share=1)
+    if len(nodeids) != len(set(nodeids)):
+        raise ValueError("Invalid or duplicate CI test partition")
+    files = node_files(nodeids)
+    seconds = {path: sum(map(baseline_seconds, nodes)) for path, nodes in files.items()}
+    share = partition(list(files), index, count, cost=seconds.get, first_share=1)
+    return sorted(node for path in share for node in files[path])
+
+
+def split_baseline(nodeids, count):
+    """Precompute every baseline part from one collection of the suite (#2789).
+
+    Return the document a baseline part reads (``quality_pytest``): the
+    whole suite's summary, and each part's files and the summary of the
+    tests they must collect. A part then collects only its own files rather
+    than the whole suite, and still proves it ran exactly its share. Every
+    part must hold at least one file.
+    """
+    universe = sorted(nodeids)
+    parts = []
+    for index in range(1, count + 1):
+        share = baseline_partition(universe, index, count)
+        if not share:
+            raise ValueError("A baseline part would have no tests")
+        parts.append({"files": sorted(node_files(share)), **node_summary(share)})
+    return {"parts": count, "universe": node_summary(universe), "split": parts}
+
+
+def node_summary(nodeids):
+    """A set of node IDs' count and ``nodes_digest``, as receipts record it."""
+    return {"count": len(nodeids), "sha256": nodes_digest(nodeids)}
 
 
 def nodes_digest(nodeids) -> str:
