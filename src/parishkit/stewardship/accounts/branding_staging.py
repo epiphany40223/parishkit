@@ -51,18 +51,24 @@ def sign_in(caller):
     On the web that is the request's own portal session: another browser
     sign-in (another tab signed in again) never applies this one's uploads.
     An automation caller's sign-in is its automation session, since every
-    ``pk-admin`` run is a new, short-lived command session of it: so
-    ``branding preview`` stages logos that a later ``branding confirm`` of
-    the same automation session applies (#1865). The automation session's
-    id is used, not the command session's, because command sessions and
-    their links are deleted by the hourly maintenance pass while a staged
-    upload lives a day. ``session_id`` is a soft reference, so either id
-    fits; both are random UUIDs. Another automation session, even the same
-    Administrator's, and every browser sign-in stay apart. ``caller`` is a
-    Django request or an ``AdminCaller``.
+    ``pk-admin`` run is a new, short-lived command session of it: so logos
+    one ``pk-admin post`` of the upload stages are applied by a later post
+    of the review's Apply from the same automation session (#1865, #2780).
+    The automation session's id is used, not the command session's, because
+    command sessions and their links are deleted by the hourly maintenance
+    pass while a staged upload lives a day. ``session_id`` is a soft
+    reference, so either id fits; both are random UUIDs. Another automation
+    session, even the same Administrator's, and every browser sign-in stay
+    apart. ``caller`` is a
+    Django request or an ``AdminCaller``; a request the ``pk-admin``
+    dispatcher built stands for its automation caller.
     """
-    from .admin_caller import is_automation
+    from parishkit.automation.requests import is_automation_request
 
+    from .admin_caller import as_caller, is_automation
+
+    if is_automation_request(caller):
+        caller = as_caller(caller)
     if is_automation(caller):
         return caller.automation_session_id
     return caller.portal_session.pk
