@@ -307,8 +307,9 @@ def test_select_exits_3_on_a_timeout(monkeypatch):
     assert evidence.main(["select", "--repo", "o/r", "--commit", "abc"]) == 3
 
 
-def test_fast_tests_are_what_each_products_ci_job_runs():
-    """FAST_TESTS["sync"] is exactly ci.yml's sync-tests command (#2208)."""
+def test_fast_tests_are_what_each_products_ci_job_runs(monkeypatch):
+    """FAST_TESTS["sync"] is ci.yml's sync-tests command (#2208), with the
+    paths that job's `tests` collects under Sync's settings named (#2743)."""
     import yaml
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
@@ -319,12 +320,43 @@ def test_fast_tests_are_what_each_products_ci_job_runs():
     ]
     command = run.split()
     assert command[:3] == ["python", "-m", "pytest"]
-    # The same arguments in the same order; only --ds may sit elsewhere.
     settings = f"--ds={evidence.PRODUCT_SETTINGS['sync']}"
     assert settings in command
-    assert [arg for arg in command[3:] if arg != settings] == list(
-        evidence.FAST_TESTS["sync"]
+    ci = [arg for arg in command[3:] if arg != settings]
+    fast = list(evidence.FAST_TESTS["sync"])
+
+    def split(args):
+        """(paths, options): the arguments that name a path in the checkout,
+        then the rest, each in order."""
+        paths = [arg for arg in args if (ROOT / arg).exists()]
+        return paths, [arg for arg in args if arg not in paths]
+
+    ci_paths, ci_options = split(ci)
+    fast_paths, fast_options = split(fast)
+    # The same options in the same order; only --ds may sit elsewhere.
+    assert fast_options == ci_options
+    # CI names `tests`, which tests/conftest.py limits under Sync's settings
+    # to tests/sync and SYNC_SHARED_TESTS; the re-check names exactly those,
+    # so on the releaser's machine it runs nothing else.
+    assert ci_paths == ["tests"]
+    conftest_spec = importlib.util.spec_from_file_location(
+        "release_evidence_conftest", ROOT / "tests" / "conftest.py"
     )
+    conftest = importlib.util.module_from_spec(conftest_spec)
+    conftest_spec.loader.exec_module(conftest)
+    assert fast_paths == [
+        path.relative_to(ROOT).as_posix()
+        for path in (conftest.SYNC_TESTS, *conftest.SYNC_SHARED_TESTS)
+    ]
+    # And those are the only entries of tests/ that the conftest's collection
+    # limit lets into a Sync run, so a widened limit cannot drift either.
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", evidence.PRODUCT_SETTINGS["sync"])
+    collected = sorted(
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "tests").iterdir()
+        if conftest.elsewhere(path) is None
+    )
+    assert collected == sorted(fast_paths)
     # Every listed product's settings module exists.
     for settings in evidence.PRODUCT_SETTINGS.values():
         assert (ROOT / "src" / (settings.replace(".", "/") + ".py")).is_file()
