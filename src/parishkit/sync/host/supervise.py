@@ -14,9 +14,11 @@ The decisions:
   in a group of its own, and has not reaped or abandoned; never a group
   of 1 or less, never the tool's own PID or group, and only while the
   child still leads that group. Nothing is ever signalled alone, by PID.
-- **Stopping** (R-PROC-3; PS-R-013): TERM to the group, then a grace
-  while anything in it runs, then KILL to the group, on every path that
-  stops a call; the leader is reaped only once nothing in its group runs.
+- **Stopping** (R-PROC-3; PS-R-013): TERM to the group, then CONT (a
+  member stopped by Ctrl-Z at a terminal call acts on TERM only once
+  resumed), a grace while anything in it runs, then KILL to the group, on
+  every path that stops a call; the leader is reaped only once nothing in
+  its group runs.
 - **The bounded reap** (R-PROC-19; PS-R-015): a group that KILL and a
   grace do not empty is reported (what, the limit, the elapsed time), its
   leader left unreaped so its number can't be reused, and never signalled
@@ -34,6 +36,15 @@ The decisions:
   first child starts; a child is recorded the moment its start returns,
   and only then is a signal that arrived meanwhile acted on, so it stops
   that child; a run already interrupted starts nothing more.
+- **Terminal calls** (R-PROC-7, R-PROC-2): once recorded, a terminal
+  call's group is handed the terminal and sent ``SIGCONT`` (a read before
+  the hand-over stopped it); the terminal is taken back after its every
+  end, stops and abandons included, and a failure to take it back is
+  reported, never raised over the call's own outcome. A Ctrl-C there
+  reaches the call, not the tool, so a terminal call that ends by
+  ``SIGINT`` counts as the run's INT, and one that ends by ``SIGHUP`` (the
+  terminal hung up) as its HUP; one that ends by ``SIGQUIT`` is an
+  ordinary failed call.
 """
 
 import contextlib
@@ -73,6 +84,11 @@ class Unwatched(Exception):
         self.what = what
 
 
+class NoTerminal(Exception):
+    """A terminal call refused before it starts: the tool has no terminal,
+    or is not its terminal's foreground group."""
+
+
 class Unfinished(Exception):
     """A call's group would not empty after KILL and a grace (R-PROC-19)."""
 
@@ -93,6 +109,11 @@ class Call:
     ``/dev/null``); the caller keeps it, so ``Ended`` needn't carry it. It
     is never 0, 1 or 2: the child's output would be lost, or reach the
     tool's own terminal.
+
+    A ``terminal`` call (a key command reading its prompt) keeps the tool's
+    terminal as its standard input, output and error, and reads it as the
+    foreground group (R-PROC-7); its output is not captured, so it has no
+    ``output``.
     """
 
     what: str
@@ -101,6 +122,7 @@ class Call:
     grace: float
     env: tuple = ()
     output: int | None = None
+    terminal: bool = False
 
     def __post_init__(self):
         if not self.what:
@@ -131,6 +153,10 @@ class Call:
             and self.output >= 3
         ):
             raise ValueError(f"{self.what}: output must be a descriptor from 3 up")
+        if not isinstance(self.terminal, bool):
+            raise ValueError(f"{self.what}: terminal must be True or False")
+        if self.terminal and self.output is not None:
+            raise ValueError(f"{self.what}: a terminal call's output is the terminal")
 
 
 def _variable(pair):
@@ -187,7 +213,18 @@ class Syscalls:
 
     def spawn(self, call):
         """Start ``call`` in a process group of its own that it leads, and
-        return ``(pid, handle)``."""
+        return ``(pid, handle)``. A terminal call is refused with
+        ``NoTerminal``, before anything starts, unless the tool has a
+        terminal and is its foreground group."""
+        raise NotImplementedError
+
+    def hand_over(self, child):
+        """Make a terminal call's group the terminal's foreground group."""
+        raise NotImplementedError
+
+    def release(self, child):
+        """Make the tool's own group the terminal's foreground group again,
+        after a terminal call's end."""
         raise NotImplementedError
 
     def wait(self, children, deadline):
@@ -289,7 +326,10 @@ class Supervisor:
         """Run one call to its end, its limit or an interrupt.
 
         Returns ``Ended``. Raises ``Interrupted`` once the call is stopped
-        after a signal, and ``Unfinished`` if its group would not empty.
+        after a signal, or once a terminal call ends by ``SIGINT`` or
+        ``SIGHUP``; ``Unfinished`` if its group would not empty; and, from
+        ``spawn``, before anything starts, ``NoTerminal`` for a terminal
+        call the tool can't give its terminal.
         """
         if not self._prepared:
             raise RuntimeError("prepare() must come before the first call")
@@ -301,26 +341,58 @@ class Supervisor:
         # during the start, so the stop below reaches this child (R-PROC-8).
         child = Child(pid, handle, call, self.syscalls.now())
         self.children.append(child)
-        if handle is None:
+        try:
+            ended = self._watch(child)
+        finally:
+            if call.terminal:
+                # After every end, a stop's and an abandon's included.
+                self._release(child)
+        if call.terminal and ended.status in (-signal.SIGINT, -signal.SIGHUP):
+            # A Ctrl-C or a hang-up at a terminal call reaches the call, the
+            # terminal's foreground group, and not the tool: the run takes
+            # it as its own (R-PROC-2).
+            self.interrupts.handle(-ended.status)
+        if self._acts_on_interrupts():
+            raise Interrupted(self.interrupts.first)
+        return ended
+
+    def _watch(self, child):
+        """Hand a terminal call the terminal, then follow the child to its
+        end; a child that can't be watched, or that something unexpected
+        befalls, is stopped before the error goes on."""
+        call = child.call
+        if child.handle is None:
             # No pidfd: its end can't be watched, so it is stopped now, by
             # its group, which is still its own (R-PROC-4).
             self._say(f"{call.what} started but could not be watched; stopping it")
             self._stop(child)
             raise Unwatched(call.what)
         try:
-            ended = self._follow(child)
+            if call.terminal:
+                self.syscalls.hand_over(child)
+                # A read before the hand-over stopped it (SIGTTIN): resumed.
+                self.signal_group(child, signal.SIGCONT)
+            return self._follow(child)
         except Unfinished:
             raise
         except Exception:
-            # Something unexpected (a read of /proc, a wait): the child is
-            # still stopped and reaped before the error goes on (PS-R-015).
+            # Something unexpected (a failed hand-over, a read of /proc, a
+            # wait): the child is still stopped and reaped before the error
+            # goes on (PS-R-015).
             if child.state == "running":
                 with contextlib.suppress(Exception):
                     self._stop(child)
             raise
-        if self._acts_on_interrupts():
-            raise Interrupted(self.interrupts.first)
-        return ended
+
+    def _release(self, child):
+        """Take the terminal back after a terminal call, reporting (never
+        raising) a failure, so the call's own outcome goes on."""
+        try:
+            self.syscalls.release(child)
+        except Exception as error:
+            self._say(
+                f"the terminal could not be taken back after {child.call.what}: {error}"
+            )
 
     def _follow(self, child):
         """Wait for a child's end, stopping it at its limit or an interrupt."""
@@ -354,8 +426,12 @@ class Supervisor:
             self.syscalls.wait([child], deadline)
 
     def _stop(self, child):
-        """Stop a child's group: TERM, a grace while anything in it runs,
-        KILL, then reap once nothing runs (R-PROC-3, R-PROC-6).
+        """Stop a child's group: TERM, CONT, a grace while anything in it
+        runs, KILL, then reap once nothing runs (R-PROC-3, R-PROC-6).
+
+        CONT right after TERM resumes a member that was stopped (Ctrl-Z at
+        a terminal call, which the tool does not see), so it acts on TERM
+        within the grace instead of waiting for KILL.
 
         KILL is sent on every path, also when TERM emptied the group (it
         then reaches nothing), so no member that ignored TERM, and no
@@ -364,6 +440,7 @@ class Supervisor:
         grace = child.call.grace
         try:
             self.signal_group(child, signal.SIGTERM)
+            self.signal_group(child, signal.SIGCONT)
             self._wait_while_running(child, self.syscalls.now() + grace)
             self.signal_group(child, signal.SIGKILL)
         except Refused as refusal:
