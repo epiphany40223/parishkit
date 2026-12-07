@@ -1,0 +1,207 @@
+"""Stewardship's session adapter for the generic interface, without a database (#2779).
+
+The middleware review (AUTO-R-014), the request class that alone selects
+the automation caller (AUTO-R-003, AUTO-R-021), the route registry and its
+hand-named lists (AUTO-R-002, AUTO-R-004, AUTO-R-013), and the hand-off from
+``pk-stewardship admin``.
+"""
+
+import io
+import json
+
+import pytest
+from django.conf import settings
+from django.test import RequestFactory
+
+from parishkit.automation.dispatch import _Factory
+from parishkit.stewardship import admin_automation, admin_cli, urls
+from parishkit.stewardship.accounts import admin_caller
+from parishkit.stewardship.accounts.admin_caller import (
+    AUTOMATION,
+    READ_ONLY,
+    REQUEST_CALLER,
+    AdminCaller,
+)
+from parishkit.stewardship.web.refusals import AccessDenied
+
+
+def automation_caller():
+    """An automation caller as ``from_automation`` builds one, unadmitted."""
+    from uuid import uuid4
+
+    return AdminCaller(
+        session={}, channel=AUTOMATION, automation_session_id=uuid4(), scope=READ_ONLY
+    )
+
+
+def test_every_web_middleware_is_reviewed_for_dispatched_requests():
+    """A middleware added to the web fails here until its review is recorded."""
+    assert list(settings.MIDDLEWARE) == list(admin_automation.MIDDLEWARE_REVIEWED)
+    assert admin_automation.CSRF in settings.MIDDLEWARE
+
+
+def test_only_a_dispatcher_request_carries_the_automation_caller():
+    """A web request with the attribute set is still a web request."""
+    caller = automation_caller()
+    web = RequestFactory().get("/admin/")
+    setattr(web, REQUEST_CALLER, caller)
+    assert AdminCaller.from_request(web).channel == "web"
+    built = _Factory().get("/admin/")
+    setattr(built, REQUEST_CALLER, caller)
+    assert AdminCaller.from_request(built) is caller
+    assert admin_caller.as_caller(built, state_changing=True) is caller
+    with pytest.raises(AccessDenied):
+        AdminCaller.from_request(_Factory().get("/admin/"))
+
+
+def test_the_route_set_is_the_admin_namespace_with_its_marks():
+    """Every admin: route is listed once; hand-named lists name real routes."""
+    adapter = admin_automation.StewardshipAdapter()
+    routes = {route.name: route for route in adapter.routes()}
+    assert set(routes) == {
+        pattern.name for pattern in urls.admin_patterns if pattern.name
+    }
+    assert set(admin_automation.EXCLUDED) <= set(routes)
+    assert set(admin_automation.PERSONAL_DATA) <= set(routes)
+    assert {page for page, _ in admin_automation.CONFIRM} <= set(routes)
+    for name in ("login", "setup", "automation_approval", "session_status"):
+        assert routes[name].excluded, name
+    assert routes["delivery_control"].kind == "page"
+    assert routes["delivery_control"].title == "Pause and resume mail"
+    assert routes["delivery_control"].group == "Mail and Family portal"
+    assert routes["delivery_control"].personal_data is False
+    assert any(
+        route.excluded == admin_automation.SLASHLESS for route in routes.values()
+    )
+
+
+def test_the_generic_verbs_go_to_the_shared_command_line(monkeypatch):
+    """``pk-stewardship admin get`` is the generic interface, not a twin."""
+    monkeypatch.setattr(
+        "parishkit.stewardship.observability.configure_logging", lambda: None
+    )
+    out = io.StringIO()
+    code = admin_cli.main(
+        ["get", "--config", "web.yaml", "--session-stdin"],
+        stdin=io.BytesIO(),
+        stdout=out,
+        stderr=io.StringIO(),
+    )
+    document = json.loads(out.getvalue())
+    assert code == 2 and document["schema"] == "pk-page/1"
+    assert document["error"]["code"] == "usage"
+    assert admin_cli.GENERIC_VERBS.isdisjoint(
+        spec.name.split()[0] for spec in admin_cli.COMMANDS
+    )
+
+
+def landing_adapter(monkeypatch, admits):
+    """An adapter with an admitted invocation whose admission recheck answers
+    ``admits``; returns the adapter, the invocation and the recheck's calls."""
+    from types import SimpleNamespace
+
+    from parishkit.automation.adapter import Invocation
+
+    calls = []
+
+    def recheck(caller, *, store, read_only=False, **options):
+        """Stand-in for ``authenticated_admin``: records how it was called."""
+        calls.append((caller, store, read_only))
+        return object() if admits else None
+
+    monkeypatch.setattr(
+        "parishkit.stewardship.accounts.sessions.authenticated_admin", recheck
+    )
+    invocation = Invocation(
+        correlation_id="0" * 32,
+        session=None,
+        read_only=False,
+        state={
+            "caller": automation_caller(),
+            "runtime": SimpleNamespace(store="the store"),
+        },
+    )
+    return admin_automation.StewardshipAdapter(), invocation, calls
+
+
+def test_a_redirect_to_sign_in_ends_only_a_refused_session(monkeypatch):
+    """Landing on ``login`` reruns the admission check, read-only: a refused
+    session is ``session_ended`` (exit 5), else the redirect is ``denied``
+    (exit 1); any other landing is not checked (the spec's exit table)."""
+    from parishkit.automation import errors
+    from parishkit.stewardship.accounts.automation_tokens import SessionUnusable
+
+    adapter, invocation, calls = landing_adapter(monkeypatch, admits=False)
+    with pytest.raises(SessionUnusable) as ended:
+        adapter.landing(invocation, {"name": "login", "args": {}, "query": {}})
+    assert ended.value.code == "session_ended"
+    assert adapter.classify(ended.value, sent=False) == "session_ended"
+    assert adapter.exit_of("session_ended") == errors.NO_SESSION
+    assert calls == [(invocation.state["caller"], "the store", True)]
+
+    adapter, invocation, calls = landing_adapter(monkeypatch, admits=True)
+    with pytest.raises(errors.Denied) as denied:
+        adapter.landing(invocation, {"name": "login", "args": {}, "query": {}})
+    assert adapter.classify(denied.value, sent=True) == "denied"
+    assert adapter.exit_of("denied") == errors.REFUSED
+    assert len(calls) == 1
+
+    adapter.landing(invocation, {"name": "index", "args": {}, "query": {}})
+    assert len(calls) == 1
+
+
+def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
+    """``notice-error`` and ``notice-info`` give the levels, and the summary
+    ``base.html`` draws from ``components/errors.html`` carries the marker,
+    so its links give field errors and no other error notice's do (the
+    spec's "Markers")."""
+    from django.template.loader import render_to_string
+
+    from parishkit.automation.extract import extract
+
+    summary = render_to_string(
+        "stewardship/components/errors.html",
+        {"errors": [{"field_id": "reason", "message": "Enter a reason."}]},
+    )
+    assert "data-error-summary" in summary
+    html = f"""<main>{summary}
+<p class="notice notice-info">Mail is paused.</p>
+<p class="notice notice-error">Not saved. <a href="#note">See the note</a></p>
+<form method="post"><input type="hidden" name="action" value="save">
+<label for="reason">Reason</label><input id="reason" name="reason">
+<label for="note">Note</label><input id="note" name="note">
+<button type="submit">Save</button></form></main>"""
+    document = extract(
+        html,
+        markup=admin_automation.MARKUP,
+        resolve_link=lambda href: {"page": "index", "args": {}, "query": {}},
+    )
+    assert [notice["level"] for notice in document["notices"]] == [
+        "error",
+        "info",
+        "error",
+    ]
+    assert document["notices"][0]["text"].endswith("Enter a reason.")
+    [form] = document["forms"]
+    errors = {field["name"]: field.get("errors") for field in form["fields"]}
+    assert errors["reason"] == ["Enter a reason."]
+    assert not errors["note"]
+
+
+def test_a_route_that_reveals_a_secret_is_always_excluded(monkeypatch):
+    """A route named as returning a secret is refused for reads and posts
+    and listed as excluded, even when declared free of personal data: no
+    override exists (AUTO-R-019; the Administrator's 2026-12-06 decision)."""
+    from parishkit.automation import cli as shared
+    from parishkit.automation import errors
+
+    monkeypatch.setattr(admin_automation, "REVEALS_SECRETS", frozenset({"index"}))
+    adapter = admin_automation.StewardshipAdapter()
+    routes = {route.name: route for route in adapter.routes()}
+    assert routes["index"].secret and routes["index"].personal_data is False
+    assert routes["index"].listing()["excluded"] == "returns a secret or token"
+    command = object.__new__(shared.Command)
+    command.routes = routes
+    for reading in (True, False):
+        with pytest.raises(errors.Excluded):
+            command.route("index", reading=reading)

@@ -15,7 +15,12 @@ and rotating its CSRF token when authority rotates, so the pages behave as they
 did. ``AdminCaller.from_automation`` is the only command-line constructor: it
 takes an automation session secret, never a browser session key, opens the
 command session and admits it. Only the host command line,
-``parishkit.stewardship.admin_cli``, may call it, which a test enforces.
+``parishkit.stewardship.admin_cli``, and the generic interface's session
+adapter, ``parishkit.stewardship.admin_automation``, may call it, which a
+test enforces. A request the generic dispatcher built (an
+``AutomationRequest``, a class no web server creates) carries that
+automation caller, and ``from_request`` returns it, so a view's own
+admission sees the command session (#2779).
 
 Build one caller per request, early, and pass that same caller everywhere. A
 web caller snapshots the request's session: if a second caller converted from
@@ -36,6 +41,7 @@ from uuid import UUID
 
 from django.middleware.csrf import rotate_token
 
+from parishkit.automation.requests import is_automation_request
 from parishkit.stewardship.observability import bound_correlation
 from parishkit.stewardship.web.refusals import AccessDenied
 
@@ -43,6 +49,8 @@ WEB = "web"
 AUTOMATION = "automation"
 FULL = "full"
 READ_ONLY = "read_only"
+# The attribute of a dispatcher-built request holding its automation caller.
+REQUEST_CALLER = "stewardship_automation_caller"
 
 # Set once at construction: the channel, the scope an automation session was
 # approved with, and the web request with its CSRF assertion may only narrow
@@ -99,6 +107,11 @@ class AdminCaller:
     # Automation only: the admitted AutomationSession row, for its label,
     # deadline and the 72-hour warning; None for the web.
     automation_session: Any = field(default=None, repr=False)
+    # Automation only: whether the invocation was given --yes (AUTO-R-010).
+    # None for the deprecated per-page commands, which confirm at their own
+    # prompt; the generic interface sets True or False, and a privileged
+    # action's recording check refuses False (``sign_in_instant``).
+    confirmed: bool | None = None
     # Web only: the request whose attributes and CSRF token admission keeps in
     # step, and whether the CSRF-protected POST was asserted at construction.
     _request: Any = field(default=None, repr=False)
@@ -148,7 +161,18 @@ class AdminCaller:
         before any caller exists. Views that already ran admission pass their
         ``portal_session`` and ``principal`` along. The correlation is the
         request's bound one, if any; none is invented.
+
+        A request the automation dispatcher built returns the automation
+        caller the session adapter attached to it, whatever
+        ``state_changing`` says: no CSRF applies in the process, and the
+        automation caller's own scope and confirmation checks stand in. A
+        dispatcher request without one is refused.
         """
+        if is_automation_request(request):
+            caller = getattr(request, REQUEST_CALLER, None)
+            if not is_automation(caller):
+                raise AccessDenied("Access is unavailable.")
+            return caller
         if state_changing and not _csrf_post(request):
             raise AccessDenied("Access is unavailable.")
         return cls(

@@ -373,6 +373,38 @@ def _seconds(value):
     return type(value) is int and value >= 0
 
 
+# A generic automation invocation's closed facts (#2779, AUTO-R-020): the
+# verb, the route, form and submitter names (identifiers the server drew),
+# the outcome word and the exit code; never a field value or page text.
+AUTOMATION_VERBS = frozenset({"get", "post"})
+AUTOMATION_OUTCOMES = frozenset({"saved", "refused", "invalid", "none", "unknown"})
+_AUTOMATION_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _safe_automation(value):
+    """Whether ``value`` is an automation invocation's closed facts only."""
+    if not isinstance(value, dict) or set(value) - {
+        "verb",
+        "route",
+        "form",
+        "submitter",
+        "outcome",
+        "exit",
+    }:
+        return False
+    names = (value.get(key) for key in ("route", "form", "submitter"))
+    return (
+        value.get("verb") in AUTOMATION_VERBS
+        and all(
+            name is None or (isinstance(name, str) and _AUTOMATION_NAME.fullmatch(name))
+            for name in names
+        )
+        and value.get("outcome") in AUTOMATION_OUTCOMES | {None}
+        and type(value.get("exit")) is int
+        and 0 <= value["exit"] <= 7
+    )
+
+
 # A failure line's ``error_class`` (#612): the ``module.qualname`` of the
 # exception's type, which code controls, never its message. Only dotted
 # identifiers pass (a class defined inside a function has a ``<locals>``
@@ -467,6 +499,7 @@ def emit(
     watched_command: str | None = None,
     subject_id: UUID | None = None,
     confirmation: str | None = None,
+    automation: dict | None = None,
     refusal: dict | None = None,
     actor_id: UUID | None = None,
     reason: str | None = None,
@@ -584,6 +617,10 @@ def emit(
         event is not Event.TASK_STARTED or confirmation not in {"prompt", "yes"}
     ):
         raise ValueError("A confirmation is prompt or yes, as a command starts.")
+    if automation is not None and (
+        event is not Event.TASK_COMPLETED or not _safe_automation(automation)
+    ):
+        raise ValueError("Automation facts are closed names, on a completed command.")
     if (refusal is not None or actor_id is not None) and (
         event is not Event.ADMIN_INPUT_REFUSED
     ):
@@ -621,6 +658,7 @@ def emit(
                 "watched_command": watched_command,
                 "subject_id": subject_id,
                 "confirmation": confirmation,
+                "automation": automation,
                 "refusal": refusal,
                 "actor_id": actor_id,
                 "reason": reason,
@@ -1005,6 +1043,10 @@ class SafeJsonFormatter(JsonLogFormatter):
             for key in ("limit_seconds", "elapsed_seconds"):
                 if _seconds(context.get(key)):
                     safe.extra[key] = context[key]
+            if record.msg is Event.TASK_COMPLETED and _safe_automation(
+                context.get("automation")
+            ):
+                safe.extra["automation"] = dict(context["automation"])
         if (
             record.msg is Event.AUTHENTICATION_LIMITS_WEAKENED
             and isinstance(context, dict)
@@ -1143,8 +1185,18 @@ class CorrelationMiddleware:
         # Also expose this request's secrets to the formatter for the whole
         # request, so a token logged in any form is scrubbed (#311).
         secrets = _REQUEST_SECRETS.set(request_secrets(request))
+        # A request the automation dispatcher built (#2779) keeps its
+        # invocation's correlation, so one command's effects share one ID;
+        # only that class, which no web server creates, may supply one.
+        from parishkit.automation.requests import is_automation_request
+
+        inherited = (
+            getattr(request, "automation_correlation", None)
+            if is_automation_request(request)
+            else None
+        )
         try:
-            with correlation() as identifier:
+            with correlation(inherited) as identifier:
                 request.correlation_id = identifier
                 response = self.get_response(request)
                 response["X-Correlation-ID"] = str(identifier)
