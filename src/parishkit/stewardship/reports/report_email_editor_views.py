@@ -5,10 +5,14 @@ The report-emails spec ("New and Edit report email", "Review and Apply",
 ``/admin/mail/report-emails/new/`` and ``/admin/mail/report-emails/<report>/``:
 
 - GET draws the editor (``report_email_editor.EditorForm``), New blank (with
-  Start from's starting points, ``report_email_editor.starting_points``) and
-  Edit filled from the saved report, its time (and a one-time date) filled
-  in this browser's zone by the page script from the moment drawn
-  (``data-schedule-local``), and on Edit its past sends and Delete.
+  Start from's starting points, ``report_email_editor.starting_points``), or
+  filled from the starting point its address names (``?start=``, #2779),
+  and Edit filled from the saved report, its time (and a one-time date)
+  filled in this browser's zone by the page script from the moment drawn
+  (``data-schedule-local``), and on Edit its past sends and Delete. The
+  recipients, blocks and time zone (the campaign's, which the page script
+  replaces with the browser's) are hidden fields drawn here, so the form
+  posts as drawn through ``pk-admin post``.
 - ``action=preview`` (Add the report email, Review changes) reviews the
   form in the shared review dialog: a field the server refuses answers this
   page again with the errors (400), and an accepted review the dialog's
@@ -109,9 +113,11 @@ FIELDS = frozenset(
         "csrfmiddlewaretoken",
         "base_digest",
         # The editor's Preview (#2035) posts the form with render=yes, and
-        # its Send a test to me (#2036) with test=yes.
+        # its Send a test to me (#2036) with test=yes; its review button
+        # is named too (review=yes), so pk-admin post can choose it (#2779).
         "render",
         "test",
+        "review",
         *editor.EditorForm.base_fields,
     }
 )
@@ -171,6 +177,32 @@ def _charts(ticked, campaign):
     ]
 
 
+def _block_row(key, ticked, campaign):
+    """One block's row of the Blocks list: its key, label, help, whether it
+    stays last and its Charts boxes, ``ticked`` ticked."""
+    block = REGISTRY[key]
+    return {
+        "key": key,
+        "label": block.label,
+        "help": block.help,
+        "last": block.placement == AFTER_BUTTON,
+        "charts": _charts(ticked, campaign),
+    }
+
+
+def _block_templates(campaign):
+    """Every block's row as Add a block lists it, every chart ticked.
+
+    The page script copies a block's row from these (the page's
+    ``report-block-templates``), so every block has one, including those
+    the list was drawn with: Edit's saved blocks and New's starting point
+    (#2779), which a reader may remove and add again, or Start from may
+    list again.
+    """
+    offered = editor.offered_charts(campaign)
+    return [_block_row(key, offered, campaign) for key in REGISTRY]
+
+
 def _blocks(form, saved, campaign):
     """The Blocks field's rows in their order, and the blocks not in it.
 
@@ -188,29 +220,9 @@ def _blocks(form, saved, campaign):
         if form.is_bound
         else editor.ticked_charts(saved, campaign)
     )
-    rows = [
-        {
-            "key": key,
-            "label": REGISTRY[key].label,
-            "help": REGISTRY[key].help,
-            "last": REGISTRY[key].placement == AFTER_BUTTON,
-            "charts": _charts(ticked, campaign),
-        }
-        for key in keys
-        if key in REGISTRY
-    ]
+    rows = [_block_row(key, ticked, campaign) for key in keys if key in REGISTRY]
     chosen = {row["key"] for row in rows}
-    available = [
-        {
-            "key": key,
-            "label": block.label,
-            "help": block.help,
-            "last": block.placement == AFTER_BUTTON,
-            "charts": _charts(editor.offered_charts(campaign), campaign),
-        }
-        for key, block in REGISTRY.items()
-        if key not in chosen
-    ]
+    available = [row for row in _block_templates(campaign) if row["key"] not in chosen]
     return rows, available
 
 
@@ -255,16 +267,48 @@ def _sends_table(form, campaign_id, campaign, now, *, report_id, saved):
     )
 
 
-def _page(request, *, state, campaign, report_id, saved, form, status=200):
-    """The editor page, drawn from ``form`` (bound when refused)."""
+def _start(request, report_id, campaign_id):
+    """New's drawn starting point: its key and its stored values.
+
+    ``?start=daily`` or ``?start=weekly`` on New's address draws the form
+    filled from that starting point, as Start from fills it in a browser,
+    recipients and blocks included, with the time left empty, so the form
+    posts as drawn through ``pk-admin post`` (#2779). Without it (and on
+    Edit) the key is ``blank`` and there are no values; any other value is
+    refused as an unknown address (a ``ValueError``).
+    """
+    from parishkit.stewardship.campaigns.report_presets import (
+        STARTING_POINTS,
+        starting_point,
+    )
+
+    key = request.GET.get("start", "blank") if report_id is None else "blank"
+    if key == "blank":
+        return key, None
+    if key not in STARTING_POINTS:
+        raise ValueError("Unknown starting point.")
+    values = starting_point(key, campaign_id)
+    values["schedule"]["time"] = ""
+    return key, values
+
+
+def _page(request, *, state, campaign, report_id, saved, form, status=200, start=None):
+    """The editor page, drawn from ``form`` (bound when refused).
+
+    ``start`` is New's starting point (``_start``): its key, checked in
+    Start from, and its values, which an unbound form's chips and blocks
+    are drawn from as Edit's are from the saved report.
+    """
     from django.utils import timezone
 
+    key, started = start or ("blank", None)
+    drawn = saved or started
     values = campaign.active_configuration.values
     now = timezone.now()
     portal = editor.portal_users(state[0])
     users = editor.eligible_users(state[0])
     choices = editor.recipient_choices(users)
-    rows, available = _blocks(form, saved, values)
+    rows, available = _blocks(form, drawn, values)
     mode = state[0].mode
     context = {
         "campaign": campaign,
@@ -276,9 +320,10 @@ def _page(request, *, state, campaign, report_id, saved, form, status=200):
         "choices": choices,
         # Never offered; the picker refuses them as typed (decision 2).
         "leader_addresses": editor.leader_addresses(portal),
-        "chips": _chips(form, saved, choices),
+        "chips": _chips(form, drawn, choices),
         "blocks": rows,
         "available_blocks": available,
+        "block_templates": _block_templates(values),
         "base_digest": state[0].active_configuration.digest,
         # A repeating report's days are the campaign's (spec, "Schedule
         # fields"); the page says so when this browser's zone differs.
@@ -304,6 +349,7 @@ def _page(request, *, state, campaign, report_id, saved, form, status=200):
         "starting_points": editor.starting_points(values, campaign.pk, choices)
         if report_id is None
         else None,
+        "start": key,
     }
     if saved is not None and not form.is_bound:
         moment = editor.moment(saved, values, now)
@@ -403,8 +449,9 @@ def _cancel_url(request):
     return calendar_url(place)
 
 
-def _form(request, state, campaign, saved, others, report_id):
-    """The editor form, bound to the post (or drawn from the saved report)."""
+def _form(request, state, campaign, saved, others, report_id, started=None):
+    """The editor form, bound to the post, or drawn from the saved report
+    (Edit) or New's starting point (``started``, ``_start``'s values)."""
     from django.utils import timezone
 
     values = campaign.active_configuration.values
@@ -421,7 +468,11 @@ def _form(request, state, campaign, saved, others, report_id):
         sent=bool(report_id) and report_sent(str(report_id)),
     )
     if data is None:
-        form.initial = editor.initial(saved, values, timezone.now())
+        form.initial = (
+            editor.start_initial(started, values)
+            if started
+            else editor.initial(saved, values, timezone.now())
+        )
     return form
 
 
@@ -548,12 +599,21 @@ def _editor(request, campaign_id, report_id=None):
             if report_id is not None
             else set()
         )
-        filters(request.GET, allowed={"send", CALENDAR} | paging)
+        # New's ``start`` draws a starting point (``_start``).
+        drawn = {"start"} if report_id is None else set()
+        filters(request.GET, allowed={"send", CALENDAR} | paging | drawn)
         _calendar_place(request)
     with read_transaction() if request.method == "GET" else work_transaction():
         state, campaign = change_state(service, campaign_id)
         saved, others = _saved(state, campaign, report_id)
-        form = _form(request, state, campaign, saved, others, report_id)
+        start = (
+            _start(request, report_id, campaign_id)
+            if request.method != "POST"
+            else ("blank", None)
+        )
+        form = _form(
+            request, state, campaign, saved, others, report_id, started=start[1]
+        )
         testing = request.method == "POST" and request.POST.get("test") == "yes"
         if testing and not form.is_valid() and not page_request(request):
             from .report_email_test_views import form_errors
@@ -568,6 +628,7 @@ def _editor(request, campaign_id, report_id=None):
                 saved=saved,
                 form=form,
                 status=200 if request.method == "GET" else 400,
+                start=start,
             )
         values = form.values()
     if request.POST.get("render") == "yes":

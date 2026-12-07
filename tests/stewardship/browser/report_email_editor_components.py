@@ -29,6 +29,8 @@ EDIT_SKIPPED = "/report-email-edit-skipped"
 NEW_REFUSED = "/report-email-new-refused"
 EDIT_CHARTS = "/report-email-edit-charts"
 NEW_GROUPS_REFUSED = "/report-email-new-groups-refused"
+# New drawn from the Daily report starting point (``?start=daily``, #2779).
+NEW_DAILY = "/report-email-new-daily"
 # A refused Review of New: a one-time send whose time has passed, so the
 # refusal concerns the date and the time together.
 PASSED = {
@@ -121,12 +123,15 @@ CHARTED = WEEKLY | {
 }
 
 
-def _page(context, admin, saved, data=None, campaign=CAMPAIGN):
-    """The editor for ``saved`` (None: New), refused for ``data`` if given."""
+def _page(context, admin, saved, data=None, campaign=CAMPAIGN, start=None):
+    """The editor for ``saved`` (None: New), refused for ``data`` if given;
+    New drawn from starting point ``start`` (a key) as the view draws it."""
     from django.http import QueryDict
 
+    from parishkit.stewardship.campaigns.report_presets import starting_point
     from parishkit.stewardship.reports.report_email_editor_views import (
         ERROR_TARGETS,
+        _block_templates,
         _blocks,
         _date_time_error,
     )
@@ -145,18 +150,26 @@ def _page(context, admin, saved, data=None, campaign=CAMPAIGN):
         users=USERS,
         now=NOW,
     )
+    started = None
+    if start is not None:
+        started = starting_point(start, UUID(int=5))
+        started["schedule"]["time"] = ""
     if posted is None:
-        form.initial = editor.initial(saved, CAMPAIGN, NOW)
+        form.initial = (
+            editor.start_initial(started, CAMPAIGN)
+            if started
+            else editor.initial(saved, CAMPAIGN, NOW)
+        )
     else:
         assert not form.is_valid()
     choices = editor.recipient_choices(USERS)
-    rows, available = _blocks(form, saved, campaign)
+    rows, available = _blocks(form, saved or started, campaign)
     chips = [
         {
             "value": editor.entry_value(entry),
             "label": editor.chip_label(editor.entry_value(entry), choices),
         }
-        for entry in (saved or {}).get("recipients", [])
+        for entry in (saved or started or {}).get("recipients", [])
     ]
     values = saved or editor.blank_values(CAMPAIGN, UUID(int=5))
     # The view's own choice of what Next sends draws: nothing on New's
@@ -181,6 +194,7 @@ def _page(context, admin, saved, data=None, campaign=CAMPAIGN):
             "chips": chips,
             "blocks": rows,
             "available_blocks": available,
+            "block_templates": _block_templates(campaign),
             "base_digest": "0" * 64,
             "campaign_zone": CAMPAIGN["timezone"],
             "post_url": "/admin/mail/report-emails/new/",
@@ -221,6 +235,7 @@ def _page(context, admin, saved, data=None, campaign=CAMPAIGN):
             "starting_points": None
             if saved
             else editor.starting_points(campaign, UUID(int=5), choices),
+            "start": start or "blank",
         },
     )
 
@@ -307,11 +322,13 @@ def skip_answer(kind, sends):
 def components(context, admin):
     """The editor's New and Edit pages, Edit opened from the calendar for
     its second send (``?send=``, served as its own exact address), Edit with
-    a skipped send, and New refused for a passed one-time send or for no
+    a skipped send, New drawn from the Daily report starting point, and New
+    refused for a passed one-time send or for no
     day and no chart ticked."""
     edit = _page(context, admin, WEEKLY)
     return {
         NEW: ("text/html", _page(context, admin, None)),
+        NEW_DAILY: ("text/html", _page(context, admin, None, start="daily")),
         NEW_REFUSED: ("text/html", _page(context, admin, None, PASSED)),
         NEW_GROUPS_REFUSED: (
             "text/html",

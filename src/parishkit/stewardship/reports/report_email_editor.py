@@ -1065,6 +1065,17 @@ def _start_fields(data):
     }
 
 
+def start_initial(values, campaign):
+    """New's fields drawn from a starting point's ``values`` (#2779).
+
+    Exactly the fields Start from fills in a browser (each point's
+    ``fields`` in ``starting_points``), so New drawn from a starting point
+    on the server (``?start=``) holds what the page script would fill in,
+    the introduction left as New's blank form draws it.
+    """
+    return _start_fields(initial(values, campaign, None))
+
+
 def starting_points(campaign, campaign_id, choices):
     """New report email's Start from choices, as the page script fills them.
 
@@ -1097,7 +1108,7 @@ def starting_points(campaign, campaign_id, choices):
     for key in STARTING_POINTS:
         values = starting_point(key, campaign_id)
         values["schedule"]["time"] = ""
-        fields = _start_fields(initial(values, campaign, None))
+        fields = start_initial(values, campaign)
         recipients = [entry_value(entry) for entry in values["recipients"]]
         result.append(
             {
