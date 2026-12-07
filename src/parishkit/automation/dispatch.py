@@ -30,10 +30,11 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.handlers.base import BaseHandler
 from django.core.signals import got_request_exception
+from django.http import HttpResponse
 from django.test.client import RequestFactory
 from django.urls import NoReverseMatch, Resolver404, get_resolver, resolve, reverse
 
-from .errors import OutcomeUnknown, UsageError
+from .errors import OutcomeUnknown, Unavailable, UsageError
 from .requests import AutomationRequest
 
 MAX_REDIRECTS = 5
@@ -213,7 +214,41 @@ class Dispatcher:
             got_request_exception.disconnect(capture)
         if captured and captured[0] is not None:
             raise captured[0]
+        if response.streaming:
+            response = self._buffered(request, response)
         return response
+
+    @staticmethod
+    def _buffered(request, response):
+        """A streamed answer read in full and closed, as the web's server does.
+
+        A product streams a page under a guard that holds its read open
+        until the stream closes, so the stream is consumed and closed here,
+        on the request's own thread, whether or not its page is printed.
+        An answer that failed part-way, or whose transport the product
+        aborted (its guard's deadline), may be cut short: it is never read
+        as a whole page, but ``unavailable`` (exit 3), or
+        ``outcome_unknown`` (exit 6) after a POST, whose view may already
+        have committed. The buffered answer keeps the stream's status,
+        headers, cookies and the public attributes a product set on it.
+        """
+        refusal = OutcomeUnknown if request.method == "POST" else Unavailable
+        try:
+            content = b"".join(response.streaming_content)
+        except Exception as error:
+            raise refusal("The page's stream failed part-way.") from error
+        finally:
+            response.close()
+        if request.transport_aborted:
+            raise refusal("The page's read was stopped at its deadline.")
+        buffered = HttpResponse(content, status=response.status_code)
+        for header, value in response.items():
+            buffered[header] = value
+        buffered.cookies = response.cookies
+        for name, value in vars(response).items():
+            if not name.startswith("_") and name not in vars(buffered):
+                setattr(buffered, name, value)
+        return buffered
 
     def dispatch(
         self,

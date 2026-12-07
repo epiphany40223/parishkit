@@ -262,3 +262,117 @@ def test_guard_authorization_failure_returns_no_private_bytes(tmp_path, channel)
     )
     assert response.status_code == 503 and response["Retry-After"] == "5"
     assert not response.streaming and not connection.in_atomic_block
+
+
+def test_a_dispatched_request_streams_to_the_dispatcher_whole(tmp_path):
+    """The automation dispatcher is a dispatched request's transport (#2779).
+
+    A request only the dispatcher builds needs no server socket: the
+    dispatcher reads the guarded stream whole, closes it (releasing the read
+    transaction, with the terminal audit) and keeps the headers.
+    """
+    from parishkit.automation.dispatch import Dispatcher, _Factory
+
+    _, campaign, _ = draft_campaign(tmp_path)
+    terminal = []
+    request = _Factory().get("/admin/report/")
+    response = campaign_response(
+        request,
+        [campaign.pk],
+        authorize=lambda _: None,
+        open_content=lambda: iter([b"private ", b"page"]),
+        on_close=terminal.append,
+    )
+    assert response.streaming and connection.in_atomic_block
+    response.stewardship_reason = "kept"
+    response.set_cookie("kept", "1")
+    page = Dispatcher._buffered(request, response)
+    assert (page.status_code, page.content) == (200, b"private page")
+    assert page["Cache-Control"] == "no-store"
+    assert page.stewardship_reason == "kept" and page.cookies["kept"].value == "1"
+    assert terminal == [True] and not connection.in_atomic_block
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_a_deadline_stops_a_dispatched_stream_and_its_reading(tmp_path, method):
+    """A guard's deadline aborts the dispatcher's transport: what was read is
+    refused, ``unavailable`` or after a POST ``outcome_unknown``, never read
+    as a whole page (the stream itself just ends, as a socket's would)."""
+    from parishkit.automation import errors
+    from parishkit.automation.dispatch import Dispatcher, _Factory
+
+    _, campaign, _ = draft_campaign(tmp_path)
+    terminal = []
+    request = getattr(_Factory(), method)("/admin/report/")
+    response = campaign_response(
+        request,
+        [campaign.pk],
+        authorize=lambda _: None,
+        open_content=lambda: iter([b"private"]),
+        on_close=terminal.append,
+    )
+    thread = Thread(target=response._iterator.guard._expire)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive() and request.transport_aborted
+    refusal = errors.OutcomeUnknown if method == "post" else errors.Unavailable
+    with pytest.raises(refusal):
+        Dispatcher._buffered(request, response)
+    assert terminal == [False] and not connection.in_atomic_block
+
+
+def test_only_the_dispatchers_request_class_skips_the_server_socket(tmp_path):
+    """A web request whose environment names the dispatcher's transport (or
+    any attribute) still needs its server's socket: only the class counts."""
+    _, campaign, _ = draft_campaign(tmp_path)
+    request = RequestFactory().get("/admin/report/")
+    request.abort_transport = lambda: None
+    request.transport_aborted = False
+    response = campaign_response(
+        request,
+        [campaign.pk],
+        authorize=lambda _: pytest.fail("authorized"),
+        open_content=lambda: pytest.fail("opened"),
+    )
+    assert response.status_code == 503 and not response.streaming
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_a_deadline_inside_a_dispatched_stream_is_refused_too(tmp_path, method):
+    """A deadline that fires while the stream is being read surfaces as the
+    guard's error mid-iteration: the dispatcher refuses it as it refuses a
+    clean abort, never as an internal error or a whole page."""
+    from parishkit.automation import errors
+    from parishkit.automation.dispatch import Dispatcher, _Factory
+
+    _, campaign, _ = draft_campaign(tmp_path)
+    terminal, stalled = [], []
+    request = getattr(_Factory(), method)("/admin/report/")
+
+    def expire():
+        """The deadline, which cannot prove this producer (mid-step) stopped."""
+        try:
+            response._iterator.guard._expire()
+        except ReadUnavailable:
+            stalled.append(True)
+
+    def content():
+        """One chunk, then the guard's deadline, then another chunk."""
+        yield b"first "
+        thread = Thread(target=expire)
+        thread.start()
+        thread.join(timeout=5)
+        yield b"second"
+
+    response = campaign_response(
+        request,
+        [campaign.pk],
+        authorize=lambda _: None,
+        open_content=content,
+        on_close=terminal.append,
+    )
+    refusal = errors.OutcomeUnknown if method == "post" else errors.Unavailable
+    with pytest.raises(refusal):
+        Dispatcher._buffered(request, response)
+    assert request.transport_aborted and stalled == [True]
+    assert terminal == [False] and not connection.in_atomic_block

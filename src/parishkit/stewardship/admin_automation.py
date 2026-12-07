@@ -594,6 +594,13 @@ class StewardshipAdapter(SessionAdapter):
         from .accounts.admin_caller import REQUEST_CALLER
 
         caller = invocation.state["caller"]
+        # The web loads each request's session afresh, unmodified; this
+        # store lives across the invocation's requests, so each starts
+        # unmodified too, and the session middleware saves only a change
+        # this request made. Otherwise every answer saved the session again,
+        # inside a streamed report's read-only transaction too, which
+        # refused it (#2779).
+        caller.session.modified = False
         request.session = caller.session
         setattr(request, REQUEST_CALLER, caller)
         request.automation_correlation = UUID(invocation.correlation_id)
