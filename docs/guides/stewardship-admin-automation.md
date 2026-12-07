@@ -146,13 +146,18 @@ Stewardship's choices are in
 ```sh
 pk-admin pages --search pause
 pk-admin get delivery_control > controls.json
-pk-admin post --from controls.json --form preview_pause reason=- < reason.txt
+pk-admin post --from controls.json --form preview_pause reason=- \
+    < reason.txt > preview.json
 pk-admin post --from preview.json --form confirm --yes
 pk-admin get configuration_request request_id=ID --watch 5
 pk-admin get mail_queue --out queue.json
 pk-admin get report_export_download request_id=ID --out export.xlsx
-pk-admin post integration_settings --arg target=slack --form save \
-    --secret candidate=slack.key
+pk-admin post logs --form table-export --submit format=csv --out logs.csv
+pk-admin post parish_settings --form settings-form \
+    website=https://parish.example.org > review.json
+pk-admin post --from review.json --form parish-review-apply
+pk-admin post integration_settings --arg target=slack --form integration-form \
+    --secret candidate=slack.key --yes
 ```
 
 - **Reading.** `get PAGE` prints the page as one JSON document (schema
@@ -164,6 +169,18 @@ pk-admin post integration_settings --arg target=slack --form save \
   person would type or choose, and `FIELD=-` reads one value from standard
   input. A form that asks for confirmation needs `--yes` (exit 4 without
   it); the response is the page the form lands on, with its outcome.
+- **Review dialogs.** Where the page reviews a change in a dialog before
+  Apply, `post` of the page's form (Save, Review, Start go-live) prints the
+  review: its text and its Apply form, named after the dialog (such as
+  `parish-review-apply`), with the signed review among its hidden fields.
+  `post --from` that document's Apply form applies the change, with `--yes`
+  where its `confirm` says so. A review expires as on the page (15 or 5
+  minutes); review again after that. Saving an integration with a new key
+  (`--secret candidate`) needs no review: the page's key confirmation is
+  the browser's own, and the key goes with the save, which needs `--yes`.
+- **Values to copy.** A value the page shows for you to copy (the Backup
+  encryption key change's challenge) is in the document's `outputs`, by
+  name.
 - **Files.** The wrapper reads every file you name and sends it to the
   command, which never sees the path: `--from FILE`, `FIELD=@PATH` (an
   upload: a regular file of at most 32 MiB) and `--secret FIELD=PATH|-`.
@@ -174,7 +191,9 @@ pk-admin post integration_settings --arg target=slack --form save \
   terminal. The public key is read from its file only, and a file that
   holds a `PRIVATE KEY` is refused before anything is sent.
 - **`--out FILE`.** Writes the document, the rendered page or a download (a
-  page whose `kind` is `file` in `pages`) to a new owner-only file, never
+  page whose `kind` is `file` in `pages`: read with `get`, or, for an
+  export its page's form posts, such as System logs' Export, with that
+  form's `post`) to a new owner-only file, never
   overwriting one; a plain name goes in the export directory. The file is
   checked against the size and SHA-256 the command reports, and only its
   path, size and `sha256` are printed. A page that shows Family-level
