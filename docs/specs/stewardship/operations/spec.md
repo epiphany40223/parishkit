@@ -1092,6 +1092,21 @@ must end in the same catalog. The rules:
   order too. `0002_family_engagement.sql` (campaigns' `0002`) is already
   applied and keeps its name; the next file, for example
   `stewardship_source.0002_refresh_tick_times`, is `0003_refresh_tick_times.sql`.
+- **The coordinator assigns each new number.** Parallel pull requests that
+  took the same next number collided in CI, so numbers are reserved in
+  [`docs/plans/stewardship/migration-numbers.toml`](../../../plans/stewardship/migration-numbers.toml)
+  (number, issue, branch, status), which only the coordinator edits
+  ([#2791](https://github.com/epiphany40223/parishkit/issues/2791)). A
+  reservation counts once it is on `main`. Since the sequence has no gaps,
+  a reserved number also fixes merge order, and an abandoned one is
+  reassigned rather than dropped. Before
+  pushing a branch with a new frozen file, run
+  `tools/stewardship-migration-numbers.py`: it fails when the number is
+  already on `origin/main`, reserved for another branch, or used by another
+  open pull request (through `gh`; `--offline` skips that), and names the
+  next free number, which `--next` prints alone. It warns when numbers
+  below the branch's are not on `main` yet. A branch stacked on another
+  pull request passes that branch as `--base`.
 - **New objects live only in their migration's frozen file.** A table, index,
   constraint, trigger or function that a migration creates is not added to the
   `schema/*.sql` baseline files (`stewardship_family_engagement` is not in
@@ -1181,7 +1196,9 @@ must end in the same catalog. The rules:
 Adding a forward migration, in order:
 
 1. Write the frozen file with the header, `SET LOCAL` lines and closing `DO`
-   block described above, named by the sequence rule.
+   block described above, named by the sequence rule with the number the
+   coordinator reserved; check it with `tools/stewardship-migration-numbers.py`
+   before every push.
 2. Pin its digest in `tests/stewardship/test_schema_migration_files.py` and
    add its allowlist line to both `.dockerignore` and
    `deploy/stewardship/Dockerfile.dockerignore`.
@@ -3429,7 +3446,13 @@ and it keeps no log file: its record of a stopped call (what, the limit
 and the elapsed time) is its terminal output only, as its
 [guide](../../../guides/stewardship-browser-ci.md#local-linux-firefox-and-webkit-runs-1156)
 describes. Decided on 2026-12-05
-([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)). The
+frozen-migration number check, `tools/stewardship-migration-numbers.py`
+(see the [post-launch schema policy](#post-launch-schema-policy)), runs
+its git and gh calls through the pre-flight tool's runner and is the same
+kind of terminal tool; extending this exception to it awaits the
+Administrator's decision
+([#2791](https://github.com/epiphany40223/parishkit/issues/2791)).
 
 `/health/live` confirms the web process loop only. `/health/ready` confirms the
 database, migrations, Valkey limiter store, and configuration needed for the

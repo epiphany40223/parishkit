@@ -1,0 +1,46 @@
+# Reserved frozen-migration numbers (#2791).
+#
+# Frozen SQL files under src/parishkit/stewardship/schema/migrations/ form one
+# consecutive repository-wide sequence (see the post-launch schema policy in
+# docs/specs/stewardship/operations/spec.md). Parallel pull requests that
+# picked the same next number used to collide in CI, so the coordinator
+# assigns numbers here, one entry per number, kept in ascending order:
+#
+#   number  the four-digit prefix, as an integer
+#   issue   the GitHub issue the migration belongs to
+#   branch  the branch that may use the number
+#   status  "reserved" (assigned, not yet on main) or "merged" (its frozen
+#           file is on main)
+#   pr      optional: the pull request, once one is open
+#
+# Numbers up to 216 predate this registry and are not listed. A reservation
+# counts once it is on main (the check reads main's copy, which wins over a
+# branch's), so the coordinator lands edits in a small registry-only pull
+# request, merged promptly, or in the reserving pull request itself. The
+# sequence must stay consecutive, so a reserved number also fixes merge
+# order, and an abandoned number is reassigned to another branch, never
+# dropped. A reserved number whose pull request merges may stay "reserved"
+# until the coordinator next edits this file. Before pushing, check the
+# branch with tools/stewardship-migration-numbers.py, which also prints the
+# next free number (--next).
+
+[[reservation]]
+number = 217
+issue = 2399
+branch = "pr/drop-packet-capture"
+status = "merged"
+pr = 2581
+
+[[reservation]]
+number = 218
+issue = 2584
+branch = "pr/drop-export-capture-v1"
+status = "merged"
+pr = 2673
+
+[[reservation]]
+number = 219
+issue = 2671
+branch = "pr/origin-check-timeout-record"
+status = "reserved"
+pr = 2695
