@@ -337,7 +337,7 @@ def test_fast_tests_are_what_each_products_ci_job_runs(monkeypatch):
     assert fast_options == ci_options
     # CI names `tests`, which tests/conftest.py limits under Sync's settings
     # to tests/sync and SYNC_SHARED_TESTS; the re-check names exactly those,
-    # so on the releaser's machine it runs nothing else.
+    # so it runs nothing else.
     assert ci_paths == ["tests"]
     conftest_spec = importlib.util.spec_from_file_location(
         "release_evidence_conftest", ROOT / "tests" / "conftest.py"
@@ -414,11 +414,19 @@ def test_recheck_commands_run_ruff_the_boundary_and_the_fast_tests():
         evidence.recheck_commands("sync", ["stewardship"], "py")
 
 
-def run_recheck(monkeypatch, paths, failing=(), trees=("t1", "t1"), dirty=""):
-    """Run recheck with faked git and commands; return (result, commands run)."""
-    ran = []
+def run_recheck(
+    monkeypatch, paths, failing=(), trees=("t1", "t1"), dirty="", ran=None, envs=None
+):
+    """Run recheck with faked git and commands; return (result, commands run).
 
-    def fake(what, limit, command, cwd=None, stream=False):
+    It runs as if isolated (#2839) unless the test has replaced
+    evidence.isolated itself; ran and envs, when given, collect each check's
+    command and environment.
+    """
+    ran = [] if ran is None else ran
+    envs = [] if envs is None else envs
+
+    def fake(what, limit, command, cwd=None, stream=False, env=None):
         if command[3:] == ["status", "--porcelain"]:
             return subprocess.CompletedProcess(command, 0, dirty, "")
         if command[:2] == ["git", "-C"]:
@@ -427,9 +435,12 @@ def run_recheck(monkeypatch, paths, failing=(), trees=("t1", "t1"), dirty=""):
         # Checks run in the checkout, each limited, their output streamed.
         assert cwd == "checkout" and limit == evidence.RECHECK_SECONDS and stream
         ran.append(command)
+        envs.append(env)
         status = 1 if what in failing else 0
         return subprocess.CompletedProcess(command, status, None, None)
 
+    if evidence.isolated is REAL_ISOLATED:
+        monkeypatch.setattr(evidence, "isolated", lambda *args: True)
     monkeypatch.setattr(evidence, "limited", fake)
     monkeypatch.setattr(evidence, "differing_paths", lambda *args: paths)
     # Covered by its own tests below.
@@ -656,6 +667,149 @@ def test_recheck_refuses_a_dirty_checkout(monkeypatch):
         run_recheck(monkeypatch, ["src/parishkit/sync/a.py"], dirty="?? x.py\n")
 
 
+# The real predicate, kept before any test replaces it.
+REAL_ISOLATED = evidence.isolated
+
+
+def load_root_conftest():
+    """tests/conftest.py as a module, for its ContainerOnlyGate."""
+    spec = importlib.util.spec_from_file_location(
+        "release_evidence_root_conftest", ROOT / "tests" / "conftest.py"
+    )
+    conftest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(conftest)
+    return conftest
+
+
+def test_isolated_is_the_container_only_gates_predicate():
+    """recheck's isolated() answers as ContainerOnlyGate.isolated() (#2839).
+
+    release_evidence.py cannot import that conftest, so it repeats the
+    predicate; this keeps the two in step.
+    """
+    gate = load_root_conftest().ContainerOnlyGate
+    assert gate.VARIABLE == evidence.CONTAINER_VARIABLE
+    for platform in ("linux", "darwin", "win32"):
+        for value in (None, "1", "0", "true", "", " 1"):
+            environ = {} if value is None else {gate.VARIABLE: value}
+            assert REAL_ISOLATED(platform, environ) == (
+                gate(platform, environ).isolated()
+            ), (platform, value)
+    assert REAL_ISOLATED("linux", {gate.VARIABLE: "1"})
+
+
+@pytest.mark.parametrize(
+    ("platform", "environ", "refused"),
+    [
+        ("darwin", {"PARISHKIT_CONTAINER_TESTS": "1"}, True),
+        ("darwin", {}, True),
+        ("linux", {}, True),
+        ("linux", {"PARISHKIT_CONTAINER_TESTS": "true"}, True),
+        ("linux", {"PARISHKIT_CONTAINER_TESTS": "1"}, False),
+    ],
+)
+def test_recheck_runs_sync_fast_tests_only_isolated(
+    monkeypatch, platform, environ, refused
+):
+    """Sync's fast tests run only on Linux with PARISHKIT_CONTAINER_TESTS=1.
+
+    Anywhere else (a releaser's Mac) the re-check refuses before running any
+    check, saying how to release instead (#2839).
+    """
+    monkeypatch.setattr(
+        evidence, "isolated", lambda *args: REAL_ISOLATED(platform, environ)
+    )
+    ran = []
+    paths = ["src/parishkit/sync/a.py"]
+    if refused:
+
+        def no_ruff_probe(*_args):
+            """The refusal comes before the ruff version probe too."""
+            pytest.fail("the ruff probe ran before the refusal")
+
+        monkeypatch.setattr(evidence, "require_pinned_ruff", no_ruff_probe)
+        with pytest.raises(RuntimeError) as raised:
+            run_recheck(monkeypatch, paths, ran=ran)
+        message = str(raised.value)
+        assert "only on Linux with PARISHKIT_CONTAINER_TESTS=1" in message
+        assert "release a commit whose own full CI run is the evidence" in message
+        assert "dispatch a full run" in message
+        assert ran == []
+    else:
+        run_recheck(monkeypatch, paths, ran=ran)
+        assert len(ran) == len(evidence.RECHECK) + 1
+        assert "--ds=parishkit.sync.settings.test" in ran[-1]
+
+
+def test_recheck_without_sync_paths_never_asks_for_isolation(monkeypatch):
+    """Docs-safe differences run no re-check, so nothing is refused."""
+    monkeypatch.setattr(evidence, "isolated", lambda *args: False)
+    assert run_recheck(monkeypatch, ["docs/guides/x.md"]) == (([], []), [])
+
+
+LEAKS = {
+    "PARISHKIT_RUN_SYNC_IMAGE_TESTS": "1",
+    "PARISHKIT_RUN_SYNC_BROWSER_TESTS": "1",
+    "PARISHKIT_SYNC_BROWSER_ENGINES": "webkit",
+    "SYNC_IMAGE": "registry.invalid/sync@sha256:" + "0" * 64,
+    "SYNC_IMAGE_RUNTIME": "docker",
+    "GITHUB_ACTIONS": "true",
+    "PYTEST_ADDOPTS": "--co",
+    "PYTEST_PLUGINS": "evil",
+    "DJANGO_SETTINGS_MODULE": "parishkit.stewardship.settings.production",
+    "VIRTUAL_ENV": "/venv",
+}
+KEPT = {
+    "PATH": "/venv/bin:/usr/bin:/bin",
+    "HOME": "/home/releaser",
+    "TMPDIR": "/tmp/r",
+    "PYTHONPATH": "/tree/src",
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8",
+    "LC_CTYPE": "C.UTF-8",
+}
+
+
+@pytest.mark.parametrize(
+    ("platform", "container", "kept"),
+    [
+        ("darwin", "1", KEPT),
+        ("linux", None, KEPT),
+        ("linux", "1", {**KEPT, "PARISHKIT_CONTAINER_TESTS": "1"}),
+    ],
+)
+def test_child_env_keeps_only_what_the_checks_need(platform, container, kept):
+    """The re-check's environment drops everything but CHILD_VARIABLES and
+    LC_*; PARISHKIT_CONTAINER_TESTS survives only where isolated (#2839)."""
+    environ = {**KEPT, **LEAKS}
+    if container is not None:
+        environ["PARISHKIT_CONTAINER_TESTS"] = container
+    assert evidence.child_env(environ, platform) == kept
+
+
+def test_every_fast_test_product_runs_only_isolated(monkeypatch):
+    """Every FAST_TESTS product is refused off isolation, not just Sync, so a
+    product added later cannot run on a releaser's Mac by default."""
+    monkeypatch.setattr(evidence, "isolated", lambda *args: False)
+    for product in evidence.FAST_TESTS:
+        with pytest.raises(RuntimeError, match=f"would run {product}'s fast tests"):
+            evidence.require_isolation([product], "T")
+    evidence.require_isolation([], "T")
+
+
+def test_recheck_runs_every_check_in_the_scrubbed_environment(monkeypatch):
+    """Each check gets child_env(), never this process's environment (#2839)."""
+    for name, value in {**LEAKS, **KEPT}.items():
+        monkeypatch.setenv(name, value)
+    envs = []
+    run_recheck(monkeypatch, ["src/parishkit/sync/a.py"], envs=envs)
+    assert len(envs) == len(evidence.RECHECK) + 1
+    for env in envs:
+        assert env == evidence.child_env()
+        assert not set(LEAKS) & set(env)
+        assert {name: env[name] for name in KEPT} == KEPT
+
+
 def test_rechecks_ruff_is_validates_ruff():
     """RECHECK's ruff commands are exactly ci.yml's validate ruff steps."""
     import yaml
@@ -692,7 +846,7 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
     (tmp_path / "requirements").mkdir()
     (tmp_path / "requirements" / "dev.txt").write_text("ruff==1.0\n")
 
-    def fake(what, limit, command, cwd=None, stream=False):
+    def fake(what, limit, command, cwd=None, stream=False, env=None):
         budget.append(limit)
         args = command[3:] if command[:2] == ["git", "-C"] else command
         if args[:2] == ["rev-parse", "HEAD^{tree}"]:
@@ -716,6 +870,7 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
     monkeypatch.setattr(evidence, "PROBE_RETRY_SECONDS", REAL_PROBE_RETRY_SECONDS)
     monkeypatch.setattr(evidence, "limited", fake)
     monkeypatch.setattr(evidence.time, "sleep", sleeps.append)
+    monkeypatch.setattr(evidence, "isolated", lambda *args: True)
     ran, _ = evidence.recheck(str(tmp_path), "origin", "C", "T", "stewardship", "py")
     assert len(probes) == evidence.PROBE_ATTEMPTS
     checks = len(evidence.RECHECK) + 1
@@ -745,9 +900,13 @@ def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
     import re
 
     calls = []
+    envs = []
+    for name, value in {**LEAKS, **KEPT}.items():
+        monkeypatch.setenv(name, value)
 
-    def fake(what, limit, command, cwd=None, stream=False):
+    def fake(what, limit, command, cwd=None, stream=False, env=None):
         calls.append((what, limit, command, cwd, stream))
+        envs.append(env)
         if command[:3] == ["git", "-C", str(tmp_path)]:
             return subprocess.CompletedProcess(command, 0, "a.md\ndocs/b.md\n", "")
         return subprocess.CompletedProcess(command, 0, None, None)
@@ -766,6 +925,10 @@ def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
     assert tests[2][:3] == ["py", "-m", "pytest"]
     assert tests[2][3 : 3 + len(evidence.DOCS_TESTS)] == list(evidence.DOCS_TESTS)
     assert all(x[3] == str(tmp_path) and x[4] for x in (lint, tests))
+    # The lint and the tests get recheck's scrubbed environment (#2839).
+    assert envs == [None, evidence.child_env(), evidence.child_env()]
+    assert not set(LEAKS) & (set(envs[1]) | set(envs[2]))
+    assert {name: envs[2][name] for name in KEPT} == KEPT
     # One call can pass its limit, and its stop adds the grace and the reap.
     worst = git_limit + lint[1] + tests[1]
     worst += evidence.GRACE_SECONDS + evidence.REAP_SECONDS
@@ -806,7 +969,7 @@ def test_docs_checks_refuse_a_failure_and_print_a_timeout(monkeypatch, capsys, s
     """A failed check exits 1; one past its limit exits 3, printing what
     timed out for release.sh's record, as recheck does."""
 
-    def fake(what, limit, command, cwd=None, stream=False):
+    def fake(what, limit, command, cwd=None, stream=False, env=None):
         if command[0] == "git":
             return subprocess.CompletedProcess(command, 0, "a.md\n", "")
         if status == 3:
