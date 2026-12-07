@@ -55,3 +55,32 @@ def _refusal(run, values):
         problem["field"]: (problem["code"], problem["message"])
         for problem in document["error"]["fields"]
     }
+
+
+def next_sends(identifier, count=2):
+    """The slot keys of a report's next sends, as its Edit page offers them
+    to skip (moved from the retired ``report-email`` command tests, #2780)."""
+    from django.utils import timezone
+
+    from parishkit.stewardship.reports import report_email_list as rows
+
+    from ..test_report_emails_page_postgresql import report_values
+
+    campaign = (
+        SystemConfiguration.objects.select_related(
+            "current_campaign__active_configuration"
+        )
+        .get()
+        .current_campaign
+    )
+    evaluator = rows.plan(
+        report_values(identifier), campaign.active_configuration.values
+    )
+    sends, after = [], timezone.now()
+    while len(sends) < count:
+        slot = evaluator.next_slot(after=after)
+        if slot is None:
+            break
+        sends.append(slot.key)
+        after = slot.due_at
+    return sends
