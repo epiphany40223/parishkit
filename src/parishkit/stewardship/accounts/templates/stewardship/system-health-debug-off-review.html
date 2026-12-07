@@ -18,14 +18,16 @@
     again, which the dialog puts in place of the page's
     (data-review-redraw="body", so the page is not read again), showing
     who set the switch and when; the status line after the region says
-    debug logging was turned off.
+    debug logging was turned off. A hidden line carries the outcome marker
+    (data-pk-outcome="saved"), since this 200 answer is not a redirect
+    (AUTO-R-018).
   - ``refused``: why the step was refused, marked data-review-refusal so
     the dialog shows it as drawn.
 {% endcomment %}{% if debug_off.preview %}{% with preview=debug_off.preview %}<div data-review-answer data-review-done="{% translate 'Debug logging turned off.' %}">
 <p id="debug-off-review-summary">{% if preview.processes %}{% blocktranslate with services=preview.processes|join:", " trimmed %}This turns debug logging off now in the services that have it on ({{ services }}), without restarting them, until the debug-off switch is cleared.{% endblocktranslate %}{% else %}{% translate "No service reports debug logging right now; this keeps it off in every service until the debug-off switch is cleared." %}{% endif %}</p>
 {% url 'admin:system_health' as apply_url %}{% reviewapply id="debug-off-review-apply" url=apply_url action="debug_off_confirm" confirm="privileged" %}<input type="hidden" name="key" value="{{ preview.key }}" data-review-preview>{% endreviewapply %}
 </div>{% endwith %}
-{% elif debug_off.requested %}{% include 'stewardship/system-health-debug-off.html' %}
+{% elif debug_off.requested %}<p hidden data-pk-outcome="saved">{% translate "Debug logging turned off." %}</p>{% include 'stewardship/system-health-debug-off.html' %}
 {% else %}<div data-review-refusal>{% if debug_off.refused == "signed_out" %}{% translate "Nothing was changed." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="debug-off-refused" outcome=signed_out_outcome %}
 {% elif debug_off.refused == "busy" %}<p data-debug-off-refused="busy">{% translate "Debug logging has already been turned off, so nothing was changed. The line under Turn off debug logging says who did it and when." %}</p>
 {% elif debug_off.refused == "denied" %}<p data-debug-off-refused="denied">{% translate "The server refused to turn off debug logging, so nothing was changed. System logs record why; ask the server operator to check the database grants." %}</p>

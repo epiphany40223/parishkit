@@ -2264,10 +2264,19 @@ what it needs to run an Admin view without HTTP:
     ([command-line confirmation](#command-line-confirmation));
   - a POST's outcome on the page it answers with: `data-pk-outcome`
     (`saved`), on an Apply that answers in place with 200 once its change
-    committed (Update ParishSoft's and Run again's "started" line), where
-    the convention below would read `none`. Like every marker it is read
-    from a page the document may print, so these personal-data routes'
-    Apply is posted with `--out`; without it the outcome reads `none`;
+    committed, where the convention below would read `none`: Update
+    ParishSoft's and Run again's "started" line; System health's Take a
+    backup now, Turn off debug logging and Allow debug logging again
+    (a hidden line in the dialog's answer), Accept this change once and
+    Clear the halt (their done line); Sent mail's bulk actions (the
+    hidden line the dialog's status line reads, only when the Apply
+    resolved at least one email); and Email Ministry leaders' Apply.
+    Import Ministry leaders' Apply redirects, so it needs none. A repeated
+    Apply that returns the first one's receipt is marked too, as a
+    repeat returns the first receipt (`AUTO-R-011`): `saved` says the
+    change stands, not that this request committed it. Like every marker it is read from a page the document may
+    print, so these personal-data routes' Apply is posted with `--out`;
+    without it the outcome reads `none`;
   - a value to read or copy that is not a field: an `<output name>`
     element (the Backup encryption key change's challenge), listed in
     `outputs`;

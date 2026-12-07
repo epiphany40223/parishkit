@@ -15,7 +15,9 @@
   section is drawn here, outside any mirror target, so polls leave it
   alone: ``preview`` (a system_health.AcceptPreview: the refusal's counts,
   counts only, and the signed binding), ``requested`` (the acceptance just
-  recorded, or the first one when the confirmation was repeated) with
+  recorded, or the first one when the confirmation was repeated, whose line
+  carries the outcome marker data-pk-outcome="saved", since the answer is
+  not a redirect, AUTO-R-018) with
   ``refresh`` (the full refresh requested, or None), or ``refused`` (why the
   step was refused: ``busy`` is "this changed since you looked", and
   ``signed_out`` a session that ended meanwhile). Under each count that
@@ -50,7 +52,7 @@
 <p><label><input type="checkbox" name="checked" value="yes" required data-acknowledgment data-missing-hint="{% translate 'Tick the box to confirm that you checked this change in ParishSoft.' %}"> {% translate "I checked this in ParishSoft, and the change is real." %}</label></p>
 <p>{% button type="submit" data-submit-waits data-live-stale-holds %}{% translate "Confirm: accept this change once" %}{% endbutton %}</p></form>
 <form method="post" action="{% url 'admin:system_health' %}#accept-change" data-in-place="accept-cancel" data-in-place-fallback="accept-preview" data-in-place-message="{% translate 'Change not accepted.' %}">{% csrf_token %}<input type="hidden" name="action" value="accept_cancel">{% button type="submit" variant="secondary" %}{% translate "Cancel" %}{% endbutton %}</form></div>{% endwith %}
-{% else %}{% if accept.requested %}<p data-accept-done>{% translate "Change accepted once." %} {% if accept.refresh %}{% translate "A full refresh was requested; this panel follows it within about 10 seconds." %}{% else %}{% translate "A full refresh could not be requested right now, but the acceptance stands: the next full refresh, scheduled or from Refresh now, will use it." %}{% endif %}</p>
+{% else %}{% if accept.requested %}<p data-accept-done data-pk-outcome="saved">{% translate "Change accepted once." %} {% if accept.refresh %}{% translate "A full refresh was requested; this panel follows it within about 10 seconds." %}{% else %}{% translate "A full refresh could not be requested right now, but the acceptance stands: the next full refresh, scheduled or from Refresh now, will use it." %}{% endif %}</p>
 {% elif accept.refused == "signed_out" %}{% translate "Nothing was accepted." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="accept-refused" outcome=signed_out_outcome %}
 {% elif accept.refused == "busy" %}<p class="notice" data-accept-refused="changed">{% translate "This changed since you looked; review it again. Nothing was accepted. The refusal above catches up within about 10 seconds." %}</p>
 {% elif accept.refused == "denied" %}<p class="notice notice-error" data-accept-refused="denied">{% translate "The server refused this acceptance, so nothing was accepted. System logs record why; ask the server operator to check the database grants." %}</p>
