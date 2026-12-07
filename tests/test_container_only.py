@@ -30,6 +30,8 @@ MODULES = (
     "tests/stewardship/test_pk_admin.py",
     "tests/stewardship/test_pk_restore.py",
     "tests/stewardship/test_dev_deploy_guard.py",
+    # smoke.sh runs the real timeout with a kill after it (#2838).
+    "tests/sync/test_smoke_script.py",
 )
 # Single tests that signal a real process other than through an unreaped
 # Popen the code started, run a program that does, or are named

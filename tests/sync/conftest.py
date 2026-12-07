@@ -1,6 +1,7 @@
 """Shared fixtures for Sync's tests, and the browser tests' collection gate."""
 
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -30,18 +31,35 @@ def pytest_ignore_collect(collection_path, config):
     there may skip either: a missing browser, engine or scanner fails. The
     built-image tests likewise need an image and a container runtime, so
     they are collected only with ``PARISHKIT_RUN_SYNC_IMAGE_TESTS=1`` (the
-    sync-image job sets it, with the image in ``SYNC_IMAGE``).
+    sync-image job sets it, with the image in ``SYNC_IMAGE``), and only on
+    Linux (#2838): they start real containers, so a Mac with the variable
+    exported (and a digest in ``SYNC_IMAGE``) still leaves them out, as the
+    ``container_only`` gate does for its tests.
     """
     path = Path(collection_path)
-    for tests, variable in (
-        (BROWSER_TESTS, "PARISHKIT_RUN_SYNC_BROWSER_TESTS"),
-        (IMAGE_TESTS, "PARISHKIT_RUN_SYNC_IMAGE_TESTS"),
-    ):
-        if os.environ.get(variable) != "1" and (
+    for tests, variable, linux_only in GATES:
+        if not collects(variable, linux_only) and (
             path == tests or path.is_relative_to(tests)
         ):
             return True
     return None
+
+
+# Each gated test directory, the variable that collects it, and whether it
+# is collected on Linux only.
+GATES = (
+    (BROWSER_TESTS, "PARISHKIT_RUN_SYNC_BROWSER_TESTS", False),
+    (IMAGE_TESTS, "PARISHKIT_RUN_SYNC_IMAGE_TESTS", True),
+)
+
+
+def collects(variable, linux_only, platform=None, environ=None):
+    """Whether a gated directory is collected: its variable is exactly
+    ``1``, and for a Linux-only directory the platform is Linux. The
+    platform and environment are read when called (tests pass their own)."""
+    platform = sys.platform if platform is None else platform
+    environ = os.environ if environ is None else environ
+    return environ.get(variable) == "1" and (not linux_only or platform == "linux")
 
 
 def pytest_collection_modifyitems(config, items):
