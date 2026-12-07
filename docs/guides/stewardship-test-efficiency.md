@@ -162,9 +162,9 @@ groups described above. Three more outputs decide the rest:
 
 `sync-tests` is a job of its own, after `validate`, because every
 Stewardship heavy job needs `validate`: a failing Sync test inside it would
-skip them all. It is not a required check yet. So a Sync-only change runs
-`validate`'s checkout, installation and lint, then `sync-tests` and the
-browser jobs, and nothing else. `sync-browser-engine` (#2458, #2490) runs
+skip them all. So a Sync-only change runs `validate`'s checkout,
+installation and lint, then Sync's jobs and their aggregate, `sync`, and
+nothing else. `sync-browser-engine` (#2458, #2490) runs
 Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
 (WebKit in three shards, Firefox and Chromium in two; each shard is its own
 job and pytest process, and WebKit's start first) in Stewardship's pinned
@@ -189,7 +189,8 @@ does for Stewardship's: it passes only when `validate` and every shard of
 every engine passed. Unlike `stewardship-browser` it has no "skipped on
 purpose" pass:
 when no Sync path changed it is skipped too, because Sync evidence reads
-its success as "every engine ran". `tests/sync/browser` is collected only
+its success as "every engine ran"; `sync` judges that skip.
+`tests/sync/browser` is collected only
 when `PARISHKIT_RUN_SYNC_BROWSER_TESTS=1`, which only `sync-browser-engine`
 sets, so `sync-tests` never sees those tests; in the engine jobs, as in
 `sync-tests`, `--require-no-skips` fails a skip and an empty selection.
@@ -428,7 +429,7 @@ and every root file, break every product's match, even when the name says
 Stewardship. Second, a run passes for a product when every job that is not
 another product's own passed and the product's own aggregate jobs
 (`REQUIRED_JOBS`: `validate` plus `sync-tests`, `sync-browser`,
-`sync-image` and `sync-process`, or Stewardship's three gates) ran and
+`sync-image`, `sync-process` and `sync`, or Stewardship's three gates) ran and
 passed: a red Sync job does not cost Stewardship its evidence, while a red
 shared job (`validate`)
 fails both, and a run whose product jobs never ran is no evidence for that
@@ -436,7 +437,8 @@ product. Which product owns each job is an explicit table, `CI_JOBS`, pinned
 to `ci.yml`'s jobs; a job it does not list counts as shared, so a new job's
 failure counts against every product until it is listed (a test pins the table
 to `ci.yml`). A successful run counts for Sync only when `sync-tests`,
-`sync-browser`, `sync-image` and `sync-process` passed in it, so a full
+`sync-browser`, `sync-image`, `sync-process` and `sync` passed in it, so a
+full
 run from before Sync had those jobs is not Sync evidence; a Stewardship
 success is taken as it
 always was. `release_evidence.py select` reads the jobs of a completed run
@@ -745,8 +747,34 @@ fail. A skip in a `product=sync` run logs that the run is no Stewardship
 evidence. The PostgreSQL gate combines coverage, and keeps the database
 test map, only when the shards ran and measured every test, never on an
 `affected` dispatch.
+
+Sync's gate, `sync` (#2814), applies the same rule to `sync-tests`,
+`sync-process`, `sync-browser` and `sync-image`, each judged by its own
+output (`sync`, or `sync_image` for the image), with one leg mirrored: the
+dispatch whose skips may be on purpose is a `product=stewardship` dispatch
+of `main`, which turns Sync's outputs off whatever its paths. The same
+dispatch of any other ref, even with `jobs=affected`, fails it, so a
+Stewardship-only dispatch cannot show a green `sync` for a change that
+affects Sync; `CI_JOBS` lists `sync` as Sync's, so that red never costs
+Stewardship its evidence, and its skip logs that the run is no Sync
+evidence. It does not need `sync-podman`, which proves a fact about the
+runner rather than the change (#2225), and nothing of Stewardship's needs
+it, so it never skips their gates. The Administrator decided (2026-12-07)
+that Sync failures block merges: once `sync` has been seen passing on a
+Stewardship-only pull request (a filter skip) and on a Sync one, the Sync
+PM adds it to `main`'s required status checks. From then on, an open pull
+request whose newest run predates `sync` has no `sync` check and stays
+blocked (`tools/ci/pr-ready` reports `sync missing`). Re-running that run
+does not help: a re-run reuses its original merge commit, and so the old
+workflow. The pull request needs a new push, or a close and reopen. Full
+runs from before `sync` also stop counting as Sync evidence, as they lack
+it, so a Sync release needs a full run made since. When a
+`product=stewardship` dispatch of another ref fails `sync`, the gate's log
+says why, and release evidence warns that Sync's jobs did not run rather
+than that they failed.
 `tests/stewardship/test_quality_paths.py` executes each gate's complete truth
-table.
+table, and `tests/test_ci_affected.py` the `sync` gate's, in two crossings
+(the skip contexts, then each job's result against its own output).
 
 The branch ruleset's required status checks must name only jobs that report on
 every ready PR. A skipped job reports success to required checks, so required
@@ -766,11 +794,12 @@ flags a missing run on the current head, a draft, a base other than `main`, a
 cancelled or pending run, any job that did not succeed or skip, and a
 `git merge-tree` conflict with `origin/main`. `--no-merge-tree` skips that
 check and its `git fetch`. It reads `validate`'s outputs from that job's log,
-where `tools/ci/affected.py` and the browser plan print them. Aggregates
-judge their own jobs' skips. `sync-tests` and `sync-image` have no aggregate
-yet (#2814), so the tool accepts their skip, and `sync-browser`'s, only when
-`validate`'s `sync` or `sync_image` output was `false`. It reports the
-browser engines and the `ci: all-engines` label without judging them.
+where `tools/ci/affected.py` and the browser plan print them, for the
+report only: the aggregates, Stewardship's three and `sync` (#2814), judge
+their own jobs' skips, and a run without one of them (such as a run from
+before `sync` existed) is not ready; `sync-podman`, which no aggregate
+gates, may skip with Sync's jobs. It reports the browser engines and the
+`ci: all-engines` label without judging them.
 Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
 dispatches, cancels or edits.
 
@@ -784,9 +813,8 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
 2. Every check on that head is `success` or an explained skip. Pending,
    cancelled, failure, `timed_out` and `neutral` are not ready.
 3. A skip must come from the affected filter, not from a failed or cancelled
-   needed job. The Stewardship aggregates prove this themselves. For Sync jobs,
-   `validate`'s matching output must be `false` until #2814 adds a Sync
-   aggregate.
+   needed job. The aggregates prove this themselves: Stewardship's three for
+   theirs, `sync` (#2814) for Sync's.
 4. The aggregates are `success`, and every shard under them ran or was
    filter-skipped.
 5. The run is on the current head; a cancelled, superseded or other-SHA run

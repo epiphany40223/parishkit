@@ -9,8 +9,10 @@ workflow steps that read the outputs.
 
 import functools
 import importlib.util
+import itertools
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -510,6 +512,20 @@ def workflow_jobs():
     return yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
 
 
+def needed_by(jobs, name):
+    """The ids of the jobs whose needs name job ``name`` exactly."""
+    return [
+        other
+        for other, job in jobs.items()
+        if name
+        in (
+            [job["needs"]]
+            if isinstance(job.get("needs"), str)
+            else job.get("needs", [])
+        )
+    ]
+
+
 def validate_steps():
     """The validate job's steps by name."""
     return {step.get("name"): step for step in workflow_jobs()["validate"]["steps"]}
@@ -588,8 +604,8 @@ def test_sync_tests_are_their_own_job_outside_validate():
     """A Sync failure must never skip Stewardship's jobs.
 
     Every Stewardship heavy job needs validate, so Sync's tests run in a
-    job of their own that follows validate's ``sync`` output. No gate needs
-    it: it is not a required check yet.
+    job of their own that follows validate's ``sync`` output. Only Sync's
+    aggregate, sync (#2814), needs it.
     """
     jobs = workflow_jobs()
     assert jobs["validate"]["outputs"]["sync"] == "${{ steps.paths.outputs.sync }}"
@@ -611,11 +627,7 @@ def test_sync_tests_are_their_own_job_outside_validate():
     assert run.startswith("python -m pytest tests ")
     assert "--ds=parishkit.sync.settings.test" in run
     assert "--require-no-skips" in run
-    assert not any(
-        "sync-tests" in str(job.get("needs", ""))
-        for name, job in jobs.items()
-        if name != "sync-tests"
-    )
+    assert needed_by(jobs, "sync-tests") == ["sync"]
 
 
 SYNC_PROCESS_GATE = "PARISHKIT_RUN_SYNC_PROCESS_TESTS"
@@ -644,8 +656,8 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     limit, and its gate, which nothing else in the workflow sets. Its
     image comes through the registry mirror and apt retries a slow mirror
     (#892, #2053). It runs the whole of tests/sync/host with no skip
-    allowed, then checks the process tests were collected. No other job
-    needs it.
+    allowed, then checks the process tests were collected. Only the sync
+    aggregate needs it.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -673,9 +685,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert "--require-no-skips" in run
     check = steps["Check the process tests were collected"]["run"]
     assert "tests.sync.host.process." in check
-    assert not any(
-        "sync-process" in str(other.get("needs", "")) for other in jobs.values()
-    )
+    assert needed_by(jobs, "sync-process") == ["sync"]
 
 
 def test_sync_podman_runs_only_the_podman_fact_on_the_runner():
@@ -717,9 +727,7 @@ def test_sync_podman_runs_only_the_podman_fact_on_the_runner():
     assert "--require-no-skips" in run
     check = steps["Check the Podman fact was collected"]["run"]
     assert "tests.sync.host.podman." in check
-    assert not any(
-        "sync-podman" in str(other.get("needs", "")) for other in jobs.values()
-    )
+    assert needed_by(jobs, "sync-podman") == []
 
 
 # The command that runs Sync's browser and axe tests, and its collection
@@ -799,11 +807,7 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     assert names.index("Require the runner's DejaVu fonts") < names.index(
         "Sync browser and accessibility tests"
     )
-    assert [
-        name
-        for name, other in jobs.items()
-        if "sync-browser" in str(other.get("needs", ""))
-    ] == ["sync-browser"]
+    assert needed_by(jobs, "sync-browser-engine") == ["sync-browser"]
 
 
 def test_sync_browser_runs_every_shard_of_every_engine():
@@ -868,7 +872,8 @@ def test_sync_browser_requires_every_engine():
     stewardship-browser does (release evidence requires it by name), but it
     can only pass when validate and every engine passed. When no Sync path
     changed it is skipped by its own if, never green: Sync evidence reads
-    its success as "the engines ran" (#2490). Nothing needs it."""
+    its success as "the engines ran" (#2490). Only the sync aggregate needs
+    it, and judges that skip."""
     jobs = workflow_jobs()
     job = jobs["sync-browser"]
     assert "name" not in job and "name" not in jobs["sync-browser-engine"]
@@ -890,12 +895,7 @@ def test_sync_browser_requires_every_engine():
         'if test "$VALIDATE_RESULT" != success || '
         'test "$ENGINE_RESULT" != success; then'
     ) in script
-    needed = [other.get("needs") for other in jobs.values()]
-    assert not [
-        needs
-        for needs in needed
-        if "sync-browser" in (needs if isinstance(needs, list) else [needs])
-    ]
+    assert needed_by(jobs, "sync-browser") == ["sync"]
 
 
 def test_sync_image_builds_and_smoke_tests_without_publishing():
@@ -906,8 +906,8 @@ def test_sync_image_builds_and_smoke_tests_without_publishing():
     Stewardship's conditions: sync-tests' ``if`` shape (no ``||``) over its
     own output, sync_image, which is sync's plus whatever else the image
     ships; a time limit; contents: read only; and no registry login, push or
-    secret. No other job needs it, so a red image never skips anything
-    else. Its built-image gate is set nowhere else, so no other run collects
+    secret. Only the sync aggregate needs it, so a red image never skips
+    anything else. Its built-image gate is set nowhere else, so no other run collects
     those tests (they would fail under --require-no-skips without an image).
     """
     jobs = workflow_jobs()
@@ -929,11 +929,7 @@ def test_sync_image_builds_and_smoke_tests_without_publishing():
     text = yaml.safe_dump(job)
     for forbidden in ("secrets.", "docker login", "podman login", " push", "GH_TOKEN"):
         assert forbidden not in text, forbidden
-    assert not [
-        name
-        for name, other in jobs.items()
-        if "sync-image" in str(other.get("needs", ""))
-    ]
+    assert needed_by(jobs, "sync-image") == ["sync"]
     steps = {step.get("name"): step for step in job["steps"]}
     names = list(steps)
     # Docker Hub pulls go through the mirror, and the daemon uses its
@@ -980,7 +976,7 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     (their groups are all false for a Sync-only change, as
     test_a_sync_only_change_runs_only_sync shows), which leaves Sync's own
     jobs, sync-tests, sync-process, sync-podman, sync-browser-engine,
-    sync-browser and sync-image.
+    sync-browser and sync-image, and their aggregate, sync.
     """
     steps = validate_steps()
     gated = {
@@ -1003,3 +999,307 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     assert runners == set(gated) - {
         "Select database tests for an affected-jobs dispatch"
     }
+
+
+# The sync aggregate's (#2814) result variables and the validate output
+# variable that may skip each job on purpose.
+SYNC_GATE = {
+    "TESTS_RESULT": "SYNC_RUN",
+    "PROCESS_RESULT": "SYNC_RUN",
+    "BROWSER_RESULT": "SYNC_RUN",
+    "IMAGE_RESULT": "IMAGE_RUN",
+}
+RESULTS = ("success", "failure", "cancelled", "skipped", "")
+MAIN = "refs/heads/main"
+# Stewardship's gate contexts plus the Stewardship-only dispatches, the
+# ones that skip Sync's jobs whatever the paths.
+SYNC_CONTEXTS = (
+    *pinned.CONTEXTS,
+    ("workflow_dispatch", "", "affected", "stewardship"),
+    ("pull_request", "false", "", "stewardship"),
+)
+
+
+def sync_gate_passes(env):
+    """The sync aggregate's contract: every job passed or was skipped on purpose.
+
+    A skip is on purpose only after a successful validate whose output for
+    that job is false, in a ready pull request, an "affected" dispatch or a
+    Stewardship-only dispatch of main. A Stewardship-only dispatch of any
+    other ref (even an "affected" one) skips Sync's jobs whatever its paths,
+    so it fails, as do drafts, default dispatches, a failed validate, and
+    failed, cancelled or missing results.
+    """
+    allowed = (
+        env["VALIDATE_RESULT"] == "success"
+        and (
+            (env["EVENT"] == "pull_request" and env["DRAFT"] == "false")
+            or (
+                env["EVENT"] == "workflow_dispatch"
+                and (env["JOBS"] == "affected" or env["PRODUCT"] == "stewardship")
+            )
+        )
+        and not (env["PRODUCT"] == "stewardship" and env["REF"] != MAIN)
+    )
+    return all(
+        env[result] == "success"
+        or (allowed and env[run] == "false" and env[result] == "skipped")
+        for result, run in SYNC_GATE.items()
+    )
+
+
+def sync_gate_step():
+    """The sync aggregate's only step."""
+    (step,) = workflow_jobs()["sync"]["steps"]
+    return step
+
+
+def sync_gate_cases():
+    """The gate's inputs in two crossings, each small enough to run quickly.
+
+    The context crossing judges when a skip may be on purpose: every
+    context, ref and validate result, with every job filter-skipped, every
+    job passed, or one failed. The job crossing judges each job's result
+    against its own output: each job's every result (the others passed),
+    and every result shared by all four, with each output true, false or
+    missing and validate passed or failed, in a ready pull request (where
+    a skip may be on purpose) and a draft (where none is).
+    """
+    skipped = {**dict.fromkeys(SYNC_GATE, "skipped"), "SYNC_RUN": "false"}
+    passed = {**dict.fromkeys(SYNC_GATE, "success"), "SYNC_RUN": "true"}
+    failed = {**passed, "TESTS_RESULT": "failure"}
+    for jobs, validate, context, ref in itertools.product(
+        (skipped, passed, failed),
+        ("success", "failure"),
+        SYNC_CONTEXTS,
+        pinned.REFS,
+    ):
+        yield {
+            **jobs,
+            "IMAGE_RUN": jobs["SYNC_RUN"],
+            "VALIDATE_RESULT": validate,
+            **dict(zip(("EVENT", "DRAFT", "JOBS", "PRODUCT"), context, strict=True)),
+            "REF": ref,
+        }
+    results = [
+        {**dict.fromkeys(SYNC_GATE, "success"), name: value}
+        for name in SYNC_GATE
+        for value in RESULTS
+    ]
+    results += [dict.fromkeys(SYNC_GATE, value) for value in RESULTS]
+    for result, sync, image, validate, draft in itertools.product(
+        results,
+        ("true", "false", ""),
+        ("true", "false", ""),
+        ("success", "failure"),
+        ("false", "true"),
+    ):
+        yield {
+            **result,
+            "SYNC_RUN": sync,
+            "IMAGE_RUN": image,
+            "VALIDATE_RESULT": validate,
+            "EVENT": "pull_request",
+            "DRAFT": draft,
+            "JOBS": "",
+            "PRODUCT": "",
+            "REF": "refs/pull/1/merge",
+        }
+
+
+def run_sync_gate(env):
+    """Run the gate step as Actions does (bash -e); return the process."""
+    return subprocess.run(
+        ["bash", "-e", "-c", sync_gate_step()["run"]],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def test_sync_aggregate_is_one_gate_over_every_sync_job():
+    """sync (#2814) needs validate and Sync's four other jobs, sync-browser
+    standing for its engines, and always runs but on a push, so the branch
+    ruleset can require it: it reports on every pull request. sync-podman is
+    not needed (a runner fact, #2225), and nothing needs sync."""
+    jobs = workflow_jobs()
+    job = jobs["sync"]
+    assert "name" not in job
+    assert job["needs"] == [
+        "validate",
+        "sync-tests",
+        "sync-process",
+        "sync-browser",
+        "sync-image",
+    ]
+    assert job["if"] == "${{ always() && github.event_name != 'push' }}"
+    assert 0 < job["timeout-minutes"] <= 5
+    assert job["permissions"] == {"contents": "read"}
+    assert needed_by(jobs, "sync") == []
+    assert sync_gate_step()["env"] == {
+        "TESTS_RESULT": "${{ needs.sync-tests.result }}",
+        "PROCESS_RESULT": "${{ needs.sync-process.result }}",
+        "BROWSER_RESULT": "${{ needs.sync-browser.result }}",
+        "IMAGE_RESULT": "${{ needs.sync-image.result }}",
+        "VALIDATE_RESULT": "${{ needs.validate.result }}",
+        "SYNC_RUN": "${{ needs.validate.outputs.sync }}",
+        "IMAGE_RUN": "${{ needs.validate.outputs.sync_image }}",
+        "EVENT": "${{ github.event_name }}",
+        "DRAFT": "${{ github.event.pull_request.draft }}",
+        "JOBS": "${{ inputs.jobs }}",
+        "PRODUCT": "${{ inputs.product }}",
+        "REF": "${{ github.ref }}",
+    }
+
+
+def test_sync_aggregate_truth_table():
+    """The gate's exit status matches sync_gate_passes on every case.
+
+    As test_quality_paths does for Stewardship's gates: the cases run in
+    one shell, each in its own ``set -e`` subshell that assigns every input,
+    with only PATH inherited (no GITHUB_OUTPUT to write to).
+    """
+    step = sync_gate_step()
+    cases = list(sync_gate_cases())
+    script = "".join(
+        "(set -e; "
+        + " ".join(f"{name}={shlex.quote(value)};" for name, value in env.items())
+        + ' eval "$1") >/dev/null 2>&1; echo $?\n'
+        for env in cases
+    )
+    completed = subprocess.run(
+        ["sh", "-s", step["run"]],
+        input=script,
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    codes = completed.stdout.split()
+    assert len(codes) == len(cases)
+    wrong = [
+        env
+        for env, code in zip(cases, codes, strict=True)
+        if (code == "0") is not sync_gate_passes(env)
+    ]
+    assert not wrong, (len(wrong), wrong[:3])
+
+
+# A ready pull request whose paths cannot affect Sync: every Sync job
+# filter-skipped.
+FILTER_SKIP = {
+    **dict.fromkeys(SYNC_GATE, "skipped"),
+    "SYNC_RUN": "false",
+    "IMAGE_RUN": "false",
+    "VALIDATE_RESULT": "success",
+    "EVENT": "pull_request",
+    "DRAFT": "false",
+    "JOBS": "",
+    "PRODUCT": "",
+    "REF": "refs/pull/1/merge",
+}
+
+
+def test_sync_aggregate_passes_a_filter_skip():
+    """A Stewardship-only pull request's skipped Sync jobs pass, and say so."""
+    completed = run_sync_gate(FILTER_SKIP)
+    assert completed.returncode == 0, completed.stdout
+    assert completed.stdout.count("skipped intentionally") == 4
+
+
+def test_sync_aggregate_judges_each_job_by_its_own_output():
+    """Shared code outside Sync's closure runs only sync-image (sync=false,
+    sync_image=true): the other skips pass and the image must pass."""
+    env = {**FILTER_SKIP, "IMAGE_RUN": "true", "IMAGE_RESULT": "success"}
+    assert run_sync_gate(env).returncode == 0
+    completed = run_sync_gate({**env, "IMAGE_RESULT": "skipped"})
+    assert completed.returncode == 1
+    assert "::error::sync-image did not pass: skipped" in completed.stdout
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled"])
+@pytest.mark.parametrize("job", ["sync-tests", "sync-process", "sync-browser"])
+def test_sync_aggregate_fails_a_failed_or_cancelled_need(job, result):
+    """A Sync job that failed or was cancelled fails the gate, and the jobs
+    a failed or cancelled need skipped (outputs true) fail it too."""
+    variable = {
+        "sync-tests": "TESTS_RESULT",
+        "sync-process": "PROCESS_RESULT",
+        "sync-browser": "BROWSER_RESULT",
+    }[job]
+    env = {
+        **FILTER_SKIP,
+        **dict.fromkeys(SYNC_GATE, "success"),
+        "SYNC_RUN": "true",
+        "IMAGE_RUN": "true",
+        variable: result,
+    }
+    completed = run_sync_gate(env)
+    assert completed.returncode == 1
+    assert f"::error::{job} did not pass: {result}" in completed.stdout
+    # A needs skip: the job was skipped though its output said run.
+    completed = run_sync_gate({**env, variable: "skipped"})
+    assert completed.returncode == 1
+
+
+def test_sync_aggregate_fails_a_skip_after_a_failed_validate():
+    """A failed validate skips every Sync job and leaves its outputs empty:
+    those skips fail the gate, as would a cancelled validate's."""
+    for validate in ("failure", "cancelled"):
+        env = {
+            **FILTER_SKIP,
+            "SYNC_RUN": "",
+            "IMAGE_RUN": "",
+            "VALIDATE_RESULT": validate,
+        }
+        completed = run_sync_gate(env)
+        assert completed.returncode == 1
+        assert f"(validate: {validate})" in completed.stdout
+        # Even a filter skip's outputs do not help without a passing validate.
+        assert run_sync_gate({**FILTER_SKIP, "VALIDATE_RESULT": validate}).returncode
+
+
+@pytest.mark.parametrize(
+    ("event", "draft", "jobs", "product", "ref", "passes"),
+    [
+        # A ready pull request: the filter's skip is intentional.
+        ("pull_request", "false", "", "", "refs/pull/1/merge", True),
+        # A draft's is not (drafts are not merge evidence).
+        ("pull_request", "true", "", "", "refs/pull/1/merge", False),
+        # An "affected" dispatch, on a branch or main.
+        ("workflow_dispatch", "", "affected", "all", "refs/heads/pr/topic", True),
+        ("workflow_dispatch", "", "affected", "all", MAIN, True),
+        # A Stewardship-only dispatch of main skips Sync's jobs on purpose.
+        ("workflow_dispatch", "", "all", "stewardship", MAIN, True),
+        ("workflow_dispatch", "", "affected", "stewardship", MAIN, True),
+        # Off main it skips them whatever the branch changed: red.
+        ("workflow_dispatch", "", "all", "stewardship", "refs/heads/pr/x", False),
+        ("workflow_dispatch", "", "affected", "stewardship", "refs/heads/x", False),
+        # A full dispatch never skips on purpose, nor does a Sync-only one.
+        ("workflow_dispatch", "", "all", "all", MAIN, False),
+        ("workflow_dispatch", "", "all", "sync", MAIN, False),
+    ],
+)
+def test_sync_aggregate_accepts_a_skip_only_in_its_three_contexts(
+    event, draft, jobs, product, ref, passes
+):
+    """Each leg of the skip rule, and the Stewardship-only dispatch off main."""
+    env = {
+        **FILTER_SKIP,
+        "EVENT": event,
+        "DRAFT": draft,
+        "JOBS": jobs,
+        "PRODUCT": product,
+        "REF": ref,
+    }
+    completed = run_sync_gate(env)
+    assert (completed.returncode == 0) is passes, completed.stdout
+    if passes and product == "stewardship":
+        assert completed.stdout.count("this run is not Sync evidence") == 4
+    # Off main, the red gate says why rather than only that each job skipped.
+    off_main = product == "stewardship" and ref != MAIN
+    assert ("Sync evidence only on main, not on " + ref in completed.stdout) is (
+        off_main
+    )

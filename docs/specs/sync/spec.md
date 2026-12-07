@@ -189,6 +189,16 @@ Go helpers only where a concrete need appears.
   ([#2207](https://github.com/epiphany40223/parishkit/issues/2207));
   the [test efficiency guide](../../guides/stewardship-test-efficiency.md#products-stewardship-and-sync)
   describes its rules.
+- **Merge gate.** One aggregate job, `sync`
+  ([#2814](https://github.com/epiphany40223/parishkit/issues/2814)), fails
+  when any of `sync-tests`, `sync-process`, `sync-browser` and `sync-image`
+  failed, was cancelled or did not run, and passes their skip only when the
+  classifier skipped them on purpose, as Stewardship's gates do for theirs
+  (the guide's
+  [protected gates](../../guides/stewardship-test-efficiency.md#protected-gates)).
+  It always reports on a pull request, so Sync failures can block merges
+  (the Administrator, 2026-12-07) without blocking Stewardship-only pull
+  requests, and Sync's release evidence requires it.
 - **Import boundary.** A test (`tests/test_import_boundary.py`) fails if
   `parishkit.sync` imports `parishkit.stewardship` or the reverse, or if
   shared code imports either; the same holds for the two products' test

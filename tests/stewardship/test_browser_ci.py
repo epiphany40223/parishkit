@@ -814,7 +814,8 @@ def test_a_ready_conversion_runs_as_any_ready_pull_request():
 
     Its event name is "pull_request" and its draft flag is already false, so
     every heavy job's condition and every gate's EVENT/DRAFT inputs see the
-    context test_quality_paths' truth tables cover as a ready pull request.
+    context test_quality_paths' truth tables (and test_ci_affected's, for
+    Sync's gate, #2814) cover as a ready pull request.
     That holds only while nothing in the workflow reads the event's action,
     which would tell a ready conversion apart from a push.
     """
@@ -843,6 +844,7 @@ def test_a_ready_conversion_runs_as_any_ready_pull_request():
         "stewardship-compose",
         "stewardship-browser",
         "stewardship-postgresql",
+        "sync",
     }
 
 

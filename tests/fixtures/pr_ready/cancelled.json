@@ -1,5 +1,5 @@
 {
- "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2807: a pull_request run cancelled while validate ran; validate has no log.",
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2807: a pull_request run cancelled while validate ran; validate has no log. The sync-process, sync and sync-podman jobs (ids 1 to 3) were added by hand, as the run would have reported them, after the recording (#2814).",
  "number": 2807,
  "responses": {
   "repos/epiphany40223/parishkit/pulls/2807": {
@@ -42,7 +42,7 @@
    ]
   },
   "repos/epiphany40223/parishkit/actions/runs/47695176627/jobs?filter=latest&per_page=100&page=1": {
-   "total_count": 13,
+   "total_count": 16,
    "jobs": [
     {
      "id": 146226409250,
@@ -119,6 +119,24 @@
     {
      "id": 146226571667,
      "name": "stewardship-browser-engine",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 1,
+     "name": "sync-process",
+     "status": "completed",
+     "conclusion": "cancelled"
+    },
+    {
+     "id": 2,
+     "name": "sync",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 3,
+     "name": "sync-podman",
      "status": "completed",
      "conclusion": "cancelled"
     }
