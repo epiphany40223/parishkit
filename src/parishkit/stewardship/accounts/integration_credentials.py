@@ -414,7 +414,6 @@ def save_credential(
     value,
     record,
     settings,
-    attach=None,
 ):
     """Seal ``value`` and queue its selection together with ``settings``.
 
@@ -435,12 +434,10 @@ def save_credential(
     and every other profile refuses it; a Slack token is parsed the same way
     in every profile (#1399).
 
-    ``request`` is the page's request or an ``AdminCaller`` (``pk-admin
-    integration key replace``). ``attach``, if given, is called with the
-    new selection request inside its durable transaction (``record_request``),
-    so a command's own audit event commits with it. A key replacement is a
-    policy change: an automation caller records the ``policy_change`` notice
-    and incident in that transaction too (``record_policy_change``, #2779).
+    ``request`` is the page's request or an ``AdminCaller``. A key
+    replacement is a policy change: an automation caller records the
+    ``policy_change`` notice and incident in the selection request's own
+    durable transaction (``record_policy_change``, #2779).
     """
     # Checked before the key is sealed, in its own transaction: an automation
     # caller needs a live full-scope session. It records nothing
@@ -530,10 +527,8 @@ def save_credential(
             sign_in_instant(request)
             return True
 
-    def attach_all(created):
-        """The caller's rows, then an automation session's policy notice."""
-        if attach is not None:
-            attach(created)
+    def attach(created):
+        """An automation session's policy notice, with the selection request."""
         record_policy_change(request, actor.identity)
 
     base = service.store.active()
@@ -555,7 +550,7 @@ def save_credential(
             correlation_id=current_correlation(),
             admit=admit,
             request_schema=credential_request_schema(base.document()),
-            attach=attach_all,
+            attach=attach,
         )
     except Exception:
         cancel_secret_request(

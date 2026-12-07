@@ -1,6 +1,6 @@
 """The Users page's change builder (#952 slice 5), decided by pure code.
 
-``plan_changes`` turns the page's (and ``users preview``'s) entries into one
+``plan_changes`` turns the page's entries into one
 ``login_rules`` patch with each user's Name and role before and after, or
 refuses with a field and a plain message: a valid, new address, a usable
 Name, one of the three roles, a real change and the last-Administrator
@@ -237,7 +237,7 @@ def test_high_impact_changes_are_read_from_a_recorded_patch():
 
 
 def test_a_default_name_is_used_only_when_none_is_given():
-    """``users preview`` names a new user from ParishSoft; a given Name wins."""
+    """A new user is named from ParishSoft by default; a given Name wins."""
     asked = []
 
     def default(email):

@@ -1674,10 +1674,25 @@ def test_an_interrupted_prompt_leaves_no_writer_at_the_terminal(host, tmp_path):
         os.close(controller)
 
 
-# ``integration key replace`` (ADM-11 PR 10): the key reaches the command only
-# on the line after the preamble, never as an argument or a file.
+# A settings page's Save with a new key through ``post --secret candidate=``
+# (the retired ``integration key replace``'s key handling, #2779): the key
+# reaches the command only on the line after the preamble, never as an
+# argument or a file.
 KEY = b"xoxb-synthetic-wrapper-key\n"
-REPLACE = ("integration", "key", "replace", "slack", "--expected-version", "v")
+REPLACE = (
+    "post",
+    "integration_settings",
+    "--arg",
+    "target=slack",
+    "--form",
+    "integration-form",
+)
+KEY_STDIN = ("--secret", "candidate=-")
+
+
+def key_from(path):
+    """The ``--secret`` words that send ``path`` as the key."""
+    return ("--secret", f"candidate={path}")
 
 
 def key_line(value):
@@ -1706,16 +1721,16 @@ def no_work_left(host):
 
 
 def test_a_key_file_is_sent_after_the_preamble_and_never_as_an_argument(host, tmp_path):
-    """The command line names --secret-stdin, not the path; standard input
-    is the preamble, then the one tagged base64 line."""
+    """The command line names candidate=-, not the path; standard input is
+    the preamble, then the one tagged base64 line."""
     host.answer({"ok": True})
     host.session()
     path = key_file(tmp_path)
-    result = host.run(*REPLACE, "--secret-file", str(path), "--yes")
+    result = host.run(*REPLACE, *key_from(path))
     assert result.returncode == 0, result.stderr
     calls = host.calls()
-    assert "--secret-stdin" in calls and "--secret-file" not in calls
-    assert str(path) not in calls and not any(KEY.strip().decode() in a for a in calls)
+    assert "candidate=-" in calls and not any(str(path) in a for a in calls)
+    assert not any(KEY.strip().decode() in a for a in calls)
     assert host.stdin() == preamble() + key_line(KEY)
     assert KEY not in result.stdout + result.stderr
     assert no_work_left(host)
@@ -1740,8 +1755,8 @@ def path_without_pgrep(host, tmp_path):
     "arguments",
     [
         ("whoami",),
-        (*REPLACE, "--secret-stdin", "--yes"),
-        (*REPLACE, "--secret-file", "KEY_FILE", "--yes"),
+        (*REPLACE, *KEY_STDIN),
+        (*REPLACE, *key_from("KEY_FILE")),
         ("export", "fetch", EXPORT_ID),
         ("exports", "clean"),
     ],
@@ -1756,7 +1771,7 @@ def test_every_command_that_starts_a_job_needs_pgrep(host, tmp_path, arguments):
     host.answer({"ok": True})
     host.session()
     path = path_without_pgrep(host, tmp_path)
-    arguments = [str(key_file(tmp_path)) if x == "KEY_FILE" else x for x in arguments]
+    arguments = [x.replace("KEY_FILE", str(key_file(tmp_path))) for x in arguments]
     result = host.run(*arguments, stdin=KEY, PATH=path)
     if arguments[0] == "exports":
         assert result.returncode == 0, result.stderr
@@ -1800,7 +1815,7 @@ def test_a_key_file_that_is_not_a_private_regular_file_is_refused(
         path.unlink()
     else:
         path.write_bytes(b"k" * (MAX_FILE_BYTES + 1))
-    result = host.run(*REPLACE, "--secret-file", str(path), "--yes")
+    result = host.run(*REPLACE, *key_from(path))
     assert result.returncode == 2, result.stderr
     assert host.calls() is None
 
@@ -1812,23 +1827,21 @@ def test_a_file_at_the_limit_is_sent(host, tmp_path):
     host.answer({"ok": True})
     host.session()
     value = b"k" * MAX_FILE_BYTES
-    result = host.run(*REPLACE, "--secret-file", str(key_file(tmp_path, value)))
+    result = host.run(*REPLACE, *key_from(key_file(tmp_path, value)))
     assert result.returncode == 0, result.stderr
     assert host.stdin() == preamble() + key_line(value)
 
 
-def test_a_piped_key_needs_yes_and_is_sent_whole(host):
-    """Piped --secret-stdin: refused without --yes before anything is read;
-    with it, everything piped (one byte over the limit at most) is the key."""
+def test_a_piped_key_is_sent_whole(host):
+    """Piped ``--secret candidate=-``: everything piped (one byte over the
+    limit at most) is the key; a post never prompts, so --yes is the
+    command's to require, not the wrapper's."""
     host.session()
-    result = host.run(*REPLACE, "--secret-stdin", stdin=KEY)
-    assert result.returncode == 2 and host.calls() is None
-    assert b"--yes" in result.stderr
     host.answer({"ok": True})
-    result = host.run(*REPLACE, "--secret-stdin", "--yes", stdin=KEY)
+    result = host.run(*REPLACE, *KEY_STDIN, stdin=KEY)
     assert result.returncode == 0, result.stderr
     assert host.stdin() == preamble() + key_line(KEY)
-    assert "--secret-stdin" in host.calls()
+    assert "candidate=-" in host.calls()
     assert no_work_left(host)
 
 
@@ -1836,25 +1849,27 @@ def test_a_piped_key_needs_yes_and_is_sent_whole(host):
     "arguments",
     [
         ("whoami", "--secret-stdin", "--yes"),
-        (*REPLACE, "--secret-stdin", "--secret-stdin", "--yes"),
-        (*REPLACE, "--secret-file", "/k", "--secret-stdin", "--yes"),
-        (*REPLACE, "--secret-file=/k", "--yes"),
-        (*REPLACE, "--secret-file"),
-        (*REPLACE, "--changes", "-", "--secret-stdin", "--yes"),
+        ("integration", "key", "replace", "slack", "--secret-file", "/k"),
+        (*REPLACE, "--secret-stdin"),
+        (*REPLACE, *KEY_STDIN, *KEY_STDIN),
+        (*REPLACE, *key_from("/k"), *KEY_STDIN),
+        (*REPLACE, "--secret"),
+        (*REPLACE, *KEY_STDIN, "note=-"),
     ],
 )
 def test_misused_key_options_are_refused(host, arguments):
-    """Only this command takes a key, once, as PATH or standard input, and
-    standard input then carries nothing else."""
+    """A key goes only with ``post --secret``, once, as PATH or standard
+    input, which then carries nothing else; the retired commands' key
+    options are refused (#2779)."""
     host.session()
     result = host.run(*arguments, stdin=KEY)
     assert result.returncode == 2, result.stderr
     assert host.calls() is None
 
 
-def test_a_key_typed_at_a_terminal_is_not_echoed_and_the_answer_follows(host):
-    """Echo goes off while the key is read (to Ctrl-D) and comes back for
-    the prompt's one answer line; the terminal shows no key."""
+def test_a_key_typed_at_a_terminal_is_not_echoed(host):
+    """Echo goes off while the key is read (to Ctrl-D) and comes back; the
+    terminal shows no key."""
     import select
     import termios
 
@@ -1863,7 +1878,7 @@ def test_a_key_typed_at_a_terminal_is_not_echoed_and_the_answer_follows(host):
     controller, terminal = pty.openpty()
     try:
         process = subprocess.Popen(
-            [str(WRAPPER), *REPLACE, "--secret-stdin"],
+            [str(WRAPPER), *REPLACE, *KEY_STDIN],
             env=host.environment,
             stdin=terminal,
             stdout=subprocess.PIPE,
@@ -1872,7 +1887,7 @@ def test_a_key_typed_at_a_terminal_is_not_echoed_and_the_answer_follows(host):
         # Typed only once the wrapper says echo is off.
         assert b"it is not shown" in process.stderr.readline()
         assert not termios.tcgetattr(terminal)[3] & termios.ECHO
-        os.write(controller, b"typed-key\n\x04yes\n")
+        os.write(controller, b"typed-key\n\x04")
         _, errors = process.communicate(timeout=20)
         assert process.returncode == 0, errors
         assert termios.tcgetattr(terminal)[3] & termios.ECHO
@@ -1886,7 +1901,7 @@ def test_a_key_typed_at_a_terminal_is_not_echoed_and_the_answer_follows(host):
                 break
             shown += chunk
         assert b"typed-key" not in shown
-        assert host.stdin() == preamble() + key_line(b"typed-key\n") + b"yes\n"
+        assert host.stdin() == preamble() + key_line(b"typed-key\n")
     finally:
         os.close(terminal)
         os.close(controller)
@@ -1991,7 +2006,7 @@ def test_a_key_pasted_after_the_command_ended_never_reaches_the_shell(host, tmp_
     # The command reads only the preamble, then refuses.
     host.environment["FAKE_DOCKER_LINES"] = "1"
     with interactive_shell(host, tmp_path) as controller:
-        command = " ".join([str(WRAPPER), *REPLACE, "--secret-stdin"])
+        command = " ".join([str(WRAPPER), *REPLACE, *KEY_STDIN])
         os.write(controller, command.encode() + b"\n")
         shown = read_terminal_until(controller, b"the key is discarded")
         assert b'"denied"' in shown
@@ -2055,7 +2070,7 @@ def test_a_paste_over_the_limit_never_reaches_the_shell(host, tmp_path):
     pasted = line * 200
     assert len(line) == 720 and len(pasted) > MAX_FILE_BYTES + 1
     with interactive_shell(host, tmp_path) as controller:
-        command = " ".join([str(WRAPPER), *REPLACE, "--secret-stdin"])
+        command = " ".join([str(WRAPPER), *REPLACE, *KEY_STDIN])
         os.write(controller, command.encode() + b"\n")
         shown = read_terminal_until(controller, b"it is not shown")
         typing = paste(controller, [line] * 200)
@@ -2082,7 +2097,7 @@ def test_a_key_file_that_cannot_be_read_is_named(host, tmp_path):
     stub.write_text(f'#!/bin/sh\n[ "$1" = -c ] && exit 1\nexec {real} "$@"\n')
     stub.chmod(0o755)
     path = key_file(tmp_path)
-    result = host.run(*REPLACE, "--secret-file", str(path), "--yes")
+    result = host.run(*REPLACE, *key_from(path))
     assert result.returncode == 2, result.stderr
     assert f"pk-admin: {path} could not be read".encode() in result.stderr
     assert no_work_left(host)
@@ -2099,7 +2114,7 @@ def test_a_quit_while_a_key_is_typed_restores_echo_and_cleans_up(host):
     controller, terminal = pty.openpty()
     try:
         process = subprocess.Popen(
-            [str(WRAPPER), *REPLACE, "--secret-stdin"],
+            [str(WRAPPER), *REPLACE, *KEY_STDIN],
             env=host.environment,
             stdin=terminal,
             stdout=subprocess.PIPE,
@@ -2143,7 +2158,7 @@ def test_a_run_with_a_key_dumps_no_core(host, tmp_path):
         '#!/usr/bin/env bash\nulimit -c > "$FAKE_DOCKER_ARGS"\ncat >/dev/null\n'
     )
     result = subprocess.run(
-        [str(WRAPPER), *REPLACE, "--secret-file", str(key_file(tmp_path)), "--yes"],
+        [str(WRAPPER), *REPLACE, *key_from(key_file(tmp_path))],
         env=host.environment,
         capture_output=True,
         check=False,
@@ -2154,12 +2169,14 @@ def test_a_run_with_a_key_dumps_no_core(host, tmp_path):
     assert Path(host.environment["FAKE_DOCKER_ARGS"]).read_text() == "0\n"
 
 
-# The Backup encryption key's steps (ADM-11 PR 10): the new public key and
-# the proof code reach the command the same way, on their own tagged lines.
+# The Backup encryption key's steps through ``post --secret`` (#2779): the
+# new public key and the proof code reach the command the same way, on
+# their own tagged lines.
 # A public key as cat stewardship-backup.pub prints it (#2548).
 PUBLIC_KEY = public_pem(private_key()).encode("ascii")
-CHALLENGE = ("integration", "backup-key", "challenge")
-PREVIEW = ("integration", "backup-key", "preview", "--intent", "i")
+BACKUP_KEY = ("post", "integration_settings", "--arg", "target=backup_key")
+CHALLENGE = (*BACKUP_KEY, "--form", "backup-key-form")
+PREVIEW = (*BACKUP_KEY, "--form", "backup-key-proof")
 
 
 def tagged_line(tag, value):
@@ -2170,15 +2187,14 @@ def tagged_line(tag, value):
 
 
 def test_a_public_key_file_is_sent_on_its_own_line(host, tmp_path):
-    """The container sees --public-key-stdin, never the path or the key."""
+    """The container sees public_key=-, never the path or the key."""
     host.answer({"ok": True})
     host.session()
     path = key_file(tmp_path, PUBLIC_KEY)
-    result = host.run(*CHALLENGE, "--public-key-file", str(path))
+    result = host.run(*CHALLENGE, "--secret", f"public_key={path}")
     assert result.returncode == 0, result.stderr
     calls = host.calls()
-    assert "--public-key-stdin" in calls and "--public-key-file" not in calls
-    assert str(path) not in calls
+    assert "public_key=-" in calls and not any(str(path) in a for a in calls)
     assert not any(PUBLIC_KEY.strip().decode() in a for a in calls)
     assert host.stdin() == preamble() + tagged_line(
         b"pk-admin-public-key/1", PUBLIC_KEY
@@ -2187,32 +2203,32 @@ def test_a_public_key_file_is_sent_on_its_own_line(host, tmp_path):
 
 
 def test_a_piped_code_needs_no_yes(host):
-    """The preview does not prompt, so its piped code is sent as given."""
+    """A post does not prompt, so its piped code is sent as given."""
     host.answer({"ok": True})
     host.session()
-    result = host.run(*PREVIEW, "--code-stdin", stdin=b"3f9a0c27b1d45e88\n")
+    result = host.run(*PREVIEW, "--secret", "code=-", stdin=b"3f9a0c27b1d45e88\n")
     assert result.returncode == 0, result.stderr
-    assert "--code-stdin" in host.calls()
+    assert "code=-" in host.calls()
     assert host.stdin() == preamble() + tagged_line(
         b"pk-admin-proof/1", b"3f9a0c27b1d45e88\n"
     )
 
 
 def test_a_code_file_is_sent_and_an_oversized_one_refused(host, tmp_path):
-    """--code-file becomes --code-stdin; over the page's field limit is
-    refused before anything runs."""
+    """code=PATH becomes code=-; over the page's field limit is refused
+    before anything runs."""
     host.answer({"ok": True})
     host.session()
     path = key_file(tmp_path, b"3F9A 0C27 B1D4 5E88\n")
-    result = host.run(*PREVIEW, "--code-file", str(path))
+    result = host.run(*PREVIEW, "--secret", f"code={path}")
     assert result.returncode == 0, result.stderr
     calls = host.calls()
-    assert "--code-stdin" in calls and str(path) not in calls
+    assert "code=-" in calls and not any(str(path) in a for a in calls)
     assert host.stdin() == preamble() + tagged_line(
         b"pk-admin-proof/1", b"3F9A 0C27 B1D4 5E88\n"
     )
     path.write_bytes(b"A" * 201)
-    result = host.run(*PREVIEW, "--code-file", str(path))
+    result = host.run(*PREVIEW, "--secret", f"code={path}")
     assert result.returncode == 2 and b"limit" in result.stderr
 
 
@@ -2244,7 +2260,7 @@ def test_a_private_key_file_is_refused_before_anything_is_sent(host, tmp_path, v
     admitted-key list's words and code, and nothing runs."""
     host.session()
     path = key_file(tmp_path, value)
-    result = host.run(*CHALLENGE, "--public-key-file", str(path))
+    result = host.run(*CHALLENGE, "--secret", f"public_key={path}")
     assert result.returncode == 2
     assert host.calls() is None
     errors = result.stderr.decode()
@@ -2265,7 +2281,7 @@ def test_a_private_key_file_named_like_an_option_is_refused_too(
     path = key_file(tmp_path, private_pem(private_key()).encode("ascii"))
     path = path.rename(tmp_path / "-private.key")
     monkeypatch.chdir(tmp_path)
-    result = host.run(*CHALLENGE, "--public-key-file", path.name)
+    result = host.run(*CHALLENGE, "--secret", f"public_key={path.name}")
     assert result.returncode == 2
     assert host.calls() is None
     assert "key_private" in result.stderr.decode()
@@ -2282,7 +2298,7 @@ def test_an_oversized_public_key_file_is_sent_cut_for_the_command_to_refuse(
     value = PUBLIC_KEY * 30
     assert len(value) > 16385
     path = key_file(tmp_path, value)
-    result = host.run(*CHALLENGE, "--public-key-file", str(path))
+    result = host.run(*CHALLENGE, "--secret", f"public_key={path}")
     assert result.returncode == 0, result.stderr
     assert host.stdin() == preamble() + tagged_line(
         b"pk-admin-public-key/1", value[:16385]
@@ -2301,21 +2317,19 @@ def test_the_wrappers_field_limit_is_the_pages():
     "arguments",
     [
         (*CHALLENGE, "--public-key-stdin"),
-        (*CHALLENGE, "--code-stdin"),
-        (*CHALLENGE, "--secret-stdin", "--yes"),
-        (*CHALLENGE, "--public-key-file=/k"),
-        (*CHALLENGE, "--public-key-file"),
-        (*PREVIEW, "--public-key-file", "/k"),
-        (*PREVIEW, "--code-stdin", "--code-file", "/k"),
-        (*REPLACE, "--code-stdin", "--yes"),
-        (*REPLACE, "--public-key-file", "/k", "--yes"),
+        (*CHALLENGE, "--secret", "public_key=-"),
+        (*CHALLENGE, "--public-key-file", "/k"),
+        (*CHALLENGE, "--secret", "public_key"),
+        (*PREVIEW, "--code-stdin"),
+        (*PREVIEW, "--secret", "code=-", "--secret", "code=/k"),
+        ("integration", "backup-key", "preview", "--intent", "i", "--code-file", "/k"),
         ("integration", "backup-key", "confirm", "--token", "-", "--code-stdin"),
     ],
 )
 def test_misused_backup_key_options_are_refused(host, arguments):
-    """Each value goes only to its own command, once, from a path or (the
-    code only) standard input; the container's --public-key-stdin is not
-    the operator's to give."""
+    """Each value goes only with ``post --secret``, once, from a path or
+    (the code only) standard input; the retired commands' options, and the
+    container's own --public-key-stdin, are refused (#2779)."""
     host.session()
     result = host.run(*arguments, stdin=b"x\n")
     assert result.returncode == 2, result.stderr
@@ -2332,7 +2346,7 @@ def test_a_code_typed_at_a_terminal_is_not_echoed(host):
     controller, terminal = pty.openpty()
     try:
         process = subprocess.Popen(
-            [str(WRAPPER), *PREVIEW, "--code-stdin"],
+            [str(WRAPPER), *PREVIEW, "--secret", "code=-"],
             env=host.environment,
             stdin=terminal,
             stdout=subprocess.PIPE,

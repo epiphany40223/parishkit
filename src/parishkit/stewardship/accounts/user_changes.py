@@ -1,7 +1,6 @@
 """Users-page changes as minimal configuration patches, decided by pure code.
 
-The Users page (#952 slice 5) and ``pk-admin users preview`` both describe a
-change as a list of entries, the command line's change document:
+The Users page (#952 slice 5) describes a change as a list of entries:
 
 - ``{"email", "name", "role"}`` adds a user (``role`` defaults to Ministry
   leader; ``name`` may be left out only where a default is supplied);

@@ -890,7 +890,7 @@ class StewardshipAdapter(SessionAdapter):
         a textarea for Google Workspace's service-account JSON, so it is
         declared here rather than read from its type), and the Backup
         encryption key change's public key and proof code. The host
-        wrapper's ``secret_row`` names the same tags and limits (a test
+        wrapper's ``secret_field_row`` names the same tags and limits (a test
         keeps them equal).
         """
         from .accounts import backup_key, key_files

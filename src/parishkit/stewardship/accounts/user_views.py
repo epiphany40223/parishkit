@@ -150,8 +150,7 @@ class UserForm(AdminForm):
     """New and Edit user's three fields; Edit's Email is shown, not posted.
 
     Only shape is checked here: ``plan_changes`` decides everything else
-    (a valid, new address, a usable Name, the last-Administrator guard), so
-    the page and ``pk-admin users preview`` cannot disagree.
+    (a valid, new address, a usable Name, the last-Administrator guard).
     """
 
     # Required in the browser too, so the shared page script marks an empty

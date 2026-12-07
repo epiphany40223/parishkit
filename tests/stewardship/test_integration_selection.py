@@ -214,7 +214,7 @@ def test_reference_format_adds_only_slack_with_its_first_key():
 
 def test_finish_switching_is_a_privileged_confirm(monkeypatch):
     """Finish switching's Apply is an integration change, privileged like the
-    page's other confirm and ``pk-admin integration key finish-switching``."""
+    page's other confirm."""
     from types import SimpleNamespace
 
     from parishkit.stewardship.accounts import integration_selection_views as views

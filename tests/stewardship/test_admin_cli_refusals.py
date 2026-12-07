@@ -287,18 +287,6 @@ def test_an_unknown_campaign_settings_key_is_counted_not_named(monkeypatch, writ
     }
 
 
-def test_an_unknown_integration_setting_is_counted_not_named(monkeypatch, written):
-    """``settings.<key>`` for a key the integration's settings do not have."""
-    from parishkit.stewardship.admin_integration_changes import parse_settings
-
-    error = raised(
-        lambda: parse_settings(
-            json.dumps({"settings": {"tok3nvalue": "x"}}), "parishsoft"
-        )
-    )
-    assert recorded_context(monkeypatch, written, error) == unexpected(1)
-
-
 def test_an_unknown_schedule_id_is_counted_not_named(monkeypatch, written):
     """``schedules.<id>`` for ids no saved schedule has, of either shape."""
     from parishkit.stewardship.admin_changes import form_data

@@ -13,15 +13,12 @@ from argparse import Namespace
 import pytest
 
 from parishkit.stewardship import (
-    admin_backup_key,
     admin_changes,
     admin_cli,
     admin_delivery_control,
     admin_followup,
     admin_go_live,
     admin_history,
-    admin_integration_changes,
-    admin_integration_keys,
     admin_pledges,
     admin_report_emails,
     admin_roster_tick,
@@ -55,12 +52,6 @@ ROLE_FIRST = {
     "report-email confirm": None,
     "census resolve": Capability.VIEW_CENSUS,
     "history remove": None,
-    "integration confirm": None,
-    "integration key finish-switching": None,
-    # A settings page's Save with a new key: before the key line is read.
-    "integration key replace": None,
-    # The Backup encryption key page's Confirm.
-    "integration backup-key confirm": None,
     # Pause and resume mail's Confirm (PR 7b, #463).
     "send confirm": None,
     # The Mail queue's Stop this send Confirm (#531).
@@ -125,12 +116,6 @@ LATER = (
     (admin_tests, "families_count"),
     (admin_report_emails, "send_now_lines"),
     (family_maintenance, "clean_message"),
-    (admin_integration_changes, "applied_settings"),
-    (admin_integration_changes, "prompt_lines"),
-    (admin_integration_keys, "finish_prompt_lines"),
-    (admin_cli, "read_secret"),
-    (admin_integration_keys, "review_replacement"),
-    (admin_backup_key, "prompt_lines"),
     (admin_delivery_control, "confirm_prompt_lines"),
     (admin_delivery_control, "confirm_control"),
     (admin_go_live, "start_prompt_lines"),
@@ -188,9 +173,8 @@ def test_the_role_is_checked_before_any_input_lookup_or_prompt(name, monkeypatch
     for module, attribute in LATER:
         monkeypatch.setattr(module, attribute, unexpected)
     with pytest.raises(PermissionError):
-        # A command whose preview prompts for nothing (``users email-leaders``)
-        # prompts only with ``--confirm --token``; the other options are the
-        # usage check's, which runs before the role check.
+        # The options a prompting command's usage check reads (``--confirm
+        # --token``), which runs before the role check.
         arguments = Namespace(confirm=True, token="-", all=False, email=[])
         handler(name)(arguments, None, Untouchable(), {"caller": None})
     assert calls == [(True, ROLE_FIRST[name])]

@@ -90,14 +90,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "artwork show",
         "artwork remove-preview",
         "artwork remove",
-        "integration preview",
-        "integration confirm",
-        "integration key finish-switching-preview",
-        "integration key finish-switching",
-        "integration key replace",
-        "integration backup-key challenge",
-        "integration backup-key preview",
-        "integration backup-key confirm",
         "workgroup show",
         "workgroup preview",
         "workgroup confirm",
@@ -200,11 +192,9 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "export pledges",
         "pledges decide",
     }
-    # The users commands (#952), in the users group (PR 11): the reads of
-    # slice 2, the changes of slice 5 and the leaders import of slice 6.
+    # The commands of PR 11's group: the Ministry follow-up queue and its
+    # neighbours (the users commands it began with are retired, #2779).
     users = {
-        "users preview",
-        "users confirm",
         # The Ministry follow-up queue (PR 11a).
         "followup list",
         "followup show",
@@ -277,9 +267,8 @@ def test_the_catalog_lists_every_command_with_its_flags():
             if name in go_live
             else 3
         )
-        # Only the chosen-Family send, the code and financial exports and an
-        # integration settings change need a recent
-        # sign-in on their pages.
+        # Only the chosen-Family send, the code and financial exports and
+        # the other privileged actions need a recent sign-in on their pages.
         assert entry["fresh_gated"] == (
             name
             in {
@@ -290,10 +279,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
                 "export postal",
                 "export family-timeline",
                 "export archive",
-                "integration confirm",
-                "integration key finish-switching",
-                "integration key replace",
-                "integration backup-key confirm",
                 "send confirm",
                 # The Mail queue's Stop this send (#531).
                 "send stop-confirm",
@@ -399,14 +384,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         assert entries[name]["watch"] == (
             name in {"task show", "mail queue", "go-live progress"}
         )
-    # The Users page's changes (#952 slice 5): a full-scope preview that
-    # changes nothing, and a confirm that records its own event.
-    preview, confirmed = entries["users preview"], entries["users confirm"]
-    assert preview["scope"] == confirmed["scope"] == "full"
-    assert not preview["changes_state"] and preview["audit_event"] is None
-    assert confirmed["changes_state"]
-    assert confirmed["audit_event"] == "admin_cmd_users_confirm"
-    assert preview["result_fields"][-1] == "preview"
     assert entries["task list"]["audit_event"] == "background_viewed"
     assert entries["send history"]["audit_event"] == "delivery_viewed"
     # The pages record no view event, so neither do these reads.
@@ -919,7 +896,6 @@ def test_every_state_change_has_a_registered_described_event():
         # the Family's value anyway (#1434).
         "admin_cmd_census_edit",
         "admin_cmd_census_resolve_conflict",
-        "admin_cmd_users_confirm",
         # The Ministry follow-up queue's Save and bulk outcome (PR 11a).
         "admin_cmd_followup_update",
         "admin_cmd_followup_bulk",
@@ -927,10 +903,6 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_history_confirm",
         "admin_cmd_history_remove",
         "admin_cmd_artwork_remove",
-        "admin_cmd_integration_confirm",
-        "admin_cmd_integration_key_finish_switching",
-        "admin_cmd_integration_key_replace",
-        "admin_cmd_integration_backup_key_confirm",
         # The roster tick and information follow-up (PR 11b).
         "admin_cmd_followup_roster_entered",
         "admin_cmd_followup_roster_bulk",

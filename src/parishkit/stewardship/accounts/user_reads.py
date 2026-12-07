@@ -110,10 +110,9 @@ def user_list(records, identities):
     highest role and no Name. Deny rules, hosted-domain rules and Ministry
     assignments are not users; the upgrade preview lists a domain rule's
     people. Rows come in address order; the caller sorts them. ``id`` is the
-    user's opaque record ID, which Edit user's address and ``users preview``
-    name. ``identities`` lists the recorded Google identities of the
-    address in ID order, each ``{"id", "disabled"}``, which ``users list``
-    prints.
+    user's opaque record ID, which Edit user's address names.
+    ``identities`` lists the recorded Google identities of the address in
+    ID order, each ``{"id", "disabled"}``.
     """
     latest, known = {}, {}
     for identity in identities:

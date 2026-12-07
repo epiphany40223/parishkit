@@ -58,9 +58,7 @@ source-form`` (in ``admin_source_form``), ``report data-to-fix`` (in
 and ``content confirm`` (PR 10, in
 ``admin_content``; their ``--edit`` mode, #1873, is the content editor's
 Review and Apply, reading its fields from standard input after the
-preamble), ``integration key replace`` (PR 10, in ``admin_integration_keys``), which
-takes a key from the host wrapper on the line after the preamble,
-and ``campaign shares`` (PR 10, in ``admin_settings``). A
+preamble) and ``campaign shares`` (PR 10, in ``admin_settings``). A
 command that streams a file (``logs export``, ``export census``,
 ``export limitations``, ``export roster``, ``export pledges``, ``followup
 export`` and ``export download --stream``) writes the file's bytes, and nothing else,
@@ -1594,233 +1592,6 @@ def content_history(args, preamble, runtime, context):
     return read_content_history(context["caller"], runtime, args.revision)
 
 
-def integration_preview(args, preamble, runtime, context):
-    """Review a change to, or the removal of, an integration's settings (PR 10).
-
-    ``--refresh-schedule`` (ParishSoft's refresh schedule, #632) goes with
-    or instead of ``--changes``, never with ``--remove``; only one of them
-    may read standard input.
-    """
-    from .admin_integration_changes import CHANGES_LIMIT, preview_integration
-
-    schedule = args.refresh_schedule
-    if args.remove and schedule is not None:
-        raise UsageError("--refresh-schedule does not go with --remove.")
-    if not args.remove and args.changes is None and schedule is None:
-        raise UsageError("Give --changes, --refresh-schedule or --remove.")
-    if args.changes == "-" and schedule == "-":
-        raise UsageError("Only one input may be read from standard input.")
-    return preview_integration(
-        context["caller"],
-        runtime,
-        args.target,
-        expected_version=args.expected_version,
-        changes=(
-            None
-            if args.changes is None
-            else _input(args.changes, context, CHANGES_LIMIT)
-        ),
-        remove=args.remove,
-        refresh_schedule=(
-            None if schedule is None else _input(schedule, context, CHANGES_LIMIT)
-        ),
-    )
-
-
-def integration_confirm(args, preamble, runtime, context):
-    """Apply a reviewed integration settings change (PR 10).
-
-    The page's Apply is privileged (#547), so this always prompts,
-    naming the integration and the settings the review changes (never their
-    values), after checking the Administrator role and then the token's
-    signature, and before any transaction.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_integration_changes import (
-        applied_settings,
-        confirm_integration,
-        prompt_lines,
-    )
-
-    # The role first (#1339): Staff is denied before any read or prompt
-    # could say whether the integration has a reviewed change.
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    applied = applied_settings(runtime, args.target)
-    confirm(context, prompt_lines(args.target, token, applied))
-    return confirm_integration(
-        context["caller"], runtime, args.target, token=token, context=context
-    )
-
-
-def integration_key_finish_switching_preview(args, preamble, runtime, context):
-    """Review Finish switching to an integration's new key (PR 10)."""
-    from .admin_integration_keys import preview_finish
-
-    return preview_finish(context["caller"], runtime, args.target)
-
-
-def integration_key_finish_switching(args, preamble, runtime, context):
-    """Finish switching an integration to its new key (PR 10).
-
-    The switch is privileged (#547), so this always prompts, naming
-    the integration and the settings the switch also changes (never their
-    values), after checking the Administrator role and then the token's
-    signature, and before any transaction.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_integration_keys import confirm_finish, finish_prompt_lines
-
-    # The role first (#1339): Staff is denied before any read or prompt
-    # could say whether the integration has a key change.
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(context, finish_prompt_lines(runtime, args.target, token))
-    return confirm_finish(
-        context["caller"], runtime, args.target, token=token, context=context
-    )
-
-
-# The tags of the line after the preamble that carries a key, a backup
-# public key or a backup key proof code: the host wrapper's --secret-file
-# or --secret-stdin, --public-key-file, and --code-file or --code-stdin send
-# it as base64 (its secret_row table names the same tags).
-SECRET_TAG = "pk-admin-secret/1"
-PUBLIC_KEY_TAG = "pk-admin-public-key/1"
-PROOF_TAG = "pk-admin-proof/1"
-
-
-def read_secret(stream, *, tag=SECRET_TAG, size=None):
-    """Read the tagged line the host wrapper sends after the preamble.
-
-    One line, ``<tag> <base64>``: the wrapper pipes the file or standard
-    input through ``head -c`` (the page's limit plus one byte) and
-    ``base64``, so the value is never an argument, a variable or a file. A
-    missing, overlong or malformed line is a usage error (exit 2) that names
-    no part of it. ``size`` is the page's limit in bytes (by default an
-    integration key's, 128 KiB). Returns the decoded bytes; the caller
-    checks their size and encoding. Nothing of the line is logged or kept.
-    """
-    import base64
-    import binascii
-
-    from .accounts.key_files import MAX_FILE_BYTES
-
-    prefix = f"{tag} ".encode("ascii")
-    size = MAX_FILE_BYTES if size is None else size
-    # Base64 of one byte over the limit, the most the wrapper ever sends.
-    limit = len(prefix) + 4 * -(-(size + 1) // 3) + 1
-    raw = stream.readline(limit + 1)
-    if len(raw) > limit or not raw.endswith(b"\n") or not raw.startswith(prefix):
-        raise UsageError("The line after the preamble is missing or malformed.")
-    try:
-        return base64.b64decode(raw[len(prefix) : -1], validate=True)
-    except (binascii.Error, ValueError):
-        raise UsageError("The line after the preamble is malformed.") from None
-
-
-def integration_key_replace(args, preamble, runtime, context):
-    """Replace an integration's key, as its settings page's Save with a key.
-
-    The role first (#1339), so Staff is denied before the key is read.
-    Then the key line, the page's checks in one snapshot, the prompt
-    naming the integration and the settings saved with it (never a value
-    or the key), and the page's own staging. ``--yes`` answers the prompt;
-    the wrapper requires it when the key itself came on standard input.
-    """
-    from .admin_integration_changes import parse_settings
-    from .admin_integration_keys import (
-        key_text,
-        replace_key,
-        replace_prompt_lines,
-        review_replacement,
-    )
-
-    _role_first(context, runtime)
-    key = key_text(read_secret(context["stdin"]))
-    fields = {} if args.changes is None else parse_settings(args.changes, args.target)
-    review = review_replacement(
-        context["caller"],
-        runtime,
-        args.target,
-        expected_version=args.expected_version,
-        fields=fields,
-        key=key,
-    )
-    confirm(context, replace_prompt_lines(review))
-    try:
-        return replace_key(
-            context["caller"],
-            runtime,
-            args.target,
-            expected_version=args.expected_version,
-            fields=fields,
-            key=key,
-            context=context,
-        )
-    finally:
-        del key
-
-
-def integration_backup_key_challenge(args, preamble, runtime, context):
-    """Check a new backup public key and make a proof challenge to it.
-
-    The role first (#1339), so Staff is denied before the key line is read.
-    The host wrapper's ``--public-key-file`` sends the key after the
-    preamble; it is never an argument.
-    """
-    from .accounts.backup_key import MAX_KEY_TEXT
-    from .admin_backup_key import challenge, line_text
-
-    _role_first(context, runtime)
-    # Not the key limit itself (#2548): the parser looks for a private key,
-    # PEM or bare base64, in the whole text before the length, so the
-    # command reads up to MAX_KEY_TEXT and the one byte over it the wrapper
-    # may send. An overlong public key is then key_too_long, as on the page.
-    raw = read_secret(context["stdin"], tag=PUBLIC_KEY_TAG, size=MAX_KEY_TEXT)
-    return challenge(
-        context["caller"],
-        runtime,
-        line_text(raw, "public_key", limit=MAX_KEY_TEXT + 1),
-    )
-
-
-def integration_backup_key_preview(args, preamble, runtime, context):
-    """Check the code the openssl command printed and review the key change.
-
-    The role first (#1339); the code comes from the host wrapper's
-    ``--code-file`` or ``--code-stdin`` after the preamble.
-    """
-    from .admin_backup_key import FIELD_LIMIT, line_text, preview
-
-    _role_first(context, runtime)
-    raw = read_secret(context["stdin"], tag=PROOF_TAG, size=FIELD_LIMIT)
-    return preview(
-        context["caller"],
-        runtime,
-        intent=args.intent,
-        code=line_text(raw, "code"),
-    )
-
-
-def integration_backup_key_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed backup encryption key change (PR 10).
-
-    The page's Confirm is a privileged action, so this always prompts,
-    naming the old and new fingerprints as the page's review shows them,
-    after checking the Administrator role and the token (signature, expiry,
-    owner and settings version), and before any transaction.
-    """
-    from .admin_backup_key import confirm as confirm_key
-    from .admin_backup_key import prompt_lines
-    from .admin_changes import TOKEN_LIMIT
-
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(context, prompt_lines(context["caller"], runtime, token))
-    return confirm_key(context["caller"], runtime, token=token, context=context)
-
-
 def workgroup_show(args, preamble, runtime, context):
     """The current campaign's No-reminders WorkGroup (PR 10)."""
     from .admin_workgroup import read_workgroup
@@ -3023,30 +2794,6 @@ def delivery_bounce_report(args, preamble, runtime, context):
     )
 
 
-def users_preview(args, preamble, runtime, context):
-    """Review a change to Admin portal users (#952 slice 5)."""
-    from .admin_users import CHANGES_LIMIT, preview_users
-
-    return preview_users(
-        context["caller"],
-        runtime,
-        expected_version=args.expected_version,
-        changes=_input(args.changes, context, CHANGES_LIMIT),
-    )
-
-
-def users_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed user change as a configuration request (#952)."""
-    from .admin_users import TOKEN_LIMIT, confirm_users
-
-    return confirm_users(
-        context["caller"],
-        runtime,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
-
-
 def _uuid(value):
     """A canonical UUID option value; anything else is a usage error."""
     from uuid import UUID
@@ -3470,135 +3217,6 @@ def _content_show_options(parser):
         "--default",
         action="store_true",
         help="print the slot's default text instead; nothing changes",
-    )
-
-
-# The integration targets, spelled out because the parser is built before
-# Django is set up: every settings page but the Backup encryption key's.
-INTEGRATION_SHOW_TARGETS = (
-    "parishsoft",
-    "google_workspace",
-    "email",
-    "slack",
-    "backup",
-)
-
-
-def _integration_preview_options(parser):
-    """Options of ``integration preview``: the integration, version and change."""
-    parser.add_argument("target", choices=INTEGRATION_SHOW_TARGETS, metavar="TARGET")
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the settings version (the settings page's base_digest)",
-    )
-    change = parser.add_mutually_exclusive_group()
-    change.add_argument(
-        "--changes",
-        help="the settings change as JSON, or - to read it from standard input",
-    )
-    change.add_argument(
-        "--remove",
-        action="store_true",
-        help="review removing the integration (Slack or off-site backups)",
-    )
-    parser.add_argument(
-        "--refresh-schedule",
-        help="ParishSoft's refresh schedule as YAML or JSON in the stored "
-        "refresh_rules shape, or - to read it from standard input",
-    )
-
-
-def _integration_confirm_options(parser):
-    """Options of ``integration confirm``: the integration and the token."""
-    parser.add_argument("target", choices=INTEGRATION_SHOW_TARGETS, metavar="TARGET")
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from integration preview, or - for standard input "
-        "(needs --yes)",
-    )
-
-
-# The integrations whose key the settings pages replace; a test keeps them
-# equal to ``admin_integration_keys.KEY_TARGETS``.
-INTEGRATION_KEY_TARGETS = ("parishsoft", "google_workspace", "slack")
-
-
-def _integration_key_target_options(parser):
-    """Options of ``integration key finish-switching-preview``: the integration."""
-    parser.add_argument("target", choices=INTEGRATION_KEY_TARGETS, metavar="TARGET")
-
-
-def _integration_key_finish_options(parser):
-    """Options of ``integration key finish-switching``: the integration and token."""
-    parser.add_argument("target", choices=INTEGRATION_KEY_TARGETS, metavar="TARGET")
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from integration key finish-switching-preview, or - "
-        "for standard input (needs --yes)",
-    )
-
-
-def _integration_key_replace_options(parser):
-    """Options of ``integration key replace``: the integration, version, key."""
-    parser.add_argument("target", choices=INTEGRATION_KEY_TARGETS, metavar="TARGET")
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the settings version (the settings page's base_digest)",
-    )
-    parser.add_argument(
-        "--changes",
-        help="settings saved with the key, as integration preview's JSON "
-        "document (not -: standard input carries the key)",
-    )
-    parser.add_argument(
-        "--secret-stdin",
-        action="store_true",
-        required=True,
-        help="read the key from the line after the preamble, which the host "
-        "wrapper's --secret-file PATH or --secret-stdin sends",
-    )
-
-
-def _integration_backup_key_challenge_options(parser):
-    """Options of ``integration backup-key challenge``: the key's line."""
-    parser.add_argument(
-        "--public-key-stdin",
-        action="store_true",
-        required=True,
-        help="read the new public key from the line after the preamble, which "
-        "the host wrapper's --public-key-file PATH sends",
-    )
-
-
-def _integration_backup_key_preview_options(parser):
-    """Options of ``integration backup-key preview``: the intent and code."""
-    parser.add_argument(
-        "--intent",
-        required=True,
-        help="the intent integration backup-key challenge printed",
-    )
-    parser.add_argument(
-        "--code-stdin",
-        action="store_true",
-        required=True,
-        help="read the code from the line after the preamble, which the host "
-        "wrapper's --code-file PATH or --code-stdin sends",
-    )
-
-
-def _integration_backup_key_confirm_options(parser):
-    """Options of ``integration backup-key confirm``: the token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from integration backup-key preview, or - for "
-        "standard input (needs --yes)",
     )
 
 
@@ -4560,21 +4178,6 @@ def _sessions_options(parser):
     )
 
 
-def _users_preview_options(parser):
-    """Options of ``users preview``: the users' version and the change."""
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the users' version (the Portal users page's base_digest)",
-    )
-    parser.add_argument(
-        "--changes",
-        required=True,
-        help="the change document as JSON, or - to read it from standard input",
-    )
-
-
 def _workgroup_preview_options(parser):
     """Options of ``workgroup preview``: the new name or --clear, and the version."""
     choice = parser.add_mutually_exclusive_group(required=True)
@@ -4649,15 +4252,6 @@ def _campaign_create_options(parser):
         "--token",
         required=True,
         help="preview.token from campaign create-preview, or - for standard input",
-    )
-
-
-def _users_confirm_options(parser):
-    """Options of ``users confirm``: the preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from users preview, or - for standard input",
     )
 
 
@@ -5750,137 +5344,6 @@ def _artwork_specs():
     )
 
 
-def _integration_specs():
-    """The Integrations pages' changes that stay as commands for now.
-
-    A settings page's Save and Remove are ``integration preview`` and
-    ``integration confirm`` (``admin_integration_changes``): full scope, as
-    the page's posts record activity; ``integration confirm`` is privileged
-    (#547) and prompts; the preview records nothing. Finish switching is
-    ``integration key finish-switching-preview`` and ``integration key
-    finish-switching`` (``admin_integration_keys``), the confirmation
-    privileged and prompting. ``integration key replace`` is a settings
-    page's Save with a new key (full scope, privileged and prompting); the
-    host wrapper sends the key after the preamble, never as an argument.
-    ``integration backup-key challenge``, ``preview`` and ``confirm`` are the
-    Backup encryption key page's steps (``admin_backup_key``): full scope;
-    the first two record nothing and take the public key or the proof code
-    from the wrapper after the preamble; the confirmation is privileged and
-    prompting. They stay until the pages' own path records the automation
-    ``policy_change`` notice these record (#2780); the Integrations pages'
-    reads and their other actions are retired in favour of ``pk-admin
-    get``/``post``.
-    """
-    from .admin_backup_key import (
-        BackupKeyChallenge,
-        BackupKeyConfirm,
-        BackupKeyPreview,
-    )
-    from .admin_integration_changes import IntegrationConfirm, IntegrationPreview
-    from .admin_integration_keys import (
-        FinishConfirm,
-        FinishPreview,
-        KeyReplacement,
-    )
-
-    return (
-        CommandSpec(
-            "integration preview",
-            "Review a change to an integration's settings, or its removal.",
-            integration_preview,
-            "full",
-            False,
-            IntegrationPreview.field_names(),
-            10,
-            options=(_integration_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "integration confirm",
-            "Apply a reviewed change to an integration's settings.",
-            integration_confirm,
-            "full",
-            True,
-            IntegrationConfirm.field_names(),
-            10,
-            options=(_integration_confirm_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "integration key finish-switching-preview",
-            "Review finishing the switch to an integration's new key.",
-            integration_key_finish_switching_preview,
-            "full",
-            False,
-            FinishPreview.field_names(),
-            10,
-            options=(_integration_key_target_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "integration key finish-switching",
-            "Finish switching an integration to its new key.",
-            integration_key_finish_switching,
-            "full",
-            True,
-            FinishConfirm.field_names(),
-            10,
-            options=(_integration_key_finish_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "integration key replace",
-            "Replace an integration's key, or set Slack up with its first key.",
-            integration_key_replace,
-            "full",
-            True,
-            KeyReplacement.field_names(),
-            10,
-            options=(_integration_key_replace_options,),
-            fresh_gated=True,
-            prompts=True,
-            expected_version=True,
-        ),
-        CommandSpec(
-            "integration backup-key challenge",
-            "Check a new backup public key and make a proof challenge to it.",
-            integration_backup_key_challenge,
-            "full",
-            False,
-            BackupKeyChallenge.field_names(),
-            10,
-            options=(_integration_backup_key_challenge_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "integration backup-key preview",
-            "Check the proof code and review the backup key change.",
-            integration_backup_key_preview,
-            "full",
-            False,
-            BackupKeyPreview.field_names(),
-            10,
-            options=(_integration_backup_key_preview_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "integration backup-key confirm",
-            "Replace the backup encryption key with the proved new key.",
-            integration_backup_key_confirm,
-            "full",
-            True,
-            BackupKeyConfirm.field_names(),
-            10,
-            options=(_integration_backup_key_confirm_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-    )
-
-
 def _history_specs():
     """Past campaigns (#1018): the archive import, the page's actions.
 
@@ -6560,43 +6023,6 @@ def _report_specs():
             DataToFixReport.field_names(),
             8,
             audit_event="data_to_fix_viewed",
-        ),
-    )
-
-
-def _users_specs():
-    """The users commands (#952), in the users group (ADM-11 PR 11).
-
-    ``users preview`` and ``users confirm`` change users as the Users page
-    does (slice 5) and need a full-scope session. They stay until the
-    pages' own path records the automation ``policy_change`` notice of a
-    high-impact change (#2780); the other users commands are retired in
-    favour of ``pk-admin get``/``post``.
-    """
-    from .admin_users import UsersConfirm, UsersPreview
-
-    return (
-        CommandSpec(
-            "users preview",
-            "Review a change to Admin portal users.",
-            users_preview,
-            "full",
-            False,
-            UsersPreview.field_names(),
-            11,
-            options=(_users_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "users confirm",
-            "Confirm a reviewed change to Admin portal users.",
-            users_confirm,
-            "full",
-            True,
-            UsersConfirm.field_names(),
-            11,
-            options=(_users_confirm_options,),
         ),
     )
 
@@ -8037,11 +7463,9 @@ COMMANDS = (
     + _share_specs()
     + _operation_specs()
     + _report_specs()
-    + _users_specs()
     + _followup_specs()
     + _history_specs()
     + _artwork_specs()
-    + _integration_specs()
     + _followup_more_specs()
     + _followup_export_specs()
     + _worklist_specs()
@@ -8852,9 +8276,6 @@ def main(argv=None, *, stdin=None, stdout=None, stderr=None):
             raise UsageError("The timeout is 1 to 600 seconds.")
         if args.command_name in {"content preview", "content confirm"}:
             _check_content_usage(args)
-        if args.command_name == "integration key replace" and args.changes == "-":
-            # Standard input carries the key (and the prompt's answer).
-            raise UsageError("Give --changes as JSON; standard input holds the key.")
         if hasattr(args, "watch"):
             # --timeout belongs to --watch; alone it would silently do nothing.
             if args.watch is None:

@@ -4,9 +4,8 @@ When a new key is installed but its automatic switch did not finish, the
 integration's settings page offers **Finish switching to the new key**,
 which reviews and applies the switch in the page's review dialog (#1568):
 ``review_finish`` is its Review and ``confirm_finish`` its Apply, both
-reached through ``integration_views.integration_settings``. ``pk-admin
-integration key finish-switching-preview`` and ``finish-switching`` share
-``_selection``, ``_changes`` and the salt.
+reached through ``integration_views.integration_settings``, and through
+``pk-admin post`` of those forms.
 """
 
 from uuid import UUID, uuid4
@@ -116,8 +115,7 @@ def _changes(configuration, patch):
     Shown in the switch's confirmation, so an Administrator sees exactly what else
     the switch saves besides the key (normally nothing, or the Slack channel
     or mailbox the key was checked against). ``field`` is the setting's
-    stored name, which ``pk-admin integration key finish-switching-preview``
-    prints.
+    stored name.
     """
     item = patch[0]
     records = integration_records(configuration.active_configuration.canonical_document)
@@ -142,9 +140,9 @@ def _changes(configuration, patch):
 def _locked():
     """The dialog's refusal of a switch to another ParishSoft organization.
 
-    Shown in the review dialog (#1492, #1568), in the words ``pk-admin
-    integration key finish-switching`` shares (``organization_fixed``,
-    #1554): the organization is chosen once, in setup.
+    Shown in the review dialog (#1492, #1568), in the shared words
+    (``organization_fixed``, #1554): the organization is chosen once, in
+    setup.
     """
     from parishkit.stewardship.source.organization_names import organization_fixed
 
@@ -251,7 +249,8 @@ def confirm_finish(request, service, actor, target):
     a switch that would now change the loaded ParishSoft organization is
     refused in the dialog. The answer is the change's status, which the
     dialog follows until it is applied. It is a privileged confirm, like
-    the page's other one and ``pk-admin integration key finish-switching``.
+    the page's other one, and a policy change (an automation session's
+    records the ``policy_change`` notice, #2779).
     """
     if request.FILES:
         raise ValueError("Credential selection accepts no files.")

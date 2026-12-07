@@ -279,7 +279,7 @@ def test_open_forms_hand_off_is_excluded_as_returning_a_secret():
 
 def test_secret_fields_are_declared_on_real_routes_with_the_pages_limits():
     """The key and the backup key's public key and code take only --secret,
-    under the tags and limits the host wrapper's secret_row names (AUTO-R-011;
+    under the tags and limits the host wrapper's secret_field_row names (AUTO-R-011;
     the spec's "Secret replacement")."""
     from parishkit.stewardship.accounts import backup_key, key_files
 

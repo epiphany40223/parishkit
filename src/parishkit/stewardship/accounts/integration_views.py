@@ -568,8 +568,7 @@ def _inline_credential_form(
 def sign_key_intent(configuration, actor_id, target):
     """A fresh signed request identity for one new key (request-free).
 
-    The settings page draws it in its new-key field and ``pk-admin
-    integration key replace`` signs one per run: it fixes the secret
+    The settings page draws it in its new-key field: it fixes the secret
     request's and staging's identities and the configuration it was drawn
     against. The target's installer must have published its handoff;
     otherwise ``IntegrationUnavailable``.
@@ -796,8 +795,7 @@ def key_intent(configuration, actor, target, form, credential):
     forms. A version other than the applied one raises ``StaleRecordError``;
     an intent older than an hour, altered or signed for another
     Administrator or integration is refused (``BadSignature`` or
-    ``PermissionError``). The page's Save with a key and ``pk-admin
-    integration key replace`` share it.
+    ``PermissionError``).
     """
     if form.cleaned_data["base_digest"] != configuration.active_configuration.digest:
         raise StaleRecordError("Reload integration settings.")
@@ -823,16 +821,14 @@ def stage_key(
     form,
     credential,
     intent,
-    attach=None,
 ):
     """Seal the new key and queue its selection with the form's settings.
 
-    Request-free, so the page's Save with a key and ``pk-admin integration
-    key replace`` stage it identically through ``save_credential``: sealed
+    The page's Save with a key stages it through ``save_credential``: sealed
     for the target's installer, staged under the SQL intake guard, then the
-    selection request (with ``attach`` in its transaction). Returns the
-    secret request's id. The plain key is taken out of the form's cleaned
-    data and dropped here; it is never returned, logged or stored.
+    selection request. Returns the secret request's id. The plain key is
+    taken out of the form's cleaned data and dropped here; it is never
+    returned, logged or stored.
     """
     from .key_files import MAX_FILE_BYTES
 
@@ -852,7 +848,6 @@ def stage_key(
             value=value,
             record=record,
             settings=settings,
-            attach=attach,
         )
     finally:
         del value
@@ -861,14 +856,13 @@ def stage_key(
 def review_settings(service, actor, configuration, target, form):
     """The settings page's review of a bound ``form``, or None with its refusal.
 
-    Request-free, so the page's Save and ``pk-admin integration preview``
-    share it. A form that does not validate, or whose settings are the
+    Request-free. A form that does not validate, or whose settings are the
     applied ones ("No settings have changed."), carries its refusal and
     returns None; a form whose version is not the applied one raises
     ``StaleRecordError``; a resulting document the configuration refuses
     raises ``ConfigError`` (from ``build_candidate``). Otherwise it returns
     the stored settings ``before`` and ``after``, the ``patch`` and the
-    signed ``preview`` the page's Apply (and ``integration confirm``) takes.
+    signed ``preview`` the page's Apply takes.
     """
     if not form.is_valid():
         return None
@@ -1021,8 +1015,7 @@ def _shown(field, value):
 def review_removal(service, actor, configuration, target):
     """The settings page's review of removing ``target``: its signed preview.
 
-    Request-free, so the page's Remove and ``pk-admin integration preview
-    --remove`` share it. An integration that cannot be removed, or is not
+    Request-free. An integration that cannot be removed, or is not
     set up, raises ``LookupError`` (the page's 404); a removal the schema
     would refuse raises ``ConfigError``, now rather than at confirmation.
     """
