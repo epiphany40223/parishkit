@@ -115,7 +115,7 @@ pk-admin whoami
 pk-admin sessions
 pk-admin commands
 pk-admin --session ops whoami
-pk-admin status
+pk-admin get index
 ```
 
 The session is `--session NAME`, else `PK_ADMIN_SESSION`, else the only file
@@ -276,15 +276,24 @@ v1 [manual restore](../plans/stewardship/v1-launch.md#manual-restore-for-v1-repl
 These read what the matching Admin page shows, as counts, states,
 identifiers and UTC instants only: no Family names, email addresses, codes
 or other personal data. A read-only session can run every one of them. Each
-records the same view event in System logs as its page (`status` the home
-page's, `task list` and `task show` Background work's, `mail queue` and
-`send history` Sent mail's, `system health` System health's);
-`schedule show`, `go-live readiness` and `go-live progress` record none,
-like their pages. `system health` needs an Administrator's session, as its
-page does.
+records the same view event in System logs as its page (`task list` and
+`task show` Background work's, `mail queue` and `send history` Sent
+mail's); `schedule show`, `go-live readiness` and `go-live progress` record
+none, like their pages.
+
+Home and System health are read as pages
+([pages and forms](#pages-and-forms-pages-get-post-and-help)):
+`pk-admin get index`, and `pk-admin get system_health --out FILE` (it shows
+personal data, so only to a file and from a full-scope session; add
+`--watch 60` to follow it; the page always updates itself, so such a watch
+runs until its `--timeout`, exit 7, and is for following, not for waiting
+until the system is healthy). System health's actions (Take a backup now,
+Accept this change once, Turn off debug logging and Allow debug logging
+again) are its forms, posted with `pk-admin post system_health`; each
+confirmation is privileged, so it needs `--yes`. The `status` and
+`system health` commands and those actions' commands are retired (#2780).
 
 ```sh
-pk-admin status
 pk-admin task list --state failed --size 20
 pk-admin task show TASK_ID --watch 5
 pk-admin mail queue --watch 10
@@ -292,31 +301,12 @@ pk-admin send history
 pk-admin schedule show
 pk-admin go-live readiness
 pk-admin go-live progress --watch 30
-pk-admin system health --watch 60
 ```
 
 Each command's `result` member holds the fields below. Instants are UTC
 ISO 8601 strings, identifiers are UUID strings, and enumerations are the
 stored values (for example `queued`, `initial`, `production`). A section
 your roles would not show on the page is `null`.
-
-### `status`
-
-| Field | What it holds |
-| --- | --- |
-| `as_of`, `mode` | When it was read; `testing` or `production` |
-| `campaign` | The current campaign's `id`, `name`, `state`, `version`, `starts_at`, `ends_at` and `delivery_paused`, or `null` |
-| `source` | The last ParishSoft refresh: `refreshed_at` (when the current snapshot was promoted), the last full refresh's success, failure (with `full_failed_task_id`) and `full_running`, `frequency`, `next_full_at`; the [data age and connection](../specs/stewardship/operations/spec.md#parishsoft-data-age-and-connection): `full_started_at`, `data_as_of`, `connection` (`failing`, `not_checked`, `working` or `unknown`) with `connection_at`; `overdue_full_at`, the due time of the first scheduled full refresh since the last one started that has not yet run (`null` when none is due), `out_of_date` when it is more than `source_stale_seconds` late with `late_minutes`, and `held_for_send` when a bulk Family send is holding it within the send's allowance, with `resume_at` (when it runs at the latest) or `catching_up` (the send ended or the resume point passed) |
-| `next_mail` | The next Family mail's `kind` and `due_at` |
-| `families` | Counts: `active` and `eligible`, both the campaign Families (those the campaign's Families rule selects; `active` is the same set `go-live` reports under that key, #2331), `responded` (every campaign row with a response, including Families that have since left the campaign) and `eligible_responded` (the campaign Families with a response) |
-| `unreachable_families` | Families no mail can reach (a count) |
-| `offsite_backup` | The off-site copy's `state` (`uploaded`, `failed`, `disabled`, `none` or `unset`), `at`, `last_copy_at` and `set_name` |
-| `unfinished_keys` | Integrations with a new key not yet switched to, by `target` |
-| `ministry_catalog` | Counts of recent catalog `refreshes`, `missing` and `retired` Ministries |
-| `security_events`, `automation_notices` | How many are unacknowledged for you |
-| `recent_failures` | Tasks failed in the last day: `id`, `type`, `updated_at` |
-| `tasks` | Background work counts by state, `active`, `delivery_unknown` (uncertain campaign emails in both modes, archived campaigns too), and the status bar's two Not sure it arrived — review needed counts: `delivery_review` in the operating `mode` and `delivery_review_other` in the other mode (each what Sent mail lists for `--state needs_review` in that mode) |
-| `presence` | `count`: Families on the portal now |
 
 ### `task list` and `task show TASK_ID`
 
@@ -507,138 +497,6 @@ Administrator's token is exit 1 (`denied`) before any prompt.
 Each action records `admin_cmd_go_live_<verb>` in System logs beside the
 page's own events.
 
-### `system health`
-
-The [System health](../specs/stewardship/admin-portal/spec.md#system-health)
-page as a document: `problems` (each `kind`, its `severity`, `error` or
-`warning`, the `tiles` that show it in page order, the `subjects` it is
-about, each a `service`, `process` and `target`, and the time `at` its
-sentence states; a condition in several processes is one problem, which
-the page may split between two tiles, so its `severity` is the worse of
-the two), the
-`processes` with their state, version and mail sender state,
-`missing_services`, `versions`, `schema_current`, the reasons Family email
-waits (`delivery_paused`, `links_missing`, `planning_held`, `retry_waiting` in the
-operating `mode` and `retry_waiting_other` in the other mode), the 24-hour
-send count `daily_sent`, the `daily_limit` Family email stops at and
-`daily_resume_at`, when that count falls below the limit again (null while
-it is below), the open `incidents`, the ParishSoft `refresh` outcome, a refused load's
-`refused_counts`, the newest backup and the `offsite` copy's state, and
-the newest debug-off switch (`debug_switch`: `set_at`, and `cleared_at` and
-`cleared_by` once cleared, or null when none was ever set), and the
-one-time acceptance of the refusal shown (`drop_acceptance`: `id`,
-`created_at`, `expires_at` and `live`, or null while it has none). The
-pause's reason and who paused it, who set the debug-off switch, who
-accepted a change, and the page's sentences, are not in it.
-
-### `system backup-now`
-
-System health's **Take a backup now**. It needs a full-scope session and
-always prompts (or takes `--yes`), showing the page's preview: when the
-last backup finished and its size, whether it will also be copied off-site,
-that it follows the usual retention, and that it waits while a Family email
-send is in progress. It is refused (exit 1, `stale_version`) while a
-request is waiting or running or a restore is under review. It is a
-privileged ([fresh-gated](#confirmations)) action, so System logs record
-`automation_fresh_gate` beside it. `--request-key UUID` (a version 4 UUID,
-written to standard error when not given) names the request, so a repeat
-returns the first one (`created` false). It prints `request_id`, `created`,
-`status` (as the Backups panel words it; `waiting` until the server's
-five-minute check picks it up) and `created_at`, and records
-`backup_requested` and `admin_cmd_system_backup_now`. Follow it with
-`system health --watch 60` (`backup_request`).
-
-```text
-pk-admin system backup-now
-```
-
-### `system refresh-accept-preview` and `system refresh-accept`
-
-System health's **Accept this change once**, for a full ParishSoft refresh
-refused because counts fell too far, after checking in ParishSoft that the
-change is real (the
-[launch runbooks](stewardship-launch-runbooks.md#accepting-a-large-parishsoft-change)
-describe when). Both need a full-scope session.
-`system refresh-accept-preview` changes and records nothing; it prints the
-refusal's `attempt_id` and `refused_at`, every recorded count (`measure`,
-`before`, `after`, `limit_percent`, `failed`; counts only), `examples` (the
-page's example Families for each failing count, as Family DUIDs only, never
-names; look their names up in ParishSoft or on the page) and
-`preview.token`, the page's signed binding, valid for 15 minutes and for
-this Administrator only. It is refused (exit 1, `stale_version`) while the
-newest refusal cannot be accepted: none is shown, it was accepted already
-(live or lapsed), or the load had no Families or no Members.
-
-`system refresh-accept --token TOKEN` accepts that refusal. It always
-prompts (or takes `--yes`) with the counts that fell too far and the page's
-tick box, "I checked this in ParishSoft, and the change is real". It is a
-privileged ([fresh-gated](#confirmations)) action, so System logs record
-`automation_fresh_gate` beside it. It records the acceptance (the token's
-key names it, so a repeat returns the first, `created` false), asks for a
-full refresh as **Refresh now** does, and records `source_drop_accepted`
-and `admin_cmd_system_refresh_accept`. Like the page, it also acknowledges
-that refusal's own entry in the critical-problems banner
-(`critical_events_acknowledged`, with the acceptance as its subject), so
-`events list` no longer lists it; other entries stay. It prints
-`acceptance_id`, `created`, `created_at`, `expires_at`, `live` and
-`task_root_id` (the requested full refresh's root task, or null when it
-could not be requested; the next full refresh uses the acceptance anyway).
-A refusal that changed since the preview, an expired token or another
-acceptance already given is exit 1, `stale_version`: review again. With
-`--token -` the token is read from standard input, which then cannot answer
-the prompt, so add `--yes`. Follow it with `system health --watch 60`
-(`drop_acceptance` and `refresh`).
-
-```text
-pk-admin system refresh-accept-preview
-pk-admin system refresh-accept --token TOKEN
-```
-
-### `system debug-off`
-
-System health's **Turn off debug logging**: it sets the debug-off switch,
-which turns debug logging off in every service within about a minute, until
-the server operator clears it offline (`pk-stewardship debug-off-clear`, in
-the [deployment
-runbook](stewardship-deployment-runbook.md#turn-off-debug-logging-530)). It
-needs a full-scope session and always prompts (or takes `--yes`), showing
-the page's preview: the services with debug logging on, that lines already
-written stay in the logs, that the server's setting still says on, and that
-only the server operator clears the switch. It is refused (exit 1,
-`stale_version`) while the switch is set. It is a privileged
-([fresh-gated](#confirmations)) action, so System logs record
-`automation_fresh_gate` beside it. `--request-key UUID` (a version 4 UUID,
-written to standard error when not given) names the switch, so a repeat
-returns the first one (`created` false). It prints `switch_id`, `created`,
-`set_at` and `active` (whether that switch is still set), and records
-`debug_logging_turned_off` and `admin_cmd_system_debug_off`. Follow it with
-`system health --watch 60` (each process's `debug_logging`).
-
-```text
-pk-admin system debug-off
-```
-
-### `system debug-allow`
-
-System health's **Allow debug logging again**, in Testing only: it clears
-the debug-off switch, so services started with `PARISHKIT_DEBUG_LOGGING=1`
-log in debug form again within about a minute. It needs a full-scope
-session and always prompts (or takes `--yes`), showing the page's preview:
-when the switch was set, and that it never turns debug logging on in a
-service started without it. It is refused (exit 1, `denied`) in Production,
-where only the server operator clears the switch, and (exit 1,
-`stale_version`) while no switch is set. It is a privileged
-([fresh-gated](#confirmations)) action, so System logs record
-`automation_fresh_gate` beside it. `--switch UUID` names the switch to
-clear (by default the one set now), so a repeat naming a switch you already
-cleared returns it (`created` false). It prints `switch_id`, `created` and
-`cleared_at`, and records `debug_logging_allowed` and
-`admin_cmd_system_debug_allow`.
-
-```text
-pk-admin system debug-allow
-```
-
 ### `system mail-clear-preview` and `system mail-clear`
 
 System health's **Clear the halt**, in the Mail tile,
@@ -676,8 +534,8 @@ two); if the fault is still there, sending halts again under a new halt. A halt 
 since the preview, an expired token, a mailbox check that no longer
 allows it or an email that became `delivery_unknown` is exit 1,
 `stale_version`: review again. With `--token -` the token is read from
-standard input, so add `--yes`. Follow it with `system health --watch 60`
-(the mail senders).
+standard input, so add `--yes`. Follow it with
+`pk-admin get system_health --watch 60 --out FILE` (the mail senders).
 
 ```text
 pk-admin system mail-clear-preview
@@ -686,16 +544,11 @@ pk-admin system mail-clear --token TOKEN
 
 ### Watching and errors
 
-`--watch SECONDS` (2 to 300) on `task show`, `mail queue`,
-`go-live progress` and `system health` prints one document per poll,
-`final` false until the last. It stops with exit 0 once the task has
-finished, once nothing is queued and no send is in progress or about to
-start, once System
-health lists no problem except those waiting cannot clear (off-site copies
-not set up, `offsite_missing`, and a requested backup that failed, did not
-finish or was never picked up, `backup_request_failed`: the
-`WAIT_CANNOT_CLEAR` set in `parishkit.stewardship.system_health`), or once
-Production preparation is complete,
+`--watch SECONDS` (2 to 300) on `task show`, `mail queue` and
+`go-live progress` prints one document per poll, `final` false until the
+last. It stops with exit 0 once the task has finished, once nothing is
+queued and no send is in progress or about to start, or once Production
+preparation is complete,
 absent or its task has stopped (a failed task waits for the page's retry,
 and `retry_available` says so). It stops with exit 7 and the last state
 after `--timeout` seconds (default and maximum three hours;
@@ -1200,67 +1053,6 @@ waiting, or no Family left is exit 1 (`stale_version`); another
 Administrator's is `denied`. Repeating a confirmed token returns the same
 request with `created` false and records nothing.
 
-## Hosted files
-
-`files list` is the **Hosted files** page's library: the files that pages
-and emails link to or show, and where each is used. Like the page, it
-needs an Administrator; a session of any scope may run it, and it records
-nothing in System logs, as opening the page records nothing.
-
-```sh
-pk-admin files list
-```
-
-It prints `count` and `total_bytes` (the library's totals), `max_files`
-and `max_bytes` (its limits), and `files`, sorted by placeholder name, as
-the page sorts by default:
-
-| Field | What it holds |
-| --- | --- |
-| `id` | The file's id |
-| `name` | The uploaded file name |
-| `slug` | The placeholder name |
-| `placeholder` | The placeholder that pages and emails use, such as `{{ file.ministry-guide }}` |
-| `image_tag` | For an image, the page's ready-to-copy image tag; empty for a document |
-| `type` | The stored type: `pdf`, `docx`, `xlsx`, `pptx`, `png` or `jpeg` |
-| `width`, `height` | An image's size in pixels; null for a document |
-| `size` | The size in bytes |
-| `link` | The file's public link |
-| `missing` | Whether the stored copy is gone from the server (the page's Missing) |
-| `uses` | Where it is used: `source` (`content`, `pending_change` or `unsent_mail`) and the page's `description` |
-
-Anyone with a file's link can open the file, as the page says. A
-library that cannot be read now (the server's file storage is not
-configured) is exit 3 (`unavailable`). Uploading files stays on the page
-for now.
-
-`files delete` and `files rename` are the page's **Delete** and **Edit**.
-Each needs a full-scope session and an Administrator. Each works only on a file that nothing uses: a file in
-use is exit 1 (`invalid`), with `error.fields` naming where it is used, in
-the page's words, and nothing changes.
-
-```sh
-pk-admin files delete FILE_ID [FILE_ID ...]
-pk-admin files rename FILE_ID --slug new-name
-```
-
-`files delete` takes one to 100 file ids from `files list` and deletes them
-all or none. A deletion cannot be undone, so it names the files and asks
-you to type `yes` (or pass `--yes`). It prints `deleted` and
-`already_deleted`: an id with no file left counts as already deleted, so
-repeating a deletion is safe. A busy library is exit 3 (`unavailable`);
-retry. System logs show the page's `hosted_file_deleted` for each file and
-the command's `admin_cmd_files_delete`.
-
-`files rename` changes the file's placeholder name; its link never changes.
-It does not ask for confirmation, as the page does not. A name that is not
-lowercase letters, digits and single hyphens (up to 64 characters), or that
-another file uses, is exit 1 (`invalid`) with the page's message for the
-`slug` field; an id with no file is exit 1 (`not_available`). It prints
-`changed` and the `file`, as `files list` prints it. Renaming to the
-current name changes nothing; otherwise System logs show the page's
-`hosted_file_slug_changed` and the command's `admin_cmd_files_rename`.
-
 ## Pages and emails
 
 `content list` is the **Pages and emails** page's list for the current
@@ -1351,7 +1143,7 @@ pk-admin content preview --delete ID [--delete ID ...] \
 | `version`, `campaign_id` | The configuration version the deletion was built against, and the current campaign |
 | `deleting` | Each email being deleted: `id`, `slot` (its mail type) and `subject` |
 | `preview.token` | What `content confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`content confirm`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`content confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
 
 An email a schedule still sends, the confirmation email, an id the
 campaign does not hold, or the same id twice is exit 1 (`invalid`), with
@@ -1412,7 +1204,7 @@ keep typed text). With `clear` true, give no `subject`, `html`,
 | `edit.before`, `edit.after` | The fictional sample of the current and the proposed content: `subject`, `html` and `text`, or null when empty |
 | `edit.schedules` | The schedules the new text switches at once, in sending order: `id`, `kind`, `name` (as Dates and mail schedules names it, such as Reminder 2), `subject`, `due_at` (its send time), `sent` (true when it already sent: it switches too, but Families who got it are not sent it again) and `stopped` (true when its send was stopped: it switches too but stays stopped; Send to the rest, `send rest-preview` and `send rest-confirm`, then sends the new text to the Families the stop skipped) |
 | `preview.token` | What `content confirm --edit --token` takes, valid for fifteen minutes |
-| `created`, `request` (`content confirm`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`content confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
 
 A value the editor refuses (an unknown placeholder, a missing subject, a
 field the editor does not have, a wrong type) is exit 1 (`invalid`), with
@@ -1451,8 +1243,8 @@ the wording is the page's and may change. With no current campaign,
 Uploading images stays on the page.
 
 `artwork remove-preview` and `artwork remove` are the page's **Remove
-this image** and its **Apply**, as `parish preview` and `parish confirm`
-are for the parish profile. They need a full-scope session and name the
+this image** and its **Apply**, as `schedule preview` and `schedule
+confirm` are for schedules. They need a full-scope session and name the
 slot, as `artwork show` lists it. Nothing changes until `artwork remove`;
 the slot then shows no image until a new one is uploaded on the page.
 A slot whose upload is unavailable can still be removed.
@@ -1469,7 +1261,7 @@ pk-admin artwork remove-preview banner --expected-version "$VERSION" |
 | `campaign_id`, `slot`, `name` | The current campaign, and the slot and its label on the page |
 | `image` | The image being removed, as `artwork show` prints it (null if its stored image is missing) |
 | `preview.token` | What `artwork remove --token` takes for the same slot, valid for fifteen minutes |
-| `created`, `request` (`artwork remove`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`artwork remove`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
 
 A slot with no image, or no current campaign, is exit 1
 (`not_available`). A version that is no longer current, or an expired
@@ -1500,8 +1292,8 @@ pk-admin workgroup show
 | `excluding_from` | The WorkGroup `excluding` was read from when it is not `name` (a rename waiting for a refresh); otherwise null, and always null for a set kept from a refresh that did not find its WorkGroup |
 
 `workgroup preview` and `workgroup confirm` are the page's **Review
-changes** and **Apply changes**, as `parish preview` and `parish
-confirm` are for the parish profile. They need a full-scope session.
+changes** and **Apply changes**, as `schedule preview` and `schedule
+confirm` are for schedules. They need a full-scope session.
 Give the new name with `--name`, as ParishSoft shows it (capital letters
 and spaces at the ends do not matter), or `--clear` to name none, so
 every campaign Family that has not responded gets the Reminders. A blank
@@ -1528,7 +1320,7 @@ pk-admin workgroup preview --name "Active: Stewardship 2027" \
 | `version`, `campaign_id` (`workgroup preview`) | The version the change was reviewed against, and the current campaign |
 | `before`, `after` | The WorkGroup now and the one proposed (null for none) |
 | `preview.token` | What `workgroup confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`workgroup confirm`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`workgroup confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
 
 The same name again, or a name the page refuses (too long), is exit 1
 (`invalid`). A version that is no longer current, or an expired token,
@@ -1558,12 +1350,12 @@ pk-admin campaign show
 | `settings` | Each setting by the page's form field name: `name`, `year_label`, `timezone`, `start_date`, `end_date`, the module boxes `census`, `ministry` and `financial_enabled`, `ministry_duids`, `ministry_leader_roles`, the commitment period (`financial_start`, `financial_end`, `fund_duids`, the Pledge funds; it must start after `end_date`) and the comparison period (`comparison_start`, `comparison_end`, `comparison_fund_duids`), and `additional_information` |
 
 `campaign preview` and `campaign confirm` are the page's **Review
-changes** and **Apply changes**, as `parish preview` and `parish
-confirm` are for the parish profile. They need a full-scope session.
+changes** and **Apply changes**, as `schedule preview` and `schedule
+confirm` are for schedules. They need a full-scope session.
 `--changes` is a JSON document shaped like `settings`, with only the
 settings to change; every other setting keeps its saved value. Check
 boxes are `true` or `false`, the Ministry, fund and leader role lists
-JSON arrays (Ministries by the DUID `ministries list` prints, funds by
+JSON arrays (Ministries by their ParishSoft DUID, funds by
 their ParishSoft DUID), dates `YYYY-MM-DD`, and `year_label` may be null. Nothing
 changes until `campaign confirm`. A commitment period start on or before
 `end_date` is exit 1 (`invalid`) at `campaign.financial_start`.
@@ -1597,7 +1389,7 @@ change there, as the page sends it to Dates and mail schedules.
 | `ministries` | For Ministries, those to add and to remove (each with its `duid`, `name` and counts of what it touches) and `open_forms`, the Families with a form open now; otherwise null |
 | `notes` | The page's notes, such as what a later end date means for Families |
 | `preview.token` | What `campaign confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`campaign confirm`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`campaign confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
 
 No change, a value the page refuses, or Ministries given with another
 change is exit 1 (`invalid`), naming the setting where the page does
@@ -1626,12 +1418,14 @@ A setting it leaves out takes the value the page's form starts with: the
 parish's time zone, Census and Additional information ticked, the default
 Ministry leader roles, and everything else blank, so give at least
 `name`, `start_date` and `end_date`. `--expected-version` is the
-configuration version `parish show` prints. Nothing changes until
+configuration version, the Parish settings page's `base_digest`. Nothing
+changes until
 `campaign create`. The retired `overlap_confirmed` is accepted and
 ignored, as for `campaign preview`.
 
 ```sh
-VERSION=$(pk-admin parish show | jq -r .result.version)
+VERSION=$(pk-admin get parish_settings |
+  jq -r '.forms[] | select(.id == "settings-form") | .hidden.base_digest')
 pk-admin campaign create-preview --expected-version "$VERSION" \
     --changes '{"campaign": {"name": "Stewardship 2028",
       "start_date": "2027-10-01", "end_date": "2027-11-30",
@@ -1645,7 +1439,7 @@ pk-admin campaign create-preview --expected-version "$VERSION" \
 | `settings` | Every setting as it was reviewed: the document over the form's starting values |
 | `content` | How many pages and emails the campaign starts with, in the default text |
 | `preview.token` | What `campaign create --token` takes, valid for fifteen minutes |
-| `created`, `request` (`campaign create`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`campaign create`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
 
 Once the request is applied, load the campaign's Families with `refresh
 start`, as the page's status offers. A value the page refuses is exit 1
@@ -1658,102 +1452,39 @@ with the same token returns the same request, even after the campaign
 exists. Copying a campaign has no command: an installation runs one campaign
 ([One campaign per installation](../specs/stewardship/spec.md#one-campaign-per-installation)).
 
-## Parish, Ministry, logo and Share option settings
+## Share option settings
 
-`parish show`, `ministries list`, `branding show` and `campaign shares`
-are the reads of **Parish settings**, **Ministries**, **Parish logos**
-and **Share options**. Like the pages, they need an Administrator; a
-session of any scope may run them, and they record nothing in System
-logs, as opening the pages records nothing. Each prints `version`, the
-applied configuration's version. Changing the parish profile is
-`parish preview` and `parish confirm`, and changing Share options is
-`campaign shares-preview` and `campaign shares-confirm` (both below),
-and changing the logos is `branding preview` and `branding confirm`
-([Parish logos](#parish-logos)).
+Parish settings, Ministries and Parish logos are read and changed as pages
+([pages and forms](#pages-and-forms-pages-get-post-and-help)):
+`pk-admin get parish_settings`, `pk-admin get ministries --out FILE` (with
+`tab=leaders` or `tab=by-ministry` for its Leaders tabs; the page shows
+people, so only to a file and from a full-scope session) and
+`pk-admin get branding_settings`, then `pk-admin post` of their forms
+(Parish settings' Save and its review's Apply; Parish logos' upload with
+the image as `logo=@PATH`, and its review's Apply). The `parish`,
+`ministries` and `branding` commands are retired (#2780).
+
+`campaign shares` is the read of **Share options**. Like the page, it
+needs an Administrator; a session of any scope may run it, and it records
+nothing in System logs, as opening the page records nothing. It prints
+`version`, the applied configuration's version.
 
 ```sh
-pk-admin parish show
-pk-admin ministries list
-pk-admin branding show
 pk-admin campaign shares [--campaign ID]
 ```
 
 | Field | What it holds |
 | --- | --- |
-| `parish` (`parish show`) | The profile the page's editor shows: `name`, `website`, `timezone`, `phone` (stored as `+1` and ten digits), `online_giving_url` (null when unset) and `date_format` |
-| `campaign_id` (`ministries list`) | The current campaign, or null without one |
-| `snapshot_id` | The ParishSoft data the Ministry catalog comes from |
-| `ministries` | Every Ministry, by name as on the page: its ParishSoft `duid`, `name` and `included` (in the current campaign) |
-| `logos` | The current logos the page shows, in the order `favicon`, `icon`, `menu`, `large`: `slot`, `id`, `width` and `height` (pixels), `size` (bytes) and `sha256` |
-| `campaign_id` (`campaign shares`) | The campaign, the current one unless `--campaign` names another |
+| `campaign_id` | The campaign, the current one unless `--campaign` names another |
 | `editable` | Whether the page would edit the options now: an unlocked current Testing draft that no background work holds, with the financial module |
 | `short_names_editable` | Whether the short labels can change now: wherever `editable` is true, and on a locked campaign, where nothing else can |
 | `financial` | Whether the campaign has the financial module |
 | `options` | Its Share options in order: `id`, `name` (the option's label), `short_name` (its short label for Admin tables and charts, empty when unset) and `free_text` |
 
-`ministries list` prints every Ministry, not one page of the table;
-filter it with `jq`. Without ParishSoft data for the configured
-organization, the page cannot show a catalog and `ministries list` is
-exit 3 (`unavailable`). Unlike the Share options page, which only edits
-and refuses a locked campaign, `campaign shares` reads a live or ended
-campaign's options too, with `editable` false. With no current campaign,
-or an unknown one, `campaign shares` is exit 1 (`not_available`).
-`branding show` prints the logos' stored facts, never their images.
-
-`ministries leaders` prints the Ministries page's **Leaders** tab, or with
-`--by-ministry` its **Leaders by Ministry** tab: every row, in the table's
-default order. Any session may run it, Administrators only. Each read is
-recorded in System logs (`ministry_leaders_listed`, with the number of
-leaders, never an address). The page's own downloads of the tabs (Export
-XLSX and Export CSV) hold the same rows.
-
-```sh
-pk-admin ministries leaders
-pk-admin ministries leaders --by-ministry
-```
-
-| `ministries leaders` field | What it holds |
-| --- | --- |
-| `version` | The applied configuration's version |
-| `campaign_id` | The current campaign |
-| `leaders` | Each leader: `name`, `member_duid` (null for a user who leads nothing), `email` (null for a leader with no usable email in ParishSoft), `role` (null for a leader who is not a user), `last_login` (null when never), `status` ("user, signed in", "user, not signed in yet", "not a user" or "no usable email") and the `ministries` they lead, by name; null with `--by-ministry` |
-| `ministries` | With `--by-ministry`, each Ministry of the campaign: `name`, its `leaders` (`name` and `status`) and `note` ("No leader in ParishSoft", "No leader with a usable email in ParishSoft" or "No leader is a user", as on the page; null otherwise); null without `--by-ministry` |
-
-With no current campaign that asks about Ministries, `ministries leaders`
-is exit 1 (`not_available`); when the leaders cannot be read, it is exit 3
-(`unavailable`).
-
-`parish preview` and `parish confirm` are the Parish settings page's
-**Review** and **Apply**, as `schedule preview` and `schedule confirm` are
-for schedules. They need a full-scope session. The change document has
-the shape of `parish show`'s `parish`, with only the fields to change; the
-others keep their values, and `"online_giving_url": null` removes the
-giving link. No other field may be null, and `date_format` must name a
-style. Type a telephone any common way; it is stored as `+1` and
-ten digits.
-
-```sh
-VERSION=$(pk-admin parish show | jq -r .result.version)
-pk-admin parish preview --expected-version "$VERSION" \
-  --changes '{"parish": {"phone": "(212) 555-1234"}}'
-pk-admin parish confirm --token TOKEN
-```
-
-| Field | What it holds |
-| --- | --- |
-| `version` (`parish preview`) | The configuration version the change was reviewed against |
-| `changes` | Each changed `field`, with its stored value `before` and `after` |
-| `notes` | The page's review notes, such as that a timezone change does not move existing campaigns |
-| `preview.token` | What `parish confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`parish confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
-
-A field the page refuses, a document that changes nothing, or an unknown
-field is exit 1 (`invalid`), with each problem in `error.fields`
-(`parish.phone`, or `parish` for the change as a whole). A version that is
-no longer current, or an expired token, is exit 1 (`stale_version`): read
-`parish show` again. `parish confirm` records `admin_cmd_parish_confirm`
-in System logs with the request; repeating it with the same token returns
-the same request.
+Unlike the Share options page, which only edits and refuses a locked
+campaign, `campaign shares` reads a live or ended campaign's options too,
+with `editable` false. With no current campaign, or an unknown one,
+`campaign shares` is exit 1 (`not_available`).
 
 `campaign shares-preview` and `campaign shares-confirm` are the Share
 options page's **Review** and **Apply**. They need a full-scope session
@@ -1793,7 +1524,7 @@ pk-admin campaign shares-preview --expected-version "$VERSION" \
 | `changes` | The page's review, one line per change: `label` (such as `Added`, `Removed`, `Label` or `Position of …`), `before` (null for an added or removed option) and `after` |
 | `options` | The list the change saves, in order: `id`, `name`, `short_name` and `free_text`; a new option's `id` is the one it will have |
 | `preview.token` | What `campaign shares-confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`campaign shares-confirm`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`campaign shares-confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
 
 A label the page refuses is exit 1 (`invalid`) at `options.<n>.name`, and
 a short label it refuses (too long, a placeholder, or the same as another
@@ -1811,107 +1542,39 @@ unknown one for `campaign shares-preview`, is exit 1 (`not_available`).
 with the request; repeating it with the same token returns the same
 request.
 
-## Parish logos
-
-`branding preview` and `branding confirm` are the **Parish logos** page's
-upload, with its review, and the review's **Apply**. They need a
-full-scope session. `branding preview` reads one PNG, JPEG or WebP image
-(up to 5 MB) from standard input: without `--size` it is the page's
-Basic mode, and the image is made into all four sizes; with `--size
-favicon`, `icon`, `menu` or `large` it is Advanced for that one size, and
-the other three keep their current images. To replace several sizes one by
-one, apply each before previewing the next. The preview stores the sizes
-it made, as the page's upload does, but nothing changes on the site until
-`branding confirm`.
-
-```sh
-VERSION=$(pk-admin branding show | jq -r .result.version)
-pk-admin branding preview - --expected-version "$VERSION" < logo.png > review.json
-jq .result.logos review.json
-pk-admin branding confirm --bundle "$(jq -r .result.bundle review.json)" \
-    --token "$(jq -r .result.preview.token review.json)"
-```
-
-| Field | What it holds |
-| --- | --- |
-| `version` (`branding preview`) | The configuration version the logos were made and reviewed against |
-| `bundle` | The uploaded logos, which `branding confirm --bundle` names |
-| `mode` | `basic` (one image for every size) or `advanced` (one size replaced) |
-| `logos` | Each size in the order `favicon`, `icon`, `menu`, `large`: `slot`, `name` (its label on the page), the new image's `id`, `width` and `height` (pixels), `size` (bytes) and `sha256`, and `changed`, whether this upload changes that size |
-| `preview.token` | What `branding confirm --token` takes with the same `--bundle`, valid for fifteen minutes |
-| `created`, `request` (`branding confirm`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
-
-An image the page refuses (too large, not a supported still image, or a
-size outside its rules) is exit 1 (`invalid`) at `branding.logo`, or
-`branding.<size>` with `--size`, in the page's words. A version that is
-no longer current, logos older than a day, or an expired token is exit 1
-(`stale_version`): read `branding show` and preview again. Uploaded logos
-belong to the session that uploaded them, as on the page: `branding
-confirm` applies only what the same `pk-admin` session's `branding
-preview` uploaded (at any time in the upload's day), never logos uploaded on the page or under another
-session, which are exit 1 (`not_available`). Another bundle's or an
-altered token is exit 1 (`invalid`). Logos never applied expire within a
-day, so previewing again is always safe. `branding preview` records
-`admin_cmd_branding_preview` in System logs and `branding confirm`
-records `admin_cmd_branding_confirm` with the request; repeating
-`branding confirm` with the same token returns the same request.
-
 ## Integrations
 
-`integration list`, `integration show` and `integration status` are the
-reads of **Integrations** and each integration's settings page. Like the
-pages, they need an Administrator; a session of any scope may run them, and
-they record nothing in System logs, as opening the pages records nothing.
-No key, key file or fingerprint is ever printed. `integration preview` and
-`integration confirm` save settings and remove an integration (see
-[Changing integration settings](#changing-integration-settings)), and
-`integration backup-probe` and `integration dismiss` are the pages' Test
-access and Dismiss (see
-[Checking the backup folder and dismissing a key change](#checking-the-backup-folder-and-dismissing-a-key-change)),
-and `integration key status` and the Finish switching commands follow a key
-change and finish switching to it (see
+The Integrations pages are read as pages
+([pages and forms](#pages-and-forms-pages-get-post-and-help)):
+`pk-admin get integrations`, `pk-admin get integration_settings
+target=TARGET` (`parishsoft`, `google_workspace`, `email`, `slack`,
+`backup` or `backup_key`) and `pk-admin get integration_status
+target=TARGET`, the status line a settings page follows while a key change
+or a backup folder check runs. To follow one, watch the settings page
+(`--watch 5`): it updates itself, so the watch runs until its `--timeout`
+(exit 7) rather than ending when nothing is pending. A settings
+page's form carries the applied configuration's version in its hidden
+`base_digest` field, which `--expected-version` below takes. Off-site
+backups' **Test access** is that page's form with `--submit action=test`, a
+key change line's **Dismiss** its own form, a ParishSoft refresh schedule
+change the settings form's Save (with `--yes` on its review's Apply), and
+the Backup encryption key page's "I opened the newest backup with the kept
+private key" its `backup-key-opened` form. The `integration list`,
+`show`, `status`, `schedule-preview`, `backup-probe`, `dismiss`, `key
+status` and `backup-key confirm-opened` commands are retired (#2780).
+
+The commands below stay for now, because only they leave the automation
+`policy_change` notice a Slack, key or backup key change must leave (#2780):
+`integration preview` and `integration confirm` save settings and remove an
+integration (see
+[Changing integration settings](#changing-integration-settings)), the
+Finish switching commands finish switching to a new key (see
 [Following a key change and finishing the switch](#following-a-key-change-and-finishing-the-switch)),
-and `integration schedule-preview` previews the ParishSoft refresh schedule
-(see [Previewing the refresh schedule](#previewing-the-refresh-schedule)),
-and `integration key replace` saves a new key (see
+`integration key replace` saves a new key (see
 [Replacing a key](#replacing-a-key)), and the `integration backup-key`
 commands replace the Backup encryption key (see
 [Replacing the backup encryption key](#replacing-the-backup-encryption-key)).
-
-```sh
-pk-admin integration list
-pk-admin integration show parishsoft
-pk-admin integration status slack --watch 5
-```
-
-`integration list` prints the configuration's `version` and, for each
-integration, its `target`, `name` and whether it is `configured`.
-
-`integration show TARGET` takes `parishsoft`, `google_workspace` (Google
-Workspace mail), `email` (Outgoing email addresses), `slack` or `backup`
-(Off-site backups); the Backup encryption key has its own commands (see
-[Replacing the backup encryption key](#replacing-the-backup-encryption-key)). Google
-Workspace mail or Outgoing email addresses not set up is exit 1
-(`not_available`), as the page finds nothing to show.
-
-| Field | What it holds |
-| --- | --- |
-| `version` | The applied configuration |
-| `target`, `name` | The integration and the page's name for it |
-| `configured` | Whether it is set up; Slack and Off-site backups are optional |
-| `removable` | Whether the page offers Remove (Slack and Off-site backups, once set up) |
-| `settings` | The saved settings the page shows, such as the ParishSoft organization ID (chosen in setup, read-only) and refresh schedule, the mailbox and addresses, the Slack channel or the Drive folder link; empty when not set up. ParishSoft's also carry `organization_name` beside `organization_id`, read-only: the name the latest full load recorded, or null until one records it ([#1554](https://github.com/epiphany40223/parishkit/issues/1554)) |
-| `refresh_schedule` | For ParishSoft, the refresh schedule as its editor shows it, in the shape `integration preview --refresh-schedule` takes (see [Changing the refresh schedule](#changing-the-refresh-schedule)); an older schedule is shown converted to rules; null otherwise |
-| `key` | For ParishSoft, Google Workspace mail and Slack, the latest key change line: `state` (`pending`, `updated`, `unselected` when Finish switching is needed, or `failed`), `at`, `message` and `request_id`; null when the page shows none |
-| `source` | For ParishSoft, the same refresh facts as `refresh status`'s `source`; null otherwise |
-| `offsite_backup` | For Off-site backups, the newest copy: `state`, `message`, `at`, `last_copy_at` and `set_name`; null otherwise |
-| `probe` | For Off-site backups, your latest Test access while the page still shows it: `state`, `message`, `at`, `folder_url`, `requested_at` and `saved_after`; null otherwise |
-
-`integration status TARGET` is the status line the page follows while a key
-change or a backup folder check runs, for `parishsoft`, `google_workspace`,
-`slack` and `backup`: `target`, `pending`, and `key` (or `offsite_backup` and
-`probe` for the backup), as `show` prints them. With `--watch SECONDS` it
-repeats until nothing is pending.
+No key, key file or fingerprint is ever printed.
 
 ### Changing integration settings
 
@@ -1922,7 +1585,6 @@ Administrator and a full-scope session. It is a privileged action, so
 page.
 
 ```sh
-pk-admin integration show email
 pk-admin integration preview email --expected-version VERSION \
     --changes '{"settings": {"reply_to": "office@example.org"}}'
 pk-admin integration confirm email --token TOKEN
@@ -1930,12 +1592,12 @@ pk-admin integration preview slack --expected-version VERSION --remove
 ```
 
 `--changes` is a JSON document (or `-` for standard input) with a
-`settings` object shaped like `integration show`'s: any of the page's
+`settings` object: any of the page's
 fields for that integration (`delegated_email`; `sender`, `sender_name`,
 `reply_to`; `channel_id`; `target`, the Drive folder link). ParishSoft's
 only editable setting is its refresh schedule (below): its
-`organization_id` is chosen once, in setup, so it may come back unchanged
-from `integration show`, and another value is exit 1 (`invalid`) at
+`organization_id` is chosen once, in setup, so it may come back unchanged,
+and another value is exit 1 (`invalid`) at
 `settings.organization_id` with the page's words ("The ParishSoft
 organization is Name (ID) and can't change after setup.",
 [#1554](https://github.com/epiphany40223/parishkit/issues/1554)). A field
@@ -1952,7 +1614,7 @@ The preview prints `version`, `target`, `name`, `removing`, `changes`
 (each `field` with its saved `before` and `after`) and `preview.token`; it
 changes nothing. The page's refusals are exit 1 (`invalid`) at
 `settings.<name>`, or at `settings` when nothing changed; a configuration
-changed since `integration show` is `stale_version`. `integration confirm`
+changed since the version you gave is `stale_version`. `integration confirm`
 takes the token (or one the page made: tokens belong to you, not to the
 browser or the command line), prompts with the integration and the names
 of the settings it changes (never their values), and records a configuration request, exactly
@@ -1969,11 +1631,10 @@ the same request and records nothing new.
 
 `integration preview parishsoft --refresh-schedule DOCUMENT` (or `-` for
 standard input) changes the ParishSoft refresh schedule, alone or with
-`--changes`. Start from `integration show parishsoft`'s `refresh_schedule`,
-edit it, and preview it:
+`--changes`. Write the schedule document (its shape is below), and preview
+it:
 
 ```sh
-pk-admin integration show parishsoft
 pk-admin integration preview parishsoft --expected-version VERSION \
     --refresh-schedule - < schedule.json
 pk-admin integration confirm parishsoft --token TOKEN
@@ -2020,75 +1681,6 @@ preview changes nothing. `integration confirm` prompts with the stored
 setting names that change (such as `refresh_rules`) and records the
 request as above; the new schedule applies when the request installs.
 
-#### Previewing the refresh schedule
-
-`integration schedule-preview` is the ParishSoft page's live check of its
-schedule editor: the next seven days of refreshes, the cost and the
-freshness line, without saving anything. Without an option it previews the
-applied schedule. With `--refresh-schedule DOCUMENT` (or `-` for standard
-input) it previews a proposed one, in the same document
-`integration preview` takes:
-
-```sh
-pk-admin integration schedule-preview
-pk-admin integration schedule-preview --refresh-schedule - < schedule.json
-```
-
-It needs an Administrator, in a session of any scope, and records nothing
-in System logs, as the page's check records nothing. A document of another
-shape, or one with a quick rule, is exit 1 (`invalid`) as for
-`integration preview`. The page's own problems are not refused: they are
-listed, and the command exits 0, so you can fix them and check again.
-
-| Field | What it holds |
-| --- | --- |
-| `version` | The applied configuration |
-| `timezone` | The zone the schedule's times are in |
-| `proposed` | Whether `--refresh-schedule` gave the schedule |
-| `changed` | Whether it differs from the applied schedule |
-| `schedule` | The checked schedule document; null while a row cannot be read |
-| `problems` | Each problem's `field` (`refresh_schedule.rules[N]`, `refresh_schedule.skips[N]` or `refresh_schedule`) and `message`, the page's words |
-| `blocking` | Whether the problems would stop this schedule from being saved; an unchanged schedule's never do |
-| `status` | The line beside the page's Save |
-| `preview` | The page's seven `days` (each `day`, `weekday`, `today`, `change` on a daylight-saving day, `counts`, and `times` with `text`, `struck`, `kind` and `due_at`), plus `line`, `summary`, `warning`, `freshness` and `estimated_windows`; null when there is nothing to preview |
-
-### Checking the backup folder and dismissing a key change
-
-`integration backup-probe` is the Off-site backups page's **Test access**:
-it asks for a check that off-site copies can be saved in a Google Drive
-folder, signing in as the Google Workspace mailbox user. Give a folder link
-with `--folder` to check it before saving it, or leave it out to check the
-saved folder. `integration dismiss` is a key change line's **Dismiss**: it
-hides a finished change's line (`updated` or `failed`) for every
-Administrator. Both need a full-scope session and an Administrator; neither
-asks for a confirmation, as on the pages.
-
-```sh
-pk-admin integration backup-probe --folder https://drive.google.com/drive/folders/FOLDER
-pk-admin integration status backup --watch 5
-pk-admin integration show parishsoft
-pk-admin integration dismiss parishsoft --request-id REQUEST_ID
-```
-
-`integration backup-probe` prints `pending` and `probe`, as `integration
-show backup` prints it, and records `admin_cmd_integration_backup_probe` in
-System logs. The check itself runs a moment later; follow it with
-`integration status backup --watch SECONDS`. It is exit 1 (`invalid`) in
-the local environment, at `google_workspace` when Google Workspace mail is
-not set up, and at `folder` when no folder is given and none is saved or
-the link is not a Google Drive folder, with the page's words. It is
-`stale_version` when the Google Workspace mailbox changed meanwhile; run it
-again.
-
-`integration dismiss` takes `parishsoft`, `google_workspace` or `slack` and
-the `key.request_id` that `integration show` or `integration status`
-printed. It prints `target`, `request_id` and `dismissed`. When it dismisses
-the line, System logs records `credential_result_dismissed`, as for the
-page, and `admin_cmd_integration_dismiss`. A change still running, one that
-needs Finish switching, or a request the page no longer shows is not
-dismissed: `dismissed` is false, exit 0, and nothing is recorded, as the
-page's Dismiss does nothing then.
-
 ### Replacing a key
 
 `integration key replace TARGET` is a settings page's **Save** with a new
@@ -2102,7 +1694,7 @@ the process list, shell history, the command's output, System logs or the
 audit trail, and never in the wrapper's work directory.
 
 ```sh
-pk-admin integration show slack                # note the version
+# VERSION: the settings page's base_digest (pk-admin get integration_settings)
 pk-admin integration key replace slack --expected-version VERSION \
     --secret-file ~/slack-token                # prompts at the terminal
 pk-admin integration key replace slack --expected-version VERSION \
@@ -2131,8 +1723,8 @@ pk-admin integration key replace slack --expected-version VERSION \
   takes at most 1024 bytes on one line on macOS (4096 on Linux), and a
   Google Workspace JSON key's `private_key` line is longer, so on a Mac
   give that key with `--secret-file`. From a pipe it needs
-  `--yes`, because standard input then holds only the key, so read what
-  `integration show` says first. Never pipe a key from `echo` or a
+  `--yes`, because standard input then holds only the key, so read the
+  settings page first. Never pipe a key from `echo` or a
   variable: the value would stay in shell history or the process list.
   Piping from a password manager's command (`pass show slack | ...`) is
   fine.
@@ -2151,20 +1743,20 @@ configuration switches to it. If the check fails, nothing changes and the
 current key stays in use. The command prints `version`, `target`, `name`,
 `setup`, `changes`, `key_request_id` and `request` (the configuration
 request that switches to the key); follow the key change with
-`integration key status TARGET --request-id KEY_REQUEST_ID --watch 5`.
+`pk-admin get integration_settings target=TARGET --watch 5`.
 It records the page's own events, the privileged command's event and notice,
 `admin_cmd_integration_key_replace` and a `policy_change` notice for every
 Administrator.
 
 Refusals: Staff is exit 1 (`denied`) before the key is read; another
-version is `stale_version` (run `integration show` again); a key change for
-the integration still running is `not_available` (wait for it, or follow
-it with `integration key status`); a refused setting is `invalid` at
+version is `stale_version` (read the settings page again); a key change
+for the integration still running is `not_available` (wait for it, or
+follow its status line); a refused setting is `invalid` at
 `settings.NAME`, and an empty key, one that is not UTF-8, is too long or is
 in the wrong format at `key`, never quoting it. Each run is a new key
 change: if the outcome is unknown (exit 6), read the named request with
-`config request show` and the key change with `integration key status`
-before you try again.
+`config request show` and the key change's status line before you try
+again.
 
 ### Replacing the backup encryption key
 
@@ -2248,20 +1840,11 @@ printed or recorded.
 
 A new key (API key, service-account key or bot token) is pasted on the
 integration's settings page or given to `integration key replace` (see
-[Replacing a key](#replacing-a-key)). `integration key status` is the **Key
-replacement status** page for one of your own key changes: by default your
-latest for the integration, or the one `--request-id` names. Any session of
-an Administrator may run it, and it records nothing. It prints `target`,
-`request_id`, `state`, `pending` and `selectable`, which is true when the
-page offers **Finish switching to the new key**. Another Administrator's
-key change, or one of another integration, is exit 1 (`not_available`).
-Without `--request-id`, a watch keeps following the key change it found
-first. A watch ends once the key is installed and confirmed, as the page's
-progress does, even if the automatic switch to it is still queued; run
-`integration status TARGET` to see whether the switch finished.
+[Replacing a key](#replacing-a-key)). Follow it with `pk-admin get
+integration_settings target=TARGET --watch 5`; the settings page's key
+change line says when **Finish switching to the new key** is needed.
 
 ```sh
-pk-admin integration key status parishsoft --watch 5
 pk-admin integration key finish-switching-preview parishsoft
 pk-admin integration key finish-switching-preview parishsoft \
     | jq -r .result.preview.token \
@@ -3719,195 +3302,29 @@ error, as `logs export` does; the wrapper refuses to write it to a terminal.
 
 ## Portal users
 
-`users list` reads the Portal users page, and `users preview-upgrade` its
-Upgrade preview panel ([#952](https://github.com/epiphany40223/parishkit/issues/952)).
-An Administrator's session, read-only or full, may run them; each records
-the page's event in System logs (`portal_users_viewed`, with the number of
-users printed).
+The Portal users pages are read as pages
+([pages and forms](#pages-and-forms-pages-get-post-and-help)); they show
+people, so only to a file and from a full-scope session:
+`pk-admin get users --out FILE` (the users and the ParishSoft Ministry
+leaders without a user) and `pk-admin get user_timeline user_id=ID --out
+FILE`, with the Timeline's filters as more `NAME=VALUE` items (`kind`,
+`start`, `end` and `zone`). Import Ministry leaders and Email Ministry leaders are the
+Users page's `leader-import` (with `--submit scope=selected` or
+`scope=all`) and `leader-emails` forms, each followed by its review's
+Apply. Neither Apply is marked for `--yes`, as neither page asks more
+than its review: read the Email Ministry leaders review before applying
+it, since its Apply queues email to real people. The `users list`, `users timeline`, `users import-leaders` and
+`users email-leaders` commands are retired (#2780); so is `users
+preview-upgrade`, since every deployment past initial setup holds users
+and the operator's `pk-stewardship upgrade-users --preview` keeps that
+preview ([users upgrade](../specs/stewardship/operations/spec.md#users-upgrade-from-sign-in-rules)).
 
-```sh
-pk-admin users list
-pk-admin users list --sort=-role
-pk-admin users preview-upgrade
-```
-
-`users list` takes `--sort`: `email` (the default), `name`, `role` or
-`last_login`, with `--sort=-NAME` for the other direction. `-role` lists
-Administrators first and `-last_login` the newest sign-in first; users who
-never signed in come last either way.
-
-| `users list` field | What it holds |
-| --- | --- |
-| `form` | `users` once the configuration holds users, else `sign_in_rules` |
-| `sort` | The sort used |
-| `users` | Each user's `email`, `name`, `role` (`administrator`, `staff` or `ministry_leader`) and `last_login`, the newest successful sign-in of any Google account with that address, or `null` |
-
-`users timeline` prints one user's
-[Timeline](../specs/stewardship/admin-portal/spec.md#user-timeline)
-([#1866](https://github.com/epiphany40223/parishkit/issues/1866)): the
-user's sign-ins and sign-outs, Admin actions, role changes and emails,
-newest first, unpaged. Name the user by the `id` that `users list` prints.
-Any session may run it, and it records the page's `user_timeline_viewed`.
-
-```sh
-pk-admin users timeline --user USER_ID
-pk-admin users timeline --user USER_ID --kind emails
-pk-admin users timeline --user USER_ID --from 2026-10-01 --to 2026-10-07 --zone America/New_York
-```
-
-`--kind` is `all` (the default), `sessions`, `actions`, `roles`, `emails`
-or `form` (Family form activity, for a user who is a ParishSoft Family
-member, [#1867](https://github.com/epiphany40223/parishkit/issues/1867));
-`--from` and `--to` are whole days in `--zone`, which a day needs.
-
-| `users timeline` field | What it holds |
-| --- | --- |
-| `user` | The user's `id`, `email`, `name`, `role` (`null` once no longer a user) and `removed_at` |
-| `summary` | `last_sign_in`, `last_email` (a line, or `null`) and the `ministries` the user leads now |
-| `families` | Each ParishSoft Family the user's address belongs to: its `duid`, `family_id` (the Family's record in the current campaign, or `null`) and `state` (`shown`, `unavailable` while other campaign work holds the reports, or `not_in_campaign`); no names or codes |
-| `kind` | The Kind used |
-| `lines` | Each line, newest first: `at`, `kind`, `what`, `detail`, `family_duid` (the Family a Family line is about, else `null`) and, for an email Sent mail lists, its `message_id` |
-
-Until the users upgrade, the users are the exact-address rules that grant a
-role, each with its highest role and a `null` name. Deny rules and
-hosted-domain rules are not users: see the upgrade preview for a domain
-rule's people.
-
-`users preview-upgrade` prints what the
-[users upgrade](../specs/stewardship/operations/spec.md#users-upgrade-from-sign-in-rules)
-would do with today's sign-in rules, the same preview the operator's
-`pk-stewardship upgrade-users --preview` prints. It changes nothing. Once
-the configuration holds users it is exit 1 (`not_available`).
-
-| `users preview-upgrade` field | What it holds |
-| --- | --- |
-| `administrators` | The addresses that keep Administrator: the exact list the operator confirms |
-| `users` | Each user the upgrade writes: `email`, `name` (the ParishSoft default, or the address's local part) and `role` |
-| `address_rules` | Each exact-address rule that grants a role: `email`, its `roles` and the `role` it keeps |
-| `domain_rules` | Each hosted-domain rule: `domain`, `roles`, the `role` its people get, and the `users` it converts (its recorded Google accounts that signed in before) |
-| `dropped_deny_rules` | Each deny rule: `email`, `name`, and `overrides_identity`, whether it refuses a recorded Google account today |
-| `not_converted` | Addresses a domain rule lets in today that do not carry over: `never_signed_in` and `disabled` |
-
-If someone you expect is missing from `users`, add an exact-address rule for
-them on the Portal users page before the upgrade.
-
-`users import-leaders` is the Users page's ParishSoft Ministry leaders
-table and its import. It needs a full-scope session. `--preview` lists the
-leaders without a user and reviews importing everyone (`--all`) or the
-chosen addresses (`--email`, repeatable); with neither it only lists them.
-`--confirm --token` applies the review, as the page's Apply does. Each
-listing is recorded in System logs (`user_leaders_listed`, with the number
-of leaders, never an address).
-
-```sh
-pk-admin users import-leaders --preview
-pk-admin users import-leaders --preview --email ann@example.org
-pk-admin users import-leaders --confirm --token -
-```
-
-| `users import-leaders` field | What it holds |
-| --- | --- |
-| `version` | The applied configuration's version the review was made against |
-| `leaders` | Each leader without a user: `email`, `name` ("Last, first"), `member_duid` and the `ministries` they lead, by name |
-| `unreachable` | How many leaders have no usable email address, so are not listed |
-| `added` | Each user the import adds: `id`, `email`, `name`, `member_duid` and `role` (always `ministry_leader`) |
-| `skipped` | Each chosen address left out: `email` and `reason` (`user`, already a user; `not_listed`, no longer a leader without a user) |
-| `remaining` | Chosen leaders past one change's limit of 100, left for another import |
-| `preview` | `token`, which `--confirm` takes, or `null` with nobody to import |
-| `created`, `request` | With `--confirm`: as `users confirm` prints them |
-
-`users email-leaders` is the Users page's
-[Email Ministry leaders](../specs/stewardship/admin-portal/spec.md#email-ministry-leaders):
-one email to each chosen Ministry leader user saying they can sign in, and
-the open requests in each of their Ministries. It needs a full-scope
-session. `--preview` reviews emailing every Ministry leader user (`--all`)
-or the chosen addresses (`--email`, repeatable; one of the two is
-required) and sends nothing. `--confirm --token` applies the review, as
-the page's Apply does: the emails are queued, and the background engine
-sends them. Like `send confirm`, `--confirm` first asks you to type `yes`,
-showing how many leaders are emailed and the mode; `--yes` answers it, and
-is required with `--token -` (otherwise exit 2, `usage`) or when no terminal
-can answer (otherwise exit 4, `confirmation_required`); nothing is queued. The review
-binds the Testing recipient only by a digest, so the printed token does
-not carry its address. A review lasts fifteen minutes, and the page and the command
-line can apply each other's reviews. Applying the same review again sends
-nothing more; each new review and its Apply sends again, so check Last
-emailed on the Users page first.
-
-```sh
-pk-admin users email-leaders --preview --all
-pk-admin users email-leaders --preview --email ann@example.org
-pk-admin users email-leaders --confirm --token TOKEN
-pk-admin users email-leaders --confirm --token - --yes
-```
-
-| `users email-leaders` field | What it holds |
-| --- | --- |
-| `mode` | `testing` or `production`, the mode the review was made in |
-| `note` | In Testing, that every email goes to the Testing recipient instead of the leader (its address stays on the page); otherwise `null` |
-| `emailed` | Each leader who will be emailed, by Name: `email`, `name` and the `ministries` the email lists, each with its `duid`, `name` and the open `join` and `leave` request counts |
-| `skipped` | Each chosen address left out: `email` and `reason` (`not_leader`, no Ministry leader user now; `no_ministry`, leads none of the campaign's Ministries in ParishSoft) |
-| `remaining` | Chosen leaders past one Apply's limit of 100, left for another review |
-| `preview` | `token`, which `--confirm` takes, or `null` with nobody to email |
-| `created`, `request_id`, `recipient_count` | With `--confirm`: whether this Apply recorded the request (`false` when the same review was applied before), its ID, and how many leaders it emails |
-
-No document names a parishioner. Each review is recorded in System logs
-(`user_leader_emails_reviewed`) and each Apply
-(`user_leader_emails_requested` and `admin_cmd_users_email_leaders`), with
-the number of leaders, never an address. While Production mail is paused
-both are exit 1 (`not_available`) and nothing is queued; so is
-`--preview` with no current campaign with Ministries or with the campaign
-archived. A review that no longer matches (the campaign, mode or Testing
-recipient changed, a leader is no longer one, or a leader's Ministries or
-counts changed) is exit 1 (`stale_version`), as is an expired one; review
-again. Another Administrator's review is `denied`.
-
-## Security events and critical problems
-
-`events list` reads what the Admin home page asks you to acknowledge: the
-**Security events awaiting acknowledgement** panel (a widening of who may
-sign in, or a replaced backup key) and the **critical problems** banner
-(critical problems of the past 24 hours). `events acknowledge` is their
-**Acknowledge** buttons. Like the page, both need an Administrator.
-`events list` runs on a session of any scope and records nothing in System
-logs; `events acknowledge` needs a full-scope session. Neither asks for
-confirmation, as the page asks none.
-
-```sh
-pk-admin events list
-pk-admin events acknowledge --security EVENT_ID
-pk-admin events list | jq -r '.result.critical.token // empty' \
-  | pk-admin events acknowledge --critical -
-```
-
-| `events list` field | What it holds |
-| --- | --- |
-| `security` | The security events still on your own dashboard, newest first: `id`, `kind`, `name` (as on the page), `target` (the address or domain it is about), `before` and `after` (role names), `key_before` and `key_after` (key IDs, for a replaced backup key only), `created_at` and `actor_id` (the account ID of the Administrator who made the change) |
-| `critical` | The banner: `count` (problems not yet acknowledged), `all_ended` (every one of them has ended), `since` (the start of the 24 hours), `events` (`event`, `name`, `count` and `ended_at` for each kind of problem, most frequent first) and `token`, which `--critical` takes (null when nothing awaits), with `acknowledgeable`, how many problems it covers |
-
-A security event leaves your own list once you acknowledge it. When it
-leaves every other Administrator's list too is decided as on the page; see
-[user change checks and alerts](../specs/stewardship/admin-portal/spec.md#user-change-checks-and-alerts).
-In short, an acknowledgement by the Administrator who made the change, or
-by the account it grants, does not clear it for the other Administrators
-who existed when it took effect, and for a replaced backup key the
-maker's own never clears it for anyone else.
-`--critical` acknowledges
-for every Administrator exactly the problems that `events list` counted.
-A problem recorded after the list stays, for the next acknowledgement, as
-do problems past the first 500.
-
-| `events acknowledge` field | What it holds |
-| --- | --- |
-| `kind` | `security` or `critical` |
-| `event_id` | The security event, or null for `critical` |
-| `acknowledged` | How many were newly acknowledged; 0 when they already were, and then nothing is recorded |
-
-Each acknowledgement is recorded in System logs as on the page
-(`security_event_acknowledged` or `critical_events_acknowledged`), with
-`admin_cmd_events_acknowledge` naming the session. An unknown security
-event is exit 1 (`not_available`), and a token that `events list` did not
-print is exit 1 (`invalid`).
+`users preview` and `users confirm` stay for now, because only they leave
+the automation `policy_change` notice of a high-impact change (granting
+Administrator, or demoting or deleting an Administrator). They review and
+apply a change to the users as the Portal users page does; both need a
+full-scope session. `--expected-version` is the users page's
+`base_digest`.
 
 ## Ministry follow-up
 
