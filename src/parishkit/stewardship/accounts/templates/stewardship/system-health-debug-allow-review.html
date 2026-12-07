@@ -22,7 +22,7 @@
     the dialog shows it as drawn.
 {% endcomment %}{% if debug_off.preview %}{% with preview=debug_off.preview %}<div data-review-answer data-review-done="{% translate 'Debug logging allowed again.' %}">
 <p id="debug-allow-review-summary">{% translate "This clears the debug-off switch: within about a minute, services started with debug logging on log in debug form again, which can record Families' personal information." %}</p>
-<input type="hidden" name="key" value="{{ preview.key }}" data-review-preview>
+{% url 'admin:system_health' as apply_url %}{% reviewapply id="debug-allow-review-apply" url=apply_url action="debug_allow_confirm" confirm="privileged" %}<input type="hidden" name="key" value="{{ preview.key }}" data-review-preview>{% endreviewapply %}
 </div>{% endwith %}
 {% elif debug_off.allowed %}{% include 'stewardship/system-health-debug-off.html' %}
 {% else %}<div data-review-refusal>{% if debug_off.refused == "signed_out" %}{% translate "Nothing was changed." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="debug-allow-refused" outcome=signed_out_outcome %}

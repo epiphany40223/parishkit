@@ -51,6 +51,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from django.template.loader import render_to_string
+from django.test import RequestFactory
 
 from parishkit.stewardship.accounts.backup_key import (
     EXPIRED,
@@ -91,6 +92,9 @@ SLACK_FINISH = "/integration-dialog-finish"
 PARISHSOFT_KEY = "/integration-dialog-parishsoft-key"
 PARISHSOFT_KEY_REVIEW = "/integration-dialog-parishsoft-key-review"
 BACKUP_KEY = "/backup-key-dialog"
+# The CSRF token the Backup encryption key review answer's own Apply form
+# carries, as a server-drawn answer does.
+ANSWER_CSRF = "answer-csrf-token"
 BACKUP_KEY_PROOF = "/backup-key-dialog-proof"
 BACKUP_KEY_REFUSED = "/backup-key-dialog-refused"
 BACKUP_KEY_WRONG = "/backup-key-dialog-wrong"
@@ -298,7 +302,13 @@ def components(context, admin, now):
             code_error=expired,
             errors=[{"message": expired, "field_id": "backup-key-code"}],
         ),
+        # Drawn as the server draws it, for the request the review posted:
+        # its own Apply form carries that request's CSRF token and posts to
+        # the page, so the browser test sees the dialog's own token and
+        # action stand aside (ui-v1.js openReview).
         BACKUP_KEY_REVIEW: review(
+            request=RequestFactory().post(BACKUP_KEY),
+            csrf_token=ANSWER_CSRF,
             kind="backup_key",
             target="backup_key",
             label="Backup encryption key",

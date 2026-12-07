@@ -6652,7 +6652,10 @@
   //   data-review-done is the start of the status line) fills the dialog's
   //   body. Its hidden fields move into the dialog's Apply form, which posts
   //   them all: the signed preview (marked data-review-preview) and any
-  //   other an editor needs (a version, an in-place page). The dialog opens
+  //   other an editor needs (a version, an in-place page). They sit in the
+  //   answer's own Apply form ({% reviewapply %}), whose fields and action
+  //   Apply then posts, so the browser posts what the command line's post
+  //   reads from the same answer (AUTO-R-016). The dialog opens
   //   as a modal, focus on its title (never on Apply). No preview (nobody
   //   left to import) means no Apply, unless the answer marks a reason
   //   data-review-unavailable: then Apply is shown greyed with that reason
@@ -6966,6 +6969,19 @@
     wireDialog(dialog);
     const apply = dialog.querySelector("form[data-review-apply]");
     apply.querySelectorAll("[data-review-carried]").forEach((node) => node.remove());
+    // An answer's own Apply form ({% reviewapply %}, data-review-apply-form)
+    // is the server's whole Apply: its CSRF token, action and fields, the
+    // same form the command line's post submits (AUTO-R-016), to the same
+    // address the dialog names. Its fields are carried below like any
+    // other; the dialog's own fields stand aside (disabled fields are never
+    // posted) until an answer without one (a key's confirmation, a refusal).
+    const own = answer?.querySelector("form[data-review-apply-form]") || null;
+    // A dialog field stands aside only where the answer's form names its own
+    // (an answer drawn without a request carries no CSRF token).
+    const named = new Set([...(own?.querySelectorAll("input[name]") || [])].map((field) => field.name));
+    apply.querySelectorAll(":scope > input:not([data-review-carried])").forEach((field) => {
+      field.disabled = named.has(field.name);
+    });
     const carried = answer ? [...answer.querySelectorAll("input[type=hidden][name]")] : [];
     carried.forEach((field) => {
       const copy = document.importNode(field, true);
@@ -6973,6 +6989,8 @@
       apply.append(copy);
       field.remove();
     });
+    // Its fields moved, the answer's own form leaves nothing to show.
+    own?.replaceWith(...own.childNodes);
     const token = carried.find((field) => field.hasAttribute("data-review-preview"))?.value || "";
     const next = nextStep(answer);
     const body = dialog.querySelector("[data-review-body]");

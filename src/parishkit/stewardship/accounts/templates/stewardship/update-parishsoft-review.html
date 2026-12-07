@@ -23,16 +23,16 @@
   A refusal is the closed JSON refusal the dialog shows below its buttons.
 {% endcomment %}{% if update.preview %}{% with counts=update.counts %}<div data-review-answer data-review-done="{% translate 'Update started.' %}" data-review-title="{{ update.title }}" data-review-describedby="update-review-summary">
 <p id="update-review-summary">{% translate "Each Member's contact record in ParishSoft is read again, and only these changes are written; nothing else changes." %}{% if counts.blocked_entities %} {% blocktranslate count held=counts.blocked_entities with held_text=counts.blocked_entities|number trimmed %}{{ held_text }} Member is held back.{% plural %}{{ held_text }} Members are held back.{% endblocktranslate %}{% endif %} {% translate "This cannot be undone from here." %}</p>
-<input type="hidden" name="plan" value="{{ update.plan.pk }}">
+{% reviewapply id="update-review-apply" confirm="privileged" %}<input type="hidden" name="plan" value="{{ update.plan.pk }}">
 <input type="hidden" name="write_entities" value="{{ counts.write_entities }}">
 <input type="hidden" name="write_fields" value="{{ counts.write_fields }}">
 <input type="hidden" name="blocked_entities" value="{{ counts.blocked_entities }}">
-<input type="hidden" name="request_key" value="{{ update.key }}" data-review-preview>
+<input type="hidden" name="request_key" value="{{ update.key }}" data-review-preview>{% endreviewapply %}
 </div>{% endwith %}
 {% elif rerun.preview %}<div data-review-answer data-review-done="{% translate 'Run again started.' %}" data-review-title="{{ rerun.title }}" data-review-describedby="rerun-review-summary">
 <p id="rerun-review-summary">{% if rerun.closing %}{% translate "This update was confirmed more than a day ago, so nothing more is written: Run again reads these Members back from ParishSoft and closes them, and a new Check ParishSoft plans their changes again." %}{% else %}{% translate "Each of these Members is read from ParishSoft again before anything is written, and a write that already landed is never repeated. Members this check already finished are left as they are." %}{% endif %}</p>
-<input type="hidden" name="plan" value="{{ rerun.plan.pk }}">
-<input type="hidden" name="command_key" value="{{ rerun.key }}" data-review-preview>
+{% reviewapply id="rerun-review-apply" %}<input type="hidden" name="plan" value="{{ rerun.plan.pk }}">
+<input type="hidden" name="command_key" value="{{ rerun.key }}" data-review-preview>{% endreviewapply %}
 </div>
 {% elif update.started %}<p data-update-started>{% translate "Update started." %}</p>
 {% elif rerun.started %}<p data-update-started>{% translate "Run again started." %}</p>{% endif %}

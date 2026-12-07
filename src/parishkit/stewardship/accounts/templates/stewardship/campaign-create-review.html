@@ -21,5 +21,5 @@ every review does.
 <p id="campaign-create-summary">{% translate "This creates the campaign as a draft in Testing mode; no email is sent." %}</p>
 {% if review.families %}<p>{% blocktranslate trimmed with words=review.families.words matching=review.families.matches|number emailable=review.families.emailable|number count review.families.matches as count %}Families in this campaign: {{ words }} {{ matching }} Family matches now; {{ emailable }} of them can be emailed. This can't be changed after the campaign is created.{% plural %}Families in this campaign: {{ words }} {{ matching }} Families match now; {{ emailable }} of them can be emailed. This can't be changed after the campaign is created.{% endblocktranslate %}</p>{% endif %}
 {% if review.content %}<p>{% blocktranslate trimmed count count=review.content %}It starts with {{ count }} page or email in the default text.{% plural %}It starts with {{ count }} pages and emails in the default text.{% endblocktranslate %}</p>{% endif %}
-<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>
+{% reviewapply id="campaign-create-review-apply" %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>

@@ -1121,6 +1121,90 @@ class ButtonNode(template.Node):
         return mark_safe(f"<{tag}{''.join(parts)}>{label}</{tag}>")
 
 
+# The arguments {% reviewapply %} takes; every one is optional.
+REVIEW_APPLY_ARGUMENTS = frozenset({"id", "url", "action", "confirm"})
+
+
+@register.tag
+def reviewapply(parser, token):
+    """A review answer's own Apply form (UX conventions, "Review dialog").
+
+    Usage::
+
+        {% reviewapply id="parish-review-apply" url=page_url %}
+        <input type="hidden" name="preview" value="{{ review.preview }}"
+          data-review-preview>{% endreviewapply %}
+
+    A review answer (a fragment marked data-review-answer, drawn in the
+    shared review dialog, components/confirm-dialog.html) holds a complete,
+    server-rendered form for its Apply: where Apply posts (``url``, else
+    the address the review was posted to), the CSRF token, the action
+    (``action``, "confirm" by default) and the hidden fields between the
+    tags, the signed preview among them. So a review's Apply is a form like
+    any other, which the command line's generic ``post`` reads and submits
+    exactly as offered (admin-automation spec, "Output documents";
+    AUTO-R-016), and the dialog's script posts the same form: it moves
+    these fields (the action included) into the dialog's Apply form and
+    posts them to the dialog's apply_url (ui-v1.js ``openReview``), so
+    ``url`` must name that same address. ``id`` names the form, the
+    dialog's own Apply form id, which a field the answer draws for Apply to
+    post names in its ``form`` attribute (Confirm Production's typed word).
+    ``confirm`` marks an Apply that needs ``--yes`` on the command line
+    (``data-pk-confirm``: ``privileged``, ``irreversible`` or
+    ``acknowledgement``; the
+    admin-automation spec's "Command-line confirmation"). Only hidden
+    fields go between the tags: the script moves them, and anything else
+    would be lost from the dialog's body.
+    """
+    arguments = {}
+    for bit in token.split_contents()[1:]:
+        name, separator, value = bit.partition("=")
+        if not separator or name not in REVIEW_APPLY_ARGUMENTS or name in arguments:
+            raise template.TemplateSyntaxError(f"reviewapply: bad argument {bit!r}")
+        arguments[name] = parser.compile_filter(value)
+    nodelist = parser.parse(("endreviewapply",))
+    parser.delete_first_token()
+    return ReviewApplyNode(arguments, nodelist)
+
+
+class ReviewApplyNode(template.Node):
+    """Render one {% reviewapply %}: the form, its CSRF token and action, the fields."""
+
+    def __init__(self, arguments, nodelist):
+        self.arguments = arguments
+        self.nodelist = nodelist
+
+    def render(self, context):
+        """The form: its id, address, confirm mark, CSRF token, action, fields.
+
+        The CSRF token is the request's, as ``{% csrf_token %}`` draws it
+        (none without one); the fields between the tags are already escaped.
+        """
+        from django.template.defaulttags import CsrfTokenNode
+
+        values = {
+            name: value.resolve(context) for name, value in self.arguments.items()
+        }
+        # The address the review was posted to: where most reviews apply.
+        # A template rendered with no request (a unit test) posts to the
+        # page it is on, as a form with an empty action does.
+        request = context.get("request")
+        url = values.get("url") or (request.get_full_path() if request else "")
+        return format_html(
+            '<form{} method="post" action="{}" data-review-apply-form{}>{}'
+            '<input type="hidden" name="action" value="{}">{}</form>',
+            format_html(' id="{}"', values["id"]) if values.get("id") else "",
+            url,
+            format_html(' data-pk-confirm="{}"', values["confirm"])
+            if values.get("confirm")
+            else "",
+            CsrfTokenNode().render(context),
+            values.get("action") or "confirm",
+            # Template output is already escaped and marked safe.
+            self.nodelist.render(context),
+        )
+
+
 # How many characters of a review work table's value fit its two clamped
 # lines at the cell's minimum width (UX conventions, "Review work tables",
 # #2124); a longer value, or one of several lines, gets Show all.

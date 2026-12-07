@@ -37,7 +37,7 @@
 <p class="notice">{% translate "Families can open the form and emails start being sent. This cannot be undone after the campaign starts." %}</p>
 <p><label for="go-live-confirm-typed">{% translate "Type Production to confirm" %}</label><br><input id="go-live-confirm-typed" name="typed" form="go-live-confirm-review-apply" required pattern="\s*Production\s*" autocomplete="off" spellcheck="false" data-review-require data-missing-hint="{% translate 'Type Production exactly as shown to confirm.' %}"></p>
 {% if accept %}<p>{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}.{% endblocktranslate %}</p>
-{% endif %}<input type="hidden" name="review" value="{{ review }}" data-review-preview>
+{% endif %}{% url 'admin:go_live_confirm' as apply_url %}{% reviewapply id="go-live-confirm-review-apply" url=apply_url confirm="irreversible" %}<input type="hidden" name="review" value="{{ review }}" data-review-preview>{% endreviewapply %}
 </div>
 {% else %}<div data-review-refusal>{% if refused == "typed" %}<p data-go-live-confirm-refused="typed">{% translate "Type Production exactly as shown to confirm. Nothing was confirmed." %}</p>
 {% elif refused == "target" %}<p data-go-live-confirm-refused="target">{% translate "The campaign start time has passed, so it will become active at once. Review the updated preview: close this, then select Confirm Production again." %}</p>

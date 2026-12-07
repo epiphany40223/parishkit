@@ -139,7 +139,8 @@ def test_save_is_a_compact_review_applied_in_place(page, component_origin):
         assert absent not in html
     carried = dialog.locator("form[data-review-apply] input[data-review-carried]")
     assert carried.evaluate_all("nodes => nodes.map((node) => node.name)") == [
-        "preview"
+        "action",
+        "preview",
     ]
     assert len(reviews) == 1 and f"channel_id={NEW_CHANNEL}" in reviews[0]
     dialog.get_by_role("button", name="Apply").click()
@@ -315,6 +316,7 @@ def test_finish_switching_is_confirmed_in_the_dialog(page, component_origin):
     assert "is stopped until you finish switching" in dialog.inner_text()
     carried = dialog.locator("form[data-review-apply] input[data-review-carried]")
     assert carried.evaluate_all("nodes => nodes.map((node) => node.name)") == [
+        "action",
         "preview",
         "request_id",
     ]

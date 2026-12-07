@@ -27,6 +27,16 @@ TEMPLATES = (
 DIALOG = "stewardship/components/confirm-dialog.html"
 
 
+def only_apply_form(text):
+    """Whether an answer's one form is its own Apply ({% reviewapply %}).
+
+    A review answer is a fragment for the dialog, never a page: its one
+    form is the server-rendered Apply the dialog posts and the command
+    line's post reads (AUTO-R-016).
+    """
+    return text.count("<form") == 1 and "data-review-apply-form" in text
+
+
 def dialog(**values):
     """The review dialog as a page includes it."""
     return render_to_string(
@@ -174,7 +184,9 @@ def test_the_user_review_is_a_fragment_for_the_dialog():
     assert "data-review-answer" in text
     assert 'data-review-done="User added."' in text
     assert re.search(r'name="preview" value="signed" data-review-preview', text)
-    assert "<form" not in text and "<h1" not in text and "<html" not in text
+    assert only_apply_form(text) and "<h1" not in text and "<html" not in text
+    # Apply posts to Users, not to New user, where Review posted.
+    assert 'id="user-review-apply" method="post" action="/admin/users/"' in text
     assert "Return to" not in text and "Cancel" not in text
 
 
@@ -249,7 +261,7 @@ def test_the_leader_review_offers_apply_only_with_someone_to_import():
     assert 'data-review-done="1 leader imported at {time}."' in some
     assert 'data-review-title="Import 1 Ministry leader?"' in some
     assert "data-review-refresh" not in some
-    assert "<form" not in some and "<h1" not in some
+    assert only_apply_form(some) and "<h1" not in some
     none = render_to_string(
         "stewardship/user-leader-import.html",
         {"added": [], "skipped": [], "preview": None, "limit": 100},
@@ -350,7 +362,12 @@ def test_the_schedule_review_is_a_fragment_for_the_dialog():
     assert 'data-review-done="Scheduled email added."' in text
     assert re.search(r'name="preview" value="signed" data-review-preview', text)
     assert "<h3>Reminder — Add</h3>" in text and "<h4>Current schedule</h4>" in text
-    assert "<form" not in text and "<h1" not in text and "<h2" not in text
+    assert only_apply_form(text) and "<h1" not in text and "<h2" not in text
+    # Apply posts to Dates and mail schedules, where every schedule applies.
+    assert (
+        'id="schedule-review-apply" method="post" action="/admin/campaign/schedules/"'
+        in text
+    )
     assert "Return to" not in text and "Apply all changes" not in text
     repeated = schedule_fragment([scheduled() for _ in range(30)])
     assert repeated.count("Reminder — Add") == 30
@@ -861,10 +878,13 @@ def test_finish_switching_is_a_confirmation_carrying_its_key_change():
     assert 'data-review-title="Finish switching to the new key?"' in text
     assert "ParishSoft is stopped until you finish switching" in text
     assert "Settings saved with the new key" in text
+    # Its own Apply form carries the action, the preview and the key change.
     assert re.findall(r'<input type="hidden" name="(\w+)"', text) == [
+        "action",
         "preview",
         "request_id",
     ]
+    assert only_apply_form(text) and 'data-pk-confirm="privileged"' in text
     summary = (TEMPLATES / "integration-summary.html").read_text()
     assert 'data-review-region="integration-editor"' in summary
     assert "key-changes" not in summary and "Key replacement status" not in summary
@@ -924,7 +944,7 @@ def test_the_content_review_is_a_full_review_fragment_for_the_dialog():
     assert "switches these schedules" in upcoming
     assert "<li>Reminder 1 — " in sent and "not sent them again" in sent
     assert re.search(r'name="preview" value="signed" data-review-preview', text)
-    assert "<form" not in text and "<h1" not in text and "<h2" not in text
+    assert only_apply_form(text) and "<h1" not in text and "<h2" not in text
     assert "Apply changes" not in text and "Return to" not in text
     assert "data-review-title" not in text
 
@@ -1079,3 +1099,38 @@ def test_the_new_schedule_panes_review_is_a_short_confirmation():
         "stewardship/schedule-review.html", zoned | pane_confirmation(zoned)
     )
     assert "Campaign time zone:" in text and "America/Chicago." in text
+
+
+def test_a_review_answer_carries_its_own_complete_apply_form():
+    """{% reviewapply %}: the answer's server-rendered Apply form, with where
+    it posts (the review's own address unless named), the CSRF token, the
+    action and the fields, and the confirm mark the command line reads
+    (AUTO-R-010, AUTO-R-016)."""
+    import pytest
+    from django.template import Context, Template, TemplateSyntaxError
+    from django.test import RequestFactory
+
+    request = RequestFactory().post("/admin/parish/settings/?view=all")
+    text = Template(
+        '{% load stewardship %}{% reviewapply id="thing-review-apply" '
+        'confirm="privileged" %}<input type="hidden" name="preview" '
+        'value="s&amp;t" data-review-preview>{% endreviewapply %}'
+    ).render(Context({"request": request, "csrf_token": "tok"}))
+    assert text == (
+        '<form id="thing-review-apply" method="post" '
+        'action="/admin/parish/settings/?view=all" data-review-apply-form '
+        'data-pk-confirm="privileged"><input type="hidden" '
+        'name="csrfmiddlewaretoken" value="tok"><input type="hidden" '
+        'name="action" value="confirm"><input type="hidden" name="preview" '
+        'value="s&amp;t" data-review-preview></form>'
+    )
+    text = Template(
+        '{% load stewardship %}{% reviewapply url=apply_url action="stop" %}'
+        "{% endreviewapply %}"
+    ).render(Context({"request": request, "apply_url": "/admin/go-live/x/"}))
+    assert text == (
+        '<form method="post" action="/admin/go-live/x/" data-review-apply-form>'
+        '<input type="hidden" name="action" value="stop"></form>'
+    )
+    with pytest.raises(TemplateSyntaxError):
+        Template("{% load stewardship %}{% reviewapply target=x %}{% endreviewapply %}")
