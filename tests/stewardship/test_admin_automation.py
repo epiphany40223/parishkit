@@ -371,3 +371,42 @@ def test_the_command_process_limiter_refuses_every_use_as_an_outage():
             use()
     # Python's protocol lookups are not uses: they find nothing, as usual.
     assert not hasattr(limiter, "__deepcopy__")
+
+
+def test_marked_forms_and_page_downloads_reach_the_page_document():
+    """The chosen-Family test's Send carries the privileged confirm mark the
+    extractor reads, so post asks for --yes before sending (AUTO-R-010); the
+    page downloads its pages' forms post are listed as file routes; and Check
+    ParishSoft's form has a stable id (AUTO-R-008)."""
+    import re
+    from pathlib import Path
+
+    from parishkit.automation.extract import extract
+
+    templates = (
+        Path(admin_automation.__file__).parent / "accounts/templates/stewardship"
+    )
+    source = (templates / "campaign-mail-families.html").read_text()
+    [send] = re.findall(r'<form [^>]*data-in-place="family-test-send"[^>]*>', source)
+    found = extract(
+        f'<main>{send}<input type="hidden" name="action" value="confirm">'
+        '<button type="submit">Send</button></form></main>',
+        markup=admin_automation.MARKUP,
+        resolve_link=lambda href: {"url": href},
+    )
+    assert found["forms"][0]["confirm"] == "privileged"
+    kinds = {
+        route.name: route.kind
+        for route in admin_automation.StewardshipAdapter().routes()
+    }
+    for name in (
+        "logs_export",
+        "ministry_leaders_export",
+        "ministry_followup_export",
+        "limitations_export",
+        "census_changes_export",
+        "pledges_to_enter_export",
+    ):
+        assert kinds[name] == "file", name
+    update = (templates / "update-parishsoft.html").read_text()
+    assert '<form id="publication-check-form" method="post"' in update
