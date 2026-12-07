@@ -596,6 +596,10 @@ class Command:
         )
         document = self.document("get", result)
         response = result.response
+        if response.status_code == 405:
+            # A download its page's form posts (an export the view answers
+            # with the file): read with that form's post --out, not get.
+            raise errors.UsageError("That download is a form's answer; use post --out.")
         if response.status_code != 200 or result.redirected:
             if response.status_code >= 400:
                 return self.read(document, result)
@@ -608,6 +612,23 @@ class Command:
         finally:
             response.close()
         return document, errors.DONE
+
+    @staticmethod
+    def file_answer(route, result):
+        """Whether a POST's answer is a file: the view's own 200 download.
+
+        A 200 answer the view marks as an attachment (``Content-Disposition``),
+        or a ``file`` route's 200 answer that is not a page (HTML), never one
+        reached by a redirect, which is a page.
+        """
+        response = result.response
+        if result.redirected or result.status != 200 or response.status_code != 200:
+            return False
+        disposition = response.get("Content-Disposition", "")
+        if disposition.lower().startswith("attachment"):
+            return True
+        page = response.get("Content-Type", "").startswith("text/html")
+        return route.kind == "file" and not page
 
     def watch(self, arguments):
         """Re-read a page that updates itself until it settles (AUTO-R-011).
@@ -769,6 +790,14 @@ class Command:
             raise errors.UsageError("That form is a GET form; use get --from.")
         name, arguments, query = self.target(form, document)
         route = self.route(name, reading=False)
+        if route.kind == "file":
+            # A download a form's POST answers (a page's export): its bytes
+            # go only to an --out file, from a full-scope session, as a
+            # get's download does (AUTO-R-011, AUTO-R-013).
+            if not self.out:
+                raise errors.UsageError("A download needs --out.")
+            if self.invocation.read_only:
+                raise errors.Denied("A read-only session cannot download.")
         self.mark_secrets(form, name)
         # The frames come in the host half's order: the secret, then each
         # upload, then any NAME=- value as it is.
@@ -823,6 +852,10 @@ class Command:
                 )
             raise
         landed = self.document("post", result)
+        if self.out and self.file_answer(route, result):
+            # The view answered with the file itself: its bytes, and nothing
+            # else, are the --out payload; the document goes in the summary.
+            self.data = result.response.content
         if result.status == 503:
             # The view refused for now (an update, maintenance or an
             # outage); retry (exit 3).
@@ -868,6 +901,10 @@ class Command:
             return self.failed(landed, "unavailable")
         if OUTCOME_EXITS[outcome["result"]] != errors.DONE:
             return self.refusal(landed)
+        if route.kind == "file" and self.data is None:
+            # A download route that answered with a page or a redirect sent
+            # no file: nothing is written as one.
+            return self.failed(landed, "not_available")
         return landed, errors.DONE
 
 

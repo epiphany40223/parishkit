@@ -357,3 +357,27 @@ def test_an_error_summary_marker_limits_field_errors_to_the_summary():
         "a": ["A is required."],
         "b": ["B is linked elsewhere."],
     }
+
+
+def test_outputs_are_values_to_read_never_fields_and_listed_once():
+    """An ``<output>`` is a value the page shows to read or copy (a backup
+    key's challenge): listed by name, label and text, once for each name and
+    value however often the page shows it, and never part of a form."""
+    html = """<main><h1>Prove the key</h1>
+<div hidden><pre><code id="c1"><output name="challenge">QUJD+/==</output></code></pre></div>
+<pre><code id="c2"><output name="challenge">QUJD+/==</output></code></pre>
+<label for="total">Total</label><output id="total" name="total">12</output>
+<form method="post" id="proof"><output name="echo" form="proof">7</output>
+<label for="code">Code</label><input id="code" name="code">
+<button type="submit">Check</button></form></main>"""
+    document = extract(html, markup=MARKUP, resolve_link=resolve)
+    assert document["outputs"] == [
+        {"name": "challenge", "label": None, "value": "QUJD+/=="},
+        {"name": "total", "label": "Total", "value": "12"},
+        {"name": "echo", "label": None, "value": "7"},
+    ]
+    [proof] = document["forms"]
+    assert [item["name"] for item in proof["fields"]] == ["code"]
+    assert "echo" not in proof["hidden"]
+    # A page that shows none has no outputs member.
+    assert "outputs" not in page()
