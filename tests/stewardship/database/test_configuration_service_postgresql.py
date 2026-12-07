@@ -24,6 +24,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 from ..test_request_patch import parish_patch
 from .campaign_builders import draft_campaign, initialized
 from .role_grants import grant_runtime
+from .snapshots import LIVE_ROLES
 
 pytestmark = pytest.mark.django_db(transaction=True)
 ROLE = "pk_stewardship_config_installer"
@@ -39,17 +40,20 @@ def config_role():
             f'CREATE ROLE "{ROLE}" LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS '
             "NOCREATEDB NOCREATEROLE NOREPLICATION"
         )
+    grants = (
+        CONFIGURATION_GRANTS,
+        CONFIGURATION_COLUMNS,
+        runtime_functions(ServiceRole.CONFIG_INSTALLER),
+    )
     try:
         with connection.cursor() as cursor:
-            grant_runtime(
-                cursor,
-                ROLE,
-                CONFIGURATION_GRANTS,
-                CONFIGURATION_COLUMNS,
-                runtime_functions(ServiceRole.CONFIG_INSTALLER),
-            )
+            grant_runtime(cursor, ROLE, *grants)
+        # A database snapshot must not carry this role's grants, and a
+        # restored copy needs them granted again (#2742).
+        LIVE_ROLES.record(ROLE, *grants)
         yield
     finally:
+        LIVE_ROLES.forget(ROLE)
         with connection.cursor() as cursor:
             cursor.execute("RESET SESSION AUTHORIZATION")
             cursor.execute(f'DROP OWNED BY "{ROLE}"')

@@ -236,6 +236,89 @@ test `tests/stewardship/test_fixture_calendar.py` fails once the real date is
 within a year of the earliest shifted date; shift the timeline by another 28
 years then, as described in `tests/stewardship/fixture_calendar.py`.
 
+## Prepared database snapshots
+
+Some fixtures take 12 to 22 s per test in CI to build the same state, such as a
+fully confirmed campaign. `tests/stewardship/database/snapshots.py` lets such a
+fixture build once per session and give every later test its own copy
+([#2742](https://github.com/epiphany40223/parishkit/issues/2742)). The first
+test builds as before. `freeze` then snapshots the test database with
+`CREATE DATABASE … TEMPLATE`. A later test's `restore` copies the snapshot to a
+spare database, drops the test database and renames the copy in its place, so
+Django's settings never change. `prepare(key, build)` combines both steps and
+returns the build's recipe (the IDs and keys the fixture needs to rebuild its
+Python objects). Converted fixtures request the session fixture `db_snapshots`.
+
+The helper fails safe. Each of the following leads to a normal build and one
+`Test database:` line naming the reason:
+
+- **A connection that remains.** Nothing ever connects to a snapshot. Before
+  each copy the helper closes Django's connections and waits up to 2 s for the
+  test database to have no other backend. It never forces a drop: a lingering
+  worker connection is a bug to report, not a session to kill. Its own
+  maintenance connection runs every copy, drop and rename under a 2 min
+  statement timeout and a 30 s lock timeout.
+- **An unregistered role.** Roles are cluster-wide, so a snapshot carries no
+  grants to test roles. A fixture that creates a role records its
+  `grant_runtime` arguments in `LIVE_ROLES`, as `config_role` does. `freeze`
+  revokes those grants for the copy and grants them back, and `restore` grants
+  them to the current test's own new role. A dry run in a rolled-back
+  transaction first checks that re-granting gives each role back exactly what
+  it held, so a fixture that granted more than it recorded builds normally.
+  Any other non-superuser role that `pg_shdepend` ties to the test database
+  (a grant, an owned object, a policy, default privileges, a large object or a
+  grant on the database itself) stops the snapshot.
+- **Database-level state.** `CREATE DATABASE … TEMPLATE` does not copy the
+  database's access list, comment or `ALTER DATABASE … SET` settings, and a
+  restore would lose them. A test database whose access list differs from the
+  default, or that has settings, a comment, default privileges, a connection
+  limit or connections turned off, builds normally. An access list that a
+  fixture revoked and then granted back to the defaults counts as the default.
+- **Session state.** Each copy closes Django's connections, which would
+  silently drop a `SET ROLE` or `SET SESSION AUTHORIZATION`, a setting changed
+  for the session (such as `set_config(…, false)` in `sql_plan_mode`), session
+  advisory locks, temporary tables and `LISTEN` registrations. The session and
+  current user must both be the settings user, and the session must hold none
+  of the others. A setting set back to its default value, or one a fresh
+  Django connection also sets, is no difference.
+- **Rows the build did not start from.** A restore replaces every row in the
+  test database, so it would drop what the test committed before it, and a
+  snapshot keeps what its builder committed before building. Each snapshot
+  records the row count of every table as the building test's first snapshot
+  call found them, and a restore needs the same counts. A snapshot built on
+  top of another one (a chained level) also restores in a test that holds that
+  same snapshot, unchanged since it was restored. The keyed build must
+  therefore cover everything the test has committed so far: a fixture that
+  writes rows (such as `bootstrapped`) belongs inside the build, not before
+  it. Counts cannot tell apart rows that differ only in content, so this rule
+  is what keeps such rows out. The session's first transactional test still
+  holds the migrations' seed rows, which later tests' flushes remove, so a
+  snapshot built there is rebuilt once by the next test.
+- **Files that would not replace exactly.** A restore copies the build's files
+  into an absent or empty directory, so it replaces rather than merges, and
+  the snapshot and the test must agree on whether there are files. Rows that
+  hold an absolute `tmp_path` path make a fixture unsuitable for conversion:
+  each test's path differs, and a copy would point at the building test's.
+- **An expired snapshot.** `PARISHKIT_DB_SNAPSHOT_TTL` sets the age limit, 600 s
+  by default; any other value than a number of seconds above 0 and at most
+  1200 stops the session. That is well under the 30 min stale-refresh and
+  60 min Admin idle limits, so copied timestamps never look stale. An older
+  snapshot is dropped and rebuilt.
+- **A patched input.** A key names one build with fixed inputs. A `Pin` holds a
+  build input's module original; when a wrapper fixture has patched it, the
+  test builds without a snapshot.
+
+`PARISHKIT_DB_SNAPSHOTS=0` turns snapshots off, so every test builds. Use it as
+an escape hatch, and to show that a converted file passes the same tests with
+and without copies. A failure after the test database has been replaced (while
+granting roles back or copying files) fails the test instead, because the
+database then holds the snapshot's rows. A restored recipe is a deep copy, so
+no test changes another's. Process-wide caches keyed by database IDs must not
+outlive a swap: `restore` clears Django's content-type cache, and any other such
+cache needs the same before a fixture that relies on it is converted. Each
+session drops its snapshot databases (`pkt_snap_*`) at the end, and any left by
+an interrupted session at the start.
+
 ## Foundation boundaries
 
 The initial records establish storage contracts, not usable authentication.
