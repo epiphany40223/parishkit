@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en" data-density="comfortable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Francis Bell · Step 3 of 9 · Stewardship 2027 · St. Example Parish</title>
+<link rel="stylesheet" href="../../../sync/ui/prototypes/static/parishkit.css">
+<link rel="stylesheet" href="static/comfortable.css">
+<link rel="stylesheet" href="static/family-additions.css">
+<link rel="stylesheet" href="static/stewardship.css">
+<link rel="stylesheet" href="static/family-shell.css">
+<link rel="stylesheet" href="static/components/family-member.css">
+<link rel="stylesheet" href="static/proto.css">
+<script src="../../../sync/ui/prototypes/static/parishkit.js" defer></script>
+<script src="static/components/family-member.js" defer></script>
+<script src="static/proto.js" defer></script>
+</head>
+<body class="fam">
+
+<a class="skip" href="#main">Skip to the form</a>
+
+<header class="fam-header">
+  <div class="fam-col">
+    <img class="fam-logo" src="../../../sync/ui/prototypes/static/demo-logo.svg" alt="">
+    <span><span class="fam-parish">St. Example Parish</span><span class="fam-campaign">Stewardship 2027</span></span>
+  </div>
+</header>
+
+<main class="fam-main" id="main" tabindex="-1">
+  <div class="fam-col">
+    <p class="fam-context"><strong>The Bell Family</strong> · Step 3 of 9</p>
+    <nav aria-label="Form steps">
+      <ol class="stepbar">
+        <li><a class="done" href="#"><span class="visually-hidden">Step 1, Welcome, done</span></a></li>
+        <li><a class="done" href="#"><span class="visually-hidden">Step 2, Family information, done</span></a></li>
+        <li><a href="#" aria-current="step"><span class="visually-hidden">Step 3, Francis Bell, this step</span></a></li>
+        <li><a href="#" aria-disabled="true" aria-describedby="step-locked"><span class="visually-hidden">Step 4, Rose Bell</span></a></li>
+        <li><a href="#" aria-disabled="true" aria-describedby="step-locked"><span class="visually-hidden">Step 5, Kevin Bell</span></a></li>
+        <li><a href="#" aria-disabled="true" aria-describedby="step-locked"><span class="visually-hidden">Step 6, Giving</span></a></li>
+        <li><a href="#" aria-disabled="true" aria-describedby="step-locked"><span class="visually-hidden">Step 7, Closing</span></a></li>
+        <li><a href="#" aria-disabled="true" aria-describedby="step-locked"><span class="visually-hidden">Step 8, Additional information</span></a></li>
+        <li><a href="#" aria-disabled="true" aria-describedby="step-locked"><span class="visually-hidden">Step 9, Review and submit</span></a></li>
+      </ol>
+      <p class="visually-hidden" id="step-locked">Not available yet. Use Next to continue.</p>
+    </nav>
+
+    <h1>Francis Bell</h1>
+    <p class="fam-lede">Check Francis’s details. If everything is right, choose <b>All correct</b>.</p>
+
+    <section class="panel sum" aria-labelledby="sum-h">
+      <div class="panel-header">
+        <h2 id="sum-h">What the parish has</h2>
+      </div>
+      <div class="panel-body">
+        <dl class="facts">
+          <div><dt>Household</dt><dd>Lives here</dd></div>
+          <div><dt>Birth date</dt><dd>October 18, 1986</dd></div>
+          <div><dt>Email</dt><dd>francis.bell<wbr>@example.org</dd></div>
+          <div><dt>Mobile phone</dt><dd class="nowrap">(555) 010-4471</dd></div>
+          <div><dt>Marital status</dt><dd>Married</dd></div>
+          <div><dt>Language</dt><dd>English</dd></div>
+          <div><dt>Ministries</dt><dd>Lectors, Food Pantry</dd></div>
+        </dl>
+        <div class="sum-choice"><fieldset>
+          <legend>Are these details right?</legend>
+          <div class="choice-opts">
+            <label class="choice-opt"><input type="radio" name="confirm" value="ok"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>All correct</label>
+            <label class="choice-opt"><input type="radio" name="confirm" value="edit" aria-controls="details"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Change details</label>
+          </div>
+          <p class="status-line" id="choice-status" role="status"></p>
+        </fieldset></div>
+      </div>
+    </section>
+
+    <div class="fam-details" id="details" hidden>
+      <section class="panel" aria-labelledby="name-h">
+        <div class="panel-header"><h2 id="name-h">Name</h2></div>
+        <div class="panel-body">
+          <div class="field">
+            <label class="label" for="first">First name</label>
+            <input class="input" id="first" value="Francis" data-orig="Francis" data-required="Enter a first name." autocomplete="off" aria-describedby="first-err">
+            <p class="field-error" id="first-err"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="middle">Middle name <span class="optional">(optional)</span></label>
+            <input class="input" id="middle" value="" data-orig="" autocomplete="off" aria-describedby="middle-err"><p class="field-error" id="middle-err"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="last">Last name</label>
+            <input class="input" id="last" value="Bell" data-orig="Bell" data-required="Enter a last name." autocomplete="off" aria-describedby="last-err">
+            <p class="field-error" id="last-err"></p>
+          </div>
+          <details class="more">
+            <summary><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-chevron-right"/></svg><span>More name fields<span class="more-hint">Prefix, suffix, nickname, maiden name</span></span></summary>
+            <div class="more-body">
+              <div class="field short"><label class="label" for="prefix">Prefix <span class="optional">(optional)</span></label><input class="input" id="prefix" value="Mr." data-orig="Mr." autocomplete="off" aria-describedby="prefix-err"><p class="field-error" id="prefix-err"></p></div>
+              <div class="field short"><label class="label" for="suffix">Suffix <span class="optional">(optional)</span></label><input class="input" id="suffix" value="" data-orig="" autocomplete="off" aria-describedby="suffix-err"><p class="field-error" id="suffix-err"></p></div>
+              <div class="field"><label class="label" for="nick">Nickname <span class="optional">(optional)</span></label><input class="input" id="nick" value="Frank" data-orig="Frank" autocomplete="off" aria-describedby="nick-err"><p class="field-error" id="nick-err"></p></div>
+              <div class="field"><label class="label" for="maiden">Maiden name <span class="optional">(optional)</span></label><input class="input" id="maiden" value="" data-orig="" autocomplete="off" aria-describedby="maiden-err"><p class="field-error" id="maiden-err"></p></div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="about-h">
+        <div class="panel-header"><h2 id="about-h">About Francis</h2></div>
+        <div class="panel-body">
+          <fieldset class="radio-list" id="household">
+            <legend>Does Francis still live in this household?</legend>
+            <label class="check"><input type="radio" name="household" value="here" checked>Yes, Francis lives here</label>
+            <label class="check"><input type="radio" name="household" value="moved">No, Francis has moved out</label>
+            <label class="check"><input type="radio" name="household" value="died">Francis has died</label>
+          </fieldset>
+          <div class="field">
+            <label class="label" for="birth">Birth date</label>
+            <input class="input short" id="birth" type="date" value="1986-10-18" data-orig="1986-10-18" aria-describedby="birth-err">
+            <p class="field-error" id="birth-err"></p>
+          </div>
+          <label class="check"><input type="checkbox" id="birth-unknown" aria-describedby="birth-help">Birth date is unknown</label>
+          <p class="help after-check" id="birth-help">The parish will review removing the date it has on record.</p>
+          <div class="field">
+            <label class="label" for="gender">Gender</label>
+            <select class="select short" id="gender"><option selected>Male</option><option>Female</option></select>
+          </div>
+          <div class="field">
+            <label class="label" for="marital">Marital status <span class="optional">(optional)</span></label>
+            <select class="select short" id="marital"><option>Not given</option><option>Single</option><option selected>Married</option><option>Widowed</option><option>Divorced</option><option>Separated</option></select>
+          </div>
+          <div class="field">
+            <label class="label" for="lang">Language Francis prefers</label>
+            <select class="select short" id="lang" aria-controls="lang-other-field"><option selected>English</option><option>Spanish</option><option>Vietnamese</option><option>Tagalog</option><option value="other">Another language</option></select>
+          </div>
+          <div class="field" id="lang-other-field" hidden>
+            <label class="label" for="lang-other">Which language?</label>
+            <input class="input" id="lang-other" autocomplete="off" aria-describedby="lang-other-err">
+            <p class="field-error" id="lang-other-err"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="contact-h">
+        <div class="panel-header"><h2 id="contact-h">Contact</h2></div>
+        <div class="panel-body">
+          <div class="field">
+            <label class="label" for="email">Email <span class="optional">(optional)</span></label>
+            <input class="input" id="email" type="email" value="francis.bell@example.org" data-orig="francis.bell@example.org" autocomplete="off" aria-describedby="email-err">
+            <p class="field-error" id="email-err"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="mobile">Mobile phone <span class="optional">(optional)</span></label>
+            <input class="input" id="mobile" type="tel" value="(555) 010-4471" data-orig="(555) 010-4471" autocomplete="off" aria-describedby="mobile-err"><p class="field-error" id="mobile-err"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="home">Home phone <span class="optional">(optional)</span></label>
+            <input class="input" id="home" type="tel" value="" data-orig="" autocomplete="off" aria-describedby="home-err"><p class="field-error" id="home-err"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="work">Work phone <span class="optional">(optional)</span></label>
+            <input class="input" id="work" type="tel" value="" data-orig="" autocomplete="off" aria-describedby="work-err"><p class="field-error" id="work-err"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="min-h">
+      <div class="panel-header"><h2 id="min-h">Ministries</h2></div>
+      <div class="panel-body">
+        <div class="notice notice-info">
+          <svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-info"/></svg>
+          <div class="notice-body"><p>If Francis joins or leaves a Ministry, its leaders will see Francis’s email and phone numbers, so they can follow up.</p></div>
+        </div>
+        <ul class="min-list">
+          <li>
+            <span class="min-name" id="m1">Lectors</span>
+            <fieldset aria-labelledby="m1"><div class="segmented">
+              <label><input type="radio" name="m1" value="stay" checked>Continue</label>
+              <label><input type="radio" name="m1" value="stop">Stop</label>
+            </div></fieldset>
+          </li>
+          <li>
+            <span class="min-name" id="m2">Food Pantry</span>
+            <fieldset aria-labelledby="m2"><div class="segmented">
+              <label><input type="radio" name="m2" value="stay" checked>Continue</label>
+              <label><input type="radio" name="m2" value="stop">Stop</label>
+            </div></fieldset>
+          </li>
+        </ul>
+        <label class="check"><input type="checkbox">Because of physical limitations, Francis cannot take part in any Ministry right now.</label>
+        <p class="after-check"><button class="btn btn-quiet join" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join another Ministry</button></p>
+      </div>
+    </section>
+
+    <footer class="fam-contact">
+      <p>Questions? The parish office can help.
+        <a href="tel:+15550100100"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-phone"/></svg>(555) 010-0100</a>
+        <a href="mailto:office@example.org"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-mail"/></svg>office@example.org</a>
+      </p>
+      <p class="fam-legal"><a href="#">About this site</a><a href="#">Privacy</a><a href="#">Terms of use</a></p>
+    </footer>
+  </div>
+</main>
+
+<div class="fam-bar">
+  <div class="fam-col">
+    <button class="btn bar-back" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-chevron-left"/></svg>Back</button>
+    <button class="btn btn-quiet" type="button" id="cancel">Cancel<span class="visually-hidden"> and sign out</span></button>
+    <button class="btn btn-primary bar-next" type="button" id="next">Next<svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-chevron-right"/></svg></button>
+  </div>
+</div>
+
+<dialog class="dialog" id="household-dialog" aria-labelledby="hd-title">
+  <div class="dialog-header"><h2 id="hd-title">Mark Francis as moved out?</h2></div>
+  <div class="dialog-body"><p>Francis will no longer be asked about on this form. The parish office reviews the change before it updates its records.</p></div>
+  <div class="dialog-footer">
+    <button class="btn" type="button" data-answer="keep">Keep Francis</button>
+    <button class="btn btn-danger" type="button" data-answer="yes">Yes, Francis moved out</button>
+  </div>
+</dialog>
+
+<dialog class="dialog" id="cancel-dialog" aria-labelledby="cd-title">
+  <div class="dialog-header"><h2 id="cd-title">Leave without submitting?</h2></div>
+  <div class="dialog-body"><p>Nothing is saved until you submit. If you leave now, the parish receives none of your answers.</p></div>
+  <div class="dialog-footer">
+    <button class="btn" type="button" data-answer="keep">Keep working</button>
+    <button class="btn btn-danger" type="button" data-answer="leave">Leave and sign out</button>
+  </div>
+</dialog>
+
+</body>
+</html>

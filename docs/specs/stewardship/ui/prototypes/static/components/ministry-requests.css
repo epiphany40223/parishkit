@@ -1,0 +1,46 @@
+/*
+ * Ministry requests: filters, bulk bar and labelled row decisions (#2617).
+ */
+
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3); margin-bottom: var(--s2); }
+.filters .field { margin: 0; gap: 2px; }
+.filters .label { display: inline-flex; align-items: center; gap: 2px; font-size: var(--text-sm); }
+.filters .search { width: min(100%, 17rem); }
+.filters .select { width: auto; min-width: 9rem; }
+.filters .btn { align-self: flex-end; }
+.filters .status-line { flex-basis: 100%; min-height: 1.25rem; margin: 0; }
+
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); }
+.bulk-count { min-width: 11ch; padding-inline: var(--s2); font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.bulk-line { margin: var(--s1) 0 var(--s2); }
+
+.req-table .sel { position: relative; width: 2.75rem; min-width: 2.75rem; padding-inline-end: 0; }
+.req-table .sel label { position: absolute; inset: 0; display: flex; justify-content: center; padding-top: .7rem; cursor: pointer; }
+.req-table .sel input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+.req-table thead .sel label { padding-top: .5rem; }
+.req-table tbody th { font-weight: 500; text-align: start; min-width: 11rem; }
+.req-table td.min { min-width: 10rem; }
+.req-table .acts { display: inline-flex; gap: var(--s1); }
+.req-table tbody tr:has(.sel input:checked) > * { background: var(--accent-soft); }
+.req-table .sel-strut { display: inline-block; width: 1rem; height: 1rem; }
+
+.table-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s3); font-size: var(--text-sm); color: var(--text-muted); }
+@media (width < 40rem) {
+  .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2) var(--s3); }
+  .filters .field:first-child, .filters .status-line { grid-column: 1 / -1; }
+  .filters .search, .filters .select { width: 100%; min-width: 0; }
+  .filters .select { padding-inline: var(--s2) var(--s6); }
+}
+/* Narrow screens: the table scrolls in its region; the tick box and the
+   Member column stay pinned, so every row still says who it is. */
+@media (width < 40rem) {
+  .req-table .sel, .req-table tbody th, .req-table thead th:nth-child(2) { position: sticky; z-index: 1; background: var(--surface); }
+  .req-table .sel { inset-inline-start: 0; }
+  .req-table tbody th, .req-table thead th:nth-child(2) { inset-inline-start: 2.75rem; min-width: 8.5rem; max-width: 9.5rem; box-shadow: 1px 0 0 var(--border); white-space: normal; }
+  .req-table thead .sel, .req-table thead th:nth-child(2) { z-index: 2; background: var(--surface-subtle); }
+}
+.req-table .acts .btn { padding-inline: var(--s2); }
+.sec-head .muted { font-size: var(--text-sm); font-weight: 400; }
+dl.terms { margin: 0; }
+dl.terms dt { font-weight: 600; margin-top: var(--s3); }
+dl.terms dd { margin: 0; color: var(--text-muted); }

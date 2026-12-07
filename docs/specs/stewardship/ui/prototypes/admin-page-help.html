@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ministry requests · Stewardship · St. Example Parish</title>
+<script src="../../../sync/ui/prototypes/static/theme.js"></script>
+<link rel="stylesheet" href="../../../sync/ui/prototypes/static/parishkit.css">
+<link rel="stylesheet" href="static/family-additions.css">
+<link rel="stylesheet" href="static/stewardship.css">
+<link rel="stylesheet" href="static/admin-shell.css">
+<link rel="stylesheet" href="static/components/help.css">
+<link rel="stylesheet" href="static/components/toggletip.css">
+<link rel="stylesheet" href="static/components/ministry-requests.css">
+<script src="../../../sync/ui/prototypes/static/parishkit.js" defer></script>
+<script src="static/admin-shell.js" defer></script>
+<script src="static/components/toggletip.js" defer></script>
+<script src="static/components/help-panel.js" defer></script>
+<script src="static/components/ministry-requests.js" defer></script>
+<script src="static/proto.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel"><h1>Stewardship needs JavaScript</h1><p>Turn it on in your browser settings, then reload this page.</p></div>
+<div class="js-required">
+<div class="shell">
+<header class="topbar">
+  <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar"><svg class="icon icon-lg" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-menu"/></svg><span class="visually-hidden">Menu</span></button>
+  <span class="brand-name">St. Example Parish</span>
+</header>
+<aside class="sidebar" id="sidebar" aria-label="Sidebar">
+  <a class="brand" href="admin-nav.html">
+    <img class="brand-logo" src="../../../sync/ui/prototypes/static/demo-logo.svg" alt="">
+    <span><span class="brand-name">St. Example Parish</span><span class="brand-product">ParishKit Stewardship</span></span>
+  </a>
+  <form class="find" role="search" aria-label="Find a Family" action="#">
+    <label class="label" for="find-family">Find a Family</label>
+    <input class="input" id="find-family" type="search" placeholder="Name or Family code" autocomplete="off">
+  </form>
+  <nav class="nav" aria-label="Main">
+<div class="nav-group">
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-home"/></svg>Home</a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Campaign</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-flag"/></svg>Campaign</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-doc"/></svg>Pages and emails</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-calendar"/></svg>Dates and mail</a></li>
+<li><a href="#" aria-disabled="true" aria-describedby="reason-golive"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-play"/></svg><span><span class="nav-label">Go live</span><span class="nav-reason" id="reason-golive">Already live</span></span></a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Mail and Family portal</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-mail"/></svg>Mail</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-pause"/></svg>Pause and resume</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye"/></svg>Families on the form now</a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Review work</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-list-check"/></svg>Review one at a time</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-user"/></svg>Census changes<span class="nav-todo">2<span class="visually-hidden"> to review</span></span></a></li>
+<li><a href="admin-page-help.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-groups"/></svg>Ministry requests<span class="nav-todo">12<span class="visually-hidden"> to review</span></span></a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-coin"/></svg>Pledges<span class="nav-todo">12<span class="visually-hidden"> to review</span></span></a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-info"/></svg>Additional information<span class="nav-todo">3<span class="visually-hidden"> to review</span></span></a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-heart"/></svg>Limitations<span class="nav-todo">2<span class="visually-hidden"> to review</span></span></a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Reports</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-chart"/></svg>Responses</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-sheet"/></svg>Families</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-coin"/></svg>Giving</a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Parish</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-groups"/></svg>Ministries</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-download"/></svg>ParishSoft data</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-building"/></svg>Parish</a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Administration</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-key"/></svg>People and access</a></li>
+<li><a href="admin-nav.html#hub"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-settings"/></svg>System</a></li>
+</ul></div>
+  </nav>
+  <nav class="nav-foot" aria-label="Help">
+    <ul><li><a href="admin-help-centre.html"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-help"/></svg>Help</a></li></ul>
+  </nav>
+  <form class="appearance" data-appearance>
+    <fieldset>
+      <legend>Appearance</legend>
+      <div class="segmented">
+        <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+        <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+        <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+      </div>
+    </fieldset>
+    <p class="status-line" data-appearance-status role="status"></p>
+  </form>
+  <div class="account">
+    <span class="avatar" aria-hidden="true">ML</span>
+    <span><span class="account-name">Morgan Lee</span><span class="account-email">Administrator</span></span>
+    <form class="account-signout" action="#"><button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-signout"/></svg>Sign out</button></form>
+  </div>
+</aside>
+
+<main class="main" id="main">
+  <div class="page">
+    <div class="page-head">
+      <h1>Ministry requests</h1>
+      <button class="btn btn-sm help-btn" type="button" aria-expanded="false" aria-controls="help-panel"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-help"/></svg>Help</button>
+    </div>
+    <p class="data-line">Stewardship 2027 · 12 to review · 3 to enter in ParishSoft</p>
+
+    <div class="notice notice-warning notice-slim">
+      <svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-pause"/></svg>
+      <div class="notice-body"><p><span class="notice-title">Campaign mail is paused.</span>Since Dec 2, 7:24 PM. Families can still use the form.</p></div>
+      <a class="notice-action" href="#">Pause and resume</a>
+    </div>
+
+    <form class="filters" role="search" aria-label="Filter requests">
+      <div class="field">
+        <label class="label" for="q">Search</label>
+        <div class="search"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-search"/></svg><input class="input" id="q" type="search" placeholder="Member or Ministry"></div>
+      </div>
+      <div class="field">
+        <span class="label"><label for="stage">Stage</label>
+          <span class="tip"><button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="stage-tip" aria-label="About Stage"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-info"/></svg></button><span class="tip-note" id="stage-tip" hidden>Where a request is: To review, To enter by hand, Entered by hand, Ignored or Confirmed. <a href="#" data-open-help="#help-stage">More in Help</a></span></span>
+        </span>
+        <select class="select" id="stage"><option selected>To review (12)</option><option>To enter by hand (3)</option><option>Entered by hand (21)</option><option>Ignored (2)</option><option>Confirmed (5)</option><option>Every stage</option></select>
+      </div>
+      <div class="field">
+        <label class="label" for="ministry">Ministry</label>
+        <select class="select" id="ministry"><option>All Ministries</option><option>Altar Servers</option><option>Cantors</option><option>Food Pantry</option><option>Homebound Ministry</option><option>Lectors</option><option>Music Ministry</option></select>
+      </div>
+      <div class="field">
+        <label class="label" for="req">Request</label>
+        <select class="select" id="req"><option>Join or leave</option><option>Join</option><option>Leave</option></select>
+      </div>
+      <button class="btn" type="button" aria-disabled="true" aria-describedby="clear-why">Clear filters</button>
+      <p class="status-line" id="clear-why">Showing the default filters.</p>
+    </form>
+
+    <div class="sec-head">
+      <h2 id="req-h">Requests to review <span class="muted">· 12 shown</span></h2>
+      <button class="btn btn-icon btn-help-icon" type="button" aria-expanded="false" aria-controls="help-panel" data-help-anchor="#help-several" title="Help: decide several at once"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-help"/></svg><span class="visually-hidden">Help: decide several at once</span></button>
+    </div>
+
+    <div class="bulk" role="group" aria-label="Selected requests">
+      <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="bulk-why"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept</button>
+      <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="bulk-why"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore</button>
+      <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="bulk-why"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-revert"/></svg>Back to review</button>
+      <span class="bulk-count" id="bulk-count">0 selected</span>
+    </div>
+    <p class="status-line bulk-line" id="bulk-why">Tick requests to decide them together.</p>
+
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="req-h">
+      <table class="table req-table">
+        <thead>
+          <tr>
+            <th class="sel" scope="col"><span class="sel-strut"></span><label><input type="checkbox" id="all"><span class="visually-hidden">Select all shown</span></label></th>
+            <th scope="col"><button class="sort" type="button" aria-label="Member, sorted A to Z">Member<svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-sort-up"/></svg></button></th>
+            <th scope="col">Ministry</th>
+            <th scope="col">Request</th>
+            <th scope="col">Submitted</th>
+            <th scope="col">Stage</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Chidi Abara, Ushers</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Abara, Chidi</a><span class="cell-sub">Abara Family</span></th>
+  <td class="min">Ushers</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Dec 2</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Chidi Abara, Ushers</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Chidi Abara, Ushers</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Chidi Abara, Ushers</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Francis Bell, Food Pantry</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Bell, Francis</a><span class="cell-sub">Bell Family</span></th>
+  <td class="min">Food Pantry</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-minus"/></svg>Leave</span><span class="cell-sub">Cannot take part</span></td>
+  <td class="nowrap">Nov 22</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Francis Bell, Food Pantry</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Francis Bell, Food Pantry</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Francis Bell, Food Pantry</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Rose Bell, Lectors</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Bell, Rose</a><span class="cell-sub">Bell Family</span></th>
+  <td class="min">Lectors</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Nov 22</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Rose Bell, Lectors</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Rose Bell, Lectors</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Rose Bell, Lectors</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Maren Lindqvist, Music Ministry</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Lindqvist, Maren</a><span class="cell-sub">Lindqvist Family</span></th>
+  <td class="min">Music Ministry</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-minus"/></svg>Leave</span></td>
+  <td class="nowrap">Dec 2</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Maren Lindqvist, Music Ministry</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Maren Lindqvist, Music Ministry</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Maren Lindqvist, Music Ministry</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Walter Ng, Food Pantry</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Ng, Walter</a><span class="cell-sub">Ng Family</span></th>
+  <td class="min">Food Pantry</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Dec 2</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Walter Ng, Food Pantry</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Walter Ng, Food Pantry</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Walter Ng, Food Pantry</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Imani Okafor-Reyes, Altar Servers</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Okafor-Reyes, Imani</a><span class="cell-sub">Okafor-Reyes Family</span></th>
+  <td class="min">Altar Servers</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Nov 25</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Imani Okafor-Reyes, Altar Servers</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Imani Okafor-Reyes, Altar Servers</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Imani Okafor-Reyes, Altar Servers</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Imani Okafor-Reyes, Music Ministry</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Okafor-Reyes, Imani</a><span class="cell-sub">Okafor-Reyes Family</span></th>
+  <td class="min">Music Ministry</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Nov 25</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Imani Okafor-Reyes, Music Ministry</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Imani Okafor-Reyes, Music Ministry</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Imani Okafor-Reyes, Music Ministry</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Lucia Petrov, Religious Education Catechists</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Petrov, Lucia</a><span class="cell-sub">Petrov Family</span></th>
+  <td class="min">Religious Education Catechists</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Nov 29</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Lucia Petrov, Religious Education Catechists</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Lucia Petrov, Religious Education Catechists</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Lucia Petrov, Religious Education Catechists</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Tomas Sorrel, Lectors</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Sorrel, Tomas</a><span class="cell-sub">Sorrel Family</span></th>
+  <td class="min">Lectors</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Dec 3</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Tomas Sorrel, Lectors</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Tomas Sorrel, Lectors</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Tomas Sorrel, Lectors</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Desmond Varga, Homebound Ministry</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Varga, Desmond</a><span class="cell-sub">Varga Family</span></th>
+  <td class="min">Homebound Ministry</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Dec 1</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Desmond Varga, Homebound Ministry</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Desmond Varga, Homebound Ministry</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Desmond Varga, Homebound Ministry</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Agnes Whitlow, Cantors</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Whitlow, Agnes</a><span class="cell-sub">Whitlow Family</span></th>
+  <td class="min">Cantors</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-minus"/></svg>Leave</span></td>
+  <td class="nowrap">Dec 1</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Agnes Whitlow, Cantors</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Agnes Whitlow, Cantors</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Agnes Whitlow, Cantors</span></button>
+  </span></td>
+</tr>
+<tr>
+  <td class="sel"><span class="sel-strut"></span><label><input type="checkbox"><span class="visually-hidden">Select Noelle Yazzie, Altar Servers</span></label></td>
+  <th scope="row"><a class="primary-cell" href="#">Yazzie, Noelle</a><span class="cell-sub">Yazzie Family</span></th>
+  <td class="min">Altar Servers</td>
+  <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-plus"/></svg>Join</span></td>
+  <td class="nowrap">Dec 3</td>
+  <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-clock"/></svg>To review</span></td>
+  <td class="actions-cell"><span class="acts">
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-check"/></svg>Accept<span class="visually-hidden"> Noelle Yazzie, Altar Servers</span></button>
+    <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-edit"/></svg>Edit<span class="visually-hidden"> Noelle Yazzie, Altar Servers</span></button>
+    <button class="btn btn-sm btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye-off"/></svg>Ignore<span class="visually-hidden"> Noelle Yazzie, Altar Servers</span></button>
+  </span></td>
+</tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-foot">
+      <span>Showing 1–12 of 12</span>
+      <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-download"/></svg>Download CSV</button>
+    </div>
+  </div>
+</main>
+</div>
+</div>
+
+<aside class="help-panel" id="help-panel" aria-label="Help">
+  <div class="help-top">
+    <span class="help-where"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-help"/></svg>Help</span>
+    <button class="btn btn-icon" type="button" data-help-close><svg class="icon icon-lg" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-close"/></svg><span class="visually-hidden">Close help</span></button>
+  </div>
+  <div class="help-body topic" tabindex="0" role="group" aria-label="Help topic">
+  <div data-topic="ministry-requests">
+    <h2 id="help-title" tabindex="-1">Ministry requests</h2>
+    <p class="audience"><span class="badge badge-staff"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-groups"/></svg>For staff and Ministry leaders</span></p>
+    <p class="summary">Decide the requests Families made to join or leave a Ministry.</p>
+    <p>When a Family asks to join or leave a Ministry, the request waits here until someone decides it. Deciding does not change ParishSoft. Staff enter accepted changes there afterwards.</p>
+
+    <h3 id="help-decide" tabindex="-1">Decide a request</h3>
+    <ol>
+      <li>Leave <b>Stage</b> on <b>To review</b> to see the requests nobody has decided.</li>
+      <li>On the request’s row, choose <b>Accept</b> or <b>Ignore</b>. To accept it for a different Ministry, choose <b>Edit</b>.</li>
+    </ol>
+    <p>Changed your mind? Choose <b>Back to review</b>.</p>
+
+    <h3 id="help-several" tabindex="-1">Decide several at once</h3>
+    <ol>
+      <li>Tick the requests on the left of their rows.</li>
+      <li>Choose <b>Accept</b>, <b>Ignore</b> or <b>Back to review</b> above the table.</li>
+    </ol>
+
+    <h3 id="help-enter" tabindex="-1">Enter accepted changes in ParishSoft</h3>
+    <p class="audience"><span class="badge badge-neutral">Staff only</span></p>
+    <ol>
+      <li>Set <b>Stage</b> to <b>To enter by hand</b>.</li>
+      <li>Make each change in ParishSoft. Date a join on the first day of the <a href="admin-help-centre.html#g-period">commitment period</a>, and a leave on the day before it.</li>
+      <li>Choose <b>Entered by hand</b> on its row.</li>
+    </ol>
+
+    <h3 id="help-stage" tabindex="-1">Stages, in short</h3>
+    <dl class="terms">
+      <dt>To review</dt><dd>Nobody has decided it yet.</dd>
+      <dt>To enter by hand</dt><dd>Accepted; waiting for staff to change ParishSoft.</dd>
+      <dt>Entered by hand</dt><dd>Staff marked it entered in ParishSoft.</dd>
+      <dt>Ignored</dt><dd>Declined; no change will be made.</dd>
+      <dt>Confirmed</dt><dd>A ParishSoft refresh shows the change.</dd>
+    </dl>
+
+    <div class="notice ask-it">
+      <svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-key"/></svg>
+      <div class="notice-body">
+        <p class="notice-title">Ask IT</p>
+        <p>A Ministry missing from the list? Ask your IT person to check the ParishSoft connection. They can follow <a href="admin-help-centre.html#it-parishsoft" data-topic-link="it-parishsoft">Connect ParishSoft</a> <span class="badge badge-it">IT</span>.</p>
+      </div>
+    </div>
+
+    <div class="related">
+      <h3>Related</h3>
+      <ul>
+        <li><a href="#">Review one at a time</a></li>
+        <li><a href="#">Help Ministry leaders with their review work</a></li>
+        <li><a href="admin-help-centre.html#during">Getting started: during the campaign</a></li>
+      </ul>
+    </div>
+  </div>
+
+  <div data-topic="it-parishsoft" hidden>
+    <p class="topic-back"><button class="btn btn-quiet btn-sm" type="button" data-topic-link="ministry-requests"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-chevron-left"/></svg>Back to Ministry requests</button></p>
+    <h2 tabindex="-1">Connect ParishSoft</h2>
+    <p class="audience"><span class="badge badge-it"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-key"/></svg>For IT staff</span></p>
+    <p class="summary">Store the ParishSoft API key, check the connection and schedule refreshes.</p>
+    <p><b>Requires:</b> a ParishSoft API key for this organization, and the Administrator role here.</p>
+    <h3>Connect</h3>
+    <ol>
+      <li>Open System, then <b>Integrations</b>, and choose <b>ParishSoft</b>.</li>
+      <li>Paste the API key and choose <b>Check connection</b>. Success reads “Connected”.</li>
+      <li>Run a refresh from <b>ParishSoft data</b>. Staff then see current Ministries and Members.</li>
+    </ol>
+    <h3>If it fails</h3>
+    <ul>
+      <li>HTTP 401 or 403: the key is wrong, expired or lacks access. Replace it.</li>
+      <li>Timeouts: check outbound HTTPS and DNS from the host, then read <b>System</b>, <b>Logs</b>.</li>
+    </ul>
+    <p><b>Security:</b> the key is stored encrypted and is never shown again. Rotate it by pasting a new one.</p>
+  </div>
+  </div>
+  <div class="help-foot">
+    <a href="admin-help-centre.html">All help topics</a>
+    <a href="admin-help-centre.html#topic-ministry-requests">Open in full page<svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-external"/></svg></a>
+  </div>
+</aside>
+
+</body>
+</html>

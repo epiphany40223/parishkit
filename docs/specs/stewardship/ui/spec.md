@@ -7,7 +7,8 @@ template
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420),
 [#2396](https://github.com/epiphany40223/parishkit/issues/2396) and
 [#2582](https://github.com/epiphany40223/parishkit/issues/2582)). The
-Administrator approved the direction and the mockups on 2026-12-03.
+Administrator approved the direction and the mockups on 2026-12-03; the
+mockups are kept as [prototypes](#prototypes).
 Overview: [Stewardship spec](../spec.md).
 
 General UI rules, the family visual foundation and the product layer
@@ -77,8 +78,8 @@ audiences under [help](#help).
 
 ## Accent and identity
 
-- **Accent: teal**, the approved mockups' set of the seven accent tokens in
-  the
+- **Accent: teal**, the approved [mockups'](#prototypes) set of the seven
+  accent tokens in the
   [product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
   The values live in `stewardship-accent.css`, and a test ties them to
   `design_tokens.py`, which emails, files and charts read. The revamp does
@@ -139,6 +140,83 @@ listing the guide and the audiences.
 Family and public pages use the family's comfortable size
 ([UI-V-004](../../ui-conventions/spec.md#density)). Admin pages use the
 standard size.
+
+## Prototypes
+
+The mockups the Administrator approved on 2026-12-03
+([#2420](https://github.com/epiphany40223/parishkit/issues/2420),
+[#2582](https://github.com/epiphany40223/parishkit/issues/2582)) are kept as
+static pages under [prototypes/](prototypes/) and are part of this spec
+([#2617](https://github.com/epiphany40223/parishkit/issues/2617)). They use
+synthetic data only. Where a prototype and a rule disagree, the rule wins.
+
+To view them, serve the specs folder and open
+`http://127.0.0.1:8437/stewardship/ui/prototypes/`:
+
+```sh
+python -m http.server --bind 127.0.0.1 -d docs/specs 8437
+```
+
+The folder above is served because the pages link the family layer
+(`parishkit.css`, `parishkit.js`, `theme.js`, the icon sprite and the sample
+logo) from its one reference copy, in
+[Sync's prototypes](../../sync/ui/prototypes/index.html). From
+[#2604](https://github.com/epiphany40223/parishkit/pull/2604) the products
+load that layer from shared code, and a test keeps the two `parishkit.css`
+files equal. Stewardship never keeps a copy.
+
+| Page | Shows | Decisions it carries |
+|---|---|---|
+| [A Member page](prototypes/family-member.html) | The Family shell; the card with All correct and Change details; details grouped into Name, About, Contact and Ministries; field errors; native dialogs | [#2582](https://github.com/epiphany40223/parishkit/issues/2582): the direction; the one reserved line and following the device ([exceptions](#exceptions)). [#2420](https://github.com/epiphany40223/parishkit/issues/2420): the comfortable size; the notice icon beside its text; Ministry choices stay when All correct is chosen; edits made before it are kept |
+| [Wrong Family code](prototypes/family-code-refused.html) | The parish's logo and name, trying again in place, the parish contact; works without script | [#2582](https://github.com/epiphany40223/parishkit/issues/2582): branding on every page |
+| [Ministry requests with Help](prototypes/admin-page-help.html) | The Admin shell and compact heading line; the Help panel, a section's help and an "i" toggletip; an Ask IT callout; labelled row decisions | [#2420](https://github.com/epiphany40223/parishkit/issues/2420): labelled decisions ([exception](#exceptions)); keyboard focus that lands under the panel closes it. [#2599](https://github.com/epiphany40223/parishkit/issues/2599): the Help control and panel ([UI-R-006](../../ui-conventions/spec.md#help-topics)); the shared toggletip |
+| [Help centre](prototypes/admin-help-centre.html) | Getting started by campaign phase; topics for two audiences, with a filter; the Ministry leaders' list; a glossary | [#2420](https://github.com/epiphany40223/parishkit/issues/2420): two audiences, two voices; the guide by campaign phase |
+| [Navigation sketch](prototypes/admin-nav.html) | The 40 menu entries of 2026-12-03 beside 23 proposed ones, and one hub with section navigation | The direction only; names and groups are settled when the menu changes |
+
+What is in `static/`:
+
+- **The design:** `stewardship.css` (the accent), the two shells,
+  `stewardship-icons.svg` and `components/`.
+- **Approved for the family, not in its reference copy yet:**
+  `comfortable.css` (its values ship in
+  [#2607](https://github.com/epiphany40223/parishkit/issues/2607)) and
+  `family-additions.css`. A rule leaves them when the reference copy has it.
+- **Never the design:** `proto.css` and `proto.js`, the mockups' demo
+  controls. The pages hold no demo markup; `proto.js` adds it.
+
+Where the shipped code differs on 2026-12-03, and why. A row goes when the
+code that closes it ships:
+
+| Prototype | Shipped today | Why |
+|---|---|---|
+| Family shell, grouped Member page, All correct, dark scheme | The classic Family page, light only | Not built yet ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)) |
+| Field errors with an icon, in the error colour, that name the field | One general message in ordinary text | [#2598](https://github.com/epiphany40223/parishkit/issues/2598) brings the look and the words to today's form first |
+| The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
+| The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
+| The Help control and panel; no About panel | An About panel on most pages | The panel ships in shared code ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)); [help](#help) moves page by page |
+| The toggletip: one shared script, its note said once | Stewardship's own, in `ui-v1.js` | The shared one is [#2610](https://github.com/epiphany40223/parishkit/issues/2610); its closing rule is pending (below) |
+| The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
+| Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
+| About 23 menu entries, with hubs | 40 entries | Regrouped last, after the pages convert |
+
+**The prototypes do not draw:** a Help panel remembered per browser or
+topics read from the server
+([UI-R-006](../../ui-conventions/spec.md#help-topics)); Appearance being
+kept; or the card showing edited values marked Updated once All correct is
+chosen (decided 2026-12-03,
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420); how it does
+so without moving anything is settled when the page is built).
+
+**Pending (Administrator):** what closes a toggletip. In the prototype a
+press on the note, or focus moving on, leaves it open; the shared toggletip
+([#2610](https://github.com/epiphany40223/parishkit/issues/2610)) closes
+when focus moves on; today's Stewardship rule closes it on a press on the
+note ([page help](../ui-conventions/spec.md#page-help)). The prototype's
+behaviour here is not a decision.
+
+[PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md) are the context files of
+the Impeccable design tool. They only point into the specs; a change is made
+in the spec and the pointer follows.
 
 ## Where each rule lives now
 

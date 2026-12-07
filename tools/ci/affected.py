@@ -16,13 +16,15 @@ CI observes: its own paths, shared paths and infrastructure can; the other
 product's paths cannot, because the import-boundary test
 (tests/test_import_boundary.py) keeps the products from importing each
 other, and tests/conftest.py runs each product's tests in its own process.
-Two deliberate exceptions, which both runs collect, read Stewardship's
+Three deliberate exceptions, which both runs collect, read Stewardship's
 files: tests/test_browser_pins.py reads tests/stewardship/browser/
-package*.json to keep the products' axe-core pins equal (#2458), and
+package*.json to keep the products' axe-core pins equal (#2458),
 tests/test_browser_floor.py reads every product's stylesheets to hold them
-to the browser floor (UI-B-001, #2660). A Stewardship-only change there
-skips Sync's run but cannot slip through: Stewardship's own run collects
-the same tests, so keep them collected in both runs.
+to the browser floor (UI-B-001, #2660), and tests/test_prototypes.py checks
+both products' UI prototypes under docs/specs (#2617). A
+Stewardship-only change there skips Sync's run but cannot slip through:
+Stewardship's own run collects the same tests, so keep them collected in
+both runs.
 The predicate uses the path alone and the standard library only, so
 tools/stewardship-ops/release_evidence.py can load this file by path under
 a bare runner Python (#2208).
@@ -119,6 +121,7 @@ SYNC_ROOTS = (
     "tests/test_import_boundary.py",
     "tests/test_browser_pins.py",
     "tests/test_browser_floor.py",
+    "tests/test_prototypes.py",
 )
 
 # A dotted module path in a string (a settings entry, a plugin name, an

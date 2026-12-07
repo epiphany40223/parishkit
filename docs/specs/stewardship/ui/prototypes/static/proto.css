@@ -1,0 +1,18 @@
+/*
+ * Prototype-only styles (#2617): the mockup controls and the index list. Not
+ * part of the design and never shipped.
+ */
+
+.proto-bar { border-bottom: 1px dashed var(--border-control); background: var(--surface-sunken); font-size: var(--text-sm); color: var(--text-muted); }
+.proto-bar .proto-inner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); padding-block: var(--s1); }
+.proto-bar summary { min-height: 1.5rem; cursor: pointer; }
+.proto-bar .proto-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); padding-top: var(--s2); }
+.proto-bar strong { color: var(--text); font-weight: 600; }
+.proto-bar fieldset { display: flex; align-items: center; gap: var(--s2); margin: 0; }
+.proto-bar legend { float: left; margin: 0 var(--s2) 0 0; font-size: var(--text-sm); font-weight: 500; color: var(--text-muted); }
+.proto-bar .segmented label { min-height: 2rem; font-size: var(--text-sm); padding: 0 var(--s3); }
+.proto-bar .check { min-height: 2rem; font-size: var(--text-sm); }
+.proto-bar .check input { width: 1.125rem; height: 1.125rem; }
+
+.proto-index { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.proto-index a { font-weight: 500; }
