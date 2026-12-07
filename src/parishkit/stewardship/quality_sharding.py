@@ -317,8 +317,6 @@ MODULE_SECONDS = {
     "test_confirmation_readiness_postgresql.py": 23,
     "test_confirmation_guards_postgresql.py": 5,
     "test_confirmation_sql_postgresql.py": 4,
-    "test_admin_go_live_actions_cli_postgresql.py": 15,
-    "test_admin_go_live_cli_postgresql.py": 8,
     "test_automation_fresh_confirmation_postgresql.py": 7,
     "test_go_live_check_postgresql.py": 6,
     "test_go_live_confirm_postgresql.py": 5,
@@ -386,8 +384,6 @@ SNAPSHOT_AFFINITY = {
             "activation_sql_races",
             "activation_views",
             "admin_generic_go_live",
-            "admin_go_live_actions_cli",
-            "admin_go_live_cli",
             "automation_fresh_confirmation",
             "confirmation_guards",
             "confirmation_readiness",
@@ -401,9 +397,9 @@ SNAPSHOT_AFFINITY = {
         ),
     ),
     # The scheduled campaign: ready_cleanup, ready_links and the confirmed
-    # level, dated two days ahead (dated_setup). Three tests in the confirmed
-    # campaign's modules call confirmed(days=2) in their bodies, which
-    # restores this chain's snapshot when their partition holds one.
+    # level, dated two days ahead (dated_setup). One test in the confirmed
+    # campaign's modules calls confirmed(days=2) in its body, which
+    # restores this chain's snapshot when its partition holds one.
     "scheduled campaign, first half": (
         17,
         _modules(
@@ -416,10 +412,6 @@ SNAPSHOT_AFFINITY = {
         + (
             f"{_DATABASE}admin_generic_go_live_postgresql.py"
             "::test_cancel_go_live_through_its_review",
-            f"{_DATABASE}admin_go_live_actions_cli_postgresql.py"
-            "::test_cancel_go_live_before_the_start",
-            f"{_DATABASE}admin_go_live_cli_postgresql.py"
-            "::test_progress_of_a_scheduled_confirmation",
         ),
     ),
     "scheduled campaign, second half": (

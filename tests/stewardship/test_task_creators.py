@@ -96,12 +96,11 @@ SITES = {
     # Called by request_sample and by the scheduled email's test of an unsaved
     # edit (#446), which share the limits and the task.
     "accounts/campaign_mail.py::_queue": site("campaign_mail_test", WEB),
-    # Production activation's Retry, and pk-admin go-live retry (#1809),
-    # which runs as the web login.
+    # Production activation's Retry.
     "accounts/confirmation_progress.py::retry": site(
         "activation_catchup",
         WEB,
-        {"accounts/confirmation_views.py", "admin_go_live.py"},
+        {"accounts/confirmation_views.py"},
     ),
     "accounts/setup_mail.py::request_sample": site(
         "setup_mail_test",

@@ -50,8 +50,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "mail queue",
         "send history",
         "schedule show",
-        "go-live readiness",
-        "go-live progress",
     }
     # Clear the halt (ADM-13 PR 4a), catalogued with System health; its
     # other actions are pk-admin post system_health (#2780).
@@ -206,20 +204,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     }
     # Past campaigns' archive import (#1018), listed with the reports.
     reports |= {"history list", "history preview", "history confirm", "history remove"}
-    # The Go live page's actions (PR 12, #1809).
-    go_live = {
-        "go-live preview",
-        "go-live start",
-        "go-live status",
-        "go-live retry",
-        "go-live refresh-again",
-        "go-live stop",
-        "go-live confirm-preview",
-        "go-live confirm",
-        "go-live cancel-preview",
-        "go-live cancel",
-        "go-live families",
-    }
     assert set(entries) == (
         session
         | reads
@@ -230,7 +214,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         | operations
         | reports
         | users
-        | go_live
     )
     for entry in entries.values():
         names = {option["name"] for option in entry["options"]}
@@ -251,8 +234,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
             if name in reports
             else 11
             if name in users
-            else 12
-            if name in go_live
             else 3
         )
         # Only the code and financial exports and the other privileged
@@ -271,9 +252,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
                 "send stop-confirm",
                 # The Mail queue's Send to the rest (#2546).
                 "send rest-confirm",
-                "go-live start",
-                "go-live confirm",
-                "go-live cancel",
                 # Update ParishSoft's Update (#1755).
                 "census update-confirm",
             }
@@ -294,7 +272,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
                 "export roster",
                 "followup export",
                 "export pledges",
-                "go-live families",
             }
         ), name
         if name in acknowledged:
@@ -341,16 +318,13 @@ def test_the_catalog_lists_every_command_with_its_flags():
         # Read-only status: any session, no state change, the page's event.
         assert entries[name]["scope"] == "read_only", name
         assert not entries[name]["changes_state"], name
-        assert entries[name]["watch"] == (
-            name in {"task show", "mail queue", "go-live progress"}
-        )
+        assert entries[name]["watch"] == (name in {"task show", "mail queue"})
     assert entries["task list"]["audit_event"] == "background_viewed"
     assert entries["send history"]["audit_event"] == "delivery_viewed"
     # The pages record no view event, so neither do these reads.
-    for name in ("schedule show", "go-live readiness", "go-live progress"):
-        assert entries[name]["audit_event"] is None, name
-        campaign = {option["name"] for option in entries[name]["options"]}
-        assert "--campaign" in campaign, name
+    assert entries["schedule show"]["audit_event"] is None
+    campaign = {option["name"] for option in entries["schedule show"]["options"]}
+    assert "--campaign" in campaign
     assert entries["task show"]["arguments"] == ["TASK_ID"]
     # Clear the halt (ADM-13 PR 4a): a preview that asks for a mailbox check
     # and records no audit event, then its token's confirmation, which
@@ -378,7 +352,7 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "required"
     ]
     assert clear["result_fields"] == ["clear_id", "halt_id", "created", "created_at"]
-    for name in ("mail queue", "go-live progress"):
+    for name in ("mail queue",):
         watch = {option["name"] for option in entries[name]["options"]}
         assert {"--watch", "--timeout"} <= watch, name
     states = {option["name"]: option for option in entries["task list"]["options"]}
@@ -848,13 +822,6 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_limitations_decide",
         # Pledges' decisions (#1733).
         "admin_cmd_pledges_decide",
-        # The Go live page's actions (PR 12, #1809).
-        "admin_cmd_go_live_start",
-        "admin_cmd_go_live_retry",
-        "admin_cmd_go_live_refresh_again",
-        "admin_cmd_go_live_stop",
-        "admin_cmd_go_live_confirm",
-        "admin_cmd_go_live_cancel",
         # Update ParishSoft's Check ParishSoft, Update and Run again (#1755).
         "admin_cmd_census_update_check",
         "admin_cmd_census_update_confirm",
@@ -872,6 +839,12 @@ RETIRED_EVENTS = (
     "admin_cmd_test_sample",
     "admin_cmd_export_family_test_names",
     "admin_cmd_test_families",
+    "admin_cmd_go_live_start",
+    "admin_cmd_go_live_retry",
+    "admin_cmd_go_live_refresh_again",
+    "admin_cmd_go_live_stop",
+    "admin_cmd_go_live_confirm",
+    "admin_cmd_go_live_cancel",
 )
 
 
@@ -941,19 +914,6 @@ def test_commands_needs_no_database_and_prints_one_document():
         # --timeout belongs to --watch; alone it is refused, not ignored.
         ["send", "progress", "--timeout", "60", "--config", "x", "--session-stdin"],
         ["task", "list", "--state", "done", "--config", "x", "--session-stdin"],
-        # Readiness is one read, never watched; progress takes the 3a limits.
-        ["go-live", "readiness", "--watch", "2", "--config", "x", "--session-stdin"],
-        ["go-live", "progress", "--watch", "1", "--config", "x", "--session-stdin"],
-        ["go-live", "progress", "--timeout", "60", "--config", "x", "--session-stdin"],
-        [
-            "go-live",
-            "readiness",
-            "--campaign",
-            "not-a-uuid",
-            "--config",
-            "x",
-            "--session-stdin",
-        ],
         # PR 4: the change needs its version (a configuration digest) and
         # document, the confirmation its token; a group alone is no command.
         ["schedule", "preview", "--changes", "{}", "--config", "x", "--session-stdin"],
@@ -1591,14 +1551,8 @@ def fresh_environment():
         ("stub", PREAMBLE, ["sessions"], (2, "configuration")),
         ("stub", PREAMBLE, ["logout"], (2, "configuration")),
         ("stub", PREAMBLE, ["login", "wait", "--name", "ops"], (2, "configuration")),
-        # A read with --watch parses and reaches admission the same way.
-        (
-            "stub",
-            PREAMBLE,
-            ["go-live", "progress", "--watch", "2"],
-            (2, "configuration"),
-        ),
-        # The schedule change commands and the three-word request status.
+        # The schedule change commands and the three-word request status,
+        # a read with --watch, which parses and reaches admission the same way.
         (
             "stub",
             PREAMBLE,
@@ -1664,7 +1618,6 @@ def fresh_environment():
         "admitted-sessions",
         "admitted-logout",
         "admitted-login-wait",
-        "admitted-go-live-progress",
         "admitted-schedule-preview",
         "admitted-schedule-confirm",
         "admitted-config-request-show",

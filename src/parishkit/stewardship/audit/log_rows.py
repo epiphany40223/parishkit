@@ -511,7 +511,8 @@ UNGROUPED_REASONS = {
         "campaign_boundary_skipped",
         *built_types("production_"),
         "production_cancel_requested",
-        # The Go live page's actions from the command line (#1809).
+        # The Go live page's actions from the command line (#1809), retired
+        # by #2780; earlier events still name them.
         "admin_cmd_go_live_start",
         "admin_cmd_go_live_retry",
         "admin_cmd_go_live_refresh_again",
