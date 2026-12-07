@@ -1,16 +1,19 @@
 """Isolated CI partitions must account for every test and combine real coverage."""
 
+import ast
 import contextlib
 import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
 from functools import partial
+from itertools import product
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -615,6 +618,137 @@ def test_every_baseline_hint_names_a_real_test():
         if rest:
             case = rest.rstrip("]")
             assert any(case in text for text in defined), f"{key}: no id {case}"
+
+
+def parametrize_ids(decorator):
+    """The ids one ``@pytest.mark.parametrize`` DECORATOR gives its cases.
+
+    Its literal ``ids=`` list, or else pytest's default id of each literal
+    value (a tuple's items joined with "-", a ``pytest.param``'s ``id=``).
+    None when the decorator is no parametrize or its ids are not literal,
+    such as values built at import time or an ``ids`` callable.
+    """
+    if not (
+        isinstance(decorator, ast.Call)
+        and isinstance(decorator.func, ast.Attribute)
+        and decorator.func.attr == "parametrize"
+    ):
+        return None
+    keywords = {keyword.arg: keyword.value for keyword in decorator.keywords}
+    try:
+        if "ids" in keywords:
+            return {str(name) for name in ast.literal_eval(keywords["ids"])}
+        values = (decorator.args[1:] or [keywords["argvalues"]])[0]
+        ids = set()
+        for value in values.elts:
+            if isinstance(value, ast.Call):  # pytest.param(..., id=...)
+                named = {keyword.arg: keyword.value for keyword in value.keywords}
+                parts = [named["id"]] if "id" in named else value.args
+                ids.add("-".join(str(ast.literal_eval(part)) for part in parts))
+            else:
+                item = ast.literal_eval(value)
+                ids.add("-".join(map(str, item if type(item) is tuple else [item])))
+        return ids
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return None
+
+
+def case_ids(text, name):
+    """The case ids of TEXT's test function NAME, or None if unknowable.
+
+    Stacked parametrize decorators join their ids nearest-the-def first, as
+    pytest does. An absent function has none. A function with no visible
+    parametrize decorator (its cases may come from fixture params or a mark
+    kept in a variable) or one with non-literal ids (see parametrize_ids)
+    gives None.
+    """
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
+            node.name == name
+        ):
+            marks = [d for d in node.decorator_list if "parametrize" in ast.unparse(d)]
+            ids = None
+            for found in map(parametrize_ids, reversed(marks)):
+                if found is None:
+                    return None
+                ids = (
+                    found if ids is None else {"-".join(i) for i in product(ids, found)}
+                )
+            return ids
+    return set()
+
+
+CASE_SOURCE = """\
+@pytest.mark.parametrize("a", [False, True])
+@pytest.mark.parametrize("b", ["x", -1, None])
+def test_stack(a, b): pass
+
+@pytest.mark.parametrize("a,b", [(1, "q"), pytest.param(2, "r", id="named")])
+def test_tuple(a, b): pass
+
+@pytest.mark.parametrize("a", [False, True], ids=["off", "on"])
+def test_ids(a): pass
+
+@pytest.mark.parametrize("a", VALUES)
+def test_variable(a): pass
+
+def test_plain(): pass
+"""
+
+
+@pytest.mark.parametrize(
+    "name, ids",
+    [
+        ("test_stack", {f"{b}-{a}" for b in ("x", -1, None) for a in (False, True)}),
+        ("test_tuple", {"1-q", "named"}),
+        ("test_ids", {"off", "on"}),
+        ("test_variable", None),
+        ("test_plain", None),
+        ("test_gone", set()),
+    ],
+)
+def test_case_ids_match_pytest_collection(name, ids):
+    """case_ids gives the ids pytest collects for literal parametrizations
+    (as checked against a real collection of CASE_SOURCE), None when they
+    cannot be read statically, and none for an absent function (#2837)."""
+    assert case_ids(CASE_SOURCE, name) == ids
+
+
+def test_every_database_hint_names_a_real_test():
+    """A stale ``SLOW_TEST_SECONDS``, ``CASE_SECONDS`` or ``MODULE_SECONDS``
+    key (a renamed, removed or reparametrized test or module) silently drops
+    its test to DEFAULT_SECONDS and unbalances the partitions (#2837).
+
+    A static scan of the database tests, with no collection or PostgreSQL,
+    checks that each test key names a test function there, each module key
+    a test module there that still has a test, and each case key an id of a
+    parametrized function there. A regular expression finds the same test
+    functions as an ast walk of these files, in a twentieth of the time;
+    only the few modules defining a case key's function are parsed. A case
+    key needs its "[id]": an unparametrized test's hint belongs in
+    SLOW_TEST_SECONDS. A function whose ids case_ids cannot read statically
+    passes when the id appears in its module.
+    """
+    tests = {}
+    for path in (ROOT / ci.DATABASE_TESTS).rglob("test_*.py"):
+        text = path.read_text(encoding="utf-8")
+        functions = re.findall(r"^\s*(?:async\s+)?def\s+(test\w*)", text, re.M)
+        tests[path] = (text, set(functions))
+    modules = {path.name for path, (_, functions) in tests.items() if functions}
+    names = set().union(*(functions for _, functions in tests.values()))
+    stale = [("MODULE", key) for key in sharding.MODULE_SECONDS if key not in modules]
+    stale += [("SLOW", key) for key in sharding.SLOW_TEST_SECONDS if key not in names]
+    for key in sharding.CASE_SECONDS:
+        name, _, rest = key.partition("[")
+        case = rest.removesuffix("]")
+        found = False
+        for text, functions in tests.values():
+            if case and name in functions:
+                ids = case_ids(text, name)
+                found = found or (case in text if ids is None else case in ids)
+        if not found:
+            stale.append(("CASE", key))
+    assert stale == []
 
 
 def affinity_load(share):
