@@ -307,6 +307,9 @@ def _check_context(request, service, campaign_id):
         "live_interval": None
         if state in {"started", "stopping"}
         else _IDLE_INTERVAL_MS,
+        # The work that moves by itself is what pk-admin's --watch follows
+        # (#2830); anything else waits for the Administrator.
+        "live_running": state in {"started", "stopping"},
         "live_limit": _WATCH_MS,
     }
     return context

@@ -332,7 +332,10 @@ def test_campaign_test_send_is_in_place_and_live():
         in (results)
     )
     status = re.search(r'<div [^>]*data-live-status="campaign-tests"[^>]*>', results)
-    assert "{% if pending %} data-live-pending{% endif %}" in status.group(0)
+    assert (
+        "{% if pending %} data-live-pending data-live-running{% endif %}"
+        in status.group(0)
+    )
     assert '{% if page_url %} data-live-url="{{ page_url }}"{% endif %}' in (
         status.group(0)
     )

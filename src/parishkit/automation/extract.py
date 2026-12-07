@@ -136,7 +136,8 @@ class Markup:
     - ``show_when_attribute``: a field's condition, ``name=value`` or
       ``name!=value``, on the field or an ancestor.
     - ``live_attributes``: attributes that mark a page or region that
-      updates itself.
+      keeps updating itself because work it follows is still running; the
+      product decides which (a page waiting for a person need not be).
     - ``confirm_attribute``: on a form or submitter that needs ``--yes``,
       its kind (AUTO-R-010).
     - ``notice_attribute``: on a notice component, its level.
@@ -407,7 +408,7 @@ class _Page:
         return None
 
     def live(self):
-        """Whether the page marks itself as updating itself."""
+        """Whether the page marks work it follows as still running (``live``)."""
         names = self.markup.live_attributes
         return any(
             any(name in node.attrs for name in names) for node in self.root.iter()

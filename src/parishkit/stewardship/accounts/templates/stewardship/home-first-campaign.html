@@ -15,7 +15,7 @@
   ``swapped`` marks the status's answer, which replaces a held panel: only
   there does the ready sentence keep the held one's room, so a Home that
   was never held has no blank space under it.
-{% endcomment %}<div id="first-campaign" data-live-status="first-campaign" data-live-url="{% url 'admin:campaign_work_status' %}?view=home" data-live-announce="{% if first_campaign == 'ready' %}{% translate 'Create the campaign is available now.' %}{% endif %}"{% if first_campaign == 'held' %} data-live-pending{% endif %}>
+{% endcomment %}<div id="first-campaign" data-live-status="first-campaign" data-live-url="{% url 'admin:campaign_work_status' %}?view=home" data-live-announce="{% if first_campaign == 'ready' %}{% translate 'Create the campaign is available now.' %}{% endif %}"{% if first_campaign == 'held' %} data-live-pending data-live-running{% endif %}>
 {% if not first_campaign %}{% if created %}<h2>{% translate "Campaign created" %}</h2>
 <p>{% translate "A campaign has been created since this page opened. Its settings are in the Campaign setup menu." %}</p>
 {% else %}<p>{% translate "There is no current campaign. An installation runs one campaign, so a campaign cannot be created here." %}</p>

@@ -995,6 +995,20 @@ class SystemHealth:
     links_missing: bool = False
 
     @property
+    def running(self):
+        """Whether work the page follows is in flight on the server.
+
+        A Take a backup now request that is waiting, held or running, or a
+        full ParishSoft refresh that is running. The page then draws its
+        status region marked ``data-live-running``, which ``pk-admin get
+        system_health --watch`` follows; with none, a watch ends after one
+        read, since the page's own periodic checks wait for nothing (#2830).
+        """
+        request = self.backup_request
+        backing_up = request is not None and request.status in LIVE_REQUEST
+        return backing_up or bool(getattr(self.refresh, "running", False))
+
+    @property
     def runbooks(self):
         """The runbook links the page shows (not part of the document)."""
         return RUNBOOKS

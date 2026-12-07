@@ -24,12 +24,14 @@ from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship.accounts import integration_views
 from parishkit.stewardship.accounts.automation_models import AutomationNotice
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.accounts.secret_requests import (
     cancel_secret_request,
     clean_secret_request,
 )
+from parishkit.stewardship.admin_automation import StewardshipAdapter
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.jobs.backup_models import BackupDriveProbe
 from parishkit.stewardship.jobs.operational_models import OperationalIncident
@@ -267,8 +269,9 @@ def test_the_backup_folder_access_check_is_queued_through_post(
 def test_a_key_change_is_followed_and_its_line_dismissed_through_post(
     configured, monkeypatch, tmp_path
 ):
-    """A pending key change shows on its status line; once finished, the
-    settings page's dismiss form clears the line, once."""
+    """A pending key change shows on its status line, and a watch follows it
+    while it runs; once finished, a watch ends at once and the settings
+    page's dismiss form clears the line, once."""
     run = generic(configured, monkeypatch, tmp_path)
     _, secret, row = paired(configured)
     request_id = staged(row)
@@ -277,42 +280,72 @@ def test_a_key_change_is_followed_and_its_line_dismissed_through_post(
     )
     assert code == 0, status
     assert "Installing the new key" in json.dumps(status)
-    # While it runs, a watch of the settings page, which follows its status
-    # line, runs to its timeout with the last document; the status fragment
-    # alone does not update itself, so its watch ends after one read.
-    code, watched, err = run.raw(
-        "get",
-        "integration_status",
-        "target=parishsoft",
-        "--watch",
-        "2",
-        secret=secret,
-    )
-    [once] = [json.loads(line) for line in watched.decode().splitlines()]
-    assert code == 0 and once["final"] and not once["live"], err
+    # While it runs, a watch of the status line or of the settings page
+    # keeps reading (#2830): here it runs to its timeout with the last
+    # document.
+    for page in ("integration_status", "integration_settings"):
+        code, watched, err = run.raw(
+            "get",
+            page,
+            "target=parishsoft",
+            "--watch",
+            "2",
+            "--timeout",
+            "3",
+            secret=secret,
+        )
+        lines = [json.loads(line) for line in watched.decode().splitlines()]
+        assert code == 7 and lines[-1]["error"]["code"] == "watch_timeout", err
+        assert lines[0]["live"] is True
+
+    def finished():
+        """The key change ends while the watch waits between two reads."""
+        cancel_secret_request(
+            request_id=request_id, actor_id=row.principal_id, correlation_id=uuid4()
+        )
+        # Nothing was staged (a synthetic reference), so cleanup removes
+        # nothing.
+        clean_secret_request(
+            request_id=request_id,
+            target="parishsoft",
+            correlation_id=uuid4(),
+            remove_payload=lambda reference: None,
+        )
+
+    # A watch that sees the key change finish ends then, with exit 0. The
+    # watch's process runs on the web's login, which may not end a key
+    # change, so between its reads the page is made to see it finished,
+    # and the change is then ended for real.
+    waited, shown = StewardshipAdapter.watch_wait, integration_views.summary
+
+    def wait(adapter, invocation, seconds):
+        """The key change has finished; wait no time at all."""
+        monkeypatch.setattr(integration_views, "summary", lambda *args: None)
+        waited(adapter, invocation, 0)
+
+    monkeypatch.setattr(StewardshipAdapter, "watch_wait", wait)
     code, watched, err = run.raw(
         "get",
         "integration_settings",
         "target=parishsoft",
         "--watch",
         "2",
-        "--timeout",
-        "3",
         secret=secret,
     )
+    monkeypatch.setattr(StewardshipAdapter, "watch_wait", waited)
+    monkeypatch.setattr(integration_views, "summary", shown)
     lines = [json.loads(line) for line in watched.decode().splitlines()]
-    assert code == 7 and lines[-1]["error"]["code"] == "watch_timeout", err
-
-    cancel_secret_request(
-        request_id=request_id, actor_id=row.principal_id, correlation_id=uuid4()
-    )
-    # Nothing was staged (a synthetic reference), so cleanup removes nothing.
-    clean_secret_request(
-        request_id=request_id,
-        target="parishsoft",
-        correlation_id=uuid4(),
-        remove_payload=lambda reference: None,
-    )
+    assert code == 0 and len(lines) == 2, err
+    assert lines[0]["live"] and not lines[0]["final"]
+    assert not lines[1]["live"] and lines[1]["final"]
+    finished()
+    # Once nothing runs, either watch ends after its one read.
+    for page in ("integration_status", "integration_settings"):
+        code, watched, err = run.raw(
+            "get", page, "target=parishsoft", "--watch", "2", secret=secret
+        )
+        [once] = [json.loads(line) for line in watched.decode().splitlines()]
+        assert code == 0 and once["final"] and once["live"] is False, err
     code, page, _ = run(
         "get", "integration_settings", "target=parishsoft", secret=secret
     )

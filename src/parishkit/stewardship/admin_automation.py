@@ -367,9 +367,12 @@ MARKUP = Markup(
     unavailable_class="disabled-control",
     prerequisite_attributes=frozenset({"data-missing-hint"}),
     show_when_attribute="data-show-when",
-    live_attributes=frozenset(
-        {"data-live-url", "data-refresh-url", "data-reread-every"}
-    ),
+    # Server-side work running (#2830): a status region draws
+    # data-live-running only while a task, export, change, key change, send
+    # or go-live step moves by itself, never while it waits for the
+    # Administrator or a page merely re-reads itself on a timer, so a
+    # --watch ends as soon as nothing runs.
+    live_attributes=frozenset({"data-live-running"}),
     # The spec's "Markers": the existing notice classes give the levels
     # (besides role="alert" and role="status", which the extractor reads
     # anyway), and base.html draws components/errors.html's summary with

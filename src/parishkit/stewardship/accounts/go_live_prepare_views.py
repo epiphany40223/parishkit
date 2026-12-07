@@ -121,6 +121,9 @@ def _context(shown):
         # Work that moves by itself is followed closely; a step that waits
         # for the Administrator only re-reads now and then, for another tab.
         "live_pending": shown.started,
+        # Server-side work is running (not waiting for the Administrator):
+        # pk-admin's --watch follows only this (#2830).
+        "live_running": shown.started and not waiting,
         "live_interval": _IDLE_INTERVAL_MS if waiting else None,
         "live_limit": _WATCH_MS,
     }

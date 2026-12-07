@@ -256,6 +256,9 @@ def test_confirmation_atomically_activates_and_replays(
         # mail is being prepared (#1585 slice 5); no numbered flow list.
         assert flow_steps(page.content) is None
         assert (b"Step 4 of 4:" in page.content) == active
+        # Preparing runs by itself; a scheduled campaign waits for its
+        # time, so pk-admin's --watch follows only the first (#2830).
+        assert (b"data-live-running" in page.content) == active
         assert b"Refresh Production progress" not in page.content
         assert progress_href in browser.get(settings_path).content
     campaign.refresh_from_db()

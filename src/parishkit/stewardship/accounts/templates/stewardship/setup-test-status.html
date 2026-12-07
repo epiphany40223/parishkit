@@ -19,7 +19,7 @@
   Sending and its Result, each named with its state in words, the settled
   box with the test's outcome. Earlier tests stay listed below it. Every
   state draws the same boxes, so a poll moves nothing.
-{% endcomment %}<div class="setup-test-status" data-live-status="setup-test" data-live-problem-id="setup-test-problem"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-announce="{% if items %}{% blocktranslate trimmed with state=items.0.label %}Latest test: {{ state }}.{% endblocktranslate %}{% endif %}"{% if pending %} data-live-pending{% endif %}>
+{% endcomment %}<div class="setup-test-status" data-live-status="setup-test" data-live-problem-id="setup-test-problem"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-announce="{% if items %}{% blocktranslate trimmed with state=items.0.label %}Latest test: {{ state }}.{% endblocktranslate %}{% endif %}"{% if pending %} data-live-pending data-live-running{% endif %}>
 <h2 id="setup-tests-heading" tabindex="-1" data-in-place-focus>{% translate "Recent tests" %}</h2>
 {% for item in items %}{% if forloop.first %}<div class="setup-test-latest" data-mail-id="{{ item.id }}">
 <p><time data-local-instant datetime="{{ item.created_at }}">{{ item.created_at }}</time> — <span data-mail-state>{{ item.label }}</span>

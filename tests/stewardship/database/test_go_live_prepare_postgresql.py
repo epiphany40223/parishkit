@@ -165,6 +165,9 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     page, stage = shown(browser)
     assert (stage.state, stage.reason) == ("again", "no_attempt")
     assert b"Refresh and check again" in page.content
+    # Waiting for the Administrator: nothing runs, so pk-admin's --watch
+    # of this step ends at once (#2830).
+    assert b"data-live-running" not in page.content
     assert page.content.count(b"data-go-live-primary") == 1
     assert b"data-go-live-stop" in page.content
     again = {"action": "again", "control": stage.controls["again"]}
@@ -184,6 +187,7 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     assert b"Nothing to do here; this page updates by itself." in page.content
     assert b"data-go-live-primary" not in page.content
     assert b"data-live-pending" in page.content
+    assert b"data-live-running" in page.content
     assert b"data-live-interval" not in page.content
     assert b"Step 2 of 4:" in page.content
     assert b"1 of 4 steps completed" in page.content
@@ -191,6 +195,7 @@ def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
     refreshed(harness)
     page, stage = shown(browser)
     assert stage.state == "ready" and boxes(stage) == ["done", "done", "done"]
+    assert b"data-live-running" not in page.content
     confirmation = reverse("admin:go_live_confirm")
     assert stage.confirm_url == confirmation
     assert b"Continue to Confirm Production" in page.content
@@ -499,6 +504,9 @@ def test_a_failed_refresh_offers_refresh_and_check_again(prepare_page):
     page, stage = shown(browser)
     assert (stage.state, stage.reason) == ("again", "refresh_failed")
     assert boxes(stage) == ["done", "failed", "waiting"]
+    # Still re-read now and then for another tab, but nothing runs.
+    assert b"data-live-pending" in page.content
+    assert b"data-live-running" not in page.content
     assert b"The ParishSoft refresh failed" in page.content
     assert b"Its last attempt failed at" in page.content
     again = {"action": "again", "control": stage.controls["again"]}

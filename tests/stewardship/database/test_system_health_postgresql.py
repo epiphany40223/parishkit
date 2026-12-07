@@ -355,13 +355,15 @@ def test_home_counts_problems_in_one_line_linking_the_page(auth_service, google)
     assert 'href="/admin/system/health/">See System health</a>' in line
 
 
-def test_get_reads_the_page_and_a_watch_runs_while_it_polls(
+def test_get_reads_the_page_and_a_watch_follows_running_work(
     auth_service, google, monkeypatch, tmp_path
 ):
     """``pk-admin get system_health``: the page's document, audited once per
     read, only to --out and only from a full-scope session (it shows
-    personal data); a watch of the polled page runs to its timeout (exit 7)
-    with the last document, each read audited (#2780)."""
+    personal data). A watch follows only work running on the server
+    (#2830): with nothing running it ends after one read, though the page
+    keeps checking itself; with a Take a backup now request waiting it runs
+    to its timeout (exit 7) with the last document, each read audited."""
     running_services()
     insert_row("mail-dispatch", sender="halted")
     run = generic(auth_service, monkeypatch, tmp_path)
@@ -370,12 +372,21 @@ def test_get_reads_the_page_and_a_watch_runs_while_it_polls(
     before = len(views())
     code, document, summary = out(run, "get", "system_health", secret=secret)
     assert code == 0, summary
-    assert document["page"]["name"] == "system_health" and document["live"]
+    assert document["page"]["name"] == "system_health"
+    assert document["live"] is False
     assert "has stopped all Family email" in json.dumps(document)
     assert len(views()) == before + 1
     code, document, summary = out(run, "get", "system_health", secret=reader)
     assert code == 1 and document is None
     assert summary["error"]["code"] == "denied"
+    code, payload, err = run.raw(
+        "get", "system_health", "--watch", "2", "--out", "-", secret=secret
+    )
+    assert code == 0, err
+    [settled] = [json.loads(line) for line in payload.decode().splitlines()]
+    assert settled["final"] is True and settled["live"] is False
+    assert len(views()) == before + 2
+    waiting_request()
     code, payload, err = run.raw(
         "get",
         "system_health",
@@ -392,7 +403,8 @@ def test_get_reads_the_page_and_a_watch_runs_while_it_polls(
     assert json.loads(payload.decode().splitlines()[-1])["page"]["name"] == (
         "system_health"
     )
-    assert len(views()) >= before + 2
+    assert json.loads(payload.decode().splitlines()[0])["live"] is True
+    assert len(views()) >= before + 4
 
 
 def test_home_problem_lines_cost_no_query_whatever_is_open(
@@ -537,6 +549,16 @@ def unpicked_request():
         "INSERT INTO stewardship_backup_request (id,created_at,actor_id,"
         "session_id,authenticated_at,state) VALUES (%s,now()-interval '1 hour',"
         "%s,%s,now()-interval '1 hour','waiting')",
+        [uuid4(), uuid4(), uuid4()],
+    )
+
+
+def waiting_request():
+    """A Take a backup now request made a moment ago, not yet claimed."""
+    raw(
+        "INSERT INTO stewardship_backup_request (id,created_at,actor_id,"
+        "session_id,authenticated_at,state) VALUES (%s,now(),%s,%s,now(),"
+        "'waiting')",
         [uuid4(), uuid4(), uuid4()],
     )
 
