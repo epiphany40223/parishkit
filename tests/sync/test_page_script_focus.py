@@ -135,6 +135,13 @@ ALLOWED = [
         " Escape or the scrim), so focus goes back to the menu button,"
         " out of the drawer that has left view",
     ),
+    (
+        "toggletip.js",
+        "if (document.activeElement !== button) button.focus({ preventScroll: true });",
+        "the shared toggletip (Sync's pages don't load it yet): the person"
+        " pressed it or Escape, or its note closed around focus: focus is on"
+        " its own button",
+    ),
 ]
 
 

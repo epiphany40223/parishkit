@@ -567,6 +567,46 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Error summary | `.error-summary` | Focused when shown; links each error to its field |
 | JavaScript panel | `.js-required`, `.no-js-panel` | [UI-R-001](#pages-and-navigation) |
 | Shell | `.shell`, `.sidebar`, `.topbar`, `.pk-skip-link` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`; see [the shell](#the-shell) and [UI-R-007](#pages-and-navigation) |
+| Toggletip | `.tip-line`, `.tip-toggle`, `.tip-note` | Optional `toggletip.css` and `toggletip.js`; see below and [UI-R-005](#pages-and-navigation) |
+
+A product's page that uses the toggletip loads `toggletip.css` after
+`parishkit.css`, and `toggletip.js` with `defer`. Markup is its whole
+interface: `data-tip-toggle` marks the button, and the button's
+`aria-controls` names its one note, which starts `hidden` and directly
+follows the button. Neither stands in a live region, nor the button in a
+`<label>`. The script's listeners are on the document, so tips drawn later
+work with no call and removed ones leave nothing behind. The button needs its
+own name; `aria-describedby` may name its field's label, never the note or
+anything around it. (The `href` is the product's address of the sprite.)
+
+- Tab from the button goes into a link in the note, and Shift+Tab back;
+  neither closes it, nor does a press on the note.
+- Its button, Escape, a press outside, or focus moving on (Tab past it)
+  closes it; so does its button or note leaving view. Escape returns focus to
+  the button and closes nothing else. A press outside, or focus moving on,
+  leaves focus where it went.
+- What the note's link opens (a help panel) and later gives focus back, gives
+  it to the note's button, `[data-tip-toggle][aria-controls="<note id>"]`:
+  focus moving into the panel closed the note, so its link is hidden.
+- Pending: a press on the note keeping it open, and focus moving on closing
+  it, depart from Stewardship's rule (a click or tap on the bubble closes it,
+  and focus moving on does not:
+  [Page help](../stewardship/ui-conventions/spec.md#page-help),
+  [#1289](https://github.com/epiphany40223/parishkit/issues/1289)). The
+  Administrator has not decided this yet
+  ([#2610](https://github.com/epiphany40223/parishkit/issues/2610)).
+  Stewardship keeps its own toggletip and rule until then.
+
+```html
+<div class="tip-line">
+  <label class="label" for="sender" id="sender-label">Sender name</label>
+  <button class="tip-toggle" type="button" data-tip-toggle
+    aria-expanded="false" aria-controls="sender-tip"
+    aria-label="More information" aria-describedby="sender-label"><svg
+    class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg></button>
+  <span class="tip-note" id="sender-tip" hidden>Shown as the From name.</span>
+</div>
+```
 
 Two richer components are built for Sync first. They are family patterns,
 and their rules apply to any product that needs one:
