@@ -2500,6 +2500,27 @@ def test_forgiving_another_products_failure_is_never_silent(
     assert "only other products' jobs failed: sync-tests" in err
 
 
+def test_a_gate_over_skipped_jobs_reads_as_not_run(monkeypatch, capsys):
+    """A product=stewardship dispatch off main (#2814): Sync's jobs skipped,
+    so only its gate failed. Stewardship still passes, and the warning says
+    Sync did not run, not that it failed; one Sync job that ran keeps the
+    plain warning."""
+    sync_jobs = [name for name in evidence.REQUIRED_JOBS["sync"] if name != "validate"]
+    own = [job for job in REQUIRED if job not in sync_jobs]
+    skipped = [(name, "skipped") for name in sync_jobs if name != "sync"]
+    record = jobs_record(("sync", "failure"), *skipped, passed=own)
+    conclusion, _ = conclusion_of(monkeypatch, record)
+    assert conclusion == "success"
+    err = capsys.readouterr().err
+    assert "other products' jobs did not run, so only their gates failed: sync" in err
+    assert "only other products' jobs failed" not in err
+    ran = [(name, "success" if name == "sync-tests" else c) for name, c in skipped]
+    record = jobs_record(("sync", "failure"), *ran, passed=own)
+    conclusion, _ = conclusion_of(monkeypatch, record)
+    assert conclusion == "success"
+    assert "only other products' jobs failed: sync\n" in capsys.readouterr().err
+
+
 def test_a_run_with_unread_jobs_keeps_its_conclusion(monkeypatch, capsys):
     """More jobs than one page: nothing is forgiven on a partial view."""
     record = jobs_record(("sync-tests", "failure"), total=150)
@@ -2550,14 +2571,20 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
                 need,
             )
     # Sync evidence means Sync's UI was checked too (#2458), its image
-    # built and smoke-tested (#2209), and its host tools' process rules
-    # proved against real processes (#2225).
+    # built and smoke-tested (#2209), its host tools' process rules
+    # proved against real processes (#2225), and its merge gate passed
+    # (#2814).
     assert evidence.REQUIRED_JOBS["sync"] == (
         "validate",
         "sync-tests",
         "sync-browser",
         "sync-image",
         "sync-process",
+        "sync",
+    )
+    # That gate needs exactly the other jobs Sync evidence requires.
+    assert set(workflow["jobs"]["sync"]["needs"]) == (
+        set(evidence.REQUIRED_JOBS["sync"]) - {"sync"}
     )
     for product, required in evidence.REQUIRED_JOBS.items():
         assert required[0] == "validate"
@@ -2611,7 +2638,7 @@ def test_foreign_jobs_names_the_other_products_jobs(capsys):
     assert evidence.main(["foreign-jobs"]) == 0
     assert capsys.readouterr().out == (
         "sync-tests\nsync-process\nsync-podman\nsync-browser-engine\n"
-        "sync-browser\nsync-image\n"
+        "sync-browser\nsync-image\nsync\n"
     )
     assert evidence.main(["foreign-jobs", "--product", "sync"]) == 0
     assert capsys.readouterr().out.split() == [

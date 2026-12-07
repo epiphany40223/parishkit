@@ -16,17 +16,16 @@ ready. In that run:
 
 - any job that concluded other than success or skipped is a reason;
 - the aggregates (``AGGREGATES``) judge their own jobs' skips
-  (``AGGREGATED``), so a skipped shard or engine job is fine when its
-  aggregate passed; a skipped Stewardship aggregate (push runs only), or a
-  skipped job this module does not know, is a reason;
-- Sync's sync-tests and sync-image have no aggregate yet (#2814), and
-  sync-browser runs only when Sync does, so each may be skipped only when
-  validate's matching output (``SYNC_OUTPUTS``) was ``false`` (a filter
-  skip); any other skip means a job it needs did not succeed (a needs skip).
-  While validate's log is unreadable (briefly, after it finishes) such a
-  skip is pending, not a reason.
+  (``AGGREGATED``), so a skipped shard, engine or Sync job is fine when its
+  aggregate passed: Stewardship's three, and sync (#2814), which accepts a
+  Sync job's skip only when validate's matching output was ``false`` (a
+  filter skip), never one caused by a failed or cancelled need; a skipped
+  aggregate (push runs only), a missing one (a run from before it existed),
+  or a skipped job this module does not know, is a reason; sync-podman,
+  which no aggregate gates, may be skipped (``UNGATED``).
 
-validate's outputs are not in the API, so they come from validate's log:
+validate's outputs are not in the API, so they come from validate's log for
+the report:
 tools/ci/affected.py prints each ``output=true|false`` line it writes, and
 ``quality_browser --plan`` prints ``CI_BROWSER_PLAN EVENT: N job(s) testing
 ENGINES``. Pull-request runs test Chromium only unless the PR carries the
@@ -49,23 +48,25 @@ AGGREGATES = (
     "stewardship-compose",
     "stewardship-browser",
     "stewardship-postgresql",
-    "sync-browser",
+    "sync",
 )
-# Sync jobs a filter may skip, and the validate output that skips each.
-# Drop sync-tests and sync-image here once #2814's aggregate judges them.
-# Jobs whose skip their aggregate judges.
+# Jobs whose skip their aggregate judges: sync-browser's engines through
+# sync-browser, and sync-browser itself through sync.
 AGGREGATED = (
     "stewardship-compose-core",
     "stewardship-operational",
     "stewardship-browser-engine",
     "stewardship-postgresql-shard",
+    "sync-tests",
+    "sync-process",
     "sync-browser-engine",
+    "sync-browser",
+    "sync-image",
 )
-SYNC_OUTPUTS = {
-    "sync-tests": "sync",
-    "sync-image": "sync_image",
-    "sync-browser": "sync",
-}
+# Jobs no aggregate gates, whose skip is fine: sync-podman proves a fact
+# about the runner (#2225), and needs only validate, whose own failure is
+# already a reason, so its only other skip is the filter's.
+UNGATED = ("sync-podman",)
 OUTPUT_LINE = re.compile(rf"^\S+ ({'|'.join(OUTPUTS)})=(true|false)\s*$")
 PLAN_LINE = re.compile(r"CI_BROWSER_PLAN \S+: (\d+) job\(s\) testing ?(.*?)\s*$")
 ENGINE_IN_NAME = re.compile(r"(\w+):\d+/\d+")
@@ -155,23 +156,8 @@ def natural(name):
     return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name)]
 
 
-def skip_note(base, outputs, reasons, pending):
-    """Explain a skipped job, appending a reason when the skip is not allowed.
-
-    A Sync skip with validate's outputs unknown is pending: a failed or
-    cancelled validate is already a reason, and a successful one's log can
-    take a moment to become readable.
-    """
-    if base in SYNC_OUTPUTS:
-        name = SYNC_OUTPUTS[base]
-        value = outputs.get(name, "unknown")
-        if value == "false":
-            return f"  (filter skip: {name}=false)"
-        if value == "unknown":
-            pending.append(f"{base} skip unverified (validate outputs unknown)")
-            return "  (skip unverified)"
-        reasons.append(f"{base} skipped but validate's {name} is {value} (needs skip)")
-        return "  (NEEDS SKIP)"
+def skip_note(base, reasons):
+    """Explain a skipped job, appending a reason when the skip is not allowed."""
     if base in AGGREGATES:
         reasons.append(f"aggregate {base} skipped")
         return "  (AGGREGATE SKIPPED)"
@@ -179,11 +165,13 @@ def skip_note(base, outputs, reasons, pending):
         return "  (push runs only)"
     if base in AGGREGATED:
         return "  (its aggregate judges this skip)"
+    if base in UNGATED:
+        return "  (not gated; skipped with Sync's jobs)"
     reasons.append(f"unmodelled job {base} skipped")
     return "  (UNMODELLED SKIP)"
 
 
-def judge_jobs(jobs, outputs, finished, reasons, pending):
+def judge_jobs(jobs, finished, reasons, pending):
     """Return one line per job, appending reasons and pending jobs."""
     lines = []
     for job in sorted(jobs, key=lambda job: natural(job["name"])):
@@ -194,13 +182,13 @@ def judge_jobs(jobs, outputs, finished, reasons, pending):
         else:
             state = job["conclusion"]
             if state == "skipped":
-                note = skip_note(base, outputs, reasons, pending)
+                note = skip_note(base, reasons)
             elif state != "success":
                 reasons.append(f"{name} {state}")
         lines.append(f"  {state:<11} {name}{note}")
     # A finished run lists every job; a running one may not have created all.
     seen = {job["name"].split(" (")[0] for job in jobs}
-    for base in (*AGGREGATES, "sync-tests", "sync-image"):
+    for base in AGGREGATES:
         if base not in seen:
             (reasons if finished else pending).append(f"{base} missing")
     return lines
@@ -326,7 +314,7 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
     lines.append(engines_line(jobs, outputs, plan, labels))
     lines.append("jobs:")
     before = len(reasons)
-    lines += judge_jobs(jobs, outputs, finished, reasons, pending)
+    lines += judge_jobs(jobs, finished, reasons, pending)
     # A failed run is explained by its failed jobs; say so only when none is.
     explained = conclusion == "failure" and len(reasons) > before
     if finished and conclusion != "success" and not explained:

@@ -61,14 +61,24 @@ def jobs_of(responses):
 
 
 def test_filter_skips_are_ready():
-    """Skipped jobs whose validate output was false leave the PR ready."""
+    """Skipped jobs whose aggregate passed leave the PR ready: Sync's five
+    (sync-process too) under sync (#2814), Stewardship's browser engines
+    under stewardship-browser."""
     lines, verdict = judge("ready-filter-skips", merge=lambda n, sha: None)
     assert verdict == "READY"
     text = "\n".join(lines)
-    assert "sync-tests  (filter skip: sync=false)" in text
-    assert "sync-image  (filter skip: sync_image=false)" in text
-    assert "sync-browser  (filter skip: sync=false)" in text
-    assert "stewardship-browser-engine  (its aggregate judges this skip)" in text
+    for job in (
+        "sync-tests",
+        "sync-process",
+        "sync-browser-engine",
+        "sync-browser",
+        "sync-image",
+        "stewardship-browser-engine",
+    ):
+        assert f"skipped     {job}  (its aggregate judges this skip)" in text, job
+    # sync-podman, a runner fact no aggregate gates, skips with Sync's jobs.
+    assert "skipped     sync-podman  (not gated; skipped with Sync's jobs)" in text
+    assert "  success     sync\n" in f"{text}\n"
     assert "merge-tree vs origin/main: clean" in text
 
 
@@ -86,16 +96,18 @@ def test_green_run_reports_outputs_engines_and_other_runs():
     assert shards[1].endswith("(2)") and shards[-1].endswith("(10)")
 
 
-def test_needs_skip_on_a_sync_job_is_not_ready():
-    """A skipped sync-tests whose validate output was not false is a needs skip."""
+def test_a_sync_jobs_needs_skip_is_the_sync_aggregates_to_fail():
+    """A Sync job skipped because a need failed fails the sync aggregate
+    (#2814), which is the reason; pr_ready no longer reads validate's
+    outputs to judge Sync's skips."""
     number, responses = load("green")
     for job in jobs_of(responses):
         if job["name"] == "sync-tests":
             job["conclusion"] = "skipped"
+        if job["name"] == "sync":
+            job["conclusion"] = "failure"
     _, verdict = judge(responses=responses, number=number)
-    assert verdict == (
-        "NOT READY: sync-tests skipped but validate's sync is true (needs skip)"
-    )
+    assert verdict == "NOT READY: sync failure"
 
 
 def test_cancelled_run_is_not_ready():
@@ -184,22 +196,32 @@ def test_unmodelled_skip_and_missing_aggregate_are_reasons():
             "conclusion": "skipped",
         }
     )
-    jobs[:] = [job for job in jobs if job["name"] != "sync-browser"]
+    jobs[:] = [job for job in jobs if job["name"] != "sync"]
     _, verdict = judge(responses=responses, number=number)
-    assert (
-        verdict
-        == "NOT READY: unmodelled job sync-new-job skipped; sync-browser missing"
-    )
+    # A run from before the sync aggregate (#2814) lacks it, as here.
+    assert verdict == "NOT READY: unmodelled job sync-new-job skipped; sync missing"
 
 
-def test_unreadable_validate_log_leaves_sync_skips_pending():
-    """Unknown outputs after a successful validate wait instead of failing."""
+def test_a_skipped_sync_aggregate_is_not_ready():
+    """Only a push skips the aggregates, so a PR run's skipped sync blocks."""
+    number, responses = load("green")
+    for job in jobs_of(responses):
+        if job["name"] == "sync":
+            job["conclusion"] = "skipped"
+    _, verdict = judge(responses=responses, number=number)
+    assert verdict == "NOT READY: aggregate sync skipped"
+
+
+def test_unreadable_validate_log_leaves_filter_skips_ready():
+    """The aggregates judge every skip, so validate's log only feeds the
+    report: unreadable, its outputs show as unknown and the PR stays ready."""
     number, responses = load("ready-filter-skips")
     for path in [path for path in responses if path.endswith("/logs")]:
         del responses[path]
     lines, verdict = judge(responses=responses, number=number)
-    assert verdict.startswith("WAIT: 3 pending (sync-browser skip unverified")
+    assert verdict == "READY"
     assert any("validate log unavailable" in line for line in lines)
+    assert "validate outputs: postgresql=? browser=?" in "\n".join(lines)
 
 
 def test_jobs_are_read_page_by_page():
@@ -302,3 +324,22 @@ def test_main_exit_status_follows_the_verdict(monkeypatch, capsys):
         monkeypatch.setattr(pr_ready, "gh", fetcher(responses))
         assert pr_ready.main([str(number), "--no-merge-tree"]) == status
         assert capsys.readouterr().out.splitlines()[-1].split(":")[0] in pr_ready.EXIT
+
+
+def test_every_ci_job_is_modelled():
+    """pr_ready knows how to judge a skip of every ci.yml job, and names no
+    job ci.yml lacks (#2814): a new job would otherwise read NOT READY as
+    an unmodelled skip until someone added it here. validate never skips,
+    and main-tree-evidence runs on pushes only."""
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    groups = (
+        pr_ready.AGGREGATES,
+        pr_ready.AGGREGATED,
+        pr_ready.UNGATED,
+        ("validate", "main-tree-evidence"),
+    )
+    named = [name for group in groups for name in group]
+    assert len(named) == len(set(named))
+    assert set(named) == set(jobs)

@@ -1,5 +1,5 @@
 {
- "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2796: a failed compose-core and database shard fail stewardship-compose and stewardship-postgresql.",
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2796: a failed compose-core and database shard fail stewardship-compose and stewardship-postgresql. The sync-process, sync and sync-podman jobs (ids 1 to 3) were added by hand, as the run would have reported them, after the recording (#2814).",
  "number": 2796,
  "responses": {
   "repos/epiphany40223/parishkit/pulls/2796": {
@@ -42,7 +42,7 @@
    ]
   },
   "repos/epiphany40223/parishkit/actions/runs/47668479381/jobs?filter=latest&per_page=100&page=1": {
-   "total_count": 38,
+   "total_count": 41,
    "jobs": [
     {
      "id": 146141811854,
@@ -271,6 +271,24 @@
      "name": "stewardship-postgresql",
      "status": "completed",
      "conclusion": "failure"
+    },
+    {
+     "id": 1,
+     "name": "sync-process",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 2,
+     "name": "sync",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 3,
+     "name": "sync-podman",
+     "status": "completed",
+     "conclusion": "success"
     }
    ]
   },

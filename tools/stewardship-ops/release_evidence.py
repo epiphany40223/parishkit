@@ -194,6 +194,7 @@ CI_JOBS = {
     "sync-browser-engine": "sync",
     "sync-browser": "sync",
     "sync-image": "sync",
+    "sync": "sync",
     "stewardship-compose-core": "stewardship",
     "stewardship-operational": "stewardship",
     "stewardship-compose": "stewardship",
@@ -207,8 +208,9 @@ CI_JOBS = {
 # include its browser and axe job (#2458): Sync evidence means its UI was
 # checked, although the branch ruleset does not require that job yet; its
 # image job (#2209): the image a release publishes was built and
-# smoke-tested from that tree; and its process job (#2225): the host tools'
-# process and signal rules were proved against real processes.
+# smoke-tested from that tree; its process job (#2225): the host tools'
+# process and signal rules were proved against real processes; and its
+# aggregate, sync (#2814), the merge gate that judges all four.
 REQUIRED_JOBS = {
     "stewardship": (
         "validate",
@@ -216,7 +218,14 @@ REQUIRED_JOBS = {
         "stewardship-browser",
         "stewardship-postgresql",
     ),
-    "sync": ("validate", "sync-tests", "sync-browser", "sync-image", "sync-process"),
+    "sync": (
+        "validate",
+        "sync-tests",
+        "sync-browser",
+        "sync-image",
+        "sync-process",
+        "sync",
+    ),
 }
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 TIMEOUT_STATUS = 3
@@ -805,6 +814,25 @@ def job_product(name):
     return CI_JOBS.get(name.split(" (", 1)[0])
 
 
+def gates_of_unrun_products(jobs, failed):
+    """Whether each failed job is a gate whose product's other jobs all skipped.
+
+    A product=stewardship dispatch off main skips every Sync job, and the
+    sync gate then fails (#2814): Sync did not run, which says nothing
+    about whether Sync is broken, so the warning must not suggest it is.
+    """
+    for name in failed:
+        owner = job_product(name)
+        others = [
+            job
+            for job in jobs
+            if job_product(job["name"]) == owner and job["name"] != name
+        ]
+        if not others or any(job.get("conclusion") != "skipped" for job in others):
+            return False
+    return True
+
+
 def product_conclusion(repo, run, product=DEFAULT_PRODUCT):
     """The run's conclusion as far as product's own and shared jobs go.
 
@@ -819,7 +847,7 @@ def product_conclusion(repo, run, product=DEFAULT_PRODUCT):
 
     A successful run counts for Sync only if Sync's REQUIRED_JOBS passed in
     it (a full run from before Sync's jobs, sync-tests, sync-browser,
-    sync-image and sync-process, existed is no Sync evidence). A
+    sync-image, sync-process and sync, existed is no Sync evidence). A
     Stewardship success is never read, so every recorded Stewardship
     decision stands as it was. A run whose jobs cannot all be read is never
     forgiven, nor verified ("incomplete").
@@ -872,10 +900,16 @@ def product_conclusion(repo, run, product=DEFAULT_PRODUCT):
         # on the run; elsewhere (release.sh, merge-train.sh) it is printed
         # for the operator.
         prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else ""
+        if gates_of_unrun_products(jobs, failed):
+            why = (
+                "other products' jobs did not run, so only their gates "
+                f"failed: {', '.join(failed)}"
+            )
+        else:
+            why = f"only other products' jobs failed: {', '.join(failed)}"
         print(
             f"{prefix}WARNING: run {run['databaseId']} counts as passed for "
-            f"{product}: every {product} and shared job passed; only other "
-            f"products' jobs failed: {', '.join(failed)}",
+            f"{product}: every {product} and shared job passed; {why}",
             file=sys.stderr,
             flush=True,
         )

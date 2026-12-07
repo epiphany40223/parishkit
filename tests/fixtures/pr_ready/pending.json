@@ -1,5 +1,5 @@
 {
- "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2793: a queued pull_request run whose validate finished (browser and Sync filtered out).",
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2793: a queued pull_request run whose validate finished (browser and Sync filtered out). The sync-process, sync and sync-podman jobs (ids 1 to 3) were added by hand, as the run would have reported them, after the recording (#2814).",
  "number": 2793,
  "responses": {
   "repos/epiphany40223/parishkit/pulls/2793": {
@@ -32,7 +32,7 @@
    ]
   },
   "repos/epiphany40223/parishkit/actions/runs/47700488021/jobs?filter=latest&per_page=100&page=1": {
-   "total_count": 20,
+   "total_count": 23,
    "jobs": [
     {
      "id": 146243176368,
@@ -151,6 +151,24 @@
     {
      "id": 146298265618,
      "name": "sync-browser",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 1,
+     "name": "sync-process",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 2,
+     "name": "sync",
+     "status": "queued",
+     "conclusion": null
+    },
+    {
+     "id": 3,
+     "name": "sync-podman",
      "status": "completed",
      "conclusion": "skipped"
     }

@@ -1,5 +1,5 @@
 {
- "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2793's earlier head: a green pull_request run whose path filter skipped the Stewardship browser jobs and every Sync job.",
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2793's earlier head: a green pull_request run whose path filter skipped the Stewardship browser jobs and every Sync job. The sync-process, sync and sync-podman jobs (ids 1 to 3) were added by hand, as the run would have reported them, after the recording (#2814).",
  "number": 2793,
  "responses": {
   "repos/epiphany40223/parishkit/pulls/2793": {
@@ -32,7 +32,7 @@
    ]
   },
   "repos/epiphany40223/parishkit/actions/runs/47665442771/jobs?filter=latest&per_page=100&page=1": {
-   "total_count": 22,
+   "total_count": 25,
    "jobs": [
     {
      "id": 146132222815,
@@ -165,6 +165,24 @@
      "name": "stewardship-postgresql",
      "status": "completed",
      "conclusion": "success"
+    },
+    {
+     "id": 1,
+     "name": "sync-process",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 2,
+     "name": "sync",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 3,
+     "name": "sync-podman",
+     "status": "completed",
+     "conclusion": "skipped"
     }
    ]
   },
