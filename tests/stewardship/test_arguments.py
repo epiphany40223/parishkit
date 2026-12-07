@@ -132,7 +132,7 @@ def test_cli_syntax_errors_preserve_only_authored_hints(
 def test_coverage_cli_redacts_paths_before_execution(arguments, monkeypatch, capsys):
     """The second stewardship entry point uses the same private-value boundary."""
     run = Mock()
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     with pytest.raises(SystemExit) as exc:
         quality.main(arguments)
     assert exc.value.code == 2

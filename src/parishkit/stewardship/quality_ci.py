@@ -25,6 +25,7 @@ from pathlib import Path
 from coverage import Coverage, CoverageData
 from coverage.exceptions import CoverageException
 
+from . import quality_process
 from . import quality_template as template
 from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
@@ -332,34 +333,33 @@ ABORT_GRACE_SECONDS = 10
 def stop_late_child(process):
     """Have a child past its deadline dump its stacks safely, then end it.
 
-    ``process`` is the runner's own ``Popen``; nothing else is signalled
-    (``Popen.send_signal`` does nothing once the child has been reaped).
-    STACK_DUMP_SIGNAL asks for quality_pytest.StackDump's dump, which holds
-    the GIL, so it cannot crash on a frame another thread is changing
-    (#2688). SIGABRT then ends the child; if that handler never ran (its main
-    thread stuck in C), faulthandler's own fatal-signal dump is the fallback.
-    A child still alive after ABORT_GRACE_SECONDS is killed.
+    ``process`` is the runner's own ``Popen``, started in a session of its
+    own (``run_child``). STACK_DUMP_SIGNAL asks for quality_pytest.StackDump's
+    dump, which holds the GIL, so it cannot crash on a frame another thread
+    is changing (#2688). SIGABRT then ends the child; if that handler never
+    ran (its main thread stuck in C), faulthandler's own fatal-signal dump is
+    the fallback. Once the child has exited, or ABORT_GRACE_SECONDS after
+    SIGABRT, its whole group gets KILL, so servers its tests started end
+    too, and the child is reaped (quality_process).
 
     A recorded departure from PS-R-013 (process-safety spec): the first
     signals are SIGUSR1 then SIGABRT, not TERM, and they go to the child
     alone, not its group (PS-R-004), because both ask the pytest child
     itself for a dump; sent to a group they would reach every server a
     test started (gunicorn reopens its logs on SIGUSR1, and SIGABRT would
-    core-dump them). Keep them leader-only if run_child ever moves to its
-    own session (#2671, I1).
+    core-dump them). Only the final KILL goes to the group (#2671, I1).
+    They are sent with ``os.kill`` rather than ``Popen.send_signal``, which
+    polls first and so could reap the child before its group is killed
+    (PS-R-009).
     """
     for number, grace in (
         (STACK_DUMP_SIGNAL, STACK_DUMP_GRACE_SECONDS),
         (signal.SIGABRT, ABORT_GRACE_SECONDS),
     ):
-        process.send_signal(number)
-        try:
-            process.wait(timeout=grace)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-    process.kill()
-    process.wait()
+        quality_process.signal_leader(process, number)
+        if quality_process.leader_exited(process, grace):
+            break
+    quality_process.kill_and_reap([process])
 
 
 def run_child(
@@ -380,8 +380,11 @@ def run_child(
     has the child, a pytest run with ``--ci-stack-dump``, write every
     thread's stack to the job log first, then ends it (``stop_late_child``).
     Before re-raising ``TimeoutExpired``, it prints which ``phase`` was
-    stopped, its limit and the elapsed time. Any other interruption kills
-    the child, as ``subprocess.run`` does.
+    stopped, its limit and the elapsed time. Any other interruption stops
+    the child's group with TERM, a grace and KILL (quality_process).
+
+    The child runs in a session of its own, so its group, which holds any
+    server a test started, can be stopped with it (PS-R-004, #2671 I1).
 
     With a ``prefix`` (and the ``lock`` its sibling children share), the
     child's output, stack dump included, is relayed whole line by line with
@@ -394,7 +397,7 @@ def run_child(
     started = time.monotonic()
     if prefix is not None:
         options |= {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
-    process = subprocess.Popen(arguments, **options)
+    process = subprocess.Popen(arguments, start_new_session=True, **options)
     if on_start is not None:
         on_start(process)
     thread = None
@@ -428,8 +431,7 @@ def run_child(
         )
         raise
     except BaseException:
-        process.kill()
-        process.wait()
+        quality_process.stop_groups([process])
         raise
 
 
@@ -638,7 +640,7 @@ def run_with_baseline(root, env, database, baselines, data, coverage, timings=No
         with guard:
             processes.append(process)
             if cancel.is_set():
-                process.kill()
+                quality_process.signal_group(process, signal.SIGKILL)
 
     with ThreadPoolExecutor(max_workers=len(baselines)) as pool:
         later = []
@@ -678,7 +680,8 @@ def run_with_baseline(root, env, database, baselines, data, coverage, timings=No
             with guard:
                 cancel.set()
                 for process in processes:
-                    process.kill()
+                    # Its own thread's run_child then reaps it.
+                    quality_process.signal_group(process, signal.SIGKILL)
             print(
                 "Stopping the baseline: the database run did not finish.",
                 file=sys.stderr,
@@ -932,22 +935,33 @@ def relay(stream, prefix, lock):
             print(prefix + text, flush=True)
 
 
+# How long a stopped partition has after TERM before its group gets KILL.
+# A shard process turns TERM into an exit that first stops its own pytest
+# children (quality_process.GRACE_SECONDS, then KILL), so this is longer.
+PARTITION_GRACE_SECONDS = 15
+# How long a packed job waits for all of its partitions, from their start.
+# Each partition's pytest children stop at SHARD_TIMEOUT; this margin covers
+# collection overlap, the receipt and coverage merges after them and their
+# stop. Above it a partition is stuck outside its own deadline (#2671 I2).
+JOB_WAIT_SECONDS = SHARD_TIMEOUT + 5 * 60
+
+
 def stop_children(children):
-    """Terminate, then if needed kill, children still running; say so."""
+    """Stop partitions still unreaped: TERM, a grace, KILL, a bounded reap.
+
+    Each partition runs in a session of its own (``run_job``), so its whole
+    group is stopped (quality_process.stop_groups; PS-R-004, PS-R-013).
+    """
     for index, process, _ in children:
-        if process.poll() is None:
+        if process.returncode is None:
             print(f"Stopping CI partition {index}", file=sys.stderr, flush=True)
-            process.terminate()
-    for _, process, _ in children:
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+    quality_process.stop_groups(
+        [process for _, process, _ in children], grace=PARTITION_GRACE_SECONDS
+    )
 
 
 def terminated(signum, frame):
-    """Turn SIGTERM into an exception so run_job can stop its children."""
+    """Turn SIGTERM into an exception so the runner can stop its children."""
     raise SystemExit(128 + signum)
 
 
@@ -1000,7 +1014,9 @@ def run_job(
     and ``select`` pass through to every partition, and ``split`` to each
     carrier, the only partitions with baseline parts (see ``run_shard``). If
     starting a child fails, or the job is interrupted or terminated,
-    children already started are stopped rather than orphaned.
+    children already started are stopped rather than orphaned. Each child
+    runs in a session of its own, so its whole group is stopped, and the
+    wait for them all ends after JOB_WAIT_SECONDS (#2671 I2).
 
     The job starts its own PostgreSQL clusters (``quality_template``, #2534;
     ``clusters`` replaces ``quality_template.Clusters`` in tests), named
@@ -1029,6 +1045,7 @@ def run_job(
     lock = threading.Lock()
     children = []
     previous = signal.signal(signal.SIGTERM, terminated)
+    deadline = time.monotonic() + JOB_WAIT_SECONDS
     try:
         for slot, index in enumerate(indexes):
             env = environment()
@@ -1060,8 +1077,11 @@ def run_job(
                 ],
                 cwd=root,
                 env=env,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
+                # A group of its own, so stop_children reaches all of it.
+                start_new_session=True,
             )
             thread = threading.Thread(
                 target=relay,
@@ -1076,9 +1096,20 @@ def run_job(
             return 1
         status = 0
         for (index, process, thread), (_, port) in zip(children, slots, strict=True):
-            # Each child enforces its own partition deadline; the job's
-            # timeout-minutes is the backstop for a child that never returns.
-            code = process.wait()
+            # Each child enforces its own partition deadline; this bounded
+            # wait (and the job's timeout-minutes behind it) catches a child
+            # stuck outside it. A timeout is logged, then stops them all.
+            try:
+                code = process.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                print(
+                    f"ERROR: CI partition {index}/{count} still running after "
+                    f"{time.monotonic() - deadline + JOB_WAIT_SECONDS:.0f}s "
+                    f"(limit {JOB_WAIT_SECONDS}s); stopping this job's partitions",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                raise
             thread.join(timeout=RELAY_DRAIN_SECONDS)
             if code:
                 status = 1
@@ -1323,16 +1354,23 @@ def main(argv=None):
                 or args.map
             ):
                 parser.usage_error("shard requires --index/--output only")
-            return run_shard(
-                root,
-                args.output,
-                args.index,
-                args.count,
-                args.basetemp,
-                coverage=not args.no_coverage,
-                select=args.select,
-                split=args.baseline_split,
-            )
+            # The shard's pytest children run in sessions of their own, so a
+            # TERM to the shard's group (run_job's stop_children) does not
+            # reach them; as an exit, it makes run_child stop them first.
+            previous = signal.signal(signal.SIGTERM, terminated)
+            try:
+                return run_shard(
+                    root,
+                    args.output,
+                    args.index,
+                    args.count,
+                    args.basetemp,
+                    coverage=not args.no_coverage,
+                    select=args.select,
+                    split=args.baseline_split,
+                )
+            finally:
+                signal.signal(signal.SIGTERM, previous)
         if args.operation == "job":
             if (
                 args.index is None

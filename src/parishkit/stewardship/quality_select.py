@@ -48,6 +48,7 @@ import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from . import quality_process
 from .quality_paths import ALWAYS_RUN, _imported_names, _module_files, needs
 
 MAP_ARTIFACT = "stewardship-test-map"
@@ -105,23 +106,23 @@ def _matches(path, patterns):
 def run_tool(root, *command, timeout=TOOL_TIMEOUT_SECONDS):
     """Run one git or gh query, returning stdout lines or None on any failure.
 
-    Failures are logged on stderr with their reason (a time-limit kill names
+    Failures are logged on stderr with their reason (a time-limit stop names
     the limit and the elapsed time); the caller then runs the whole group.
     """
     start = time.monotonic()
     label = " ".join(command)
     try:
-        result = subprocess.run(
+        # TERM, a grace, then KILL to the tool's own group (#2671 I4).
+        result = quality_process.run(
             command,
             cwd=root,
             capture_output=True,
             text=True,
-            check=False,
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
         print(
-            f"quality_select: killed '{label}' after "
+            f"quality_select: stopped '{label}' after "
             f"{time.monotonic() - start:.1f}s (limit {timeout}s)",
             file=sys.stderr,
         )
