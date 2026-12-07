@@ -724,6 +724,38 @@ browser engines and the `ci: all-engines` label without judging them.
 Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
 dispatches, cancels or edits.
 
+#### Merge-readiness checklist
+
+Stewardship and Sync agreed this checklist on 2026-12-06. `pr-ready` covers
+items 2 to 6, 9 and part of 10; the rest stay manual.
+
+1. The PR head is the reviewed SHA; merge with
+   `gh pr merge --match-head-commit SHA`.
+2. Every check on that head is `success` or an explained skip. Pending,
+   cancelled, failure, `timed_out` and `neutral` are not ready.
+3. A skip must come from the affected filter, not from a failed or cancelled
+   needed job. The Stewardship aggregates prove this themselves. For Sync jobs,
+   `validate`'s matching output must be `false` until #2814 adds a Sync
+   aggregate.
+4. The aggregates are `success`, and every shard under them ran or was
+   filter-skipped.
+5. The run is on the current head; a cancelled, superseded or other-SHA run
+   does not count.
+6. A green PR run that selected every relevant group is enough. A CI,
+   workflow or tools change makes `affected.py` select every group. Stewardship
+   PR runs test Chromium only, so label an engine-sensitive or shared UI
+   change `ci: all-engines` and push. Dispatched `jobs=all` runs are release
+   evidence, not merge evidence.
+7. An independent review, plus the other product's review when its files are
+   touched. Changes to `release.sh`, `release_evidence.py` or the evidence
+   parts of the workflows need two.
+8. The PR's closing issue references are exactly as planned.
+9. The PR is mergeable, `git merge-tree` against current `origin/main` is clean,
+   and no merge hold or release window is open. If something that landed on
+   main since the run's base changed the same logic, run CI again.
+10. A stacked PR merges only after its base has merged and it is retargeted to
+    `main`, with its run on the retargeted head.
+
 ## PostgreSQL partition packing
 
 After launch, several PRs' CI runs overlap, so runner slots and runner-minutes
