@@ -1224,7 +1224,7 @@ Nothing schedules them: the scheduler, the seven-day preview, the cost
 summary, the data age, the connection's "not checked" gap and the refresh
 status all ignore them. A new or changed schedule saved with its rules may
 contain only `kind: full` rows, with `delta_refresh: "off"` and no
-`quick_refresh_times`. The settings page and `integration show` present a
+`quick_refresh_times`. The settings page presents a
 stored schedule without its quick rows (`refresh_rules.full_rules`); saving
 the page with the schedule unchanged keeps the stored keys exactly as they
 are, so stored quick rows may remain, ignored, while a changed schedule

@@ -1829,9 +1829,10 @@ working until #2780.
   progress, and the page's **Finish switching to the new key** review
   dialog (#1568) is a form like any other. A failed or expired change
   leaves the old key installed, as on the page. The deprecated `integration
-  key replace`, `integration key status`, `integration key
-  finish-switching-preview`, `integration key finish-switching` and
-  `integration dismiss` commands do the same until #2780.
+  key replace`, `integration key finish-switching-preview` and
+  `integration key finish-switching` commands do the same until #2780
+  retires them; they stay while only they record the `policy_change`
+  notice ([audit attribution](#audit-attribution)).
 - **Backup key.** Three steps, as on the page, each a `post` of the form
   the previous step's response offers: the challenge step takes the PEM
   public key `openssl` wrote and returns the proof-of-possession challenge
