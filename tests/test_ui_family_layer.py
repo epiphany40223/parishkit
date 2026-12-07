@@ -5,7 +5,8 @@
 ``light-dark()`` token in ``parishkit.css`` and sets the light scheme, nothing
 else. Neither may carry a product's hue. Which of them Sync loads (the
 fallback, by its import) is pinned in tests/sync/test_static.py. Also, in
-``parishkit.css`` itself, cards read as raised in both schemes (#2802).
+``parishkit.css`` itself, cards read as raised and sunken parts as recessed in
+both schemes (#2802, #2812).
 """
 
 import re
@@ -358,29 +359,72 @@ def luminance(colour):
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
 
-def depth_inversions(css):
-    """Name each scheme in which ``--surface-subtle``, the chrome layer, is
-    not darker than ``--surface``, the work area and its cards."""
-    halves = {
-        name: re.search(rf"{name}: light-dark\((#\w{{6}}), (#\w{{6}})\);", css).groups()
-        for name in ("--surface", "--surface-subtle")
+# Each layer that must be darker than ``--surface``, the work area and its
+# cards: the chrome layer, so a card on it reads as raised (#2802), and the
+# sunken layer, so an unavailable control, neutral badge, skeleton or
+# progress track inside a card reads as recessed (#2812).
+DARKER_THAN_SURFACE = ("--surface-subtle", "--surface-sunken")
+
+
+def surface_luminances(css):
+    """Map each surface token to its ``(light, dark)`` WCAG luminances."""
+    return {
+        name: tuple(
+            luminance(half)
+            for half in re.search(
+                rf"{name}: light-dark\((#\w{{6}}), (#\w{{6}})\);", css
+            ).groups()
+        )
+        for name in ("--surface", *DARKER_THAN_SURFACE)
     }
+
+
+def depth_inversions(css):
+    """Name each ``(token, scheme)`` in which a ``DARKER_THAN_SURFACE``
+    token is not darker than ``--surface``."""
+    found = surface_luminances(css)
     return [
-        scheme
+        (name, scheme)
+        for name in DARKER_THAN_SURFACE
         for scheme, index in (("light", 0), ("dark", 1))
-        if luminance(halves["--surface-subtle"][index])
-        >= luminance(halves["--surface"][index])
+        if found[name][index] >= found["--surface"][index]
     ]
 
 
-def test_cards_read_as_raised_in_both_schemes():
-    """The chrome layer is darker than the work area in light and dark, so
-    a card on it is raised, never sunken (#2802)."""
+def dark_sunken_is_between(css):
+    """Whether dark ``--surface-sunken`` lies strictly between the chrome
+    layer and the work area, as the UI conventions' Tokens section says."""
+    found = surface_luminances(css)
+    return (
+        found["--surface-subtle"][1]
+        < found["--surface-sunken"][1]
+        < found["--surface"][1]
+    )
+
+
+def test_cards_read_as_raised_and_sunken_parts_as_recessed_in_both_schemes():
+    """The chrome and sunken layers are darker than the work area in light
+    and dark, so a card is raised and a sunken part in it recessed (#2802,
+    #2812)."""
     assert depth_inversions(FAMILY) == []
 
 
+def test_dark_sunken_lies_between_the_chrome_and_the_work_area():
+    """In dark the sunken layer is above the chrome layer and below the
+    work area (#2812), and a value below the chrome layer is caught."""
+    assert dark_sunken_is_between(FAMILY)
+    below = FAMILY.replace(
+        "--surface-sunken: light-dark(#f1f3f6, #17191e);",
+        "--surface-sunken: light-dark(#f1f3f6, #121418);",
+    )
+    assert below != FAMILY
+    assert depth_inversions(below) == []
+    assert not dark_sunken_is_between(below)
+
+
 def test_an_inverted_dark_depth_is_caught():
-    """Mutation check: the dark values before #2802 fail."""
+    """Mutation check: the dark values before #2802 fail, and today's
+    sunken value with them, since it sits above the old work area."""
     old = FAMILY.replace(
         "--surface: light-dark(#ffffff, #1b1e24);",
         "--surface: light-dark(#ffffff, #15171c);",
@@ -389,4 +433,18 @@ def test_an_inverted_dark_depth_is_caught():
         "--surface-subtle: light-dark(#f6f7f9, #1b1e24);",
     )
     assert old != FAMILY
-    assert depth_inversions(old) == ["dark"]
+    assert depth_inversions(old) == [
+        ("--surface-subtle", "dark"),
+        ("--surface-sunken", "dark"),
+    ]
+
+
+def test_a_raised_dark_sunken_layer_is_caught():
+    """Mutation check: the dark sunken value before #2812, lighter than the
+    work area, fails, and only in dark."""
+    old = FAMILY.replace(
+        "--surface-sunken: light-dark(#f1f3f6, #17191e);",
+        "--surface-sunken: light-dark(#f1f3f6, #20242b);",
+    )
+    assert old != FAMILY
+    assert depth_inversions(old) == [("--surface-sunken", "dark")]
