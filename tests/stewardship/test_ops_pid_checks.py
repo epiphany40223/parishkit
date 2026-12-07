@@ -1968,9 +1968,11 @@ def test_the_watch_line_the_handler_looks_for_is_the_real_one(tmp_path):
 # the job just started), `kill` takes a job off that list (unless
 # $CHILDREN/stubborn exists, for every signal but KILL; CONT never), and
 # fails a group signal when $CHILDREN/no-group exists; `sleep` moves $SECONDS
-# on by one. The only process started is the shell's own subshell running
-# the builtin `:`.
+# on by one. $SECONDS is unset first, which makes it a plain variable for the
+# rest of the shell, so real time never adds to the stub's count (#2851). The
+# only process started is the shell's own subshell running the builtin `:`.
 LIB_STUBS = """
+unset SECONDS; SECONDS=0
 jobs() {
     [ "${1-}" = -rp ] && [ -f "$CHILDREN/running" ] || return 0
     sed "s/JOB/${OPS_JOB:-none}/" "$CHILDREN/running"
