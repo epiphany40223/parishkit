@@ -708,6 +708,57 @@ leaves its old required context unreported and blocks every PR until the
 ruleset is updated. Update the ruleset in the same change that renames a
 required job or matrix value.
 
+### Checking a pull request
+
+`tools/ci/pr-ready N` checks the mechanical part of the merge-readiness
+checklist ([#2817](https://github.com/epiphany40223/parishkit/issues/2817)).
+It judges only PR N's own `pull_request` run on its current head, never a
+dispatched run, and ends with one line: `READY`, `NOT READY: reasons` or
+`WAIT: pending` (exit status 0, 1 or 3; 2 for a `gh` or `git` error). It
+flags a missing run on the current head, a draft, a base other than `main`, a
+cancelled or pending run, any job that did not succeed or skip, and a
+`git merge-tree` conflict with `origin/main`. `--no-merge-tree` skips that
+check and its `git fetch`. It reads `validate`'s outputs from that job's log,
+where `tools/ci/affected.py` and the browser plan print them. Aggregates
+judge their own jobs' skips. `sync-tests` and `sync-image` have no aggregate
+yet (#2814), so the tool accepts their skip, and `sync-browser`'s, only when
+`validate`'s `sync` or `sync_image` output was `false`. It reports the
+browser engines and the `ci: all-engines` label without judging them.
+Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
+dispatches, cancels or edits.
+
+#### Merge-readiness checklist
+
+Stewardship and Sync agreed this checklist on 2026-12-06. `pr-ready` covers
+items 2 to 6, 9 and part of 10; the rest stay manual.
+
+1. The PR head is the reviewed SHA; merge with
+   `gh pr merge --match-head-commit SHA`.
+2. Every check on that head is `success` or an explained skip. Pending,
+   cancelled, failure, `timed_out` and `neutral` are not ready.
+3. A skip must come from the affected filter, not from a failed or cancelled
+   needed job. The Stewardship aggregates prove this themselves. For Sync jobs,
+   `validate`'s matching output must be `false` until #2814 adds a Sync
+   aggregate.
+4. The aggregates are `success`, and every shard under them ran or was
+   filter-skipped.
+5. The run is on the current head; a cancelled, superseded or other-SHA run
+   does not count.
+6. A green PR run that selected every relevant group is enough. A CI,
+   workflow or tools change makes `affected.py` select every group. Stewardship
+   PR runs test Chromium only, so label an engine-sensitive or shared UI
+   change `ci: all-engines` and push. Dispatched `jobs=all` runs are release
+   evidence, not merge evidence.
+7. An independent review, plus the other product's review when its files are
+   touched. Changes to `release.sh`, `release_evidence.py` or the evidence
+   parts of the workflows need two.
+8. The PR's closing issue references are exactly as planned.
+9. The PR is mergeable, `git merge-tree` against current `origin/main` is clean,
+   and no merge hold or release window is open. If something that landed on
+   main since the run's base changed the same logic, run CI again.
+10. A stacked PR merges only after its base has merged and it is retargeted to
+    `main`, with its run on the retargeted head.
+
 ## PostgreSQL partition packing
 
 After launch, several PRs' CI runs overlap, so runner slots and runner-minutes

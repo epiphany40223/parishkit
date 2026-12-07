@@ -1,0 +1,287 @@
+{
+ "note": "Recorded gh api responses, trimmed to the fields pr_ready reads. PR 2796: a failed compose-core and database shard fail stewardship-compose and stewardship-postgresql.",
+ "number": 2796,
+ "responses": {
+  "repos/epiphany40223/parishkit/pulls/2796": {
+   "number": 2796,
+   "state": "open",
+   "draft": false,
+   "merged_at": null,
+   "head": {
+    "sha": "3a0a4e8db7a014acea07318b8ba9f3a85531ad58",
+    "ref": "pr/ci-nightly-evidence"
+   },
+   "labels": [],
+   "base": {
+    "ref": "main"
+   }
+  },
+  "repos/epiphany40223/parishkit/actions/workflows/ci.yml/runs?head_sha=3a0a4e8db7a014acea07318b8ba9f3a85531ad58&per_page=100": {
+   "total_count": 2,
+   "workflow_runs": [
+    {
+     "id": 47668608852,
+     "name": "CI (jobs: all)",
+     "event": "workflow_dispatch",
+     "status": "queued",
+     "conclusion": null,
+     "head_sha": "3a0a4e8db7a014acea07318b8ba9f3a85531ad58",
+     "created_at": "2026-12-06T15:42:58Z",
+     "run_attempt": 1
+    },
+    {
+     "id": 47668479381,
+     "name": "CI",
+     "event": "pull_request",
+     "status": "completed",
+     "conclusion": "failure",
+     "head_sha": "3a0a4e8db7a014acea07318b8ba9f3a85531ad58",
+     "created_at": "2026-12-06T15:41:40Z",
+     "run_attempt": 1
+    }
+   ]
+  },
+  "repos/epiphany40223/parishkit/actions/runs/47668479381/jobs?filter=latest&per_page=100&page=1": {
+   "total_count": 38,
+   "jobs": [
+    {
+     "id": 146141811854,
+     "name": "validate",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146141812919,
+     "name": "main-tree-evidence",
+     "status": "completed",
+     "conclusion": "skipped"
+    },
+    {
+     "id": 146160139833,
+     "name": "sync-tests",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160139852,
+     "name": "sync-image",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160139872,
+     "name": "stewardship-compose-core",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 146160139897,
+     "name": "stewardship-operational",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160139905,
+     "name": "sync-browser-engine (webkit, 2/3)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160139973,
+     "name": "sync-browser-engine (webkit, 1/3)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140003,
+     "name": "sync-browser-engine (firefox, 2/2)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140008,
+     "name": "sync-browser-engine (chromium, 1/2)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140010,
+     "name": "stewardship-postgresql-shard (4)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140028,
+     "name": "sync-browser-engine (firefox, 1/2)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140029,
+     "name": "stewardship-postgresql-shard (1)",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 146160140030,
+     "name": "sync-browser-engine (chromium, 2/2)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140036,
+     "name": "stewardship-postgresql-shard (6)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140038,
+     "name": "stewardship-postgresql-shard (3)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140041,
+     "name": "sync-browser-engine (webkit, 3/3)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140043,
+     "name": "stewardship-postgresql-shard (2)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140061,
+     "name": "stewardship-postgresql-shard (5)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140118,
+     "name": "stewardship-browser-engine (chromium:2/7 webkit:2/7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140119,
+     "name": "stewardship-postgresql-shard (7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140151,
+     "name": "stewardship-browser-engine (chromium:6/7 webkit:6/7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140161,
+     "name": "stewardship-browser-engine (chromium:1/7 webkit:1/7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140165,
+     "name": "stewardship-browser-engine (chromium:3/7 webkit:3/7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140170,
+     "name": "stewardship-browser-engine (firefox:3/4)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140174,
+     "name": "stewardship-browser-engine (firefox:1/4)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140193,
+     "name": "stewardship-postgresql-shard (10)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140209,
+     "name": "stewardship-postgresql-shard (8)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140215,
+     "name": "stewardship-browser-engine (chromium:4/7 webkit:4/7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140230,
+     "name": "stewardship-browser-engine (firefox:2/4)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140232,
+     "name": "stewardship-browser-engine (chromium:7/7 webkit:7/7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140237,
+     "name": "stewardship-browser-engine (chromium:5/7 webkit:5/7)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140257,
+     "name": "stewardship-postgresql-shard (9)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146160140261,
+     "name": "stewardship-browser-engine (firefox:4/4)",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146183508991,
+     "name": "stewardship-compose",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 146202442659,
+     "name": "sync-browser",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146234854636,
+     "name": "stewardship-browser",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 146237832964,
+     "name": "stewardship-postgresql",
+     "status": "completed",
+     "conclusion": "failure"
+    }
+   ]
+  },
+  "repos/epiphany40223/parishkit/actions/jobs/146141811854/logs": [
+   "2026-12-06T16:35:25.8908737Z ##[group]Run python tools/ci/affected.py --event \"$EVENT\" --jobs \"$JOBS\" --product \"$PRODUCT\" --ref \"$REF\" --output \"$GITHUB_OUTPUT\"",
+   "2026-12-06T16:35:34.6841516Z postgresql=true",
+   "2026-12-06T16:35:34.6841793Z browser=true",
+   "2026-12-06T16:35:34.6841974Z compose=true",
+   "2026-12-06T16:35:34.6842144Z operational=true",
+   "2026-12-06T16:35:34.6842500Z sync=true",
+   "2026-12-06T16:35:34.6842658Z sync_image=true"
+  ]
+ }
+}
