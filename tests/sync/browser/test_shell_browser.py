@@ -190,3 +190,58 @@ def test_maintenance_banner_is_a_status_notice(page, app, settings, tmp_path):
     expect(notice).to_contain_text("An update is in progress")
     expect(notice).to_contain_text("Updating to 1.4.0")
     expect(notice.locator(".spinner")).to_be_visible()
+
+
+def sync_groups(page):
+    """{group id: whether its list shows} for Sync's collapsible groups;
+    each button's aria-expanded agrees with its list (aria-controls)."""
+    return page.evaluate("""() => Object.fromEntries(
+        [...document.querySelectorAll('[data-nav-group]')].map((group) => {
+            const button = group.querySelector('h2 > [data-nav-group-toggle]');
+            const list = document.getElementById(button.getAttribute('aria-controls'));
+            if ((button.getAttribute('aria-expanded') === 'true') === list.hidden) {
+                throw new Error(group.getAttribute('data-nav-group'));
+            }
+            return [group.getAttribute('data-nav-group'), !list.hidden];
+        }))""")
+
+
+def test_menu_groups_collapse_and_are_remembered(page, app):
+    """UI-R-008 on Sync's pages: each headed group collapses from a button in
+    its heading, the choice is remembered across pages under
+    pk-nav-collapsed:sync, and the current page's group starts open even
+    when remembered as collapsed, without the value being rewritten."""
+    page.set_viewport_size(WIDE)
+    visit(page, app.url("/logs/"))
+    every = {"modules": True, "activity": True, "administration": True}
+    assert sync_groups(page) == every
+    expect(page.get_by_role("heading", name="Administration")).to_have_count(1)
+    page.get_by_role("button", name="Administration").click()
+    page.get_by_role("button", name="Activity").click()
+    expect(page.get_by_role("link", name="Logs")).to_be_hidden()
+    stored = "localStorage.getItem('pk-nav-collapsed:sync')"
+    raw = page.evaluate(stored)
+    assert raw == '{"administration":true,"activity":true}'
+    visit(page, app.url("/"))
+    assert sync_groups(page) == {**every, "administration": False, "activity": False}
+    # The Logs page's group opens on its own page; the value stays.
+    visit(page, app.url("/logs/"))
+    assert sync_groups(page) == {**every, "administration": False}
+    expect(page.locator('a[aria-current="page"]')).to_be_visible()
+    assert page.evaluate(stored) == raw
+
+
+def test_menu_groups_collapse_in_the_drawer(page, app):
+    """Below 60rem the drawer's groups behave the same: Enter on a group's
+    button collapses it and the drawer stays open, focus on the button."""
+    page.set_viewport_size(NARROW)
+    visit(page, app.url("/"))
+    page.locator("[data-nav-toggle]").click()
+    button = page.get_by_role("button", name="Modules")
+    button.focus()
+    page.keyboard.press("Enter")
+    assert sync_groups(page)["modules"] is False
+    expect(page.locator("#sidebar")).to_be_visible()
+    assert page.evaluate("document.activeElement.hasAttribute('data-nav-group-toggle')")
+    page.keyboard.press("Space")
+    assert sync_groups(page)["modules"] is True

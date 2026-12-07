@@ -129,6 +129,15 @@ that changed in the move says so. The rules not carried over are listed in
   until then its own shell stands. Added 2026-12-04
   ([#2627](https://github.com/epiphany40223/parishkit/issues/2627)), under
   the Administrator's shared-by-default decision of 2026-12-03.
+- **UI-R-008 Menu groups collapse.** Each menu group with a heading can be
+  collapsed from its heading, and each browser remembers the groups a
+  person collapsed. Every group starts open, and the group holding the
+  current page is always open when a page loads. The shell's shared part
+  does this ([collapsible groups](#the-shell)); a product opts in. Added
+  2026-12-05 ([#2685](https://github.com/epiphany40223/parishkit/issues/2685)):
+  the Administrator kept Stewardship's collapsible groups (see
+  [#2662](https://github.com/epiphany40223/parishkit/issues/2662)) for both
+  products.
 
 ### Help topics
 
@@ -572,7 +581,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Working | `.spinner`, `.skeleton`, `.progress` | One spinner with words; still skeleton rows; a progress bar whose value is set by script, never by a `style` attribute |
 | Error summary | `.error-summary` | Focused when shown; links each error to its field |
 | JavaScript panel | `.js-required`, `.no-js-panel` | [UI-R-001](#pages-and-navigation) |
-| Shell | `.shell`, `.sidebar`, `.topbar`, `.pk-skip-link` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`; see [the shell](#the-shell) and [UI-R-007](#pages-and-navigation) |
+| Shell | `.shell`, `.sidebar`, `.topbar`, `.pk-skip-link` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`, and the opt-in `nav-groups.css` and `nav-groups.js`; see [the shell](#the-shell), [UI-R-007](#pages-and-navigation) and [UI-R-008](#pages-and-navigation) |
 | Toggletip | `.tip-line`, `.tip-toggle`, `.tip-note` | Optional `toggletip.css` and `toggletip.js`; see below and [UI-R-005](#pages-and-navigation) |
 
 A product's page that uses the toggletip loads `toggletip.css` after
@@ -684,6 +693,57 @@ has no bar, keeps the padding too: it costs nothing there.
 - Widening the window past 60rem closes it without moving focus.
 - The closed drawer is out of view and out of the tab order. Under the
   reduced-motion preference it does not slide ([UI-A-007](#accessibility)).
+
+**Collapsible groups** ([UI-R-008](#pages-and-navigation)) are an opt-in
+part of the shell: `nav-groups.css` and `nav-groups.js` in the same shared
+app. They are files of their own, so a product links them only when it
+opts in, and so a product that has not yet adopted the shell can opt in
+too.
+
+- **Markup.** The product marks its navigation
+  `data-nav-collapse="<product>"` and each group with a heading
+  `data-nav-group="<id>"`, an id unique in the navigation (a renamed id
+  only forgets that group's remembered state). The group's first child is
+  its heading and the next is its list. The script moves the heading's text into a
+  `<button type="button" data-nav-group-toggle>` inside the heading, so the
+  heading keeps its role, and the button carries `aria-expanded` and
+  `aria-controls` (the list). Enter and Space toggle it, as any button.
+  A group with no heading or id is left alone.
+- **No script, or print.** The markup collapses nothing: without the
+  script there is no button and every group is open. Printing shows every
+  group open.
+- **Storage.** Every group starts open. A collapsed group is remembered in
+  `localStorage` under one key per product, `pk-nav-collapsed:<product>`,
+  as a JSON object keyed by group id (`{"<id>": true}`); opening the group
+  again removes its id, and the key goes when none is left. A value that is
+  not such an object is ignored, an id that no group on the page has
+  changes nothing, and a group with no entry is open. The value is
+  rewritten only when the person next toggles a group, keeping other ids
+  and dropping anything unusable. Without storage every group starts open
+  and the buttons still work.
+- **The current page.** The group holding the current entry
+  (`aria-current` of `page` or `true`) is open when the page loads, even if
+  it is remembered as collapsed; the stored value is not rewritten for it.
+  The person may still collapse it.
+- **Nothing moves** ([UI-R-011](#controls-and-saving)). The heading is a
+  24 px row with or without the script ([UI-A-004](#accessibility)), and its
+  text stays in place when the button is added. Collapsing a group moves
+  nothing above it and leaves its button where it was; only what follows
+  the group moves up. In a menu scrolled to its end, where the browser
+  would pull the shorter menu back down, room is added below the menu so
+  the button stays put; the room goes when a group opens again.
+- **Focus.** Collapsing the group that holds focus moves focus to its
+  button, so focus never falls out of the menu or out of the open drawer.
+  The drawer below 60rem behaves the same as the sidebar.
+- **Motion.** Only the chevron turns, by a transition that the
+  reduced-motion preference stops ([UI-A-007](#accessibility)); the list
+  shows and hides at once.
+- **Loading.** A page links `nav-groups.css` (or its product sheet imports
+  it; its selectors name data attributes only, so its place among the
+  sheets does not matter) and loads `nav-groups.js` without `defer`, right
+  after the navigation. Remembered groups are then set once the menu is
+  parsed and before the page below it is, so the menu does not jump after
+  the page shows. It does not need `shell.js`.
 
 **The skip link** is the first Tab stop, shown only while focused
 ([UI-A-005](#accessibility)), and leads to the page's `main`. **Printing**

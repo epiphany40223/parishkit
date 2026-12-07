@@ -123,6 +123,25 @@ def test_the_sidebar_lists_the_groups_with_icons_and_the_current_page(signed_in)
 
 
 @pytest.mark.django_db
+def test_the_headed_groups_collapse(signed_in):
+    """UI-R-008: the navigation opts into the shared collapsible groups as
+    product "sync"; each group with a heading has a stable id (its heading,
+    slugified) and the unheaded top group none. The heading carries no
+    button and no group is hidden in the markup (the script adds both), and
+    the script loads without defer right after the navigation, before the
+    page below it."""
+    body = signed_in.get("/logs/").content.decode()
+    assert '<nav class="nav" aria-label="Main" data-nav-collapse="sync">' in body
+    ids = re.findall(r'<div class="nav-group"(?: data-nav-group="([^"]*)")?>', body)
+    assert ids == ["", "modules", "activity", "administration"]
+    nav = body[body.index('<nav class="nav"') : body.index("</nav>")]
+    assert "<button" not in nav and re.search(r"\shidden[\s>=]", nav) is None
+    after = body[body.index("</nav>") + len("</nav>") :].lstrip()
+    assert after.startswith('<script src="/static/parishkit/nav-groups.js"></script>')
+    assert body.index("</nav>") < body.index('<main class="main"')
+
+
+@pytest.mark.django_db
 def test_landmarks_skip_link_and_heading(signed_in):
     """A skip link to main, header/nav/main landmarks, and an h1 that is the
     menu label (UI-R-002, UI-A-005). The skip link and the shell carry the
@@ -134,7 +153,7 @@ def test_landmarks_skip_link_and_heading(signed_in):
     assert '<div class="shell" data-shell>' in body
     assert '<main class="main" id="main" tabindex="-1">' in body
     assert '<header class="topbar">' in body
-    assert '<nav class="nav" aria-label="Main">' in body
+    assert '<nav class="nav" aria-label="Main" data-nav-collapse="sync">' in body
     assert "<h1>Audit</h1>" in body
     assert body.index('class="pk-skip-link"') < body.index('class="shell')
 

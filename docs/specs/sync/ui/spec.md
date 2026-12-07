@@ -85,7 +85,11 @@ Sync follows the ParishKit browser floor,
     [#2437](https://github.com/epiphany40223/parishkit/issues/2437), the
     mark and "ParishKit Sync" alone);
   - navigation grouped as Dashboard, Modules, Activity (Runs, Logs, Audit)
-    and Administration (Credentials, Settings, About);
+    and Administration (Credentials, Settings, About); Modules, Activity
+    and Administration collapse from their headings and are remembered per
+    browser ([UI-R-008](../../ui-conventions/spec.md#pages-and-navigation);
+    product key `sync`, group ids `modules`, `activity` and
+    `administration`);
   - the appearance switch;
   - the signed-in account with Sign out.
 

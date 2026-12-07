@@ -23,6 +23,8 @@
    theirs below. */
 @import url("../parishkit/fallback-light.css");
 @import url("../parishkit/shell.css");
+/* The collapsible menu groups (UI-R-008), a shared part of the shell. */
+@import url("../parishkit/nav-groups.css");
 
 /* ---- Accent: Sync blue ------------------------------------------------- */
 

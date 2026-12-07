@@ -27,6 +27,8 @@ ASSETS = (
     "parishkit/fallback-light.css",
     "parishkit/shell.css",
     "parishkit/shell.js",
+    "parishkit/nav-groups.css",
+    "parishkit/nav-groups.js",
     "sync/sync.css",
     "sync/sync.js",
     "sync/components/shell.css",
@@ -78,7 +80,14 @@ def test_sync_layer_imports_the_shared_family_layer():
     text = Path(finders.find("sync/sync.css")).read_text()
     family = text.index('@import url("../parishkit/parishkit.css");')
     light = text.index('@import url("../parishkit/fallback-light.css");')
-    assert family < light < text.index('@import url("../parishkit/shell.css");')
+    shell = text.index('@import url("../parishkit/shell.css");')
+    # The shared collapsible menu groups' sheet (UI-R-008), after the shell.
+    assert (
+        family
+        < light
+        < shell
+        < text.index('@import url("../parishkit/nav-groups.css");')
+    )
     for name in (
         "parishkit.css",
         "fallback-light.css",
@@ -86,6 +95,8 @@ def test_sync_layer_imports_the_shared_family_layer():
         "theme.js",
         "shell.css",
         "shell.js",
+        "nav-groups.css",
+        "nav-groups.js",
     ):
         (found,) = finders.find(f"parishkit/{name}", find_all=True)
         assert Path(found).parent == FAMILY, name
@@ -110,6 +121,7 @@ def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
         '@import url("../parishkit/parishkit.css");',
         '@import url("../parishkit/fallback-light.css");',
         '@import url("../parishkit/shell.css");',
+        '@import url("../parishkit/nav-groups.css");',
     ]
     loaded = [
         path
@@ -280,6 +292,7 @@ def test_pages_link_the_assets_by_static_url(signed_in):
     for name in (
         "parishkit/theme.js",
         "parishkit/shell.js",
+        "parishkit/nav-groups.js",
         "sync/sync.css",
         "sync/sync.js",
     ):

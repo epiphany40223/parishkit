@@ -313,10 +313,10 @@ def test_a_skip_link_after_the_shell_is_named():
 
 def test_sync_loads_it_and_stewardship_not_yet():
     """Sync loads the shell as "The shell" says: sync.css imports the family
-    layer, its light values and then shell.css, before any rule of its own,
-    and the base template loads shell.js with defer, before sync.js, in the
-    markup contract. Stewardship does not load it until step 3 of #2627,
-    which changes this."""
+    layer, its light values, shell.css and the menu groups' nav-groups.css,
+    before any rule of its own, and the base template loads shell.js with
+    defer, before sync.js, in the markup contract. Stewardship does not load
+    it until step 3 of #2627, which changes this."""
     sheet = code(SYNC_SHEET.read_text(encoding="utf-8")).strip()
     # The imports lead the sheet, before any rule, in this order.
     leading = re.match(r"(?:\s*@import[^;]*;)*", sheet)[0]
@@ -324,8 +324,10 @@ def test_sync_loads_it_and_stewardship_not_yet():
         '@import url("../parishkit/parishkit.css");',
         '@import url("../parishkit/fallback-light.css");',
         '@import url("../parishkit/shell.css");',
+        # Sync opts into the collapsible menu groups (UI-R-008).
+        '@import url("../parishkit/nav-groups.css");',
     ]
-    assert sheet.count("@import") == 3
+    assert sheet.count("@import") == 4
     base = SYNC_BASE.read_text(encoding="utf-8")
     shell_js = "<script src=\"{% static 'parishkit/shell.js' %}\" defer></script>"
     assert base.count(shell_js) == 1

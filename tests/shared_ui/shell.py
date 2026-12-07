@@ -41,6 +41,16 @@ PROBE = """(() => {
   document.addEventListener("securitypolicyviolation",
     (event) => window.violations.push(event.violatedDirective));
 })()"""
+# The collapsible groups (UI-R-008): the check page's product key and the
+# change that puts its current entry in the Settings group.
+NAV_KEY = "pk-nav-collapsed:example"
+CURRENT_IN_SETTINGS = (
+    ('aria-current="page" id="home"', 'id="home"'),
+    (
+        '<a href="#main" id="settings">',
+        '<a href="#main" aria-current="page" id="settings">',
+    ),
+)
 AXE_RUN = """async () => (await axe.run(document, {
     runOnly: {type: 'tag',
               values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}
@@ -54,6 +64,18 @@ def answer(route):
     """Serve the pages, their stand-in product sheet and the family's files;
     nothing else."""
     path = route.request.url.removeprefix(ORIGIN).partition("?")[0]
+    if path == "/current":
+        # The check page with the current entry in the Settings group.
+        page = (HERE / "shell.html").read_text(encoding="utf-8")
+        for old, new in CURRENT_IN_SETTINGS:
+            assert page.count(old) == 1, old
+            page = page.replace(old, new)
+        route.fulfill(
+            body=page,
+            content_type=TYPES[".html"],
+            headers={"Content-Security-Policy": CSP},
+        )
+        return
     allowed = {
         "/": HERE / "shell.html",
         "/bare": HERE / "shell_bare.html",
@@ -64,6 +86,8 @@ def answer(route):
                 "parishkit.css",
                 "shell.css",
                 "shell.js",
+                "nav-groups.css",
+                "nav-groups.js",
                 "theme.js",
                 "icons.svg",
             )
@@ -83,19 +107,31 @@ def answer(route):
 @contextlib.contextmanager
 def opened(browser, *, path="/", width=1366, height=800, **options):
     """A check page in a context of its own; fails on any page error or
-    policy violation."""
+    policy violation. ``init`` is a script run before the page's own (to
+    seed its storage), and ``blocked`` names files answered with 404."""
+    init = options.pop("init", None)
+    blocked = tuple(options.pop("blocked", ()))
     context = browser.new_context(
         viewport={"width": width, "height": height},
         reduced_motion=options.pop("reduced_motion", "no-preference"),
         **options,
     )
     try:
-        context.route(f"{ORIGIN}/**", answer)
+        context.route(
+            f"{ORIGIN}/**",
+            lambda route: (
+                route.fulfill(status=404, body="")
+                if blocked and route.request.url.endswith(blocked)
+                else answer(route)
+            ),
+        )
         page = context.new_page()
         page.set_default_timeout(10_000)
         problems = []
         page.on("pageerror", lambda error: problems.append(str(error)))
         page.add_init_script(PROBE)
+        if init:
+            page.add_init_script(init)
         page.goto(f"{ORIGIN}{path}")
         yield page
         assert problems == []
@@ -344,7 +380,9 @@ def check_the_button_and_the_scrim_close(browser):
         wait_hidden(page)
 
         toggle.click()
-        page.locator(".nav-heading").click()
+        # A press on plain drawer content (the navigation's own padding,
+        # left of the entries), not on a control.
+        page.locator(".nav").click(position={"x": 4, "y": 4})
         assert is_open(page)
         side = page.locator("#sidebar").bounding_box()
         # Right of the drawer, left of any reserved scrollbar gutter.
@@ -561,6 +599,281 @@ def check_the_bare_shell(browser):
             assert no_sideways_scroll(page), width
 
 
+# ---- Collapsible groups (UI-R-008) ----------------------------------------
+
+
+def seed(raw):
+    """An init script that stores ``raw`` as the groups' remembered value."""
+    return f"localStorage.setItem({NAV_KEY!r}, {raw!r})"
+
+
+def stored(page):
+    """The groups' remembered value, as stored (None when there is none)."""
+    return page.evaluate("(key) => localStorage.getItem(key)", NAV_KEY)
+
+
+def groups(page):
+    """{group id: whether its list shows}; each button's aria-expanded, its
+    aria-controls and its list's hidden state agree."""
+    return page.evaluate("""() => Object.fromEntries(
+        [...document.querySelectorAll('[data-nav-group]')].map((group) => {
+            const id = group.getAttribute('data-nav-group');
+            const button = group.querySelector('[data-nav-group-toggle]');
+            const list = document.getElementById(button.getAttribute('aria-controls'));
+            if (list.parentElement !== group) throw new Error('aria-controls: ' + id);
+            if ((button.getAttribute('aria-expanded') === 'true') === list.hidden) {
+                throw new Error('aria-expanded and hidden disagree: ' + id);
+            }
+            return [id, !list.hidden];
+        }))""")
+
+
+def group_toggle(page, group):
+    """The button in a group's heading."""
+    return page.locator(f'[data-nav-group="{group}"] [data-nav-group-toggle]')
+
+
+def text_box(page, group):
+    """Where a group heading's text is drawn: [x, y, width, height]."""
+    return page.evaluate(
+        """(id) => {
+        const heading = document.querySelector(
+            `[data-nav-group="${id}"] > :first-child`);
+        const range = document.createRange();
+        range.selectNodeContents(
+            document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode());
+        const box = range.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height].map((n) => Math.round(n * 2) / 2);
+    }""",
+        group,
+    )
+
+
+def box(page, selector):
+    """An element's box, rounded to half a pixel (engines differ below)."""
+    found = page.locator(selector).bounding_box()
+    return {k: round(v * 2) / 2 for k, v in found.items()}
+
+
+def check_groups_collapse_and_are_remembered(browser):
+    """Each group heading stays a heading and holds a button named for the
+    group, with aria-expanded and aria-controls naming the group's list.
+    Every group starts open; a press collapses the group, hides its entries
+    and is remembered in this browser across pages; a second press opens it
+    and forgets it."""
+    with opened(browser) as page:
+        assert page.get_by_role("heading", name="Settings").count() == 1
+        heading_buttons = page.locator("h2.nav-heading > button[data-nav-group-toggle]")
+        assert heading_buttons.count() == 2
+        assert groups(page) == {"settings": True, "records": True}
+        assert stored(page) is None
+        button = page.get_by_role("button", name="Records")
+        assert button.get_attribute("aria-expanded") == "true"
+        button.click()
+        assert groups(page) == {"settings": True, "records": False}
+        assert not page.locator("#people").is_visible()
+        assert stored(page) == '{"records":true}'
+        page.reload()
+        assert groups(page) == {"settings": True, "records": False}
+        group_toggle(page, "records").click()
+        assert groups(page) == {"settings": True, "records": True}
+        assert page.locator("#people").is_visible()
+        assert stored(page) is None
+
+
+def check_enter_and_space_toggle(browser):
+    """The button is a real button: Enter and Space each toggle the group,
+    and focus stays on it."""
+    with opened(browser) as page:
+        group_toggle(page, "settings").focus()
+        page.keyboard.press("Enter")
+        assert groups(page)["settings"] is False
+        page.keyboard.press("Space")
+        assert groups(page)["settings"] is True
+        assert page.evaluate(
+            "document.activeElement.hasAttribute('data-nav-group-toggle')"
+        )
+
+
+def check_collapsing_shifts_nothing_outside_the_group(browser):
+    """UI-R-011: collapsing a group moves nothing above it and leaves its
+    button under the pointer; only what follows the group moves up. Adding
+    the button moved nothing either: the heading's text sits where it does
+    without the script."""
+    with opened(browser, blocked=("nav-groups.js",)) as page:
+        plain = [text_box(page, group) for group in ("settings", "records")]
+    with opened(browser) as page:
+        assert [text_box(page, group) for group in ("settings", "records")] == plain
+        parts = ("#sidebar", "#home", '[data-nav-group="settings"]')
+        before = [box(page, part) for part in parts]
+        button = '[data-nav-group="records"] [data-nav-group-toggle]'
+        at = box(page, button)
+        page.locator(button).click()
+        assert box(page, button) == at
+        assert [box(page, part) for part in parts] == before
+        # Collapsing the group above moves only what follows it.
+        settings = '[data-nav-group="settings"] [data-nav-group-toggle]'
+        at, below = box(page, settings), box(page, button)
+        page.locator(settings).click()
+        assert box(page, settings) == at
+        assert box(page, "#home") == before[1]
+        assert box(page, "#sidebar")["width"] == before[0]["width"]
+        assert box(page, button)["y"] < below["y"]
+
+
+def check_a_menu_scrolled_to_its_end_keeps_the_button_in_place(browser):
+    """UI-R-011 where the browser would pull a shorter menu back: in the
+    drawer, and in a short window's sidebar, scrolled to the menu's end,
+    collapsing the last group leaves its button where it was; opening it
+    again takes the added room away."""
+    for width, height in ((320, 480), (1366, 480)):
+        with opened(browser, width=width, height=height) as page:
+            if width in NARROW:
+                page.locator("[data-nav-toggle]").click()
+                until(
+                    page,
+                    "document.getElementById('sidebar')"
+                    ".getBoundingClientRect().x === 0",
+                )
+            sidebar = page.locator("#sidebar")
+            assert sidebar.evaluate("(s) => s.scrollHeight > s.clientHeight + 60")
+            sidebar.evaluate("(s) => { s.scrollTop = s.scrollHeight; }")
+            button = '[data-nav-group="records"] [data-nav-group-toggle]'
+            at = box(page, button)
+            page.locator(button).click()
+            assert groups(page)["records"] is False, width
+            assert box(page, button) == at, width
+            page.locator(button).click()
+            assert groups(page)["records"] is True, width
+            assert page.locator(".nav").evaluate("(n) => n.style.marginBottom") == ""
+
+
+def check_loading_the_script_twice_changes_nothing(browser):
+    """A second copy of the script leaves each group with its one button."""
+    with opened(browser) as page:
+        page.add_script_tag(url="/parishkit/nav-groups.js")
+        assert page.locator("[data-nav-group-toggle]").count() == 2
+        assert (
+            page.locator("[data-nav-group-toggle] [data-nav-group-toggle]").count() == 0
+        )
+        group_toggle(page, "records").click()
+        assert groups(page)["records"] is False
+
+
+def check_stale_and_corrupt_values_are_ignored(browser):
+    """A remembered value that is not an object of true flags is ignored
+    (every group starts open) and left as it is until the person next
+    toggles a group; an id no group has changes nothing and is kept then; a
+    group not stored starts open. With storage refused, every group starts
+    open and the buttons still work."""
+    for raw in (
+        "{not json",
+        '["records"]',
+        '{"records": "yes"}',
+        "null",
+        "42",
+        '"records"',
+    ):
+        with opened(browser, init=seed(raw)) as page:
+            assert groups(page) == {"settings": True, "records": True}, raw
+            assert stored(page) == raw
+    with opened(browser, init=seed('{"records": true, "gone": true}')) as page:
+        assert groups(page) == {"settings": True, "records": False}
+        group_toggle(page, "settings").click()
+        assert page.evaluate(
+            "(key) => JSON.parse(localStorage.getItem(key))", NAV_KEY
+        ) == {"records": True, "gone": True, "settings": True}
+    refuse = """Object.defineProperty(window, 'localStorage', {
+        get() { throw new DOMException('refused', 'SecurityError'); }})"""
+    with opened(browser, init=refuse) as page:
+        assert groups(page) == {"settings": True, "records": True}
+        group_toggle(page, "records").click()
+        assert groups(page) == {"settings": True, "records": False}
+
+
+def check_the_current_pages_group_is_open(browser):
+    """The group holding the current entry starts open even when it is
+    remembered as collapsed, and the remembered value is not rewritten; the
+    other remembered group stays collapsed."""
+    raw = '{"settings":true,"records":true}'
+    with opened(browser, path="/current", init=seed(raw)) as page:
+        assert page.locator('#settings[aria-current="page"]').count() == 1
+        assert groups(page) == {"settings": True, "records": False}
+        assert page.locator("#settings").is_visible()
+        assert stored(page) == raw
+
+
+def check_collapsing_in_the_drawer(browser):
+    """Below 60rem the drawer's groups behave the same, and collapsing the
+    group that holds focus moves focus to its button (a press that leaves
+    focus where it was, as Safari's does, is a script click here); focus
+    elsewhere stays. The drawer stays open throughout."""
+    with opened(browser, width=320, height=640) as page:
+        page.locator("[data-nav-toggle]").click()
+        page.locator("#people").focus()
+        group_toggle(page, "records").evaluate("(button) => button.click()")
+        assert groups(page)["records"] is False
+        assert page.evaluate(
+            "document.activeElement === document.querySelector("
+            "'[data-nav-group=\"records\"] [data-nav-group-toggle]')"
+        )
+        assert is_open(page)
+        assert inert(page) == ["main", "skip"]
+        page.keyboard.press("Enter")
+        assert groups(page)["records"] is True
+        page.locator("#settings").focus()
+        group_toggle(page, "records").evaluate("(button) => button.click()")
+        assert focused(page) == "settings"
+        assert is_open(page)
+        page.keyboard.press("Escape")
+        assert not is_open(page)
+        assert focused(page) == "toggle"
+
+
+def check_the_chevron_and_reduced_motion(browser):
+    """The chevron turns by a transition, which the reduced-motion
+    preference stops (UI-A-007); collapsing animates nothing else."""
+    turn = """(button) => getComputedStyle(button, '::after').transitionDuration"""
+    with opened(browser, reduced_motion="reduce") as page:
+        assert group_toggle(page, "settings").evaluate(turn) == "0s"
+    with opened(browser) as page:
+        assert group_toggle(page, "settings").evaluate(turn) == "0.15s"
+        lists = page.evaluate("""[...document.querySelectorAll('[data-nav-group] > ul')]
+            .map((list) => getComputedStyle(list).transitionDuration)""")
+        assert set(lists) == {"0s"}, lists
+
+
+def check_print_shows_every_group(browser):
+    """Printing shows every group open, without chevrons."""
+    with opened(browser, init=seed('{"records":true}')) as page:
+        assert groups(page)["records"] is False
+        page.emulate_media(media="print")
+        # Loaded as printed: WebKit keeps a stale computed style inside the
+        # sidebar, which print hides, when only the media changes.
+        page.reload()
+        assert groups(page)["records"] is False
+        shown = page.evaluate(
+            "getComputedStyle(document.querySelector("
+            "'[data-nav-group=\"records\"] > ul')).display"
+        )
+        assert shown == "block", shown
+        assert group_toggle(page, "records").evaluate(
+            "(button) => getComputedStyle(button, '::after').content"
+        ) in ("none", "normal")
+
+
+def check_without_the_script_every_group_is_open(browser):
+    """Without the script there is no button and every group shows: the
+    markup collapses nothing, whatever is remembered."""
+    with opened(
+        browser, blocked=("nav-groups.js",), init=seed('{"records":true}')
+    ) as page:
+        assert page.locator("[data-nav-group-toggle]").count() == 0
+        assert page.locator("[data-nav-group] [hidden]").count() == 0
+        assert page.locator("#people").is_visible()
+        assert page.get_by_role("heading", name="Records").count() == 1
+
+
 def check_no_axe_violations(browser, axe_source):
     """UI-A-002: WCAG 2.2 AA at every width in light and dark, and with the
     drawer open where there is one."""
@@ -580,6 +893,11 @@ def check_no_axe_violations(browser, axe_source):
                     if path == "/" and width in NARROW:
                         page.locator("[data-nav-toggle]").click()
                         assert page.evaluate(AXE_RUN) == [], (*at, "open")
+                    if path == "/":
+                        # A collapsed group (UI-R-008), in the open drawer
+                        # where there is one.
+                        group_toggle(page, "records").click()
+                        assert page.evaluate(AXE_RUN) == [], (*at, "collapsed")
 
 
 CHECKS = (
@@ -600,4 +918,15 @@ CHECKS = (
     check_the_current_entry,
     check_print,
     check_the_bare_shell,
+    check_groups_collapse_and_are_remembered,
+    check_enter_and_space_toggle,
+    check_collapsing_shifts_nothing_outside_the_group,
+    check_a_menu_scrolled_to_its_end_keeps_the_button_in_place,
+    check_loading_the_script_twice_changes_nothing,
+    check_stale_and_corrupt_values_are_ignored,
+    check_the_current_pages_group_is_open,
+    check_collapsing_in_the_drawer,
+    check_the_chevron_and_reduced_motion,
+    check_print_shows_every_group,
+    check_without_the_script_every_group_is_open,
 )

@@ -142,6 +142,14 @@ ALLOWED = [
         " pressed it or Escape, or its note closed around focus: focus is on"
         " its own button",
     ),
+    (
+        "nav-groups.js",
+        "button.focus();",
+        "the shared collapsible menu groups (#2685, UI-R-008): the person"
+        " collapsed the group that held focus (a press that left focus where"
+        " it was, as Safari's does), so focus goes to the group's button"
+        " rather than falling out of the menu or the open drawer",
+    ),
 ]
 
 

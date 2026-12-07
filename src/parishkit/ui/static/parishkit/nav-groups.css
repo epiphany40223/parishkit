@@ -1,0 +1,67 @@
+/*
+ * ParishKit collapsible menu groups (#2685, UI-R-008): the look of the
+ * button nav-groups.js puts in each group heading of a navigation marked
+ * data-nav-collapse. An opt-in part of the shell, in a file of its own so a
+ * product links it only when it opts in. Its selectors name data
+ * attributes only, so its place among the product's sheets does not
+ * matter. Family tokens only.
+ * Specification: docs/specs/ui-conventions/spec.md, "The shell".
+ */
+
+/* The heading is as tall as its button (a 24 px target, UI-A-004) and keeps
+   its text where it was, with or without the script, so adding the button
+   moves nothing (UI-R-011). */
+[data-nav-collapse] [data-nav-group] > :is(h1, h2, h3, h4, h5, h6):first-child {
+  display: flex; align-items: center;
+  min-height: 1.5rem;
+  padding-inline: var(--s3);
+}
+
+/* The button fills the heading's row, out to the entries' edges, with its
+   text where the heading's was; the chevron sits at the row's end. */
+[data-nav-group-toggle] {
+  flex: 1 1 auto;
+  display: flex; align-items: center; gap: var(--s2);
+  min-height: 1.5rem;
+  margin: 0 calc(-1 * var(--s3));
+  padding: 0 var(--s3);
+  border: 0; border-radius: var(--radius);
+  background: none;
+  color: inherit; font: inherit; letter-spacing: inherit; word-spacing: inherit;
+  text-transform: inherit; text-align: start;
+  cursor: pointer;
+}
+[data-nav-group-toggle]:hover { background: var(--surface-hover); color: var(--text); }
+/* The ring is drawn inside the row, so it never covers the group's first
+   entry just below it. */
+[data-nav-group-toggle]:focus-visible { outline-offset: -2px; }
+
+/* A chevron: down when the group is open, toward the text's end when it is
+   collapsed. It turns by a transition, which the family's reduced-motion
+   rule stops (UI-A-007). */
+[data-nav-group-toggle]::after {
+  content: "";
+  flex: none;
+  width: .375rem; height: .375rem;
+  margin-inline: auto .125rem;
+  border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-.125rem) rotate(45deg);
+  transition: transform .15s var(--ease);
+}
+[data-nav-group-toggle][aria-expanded="false"]::after { transform: rotate(-45deg); }
+[dir="rtl"] [data-nav-group-toggle][aria-expanded="false"]::after { transform: rotate(135deg); }
+
+/* A collapsed group's list is hidden even where a product's sheet sets the
+   list's display. */
+[data-nav-collapse] [data-nav-group] > [hidden] { display: none; }
+
+/* Printing shows every group open, without the chevrons. The family layer
+   keeps every [hidden] element hidden with !important (parishkit.css), so
+   only an important declaration can show a collapsed list; among important
+   declarations this longer selector wins, in every engine. That holds while
+   this sheet and the family layer share a cascade layer, or neither is in
+   one: an important rule in a layer beats an unlayered one. */
+@media print {
+  [data-nav-collapse] [data-nav-group] > [hidden] { display: block !important; }
+  [data-nav-group-toggle]::after { content: none; }
+}

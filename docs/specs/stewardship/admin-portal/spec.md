@@ -2403,7 +2403,12 @@ single-campaign for good.
     Ministry assignments and Chairpersons pages. The
     split (#535, #796, #914) is not built.
 14. **Should menu groups collapse?** Groups are collapsible, with the state
-    remembered per browser.
+    remembered per browser. Kept on 2026-12-05 for the shared sidebar shell
+    too ([#2685](https://github.com/epiphany40223/parishkit/issues/2685)):
+    once the Admin portal stands in the shell (step 3 of
+    [#2627](https://github.com/epiphany40223/parishkit/issues/2627)), its
+    groups collapse through the shell's shared opt-in
+    ([UI-R-008](../../ui-conventions/spec.md#pages-and-navigation)).
 15. **How should the campaign appear in Admin URLs?** No campaign identifier in
     Admin URLs: the current campaign is implied. Old URLs with campaign UUIDs
     redirect permanently. No schema change, and nothing to undo under the
