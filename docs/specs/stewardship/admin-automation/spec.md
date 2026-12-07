@@ -571,7 +571,8 @@ The session file lives on the host, never in a container:
   `pk-admin-session/1 <secret> <host digest>`, and every command requires
   `--session-stdin`, which reads exactly that line first. The wrapper then
   forwards its own standard input only when the command line contains a `-`
-  input, or from a terminal for a deprecated command that prompts (the
+  input (for the generic verbs, a `FIELD=-` value), or from a terminal for a
+  deprecated command that prompts (the
   wrapper lists them, until #2780; the generic verbs never prompt, see
   [command-line confirmation](#command-line-confirmation)); otherwise it
   closes input after the preamble, so an interactive run never waits on a
@@ -579,7 +580,14 @@ The session file lives on the host, never in a container:
   `--secret-file` or `--secret-stdin`, and a file given with `FIELD=@PATH`,
   travel each as one tagged base64 line right after the preamble (see
   [secret replacement](#secret-replacement) and
-  [uploads and downloads](#uploads-and-downloads)).
+  [uploads and downloads](#uploads-and-downloads)). For the generic verbs
+  the order is fixed (`parishkit.automation.frames`): the saved page
+  document of `--from FILE` (`pk-admin-document/1`, at most 8 MiB), then the
+  `--secret` value, then each upload in command-line order, then any
+  forwarded `FIELD=-` value. The command line the container sees names
+  each of them `-` (`--from -`, `--secret FIELD=-`, `FIELD=@-`), never a
+  host path; a line that is missing, mistagged, not base64 or more than one
+  byte over its limit is a usage error that names no part of it.
 - **Host digest.** HMAC-SHA256 keyed with the host's `/etc/machine-id` over the
   fixed text `parishkit-admin-automation/1`, in lowercase hexadecimal, as
   `machine-id(5)` recommends for application-specific identifiers; the raw
@@ -1208,16 +1216,33 @@ An example, abridged, the response to the pause preview in the
   or not a regular file, reads it once, refuses one over the page's
   limit, and sends it after the preamble on its own tagged line,
   `pk-admin-file/1 <field> <file name> <base64>`; the dispatcher hands it
-  to the view as an uploaded file. A staged upload belongs to the
+  to the view as an uploaded file. `<file name>` is the path's base name
+  with every character other than `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`
+  replaced by `_`, so it is one word. The wrapper does not know each
+  page's limit, so it refuses a file over 32 MiB (the largest it carries)
+  and the view applies the page's own limit. A staged upload belongs to the
   automation session, not to one command session, so a later invocation
   can finish it (#1865).
 - **Downloads.** For a `file` route (an export's download, the System logs
   export, the Census changes and Roster changes downloads) `get … --out
   FILE` streams the response's bytes, and nothing else, to standard
   output and its page document, with the file's size and SHA-256 digest,
-  to standard error. The wrapper writes the stream with `umask 077` and
-  exclusive create to a temporary file in its export directory (mode
-  0700, owned by the wrapper's account), checks the size and digest,
+  to standard error. The container sees `--out -`; what it streams may
+  also be a page document or a rendered page (any `get` or `post` with
+  `--out`, and the only way to read a personal-data page), and its
+  standard error ends with a summary document that names the page, the
+  outcome's closed words, any error code and the payload's `file` size and
+  `sha256`, never the page's own text. A download is only the route's own
+  200 answer; a redirect (an export not ready yet) is `not_available` and
+  writes nothing. Any failure under `--out` writes no file, only its
+  summary, except a watch's timeout or interruption, which keeps the
+  documents already read; a success names its file even when it is empty.
+  The wrapper refuses `FIELD=VALUE` for a secret field and `FIELD=@PATH`
+  in a `get`, so neither a secret nor a host path reaches the container's
+  command line. The wrapper writes the stream with `umask 077` and
+  exclusive create to a temporary file beside the final name (in the
+  export directory for a relative `FILE`, mode 0700, owned by the wrapper's
+  account), checks the size and digest,
   hard-links it to its final name (which never overwrites) and removes the
   temporary name, and prints only the path, size and digest. A failed
   check, a failed download or an interruption (INT, TERM or HUP) deletes
@@ -1227,7 +1252,9 @@ An example, abridged, the response to the pause preview in the
   [session directory](#session-file), which the wrapper creates. It is
   not under `<root>/reports`, the application's export store, whose web
   startup check requires mode 0700 exactly. `pk-admin exports clean`
-  deletes the fetched files.
+  deletes the fetched files and the temporary file of an `--out` run that
+  was killed before it could remove it; a named `--out` file is the
+  operator's to delete once used.
 - An export is asynchronous, as on the page: `post` the export form, follow
   the status page it lands on with `get --watch`, then `get` its download
   with `--out`.
@@ -1625,11 +1652,23 @@ working until #2780.
   2, and refuses `--secret` for any other field. The wrapper reads the
   value exactly as the bullets below say (the path and descriptor checks,
   the terminal handling, the limits, the tagged line and the public key's
-  `PRIVATE KEY` refusal), with its `secret_row` table keyed by page and
-  field instead of by command (#2779). There is no prompt, so a piped value
+  `PRIVATE KEY` refusal), with its `secret_field_row` table keyed by field
+  instead of by command (#2779). There is no prompt, so a piped value
   needs no `--yes` of its own; the form's own `--yes` rule applies. The
   bullets name the deprecated commands' options; each rule applies to
   `--secret` the same way.
+- **The fields.** All three are on `integration_settings`: `candidate`
+  (the integration key; `pk-admin-secret/1`, 128 KiB; a password input for
+  most targets but a textarea for Google Workspace's JSON), `public_key`
+  (`pk-admin-public-key/1`, `backup_key.MAX_KEY_TEXT`; from a file only)
+  and `code` (`pk-admin-proof/1`, `backup_key.MAX_FIELD`). The adapter
+  declares them (`StewardshipAdapter.secret_fields`), not their input
+  type, so the declaration also drops their values from page documents
+  and masks them in `--html` and `--text`; the wrapper's rows are keyed by
+  field alone, and the command checks the page, the tag and the limit (a
+  test keeps the two tables equal). A value may be one byte over its limit,
+  so the page refuses a longer one in its own words; a value that is not
+  UTF-8 is `invalid` (exit 1), never quoted.
 - **Which commands.** The wrapper's `secret_row` table names, for each
   command that takes a value it reads itself, the file option, the
   standard input option, the line's tag and the page's limit:
@@ -1722,7 +1761,7 @@ working until #2780.
   as the receiving view does and the plain value dropped; it is never
   written to output, logs, exceptions or the audit trail.
 - **Key replacement.** A `post` of the integration settings page's Save
-  with `--secret key=…` (`parishsoft`, `google_workspace` or `slack`;
+  with `--secret candidate=…` (`parishsoft`, `google_workspace` or `slack`;
   `google_workspace` holds the mail key; Slack's token and channel go
   together, as on the page) runs the page's validation and offers its
   review, which shows what will change (never the key or its fingerprint);
