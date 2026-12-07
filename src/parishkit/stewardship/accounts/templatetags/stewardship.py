@@ -1152,9 +1152,10 @@ def reviewapply(parser, token):
     dialog's own Apply form id, which a field the answer draws for Apply to
     post names in its ``form`` attribute (Confirm Production's typed word).
     ``confirm`` marks an Apply that needs ``--yes`` on the command line
-    (``data-pk-confirm``: ``privileged``, ``irreversible`` or
-    ``acknowledgement``; the
-    admin-automation spec's "Command-line confirmation"). Only hidden
+    (``data-pk-confirm``: ``privileged``, ``irreversible``,
+    ``acknowledgement`` or ``destructive``, as Email Ministry leaders'
+    Apply, whose email cannot be recalled; the admin-automation spec's
+    "Command-line confirmation"). Only hidden
     fields go between the tags: the script moves them, and anything else
     would be lost from the dialog's body.
     """

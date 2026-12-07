@@ -87,11 +87,17 @@ def test_leaders_are_emailed_through_get_and_post_in_testing(
     }
     assert not LeaderEmailRequest.objects.exists()
     apply = form(review, "emails-review-apply")
-    # The page asks nothing beyond its review, so the Apply needs no --yes.
-    assert apply["hidden"]["preview"] and apply["confirm"] is None
+    # Its Apply sends email to real people, which cannot be recalled, so it
+    # needs --yes (#2779): without it nothing is sent.
+    assert apply["hidden"]["preview"] and apply["confirm"] == "destructive"
     saved = run.save(review, "emails-review")
     code, _, summary = out(
         run, "post", "--from", saved, "--form", apply["id"], secret=secret
+    )
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
+    assert not LeaderEmailRequest.objects.exists()
+    code, _, summary = out(
+        run, "post", "--from", saved, "--form", apply["id"], "--yes", secret=secret
     )
     assert code == 0 and summary["outcome"]["result"] == "saved", summary
     request = LeaderEmailRequest.objects.get()
@@ -105,7 +111,7 @@ def test_leaders_are_emailed_through_get_and_post_in_testing(
     }
     # The same Apply again returns the first request and records nothing more.
     code, _, summary = out(
-        run, "post", "--from", saved, "--form", apply["id"], secret=secret
+        run, "post", "--from", saved, "--form", apply["id"], "--yes", secret=secret
     )
     assert code == 0 and summary["outcome"]["result"] == "saved", summary
     assert LeaderEmailRequest.objects.count() == 1

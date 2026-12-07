@@ -62,7 +62,7 @@ or a Send whose answer was lost), and the status line says both times
 </table>
 </div>{% endif %}
 {% if preview %}<p>{% if imported is not None and not resend %}{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}. Each one sends again, so check Last emailed first.{% endblocktranslate %}{% endif %}</p>
-{% url 'admin:user_leader_emails' as apply_url %}{% reviewapply id="emails-review-apply" url=apply_url %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}{% endif %}
+{% url 'admin:user_leader_emails' as apply_url %}{% reviewapply id="emails-review-apply" url=apply_url confirm="destructive" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}{% endif %}
 {% if sample %}<details class="email-sample" data-keep-dialog-height>
 <summary>{% translate "See the email" %}</summary>
 <p class="help">{% blocktranslate with name=sample.name trimmed %}A sample: the email to {{ name }}. Each leader's lists their own Ministries. Its links are shown here as text.{% endblocktranslate %}</p>
