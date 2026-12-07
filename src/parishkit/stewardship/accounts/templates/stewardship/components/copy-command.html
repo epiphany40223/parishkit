@@ -15,7 +15,14 @@
   but never pasted anywhere, does not look like a command: a caption above
   its box ("Challenge (copy only)", which also lets a screen reader user
   skip the 2,092 characters), a dashed box (.copy-challenge) and a "Copy
-  challenge" button (Impeccable critique of #2560, finding 2).
+  challenge" button (Impeccable critique of #2560, finding 2). The
+  challenge's text is an <output name="challenge">, inside the code element
+  so Copy still copies exactly it: the page document the command line
+  reads lists it among its outputs (AUTO-R-017), so an operator running
+  the key change there can read the challenge too. It is aria-live="off":
+  an <output> is a live region by default, and a screen reader must never
+  read the 2,092 characters aloud when the step is swapped in or a
+  computer's copy is shown.
 
   The visible words sit over an invisible copy of the copied words
   (.sized-text, aria-hidden, so not part of the name), so the button keeps
@@ -32,4 +39,4 @@
   polite live region beside it (data-copy-status), which takes no space.
   The button is the shared {% button %} (web/buttons.py), so it keeps the
   portal's secondary look.
-{% endcomment %}<div class="copy-command{% if command.challenge %} copy-challenge{% endif %}"{% if command.computers %} data-computer-only="{{ command.computers }}"{% if "linux" not in command.computers %} hidden{% endif %}{% endif %}>{% if command.challenge %}<p class="copy-caption">{% translate "Challenge (copy only)" %}</p>{% endif %}<pre><code id="{{ command.id }}">{% for piece in command.pieces %}{% if not forloop.first %}<span data-local-today>{{ today }}</span>{% endif %}{{ piece }}{% endfor %}</code></pre>{% button type="button" variant="secondary" data-copy=command.id hidden %}{% if command.challenge %}{% translate "Copy challenge" as copy %}{% translate "Copied challenge" as copied %}{% else %}{% translate "Copy command" as copy %}{% translate "Copied command" as copied %}{% endif %}<span class="sized-text"><span data-copy-text data-copied-text="{{ copied }}">{{ copy }}</span><span aria-hidden="true">{{ copied }}</span></span>{% if command.label %}<span class="visually-hidden"> {{ command.label }}</span>{% endif %}{% endbutton %}<span class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-copy-status></span></div>
+{% endcomment %}<div class="copy-command{% if command.challenge %} copy-challenge{% endif %}"{% if command.computers %} data-computer-only="{{ command.computers }}"{% if "linux" not in command.computers %} hidden{% endif %}{% endif %}>{% if command.challenge %}<p class="copy-caption">{% translate "Challenge (copy only)" %}</p>{% endif %}<pre><code id="{{ command.id }}">{% if command.challenge %}<output name="challenge" aria-live="off">{% endif %}{% for piece in command.pieces %}{% if not forloop.first %}<span data-local-today>{{ today }}</span>{% endif %}{{ piece }}{% endfor %}{% if command.challenge %}</output>{% endif %}</code></pre>{% button type="button" variant="secondary" data-copy=command.id hidden %}{% if command.challenge %}{% translate "Copy challenge" as copy %}{% translate "Copied challenge" as copied %}{% else %}{% translate "Copy command" as copy %}{% translate "Copied command" as copied %}{% endif %}<span class="sized-text"><span data-copy-text data-copied-text="{{ copied }}">{{ copy }}</span><span aria-hidden="true">{{ copied }}</span></span>{% if command.label %}<span class="visually-hidden"> {{ command.label }}</span>{% endif %}{% endbutton %}<span class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-copy-status></span></div>
