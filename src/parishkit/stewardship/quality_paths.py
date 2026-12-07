@@ -103,6 +103,13 @@ RULES = (
     (("src/*/templates/*",), frozenset({"postgresql", "browser", "compose"})),
     # Static assets are served to browsers, never rendered by a database test.
     (("src/*/static/*",), frozenset({"browser", "compose"})),
+    # Help topics (#2606): validate's non-database suite checks them, and
+    # compose-core runs it in the image that ships them. No page shows one
+    # yet; the rule gains the browser engines when one does.
+    (
+        ("src/parishkit/stewardship/help/*.md",),
+        frozenset({"compose"}),
+    ),
     # Browser-only and database-only tests keep the operational scenarios,
     # as before #2800, which only narrowed compose-core.
     (
