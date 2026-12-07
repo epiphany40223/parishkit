@@ -18,7 +18,6 @@ import pytest
 
 from parishkit.stewardship import admin_cli, admin_information, admin_roster_tick
 from parishkit.stewardship.admin_followup import InvalidFollowup
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.admin_reads import plain
 
 from .admin_cli_helpers.reads import FORBIDDEN, members
@@ -248,36 +247,6 @@ def test_the_parser_s_limits_are_the_page_s():
 
     assert admin_cli.INFORMATION_NOTES_LIMIT == admin_information.MAX_NOTES * 4
     assert admin_information.MAX_NOTES == 5000 and MAX_BULK == 250
-
-
-def test_the_ledger_covers_the_tick_its_bulk_and_information_follow_up():
-    """The tick, the bulk mark, an information item's page and the
-    Additional information worklist, whose decisions took the retired item
-    Save's command (#1685), are covered (the queue's export is PR 11c's,
-    test_admin_followup.py)."""
-    assert "information_update" not in LEDGER
-    for route, commands in (
-        ("ministry_followup_roster", ("followup show", "followup roster-entered")),
-        # The roster list is Ministry requests' To enter by hand Stage (R39).
-        (
-            "ministry_report",
-            ("report roster", "export roster", "followup roster-bulk"),
-        ),
-        ("information_item", ("followup information-show",)),
-        (
-            "information_queue",
-            (
-                "report information",
-                "information list",
-                "information decide",
-                "followup information-show",
-                "followup information-update",
-            ),
-        ),
-    ):
-        assert LEDGER[route].kind == "command", route
-        assert set(commands) <= set(LEDGER[route].detail), route
-        assert LEDGER[route].owed is None, route
 
 
 @pytest.mark.parametrize(

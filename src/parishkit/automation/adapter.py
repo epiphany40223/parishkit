@@ -24,10 +24,15 @@ pages or audit. A product supplies one ``SessionAdapter`` that:
   message and exit (``message``, ``exit_of``);
 - lists the secret strings of the invocation (the session secret, the
   Django session key, the CSRF secret) so nothing printed carries them
-  (``secrets``).
+  (``secrets``), and names the secret fields whose values only
+  ``--secret`` may give (``secret_fields``);
+- supplies its passive-read marker for a watch's later reads
+  (``passive_headers``), what a watch does between reads (``watch_wait``)
+  and how a watch's timeout is logged (``watch_timed_out``).
 """
 
 import logging
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -218,6 +223,42 @@ class SessionAdapter:
     def confirming(self, invocation):
         """Note that ``--yes`` confirms the form about to be sent (default: none)."""
 
+    def secret_fields(self):
+        """The secret fields: ``{(page, field): (tag, limit)}`` (AUTO-R-011).
+
+        A declared field takes its value only from ``--secret FIELD=-``, as
+        one frame with ``tag`` of at most ``limit`` bytes (plus one, so the
+        page refuses a longer value in its own words); a ``FIELD=VALUE``
+        for it is a usage error, its value is never put in a document, and
+        ``--html`` and ``--text`` mask it. A password input is secret
+        without a declaration, but only a declared field takes ``--secret``.
+        """
+        return {}
+
+    def passive_headers(self, invocation):
+        """The headers that mark a watch's later reads as passive (UI-S-003)."""
+        return {}
+
+    def watch_wait(self, invocation, seconds):
+        """Wait between two reads of a watch (default: sleep).
+
+        A product closes its database connection, keeps its command session
+        alive and re-checks the automation session here; raising stops the
+        watch with that error.
+        """
+        time.sleep(seconds)
+
+    def watch_timed_out(self, invocation, page, args, limit, elapsed):
+        """Log that a watch of ``page`` reached its ``--timeout``.
+
+        ``limit`` and ``elapsed`` are whole seconds; ``args`` are the page's
+        route arguments, which may name the record watched.
+        """
+        LOG.warning(
+            "automation watch timed out",
+            extra={"page": page, "limit": limit, "elapsed": elapsed},
+        )
+
     def log_invocation(self, facts, correlation_id):
         """Log an invocation's closed facts (AUTO-R-020), never a value."""
         LOG.info(
@@ -240,6 +281,8 @@ EXITS = {
     "session_missing": errors.NO_SESSION,
     "session_ended": errors.NO_SESSION,
     "outcome_unknown": errors.UNKNOWN,
+    "watch_timeout": errors.WATCH,
+    "watch_interrupted": errors.WATCH,
 }
 MESSAGES = {
     "usage": "The command line is not valid; see --help.",
@@ -263,4 +306,6 @@ MESSAGES = {
         "The outcome is unknown; read the page before retrying, or repeat "
         "with the same request key."
     ),
+    "watch_timeout": "The watch timed out; the last document is shown.",
+    "watch_interrupted": "The watch was stopped; the last document is shown.",
 }

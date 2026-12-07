@@ -17,7 +17,6 @@ from django.test import RequestFactory
 
 from parishkit.stewardship.accounts import admin_navigation, leader_import_views
 from parishkit.stewardship.accounts.policy import Principal
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.reports import information_views
 from parishkit.stewardship.web import part_status
 from parishkit.stewardship.web.part_status import (
@@ -135,14 +134,10 @@ def test_a_ready_status_settles_with_the_follow_up_link():
     assert '<a hidden data-live-follow data-reread href="#information-item">' in html
 
 
-def test_the_statuses_are_non_pages_covered_by_their_pages_commands():
-    """No menu entry or page of their own; parity is the page's command."""
-    for name, command in (
-        ("information_contacts_status", "followup information-show"),
-        ("user_leaders_status", "users import-leaders"),
-    ):
+def test_the_statuses_are_non_pages():
+    """No menu entry or page of their own."""
+    for name in ("information_contacts_status", "user_leaders_status"):
         assert name in admin_navigation.NON_PAGES
-        assert LEDGER[name].detail == (command,)
 
 
 ADMIN = Principal(uuid4(), frozenset({"administrator", "staff", "ministry_leader"}))

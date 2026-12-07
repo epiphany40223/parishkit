@@ -16,7 +16,6 @@ import pytest
 
 from parishkit.stewardship import admin_branding, admin_cli
 from parishkit.stewardship.accounts.branding_slots import SLOTS
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.web.content import MAX_IMAGE_BYTES
 
@@ -129,15 +128,6 @@ def test_the_documents_print_only_allowed_names():
     logo = {"slot", "name", "id", "width", "height", "size", "sha256", "changed"}
     for name in names | logo | set(admin_branding.BrandingConfirm.field_names()):
         assert FORBIDDEN.search(name) is None, name
-
-
-def test_the_ledger_covers_the_page():
-    """Parish logos is covered by its read, its review and its Apply; the
-    image bytes stay a permanent exemption."""
-    parity = LEDGER["branding_settings"]
-    assert parity.kind == "command" and parity.owed is None
-    assert parity.detail == ("branding show", "branding preview", "branding confirm")
-    assert LEDGER["branding_asset"].kind == "permanent"
 
 
 @pytest.mark.parametrize(

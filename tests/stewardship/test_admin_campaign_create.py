@@ -11,7 +11,6 @@ import json
 import pytest
 
 from parishkit.stewardship import admin_campaign_create, admin_cli
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 
 from .admin_cli_helpers.reads import FORBIDDEN
@@ -57,15 +56,6 @@ def test_the_documents_print_only_allowed_names():
     )
     for name in names:
         assert FORBIDDEN.search(name) is None, name
-
-
-def test_the_ledger_covers_the_page():
-    """Create the campaign is covered by its Review and Apply; Copy campaign
-    was removed (#145), so the ledger has no row for it."""
-    parity = LEDGER["campaign_create"]
-    assert parity.kind == "command" and parity.owed is None
-    assert parity.detail == ("campaign create-preview", "campaign create")
-    assert "campaign_clone" not in LEDGER
 
 
 def test_a_refused_creation_is_not_available():

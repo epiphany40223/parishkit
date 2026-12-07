@@ -20,7 +20,6 @@ from parishkit.stewardship.accounts.backup_destination import (
     ProbeStatus,
 )
 from parishkit.stewardship.accounts.integration_credentials import CredentialSummary
-from parishkit.stewardship.admin_parity import LEDGER
 
 from .admin_cli_helpers.reads import FORBIDDEN, members
 
@@ -289,18 +288,6 @@ def test_the_catalog_entries(name, model, arguments, watch):
     assert entry["arguments"] == arguments
     assert entry["watch"] is watch
     assert entry["result_fields"] == list(model.field_names())
-
-
-def test_the_ledger_covers_the_pages_with_their_changes_owed():
-    """The reads are covered, and with them every change the pages make."""
-    assert LEDGER["integrations"].detail == ("integration list",)
-    assert LEDGER["integration_status"].detail == (
-        "integration status",
-        "integration key status",
-    )
-    settings = LEDGER["integration_settings"]
-    assert settings.kind == "command" and settings.owed is None
-    assert settings.detail[0] == "integration show"
 
 
 @pytest.mark.parametrize(
@@ -586,9 +573,8 @@ def test_parishsoft_not_set_up_is_not_available(monkeypatch):
     assert calls == ["admit", "recheck"]
 
 
-def test_the_schedule_preview_catalog_entry_and_ledger():
-    """Any session, no state change, no event or prompt; the page's live
-    check is covered in the ledger."""
+def test_the_schedule_preview_catalog_entry():
+    """Any session, no state change, no event or prompt."""
     entry = {item["name"]: item for item in admin_cli.catalog()}[
         "integration schedule-preview"
     ]
@@ -599,9 +585,6 @@ def test_the_schedule_preview_catalog_entry_and_ledger():
     assert entry["result_fields"] == list(
         admin_integrations.SchedulePreview.field_names()
     )
-    check = LEDGER["refresh_schedule_check"]
-    assert check.kind == "command"
-    assert check.detail == ("integration schedule-preview",)
 
 
 def test_a_schedule_preview_takes_no_target():

@@ -89,3 +89,20 @@ class OutcomeUnknown(AutomationError):
 
     code = "outcome_unknown"
     exit = UNKNOWN
+
+
+class Invalid(AutomationError):
+    """A value the page could never accept, such as a secret that is not UTF-8.
+
+    Nothing is sent (exit 1); the message names no part of the value.
+    """
+
+    code = "invalid"
+    exit = REFUSED
+
+
+class WatchInterrupted(AutomationError):
+    """SIGINT stopped a ``--watch`` before its first document (exit 7)."""
+
+    code = "watch_interrupted"
+    exit = WATCH

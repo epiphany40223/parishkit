@@ -501,6 +501,7 @@ def emit(
     shaping: str | None = None,
     error_class: str | None = None,
     watched_command: str | None = None,
+    watched_page: str | None = None,
     subject_id: UUID | None = None,
     confirmation: str | None = None,
     automation: dict | None = None,
@@ -537,10 +538,12 @@ def emit(
     comparison (``SHAPING_STEPS``), only with ``REPORT_SHAPING_FAILED``.
     ``error_class`` names a failure's exception type (see ``class_name_of``),
     only with a ``failure_kind``. ``watched_command`` (a watchable Admin CLI
-    command's catalog name) and ``subject_id`` (the UUID of the record it
-    followed) say what an ``automation_watch`` timeout was waiting for
-    (#807), only with that timeout. ``confirmation`` is how an Admin automation
-    command was confirmed (``prompt`` or ``yes``), only with ``TASK_STARTED``.
+    command's catalog name) or ``watched_page`` (the ``admin:`` route a
+    generic ``get --watch`` re-read, #2779) and ``subject_id`` (the UUID of
+    the record it followed) say what an ``automation_watch`` timeout was
+    waiting for (#807), only with that timeout. ``confirmation`` is how an
+    Admin automation command was confirmed (``prompt`` or ``yes``), only
+    with ``TASK_STARTED``.
     ``refusal`` is a refused Admin input's closed context, exactly as
     ``audit.refusal_context.clean`` builds it, and ``actor_id`` the signed-in
     user it refused, both only with ``ADMIN_INPUT_REFUSED`` (#1403).
@@ -609,12 +612,18 @@ def emit(
         failure_kind is None or not _class_name(error_class)
     ):
         raise ValueError("An error class must be a failure's dotted class name.")
-    if (watched_command is not None or subject_id is not None) and (
-        timeout != "automation_watch"
-    ):
+    if (
+        watched_command is not None
+        or watched_page is not None
+        or subject_id is not None
+    ) and (timeout != "automation_watch"):
         raise ValueError("A watched command belongs only to a watch's timeout.")
     if watched_command is not None and watched_command not in watch_commands():
         raise ValueError("A watched command must be a watchable catalog name.")
+    if watched_page is not None and not (
+        isinstance(watched_page, str) and _AUTOMATION_NAME.fullmatch(watched_page)
+    ):
+        raise ValueError("A watched page is a route name.")
     if subject_id is not None and not isinstance(subject_id, UUID):
         raise ValueError("A watched record is named by its UUID.")
     if confirmation is not None and (
@@ -660,6 +669,7 @@ def emit(
                 "shaping": shaping,
                 "error_class": error_class,
                 "watched_command": watched_command,
+                "watched_page": watched_page,
                 "subject_id": subject_id,
                 "confirmation": confirmation,
                 "automation": automation,
@@ -1032,6 +1042,9 @@ class SafeJsonFormatter(JsonLogFormatter):
                 if context["timeout"] == "automation_watch":
                     if context.get("watched_command") in watch_commands():
                         safe.extra["watched_command"] = context["watched_command"]
+                    page = context.get("watched_page")
+                    if isinstance(page, str) and _AUTOMATION_NAME.fullmatch(page):
+                        safe.extra["watched_page"] = page
                     if isinstance(context.get("subject_id"), UUID):
                         safe.extra["subject_id"] = str(context["subject_id"])
             if (

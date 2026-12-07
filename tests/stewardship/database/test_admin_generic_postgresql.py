@@ -107,7 +107,32 @@ def runner(service, monkeypatch, tmp_path):
         path.write_text(json.dumps(document), encoding="utf-8")
         return str(path)
 
+    def raw(*argv, secret, extra=b""):
+        """One command whose standard output is bytes (``--out``, ``--html``).
+
+        Returns (code, stdout bytes, stderr text).
+        """
+        data = io.BytesIO()
+        out, err = io.TextIOWrapper(data, encoding="utf-8"), io.StringIO()
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            without_web_runtimes(),
+            override_settings(ALLOWED_HOSTS=["campaign.example.org"]),
+        ):
+            code = admin_cli.main(
+                [*argv, "--config", "web.yaml", "--session-stdin"],
+                stdin=io.BytesIO(
+                    f"pk-admin-session/1 {secret} {'a' * 64}\n".encode() + extra
+                ),
+                stdout=out,
+                stderr=err,
+            )
+        out.flush()
+        outputs.append(data.getvalue().decode("utf-8", "replace") + err.getvalue())
+        return code, data.getvalue(), err.getvalue()
+
     run.save = save
+    run.raw = raw
     run.outputs = outputs
     return run
 
@@ -366,3 +391,50 @@ def test_a_web_post_still_needs_its_csrf_token(scheduled):
     )
     assert response.status_code == 403
     assert not DeliveryControlCommand.objects.exists()
+
+
+def test_rendered_pages_out_files_and_a_settled_watch(scheduled, monkeypatch, tmp_path):
+    """--html and --text mask every CSRF token; --out streams a personal-data
+    page only from a full-scope session, with its digest in the summary; a
+    watch of a page that does not update itself ends after one read
+    (AUTO-R-005, 011, 013, 019)."""
+    import hashlib
+    import re
+
+    from parishkit.automation.render import MASK
+
+    item = scheduled
+    login, service, _ = item.arguments
+    run = runner(service, monkeypatch, tmp_path)
+    secret = approved(service, login)
+    reader = approved(service, login, scope="read-only")
+
+    code, html, err = run.raw("get", "delivery_control", "--html", secret=secret)
+    assert code == 0, err
+    text = html.decode()
+    tokens = re.findall(r'name="csrfmiddlewaretoken" value="([^"]*)"', text)
+    assert tokens and set(tokens) == {MASK}
+    assert "Pause and resume mail" in text and secret not in text
+    code, plain, err = run.raw("get", "delivery_control", "--text", secret=secret)
+    assert code == 0, err
+    assert "Pause and resume mail" in plain.decode() and "<" not in plain.decode()
+
+    # Undeclared counts as personal data: only to --out, from full scope.
+    code, payload, err = run.raw("get", "mail_queue", "--out", "-", secret=secret)
+    assert code == 0, err
+    summary = json.loads(err.splitlines()[-1])
+    assert summary["file"] == {
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "size": len(payload),
+    }
+    assert json.loads(payload)["page"]["name"] == "mail_queue"
+    assert set(summary["page"]) == {"name"}
+    code, payload, err = run.raw("get", "mail_queue", "--out", "-", secret=reader)
+    assert code == 1 and payload == b""
+    assert json.loads(err.splitlines()[-1])["error"]["code"] == "denied"
+
+    code, watched, err = run.raw(
+        "get", "delivery_control", "--watch", "2", secret=secret
+    )
+    [document] = [json.loads(line) for line in watched.decode().splitlines()]
+    assert code == 0 and document["final"] is True and document["live"] is False

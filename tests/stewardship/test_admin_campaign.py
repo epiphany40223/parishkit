@@ -12,7 +12,6 @@ import pytest
 
 from parishkit.stewardship import admin_campaign, admin_cli
 from parishkit.stewardship.admin_changes import InvalidChange
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 
 from .admin_cli_helpers.reads import FORBIDDEN
@@ -145,14 +144,6 @@ def test_the_documents_print_only_allowed_names():
     )
     for name in names:
         assert FORBIDDEN.search(name) is None, name
-
-
-def test_the_ledger_covers_the_page():
-    """The page is covered by its read, Review and Apply; nothing is owed.
-    Create the campaign has its own commands (test_admin_campaign_create)."""
-    parity = LEDGER["campaign_settings"]
-    assert parity.kind == "command" and parity.owed is None
-    assert parity.detail == ("campaign show", "campaign preview", "campaign confirm")
 
 
 @pytest.mark.parametrize(

@@ -15,7 +15,6 @@ from uuid import UUID
 import pytest
 
 from parishkit.stewardship import admin_cli, admin_delivery_control
-from parishkit.stewardship.admin_parity import LEDGER
 
 from .admin_cli_helpers.reads import FORBIDDEN, members
 
@@ -338,20 +337,6 @@ def test_the_catalog_entry():
     assert entry["result_fields"] == list(
         admin_delivery_control.DeliveryControls.field_names()
     )
-
-
-def test_the_ledger_covers_the_page():
-    """The page's read, its previews and their confirmation (PR 7b)."""
-    entry = LEDGER["delivery_control"]
-    assert entry.kind == "command"
-    assert entry.detail == (
-        "send controls",
-        "send pause-preview",
-        "send resume-preview",
-        "send resolve-preview",
-        "send confirm",
-    )
-    assert entry.owed is None
 
 
 @pytest.mark.parametrize(

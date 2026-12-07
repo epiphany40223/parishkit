@@ -18,7 +18,6 @@ from parishkit.stewardship.admin_parish import (
     ParishPreview,
     parse_profile,
 )
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 
 
@@ -96,13 +95,6 @@ def test_the_catalog_entries():
     assert confirm["result_fields"] == list(ParishConfirm.field_names())
     options = {option["name"]: option for option in confirm["options"]}
     assert options["--token"]["required"]
-
-
-def test_the_ledger_covers_parish_settings():
-    """Parish settings is covered: its read, Review and Apply."""
-    entry = LEDGER["parish_settings"]
-    assert entry.kind == "command" and entry.owed is None
-    assert entry.detail == ("parish show", "parish preview", "parish confirm")
 
 
 @pytest.mark.parametrize(

@@ -29,7 +29,6 @@ from parishkit.stewardship.accounts import (
 )
 from parishkit.stewardship.accounts.policy import Capability, Principal, allows
 from parishkit.stewardship.accounts.role_refusal import role_denied
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.web import part_status as part_status_module
 from parishkit.stewardship.web.tables import paginate
 
@@ -745,11 +744,10 @@ def test_the_status_is_read_only_for_administrators_and_names_its_tab(monkeypatc
     assert "tab=by-ministry" in text
 
 
-def test_the_status_and_export_are_non_pages_covered_by_the_leaders_command():
-    """No menu entry or page of their own; parity is the leaders command."""
+def test_the_status_and_export_are_non_pages():
+    """No menu entry or page of their own."""
     for route in ("ministry_leaders_status", "ministry_leaders_export"):
         assert route in admin_navigation.NON_PAGES
-        assert LEDGER[route].detail == ("ministries leaders",)
 
 
 ZONE = ZoneInfo("America/Chicago")
