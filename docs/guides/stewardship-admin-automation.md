@@ -192,6 +192,10 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   minutes); review again after that. Saving an integration with a new key
   (`--secret candidate`) needs no review: the page's key confirmation is
   the browser's own, and the key goes with the save, which needs `--yes`.
+- **Steps across commands.** What a page remembers between steps for a
+  person in a browser (Go live's passed Check, for example) carries from one
+  command of a session to the next, for twelve hours after the last
+  `get` or `post`; `logout` forgets it.
 - **Values to copy.** A value the page shows for you to copy (the Backup
   encryption key change's challenge) is in the document's `outputs`, by
   name.
