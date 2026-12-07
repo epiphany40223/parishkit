@@ -15,21 +15,28 @@ from dataclasses import replace
 
 from django.core.paginator import InvalidPage
 from django.db import DatabaseError, transaction
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_POST, require_safe
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.campaigns import live_end_date
 from parishkit.stewardship.campaigns.work_locks import read_transaction
-from parishkit.stewardship.observability import debug_swallowed
+from parishkit.stewardship.observability import current_correlation, debug_swallowed
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.source.version_models import SnapshotMinistry
-from parishkit.stewardship.web.contracts import filters
+from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.web.contracts import (
+    ErrorCode,
+    FieldError,
+    filters,
+    validation_response,
+)
 from parishkit.stewardship.web.part_status import (
     Part,
     current_generation,
@@ -37,7 +44,14 @@ from parishkit.stewardship.web.part_status import (
     parse_status,
     part_status,
 )
-from parishkit.stewardship.web.refusals import unexpected_fields
+from parishkit.stewardship.web.refusals import (
+    Refusal,
+    UserFacingError,
+    UserFacingStale,
+    UserFacingUnavailable,
+    annotate,
+    unexpected_fields,
+)
 from parishkit.stewardship.web.tables import Sorting, paginate, table_parameters
 from parishkit.stewardship.web.tabs import Tab, tab_set
 
@@ -52,6 +66,7 @@ from .admin_editing import (
 from .authentication import runtime
 from .campaign_create_views import created_campaign_refresh
 from .configuration_request_reads import receipt as configuration_receipt
+from .configuration_requests import request_status
 from .limiting import LimiterUnavailable
 from .ministry_leaders import (
     LEADER_SORTING,
@@ -459,11 +474,17 @@ def configuration_request(request, request_id):
                 flow="change",
                 step="apply",
             )
+            # Cancel this change, for a stuck live end-date change (#2808).
+            cancel, cancel_reason = live_end_date.cancel_offer(receipt)
             response = render(
                 request,
                 "stewardship/configuration-request.html",
                 {
                     "receipt": receipt,
+                    "cancel": cancel,
+                    "cancel_reason": cancel_reason,
+                    "cancel_limit": live_end_date.REASON_LIMIT,
+                    "cancel_limit_text": f"{live_end_date.REASON_LIMIT:,}",
                     "refresh_key": created_campaign_refresh(receipt),
                     # The Campaign setup stepper's next page (#142).
                     "continue_step": campaign_wizard.continue_for(receipt),
@@ -480,3 +501,108 @@ def configuration_request(request, request_id):
         LookupError,
     ) as error:
         return error_response(error)
+
+
+# The dialog's reason field, which a refused reason is marked at (#2808).
+CANCEL_REASON_FIELD = "change-cancel-reason"
+# Change status's plain words for a cancellation the change no longer allows:
+# it applied, the installer refused it, its base changed, or another
+# cancellation was journaled since the page was drawn.
+CANCEL_STALE = gettext_lazy(
+    "This change can no longer be cancelled: since this page was drawn, it "
+    "applied, was refused, or another cancellation was recorded."
+)
+
+
+@require_POST
+def configuration_request_cancel(request, request_id):
+    """Change status's Cancel this change for a stuck live end-date change (#2808).
+
+    The confirmation dialog's form posts the change's own ``request`` id
+    (binding the post to the change the page showed) and the required
+    ``reason``. Its hidden field is not named ``action``, which would hide
+    the form's own ``action`` address from the page script.
+
+    Admits the current Administrator as any Admin post does (recording
+    activity), finds only the reader's own change, as Change status does,
+    and runs the shared cancellation
+    (``live_end_date.cancel_end_edit``, also the deprecated ``config request
+    cancel`` command's): the same checks, abort journal and
+    ``campaign_end_date_cancelled`` event. A recorded cancellation, or a
+    repeat of it, redirects to Change status, which the dialog redraws its
+    status region from. Each refusal is said in plain words: a reason that
+    is blank or too long at the dialog's field, a change not started yet
+    (which the page never offers) or one the cancellation no longer allows
+    as a stale page (409), one whose candidate was never
+    prepared with the command's explanation (400), and one that is not a
+    live end-date change as not available (409).
+    """
+    try:
+        service = runtime()
+        actor = admin_principal(request, service)
+        allowed = {"csrfmiddlewaretoken", "request", "reason"}
+        if (
+            set(request.POST) - allowed
+            or request.POST.getlist("request") != [str(request_id)]
+            or len(request.POST.getlist("reason")) != 1
+        ):
+            raise unexpected_fields(request.POST, allowed=allowed)
+        try:
+            reason = live_end_date.cancel_reason(request.POST["reason"])
+        except ValueError:
+            return _cancel_reason_refused()
+        # Only the reader's own change: another's, or an unknown one, is
+        # not found, as Change status answers it. A change not started yet
+        # is offered no Cancel (the installer applies or refuses it within
+        # seconds), so a post naming one comes from a stale page; the
+        # command keeps its own path for it.
+        status = request_status(request_id=request_id, actor_id=actor.identity)
+        if status.state == "staged":
+            raise StaleRecordError("The change has not started.")
+        live_end_date.cancel_end_edit(
+            request_id,
+            reason=reason,
+            actor_id=actor.identity,
+            correlation_id=current_correlation(),
+        )
+    except live_end_date.NoEndChange:
+        return error_response(
+            UserFacingUnavailable(
+                _("Only a live campaign's end-date change can be cancelled here.")
+            )
+        )
+    except live_end_date.Unprepared:
+        return error_response(UserFacingError(live_end_date.UNPREPARED_MESSAGE))
+    except StaleRecordError:
+        return error_response(
+            UserFacingStale(
+                CANCEL_STALE,
+                fix=_("Reload the page to see its status."),
+                reason="stale_page",
+            )
+        )
+    except (
+        ConfigError,
+        DatabaseError,
+        LimiterUnavailable,
+        PermissionError,
+        ValueError,
+        LookupError,
+    ) as error:
+        return error_response(error)
+    return HttpResponseRedirect(
+        reverse("admin:configuration_request", args=[request_id]) + "#change-status"
+    )
+
+
+def _cancel_reason_refused():
+    """The 400 that marks the dialog's reason field: blank or too long."""
+    message = _("Give a reason of at most %(limit)s characters.") % {
+        "limit": f"{live_end_date.REASON_LIMIT:,}"
+    }
+    error = UserFacingError(message)
+    response = validation_response(
+        [FieldError(ErrorCode.INVALID, CANCEL_REASON_FIELD)],
+        refusal=Refusal(message),
+    )
+    return annotate(response, error)

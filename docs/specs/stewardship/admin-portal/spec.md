@@ -2131,6 +2131,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home; parish and campaign shown as the data line. For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
 | `configuration_request` | Change status | Settings page the change came from (else Home) | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) |  |
+| `configuration_request_cancel` | Change status | Change status | Administrator | (new, #2808) | `/admin/changes/<request>/cancellation/` (POST only) | (same) | The Cancel this change dialog posts here ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
 | `campaign_create` | Create the campaign | Home | Administrator | (new, #142) | `/admin/campaign/first/` | (same) | Offered on Home only while the deployment has never had a campaign; refused once one exists. Not linked from a change's status page. |
 | `campaign_clone` | Copy campaign | Campaign settings | Administrator | Clone archived campaign | `/admin/campaign/copy/` | (same) | Decision 18: until #145 removes it, Campaign settings shows Copy campaign greyed out, not an action, with the tip "Disabled; will be removed with the single-campaign change (#145)". The server refuses the clone action. |
@@ -4438,6 +4439,87 @@ its status in the review dialog, and on Change status, says which, or quotes the
 reason of an Administrator's cancellation. The end
 date never changes the Family token generation, and Family pages and later
 emails that show the end date use the new one.
+
+### Cancelling a stuck end-date change
+
+Change status offers **Cancel this change** for a live end-date change that
+the configuration installer has started but not applied
+([#2808](https://github.com/epiphany40223/parishkit/issues/2808)). This is
+the way out of a change that is stuck, which the
+[campaign data model](../data/spec.md#campaign) requires to go through the
+abort journal. It is offered only while all of these hold:
+
+- the change binds a live end-date intent (no other change has it);
+- its candidate is prepared and it has not applied: it is validating with
+  its new settings prepared, prepared, or switched in the configuration file
+  but not yet in the database;
+- no cancellation is recorded for it yet; and
+- the reader is the Administrator who made it (Change status shows only a
+  reader's own changes) and still holds the configuration capability.
+
+A change that has not started is applied or refused within seconds, so it
+shows no Cancel, and a post naming one is refused as a stale page (the
+deprecated command keeps its own cancellation of one). Neither does a change still validating whose new settings
+were never prepared: it has written nothing to undo, and only fixing what
+stops the configuration installer moves it, as the installer's log says.
+
+- **Where.** The button sits in the change's
+  [live status](../ui-conventions/spec.md#pages-that-update-themselves),
+  under its Request line. The region's polls never redraw it while it is
+  shown (`data-live-keep`), so focus stays on it. A poll that finds the
+  change settled takes it away, as it takes away the running status. The
+  dialog and its form sit outside the region, so a poll never redraws what
+  is typed in them. A page opened before the change got stuck has neither;
+  the poll that brings the button also copies them in
+  (`data-live-mirror`), so the button always opens its dialog.
+- **Confirmation.** It opens the shared confirmation dialog
+  ([row actions and confirmation](../ui-conventions/spec.md#row-actions-and-confirmation)),
+  never `confirm()`. The dialog is titled "Cancel this end-date change?".
+  It says that the campaign keeps its current end date, that the previous
+  settings are restored before any other change, and that the page then
+  says Not applied with the reason. Its caution says that a cancelled
+  change cannot be resumed. It holds a required **Reason** of at most 1,024
+  characters, the abort journal's limit, empty each time the dialog opens.
+  **Cancel the change**, a destructive button, waits for the reason, saying
+  so in its reserved hint line. **Keep the change** closes the dialog and
+  changes nothing.
+- **What it does.** The dialog posts its own form (`change-cancel`, to
+  `configuration_request_cancel` at `/admin/changes/<request>/cancellation/`
+  with the change's own `request` id and the `reason`). The form runs the
+  same shared
+  cancellation as the deprecated `config request cancel` command, with the
+  same checks and lock order. In one durable transaction it records the
+  immutable abort journal with the reason and the page's
+  `campaign_end_date_cancelled` audit event (subject: the request). The
+  command records that event too, with its own
+  `admin_cmd_config_request_cancel`. Repeating the same reason records
+  nothing new. The configuration installer then restores the previous
+  settings and records the request as failed, before any other request.
+- **Refusals.** A refusal is said in the dialog under its buttons, in
+  plain words, and nothing changes. A blank or too long reason is marked at
+  the field ("Give a reason of at most 1,024 characters."). A change that,
+  since the page was drawn, applied, was refused, lost its applied base or
+  got another cancellation (with another reason) is a stale page: "This
+  change can no longer be cancelled", saying which of those can have
+  happened, with a fix to reload the page. A change whose new settings
+  were never prepared gets the
+  command's own explanation, and one that is not a live end-date change
+  (only a direct post can name one) is not available.
+- **Answer.** A recorded cancellation redirects to Change status. The
+  dialog redraws the page's status region from that answer in place, with
+  no reload and no jump. It does not follow the change as a review dialog
+  does, since a cancelled change ends Not applied by design. The status
+  then says the cancellation is recorded and quotes its reason, and that
+  line takes focus. The region keeps updating itself until it says Not
+  applied with the reason.
+- **Automation.** The form is complete in the server-rendered page, with
+  its id, hidden `request`, `reason` field and submit button
+  ([AUTO-R-016](../../automation/spec.md#page-documents)). So the generic
+  `post` reaches it like any other page action, as a destructive
+  [confirmation](../admin-automation/spec.md#command-line-confirmation)
+  that needs `--yes`, and
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) then
+  removes the command.
 
 ### Campaign settings page
 
@@ -13819,7 +13901,7 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   (`policy_security_event`, `policy_denial_namespace_reset`), mail schedules
   and live campaign changes (`schedule_selected`, `admin_cmd_schedule_confirm`,
   `admin_cmd_config_request_cancel`, `campaign_ministries_requested`,
-  `campaign_end_date_requested`), portal users and their roles
+  `campaign_end_date_requested`, `campaign_end_date_cancelled`), portal users and their roles
   (`roles_applied`, the Users page's `user_change_requested`, the command
   line's `admin_cmd_users_confirm`, ParishSoft Ministry leaders imported as
   users (`user_leaders_import_requested`, `user_leader_imported`,

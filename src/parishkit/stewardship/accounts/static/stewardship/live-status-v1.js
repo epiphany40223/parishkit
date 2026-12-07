@@ -125,6 +125,11 @@
 // state until the next poll, up to 10 seconds later. Another region's
 // answer, which redraws this one too, does not check again.
 //
+// A mirror target marked data-live-mirror-enhance is wired by ui-v1.js
+// (ParishRegions.enhance) each time a copy is put in, as a swapped region
+// is: Change status's Cancel this change form and dialog (#2808), whose
+// reason gate must hold the dialog's button.
+//
 // A mirror target marked data-live-mirror-hold waits, as a focused one does,
 // while the pointer is over its closest [data-live-hover-hold] ancestor:
 // its copy can change its height, which would move what the reader is
@@ -714,6 +719,11 @@
           target.replaceChildren(copy);
           mirrored.set(target, html);
           localize(target);
+          // A target marked data-live-mirror-enhance holds a form the page
+          // script must wire as it wires a swapped region (its complete
+          // gate, conditional fields): Change status's Cancel this change
+          // form and dialog (#2808).
+          if (target.hasAttribute("data-live-mirror-enhance")) window.ParishRegions?.enhance(target);
           target.querySelectorAll(".table-scroll").forEach((node, index) => {
             const offset = sideways.get(scrollKey(node, index));
             if (offset) node.scrollLeft = offset;

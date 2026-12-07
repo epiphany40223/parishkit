@@ -1,0 +1,13 @@
+{% load i18n %}{% comment %}
+  The required reason of Change status's Cancel this change dialog
+  (configuration-request.html, #2808), included by
+  components/confirm-dialog.html (fields_template) inside the cancel form.
+  The abort journal keeps it, at most cancel_limit characters (1,024; its
+  help says cancel_limit_text, the same number written out), and
+  Change status then quotes it. Cancel the change waits for it, saying why
+  in the reserved line below (the dialog's accept_hint), and it goes back
+  to empty whenever the dialog opens (data-confirm-reset). A reason the
+  server refuses (blank once trimmed, or too long) is marked here: ui-v1.js
+  fills the field's error line from the refusal's field id.
+{% endcomment %}<div class="dialog-fields" data-missing-hint="{% translate 'Say why the change is cancelled.' %}"><label for="change-cancel-reason">{% translate "Reason (required)" %}</label><textarea id="change-cancel-reason" name="reason" rows="3" maxlength="{{ cancel_limit }}" required data-confirm-reset aria-describedby="change-cancel-reason-help"></textarea><p class="help" id="change-cancel-reason-help">{% blocktranslate trimmed with limit=cancel_limit_text %}Change status quotes it. At most {{ limit }} characters.{% endblocktranslate %}</p><div class="field-error-line" role="status"><ul class="errorlist" id="change-cancel-reason-error" hidden><li></li></ul></div></div>
+<p class="help" id="{{ accept_hint }}" data-complete-hint="reserve"></p>

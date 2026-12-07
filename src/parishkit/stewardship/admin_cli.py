@@ -1232,7 +1232,8 @@ def config_request_cancel(args, preamble, runtime, context):
     The reason is read first, so a refused prompt has nothing left to read;
     the prompt comes before any transaction opens.
     """
-    from .admin_changes import REASON_LIMIT, cancel_end_change
+    from .admin_changes import cancel_end_change
+    from .campaigns.live_end_date import REASON_LIMIT
 
     # The role first (#1341): denied before any input, lookup or prompt.
     _role_first(context, runtime)

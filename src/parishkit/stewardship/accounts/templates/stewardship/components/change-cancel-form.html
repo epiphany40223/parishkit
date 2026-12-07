@@ -1,0 +1,18 @@
+{% load i18n %}{% comment %}
+  Change status's Cancel this change form and dialog (#2808; admin-portal
+  spec, "Cancelling a stuck end-date change"), drawn outside the live
+  region by configuration-request.html, and kept as the region's
+  template[data-live-mirror] copy (configuration-request-status.html) so a
+  poll that brings the offer later puts them in place.
+  The region's button opens the dialog, which holds the required reason.
+  The form is complete as the server draws it (its hidden request, the
+  reason and the dialog's submit button), so the generic command line's
+  post reaches it without the page script. Its hidden field is named
+  request, never action, which would hide the form's own action address
+  from the page script. The dialog posts it in place; its answer, a
+  redirect to Change status, is not followed as a change (no_follow: a
+  cancelled change ends Not applied by design), and the status region is
+  redrawn from it, focus on its "Cancellation recorded" line.
+{% endcomment %}<form id="change-cancel" method="post" action="{% url 'admin:configuration_request_cancel' receipt.request_id %}#change-status" data-require-complete>{% csrf_token %}<input type="hidden" name="request" value="{{ receipt.request_id }}">
+{% translate "Cancel this end-date change?" as cancel_title %}{% translate "The campaign keeps its current end date. The previous settings are restored before any other change is applied, and this page then says Not applied, with your reason." as cancel_body %}{% translate "A cancelled change cannot be resumed. To change the end date later, review it again on Campaign settings." as cancel_caution %}{% translate "Cancel the change" as cancel_accept %}{% translate "Keep the change" as cancel_keep %}{% translate "Cancellation recorded. The previous settings are being restored." as cancel_done %}
+{% include "stewardship/components/confirm-dialog.html" with dialog_id="change-cancel-dialog" form_id="change-cancel" fallback="change-cancel-done" title_one=cancel_title title_many=cancel_title body=cancel_body caution=cancel_caution accept=cancel_accept cancel=cancel_keep done_one=cancel_done done_many=cancel_done accept_type="submit" accept_hint="change-cancel-hint" fields_template="stewardship/components/change-cancel-reason.html" no_follow=True %}</form>

@@ -767,6 +767,9 @@ NON_PAGES = frozenset(
         "branding_asset",
         # The Campaign comparison's download form (#1018), a POST.
         "campaign_comparison_export",
+        # Change status's Cancel this change (#2808), a POST that redirects
+        # to the page.
+        "configuration_request_cancel",
         # The figures status the Response dashboard and Campaign comparison
         # poll (#1586), a fragment.
         "response_dashboard_status",
