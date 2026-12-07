@@ -761,12 +761,17 @@ def backup_key_page(request, service, actor):
         )
     if action == "confirm":
         form_action(request.POST, preview_fields=set())
+        # The backup key change is a privileged action (admin-automation
+        # spec, "Fresh-gated actions from the command line"): an automation
+        # session applying it through this page records its notice and
+        # needs --yes, as the integration settings' Apply does.
         return confirm(
             request,
             service,
             actor,
             salt=SALT,
             current_scope=lambda service: (editable_configuration(service), None),
+            privileged=True,
         )
     if action == "challenge":
         allowed = {"action", "csrfmiddlewaretoken", "public_key"}
