@@ -140,5 +140,9 @@ default turns it on, and both steps above come first. Once it is on, an
 Administrator updates ParishSoft from the
 [Update ParishSoft](../specs/stewardship/reports/spec.md#update-parishsoft)
 page, reached from Census changes: Check ParishSoft, then Update in its
-confirmation dialog, or with the `pk-admin census update-*` commands
-([operator guide](stewardship-admin-automation.md#updating-parishsoft)).
+confirmation dialog. The deprecated `pk-admin census update-*` commands
+([operator guide](stewardship-admin-automation.md#updating-parishsoft)) do
+the same until
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780) removes
+them; keep using them for now, as Update's confirmation is a review
+dialog, which the generic `pk-admin post` cannot apply yet.

@@ -224,7 +224,9 @@ lists any other setting saved with it; **Apply** then sends the key:
 The settings page shows one plain-language line about the latest change:
 checking, switching, updated, or not accepted (the previous key is still in
 use), and it updates by itself while the key is checked. Request states and
-fingerprints are in the audit log and `pk-admin integration key status`.
+fingerprints are in the audit log. `pk-admin get integration_status
+target=parishsoft` (or `target=google_workspace`, `target=slack`) reads
+the same line as the page.
 
 Once the installer renames the new key into place, every consumer compares
 the file with the selected fingerprint, so the integration stops until the

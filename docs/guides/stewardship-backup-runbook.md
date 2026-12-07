@@ -346,7 +346,12 @@ openssl base64 -d -A -in challenge.txt | openssl pkeyutl -decap -inkey stewardsh
 `pk-admin integration backup-key challenge --public-key-file
 stewardship-backup.pub` prints the same challenge and the same four
 commands, and `integration backup-key preview` and `confirm` take the code
-([Admin automation guide](stewardship-admin-automation.md)). Run
+([Admin automation guide](stewardship-admin-automation.md#replacing-the-backup-encryption-key)).
+These commands are deprecated and go with
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780), but keep
+using them for now: the generic `post` cannot do this change yet, as the
+page's challenge is not in its page document and its **Apply** is in the
+review dialog, which `post` cannot send yet. Run
 `chmod 600 stewardship-backup.pub` on the copy first: `openssl` writes the
 file readable by everyone (mode 644), and `pk-admin` reads it as it reads a
 secret, refusing a file that a group or other users can read or write.
@@ -370,8 +375,11 @@ and find out who made it. Open that backup with the
 new private key, as in [Checking the kept keys](#checking-the-kept-keys).
 Once every kept copy has opened it, an Administrator selects **I opened the
 newest backup with the kept private key** on the **Backup encryption key**
-page (or runs `pk-admin integration backup-key confirm-opened --fingerprint
-FP` with the key's fingerprint), and the incident ends at the next check,
+page (or, from a full-scope session, runs `pk-admin post
+integration_settings --arg target=backup_key --form backup-key-opened`,
+the same button, and checks that its status notice starts "Recorded:";
+one saying "Nothing was recorded" exits 0 too), and the incident ends at
+the next check,
 within a few minutes. That covers every key change up to the newest backup,
 including an unplanned key replaced since, because the key in use now opens
 with the kept key. A later change to any key opens it again.

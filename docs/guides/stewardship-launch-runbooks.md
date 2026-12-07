@@ -342,16 +342,39 @@ to `DATA`, for example), becomes
 5. After a systemic failure, once the fault is fixed (the smoke check says
    `valid`), restart campaign sending. An Administrator can clear the halt
    without the server: settle every **Not sure it arrived** message first
-   ([below](#messages-in-delivery_unknown)), then run `pk-admin system mail-clear-preview`, which asks the
-   mail sender for its own mailbox check, and `pk-admin system mail-clear
-   --token …` once it passes (the
-   [automation guide](stewardship-admin-automation.md#system-mail-clear-preview-and-system-mail-clear)
-   describes both), or System health's **Clear the halt** in the Mail
-   tile, which runs the same check and asks the same. One
+   ([below](#messages-in-delivery_unknown)), then use System health's
+   **Clear the halt** in the Mail tile, which asks the mail sender for its
+   own mailbox check and offers **Confirm: clear the halt** once it
+   passes. From the command line, with a full-scope session (System health
+   shows personal data, so its pages are read only into `--out` files, in
+   the export directory, whose paths `pk-admin` prints):
+
+   ```sh
+   pk-admin post system_health --form clear_preview --out clear-preview.json
+   pk-admin post --from EXPORTS/clear-preview.json \
+       --form clear-halt-confirm-form --out cleared.json
+   ```
+
+   The first opens the review and asks for the check; `EXPORTS` is the
+   export directory (`ROOT/run/admin-automation/exports` unless
+   `PK_ADMIN_EXPORT_DIR` says otherwise). Before confirming, read the
+   review file's `clear-halt-confirm-form`: while the check runs, or until
+   every email that may have arrived is settled, its `available` is false
+   and its `reason` says why, such as "Confirm waits for the mailbox
+   check." (with `jq`: `jq '.forms[] | select(.id ==
+   "clear-halt-confirm-form") | {available, reason}'
+   EXPORTS/clear-preview.json`). Confirming from such a file is refused
+   (exit 1) without that reason. Post `clear_preview` again into a new file
+   a minute later (it reuses a running or recently passed check) and
+   confirm from that one. If the first command exits 2 with "No single
+   form has that id", System health offers no **Clear the halt**: see the
+   restart case below. The [generic interface](stewardship-admin-automation.md#pages-and-forms-pages-get-post-and-help)
+   describes `post`, `--from` and `--out`; delete the files once done. One
    probe email per consumer is then sent; if the fault is still there,
    sending halts again. If System health still shows a halted mail sender
-   but the preview says nothing is halted (a halt the sender could not
-   record, for example one from a marker an older release wrote), restart
+   but offers no **Clear the halt** and says no halt is recorded for it (a
+   halt the sender could not record, for example one from a marker an
+   older release wrote), restart
    `mail-dispatch` as below. Otherwise `restart mail-dispatch` on the deployment's
    Compose file and project name, which also clears the halt. After an
    outage of unavailable results no restart is needed:

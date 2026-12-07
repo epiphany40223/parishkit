@@ -1194,8 +1194,8 @@ becomes, with every online service stopped:
 3. `run --rm database-provision database-grants --config PROVISION_CONFIG --confirm-deployment UUID`.
 4. `run --rm admin-recovery upgrade-users --config RECOVERY_CONFIG --confirm-deployment UUID --preview`:
    read the Administrators it lists. Before the release, the Portal users
-   page's Upgrade preview and `pk-admin users preview-upgrade` showed the
-   same list, so any missing address was already added.
+   page's Upgrade preview showed the same list, so any missing address was
+   already added.
 5. `run --rm admin-recovery upgrade-users --config RECOVERY_CONFIG --confirm-deployment UUID --operation-id NEW_UUID --operator-name NAME --reason REASON --confirm-administrators ADDRESSES`,
    with `ADDRESSES` exactly the preview's list, comma-separated.
 6. `run --rm migration` and `database-grants` again, as step 4 always does.
