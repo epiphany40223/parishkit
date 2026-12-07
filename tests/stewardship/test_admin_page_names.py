@@ -547,9 +547,6 @@ ALLOWED = {
     # ``pk-admin census review`` (#528) words that button's decision
     # (``unreviewed``) in its help, not a link back to a page.
     ("admin_cli.py", "Back to "),
-    # ``pk-admin go-live readiness`` is a command's name, kept when the page
-    # was renamed Go live (#1585), as ``content list`` below.
-    ("admin_cli.py", "Go-live readiness"),
     # ``pk-admin content list`` (#463) is a command's name, as ``files
     # list``, not the retired wording for the Pages and emails page.
     ("admin_cli.py", "content list"),

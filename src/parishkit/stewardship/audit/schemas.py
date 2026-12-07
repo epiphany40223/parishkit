@@ -401,7 +401,8 @@ class Action(StrEnum):
     ADMIN_CMD_SEND_REST_CONFIRM = "admin_cmd_send_rest_confirm"
     # The Go live page's actions (ADM-11 PR 12, #1809): Start go-live, a
     # step's Retry, Refresh and check again, Stop go-live, Confirm
-    # Production and Cancel go-live.
+    # Production and Cancel go-live. No longer recorded: #2780 retired the
+    # commands; earlier events still name them.
     ADMIN_CMD_GO_LIVE_START = "admin_cmd_go_live_start"
     ADMIN_CMD_GO_LIVE_RETRY = "admin_cmd_go_live_retry"
     ADMIN_CMD_GO_LIVE_REFRESH_AGAIN = "admin_cmd_go_live_refresh_again"
