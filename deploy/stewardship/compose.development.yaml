@@ -256,6 +256,9 @@ services:
     environment:
       DJANGO_SETTINGS_MODULE: parishkit.stewardship.settings.test
       PARISHKIT_TEST_CHECKOUT_ROOT: /app/checkout-build-inputs
+      # The container is the isolation the container_only tests need
+      # (tests/conftest.py, #2743).
+      PARISHKIT_CONTAINER_TESTS: "1"
 
 networks:
   development: {}

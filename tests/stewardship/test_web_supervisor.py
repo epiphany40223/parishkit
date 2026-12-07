@@ -133,6 +133,7 @@ def sleeper():
     return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
 
+@pytest.mark.container_only
 def test_a_drain_kill_is_recorded_before_the_workers_are_killed(written, emitted):
     """One entry for the stop: the grace, the time since the stop, the count."""
     children = [sleeper(), sleeper()]
@@ -171,6 +172,7 @@ def test_no_entry_when_every_worker_already_exited(written):
     assert written == []
 
 
+@pytest.mark.container_only
 def test_a_quick_shutdown_names_its_own_limit(written):
     """SIGINT or SIGQUIT cuts the stop to Gunicorn's 2 s; the entry says so."""
     child = sleeper()
@@ -190,6 +192,7 @@ def test_a_quick_shutdown_names_its_own_limit(written):
     ]
 
 
+@pytest.mark.container_only
 def test_a_thread_that_cannot_start_still_kills_the_worker(monkeypatch, emitted):
     """Recording can never crash the master or skip the kill (#428 review)."""
 
@@ -215,6 +218,7 @@ def test_a_thread_that_cannot_start_still_kills_the_worker(monkeypatch, emitted)
     ]
 
 
+@pytest.mark.container_only
 def test_a_silent_worker_is_recorded_at_its_abort(written, emitted):
     """The heartbeat limit and how long the worker was silent, once."""
     child = sleeper()
@@ -312,6 +316,7 @@ def stopped_master(tmp_path, *, grace, path):
     return stopped, out
 
 
+@pytest.mark.container_only
 def test_a_real_idle_stop_is_fast_and_writes_nothing(tmp_path):
     """A normal stop with an idle keep-alive connection: no kill, no entry."""
     stopped, out = stopped_master(tmp_path, grace=30, path="/")
@@ -319,6 +324,7 @@ def test_a_real_idle_stop_is_fast_and_writes_nothing(tmp_path):
     assert not out.exists()
 
 
+@pytest.mark.container_only
 def test_a_real_master_records_a_worker_still_serving_at_the_grace(tmp_path):
     """SIGTERM the master mid-request: the worker is killed and logged."""
     _, out = stopped_master(tmp_path, grace=1, path="/slow")

@@ -814,6 +814,14 @@ The environment assignment above uses POSIX shell syntax; in PowerShell, set
 running the same Django command. CI additionally runs the Docker-dependent
 [Compose validation](docs/development/stewardship-compose.md#validation).
 
+Tests that start a real operator, host or local script, or whose code sends a
+real signal to a process, carry the `container_only` marker
+([PS-R-017](docs/specs/process-safety/spec.md#tests)). They run only on Linux
+with `PARISHKIT_CONTAINER_TESTS=1`, which the CI workflows and the Compose
+`tests` service set; set it in a test container too. Anywhere else, a
+developer's Mac included, they are skipped before anything starts
+(`ContainerOnlyGate` in `tests/conftest.py` describes the gate).
+
 Normal validation uses mocked tests for external systems and does not require
 real ParishSoft, Google, Constant Contact, Slack, or email-provider credentials.
 Pull-request CI also enforces DCO sign-off. CI must never require real

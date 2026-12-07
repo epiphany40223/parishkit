@@ -49,6 +49,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Tests marked container_only (they start real scripts or signal real
+  # processes) run only on Linux with this set (ContainerOnlyGate in
+  # tests/conftest.py, #2743): the documentation check runs some.
+  # tests/test_container_only.py checks it stays set.
+  PARISHKIT_CONTAINER_TESTS: "1"
   # The only image names this workflow builds, pushes, signs or attests.
   SYNC_IMAGE: ghcr.io/epiphany40223/parishkit-sync
   SYNC_REHEARSAL_IMAGE: ghcr.io/epiphany40223/parishkit-sync-rehearsal

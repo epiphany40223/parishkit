@@ -34,6 +34,11 @@ from .test_ops_ssh_kex import (
     SSH_Q_OLD,
 )
 
+# This module runs the upgrade scripts for real, kill paths included, so all of
+# it, its static checks and any test added later too, runs only isolated
+# (tests/conftest.py, #2743).
+pytestmark = pytest.mark.container_only
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "stewardship-upgrade.sh"
 HOST = ROOT / "tools" / "stewardship-upgrade-host.sh"

@@ -35,6 +35,11 @@ from .test_ops_ssh_kex import (
     SSH_Q_OLD,
 )
 
+# This module runs the local script for real, kill paths included, so all of
+# it, its static checks and any test added later too, runs only isolated
+# (tests/conftest.py, #2743).
+pytestmark = pytest.mark.container_only
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "stewardship-local.sh"
 VM_SCRIPT = ROOT / "tools" / "stewardship-local-vm.sh"
