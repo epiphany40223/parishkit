@@ -735,9 +735,15 @@ def user_edit(request, user_id):
 
 
 def _chosen(parameters):
-    """The one user a Delete names: users are deleted one at a time."""
-    allowed = {"csrfmiddlewaretoken", "base_digest", "user_id"}
-    if set(parameters) != allowed or any(
+    """The one user a Delete names: users are deleted one at a time.
+
+    The CSRF token is the browser's (the middleware checks it); ``pk-admin
+    post`` of the row's own form sends none, since its dispatcher has no
+    CSRF to pass (#2779). Every other field is required, once.
+    """
+    required = {"base_digest", "user_id"}
+    allowed = required | {"csrfmiddlewaretoken"}
+    if set(parameters) - {"csrfmiddlewaretoken"} != required or any(
         len(values) != 1 for _name, values in parameters.lists()
     ):
         raise unexpected_fields(parameters, allowed=allowed)

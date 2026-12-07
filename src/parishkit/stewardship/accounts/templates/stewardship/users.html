@@ -11,7 +11,9 @@ the table and the confirmation dialog, and is what ui-v1.js redraws from
 data-refresh-url (this page's address, sort and page included) once a
 deletion is applied. The delete form holds only its CSRF token and the
 applied version: users are deleted one at a time, so there is no selection
-column. The reader's own row has no Delete (an Administrator never deletes
+column. Each deletable row's Delete also sits in a form of its own
+(table_actions' post, #2779) holding the same fields and that user, which
+only pk-admin post submits. The reader's own row has no Delete (an Administrator never deletes
 themselves, Administrator decision 2026-10-11), and neither has the only
 Administrator's, who is always the reader; the line under the table says
 why, and the server refuses it anyway.
@@ -79,7 +81,7 @@ time zone (data-compact, date-format-v1.js), as other dense tables do
     <td><span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span></td>
     <td class="nowrap">{{ row.role_label }}</td>
     <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% else %}{% translate "Never" %}{% endif %}</td>
-    {% if row.deletable %}{% table_actions name=row.email edit=row.edit_url delete=row.id confirm="user-delete" field="user_id" confirm_name=row.confirm_name %}{% else %}{% table_actions name=row.email edit=row.edit_url %}{% endif %}
+    {% if row.deletable %}{% table_actions name=row.email edit=row.edit_url delete=row.id confirm="user-delete" field="user_id" confirm_name=row.confirm_name post=delete_url version=base_digest %}{% else %}{% table_actions name=row.email edit=row.edit_url %}{% endif %}
   </tr>{% empty %}<tr><td colspan="5">{% translate "No users yet. Select New user to add one." %}</td></tr>{% endfor %}
   </tbody>
 </table>

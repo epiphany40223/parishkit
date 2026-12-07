@@ -245,3 +245,47 @@ def test_users_are_added_and_changed_through_post(
     applied(store, known)
     assert users(store)["second@example.org"][1] == "staff"
     assert AutomationNotice.objects.filter(kind="policy_change").count() == 2
+
+
+def row_form(page, address):
+    """(table id, row index, form) of the Users table row for ``address``."""
+    for table in page["tables"]:
+        for index, row in enumerate(table["rows"]):
+            if address in json.dumps(row["cells"]):
+                [found] = row["forms"]
+                return table["id"], index, found
+    raise AssertionError(address)
+
+
+def test_a_users_row_is_deleted_through_its_own_form(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """A deletable row's Delete is a server-rendered form of its own, marked
+    destructive: refused without --yes, it deletes that one user with it,
+    as the dialog's Confirm does; deleting an Administrator records the
+    automation policy notice; the reader's own row offers no form."""
+    secret = sample(auth_service, google)
+    store = auth_service.store
+    run = generic(auth_service, monkeypatch, tmp_path)
+    code, page, summary = out(run, "get", "users", secret=secret)
+    assert code == 0, summary
+    for table in page["tables"]:
+        for row in table["rows"]:
+            if ADMIN in json.dumps(row["cells"]):
+                assert row["forms"] == []
+    table, index, delete = row_form(page, "second@example.org")
+    assert delete["confirm"] == "destructive", delete
+    assert delete["target"]["page"] == "user_delete"
+    assert delete["hidden"]["user_id"] == user_id(store, "second@example.org")
+    saved = run.save(page, "users")
+    words = ("--table", table, "--row", str(index), "--form", delete["id"])
+    known = requests()
+    code, refused, _ = run("post", "--from", saved, *words, secret=secret)
+    assert code == 4 and refused["error"]["code"] == "confirmation_required"
+    assert requests() == known
+    code, landed, err = run("post", "--from", saved, *words, "--yes", secret=secret)
+    assert code == 0 and landed["outcome"]["result"] == "saved", (landed, err)
+    applied(store, known)
+    assert "second@example.org" not in users(store)
+    assert events("user_change_requested") == 1
+    assert policy_notices() == (1, 1)
