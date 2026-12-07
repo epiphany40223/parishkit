@@ -96,8 +96,10 @@ def submission(
 
     ``submitter`` picks a named submitter (``NAME`` or ``NAME=VALUE``);
     without one, the first submitter is used, as pressing the form's
-    primary action does. Returns a dict of name to a list of values; an
-    upload's value is a ``(file name, bytes)`` pair.
+    primary action does. A submitter that clears the form's filters sends
+    only the form's ``kept`` fields and takes no field arguments. Returns a
+    dict of name to a list of values; an upload's value is a ``(file name,
+    bytes)`` pair.
 
     For a multiple choice (checkboxes, a multiple select), ``NAME=`` with
     no value selects nothing, so a ticked box can be cleared.
@@ -177,23 +179,39 @@ def submission(
             continue
         if chosen[name]:
             data[name] = chosen[name]
-    data.update(pressed)
+    if pressed is CLEARED:
+        # A filter form's Clear: only its kept fields, as drawn, and never
+        # the submitter's own name, as the page's script sends it.
+        if given or request_key is not None:
+            raise errors.UsageError("Clearing the filters takes no fields.")
+        data = {name: values for name, values in data.items() if name in form["kept"]}
+    else:
+        data.update(pressed)
     if form.get("confirm") and not yes:
         raise errors.ConfirmationRequired("This form needs --yes.")
     return data
 
 
+# What ``_submitter`` returns for a submitter that clears the form's
+# filters (``clears``): the form's kept fields are then all that is sent.
+CLEARED = object()
+
+
 def _submitter(form, choice):
     """The chosen submitter's name and value, as a browser sends them.
 
-    A form with several submitters needs ``--submit``; an unavailable
-    submitter is refused like an unavailable form.
+    A form with several submitters needs ``--submit``, unless all but one
+    of them clear the form's filters (a filter form's Apply and Clear):
+    the one that submits its values is then the default. An unavailable
+    submitter is refused like an unavailable form. A clearing submitter
+    gives ``CLEARED``.
     """
     submitters = form.get("submitters") or []
     if choice is None:
-        if len(submitters) > 1:
+        submitting = [item for item in submitters if not item.get("clears")]
+        if len(submitting) > 1 or (not submitting and len(submitters) > 1):
             raise errors.UsageError("This form has several submitters; use --submit.")
-        chosen = submitters[0] if submitters else None
+        chosen = (submitting or submitters or [None])[0]
     else:
         name, separator, value = choice.partition("=")
         chosen = next(
@@ -210,6 +228,8 @@ def _submitter(form, choice):
     if chosen is not None and chosen.get("available") is False:
         refusal = errors.Unavailable if chosen.get("temporary") else errors.NotAvailable
         raise refusal("The submitter is unavailable.", detail=chosen.get("reason"))
+    if chosen is not None and chosen.get("clears") and "kept" in form:
+        return CLEARED
     if chosen is None or not chosen.get("name"):
         return {}
     return {chosen["name"]: [chosen.get("value") or ""]}

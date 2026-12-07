@@ -385,6 +385,12 @@ MARKUP = Markup(
         "notice": "warning",
     },
     error_summary_attribute="data-error-summary",
+    # A filter form's Clear filters (components/filter-actions.html) sends
+    # only the kept fields, as ui-v1.js's clearedFields does: hidden fields
+    # not marked data-filter and controls marked data-view (#2779).
+    clear_attribute="data-clear-filters",
+    filter_attribute="data-filter",
+    view_attribute="data-view",
     # An Apply answered in place with 200 after its change committed (Update
     # ParishSoft's run queued, System health's actions, Sent mail's bulk
     # actions, Email Ministry leaders) marks a line of its answer, so its

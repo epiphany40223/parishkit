@@ -140,6 +140,12 @@ class Markup:
       product decides which (a page waiting for a person need not be).
     - ``confirm_attribute``: on a form or submitter that needs ``--yes``,
       its kind (AUTO-R-010).
+    - ``clear_attribute``: on a submitter that clears the form's filters (a
+      filter form's Clear filters): submitting with it sends only the
+      form's kept fields, never its own name, as the page's script does.
+      The kept fields are its hidden fields without ``filter_attribute``
+      (a hidden field that carries a filter) and its fields marked with
+      ``view_attribute`` (a view choice, not a filter).
     - ``notice_attribute``: on a notice component, its level.
     - ``notice_classes``: transitional, until a product's notice components
       carry ``notice_attribute``: notice classes and their levels, in
@@ -164,6 +170,9 @@ class Markup:
     show_when_attribute: str | None = None
     live_attributes: frozenset = frozenset()
     confirm_attribute: str = "data-pk-confirm"
+    clear_attribute: str | None = None
+    filter_attribute: str | None = None
+    view_attribute: str | None = None
     notice_attribute: str | None = None
     notice_classes: dict = field(default_factory=dict)
     error_summary_attribute: str | None = None
@@ -637,27 +646,31 @@ class _Page:
         return found
 
     def fields(self, form, controls):
-        """The form's visible fields, its hidden values and its submitters."""
+        """The form's visible fields, hidden values, submitters and kept names.
+
+        The kept names are the fields a clearing submitter sends
+        (``Markup.clear_attribute``), or None when the form has none.
+        """
         fields, hidden, submitters, groups = [], {}, [], {}
+        kept, clears = [], False
+        markup = self.markup
         for node in controls:
             kind = (node.get("type") or "").lower()
             name = node.get("name")
             if node.tag == "button" or (node.tag == "input" and kind in SUBMIT_INPUTS):
                 if node.tag == "button" and kind not in {"", "submit"}:
                     continue
-                submitters.append(
-                    {
-                        "name": name,
-                        "value": node.get("value"),
-                        "label": (
-                            node.text()
-                            or node.get("value")
-                            or node.get("aria-label")
-                            or ""
-                        ),
-                        "_node": node,
-                    }
-                )
+                item = {
+                    "name": name,
+                    "value": node.get("value"),
+                    "label": (
+                        node.text() or node.get("value") or node.get("aria-label") or ""
+                    ),
+                    "_node": node,
+                }
+                if markup.clear_attribute and markup.clear_attribute in node.attrs:
+                    item["clears"] = clears = True
+                submitters.append(item)
                 continue
             if not name or (node.tag == "input" and kind in IGNORED_INPUTS):
                 continue
@@ -665,6 +678,14 @@ class _Page:
                 # A disabled control is never submitted; a repeated name
                 # carries every value, in order.
                 if name not in self.markup.csrf_fields and "disabled" not in node.attrs:
+                    if (
+                        not (
+                            markup.filter_attribute
+                            and markup.filter_attribute in node.attrs
+                        )
+                        and name not in kept
+                    ):
+                        kept.append(name)
                     value = node.get("value") or ""
                     if name in hidden:
                         previous = hidden[name]
@@ -676,6 +697,12 @@ class _Page:
                         hidden[name] = value
                 continue
             entry = self.field(node, form, kind)
+            if (
+                markup.view_attribute
+                and markup.view_attribute in node.attrs
+                and name not in kept
+            ):
+                kept.append(name)
             if entry["type"] in {"checkbox", "radio"}:
                 group = groups.get((entry["type"], name))
                 if group is not None:
@@ -697,7 +724,7 @@ class _Page:
             condition = entry.pop("_condition", None)
             if condition is not None:
                 entry["depends_on"] = _depends_on(condition, by_name)
-        return fields, hidden, submitters
+        return fields, hidden, submitters, (kept if clears else None)
 
     def field(self, node, form, kind):
         """One field's description."""
@@ -777,7 +804,7 @@ class _Page:
     def form(self, node, number):
         """One form's description (AUTO-R-006)."""
         controls = self.controls(node)
-        fields, hidden, submitters = self.fields(node, controls)
+        fields, hidden, submitters, kept = self.fields(node, controls)
         identifier = node.get("id") or (
             hidden.get(self.markup.form_id_field) if self.markup.form_id_field else None
         )
@@ -863,6 +890,7 @@ class _Page:
             "confirm": confirm or None,
             "fields": fields,
             "hidden": hidden,
+            **({"kept": kept} if kept is not None else {}),
         }
 
     def unavailable(self, node):

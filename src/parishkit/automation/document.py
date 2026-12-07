@@ -88,6 +88,7 @@ _SUBMITTER = {
         "available": {"type": "boolean"},
         "reason": _NULLABLE_STRING,
         "temporary": {"type": "boolean"},
+        "clears": {"type": "boolean"},
     },
 }
 _FORM = {
@@ -109,6 +110,7 @@ _FORM = {
             "type": "object",
             "additionalProperties": {"type": ["string", "array"]},
         },
+        "kept": {"type": "array", "items": _STRING},
     },
 }
 _TABLE = {
