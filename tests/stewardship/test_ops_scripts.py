@@ -680,8 +680,9 @@ def run_release(tmp_path, work, *args, ci_runs="", stdin="", **env):
         '    exit "${FAKE_LINT_STATUS:-0}" ;;\n'
         '"-m pytest") echo "python $*" >>"$FAKE_DIR/python.calls"\n'
         '    case "$*" in\n'
-        '    *tests/test_import_boundary.py*) exit "${FAKE_BOUNDARY_STATUS:-0}" ;;\n'
+        # Sync's fast tests name the import-boundary test too: match them first.
         '    *parishkit.sync.settings*) exit "${FAKE_SYNC_TESTS_STATUS:-0}" ;;\n'
+        '    *tests/test_import_boundary.py*) exit "${FAKE_BOUNDARY_STATUS:-0}" ;;\n'
         "    esac\n"
         '    exit "${FAKE_TESTS_STATUS:-0}" ;;\n'
         '"-m ruff") if [ "${3-}" = --version ]; then\n'
@@ -1610,12 +1611,14 @@ def test_release_re_checks_another_products_changed_paths(tmp_path):
     assert not any("workflow run" in c for c in calls)
     assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
     checks = lines(tmp_path / "ok" / "python.calls")
-    assert [c.split(" -p ")[0].split(" --ds")[0] for c in checks[2:]] == [
+    assert [c.split(" -p ")[0].split(" --ds")[0] for c in checks[2:-1]] == [
         "python -m ruff check .",
         "python -m ruff format --check .",
         "python -m pytest tests/test_import_boundary.py",
-        "python -m pytest tests",
     ]
+    # Sync's fast tests name their paths, starting with tests/sync (#2743;
+    # test_release_evidence.py pins the rest of the list).
+    assert checks[-1].startswith("python -m pytest tests/sync ")
     assert checks[-1].endswith("--ds=parishkit.sync.settings.test")
     assert git("worktree", "list", "--porcelain", cwd=work).count("worktree ") == 1
     git("push", "-q", "origin", ":refs/tags/stewardship-v1.2.3", cwd=work)

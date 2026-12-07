@@ -257,15 +257,32 @@ PRODUCT_SETTINGS = {
     "sync": "parishkit.sync.settings.test",
 }
 # Each product's fast, database-free tests (#2208): the pytest arguments,
-# before --ds, of the CI job that runs them (test_release_evidence.py pins
-# Sync's to ci.yml's sync-tests). recheck runs them on a tagged tree whose
-# reused evidence never saw that product's changed paths. A product missing
-# here makes recheck refuse: Stewardship's own suite has no fast equivalent,
-# so a Sync release reusing evidence across Stewardship paths is refused, and
-# the releaser dispatches a Sync full run on the commit to tag instead (#2209
-# kept that rather than defining one).
+# before --ds, of the CI job that runs them. recheck runs them on a tagged
+# tree whose reused evidence never saw that product's changed paths. A
+# product missing here makes recheck refuse: Stewardship's own suite has no
+# fast equivalent, so a Sync release reusing evidence across Stewardship
+# paths is refused, and the releaser dispatches a Sync full run on the
+# commit to tag instead (#2209 kept that rather than defining one).
+# Sync's are ci.yml's sync-tests options, with the paths that job's `tests`
+# collects under Sync's settings named outright (#2743): tests/sync and
+# tests/conftest.py's SYNC_SHARED_TESTS. release.sh runs the re-check on the
+# releaser's machine, so it must run no more than those even if that
+# conftest's limit changes or new tests land elsewhere under tests/. Within
+# tests/sync, the container_only marker and tests/sync/host's tiers keep
+# what starts real scripts or signals off that machine.
+# test_release_evidence.py pins the options to ci.yml and the paths to the
+# conftest, so a new shared Sync test must be added here too.
 FAST_TESTS = {
-    "sync": ("tests", "-p", "no:cacheprovider", "--require-no-skips", "-q"),
+    "sync": (
+        "tests/sync",
+        "tests/test_import_boundary.py",
+        "tests/test_browser_pins.py",
+        "tests/test_browser_floor.py",
+        "-p",
+        "no:cacheprovider",
+        "--require-no-skips",
+        "-q",
+    ),
 }
 # The whole-tree checks recheck always runs, which block a release when they
 # fail: -m arguments (test_release_evidence.py pins the ruff ones to ci.yml's

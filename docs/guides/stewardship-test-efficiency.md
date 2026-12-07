@@ -460,8 +460,14 @@ differ, `release.yml` (and `release.sh`, in the same worktree) also runs
 `release_evidence.py recheck` on the tagged tree
 ([#2208](https://github.com/epiphany40223/parishkit/issues/2208)): `ruff
 check .`, `ruff format --check .`, `tests/test_import_boundary.py`, and each
-changed product's fast tests (`FAST_TESTS`; for Sync exactly `sync-tests`'
-command, and the two `ruff` commands exactly `validate`'s, which tests pin).
+changed product's fast tests (`FAST_TESTS`; for Sync `sync-tests`' options,
+with the paths its `tests` collects under Sync's settings named outright:
+`tests/sync` and `SYNC_SHARED_TESTS` in `tests/conftest.py`, so a re-check
+on the releaser's machine runs nothing outside them, and within `tests/sync`
+the `container_only` marker and the host-tooling tiers keep anything that
+starts a real script or sends a signal off that machine
+([#2743](https://github.com/epiphany40223/parishkit/issues/2743)); and the
+two `ruff` commands exactly `validate`'s, which tests pin).
 It runs in a clean checkout of the tagged tree and refuses a dirty one. The
 release notes name what ran. A failed `ruff` or import-boundary check
 refuses the release. A failure of another product's fast tests does not,
