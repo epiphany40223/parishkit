@@ -353,7 +353,8 @@ spec and decided its two open points on 2026-12-06
   | A POST's outcome on the landed page | The adapter's outcome marker on the status line: `saved`, `refused`, `invalid` or `none`, with the closed reason and the line's words, unless the adapter declares a convention instead ([AUTO-R-018](#progressive-disclosure)) |
   | A table column's id | The adapter's column marker on each heading |
   | A page or region that updates itself | The adapter's live marker |
-  | A form that needs `--yes` | The adapter's confirm marker, its value the kind's name ([AUTO-R-010](#confirmations-requests-and-files)) |
+  | A form that needs `--yes` | The adapter's confirm marker, its value the kind's name ([AUTO-R-010](#confirmations-requests-and-files)), on the form, a submitter, or the product's confirmation dialog, which names the form it confirms with the adapter's confirm-form marker |
+  | A submitter that clears the form's filters | The adapter's clear marker; the fields it keeps are the hidden fields without the adapter's filter marker and the fields with its view marker |
   | A time | `<time datetime>`, never the browser-local text |
   | A value to read or copy that is not a field | `<output>`, by its `name`, listed in `outputs` and never submitted |
 
@@ -665,8 +666,12 @@ session verbs.
   ([UI-R-014](../ui-conventions/spec.md#controls-and-saving)).
 - `--submit NAME[=VALUE]` chooses one of the form's submitters, by name
   and, where several share a name (sort headings, a pager), by value. A
-  form with more than one submitter needs it; an unavailable submitter is
-  refused like an unavailable form.
+  form with more than one submitter needs it, unless all but one of them
+  clear the form's filters (a filter form's Apply and Clear): the one that
+  sends the form's values is then the default. A clearing submitter sends
+  only the form's `kept` fields, as drawn, never its own name, and takes no
+  field arguments, as the page's script sends a Clear. An unavailable
+  submitter is refused like an unavailable form.
 - A form with server unavailability is refused before anything is sent
   (exit 1 with the page's reason, or exit 3 when the reason is marked
   temporary); a client prerequisite never blocks it.
@@ -688,12 +693,12 @@ empty or absent; the product's spec shows a full example.
 | `status` | The HTTP status of the page printed, after any redirect |
 | `outcome` | For a POST: `result` (`saved`, `refused`, `invalid` or `none`), `reason` (the page's closed reason code, when it has one), `message` (what the page says) and `status` (the POST's own HTTP status) |
 | `notices` | Each notice the page shows, including a state it enforces only through script: `level` (`success`, `info`, `warning`, `error`) and `text` |
-| `live` | True while the page, or a region of it, would keep updating itself |
+| `live` | True while the page, or a region of it, would keep updating itself because work it follows is still running; the product decides which (a page waiting for a person, or one that only re-reads itself on a timer, need not be live) |
 | `final` | With `--watch`: false on every document but the last |
 | `data` | A status route's JSON answer, as the page's script receives it, redacted as [AUTO-R-019](#secrets-personal-data-and-logs) says |
 | `tables` | Each table: `id`, `caption`, `columns` (`id`, `label`) and `rows` (cells keyed by column id, with each row's own links and forms) |
 | `links` | Each link: `text`, and `page` with `args` for an admin page, or `url` otherwise |
-| `forms` | Each form, as [AUTO-R-006](#page-documents) lists: `id`, `target`, `method`, `action_label`, `submitters` (`name`, `value`, `label`, `available`, `reason`), `available`, `reason`, `prerequisites`, `confirm` (for a form that needs `--yes`), `temporary` (true on a form or submitter whose unavailability is temporary, exit 3; absent otherwise), `fields` (with `depends_on` for a conditional field: its `field` and either `values`, those that enable it, or `except`, those that disable it, for a negated condition whose field offers no choices) and `hidden` |
+| `forms` | Each form, as [AUTO-R-006](#page-documents) lists: `id`, `target`, `method`, `action_label`, `submitters` (`name`, `value`, `label`, `available`, `reason`, and `clears` on a submitter that clears the form's filters), `available`, `reason`, `prerequisites`, `confirm` (for a form that needs `--yes`), `kept` (on a form with a clearing submitter: the fields it sends), `temporary` (true on a form or submitter whose unavailability is temporary, exit 3; absent otherwise), `fields` (with `depends_on` for a conditional field: its `field` and either `values`, those that enable it, or `except`, those that disable it, for a negated condition whose field offers no choices) and `hidden` |
 | `outputs` | Each value the page shows to read or copy that is not a field (an `<output>`): `name`, `label` and `value`; the same name and value shown in several places is listed once; absent when the page shows none |
 | `menu` | The menu's groups and entries, on the home page only |
 | `session` | The automation session's public ID and deadline, never the Django session key |
