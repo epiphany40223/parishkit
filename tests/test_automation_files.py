@@ -99,9 +99,11 @@ class FakeAdapter(SessionAdapter):
         return "example.org"
 
     def read_outcome(self, method, result, extracted):
-        """A redirect after a POST is saved."""
+        """A redirect after a POST is saved; a 200 answer in place, none."""
         if method == "post" and result.redirected:
             return {"result": "saved", "reason": None, "message": None}
+        if method == "post" and result.status == 200:
+            return {"result": "none", "reason": None, "message": None}
         return super().read_outcome(method, result, extracted)
 
     def secret_fields(self):
@@ -386,6 +388,135 @@ def test_a_failed_out_read_writes_no_file_and_an_empty_download_does(monkeypatch
         monkeypatch, ["get", "export", "--out", "-", "--watch", "5"], []
     )
     assert code == 2 and dispatcher.calls == []
+
+
+class ExportDispatcher(FakeDispatcher):
+    """A fake dispatcher that resolves the export form's target to its route."""
+
+    def resolve_link(self, href, current):
+        """/admin/NAME/ is the page NAME; anything else stays a URL."""
+        name = href.strip("/").removeprefix("admin/")
+        if href.startswith("/admin/") and "/" not in name:
+            return {"page": name, "args": {}, "query": {}}
+        return {"url": href}
+
+
+# A page whose export form posts to the ``export`` download route, which
+# the view answers with the file itself (a page download).
+EXPORT_FORM = (
+    '<form id="table-export" method="post" action="/admin/export/">'
+    '<input type="hidden" name="action" value="export">'
+    '<label for="fmt">Format</label><select id="fmt" name="format">'
+    '<option value="csv" selected>CSV</option></select>'
+    '<button type="submit">Export</button></form>'
+)
+
+
+def export_post(monkeypatch, argv, answer, adapter=None):
+    """Read Status, then post its export form; returns run's result."""
+    dispatcher = ExportDispatcher(
+        [("status", html(EXPORT_FORM), False), *([answer] if answer else [])]
+    )
+    monkeypatch.setattr(cli, "Dispatcher", lambda **options: dispatcher)
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, encoding="utf-8")
+    err = io.StringIO()
+    code = cli.main(
+        adapter or FakeAdapter(),
+        ["post", "status", "--form", "table-export", *argv],
+        stdin=io.BytesIO(b""),
+        stdout=out,
+        stderr=err,
+    )
+    out.flush()
+    return code, raw.getvalue(), err.getvalue(), dispatcher
+
+
+def attachment(body, name="export.csv"):
+    """A view's file answer, as a page download sends it."""
+    response = HttpResponse(body, content_type="text/csv")
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    return response
+
+
+def test_post_out_saves_a_download_the_view_answers_with(monkeypatch):
+    """A form that posts to a file route writes the answer's bytes, and only
+    them, to the --out payload, with their size and digest in the summary;
+    without --out, or from a read-only session, nothing is posted."""
+    body = b"when,what\n2026-12-06,saved\n"
+    code, data, err, dispatcher = export_post(
+        monkeypatch, ["--out", "-"], ("export", attachment(body), False)
+    )
+    assert code == 0, err
+    assert data == body
+    summary = summary_of(err)
+    assert summary["file"] == {
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "size": len(body),
+    }
+    assert summary["outcome"]["result"] == "none"
+    method, name, options = dispatcher.calls[1]
+    assert (method, name) == ("post", "export")
+    assert options["data"] == {"action": ["export"], "format": ["csv"]}
+
+    # Without --out the bytes would be lost: refused before posting.
+    code, data, _, dispatcher = export_post(monkeypatch, [], None)
+    assert code == 2 and lines(data)[0]["error"]["code"] == "usage"
+    assert [call[0] for call in dispatcher.calls] == ["get"]
+    # A read-only session downloads nothing.
+    code, data, err, dispatcher = export_post(
+        monkeypatch, ["--out", "-"], None, FakeAdapter(read_only=True)
+    )
+    assert code == 1 and data == b"" and "file" not in summary_of(err)
+    assert [call[0] for call in dispatcher.calls] == ["get"]
+
+
+def test_post_out_saves_any_attachment_and_never_a_refusal(monkeypatch):
+    """An attachment answered by an action route is the file too; a refusal
+    under --out writes no file (AUTO-R-011)."""
+    adapter = FakeAdapter()
+    routes = adapter.routes()
+    adapter.routes = lambda: [*routes, Route("action", "action", personal_data=False)]
+    body = b"%PDF-1.7 fake"
+    dispatcher = ExportDispatcher(
+        [
+            ("settings", html(), False),
+            ("settings", attachment(body, "report.pdf"), False),
+        ]
+    )
+    monkeypatch.setattr(cli, "Dispatcher", lambda **options: dispatcher)
+    raw, err = io.BytesIO(), io.StringIO()
+    out = io.TextIOWrapper(raw, encoding="utf-8")
+    code = cli.main(
+        adapter,
+        ["post", "settings", "--form", "f", "--out", "-"],
+        stdin=io.BytesIO(b""),
+        stdout=out,
+        stderr=err,
+    )
+    out.flush()
+    assert code == 0 and raw.getvalue() == body
+    code, data, err, _ = export_post(
+        monkeypatch, ["--out", "-"], ("export", html(status=400), False)
+    )
+    assert code == 1 and data == b"" and "file" not in summary_of(err)
+    # A download route that answers with a page sent no file: none is written.
+    code, data, err, _ = export_post(
+        monkeypatch, ["--out", "-"], ("export", html(), False)
+    )
+    assert code == 1 and data == b""
+    assert summary_of(err)["error"]["code"] == "not_available"
+
+
+def test_get_of_a_download_a_form_posts_is_a_usage_error(monkeypatch):
+    """Such a view refuses GET (405): the caller is told to post its form."""
+    code, data, err, _ = run(
+        monkeypatch,
+        ["get", "export", "--out", "-"],
+        [("export", HttpResponse(status=405), False)],
+    )
+    assert code == 2 and data == b""
+    assert summary_of(err)["error"]["code"] == "usage"
 
 
 def test_rendered_text_carries_no_control_characters(monkeypatch):
