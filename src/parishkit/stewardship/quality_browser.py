@@ -91,9 +91,9 @@ def partition_limit(remaining, later, count, budget=JOB_SECONDS):
     starve the ones after it; time an earlier partition left unused rolls
     forward to the next. Shares are equal, not proportional to need: a
     Chromium partition needs well under its share and its WebKit partner
-    about 1.6 times as long (#1151). So BROWSER_JOBS runs WebKit last, where
-    it gets its own share plus whatever Chromium left unused. A
-    one-partition job gets the whole budget.
+    about three times as long (#2739; 1.6 times in #1151). So BROWSER_JOBS
+    runs WebKit last, where it gets its own share plus whatever Chromium
+    left unused. A one-partition job gets the whole budget.
     """
     return max(1, remaining - later * budget / count)
 
