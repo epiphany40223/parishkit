@@ -16,8 +16,39 @@
 #       Wait for the Administrator's approval in the browser.
 #   pk-admin [--session NAME] logout
 #       End the session, then delete its file.
+#   pk-admin [--session NAME] pages [--search TEXT]
+#   pk-admin [--session NAME] help [TOPIC]
+#       List every Admin page with its kind, arguments and whether it shows
+#       personal data; print the verbs' usage or a help topic.
+#   pk-admin [--session NAME] get PAGE [ARG=VALUE ...]
+#            [--watch SECONDS [--timeout SECONDS]] [--out FILE]
+#            [--html | --text]
+#   pk-admin [--session NAME] get --from FILE --form ID [FIELD=VALUE ...]
+#   pk-admin [--session NAME] post PAGE --form ID [--arg ARG=VALUE ...]
+#            [FIELD=VALUE ...] [FIELD=@PATH ...] [--secret FIELD=PATH|-]
+#            [--submit NAME[=VALUE]] [--yes] [--request-key UUID]
+#            [--out FILE] [--html | --text]
+#   pk-admin [--session NAME] post --from FILE --form ID [FIELD=VALUE ...]
+#       The generic interface: read any Admin page, or submit any form a
+#       page offers, as one JSON page document (or, with --html or --text,
+#       the rendered page, masked). FIELD=- reads that value from standard
+#       input. The wrapper reads every host file itself and sends it after
+#       the preamble, so no path reaches the container: --from FILE (a saved
+#       page document), FIELD=@PATH (an upload: a regular file, at most 32
+#       MiB) and --secret FIELD=PATH|- (the integration key `candidate`, the
+#       backup key change's `public_key` and `code`, read as a key file or
+#       standard input is below). --out FILE writes the page document, the
+#       rendered page or a download (a page of kind `file`) to an owner-only
+#       file that is never overwritten: a relative FILE is placed in the
+#       export directory. The file is checked against the size and SHA-256
+#       the command reports, then only its path, size and sha256 are printed;
+#       a page that shows personal data is read only this way. --watch
+#       re-reads a page that updates itself every SECONDS (2 to 300) until
+#       it settles or --timeout passes (default and most, 3 hours).
 #   pk-admin [--session NAME] AREA VERB [OPTIONS]
 #       Any other command, for example `whoami`, `sessions` or `commands`.
+#       The per-page commands are deprecated and removed by #2780; use the
+#       generic interface above.
 #   pk-admin [--session NAME] logs export [OPTIONS] >FILE
 #   pk-admin [--session NAME] export download EXPORT_ID --stream >FILE
 #       A command that streams a file writes its bytes to standard output
@@ -29,7 +60,8 @@
 #       SHA-256 against the status, name it EXPORT_ID-FILE_NAME (never
 #       overwriting) and print only its path, size and sha256.
 #   pk-admin exports clean
-#       Delete every fetched export file (and any interrupted fetch).
+#       Delete every fetched export file (and any interrupted fetch or
+#       --out run's temporary file). Delete --out files yourself once used.
 #   pk-admin [--session NAME] integration key replace TARGET \
 #            --expected-version V (--secret-file PATH | --secret-stdin) [--yes]
 #       Send a new integration key to the command after the preamble, never
@@ -85,8 +117,8 @@
 # 3 unavailable, 4 confirmation not given, 5 no usable session or pairing not
 # finished, 6 outcome unknown, 7 watch timed out); 2 for the wrapper's own
 # refusals, which happen before anything runs; 1 when `export fetch` names
-# an export that is not ready; 3 when a fetched file does not match its
-# size and digest (it is deleted; fetch again); 127 when docker, or
+# an export that is not ready; 3 when a fetched or --out file does not match
+# its size and digest (it is deleted; fetch again); 127 when docker, or
 # pk-stewardship inside the web container, is not found (126 when it cannot
 # run), as the shell and docker report; 130, 131, 143 or 129 when interrupted
 # by INT (Ctrl-C), QUIT (Ctrl-\), TERM or HUP. An interrupted `--watch` is
@@ -118,6 +150,10 @@ TAG="pk-admin-session/1"
 KEY_LIMIT=131072
 PUBLIC_KEY_LIMIT=16384
 FIELD_LIMIT=200
+# The generic interface's frames (parishkit.automation.frames): a saved page
+# document and an uploaded file, each at most this many bytes.
+DOCUMENT_LIMIT=8388608
+UPLOAD_LIMIT=33554432
 ROOT=${PARISHKIT_ROOT:-/opt/parishkit}
 
 refuse() {
@@ -416,7 +452,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/pk-admin.XXXXXX")
 # under `set -e` a failed command here would replace the exit status (1, not
 # 130). At worst that late file is left in the emptied directory.
 tty_state=""
-trap 'if [ -n "$tty_state" ]; then stty "$tty_state" 2>/dev/null || :; fi; rm -rf "$work" 2>/dev/null || :' EXIT
+# An --out file's temporary name until it is checked and named (see the
+# end of the run); every other exit path removes it.
+out_partial=""
+trap 'if [ -n "$tty_state" ]; then stty "$tty_state" 2>/dev/null || :; fi; if [ -n "$out_partial" ]; then rm -f "$out_partial" 2>/dev/null || :; fi; rm -rf "$work" 2>/dev/null || :' EXIT
 
 # Whether $1 is an export's id: a lowercase UUID (8-4-4-4-12 hex digits).
 valid_uuid() {
@@ -451,16 +490,23 @@ private_export_dir() {
 
 if [ "$1" = exports ] && [ "${2:-}" = clean ]; then
     # Delete what `export fetch` left: EXPORT_ID-FILE_NAME files and the
-    # .EXPORT_ID.partial of an interrupted fetch; nothing else.
+    # .EXPORT_ID.partial of an interrupted fetch; and the temporary file of
+    # an --out run that was killed before it could remove it. Nothing else:
+    # a named --out file is the operator's to delete.
     [ "$#" -eq 2 ] || refuse "usage: pk-admin exports clean"
     private_export_dir
     removed=0
-    for path in "$export_dir"/* "$export_dir"/.*.partial; do
+    for path in "$export_dir"/* "$export_dir"/.*.partial "$export_dir"/.pk-admin-out-partial.*; do
         if ! { [ -f "$path" ] && [ ! -L "$path" ]; }; then
             continue
         fi
         name=${path##*/}
         case $name in
+            .pk-admin-out-partial.??????)
+                rm -f "$path"
+                removed=$((removed + 1))
+                continue
+                ;;
             .*.partial)
                 id=${name#.}
                 id=${id%.partial}
@@ -953,6 +999,181 @@ case $secret in
 esac
 [ "${#secret}" -eq 43 ] || refuse "$file is not a session file"
 
+# The generic interface (#2779): `get` and `post`. The container cannot
+# read host paths, so the wrapper reads each host file itself and sends it
+# after the preamble as one tagged base64 line (parishkit.automation.frames),
+# in this order: the saved document of --from FILE, the value of
+# --secret FIELD=PATH|- (read as a key is, below), then each FIELD=@PATH
+# upload in turn. The container's command line names each one `-` (--from -,
+# --secret FIELD=-, FIELD=@-), never a path. --out FILE is written here: the
+# container sees --out -, streams the payload to standard output and its
+# summary, with the payload's size and SHA-256, to standard error. Uploads
+# are listed in $work/uploads, three lines each (field, file name, path),
+# so a path is never split into words.
+generic=no
+case $1 in
+    get | post) generic=yes ;;
+esac
+verb=$1
+out_file=""
+out_target=""
+out_dir=""
+from_file=""
+secret_field=""
+generic_forward=no
+key_source=""
+key_option=""
+key_file=""
+: >"$work/uploads"
+# The secret fields --secret fills, and how each is read (as secret_row
+# below does for the deprecated commands): its line's tag, the page's limit
+# in bytes and its name in messages. The container checks the page too
+# (StewardshipAdapter.secret_fields, whose tags and limits a test keeps
+# equal to these).
+secret_field_row() {
+    case $1 in
+        candidate) echo "pk-admin-secret/1 $KEY_LIMIT key" ;;
+        public_key) echo "pk-admin-public-key/1 $PUBLIC_KEY_LIMIT public key" ;;
+        code) echo "pk-admin-proof/1 $FIELD_LIMIT code" ;;
+    esac
+}
+# A field name, as the command accepts it.
+valid_field() {
+    case $1 in
+        '' | *[!"$LOWER$UPPER$DIGITS"_.-]*) return 1 ;;
+    esac
+    [ "${#1}" -le 128 ]
+}
+# Refuse a host file that is a symbolic link or not a regular file (so
+# opening a FIFO cannot block), cannot be read, or is over $2 bytes.
+check_host_file() {
+    if [ -L "$1" ] || [ ! -f "$1" ] || [ -p "$1" ]; then
+        refuse "$1 is not a regular file"
+    fi
+    [ -r "$1" ] || refuse "$1 cannot be read"
+    set -- "$1" "$2" "$(wc -c <"$1" | tr -d ' ')"
+    case $3 in
+        '' | *[!"$DIGITS"]*) refuse "$1 cannot be checked" ;;
+    esac
+    [ "$3" -le "$2" ] || refuse "$1 is larger than the limit ($2 bytes)"
+}
+if [ "$generic" = yes ]; then
+    taking=""
+    first=yes
+    for argument in "$@"; do
+        if [ "$first" = yes ]; then
+            set --
+            first=no
+        fi
+        case $taking in
+            --out)
+                out_file=$argument
+                argument=-
+                ;;
+            --from)
+                from_file=$argument
+                [ "$from_file" != - ] || refuse "--from names a saved page document's file"
+                check_host_file "$from_file" "$DOCUMENT_LIMIT"
+                argument=-
+                ;;
+            --secret)
+                [ "$verb" = post ] || refuse "--secret goes with post"
+                [ -z "$secret_field" ] || refuse "give one --secret"
+                case $argument in
+                    *=?*) ;;
+                    *) refuse "--secret is FIELD=PATH or FIELD=-" ;;
+                esac
+                secret_field=${argument%%=*}
+                valid_field "$secret_field" || refuse "--secret is FIELD=PATH or FIELD=-"
+                [ -n "$(secret_field_row "$secret_field")" ] \
+                    || refuse "$secret_field takes no --secret"
+                key_option=--secret
+                if [ "${argument#*=}" = - ]; then
+                    key_source=stdin
+                else
+                    key_source="file"
+                    key_file=${argument#*=}
+                fi
+                argument="$secret_field=-"
+                ;;
+        esac
+        if [ -n "$taking" ]; then
+            taking=""
+            set -- "$@" "$argument"
+            continue
+        fi
+        case $argument in
+            --out | --from | --secret) taking=$argument ;;
+            --arg | --form | --submit | --request-key | --table | --row | --watch | --timeout)
+                taking=value
+                ;;
+            --out=* | --from=* | --secret=*) refuse "write ${argument%%=*} with no =" ;;
+            --secret-file | --secret-stdin | --public-key-file | --public-key-stdin | --code-file | --code-stdin)
+                refuse "the generic interface takes --secret FIELD=PATH or FIELD=-"
+                ;;
+            -) generic_forward=yes ;;
+            -?*) ;;
+            ?*=*)
+                field=${argument%%=*}
+                value=${argument#*=}
+                # A secret never travels as an argument, where ps and the
+                # container's /proc would show it.
+                if [ "$verb" = post ] && [ -n "$(secret_field_row "$field")" ]; then
+                    refuse "$field is a secret: give it as --secret $field=PATH or --secret $field=-"
+                fi
+                case $value in
+                    -) generic_forward=yes ;;
+                    @*)
+                        # A host path never reaches the container either.
+                        [ "$verb" = post ] || refuse "an upload goes with post: FIELD=@PATH"
+                        path=${value#@}
+                        valid_field "$field" || refuse "an upload is FIELD=@PATH"
+                        case $path in
+                            '' | - | *"$NEWLINE"*) refuse "an upload is FIELD=@PATH" ;;
+                        esac
+                        check_host_file "$path" "$UPLOAD_LIMIT"
+                        # The base name, one word: any other character becomes _.
+                        name=$(printf '%.255s' "${path##*/}" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_')
+                        printf '%s\n%s\n%s\n' "$field" "$name" "$path" >>"$work/uploads"
+                        argument="$field=@-"
+                        ;;
+                esac
+                ;;
+        esac
+        set -- "$@" "$argument"
+    done
+    [ -z "$taking" ] || refuse "an option needs a value"
+fi
+if [ -n "$out_file" ]; then
+    # Printed inside a JSON string: no quote, backslash or control character.
+    case $out_file in
+        *[\"\\]* | *[![:print:]]*)
+            refuse "--out must not contain a quote, backslash, or an unprintable or non-ASCII character"
+            ;;
+    esac
+    case $out_file in
+        /*)
+            out_target=$out_file
+            out_dir=${out_file%/*}
+            out_dir=${out_dir:-/}
+            ;;
+        */* | .* | -*)
+            refuse "a relative --out FILE is a plain name, placed in the export directory"
+            ;;
+        *)
+            private_export_dir
+            out_target="$export_dir/$out_file"
+            out_dir=$export_dir
+            ;;
+    esac
+    if ! { [ -d "$out_dir" ] && [ ! -L "$out_dir" ]; }; then
+        refuse "$out_dir is not a directory"
+    fi
+    if [ -e "$out_target" ] || [ -L "$out_target" ]; then
+        refuse "$out_target already exists; it is never overwritten"
+    fi
+fi
+
 # Commands that stream a file to standard output, as AREA_VERB words
 # separated by spaces. Their bytes are never written to a terminal: redirect
 # standard output to a file.
@@ -963,19 +1184,26 @@ for command in $STREAMING; do
     if [ "$command" = "$1${2:+_$2}" ]; then
         [ ! -t 1 ] || refuse "$1 $2 writes a file; redirect standard output to a file"
         documents=errors
+        # The command's standard output is this run's own.
+        exec 6>&1
     fi
 done
+if [ -n "$out_file" ]; then
+    # Descriptor 6 is the --out file's temporary name, opened just before
+    # the run.
+    documents=errors
+fi
 if [ "$documents" = errors ]; then
-    # For a streaming command, `docker` below is this function. The
-    # command's standard output is this run's own (descriptor 6), so the
-    # file's bytes go straight to the operator's file, are never copied,
-    # and a failure to write them reaches the command, which reports it.
+    # For a streaming command, and for --out, `docker` below is this
+    # function. The command's standard output is descriptor 6 (this run's
+    # own, or the --out file), so the file's bytes go straight to the file,
+    # are never copied, and a failure to write them reaches the command,
+    # which reports it.
     # Its standard error, which carries its document last, is shown as it
     # comes and kept in the work directory for `reports`, so an interrupted
     # run has already shown what arrived. The pipeline's status is tee's,
     # so the command's own is passed through a file. The run below calls it
     # after an optional `setsid` word, which shellcheck cannot follow.
-    exec 6>&1
     # shellcheck disable=SC2317,SC2329
     docker() {
         {
@@ -1018,12 +1246,15 @@ secret_row() {
             echo "--code-file --code-stdin pk-admin-proof/1 $FIELD_LIMIT code" ;;
     esac
 }
-key_source=""
-key_option=""
-key_file=""
+# The deprecated commands' key options (the generic interface's --secret was
+# read above).
 taking=no
 first=yes
+if [ "$generic" = yes ]; then
+    first=skip
+fi
 for argument in "$@"; do
+    [ "$first" != skip ] || break
     if [ "$first" = yes ]; then
         set --
         first=no
@@ -1082,7 +1313,20 @@ prompts() {
 key_tag=""
 key_limit=""
 key_noun=""
-if [ -n "$key_source" ]; then
+if [ -n "$key_source" ] && [ "$generic" = yes ]; then
+    # The last name takes the rest of the line (a name of two words).
+    read -r key_tag key_limit key_noun <<EOF
+$(secret_field_row "$secret_field")
+EOF
+    if [ "$key_source" = stdin ] && [ "$key_tag" = pk-admin-public-key/1 ]; then
+        refuse "the public key is read from its file: --secret public_key=PATH"
+    fi
+    # A key file's frame comes before a FIELD=- value, so only a key read
+    # from standard input rules one out.
+    if [ "$key_source" = stdin ] && [ "$generic_forward" = yes ]; then
+        refuse "standard input carries the $key_noun; give no - input"
+    fi
+elif [ -n "$key_source" ]; then
     row=$(secret_row "$1${2:+_$2}${3:+_$3}")
     row_file=""
     row_stdin=""
@@ -1162,6 +1406,11 @@ for argument in "$@"; do
         forward=yes
     fi
 done
+if [ "$generic" = yes ]; then
+    # A generic command names its frames `-` too (--from -, --out -); only
+    # a NAME=- input is forwarded.
+    forward=$generic_forward
+fi
 prompt=no
 if [ -t 0 ] && prompts "$@"; then
     prompt=yes
@@ -1209,6 +1458,17 @@ fi
 # otherwise read /dev/null; when standard input is closed it is /dev/null
 # (a failed `exec` redirection would end the shell, so it is tried in a
 # subshell first).
+if [ -n "$out_target" ]; then
+    # The --out file's temporary name beside its final one (a hard link
+    # cannot cross file systems): created owner-only and exclusively by
+    # mktemp, and removed on every exit path but success (the EXIT trap).
+    out_partial=$(umask 077 && mktemp "$out_dir/.pk-admin-out-partial.XXXXXX") \
+        || refuse "a temporary file could not be created in $out_dir"
+    if ! { [ -f "$out_partial" ] && [ ! -L "$out_partial" ]; }; then
+        refuse "$out_partial is not a regular file"
+    fi
+    exec 6>>"$out_partial"
+fi
 mkfifo "$work/input"
 if (exec 3<&0) 2>/dev/null; then
     exec 4<&0
@@ -1227,6 +1487,13 @@ if [ "$key_source" = stdin ]; then
 fi
 {
     printf '%s %s %s\n' "$TAG" "$secret" "$host_digest"
+    if [ -n "$from_file" ]; then
+        # The saved page document of --from FILE, the first frame; at most
+        # one byte over the limit, which the command refuses.
+        printf 'pk-admin-document/1 '
+        head -c "$((DOCUMENT_LIMIT + 1))" <"$from_file" | base64 | tr -d '\n'
+        printf '\n'
+    fi
     if [ -n "$key_source" ]; then
         # One byte over the limit at most, so the command can refuse a key
         # that is too long; base64 may wrap its output, so newlines go.
@@ -1268,6 +1535,13 @@ fi
             printf '\n' >&5
         fi
     fi
+    # Each upload's frame, in command-line order, after the secret.
+    while IFS= read -r upload_field && IFS= read -r upload_name \
+        && IFS= read -r upload_path; do
+        printf 'pk-admin-file/1 %s %s ' "$upload_field" "$upload_name"
+        head -c "$((UPLOAD_LIMIT + 1))" <"$upload_path" | base64 | tr -d '\n'
+        printf '\n'
+    done <"$work/uploads"
     if [ "$forward" = yes ]; then
         cat <&4
     elif [ "$prompt" = yes ] && [ ! -e "$work/key-long" ]; then
@@ -1351,8 +1625,53 @@ remove_file() {
 # this top-level error code: `"error": {"code": "...", ...}` directly in the
 # document, never a match anywhere in its text.
 reports() {
+    if [ "$generic" = yes ]; then
+        # A generic document (pk-page/1) starts with its correlation id; with
+        # --out the last one on standard error is the summary.
+        grep '^{"correlation_id": "' "$work/$documents" | tail -n 1 \
+            | grep -q "^{\"correlation_id\": \"[^\"]*\", \"error\": {\"code\": \"$1\", "
+        return
+    fi
     tail -n 1 "$work/$documents" | grep -q "^{\"command\": [^{]*, \"error\": {\"code\": \"$1\", "
 }
+
+if [ -n "$out_partial" ]; then
+    # Name the --out file only once it matches the size and SHA-256 its
+    # summary reports (the last generic document on standard error); a
+    # command that wrote nothing leaves no file.
+    exec 6>&-
+    summary=$(grep '^{"correlation_id": "' "$work/errors" | tail -n 1) || summary=""
+    expected=$(printf '%s\n' "$summary" \
+        | sed -n 's/.*"file": {"sha256": "\([0-9a-f]\{64\}\)", "size": \([0-9][0-9]*\)}.*/\1 \2/p')
+    if [ -z "$expected" ]; then
+        rm -f "$out_partial"
+        out_partial=""
+        if [ "$status" -eq 0 ]; then
+            printf 'pk-admin: the command reported no file; nothing was written\n' >&2
+        fi
+    else
+        size=$(wc -c <"$out_partial" | tr -d ' ')
+        sha=$(openssl dgst -sha256 <"$out_partial" | sed 's/^.*= *//')
+        if [ "$sha $size" != "$expected" ]; then
+            printf 'pk-admin: the --out file did not match its size and SHA-256; it was deleted. Run the command again.\n' >&2
+            exit 3
+        fi
+        # A hard link never replaces an existing name. Something put at the
+        # name since the first check (a directory would take the link
+        # inside it) keeps the checked file under its temporary name, which
+        # may be the only copy of a page a POST landed on.
+        if [ -e "$out_target" ] || [ -L "$out_target" ] \
+            || ! ln "$out_partial" "$out_target" 2>/dev/null; then
+            printf 'pk-admin: %s appeared during the run; the file is kept as %s\n' \
+                "$out_target" "$out_partial" >&2
+            out_partial=""
+            exit 2
+        fi
+        rm -f "$out_partial"
+        out_partial=""
+        printf '{"path": "%s", "sha256": "%s", "size": %s}\n' "$out_target" "$sha" "$size"
+    fi
+fi
 
 if [ "$status" -eq 5 ] && reports session_ended; then
     remove_file "the session has ended"
