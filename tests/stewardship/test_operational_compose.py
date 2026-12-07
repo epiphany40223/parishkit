@@ -16,6 +16,7 @@ from parishkit.stewardship.accounts.key_files import write_private
 from parishkit.stewardship.bootstrap import HANDOFF_TARGETS, INITIAL_TARGETS
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.runtime_identities import database_identities
+from parishkit.stewardship.runtime_network import RuntimeNetwork
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 from parishkit.stewardship.runtime_topology import render_runtime
 from parishkit.stewardship.runtime_valkey import server_acl
@@ -34,6 +35,10 @@ pytestmark = pytest.mark.skipif(
 IMAGE = os.environ.get(
     "PARISHKIT_RUNTIME_TEST_IMAGE", "parishkit-stewardship:development"
 )
+# "BACKEND PROXY OFFLINE" subnets in place of RuntimeNetwork's defaults.
+# Docker refuses overlapping subnets, so when CI runs scenarios at once on
+# one daemon (#2845), every lane but one names its own disjoint set.
+NETWORKS_VARIABLE = "PARISHKIT_OPERATIONAL_NETWORKS"
 
 
 def seed_runtime(root, *, production=False, provider_mode="configured"):
@@ -43,6 +48,14 @@ def seed_runtime(root, *, production=False, provider_mode="configured"):
     # correctly fails the runtime's broad-ancestor mount guard on Linux.
     runtime_root = Path("/opt/parishkit-integration")
     configuration = configuration_at(runtime_root, production=production)
+    if networks := os.environ.get(NETWORKS_VARIABLE, "").split():
+        backend, proxy, offline = networks
+        configuration = replace(
+            configuration,
+            runtime_network=RuntimeNetwork(
+                backend=backend, proxy=proxy, offline=offline
+            ),
+        )
 
     def staged(path):
         """Map a container-owned path into this test's private host seed tree."""
