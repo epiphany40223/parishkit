@@ -54,6 +54,14 @@ The rules, from the design study on #2742:
   module original) means a normal build, never a snapshot.
 * **One switch turns it off.** ``PARISHKIT_DB_SNAPSHOTS=0`` always builds,
   as an escape hatch and for comparing results with and without copies.
+* **Every use is recorded for the test map.** A restoring test never runs
+  the setup code its snapshot holds, so coverage credits that code only to
+  the test that built it. In a CI partition (``--ci-evidence``) each freeze
+  and restore that succeeds appends its key and test phase to
+  ``quality_select``'s ``SNAPSHOT_USE`` file, which the CI runner creates
+  beside the evidence, and the map credits the builder's files to every
+  test that restored the snapshot. A fallback build records nothing, and a
+  baseline run never uses snapshots.
 
 Every failure before the test database is replaced falls back to a normal
 build. A failure after it (granting roles back, copying files) fails the
@@ -63,6 +71,7 @@ normal build on top of them would not be a normal build.
 
 import copy
 import hashlib
+import json
 import os
 import secrets
 import shutil
@@ -73,6 +82,8 @@ from pathlib import Path
 import psycopg
 import pytest
 from psycopg import sql
+
+from parishkit.stewardship.quality_select import SNAPSHOT_USE
 
 from .role_grants import grant_runtime
 
@@ -93,6 +104,9 @@ MAINTENANCE_OPTIONS = "-c statement_timeout=120s -c lock_timeout=30s"
 # check right after closing can still see it. Wait this long for it to go.
 SETTLE_SECONDS = 2.0
 SETTLE_POLL = 0.02
+# pytest's phase names (PYTEST_CURRENT_TEST) and pytest-cov's coverage
+# context suffix for each, which the test map matches recorded uses against.
+PHASES = {"setup": "setup", "call": "run", "teardown": "teardown"}
 
 # Other sessions on a database. PostgreSQL itself waits out and signals
 # autovacuum workers when copying a database, so they are not counted.
@@ -355,12 +369,26 @@ def _differences(baseline, now):
     return ", ".join(shown)
 
 
+def current_context(environ):
+    """The coverage context of the running test phase: ``<nodeid>|<phase>``.
+
+    Read from ``PYTEST_CURRENT_TEST`` (``<nodeid> (<phase>)``). When it is
+    missing or unexpected the result names no known test, which makes the
+    test map refuse the record and run the whole group: never fewer tests.
+    """
+    node, _, phase = environ.get("PYTEST_CURRENT_TEST", "").rpartition(" (")
+    phase = phase.removesuffix(")")
+    return f"{node}|{PHASES.get(phase, phase)}"
+
+
 class Snapshots:
     """The snapshots of one pytest session, by key.
 
     ``say`` reports one line per build, restore or fallback. ``directory``
-    holds copies of built files. ``environ``, ``clock`` and ``pause`` are
-    injectable so the switch, the age limit and the settle wait are testable.
+    holds copies of built files. ``usage``, when given, is the file each
+    freeze and restore appends a ``SNAPSHOT_USE`` record to. ``environ``,
+    ``clock`` and ``pause`` are injectable so the switch, the age limit, the
+    settle wait and the recorded test are testable.
     """
 
     # The tags of every instance in this process that has not swept, which
@@ -372,6 +400,7 @@ class Snapshots:
         say,
         directory=None,
         *,
+        usage=None,
         environ=None,
         clock=time.monotonic,
         pause=time.sleep,
@@ -383,6 +412,7 @@ class Snapshots:
         self.ttl = _ttl(environ.get(TTL_ENV, DEFAULT_TTL))
         self.say = say
         self.directory = None if directory is None else Path(directory)
+        self.usage = None if usage is None else Path(usage)
         self.environ = environ
         self.clock = clock
         self.pause = pause
@@ -787,6 +817,7 @@ class Snapshots:
         if snapshot is not None:
             self.snapshots[key] = snapshot
             self._hold(snapshot)
+            self._record(key, built=True)
             self.say(f"snapshot {key}: built in {self.clock() - started:.2f}s")
         return snapshot
 
@@ -869,6 +900,7 @@ class Snapshots:
             # Empty or absent (checked above), so this replaces, not merges.
             shutil.copytree(snapshot.files, files, symlinks=True, dirs_exist_ok=True)
         self._hold(snapshot)
+        self._record(key, built=False)
         self.say(f"snapshot {key}: restored in {self.clock() - started:.2f}s")
         return snapshot
 
@@ -937,6 +969,18 @@ class Snapshots:
         except Exception as error:  # noqa: BLE001 - cleanup never fails a session
             self.say(f"cannot sweep snapshots: {type(error).__name__}: {error}")
 
+    def _record(self, key, *, built):
+        """Append one snapshot-use record for the test map, when recording.
+
+        A write that fails raises, failing the test: a restore the map never
+        hears of would let an affected run skip that test.
+        """
+        if self.usage is None:
+            return
+        record = {"key": key, "context": current_context(self.environ), "built": built}
+        with self.usage.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(record) + "\n")
+
     def _fell_back(self, key, error):
         """Report why ``key`` builds normally this time."""
         reason = str(error) if isinstance(error, Fallback) else repr(error)
@@ -961,16 +1005,39 @@ def reporter(config):
     return say
 
 
+def usage_file(config):
+    """The ``SNAPSHOT_USE`` file this session records into, or None.
+
+    Only a CI partition (``--ci-evidence``) records, into the file the CI
+    runner created beside that receipt. A missing file, or a baseline part
+    (whose receipts share that directory), raises: recording elsewhere would
+    leave the map crediting nothing, and a baseline record would name tests
+    outside the database collection and so drop every full run's map.
+    """
+    evidence = config.getoption("--ci-evidence", None)
+    if evidence is None:
+        return None
+    if config.getoption("--ci-baseline", None):
+        raise RuntimeError("A CI baseline run never uses database snapshots")
+    usage = Path(evidence).with_name(SNAPSHOT_USE)
+    if not usage.is_file():
+        raise RuntimeError(f"{usage} is missing; the CI runner creates it")
+    return usage
+
+
 @pytest.fixture(scope="session")
 def db_snapshots(request, tmp_path_factory, django_db_setup):
     """This session's snapshots; drops leftovers first and its own at the end.
 
     Converted fixtures import and request this. It depends on
     ``django_db_setup`` so the test database exists before any snapshot
-    and the snapshots are dropped before pytest-django drops it.
+    and the snapshots are dropped before pytest-django drops it. In a CI
+    partition, uses are recorded where ``usage_file`` says.
     """
     snapshots = Snapshots(
-        reporter(request.config), tmp_path_factory.mktemp("db-snapshots")
+        reporter(request.config),
+        tmp_path_factory.mktemp("db-snapshots"),
+        usage=usage_file(request.config),
     )
     snapshots.sweep(leftovers=True)
     yield snapshots
