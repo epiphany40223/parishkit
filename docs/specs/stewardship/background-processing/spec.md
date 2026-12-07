@@ -2868,8 +2868,9 @@ undone one Family at a time by accident.
 Confirming records `family_send_rest_requested` (subject: the
 configuration request; `count`: the Families the new send was owed when
 the confirmation recounted them under the work lock, not the preview's
-count, left out while it cannot be known), and, from the command line,
-`admin_cmd_send_rest_confirm` beside it, in the request's own transaction.
+count, left out while it cannot be known), in the request's own
+transaction. (The retired `send rest-confirm` command also recorded
+`admin_cmd_send_rest_confirm`; #2780 removed it.)
 
 #### Reminders already sent
 
@@ -3072,10 +3073,9 @@ schedule rule is unchanged in the review, the validator and the database:
   skipped for those Families."
 - `mail-queue-rest.html` (the invitation and reminder lines; the `rule`
   notice's fallback words), `mail-queue-stop-offer.html` (the rule state's
-  new words), the panel's Held label ("Held: invitation not sent yet,
-  failed, stopped or not sure it arrived") and
-  `admin_delivery_control.rest_prompt_lines` (the same lines at the
-  deprecated `send rest-confirm` prompt, until #2780).
+  new words) and the panel's Held label ("Held: invitation not sent yet,
+  failed, stopped or not sure it arrived"). (The deprecated `send
+  rest-confirm` prompt, which repeated these lines, was retired by #2780.)
 
 **Tests.**
 
