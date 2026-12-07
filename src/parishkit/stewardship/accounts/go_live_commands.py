@@ -26,6 +26,7 @@ from parishkit.stewardship.origin_check import check_public_origin
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.web.refusals import load_preview, return_link
 
+from .admin_caller import AUTOMATION, as_caller
 from .admin_editing import editable_configuration, principal
 from .go_live_inputs import collect_inputs
 from .sessions import database_now, sign_in_instant
@@ -176,7 +177,11 @@ def start_cleanup(
             return _status(previous)
         # After the replay check: an exact replay starts nothing, so an
         # automation session's privileged-command notice is not recorded
-        # for it (the web ignores the recording either way).
+        # for it (the web ignores the recording either way). An automation
+        # session's notices name the campaign, as the retired command's did.
+        caller = as_caller(request)
+        if caller.channel == AUTOMATION:
+            caller.campaign_id = campaign_id
         reauthenticated_at = sign_in_instant(request)
         inputs = collect_inputs(request, service, campaign_id)
         if inputs.problems or inputs.digest != binding["digest"]:
@@ -224,6 +229,16 @@ def start_cleanup(
         )
         if attempt:
             _begin_first_attempt(request, service, actor, status.request_id)
+        # Testing cleanup is irreversible. An automation session that starts
+        # it (the Go live page's Start go-live, posted through pk-admin)
+        # records the irreversible notice and the automation_irreversible
+        # incident too, in this transaction, after the fresh_gated one the
+        # gate above recorded (admin-automation spec, "Audit attribution";
+        # #2779). A web caller records nothing here; a second call in the
+        # same invocation (the retired go-live start's record hook) is
+        # suppressed by the notice already recorded.
+        if caller.channel == AUTOMATION:
+            sign_in_instant(request, irreversible=True)
         if record is not None:
             record(actor, status)
         return status
