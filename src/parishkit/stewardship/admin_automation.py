@@ -350,15 +350,15 @@ PERSONAL_DATA = {
 # "Command-line confirmation"), by page and form id, for those whose markup
 # does not mark them yet. A review dialog's Apply form ({% reviewapply %})
 # and the chosen-Family test's Send carry the mark (``data-pk-confirm``)
-# themselves. The seam still refuses any privileged action without --yes
-# (``sign_in_instant``).
+# themselves; a destructive confirmation dialog marks the form it confirms
+# (components/confirm-dialog.html, ``confirm_form_attribute``), and a
+# table row's own Delete form is marked by table_actions. The seam still
+# refuses any privileged action without --yes (``sign_in_instant``).
 CONFIRM = {
     ("delivery_control", "confirm"): "privileged",
     # Accept this change once's confirmation, answered in place: privileged
     # (fresh-gated), with the page's tick box.
     ("system_health", "accept_confirm"): "privileged",
-    # Delete selected, which the page asks about in its confirmation dialog.
-    ("hosted_files", "hosted-file-actions"): "destructive",
 }
 
 MARKUP = Markup(
@@ -388,6 +388,7 @@ MARKUP = Markup(
     # A filter form's Clear filters (components/filter-actions.html) sends
     # only the kept fields, as ui-v1.js's clearedFields does: hidden fields
     # not marked data-filter and controls marked data-view (#2779).
+    confirm_form_attribute="data-confirm-form",
     clear_attribute="data-clear-filters",
     filter_attribute="data-filter",
     view_attribute="data-view",

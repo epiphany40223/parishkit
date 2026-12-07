@@ -140,6 +140,10 @@ class Markup:
       product decides which (a page waiting for a person need not be).
     - ``confirm_attribute``: on a form or submitter that needs ``--yes``,
       its kind (AUTO-R-010).
+    - ``confirm_form_attribute``: on a confirmation dialog (the product's
+      shared component that asks before a form is sent), the id of the
+      form it confirms; that dialog's ``confirm_attribute`` value marks the
+      form, unless the form or one of its submitters carries its own.
     - ``clear_attribute``: on a submitter that clears the form's filters (a
       filter form's Clear filters): submitting with it sends only the
       form's kept fields, never its own name, as the page's script does.
@@ -170,6 +174,7 @@ class Markup:
     show_when_attribute: str | None = None
     live_attributes: frozenset = frozenset()
     confirm_attribute: str = "data-pk-confirm"
+    confirm_form_attribute: str | None = None
     clear_attribute: str | None = None
     filter_attribute: str | None = None
     view_attribute: str | None = None
@@ -334,9 +339,19 @@ class _Page:
         self.markup = markup
         self.resolve_link = resolve_link
         self.by_id = {}
+        # The confirm kind each confirmation dialog gives the form it names
+        # (``Markup.confirm_form_attribute``), by that form's id.
+        self.dialog_marks = {}
         for node in self.root.iter():
             if node.get("id") is not None:
                 self.by_id.setdefault(node.get("id"), node)
+            named = (
+                node.get(markup.confirm_form_attribute)
+                if markup.confirm_form_attribute
+                else None
+            )
+            if named and node.get(markup.confirm_attribute):
+                self.dialog_marks.setdefault(named, node.get(markup.confirm_attribute))
         main = next((node for node in self.root.iter() if node.tag == "main"), None)
         body = next((node for node in self.root.iter() if node.tag == "body"), None)
         self.main = main or body or self.root
@@ -863,13 +878,17 @@ class _Page:
                 temporary = bool(
                     kind_marker and stand_in.get(kind_marker) == "temporary"
                 )
-        confirm = node.get(self.markup.confirm_attribute) or next(
-            (
-                item["_node"].get(self.markup.confirm_attribute)
-                for item in submitters
-                if item["_node"].get(self.markup.confirm_attribute)
-            ),
-            None,
+        confirm = (
+            node.get(self.markup.confirm_attribute)
+            or next(
+                (
+                    item["_node"].get(self.markup.confirm_attribute)
+                    for item in submitters
+                    if item["_node"].get(self.markup.confirm_attribute)
+                ),
+                None,
+            )
+            or self.dialog_marks.get(node.get("id"))
         )
         clean = [
             {key: value for key, value in item.items() if key != "_node"}
