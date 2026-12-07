@@ -58,6 +58,22 @@ from .role_refusal import role_denied, signed_out
 from .sessions import authenticated_admin, sign_in_instant
 
 
+def _read_only_read(caller):
+    """Whether ``caller`` is a read-only automation session's GET of a page.
+
+    The admin-automation spec's Scopes give such a session ``get`` of every
+    page that shows no personal data; it never renews activity, which the
+    seam refuses for it. Only a GET or HEAD qualifies, so a state-changing
+    view still asks to renew and the seam still refuses a read-only POST,
+    besides the dispatcher's own refusal.
+    """
+    from .admin_caller import as_caller
+
+    if getattr(caller, "method", None) not in {"GET", "HEAD"}:
+        return False
+    return as_caller(caller).read_only
+
+
 def principal(
     caller, service, *, passive=False, read_only=False, capability=Capability.CONFIGURE
 ):
@@ -71,7 +87,7 @@ def principal(
     value = authenticated_admin(
         caller,
         store=service.store,
-        activity=not passive and not read_only,
+        activity=not passive and not read_only and not _read_only_read(caller),
         read_only=read_only,
     )
     if value is None:

@@ -762,8 +762,10 @@ def index(request):
     try:
         service = runtime()
         caller = AdminCaller.from_request(request)
+        # A read-only automation session reads Home too (the admin-automation
+        # spec's Scopes); it never renews activity, which the seam refuses.
         principal = authenticated_admin(
-            caller, store=service.store, activity=not passive
+            caller, store=service.store, activity=not passive and not caller.read_only
         )
         if live is not None and principal is not None:
             return _review_counts(request, caller, principal, service.store, live)
