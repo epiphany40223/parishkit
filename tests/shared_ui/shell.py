@@ -293,6 +293,36 @@ def check_escape_closing_the_drawer_is_used_up(browser):
         assert page.evaluate("window.seen") == [True, False]
 
 
+def check_escape_in_a_dialog_closes_only_the_dialog(browser):
+    """A modal dialog owns its Escape: the browser closes the dialog and the
+    drawer stays open, whether focus is in the dialog or on the page's body,
+    and whether the dialog's markup is in the drawer or elsewhere on the
+    page. The next Escape closes the drawer."""
+    open_dialog = """([where, focusable]) => {
+        const dialog = document.createElement('dialog');
+        dialog.setAttribute('aria-label', 'A question');
+        const part = document.createElement(focusable ? 'button' : 'p');
+        part.textContent = 'Keep';
+        dialog.append(part);
+        document.querySelector(where).append(dialog);
+        dialog.showModal();
+        if (!focusable) document.activeElement.blur();
+        window.dialog = dialog;
+    }"""
+    for case in (("#sidebar", True), ("#sidebar", False), ("body", True)):
+        with opened(browser, width=320) as page:
+            page.locator("[data-nav-toggle]").click()
+            page.evaluate(open_dialog, list(case))
+            assert focused(page) == ("BUTTON" if case[1] else "BODY"), case
+            page.keyboard.press("Escape")
+            until(page, "!window.dialog.open")
+            assert is_open(page), case
+            assert inert(page) == ["main", "skip"], case
+            page.keyboard.press("Escape")
+            assert not is_open(page), case
+            assert focused(page) == "toggle", case
+
+
 def check_the_button_and_the_scrim_close(browser):
     """The menu button stays above the scrim and closes the drawer; so does a
     press on the scrim; a press inside the drawer does not. Each puts focus
@@ -363,6 +393,28 @@ def check_the_skip_link(browser):
             assert on_top, width
             page.keyboard.press("Enter")
             assert page.evaluate("location.hash") == "#main", width
+
+
+def check_scrolled_to_targets_clear_the_top_bar(browser):
+    """Below 60rem the sticky top bar never covers what the page scrolls to:
+    an in-page link's target, a control focused above the view, or one a
+    script scrolls into view stops just below the bar. At a laptop's width,
+    with no top bar, each reaches the top. (A focused control may be
+    centred instead, as Chromium does, but never under the bar.)"""
+    top = "(s) => document.querySelector(s).getBoundingClientRect().top"
+    for width in WIDTHS:
+        with opened(browser, path="/#further", width=width) as page:
+            bar = 52 if width in NARROW else 0
+            until(page, "window.scrollY > 0")
+            landed = [page.evaluate(top, "#further")]
+            page.evaluate("document.getElementById('further').scrollIntoView()")
+            landed.append(page.evaluate(top, "#further"))
+            # Within a pixel: a heading's box can sit half a pixel off.
+            for each in landed:
+                assert bar - 1 <= each <= bar + 16, (width, landed)
+            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            page.locator("#further-link").focus()
+            assert page.evaluate(top, "#further-link") >= bar - 1, width
 
 
 def check_reduced_motion(browser):
@@ -537,9 +589,11 @@ CHECKS = (
     check_escape_closes_and_focus_returns,
     check_an_escape_used_inside_the_drawer_keeps_it_open,
     check_escape_closing_the_drawer_is_used_up,
+    check_escape_in_a_dialog_closes_only_the_dialog,
     check_the_button_and_the_scrim_close,
     check_widening_closes_without_moving_focus,
     check_the_skip_link,
+    check_scrolled_to_targets_clear_the_top_bar,
     check_reduced_motion,
     check_light_and_dark,
     check_a_long_parish_name,

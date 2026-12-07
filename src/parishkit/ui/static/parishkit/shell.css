@@ -4,8 +4,9 @@
  * The admin shell every ParishKit product draws: a sidebar with the brand,
  * the navigation, an optional foot navigation, Appearance and the account;
  * below 60rem a top bar whose menu button opens the sidebar as a drawer
- * over a scrim (shell.js); the skip link; the bare shell of a page with no
- * sidebar; and the print rules. Load it after parishkit.css and before the
+ * over a scrim (shell.js), with the page's scroll padding under it; the
+ * skip link; the bare shell of a page with no sidebar; and the print
+ * rules. Load it after parishkit.css and before the
  * product layer, which adds only the product's own entries and notices.
  *
  * Built from Sync's shell, whose values the rules below keep; Sync's
@@ -185,6 +186,11 @@
    ignores; shell.js matches this exact query. */
 @media (max-width: 59.99rem) {
   .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
+
+  /* The sticky top bar would cover what the page scrolls to: an in-page
+     link's target, a control reached by Tab, or one a script scrolls into
+     view. Each stops a little below the bar instead (UI-A-005). */
+  html { scroll-padding-top: calc(var(--topbar-h) + var(--s2)); }
 
   /* The bar has a fixed height for the drawer to start under; a long
      parish name is cut short with an ellipsis rather than wrap. */

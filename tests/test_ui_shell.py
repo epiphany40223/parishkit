@@ -234,6 +234,12 @@ def test_the_script_uses_data_hooks_only():
     script = code(SCRIPT)
     selectors = re.findall(r"querySelector(?:All)?\(\s*\"([^\"]+)\"", script)
     assert selectors[:3] == ["[data-shell]", "[data-nav-toggle]", "[data-skip-link]"]
+    # Beyond its hooks it looks only for focusable controls and the
+    # platform's modal dialogs, whose Escape is theirs (spec, "The shell").
+    assert set(selectors[3:]) <= {
+        "a[href], button, input, select, textarea, [tabindex]",
+        "dialog:modal",
+    }, selectors
     for selector in selectors:
         assert "." not in selector, selector
     assert "closest(" not in script and "classList" not in script
