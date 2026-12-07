@@ -28,8 +28,9 @@ against the real declarations. With this data no reached page draws the
 Family yet: the pages that would (the Family directory, the reports and a
 user's timeline) answer 503 here until the command process assembles
 their runtimes, so the Family check binds as those pages come to render.
-Only the JSON document output exists so far;
-``--html`` and ``--text`` join the search when they land.
+Each reached page is also read with ``--html`` and ``--text`` after the
+posts, and those outputs join the search; in the masked HTML a CSRF token's
+element stays, so there its value must be the mask instead (AUTO-R-005).
 """
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
@@ -90,11 +91,6 @@ SEED = uuid4().hex
 # The sign-in provider's client secret, with quotes and a line break.
 OAUTH_SECRET = f'oauth-"{SEED}"\n<&line-2>'
 
-# The fields that hold a secret. A password input is marked ``secret`` by
-# the extractor; Google's service-account key is a write-only textarea,
-# named here until --secret (#2779's next slice) marks it.
-SECRET_FIELDS = frozenset({"candidate"})
-
 # What each secret-holding form is posted with: the seeded secret, and
 # another field's invalid value, so the page is drawn again after the
 # refusal, with the posted secret still in the request. Keyed by page and
@@ -121,6 +117,11 @@ SECRET_POSTS = {
             ),
             {"delegated_email": "not-an-address"},
         ),
+    ],
+    # The Backup encryption key change's public key, a field only --secret
+    # fills: a value that is no public key, which the page refuses.
+    ("integration_settings", (("target", "backup_key"),)): [
+        (f'bk-"{SEED}"\n<&line-2>', {}),
     ],
 }
 
@@ -331,7 +332,9 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
             holding = [
                 field
                 for field in fields
-                if field in SECRET_FIELDS or fields[field].get("secret")
+                # A password input, or a field the adapter declares for
+                # --secret (secret_fields), which a write-only textarea is.
+                if fields[field].get("secret")
             ]
             if not holding:
                 continue
@@ -357,6 +360,17 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
                 documents[(name, args, "posted", value)] = posted
     assert found == set(SECRET_POSTS), "every secret form has its posts"
 
+    # Each reached page again as its masked HTML and its text, after the
+    # posts, so those outputs are searched too (AUTO-R-005, AUTO-R-019).
+    mark = len(run.outputs)
+    for name, args in [key for key in documents if len(key) == 2]:
+        if routes[name].kind == "page":
+            for mode in ("--html", "--text"):
+                run.raw(
+                    "get", name, *(f"{k}={v}" for k, v in args), mode, secret=secret
+                )
+    rendered = run.outputs[mark:]
+
     # The search: every output and every log record.
     logs = [record.getMessage() + repr(vars(record)) for record in caplog.records]
     outputs = run.outputs + logs
@@ -370,7 +384,14 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
         if value in text
     ]
     assert leaked == [], "a seeded secret reached an output or a log"
-    assert not any("csrfmiddlewaretoken" in text for text in outputs)
+    assert not any("csrfmiddlewaretoken" in text for text in run.outputs[:mark] + logs)
+    # The masked HTML keeps each token's element, with the mask as its value.
+    tokens = [
+        tag
+        for text in rendered
+        for tag in re.findall(r"<input[^>]*csrfmiddlewaretoken[^>]*>", text)
+    ]
+    assert tokens and all('value="[redacted]"' in tag for tag in tokens)
     assert not [key for key, item in documents.items() if csrf_fields(item)]
 
     # Family data appears only in the documents of personal-data routes.
