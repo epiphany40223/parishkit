@@ -217,11 +217,30 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   path, size and `sha256` are printed. A page that shows Family-level
   personal data is read only this way, and only from a full-scope session;
   delete the file once used.
-- **`--watch SECONDS`.** Re-reads a page that updates itself (2 to 300
-  seconds apart) and prints one document per read until it settles (exit
-  0), `--timeout` passes (default and most, three hours; exit 7) or you
-  press Ctrl-C (exit 7 inside the container, 130 from the wrapper). Its
-  later reads are passive, as the page's own are.
+- **`--watch SECONDS`.** Re-reads a page while work it follows is
+  running on the server (2 to 300 seconds apart) and prints one document
+  per read until that work finishes or hands back to you (exit 0),
+  `--timeout` passes (default and most, three hours; exit 7) or you press
+  Ctrl-C (exit 7 inside the container, 130 from the wrapper). The
+  document's `live` says whether anything runs: a task, export,
+  configuration change, key change, send, load or go-live step on its
+  way, or System health's backup request or full refresh. A page that
+  waits for you (a go-live step that failed or is ready to confirm) or
+  only re-reads itself (a settings page, a list, System health with
+  nothing running) is not live, so its watch ends after one read
+  (#2830). Its later reads are passive, as the page's own are.
+- **Filters.** A filter form's (`table-filters`) Apply filters is its
+  default, so `get --from FILE --form table-filters NAME=VALUE ...` needs
+  no `--submit`; `--submit filters=clear` is Clear filters, which sends
+  only what the page keeps (its sort, size, time zone and view) and takes
+  no `NAME=VALUE`, as on the page. The filters are also the page's query:
+  `get PAGE NAME=VALUE ...`.
+- **Confirmations.** A form marked `confirm` needs `--yes` and is
+  refused without it (exit 4) before anything is sent: a privileged,
+  irreversible or acknowledged Apply, and every form a page asks about in
+  its confirmation dialog first (deleting or removing something, revoking
+  a session), as well as Email Ministry leaders' Apply and Report emails'
+  Send now, which send email that cannot be recalled.
 
 ## Ending sessions
 
@@ -285,9 +304,10 @@ Home and System health are read as pages
 ([pages and forms](#pages-and-forms-pages-get-post-and-help)):
 `pk-admin get index`, and `pk-admin get system_health --out FILE` (it shows
 personal data, so only to a file and from a full-scope session; add
-`--watch 60` to follow it; the page always updates itself, so such a watch
-runs until its `--timeout`, exit 7, and is for following, not for waiting
-until the system is healthy). System health's actions (Take a backup now,
+`--watch 60` to follow it while a Take a backup now request or a full
+ParishSoft refresh runs; with neither running, the watch ends after one
+read, though the page keeps checking itself: it is for following work,
+not for waiting until the system is healthy). System health's actions (Take a backup now,
 Accept this change once, Turn off debug logging and Allow debug logging
 again) are its forms, posted with `pk-admin post system_health`; each
 confirmation is privileged, so it needs `--yes`. The `status` and
@@ -1550,9 +1570,9 @@ The Integrations pages are read as pages
 target=TARGET` (`parishsoft`, `google_workspace`, `email`, `slack`,
 `backup` or `backup_key`) and `pk-admin get integration_status
 target=TARGET`, the status line a settings page follows while a key change
-or a backup folder check runs. To follow one, watch the settings page
-(`--watch 5`): it updates itself, so the watch runs until its `--timeout`
-(exit 7) rather than ending when nothing is pending. A settings
+or a backup folder check runs. To follow one, watch the settings page or
+its status line (`--watch 5`): the watch ends once the change or check
+is no longer running (#2830). A settings
 page's form carries the applied configuration's version in its hidden
 `base_digest` field, which `--expected-version` below takes. Off-site
 backups' **Test access** is that page's form with `--submit action=test`, a
@@ -1567,8 +1587,9 @@ Every settings change is the settings page's own form, posted with
 `pk-admin post`: Save, then its review's Apply; Remove, then its review's
 Apply; Save with a new key; Finish switching to the new key; and the
 Backup encryption key's steps. Each needs an Administrator and a full-scope
-session, and each Apply is privileged, so it is refused without `--yes`
-(exit 4) before anything is sent. A change to Slack (its settings or its
+session, and each Apply is privileged, so it needs `--yes` (exit 4 and
+nothing changed without it): a review's Apply is refused before anything
+is sent, and a Save with a new key before the key is staged. A change to Slack (its settings or its
 removal), every key replacement, Finish switching and the backup key change
 also leave the automation `policy_change` notice on the Admin home page and
 alert every Administrator by email and Slack, as for other notification
@@ -3132,9 +3153,9 @@ FILE`, with the Timeline's filters as more `NAME=VALUE` items (`kind`,
 `start`, `end` and `zone`). Import Ministry leaders and Email Ministry leaders are the
 Users page's `leader-import` (with `--submit scope=selected` or
 `scope=all`) and `leader-emails` forms, each followed by its review's
-Apply. Neither Apply is marked for `--yes`, as neither page asks more
-than its review: read the Email Ministry leaders review before applying
-it, since its Apply queues email to real people. The `users list`, `users timeline`, `users import-leaders` and
+Apply. Email Ministry leaders' Apply needs `--yes`, since it queues email
+to real people that cannot be recalled: read its review first. Import
+Ministry leaders' Apply needs none. The `users list`, `users timeline`, `users import-leaders` and
 `users email-leaders` commands are retired (#2780); so is `users
 preview-upgrade`, since every deployment past initial setup holds users
 and the operator's `pk-stewardship upgrade-users --preview` keeps that
