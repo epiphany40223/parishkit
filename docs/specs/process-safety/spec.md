@@ -64,13 +64,19 @@ rule exactly, where a clause here relaxes it, is written in Python.
   started it, checked just before the signal. The comparison is exact,
   never a substring match, for example
   `case "$NL$(jobs -rp)$NL" in *"$NL$pid$NL"*)` with `NL` set to a
-  newline. That output is only compared with the recorded `$!`, never used
-  as a PID (PS-R-006). The shell that started the call does the
+  newline (fine for a check made only to stop a call; see below for a
+  polling loop). That output is only compared with the recorded `$!`,
+  never used as a PID (PS-R-006). The window between that check and the
+  signal is the *shell reaping window*, an allowed risk (approved
+  2026-12-05, #2638). The shell that started the call does the
   signalling, not a separate watcher process; in a shell without
   `wait -n`, such as bash 3.2, its timeout is a loop that polls
-  `jobs -rp` against `$SECONDS`. The window between that check and the
-  signal is the *shell reaping window*, an allowed risk (approved
-  2026-12-05, #2638).
+  `jobs -rp` against `$SECONDS`. In bash, such a loop reads the list
+  through a pipeline (`jobs -rp | …`; bash keeps its job list in a
+  pipeline's first command), not a `$(…)`: bash loses a SIGINT sent to
+  the shell alone (PS-R-016) that lands while it waits for a `$(…)` to
+  exit, since it runs a SIGINT trap after a wait only for a foreground
+  job (#2853).
 - **Members that outlive the leader.** A shell cannot hold its call's
   leader unreaped (PS-R-013's last case). Once the leader is gone from
   `jobs -rp`, the group is dropped, and a member that ignored TERM is left
