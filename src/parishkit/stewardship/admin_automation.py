@@ -354,6 +354,11 @@ PERSONAL_DATA = {
 # (``sign_in_instant``).
 CONFIRM = {
     ("delivery_control", "confirm"): "privileged",
+    # Accept this change once's confirmation, answered in place: privileged
+    # (fresh-gated), with the page's tick box.
+    ("system_health", "accept_confirm"): "privileged",
+    # Delete selected, which the page asks about in its confirmation dialog.
+    ("hosted_files", "hosted-file-actions"): "destructive",
 }
 
 MARKUP = Markup(
