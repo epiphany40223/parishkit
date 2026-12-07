@@ -180,6 +180,10 @@ def test_record_as_not_sent_reviews_the_selection_then_skips_what_changed(
     result = skipped.context["bulk_result"]
     assert (result.total, result.resolved, result.newly, result.skipped) == (1, 0, 0, 1)
     assert b"data-review-applied" in skipped.content
+    # Every email was skipped, so nothing changed: no outcome marker
+    # (AUTO-R-018), nor on the review.
+    assert b"data-pk-outcome" not in skipped.content
+    assert b"data-pk-outcome" not in shown.content
     first.refresh_from_db()
     assert first.state == "delivered"
     assert not DeliveryResolution.objects.filter(action="confirm_unsent").exists()
@@ -213,6 +217,9 @@ def test_record_as_not_sent_reviews_the_selection_then_skips_what_changed(
         0,
         0,
     )
+    # A 200 answer, not a redirect, that resolved an email: its outcome
+    # marker says it was applied (AUTO-R-018), once.
+    assert done.content.count(b'data-pk-outcome="saved"') == 1
     second.refresh_from_db()
     assert second.state == "permanent_failure"
     assert second.reason == "admin_confirmed_unsent"
