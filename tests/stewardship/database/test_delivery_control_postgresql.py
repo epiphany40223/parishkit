@@ -45,6 +45,7 @@ from .test_setup_views_postgresql import post
 from .test_withdrawal_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     ready_cleanup,
     ready_links,
     scheduled,

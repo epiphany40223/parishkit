@@ -26,6 +26,7 @@ from parishkit.stewardship.jobs.storage import _status
 from .test_activation_views_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     ready_cleanup,
     ready_links,
     setup_service,

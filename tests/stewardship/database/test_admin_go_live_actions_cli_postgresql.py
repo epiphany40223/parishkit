@@ -48,6 +48,7 @@ from .test_go_live_confirm_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
     confirmable,
+    db_snapshots,
     ready_cleanup,
     ready_links,
     setup_service,

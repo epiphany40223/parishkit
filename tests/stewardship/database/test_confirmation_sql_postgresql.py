@@ -43,6 +43,7 @@ from .test_activation_sql_races_postgresql import wait_for_work_lock
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     prepare,
     ready_cleanup,
     ready_links,

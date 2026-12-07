@@ -53,6 +53,7 @@ from .test_background_grants_postgresql import task_login
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     prepare,
     ready_cleanup,
     ready_links,

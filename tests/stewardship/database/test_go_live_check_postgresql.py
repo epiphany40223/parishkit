@@ -32,6 +32,7 @@ from .test_background_grants_postgresql import task_login
 from .test_go_live_cleanup_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    db_snapshots,
     ready_cleanup,
     setup_service,
 )

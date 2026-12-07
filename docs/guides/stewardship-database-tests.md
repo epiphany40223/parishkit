@@ -251,7 +251,13 @@ test builds as before. `freeze` then snapshots the test database with
 spare database, drops the test database and renames the copy in its place, so
 Django's settings never change. `prepare(key, build)` combines both steps and
 returns the build's recipe (the IDs and keys the fixture needs to rebuild its
-Python objects). Converted fixtures request the session fixture `db_snapshots`.
+Python objects). Converted fixtures request the session fixture `db_snapshots`,
+so every module that uses one imports it too. Each import is its own
+definition to pytest, but all of them share the session's first instance, so
+a snapshot built in one module is restored in the next. The fixtures a build
+uses still resolve in each test's module, so a key that depends on them ends
+with a digest of the definitions it got (`definition_key`): a module that
+defines its own version of one gets its own snapshot.
 
 The helper fails safe. Each of the following leads to a normal build and one
 `Test database:` line naming the reason:
@@ -311,6 +317,10 @@ The helper fails safe. Each of the following leads to a normal build and one
 - **A patched input.** A key names one build with fixed inputs. A `Pin` holds a
   build input's module original; when a wrapper fixture has patched it, the
   test builds without a snapshot.
+- **An earlier patch.** A key cannot list an input nobody named, so a converted
+  fixture also builds normally when `monkeypatch` or `settings` changed
+  anything before it started, other than the Stewardship conftest's autouse
+  patches (`earlier_patches`).
 
 `PARISHKIT_DB_SNAPSHOTS=0` turns snapshots off, so every test builds. Use it as
 an escape hatch, and to show that a converted file passes the same tests with
@@ -318,9 +328,10 @@ and without copies. A failure after the test database has been replaced (while
 granting roles back or copying files) fails the test instead, because the
 database then holds the snapshot's rows. A restored recipe is a deep copy, so
 no test changes another's. Process-wide caches keyed by database IDs must not
-outlive a swap: `restore` clears Django's content-type cache, and any other such
-cache needs the same before a fixture that relies on it is converted. Each
-session drops its snapshot databases (`pkt_snap_*`) at the end, and any left by
+outlive a swap: `restore` clears Django's content-type cache and every cache
+listed in `ID_CACHES` (the source form check's results, the Families choice's
+source facts and two log throttles keyed by request). A new cache of that kind
+in `src` belongs in that list. Each session drops its snapshot databases (`pkt_snap_*`) at the end, and any left by
 an interrupted session at the start.
 
 In a CI partition every successful `freeze` and `restore` is recorded for the
@@ -329,6 +340,23 @@ map, which credits the files of the building test phase, and of that test's
 earlier phases, to every test that restored the snapshot. A fallback build
 is not a use and records nothing. Build in a fixture: a build in a test body
 would also credit that whole body to every restoring test.
+
+The first converted fixture is `ready_cleanup` in
+`test_go_live_cleanup_postgresql.py`, under the key `ready_cleanup@…` (a
+digest of its `bootstrapped`, `config_role` and `setup_service`). A build
+runs `build_ready_cleanup`, the fixture's former body, and snapshots the
+database and `tmp_path`. A restoring test runs `replay_ready_cleanup` instead:
+it applies the patches and settings the build leaves for the test, in their
+final form, and fails if their names or the settings' values differ from the
+build's. The patches and settings the build itself adds come from
+`lasting_patches`, which build and replay share. It then rebuilds the login from the build's Admin session, the
+service over the test's own `tmp_path`, and the build's campaign object.
+Wrapper fixtures such as `ready_links` and `scheduled` patch its inputs first,
+so they still build every time. Before converting it, an audit found no
+absolute path in its rows or files and no Valkey key. Of the module-level
+caches in `src`, the ID-keyed ones are in `ID_CACHES`; the others are keyed by
+constants, file paths and bytes (reset for each test), source DUIDs, or hold
+registries and connections.
 
 ## Foundation boundaries
 
