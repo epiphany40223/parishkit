@@ -43,7 +43,15 @@ REPO = "epiphany40223/parishkit"
 WORKFLOW = "ci.yml"
 ALL_ENGINES_LABEL = "ci: all-engines"
 # validate's group outputs, in ci.yml's order.
-OUTPUTS = ("postgresql", "browser", "compose", "operational", "sync", "sync_image")
+OUTPUTS = (
+    "postgresql",
+    "browser",
+    "compose",
+    "operational",
+    "sync",
+    "sync_browser",
+    "sync_image",
+)
 AGGREGATES = (
     "stewardship-compose",
     "stewardship-browser",

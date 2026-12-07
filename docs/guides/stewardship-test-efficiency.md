@@ -144,21 +144,50 @@ wraps `quality_paths` for the two products. Each path is `stewardship`,
 from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
 `tests/sync/`, `deploy/sync/`, `requirements/sync.txt` and
 `requirements/sync-build.*`), so a change without Sync paths gets exactly the
-groups described above. Three more outputs decide the rest:
+groups described above. Four more outputs decide the rest:
 
 - `stewardship` is false only for a Sync-only change, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group.
-- `sync` runs Sync's test jobs, `sync-tests`, `sync-process`,
-  `sync-podman`, `sync-browser-engine` and `sync-browser`, for Sync's paths,
-  infrastructure, shared non-Python files, and shared Python inside the
-  static import closure of Sync's test run. Stewardship's own paths skip
-  it.
-- `sync_image` runs Sync's image job, `sync-image`, whenever `sync` is
-  true, and also for any other path Sync's image ships, as its ignore file
+- `sync` runs Sync's test jobs, `sync-tests`, `sync-process` and
+  `sync-podman`, for Sync's paths, infrastructure, shared non-Python files,
+  and shared Python inside the static import closure of Sync's test run.
+  Stewardship's own paths skip it, and so does documentation no Sync test
+  reads (#2665): Markdown and YAML under `docs/`, and the root `README.md`,
+  `CLAUDE.md` and `AGENTS.md`. The docs Sync's run does read still run its
+  tests: the UI prototypes under `docs/specs/sync/ui/prototypes/` and the UI
+  conventions spec (`SYNC_READS_DOCS` in `tools/ci/affected.py`;
+  `tests/sync/test_ci_scope.py`, which `sync-tests` runs, fails when a
+  module Sync's run loads names any other `docs/` path). Any other file
+  under `docs/` runs Sync's tests too.
+- `sync_browser` runs Sync's browser shards, `sync-browser-engine` and
+  `sync-browser`, only for what Sync's UI or its browser tests can see
+  (#2665): Python in the import closure of the browser jobs (from the Sync
+  package but its host tooling, `tests/sync/browser` and the conftests
+  above it), and any other path `sync` runs for except documentation, the
+  non-Python files of Sync's host tooling (`src/parishkit/sync/host/`,
+  `tests/sync/host/`) and the image's own inputs. So templates, static
+  files, settings, views, URLs, middleware, `src/parishkit/ui/`,
+  requirements, `pyproject.toml` and workflows run them, while host
+  tooling, docs and Sync tests the browser jobs never load do not. Host
+  Python goes through the closure like any other: should anything the
+  browser jobs load ever import it, its changes run them again.
+- `sync_image` runs Sync's image job, `sync-image`, whenever
+  `sync_browser` is true, for the image's own inputs (`deploy/sync/`,
+  `requirements/sync.txt`, `requirements/sync-build.*` and the built-image
+  tests in `tests/sync/image/`, which only `sync-image` runs), and for any
+  other path Sync's image ships, as its ignore file
   `deploy/sync/Dockerfile.dockerignore` admits it: shared Python outside
-  that closure changes the image but not Sync's tests (#2209).
-  Stewardship's own paths skip it too.
+  Sync's closure changes the image but not Sync's tests (#2209), and
+  `README.md` is the package's long description. #2665 narrows #2209's
+  "anything the image ships" in one place: Sync's host Python ships in the
+  image, but it runs on the host as zipapps and nothing in the image runs
+  it, so a host-only change skips the image job. The nightly full run on
+  `main` still builds and smoke-tests the image (`security-scan.yml` scans
+  it). Stewardship's own paths skip it too.
+
+These narrowings live in `decide_paths` alone: the path kinds and
+`affects()`, which release evidence reads, are unchanged.
 
 `sync-tests` is a job of its own, after `validate`, because every
 Stewardship heavy job needs `validate`: a failing Sync test inside it would
@@ -750,7 +779,8 @@ test map, only when the shards ran and measured every test, never on an
 
 Sync's gate, `sync` (#2814), applies the same rule to `sync-tests`,
 `sync-process`, `sync-browser` and `sync-image`, each judged by its own
-output (`sync`, or `sync_image` for the image), with one leg mirrored: the
+output (`sync`, `sync_browser` for the browser jobs, #2665, or
+`sync_image` for the image), with one leg mirrored: the
 dispatch whose skips may be on purpose is a `product=stewardship` dispatch
 of `main`, which turns Sync's outputs off whatever its paths. The same
 dispatch of any other ref, even with `jobs=affected`, fails it, so a

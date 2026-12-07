@@ -185,6 +185,11 @@ Go helpers only where a concrete need appears.
   [#2531](https://github.com/epiphany40223/parishkit/issues/2531); the
   image job builds and smoke-tests Sync's image,
   [#2209](https://github.com/epiphany40223/parishkit/issues/2209)).
+  Within Sync, each job runs only for what it reads
+  ([#2665](https://github.com/epiphany40223/parishkit/issues/2665)):
+  documentation no Sync test reads runs no Sync job, and the browser and
+  image jobs run only for what Sync's UI, its browser tests or its image
+  can see, not for host tooling or tests-only changes.
   Sync owns the classifier
   ([#2207](https://github.com/epiphany40223/parishkit/issues/2207));
   the [test efficiency guide](../../guides/stewardship-test-efficiency.md#products-stewardship-and-sync)

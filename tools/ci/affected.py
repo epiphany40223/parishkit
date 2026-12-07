@@ -35,16 +35,32 @@ heavy groups (``GROUPS``) come from that module over exactly the paths that
 can affect Stewardship, which for a change with no Sync paths is every path,
 so Stewardship's decisions are those it made before Sync existed. A Sync-only
 change has no such path, and skips Stewardship's groups and its ``validate``
-steps (the ``stewardship`` output). The ``sync`` output runs Sync's tests for
-its own paths and infrastructure, and for shared Python only when Sync's
-static import closure (``sync_modules``) reaches the module. The
-``sync_image`` output (#2209) runs Sync's image job whenever ``sync`` does
-and also for any path Sync's image ships (``image_ships``, read from
-deploy/sync/Dockerfile.dockerignore itself), such as shared Python outside
-that closure, which changes the image without changing Sync's tests. As in
-quality_paths, every rule errs toward running: an unknown event, a failed
-diff, an empty diff, an unparsable module or a deleted shared module runs
-the group.
+steps (the ``stewardship`` output). Sync's three outputs narrow further
+than ``affects`` does (#2665), inside ``decide_paths`` only, so release
+evidence, which reads ``product_of`` and ``affects``, is unchanged:
+
+- ``sync`` runs Sync's tests (sync-tests, sync-process, sync-podman) for
+  its own paths and infrastructure, and for shared Python only when Sync's
+  static import closure (``sync_modules``) reaches the module. Docs no Sync
+  test reads (``sync_docs_safe``) run none of it.
+- ``sync_browser`` runs the browser shards (sync-browser-engine,
+  sync-browser) only for what Sync's web UI or its browser tests can see:
+  Python their own import closure (``sync_browser_modules``) reaches, host
+  tooling included once anything they load imports it, and non-Python
+  paths but docs, Sync's host tooling and the image-only inputs
+  (``sync_browser_needs``). Host tooling and tests-only changes skip them.
+- ``sync_image`` (#2209) runs Sync's image job whenever ``sync_browser``
+  does, for the image-only inputs, and for any other path Sync's image
+  ships (``image_ships``, read from deploy/sync/Dockerfile.dockerignore
+  itself), such as shared Python outside Sync's closure, which changes the
+  image without changing Sync's tests. Sync's host Python is the one
+  shipped path left out (#2665 narrows #2209 there): it runs on the host
+  as zipapps, nothing in the image runs it, and the nightly full run still
+  builds and smoke-tests the image.
+
+Every ``sync_browser`` path is also a ``sync`` path. As in quality_paths,
+every rule errs toward running: an unknown event, a failed diff, an empty
+diff, an unparsable module or a deleted shared module runs the group.
 """
 
 import argparse
@@ -92,12 +108,64 @@ SHARED = ("src/parishkit/*", "tests/*.py")
 # for each product's validate steps. Kept here so this module stays importable
 # without quality_paths and its PyYAML dependency.
 GROUPS = ("postgresql", "browser", "compose", "operational")
-OUTPUTS = (*GROUPS, *PRODUCTS, "sync_image")
+OUTPUTS = (*GROUPS, *PRODUCTS, "sync_browser", "sync_image")
 # The outputs each product's CI work follows.
 PRODUCT_OUTPUTS = {
     "stewardship": ("stewardship", *GROUPS),
-    "sync": ("sync", "sync_image"),
+    "sync": ("sync", "sync_browser", "sync_image"),
 }
+
+# Documentation Sync's run reads (#2665), which runs Sync's tests (never its
+# browser shards or image: neither reads docs/): the UI prototypes
+# tests/sync/test_prototype_family_*.py and tests/test_prototypes.py check,
+# and the UI conventions spec tests/test_browser_floor.py reads.
+# tests/sync/test_ci_scope.py (run by sync-tests) fails when a module
+# Sync's run loads names any other docs/ path. (tests/test_prototypes.py
+# also reads Stewardship's prototypes; Stewardship's run collects it too,
+# as the module docstring says.)
+SYNC_READS_DOCS = (
+    "docs/specs/sync/ui/prototypes/*",
+    "docs/specs/ui-conventions/spec.md",
+)
+# Root files no Sync job reads, like the documentation below. README.md is
+# the package's long description, so Sync's image ships it, and
+# image_ships still runs the image job for it.
+SYNC_DOCS_ROOT_FILES = ("README.md", "CLAUDE.md", "AGENTS.md")
+# Documentation under docs/ that no Sync job reads (#2665, which ends the
+# runs every Sync job made for a Markdown change, #2814's review N3).
+# Other files under docs/ (images, prototypes elsewhere) still run Sync's
+# tests, but never its browser shards or image.
+#
+# This is deliberately not release_evidence.py's docs_safe(), which the
+# issue's 2026-12-04 note suggested reusing. That predicate answers a
+# different question, whether a path can change what any product's full
+# run built or tested, so it leaves out YAML under docs/ (Stewardship's
+# tests read docs/development/*.yaml) and README.md (both images ship it).
+# This one answers whether any Sync job reads the path, which the approved
+# design (Sync PM, 2026-12-07) settles as below; the image's own rules
+# still run sync-image for README.md. Do not align either list with the
+# other.
+SYNC_DOCS_SUFFIXES = (".md", ".yaml", ".yml")
+# Sync's host tooling (#2225): run on the host as zipapps under the host's
+# own Python, never by Sync's web application nor in its image. Its
+# changes run Sync's tests only. No browser root lies here, so host Python
+# reaches the browser closure only if something the browser jobs load
+# imports it, and then runs the browsers (and the image) like any other
+# module they load; its non-Python files never do.
+SYNC_HOST = ("src/parishkit/sync/host/*", "tests/sync/host/*")
+# Inputs only Sync's image job reads: deploy/sync (the Dockerfile, its
+# ignore file, Caddy, the smoke test, the host units the image carries),
+# the two locks only the image installs, and the built-image tests, which
+# only sync-image collects (tests/sync/image, #2665 review B1). The browser
+# jobs read none of them. They run Sync's tests (Sync owns them) and its
+# image job. tests/sync/test_ci_scope.py checks that every Sync job's own
+# test directory runs that job.
+SYNC_IMAGE_INPUTS = (
+    "deploy/sync/*",
+    "requirements/sync.txt",
+    "requirements/sync-build.*",
+    "tests/sync/image/*",
+)
 
 # The build-context ignore file of Sync's image: what it lists as admitted is
 # what the image can ship, so image_ships reads it rather than a copy here.
@@ -123,10 +191,29 @@ SYNC_ROOTS = (
     "tests/test_browser_floor.py",
     "tests/test_prototypes.py",
 )
+# Where the browser closure starts (#2665): what Sync's browser jobs
+# (pytest tests/sync/browser) can load, which is the Sync package but its
+# host tooling (the live server's Django may import any of it), the
+# browser tests and the conftests above them. The browser pin and floor
+# tests are not roots: sync-tests runs them, not the browser jobs.
+SYNC_BROWSER_ROOTS = (
+    "src/parishkit/sync/**/*.py",
+    "tests/sync/browser/**/*.py",
+    "tests/sync/conftest.py",
+    "tests/conftest.py",
+)
 
 # A dotted module path in a string (a settings entry, a plugin name, an
 # import_string() target) is followed like an import.
 DOTTED = re.compile(r"(?:parishkit|tests)(?:\.\w+)+")
+# Sync's tests also name their fake modules as "sync.fake_module...."
+# (pytest puts tests/ on the path), so in files under tests/sync "sync."
+# strings count too (#2665 review S2). Only there: elsewhere a bare "sync."
+# string is no module path (the legacy pk_sync_ps_to_* tools' config keys,
+# "sync.lists" and the like), and the import-boundary test, which reads
+# imported_names too, would take it for shared code importing Sync.
+SYNC_TESTS_DOTTED = re.compile(r"(?:parishkit|tests|sync)(?:\.\w+)+")
+SYNC_TESTS = "tests/sync/"
 
 # Where an imported name may live: the installed package, the repository
 # root (``tests.…``), and tests/ itself, which pytest puts on the import path
@@ -146,6 +233,11 @@ APP_MODULES = (
     "migrations/*.py",
     "management/commands/*.py",
 )
+
+
+def matches(path, patterns):
+    """Whether path matches any of the fnmatchcase patterns."""
+    return any(fnmatchcase(path, pattern) for pattern in patterns)
 
 
 def product_of(path):
@@ -199,7 +291,8 @@ def imported_names(path, root):
 
     Relative imports resolve from the file's package (a package's
     ``__init__`` is its own package). ``from a import b`` yields both ``a``
-    and ``a.b``, since ``b`` may be a module.
+    and ``a.b``, since ``b`` may be a module. Which strings count is
+    DOTTED's, or SYNC_TESTS_DOTTED's under tests/sync.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     package = path.relative_to(root).with_suffix("").parts
@@ -207,6 +300,8 @@ def imported_names(path, root):
         package = package[1:]
     package = package[:-1]
     names = []
+    relative = path.relative_to(root).as_posix()
+    dotted = SYNC_TESTS_DOTTED if relative.startswith(SYNC_TESTS) else DOTTED
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names.extend(alias.name for alias in node.names)
@@ -220,7 +315,7 @@ def imported_names(path, root):
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
-            and DOTTED.fullmatch(node.value)
+            and dotted.fullmatch(node.value)
         ):
             names.append(node.value)
     return names
@@ -234,7 +329,33 @@ def sync_modules(root):
     unparsable, or when no root exists, which runs Sync for every shared
     Python change.
     """
-    pending = [path for pattern in SYNC_ROOTS for path in root.glob(pattern)]
+    return import_closure(root, SYNC_ROOTS)
+
+
+def sync_browser_modules(root):
+    """Return repository-relative Python files Sync's browser jobs can reach.
+
+    As sync_modules, from SYNC_BROWSER_ROOTS, and with no root under
+    SYNC_HOST: host tooling is in this closure only if something the
+    browser jobs load imports it. None runs the browser jobs for every
+    Python change.
+    """
+    return import_closure(root, SYNC_BROWSER_ROOTS, exclude=SYNC_HOST)
+
+
+def import_closure(root, roots, exclude=()):
+    """Return the repository-relative Python files reachable from roots.
+
+    roots are pathlib glob patterns; a root matching ``exclude`` is not one,
+    though it may still be reached. Stewardship files are never followed.
+    None when any file is unreadable or unparsable, or when no root exists.
+    """
+    pending = [
+        path
+        for pattern in roots
+        for path in root.glob(pattern)
+        if not matches(path.relative_to(root).as_posix(), exclude)
+    ]
     seen = set()
     try:
         while pending:
@@ -301,13 +422,75 @@ def sync_needs(path, reachable):
     """Whether one changed path needs Sync's tests.
 
     ``reachable`` is Sync's closure (``sync_modules``) or None when unknown.
-    Shared non-Python files (data, templates) and infrastructure always run
-    them; Sync's run is a short step, so doubt costs little.
+    Documentation no Sync test reads never runs them (#2665); shared
+    non-Python files (data, templates) and other infrastructure always do,
+    since Sync's run is a short step, so doubt costs little.
     """
+    if sync_docs_safe(path):
+        return False
     kind = product_of(path)
     if kind == "shared" and path.endswith(".py"):
         return reachable is None or path in reachable
     return kind != "stewardship"
+
+
+def sync_docs_safe(path):
+    """Whether no Sync job reads path: documentation (#2665).
+
+    Markdown and YAML under docs/ and the root files of
+    SYNC_DOCS_ROOT_FILES, except what Sync's run reads (SYNC_READS_DOCS).
+    """
+    if matches(path, SYNC_READS_DOCS):
+        return False
+    if path in SYNC_DOCS_ROOT_FILES:
+        return True
+    return path.startswith("docs/") and path.endswith(SYNC_DOCS_SUFFIXES)
+
+
+def sync_browser_needs(path, closure):
+    """Whether one changed path needs Sync's browser shards (#2665).
+
+    ``closure`` is the browser closure (``sync_browser_modules``) or None
+    when unknown. Sync's and shared Python run them when the closure
+    reaches it, host tooling included (#2665 review S1: no host file is a
+    root, so the closure holds one only once the browser jobs import it).
+    Any other path does unless it is the other product's, documentation
+    (nothing under docs/ reaches a browser), a non-Python file of Sync's
+    host tooling or an image-only input. Callers also require ``sync``.
+    """
+    if (
+        product_of(path) == "stewardship"
+        or path.startswith("docs/")
+        or sync_docs_safe(path)
+        or matches(path, SYNC_IMAGE_INPUTS)
+    ):
+        return False
+    if path.endswith(".py") and product_of(path) in ("sync", "shared"):
+        return closure is None or path in closure
+    return not matches(path, SYNC_HOST)
+
+
+def sync_image_needs(path, rules):
+    """Whether one changed path needs Sync's image job beyond the browser's.
+
+    The image-only inputs, and anything the image ships (``rules`` from
+    image_rules) but Sync's host tooling, which nothing in the image runs
+    (#2665 narrows #2209's "anything it ships" there).
+    """
+    if matches(path, SYNC_IMAGE_INPUTS):
+        return True
+    return image_ships(path, rules) and not matches(path, SYNC_HOST)
+
+
+def deleted_too(closure, paths, root):
+    """closure plus every changed path missing from the checkout.
+
+    A deleted module's former importers cannot be traced in this tree, so a
+    deleted path counts as reached. None stays None (unknown).
+    """
+    if closure is None:
+        return None
+    return closure | {path for path in paths if not (root / path).exists()}
 
 
 def decide_paths(paths, root, stewardship_groups=None):
@@ -335,16 +518,23 @@ def decide_paths(paths, root, stewardship_groups=None):
     # Parsing modules takes a moment; only shared Python needs the closure.
     reachable = frozenset()
     if any(product_of(p) == "shared" and p.endswith(".py") for p in paths):
-        reachable = sync_modules(root)
-        if reachable is not None:
-            # A deleted module's former importers cannot be traced here.
-            reachable |= {path for path in paths if not (root / path).exists()}
+        reachable = deleted_too(sync_modules(root), paths, root)
     decision["sync"] = any(sync_needs(path, reachable) for path in paths)
-    # Sync's image job also runs for what the image ships beyond Sync's
-    # closure (#2209); the ignore file is read only when that can matter.
-    rules = None if decision["sync"] else image_rules(root)
-    decision["sync_image"] = decision["sync"] or any(
-        image_ships(path, rules) for path in paths
+    # The browser closure, only for Python sync_browser_needs would look up.
+    browser = frozenset()
+    if decision["sync"] and any(
+        p.endswith(".py") and product_of(p) in ("sync", "shared") for p in paths
+    ):
+        browser = deleted_too(sync_browser_modules(root), paths, root)
+    decision["sync_browser"] = decision["sync"] and any(
+        sync_browser_needs(path, browser) for path in paths
+    )
+    # The image job also runs for its own inputs and what the image ships
+    # beyond the browser's paths (#2209); the ignore file is read only when
+    # that can matter.
+    rules = None if decision["sync_browser"] else image_rules(root)
+    decision["sync_image"] = decision["sync_browser"] or any(
+        sync_image_needs(path, rules) for path in paths
     )
     return {output: decision[output] for output in OUTPUTS}
 

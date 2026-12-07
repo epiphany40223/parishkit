@@ -118,7 +118,10 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   needs it, a full run under 100 jobs). It follows its own classifier
   output, `sync_image`: `sync`'s decision plus any path the image ships,
   read from the image's ignore file, which the static and built-image
-  tests read the same way.
+  tests read the same way. (Narrowed by
+  [#2665](https://github.com/epiphany40223/parishkit/issues/2665): it now
+  follows `sync_browser`, the image's own inputs and what the image ships
+  but Sync's host Python.)
 - [x] 2.2 Add `release_evidence.py wait`, release.yml's evidence polling
   loop as a subcommand for Sync's release workflow, purely additive: each
   poll is one `select`, the total wait is bounded, and a timeout logs what,

@@ -107,6 +107,24 @@ def test_the_boundary_check_fires_for_every_kind_of_crossing(tmp_path):
     ]
 
 
+def test_a_bare_sync_string_is_an_import_only_in_syncs_tests(tmp_path):
+    """A "sync.…" string names a module only in tests/sync, where pytest
+    puts tests/ on the path (#2665 review S2). In shared code it is no
+    import: the legacy pk_sync_ps_to_* tools' config keys ("sync.lists")
+    stay inside the boundary."""
+    files = {
+        "src/parishkit/legacy.py": 'KEYS = ["sync.lists", "sync.groups"]\n',
+        "tests/sync/browser/test_page.py": 'PLUGINS = ["sync.fake_mod.shapes"]\n',
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    legacy, page = (tmp_path / name for name in files)
+    assert affected.imported_names(legacy, tmp_path) == []
+    assert affected.imported_names(page, tmp_path) == ["sync.fake_mod.shapes"]
+    assert violations(tmp_path) == []
+
+
 def test_no_oauth2client_imports():
     """No package source references the deprecated oauth2client library."""
     for path in (ROOT / "src" / "parishkit").rglob("*.py"):
