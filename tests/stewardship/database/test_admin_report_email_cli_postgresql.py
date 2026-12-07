@@ -2,11 +2,12 @@
 
 Process admission is replaced by the test's own Django assembly; everything
 after it is the real command line on the restricted web login. Each command
-is the Report emails page's own read or action: the list, one report's
-values and sends, a saved copy, Send now, and the row actions' Pause,
-Resume and Delete with the editor's Skip and Send selected sends (``skip``
-and ``unskip`` entries, several sends each) through ``preview`` and
-``confirm``. They replaced the digest commands of PR 8d.
+is the Report emails page's own action: Send now, and the row actions'
+Pause, Resume and Delete with the editor's Skip and Send selected sends
+(``skip`` and ``unskip`` entries, several sends each) through ``preview``
+and ``confirm``. #2780 retired the reads (``list``, ``show``, ``sends``,
+``copy`` and ``render``); test_admin_generic_report_emails_postgresql.py
+reads their pages.
 """
 
 import json
@@ -26,23 +27,12 @@ from .admin_cli_helpers.report import cli, parity  # noqa: F401
 from .admin_cli_helpers.report_email import _preview, _refusal, _values
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock, complete_empty_catchup
-from .digest_snapshot_builders import (
-    DAILY_AT,
-    WEEKLY_AT,
-    WEEKLY_CANARY,
-    seed_daily,
-    seed_weekly,
-)
 from .report_builders import (
     WEEKLY_INSTANT,
     add_digest,
-    settle_messages,
 )
-from .report_builders import weekly_allocated as allocated
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_emails_page_postgresql import apply_requests
-from .test_saved_daily_digest_postgresql import read
-from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -63,167 +53,37 @@ def report_values(identifier):
     )
 
 
-def test_no_current_campaign_is_not_available(auth_service, google, cli):  # noqa: F811
-    """Before any campaign the list names nothing: not_available."""
-    signed_in()
-    code, document = cli()("report-email", "list")
-    assert code == 1 and document["error"]["code"] == "not_available", document
+def report_ids():
+    """The ids of the reports the applied configuration holds."""
+    document = SystemConfiguration.objects.get().active_configuration
+    return {row["id"] for row in document.canonical_document["sections"]["schedules"]}
 
 
-def test_an_unknown_saved_copy_is_not_available(family_mail, google, cli):  # noqa: F811
-    """No send or saved digest by that id: not_available, nothing recorded."""
-    signed_in()
-    run = cli()
-    before = count("report_email_viewed") + count("daily_digest_viewed")
-    code, document = run("report-email", "copy", str(uuid4()))
-    assert code == 1 and document["error"]["code"] == "not_available", document
-    assert count("report_email_viewed") + count("daily_digest_viewed") == before
+def next_sends(identifier, count=2):
+    """The slot keys of a report's next sends, as its Edit page offers them
+    to skip (``report-email show`` listed them until #2780)."""
+    from django.utils import timezone
 
+    from parishkit.stewardship.reports import report_email_list as rows
 
-def test_list_show_sends_and_copy_read_the_page(
-    live_response_service,
-    google,
-    cli,  # noqa: F811
-):
-    """The reads are the page's: one Weekly report, its send and its copy."""
-    harness = live_response_service
-    with campaign_clock(WEEKLY_INSTANT):
-        preparation = allocated(harness)
-        settle_messages()
-        signed_in()
-        run = cli()
-        code, document = run("report-email", "list")
-        assert code == 0, document
-        result = document["result"]
-        assert result["campaign_id"] == str(harness.campaign.pk)
-        assert len(result["version"]) == 64
-        (row,) = result["reports"]
-        assert row["id"] == str(preparation.definition_id)
-        assert row["recipients"] == "All Administrators"
-        assert row["last_send"]["send_id"] == str(preparation.pk)
-        assert row["last_send"]["result"] == "sent"
-        assert row["schedule"].startswith("Every Wednesday at ")
-        code, document = run("report-email", "show", row["id"])
-        assert code == 0, document
-        shown = document["result"]
-        assert shown["recipients"] == [{"kind": "group", "group": "administrators"}]
-        assert shown["version"] == result["version"]
-        assert all(send["due_at"] for send in shown["next_sends"])
-        code, document = run("report-email", "sends", row["id"])
-        assert code == 0 and document["result"]["sends"][0]["send_id"] == str(
-            preparation.pk
+    campaign = (
+        SystemConfiguration.objects.select_related(
+            "current_campaign__active_configuration"
         )
-        viewed = count("report_email_viewed")
-        code, document = run("report-email", "copy", str(preparation.pk))
-        assert code == 0, document
-        copy = document["result"]
-        assert copy["report_id"] == row["id"] and copy["how"] == "scheduled"
-        assert [block["block"] for block in copy["blocks"]] == [
-            "additional_information",
-            "response_funnel",
-        ]
-        # The page's statements about the send (#1946): its as-of line and
-        # recipients by kind, as the saved copy page shows them.
-        assert copy["as_of_line"].startswith("All data is as of ")
-        assert copy["covers"] == ""
-        assert copy["recipients"] == {
-            "users": [],
-            "groups": [{"name": "All Administrators", "people": 1}],
-            "outside": [],
-            "outside_count": 0,
-        }
-        # A Family's text and name never reach the document.
-        assert "family_name" not in json.dumps(copy)
-        assert count("report_email_viewed") == viewed + 1
-        # A Staff reader's list has no recipients and no version.
-        reader = read_only_session(run.service)
-        code, document = run("report-email", "list", secret=reader)
-        assert code == 0 and document["result"]["reports"][0]["id"] == row["id"]
-
-
-def test_copy_reads_a_retained_daily_digest(family_mail, google, cli, monkeypatch):  # noqa: F811
-    """A Daily saved before the conversion: its figures and view events (#1836)."""
-    with campaign_clock(DAILY_AT):
-        seeded = seed_daily(family_mail, monkeypatch)
-        browser, _ = signed_in()
-        run = cli()
-        snapshot = str(seeded.snapshot_id)
-        parity(
-            "daily_digest_viewed",
-            lambda: read(browser, f"/admin/reports/emailed/daily/{snapshot}/"),
-            lambda: run("report-email", "copy", snapshot),
-        )
-        code, document = run("report-email", "copy", snapshot)
-        assert code == 0, document
-        result = document["result"]
-        assert result["kind"] == "daily" and result["snapshot_id"] == snapshot
-        assert result["participation"]["fact_set_id"] == str(seeded.ready.fact_set_id)
-        assert result["days"] and result["statistics"]["active"]["families"] >= 1
-        assert "@" not in str(document)
-
-        # A read-only session reads it.
-        reader = read_only_session(run.service)
-        code, document = run("report-email", "copy", snapshot, secret=reader)
-        assert code == 0 and document["result"]["snapshot_id"] == snapshot
-
-        # A retained report whose facts cannot be read is the page's 503:
-        # unavailable (exit 3, retry), recorded as a failed read.
-        from parishkit.stewardship.reports import digest_views
-        from parishkit.stewardship.reports.facts import FactUnavailable
-
-        def unreadable(snapshot_id):
-            """The retained facts no longer match their inputs."""
-            raise FactUnavailable("Daily report facts do not match.")
-
-        failed = AuditEvent.objects.filter(
-            event_type="daily_digest_viewed",
-            auditcontext__context__outcome="failed",
-        )
-        before = failed.count()
-        monkeypatch.setattr(digest_views, "retained_document", unreadable)
-        code, document = run("report-email", "copy", snapshot)
-        assert code == 3 and document["error"]["code"] == "unavailable"
-        assert failed.count() == before + 1
-
-
-def test_copy_reads_a_retained_weekly_digest(
-    live_response_service,
-    google,
-    cli,  # noqa: F811
-    monkeypatch,
-):
-    """A Weekly saved before the conversion: item states, no Family text (#1836)."""
-    respond(live_response_service, WEEKLY_CANARY)
-    with campaign_clock(WEEKLY_AT):
-        retained = seed_weekly(live_response_service, monkeypatch)
-        browser, _ = signed_in()
-        run = cli()
-        snapshot = str(retained.pk)
-        parity(
-            "weekly_digest_viewed",
-            lambda: read(browser, f"/admin/reports/emailed/weekly/{snapshot}/"),
-            lambda: run("report-email", "copy", snapshot),
-        )
-        code, document = run("report-email", "copy", snapshot)
-        assert code == 0, document
-        result = document["result"]
-        assert result["kind"] == "weekly" and not result["manual"]
-        assert result["total"] == len(result["items"]) >= 1
-        assert str(retained.information[0]) in {
-            item["item_id"] for item in result["items"]
-        }
-        assert all(item["current"] == "current_actionable" for item in result["items"])
-        assert "CANARY" not in str(document) and "@" not in str(document)
-        # The page's own paging: past the last page, and a malformed number.
-        code, document = run("report-email", "copy", snapshot, "--page", "2")
-        assert code == 1 and document["error"]["code"] == "not_available"
-        code, document = run("report-email", "copy", snapshot, "--page", "02")
-        assert code == 1 and document["error"]["code"] == "invalid"
-
-        # A read-only session reads it.
-        reader = read_only_session(run.service)
-        code, document = run("report-email", "copy", snapshot, secret=reader)
-        assert code == 0
+        .get()
+        .current_campaign
+    )
+    evaluator = rows.plan(
+        report_values(identifier), campaign.active_configuration.values
+    )
+    sends, after = [], timezone.now()
+    while len(sends) < count:
+        slot = evaluator.next_slot(after=after)
+        if slot is None:
+            break
+        sends.append(slot.key)
+        after = slot.due_at
+    return sends
 
 
 def test_send_now_is_the_rows_send_now(
@@ -321,8 +181,7 @@ def test_pause_resume_skip_and_delete_are_reviewed_and_confirmed(
         assert code == 1 and document["error"]["code"] == "invalid", document
         change("resume")
         assert report_values(definition)["paused_ranges"][-1]["end"] is not None
-        code, document = run("report-email", "show", str(definition))
-        first, second = [item["send"] for item in document["result"]["next_sends"][:2]]
+        first, second = next_sends(definition)
         # One skip names several sends, as Skip selected sends does; the
         # review lists each with its time, earliest first.
         skipped = change("skip", sends=[second, first])
@@ -350,8 +209,7 @@ def test_pause_resume_skip_and_delete_are_reviewed_and_confirmed(
         assert code == 1 and document["error"]["code"] == "stale_version", document
         assert count("admin_cmd_report_email_confirm") == 4
         change("delete")
-        code, document = run("report-email", "list")
-        assert code == 0 and document["result"]["reports"] == []
+        assert str(definition) not in report_ids()
         # A stale version is refused.
         code, document = run(
             "report-email",
@@ -415,8 +273,7 @@ def test_a_queued_send_now_refuses_every_change(
         definition = add_digest(harness.service.store, harness.campaign, weekly=True)
         complete_empty_catchup(harness.campaign, uuid4())
         run = cli()
-        code, document = run("report-email", "show", str(definition))
-        send = document["result"]["next_sends"][0]["send"]
+        [send] = next_sends(definition, 1)
         code, document = run("report-email", "send-now", str(definition), "--yes")
         assert code == 0, document
         version = SystemConfiguration.objects.get().active_configuration.digest

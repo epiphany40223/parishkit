@@ -43,7 +43,7 @@ def _principal(request, store, *, read_only=False):
 def record_view(principal, snapshot_id, campaign_id, outcome):
     """Journal opaque access, never Family text or recipient addresses.
 
-    The page and the command line's ``report-email copy`` record the same event.
+    The page records it, through a browser or ``pk-admin get``.
     """
     # An audit append takes no row locks, so it need not join the writers'
     # work order; waiting there stalled report pages behind every source
