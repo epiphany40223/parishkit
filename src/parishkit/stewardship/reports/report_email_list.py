@@ -239,23 +239,6 @@ def _join(names):
     return ", ".join(names[:-1]) + ", and " + names[-1]
 
 
-def schedule_text(segments):
-    """The schedule's words as one line of text, for the command line.
-
-    Times are given as UTC instants and dates as ISO dates, since a
-    command has no browser zone to convert them to.
-    """
-    parts = []
-    for kind, value in segments:
-        if kind == "text":
-            parts.append(str(value))
-        elif kind == "date":
-            parts.append(value.isoformat())
-        else:
-            parts.append(value.astimezone(UTC).isoformat())
-    return "".join(parts)
-
-
 def entry_label(entry, names):
     """How one recipient entry is named: a group, a user or an address."""
     ((kind, value),) = entry.items()

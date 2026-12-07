@@ -21,8 +21,17 @@ ID = "00000000-0000-4000-8000-000000000001"
 
 
 def text(segments):
-    """The segments' words, with times and dates as the command line writes them."""
-    return rows.schedule_text(segments)
+    """The segments' words as one line: times as UTC instants, dates as ISO
+    dates (the browser draws them in its own zone)."""
+    parts = []
+    for kind, value in segments:
+        if kind == "text":
+            parts.append(str(value))
+        elif kind == "date":
+            parts.append(value.isoformat())
+        else:
+            parts.append(value.astimezone(UTC).isoformat())
+    return "".join(parts)
 
 
 def test_a_repeating_schedule_reads_in_plain_words():

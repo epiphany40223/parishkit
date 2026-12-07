@@ -108,12 +108,8 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "export roster",
         "report source-form",
         "report data-to-fix",
-        # Report emails (#1786), which replaced the digest commands.
-        "report-email list",
-        "report-email show",
-        "report-email sends",
-        "report-email copy",
-        "report-email render",
+        # Report emails (#1786), which replaced the digest commands; their
+        # reads were retired by #2780.
         "report-email send-test",
         "report-email send-now",
         "report-email preview",
@@ -243,15 +239,8 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert options["--state"]["required"]
     assert options["--state"]["choices"] == ["closed", "open"]
     assert not options["--message"]["required"]
-    # Send now asks at the prompt; the Report emails list is any session's
-    # read and records no event, as the page's GET (#1786).
+    # Send now asks at the prompt (#1786).
     assert entries["report-email send-now"]["prompts"]
-    listed = entries["report-email list"]
-    assert listed["scope"] == "read_only" and not listed["changes_state"]
-    assert listed["audit_event"] is None and not listed["prompts"]
-    assert listed["result_fields"] == ["campaign_id", "version", "reports", "deleted"]
-    options = {option["name"]: option for option in listed["options"]}
-    assert not options["--campaign"]["required"]
     for name in reads:
         # Read-only status: any session, no state change, no watch.
         assert entries[name]["scope"] == "read_only", name
@@ -422,20 +411,8 @@ def test_the_catalog_lists_every_command_with_its_flags():
     }
     assert ministry["--requests"]["choices"] == ["join", "leave"]
     assert "fact_set_id" in entries["report participation"]["result_fields"]
-    # Report emails (#1786): a saved copy is any session's read with its
-    # page's view event; Send now is a keyed change that needs a full-scope
-    # session and --yes, its dialog's question.
-    copy = entries["report-email copy"]
-    assert copy["scope"] == "read_only" and not copy["changes_state"]
-    assert copy["audit_event"] == "report_email_viewed"
-    assert copy["arguments"] == ["SEND"]
-    # Preview (#2035) is an audited read of a saved report, as its row's is.
-    render = entries["report-email render"]
-    assert render["scope"] == "read_only" and not render["changes_state"]
-    assert render["audit_event"] == "report_email_previewed"
-    assert render["arguments"] == ["REPORT"]
-    assert "text" in render["result_fields"]
-    assert "html" not in render["result_fields"]
+    # Report emails (#1786): Send now is a keyed change that needs a
+    # full-scope session and --yes, its dialog's question.
     # Send a test to me (#2036) is a keyed, full-scope change, with no prompt:
     # it sends only to the caller.
     test = entries["report-email send-test"]

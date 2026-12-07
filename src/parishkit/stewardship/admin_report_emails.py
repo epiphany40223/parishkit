@@ -4,24 +4,12 @@ Each reaches one action of Mail › Report emails through the page's own
 functions, admission, checks and audit (report-emails spec, "Command
 line"; admin-automation, "Rules for new Admin actions"):
 
-- ``report-email list`` is the page's table (``report_email_list.listing``):
-  each report's id, name, schedule in plain words, next and last send and
-  status, and the deleted reports that sent something. Any session; Staff
-  get no recipients and no configuration version, as the page shows them.
-- ``report-email show REPORT`` is one report's saved values, its skips,
-  pauses and next five sends, and the configuration version a change
-  document names. Outside addresses are shown to Administrators only.
-- ``report-email sends REPORT`` is the report's past sends, ids and dates
-  only, as the page lists them (a deleted report's too).
-- ``report-email copy SEND`` is a saved copy, read from its snapshot: each
-  block's figures and, for the open requests block, each request's id and
-  current state, never a Family's text; it records the page's
-  ``report_email_viewed``. A daily or weekly digest saved before the
-  conversion is read through its own page's functions (``admin_digests``).
-- ``report-email render REPORT`` is the row's Preview (#2035): the
-  report drawn from current data, its subject, text part and recipients,
-  never its HTML; Administrators only; it records the page's
-  ``report_email_previewed``.
+#2780 retired ``report-email list``, ``show``, ``sends``, ``copy`` and
+``render``: ``pk-admin get report_emails``, ``report_email_edit``,
+``report_email_send`` (and the older digests' snapshot pages) and the
+list's Preview form read the same. These remain until the list's row
+actions and New's choices can be posted without a script:
+
 - ``report-email send-test REPORT`` is the row's Send a test to me (#2036),
   keyed by its request key: the report drawn now, sent only to the
   Administrator (the Testing recipient in Testing); it records the page's
@@ -33,9 +21,6 @@ line"; admin-automation, "Rules for new Admin actions"):
   ``unskip``, ``report_email_changes``): the
   change is built, validated and signed as the page builds it, and the
   token is confirmed under the work lock as every schedule change is.
-
-The reads admit passively as the page does and record no event, except
-``copy`` and ``render``, which record their pages' own.
 """
 
 from dataclasses import dataclass
@@ -48,113 +33,6 @@ from .admin_report_reads import _admit
 
 
 @dataclass(frozen=True)
-class ReportEmailList(ReadModel):
-    """The Report emails table, as the page shows it to the reader.
-
-    ``reports`` are the campaign's report emails in the page's order, each
-    with its ``id``, ``name``, ``schedule`` (plain words, times as UTC
-    instants), ``next_send``, ``last_send`` (its ``send_id``, ``made_at``
-    and ``result``; None before the first), ``status`` and
-    ``paused_since``, and for an Administrator its ``recipients`` in short
-    and ``recipient_entries``. ``deleted`` are the deleted reports that
-    sent something (``id``, ``name`` and ``sends``). ``version`` is the
-    applied configuration a change document names (None for Staff).
-    """
-
-    campaign_id: UUID | None
-    version: str | None
-    reports: list
-    deleted: list
-
-
-@dataclass(frozen=True)
-class ReportEmailShow(ReadModel):
-    """One report's values, as its Edit page holds them.
-
-    ``recipients`` lists each entry by kind (``user`` with its name,
-    ``group`` or ``address``); it is None for Staff. ``next_sends`` are its
-    next five sends (``send``, the slot key a skip names, and ``due_at``).
-    """
-
-    id: UUID
-    campaign_id: UUID
-    version: str | None
-    name: str
-    subject: str
-    recipients: list | None
-    schedule: dict
-    schedule_text: str
-    as_of: str
-    blocks: list
-    content_required: bool
-    skip_dates: list
-    paused_ranges: list
-    status: str
-    next_sends: list
-
-
-@dataclass(frozen=True)
-class ReportEmailSends(ReadModel):
-    """One report's past sends, newest first: ids, dates and results only."""
-
-    id: UUID
-    name: str
-    sends: list
-
-
-@dataclass(frozen=True)
-class ReportEmailCopy(ReadModel):
-    """A report email send's saved copy, from its snapshot.
-
-    ``blocks`` holds each block in the send's order: its ``block`` key,
-    ``version`` and ``data``, the figures the email showed; the open
-    requests block lists each request's ``item_id``, ``submitted_at`` and
-    current ``disposition``, never its Family or text. ``as_of_line``,
-    ``how``, ``covers`` (a recovery send's days, else "") and
-    ``recipients`` (``users``, ``groups``, ``outside`` and
-    ``outside_count``; ``outside`` is None for Staff) are what the page
-    states about the send (``report_email_copy.copy_facts``, #1946).
-    """
-
-    send_id: UUID
-    report_id: UUID
-    campaign_id: UUID
-    name: str
-    how: str
-    made_at: str
-    as_of: str | None
-    as_of_line: str
-    covers: str
-    recipients: dict
-    blocks: list
-
-
-@dataclass(frozen=True)
-class ReportEmailRender(ReadModel):
-    """A report email drawn from current data, as its Preview shows it (#2035).
-
-    ``subject`` and ``text`` are the email's subject and plain-text part
-    (never its HTML); ``as_of`` the report's as-of choice and ``as_of_at``
-    the moment every figure is counted at; ``updating`` says the figures
-    are not those a send would build now. ``recipients`` are who it would
-    go to now, by kind (``users``, ``groups``, ``outside`` and
-    ``outside_count``), as the dialog names them. ``mode`` is Production or
-    Testing, where every message goes to the Testing recipient.
-    """
-
-    id: UUID
-    campaign_id: UUID
-    name: str
-    subject: str
-    text: str
-    as_of: str
-    as_of_at: str
-    updating: bool
-    mode: str
-    recipients: dict
-
-
-@dataclass(frozen=True)
 class ReportEmailSendTest(ReadModel):
     """The Send a test to me a ``report-email send-test`` made or found (#2036).
 
@@ -164,8 +42,9 @@ class ReportEmailSendTest(ReadModel):
     labeled subject; ``updating`` says its figures were not the newest.
     ``recipient`` is ``self`` (the Administrator's own address) or
     ``testing`` (the Testing recipient). Follow ``task``, which makes the
-    test's message, with ``task show --watch``; the message is then on
-    ``delivery list --purpose admin_report_test``.
+    test's message, with ``pk-admin get background_task_page task_id=ID``;
+    the message is then on ``pk-admin get deliveries
+    purpose=admin_report_test``.
     """
 
     id: UUID
@@ -182,8 +61,9 @@ class ReportEmailSendNow(ReadModel):
     """The Send now a ``report-email send-now`` made or found.
 
     ``created`` is false for a repeated key, which returns the original
-    request's task unchanged. Follow ``task`` with ``task show --watch``;
-    ``report-email sends`` lists the send once it is made.
+    request's task unchanged. Read ``task`` with ``pk-admin get
+    background_task_page task_id=ID``; ``pk-admin get report_emails`` lists
+    the send once it is made.
     """
 
     created: bool
@@ -259,18 +139,6 @@ def _administrator(actor):
     return allows(actor, Capability.CONFIGURE)
 
 
-def _last(send):
-    """A past send's summary for ``list``: ids and dates only."""
-    if send is None:
-        return None
-    return {
-        "send_id": send["id"],
-        "kind": send["kind"],
-        "made_at": send["made_at"],
-        "result": send["result"],
-    }
-
-
 def _send(send):
     """A past send for ``sends`` and ``list``'s deleted reports."""
     return {
@@ -283,59 +151,6 @@ def _send(send):
         "result": send["result"],
         "count": send["count"],
     }
-
-
-def read_list(caller, service, *, campaign_id):
-    """``report-email list``: the page's table, as the page reads it."""
-    from django.utils import timezone
-
-    from .reports.report_email_list import SENDS_SHOWN, listing, schedule_text
-
-    def step():
-        """Admit, read the page's listing and recheck."""
-        actor = _admit(caller, service, _report_principal)
-        administrator = _administrator(actor)
-        system, campaign = _system(campaign_id)
-        view = listing(
-            system, campaign, system.mode, timezone.now(), administrator=administrator
-        )
-        _recheck(caller, service.store, actor)
-        return ReportEmailList(
-            campaign_id=campaign.pk,
-            version=system.active_configuration.digest if administrator else None,
-            reports=[
-                {
-                    "id": row["id"],
-                    "name": row["name"],
-                    "schedule": schedule_text(row["schedule"]),
-                    "next_send": row["next"].due_at if row["next"] else None,
-                    "last_send": _last(row["last"]),
-                    "status": row["status"],
-                    "paused_since": row["paused_since"],
-                }
-                | (
-                    {
-                        "recipients": str(row["recipients"]),
-                        "recipient_entries": row["recipient_count"],
-                    }
-                    if administrator
-                    else {}
-                )
-                for row in view["rows"]
-            ],
-            deleted=[
-                {
-                    "id": row["id"],
-                    "name": row["name"],
-                    # The page's first Past sends page holds more; the
-                    # command keeps its newest SENDS_SHOWN, as ``sends`` does.
-                    "sends": [_send(send) for send in row["sends"][:SENDS_SHOWN]],
-                }
-                for row in view["deleted"]
-            ],
-        )
-
-    return _held(step)
 
 
 def _record(system, campaign_id, report_id):
@@ -368,264 +183,6 @@ def _recipients(values, system):
         else:
             result.append({"kind": kind, kind: value})
     return result
-
-
-def read_show(caller, service, report_id, *, campaign_id):
-    """``report-email show REPORT``: one report's values and next sends."""
-    from django.utils import timezone
-
-    from .reports import report_email_list as rows
-
-    def step():
-        """Admit, read the report's saved values and its plan, and recheck."""
-        actor = _admit(caller, service, _report_principal)
-        administrator = _administrator(actor)
-        system, campaign = _system(campaign_id)
-        values = _record(system, campaign.pk, report_id)["values"]
-        dates = campaign.active_configuration.values
-        now = timezone.now()
-        evaluator, upcoming, after = rows.plan(values, dates), [], now
-        while len(upcoming) < 5:
-            # The next send after the last one found: skipped and paused
-            # sends are left out, as the scheduler leaves them out.
-            slot = evaluator.next_slot(after=after)
-            if slot is None:
-                break
-            upcoming.append(slot)
-            after = slot.due_at
-        sends = rows.report_sends(campaign.pk, system.mode, [str(report_id)])
-        upcoming_one = upcoming[0] if upcoming else None
-        _recheck(caller, service.store, actor)
-        return ReportEmailShow(
-            id=report_id,
-            campaign_id=campaign.pk,
-            version=system.active_configuration.digest if administrator else None,
-            name=values["name"],
-            subject=values["subject"],
-            recipients=_recipients(values, system) if administrator else None,
-            schedule=values["schedule"],
-            schedule_text=rows.schedule_text(rows.schedule_words(values, dates, now)),
-            as_of=values["as_of"],
-            blocks=values["blocks"],
-            content_required=values["content_required"],
-            skip_dates=values["skip_dates"],
-            paused_ranges=values["paused_ranges"],
-            status=rows.status(values, sends.get(str(report_id), []), upcoming_one),
-            next_sends=[{"send": slot.key, "due_at": slot.due_at} for slot in upcoming],
-        )
-
-    return _held(step)
-
-
-def read_sends(caller, service, report_id, *, campaign_id):
-    """``report-email sends REPORT``: its past sends, a deleted report's too."""
-    from .reports import report_email_list as rows
-
-    def step():
-        """Admit, read the report's past sends and recheck."""
-        actor = _admit(caller, service, _report_principal)
-        system, campaign = _system(campaign_id)
-        sends = rows.report_sends(campaign.pk, system.mode, [str(report_id)]).get(
-            str(report_id), []
-        )
-        saved = next(
-            (
-                row
-                for row in rows.report_records(system, campaign.pk)
-                if row["id"] == str(report_id)
-            ),
-            None,
-        )
-        if saved is None and not sends:
-            raise NotAvailable("No such report email.")
-        name = (
-            saved["values"]["name"]
-            if saved
-            else next((send["name"] for send in sends if send["name"]), "")
-        )
-        _recheck(caller, service.store, actor)
-        return ReportEmailSends(
-            id=report_id, name=name, sends=[_send(send) for send in sends]
-        )
-
-    return _held(step)
-
-
-def _block_copy(entry):
-    """One block of a saved copy for ``copy``: figures, never Family text.
-
-    The open requests block keeps each request's id and submitted time
-    (its current disposition is added by ``read_copy``); Compared with past
-    campaigns is projected as a saved daily digest is (``admin_digests``); every other
-    block's data holds only aggregate figures and is kept as captured.
-    """
-    from .admin_digests import _section
-
-    data = entry.get("data")
-    if entry["block"] == "additional_information" and data:
-        data = {
-            "items": [
-                {"item_id": item[0], "submitted_at": item[3]} for item in data["items"]
-            ]
-        }
-    elif entry["block"] == "compared_with_past_campaigns" and data:
-        data = _section(data)
-    return {"block": entry["block"], "version": entry.get("version"), "data": data}
-
-
-def _report_copy(caller, service, actor, send_id):
-    """The saved copy of a report email send, or None when it is not one."""
-    from .campaigns.models import ScheduleRevision
-    from .reports.export_services import admit_campaign
-    from .reports.report_email_copy import copy_facts
-    from .reports.report_email_copy_views import _pinned, readable
-    from .reports.report_email_copy_views import _record as record_view
-    from .reports.report_email_models import (
-        ReportEmailSnapshot,
-    )
-    from .responses.models import AdditionalInformationItem
-    from .web import dates
-
-    # Only the columns the web login may read: the copy page's and the
-    # bindings (``report_email_grants``).
-    snapshot = (
-        ReportEmailSnapshot.objects.only(
-            "id",
-            "preparation_id",
-            "campaign_id",
-            "configuration_id",
-            "created_at",
-            "blocks",
-            "values",
-            "recipients",
-        )
-        .filter(preparation_id=send_id)
-        .first()
-    )
-    if snapshot is None:
-        return None
-    if not readable(snapshot.blocks, actor.roles):
-        raise PermissionError("This saved copy holds a block the reader may not read.")
-    admit_campaign(snapshot.campaign_id, mutating=False)
-    blocks = [_block_copy(entry) for entry in snapshot.blocks]
-    listed = [
-        item["item_id"]
-        for block in blocks
-        if block["block"] == "additional_information" and block["data"]
-        for item in block["data"]["items"]
-    ]
-    states = dict(
-        AdditionalInformationItem.objects.filter(pk__in=listed).values_list(
-            "pk", "disposition"
-        )
-    )
-    for block in blocks:
-        if block["block"] == "additional_information" and block["data"]:
-            for item in block["data"]["items"]:
-                item["disposition"] = states.get(UUID(item["item_id"]))
-    preparation = _pinned(snapshot)
-    # The page's own statements about the send, in the email's date format.
-    with dates.using(snapshot.configuration.parish.date_format):
-        facts = copy_facts(snapshot, preparation, administrator=_administrator(actor))
-        as_of_line = facts.as_of_line
-    _recheck(caller, service.store, actor)
-    record_view(actor, send_id, snapshot.campaign_id)
-    return ReportEmailCopy(
-        send_id=send_id,
-        report_id=preparation.definition_id,
-        campaign_id=snapshot.campaign_id,
-        name=ScheduleRevision.objects.filter(pk=preparation.revision_id)
-        .values_list("values__name", flat=True)
-        .first()
-        or "",
-        how=facts.how,
-        made_at=snapshot.created_at,
-        as_of=preparation.as_of,
-        as_of_line=as_of_line,
-        covers=facts.covers,
-        recipients=facts.recipients,
-        blocks=blocks,
-    )
-
-
-def read_copy(caller, service, send_id, *, page):
-    """``report-email copy SEND``: a saved copy, as its page reads it.
-
-    A report email send's snapshot, or a daily or weekly digest saved
-    before the conversion, read by its own page's functions
-    (``admin_digests.read_digest``; ``page`` pages a weekly report's items). An
-    id that is neither is ``not_available``.
-    """
-    from .admin_digests import read_digest
-    from .reports.digest_models import DailyDigestSnapshot
-    from .reports.weekly_models import WeeklyDigestSnapshot
-
-    def step():
-        """Admit and read a report email send's copy, if the id names one."""
-        actor = _admit(caller, service, _report_principal)
-        found = _report_copy(caller, service, actor, send_id)
-        if found is None:
-            _recheck(caller, service.store, actor)
-        return found
-
-    model = _held(step)
-    if model is not None:
-        return model
-    if DailyDigestSnapshot.objects.filter(pk=send_id).exists():
-        return read_digest(caller, service, send_id, kind="daily", page=None)
-    if WeeklyDigestSnapshot.objects.filter(pk=send_id).exists():
-        return read_digest(caller, service, send_id, kind="weekly", page=page)
-    raise NotAvailable("No such saved copy.")
-
-
-def read_render(caller, service, report_id, *, campaign_id):
-    """``report-email render REPORT``: the row's Preview, as its dialog draws it.
-
-    Administrators only, any session scope: the report compiled from
-    current data by the page's own function, in one read snapshot, then the
-    page's audit event (``report_email_previewed``). No ParishSoft data yet,
-    or a chart that cannot be drawn, is ``not_available``.
-    """
-    from .accounts.policy import Capability
-    from .campaigns.work_locks import read_transaction
-    from .reports.export_services import admit_campaign
-    from .reports.report_email_copy import recipients_by_kind
-    from .reports.report_email_list import version_user_names
-    from .reports.report_email_preview_views import _audit, draw
-
-    def step():
-        """Admit an Administrator, draw the report and recheck."""
-        actor = _admit(caller, service, _report_principal)
-        if not _administrator(actor):
-            raise PermissionError("Only Administrators preview report emails.")
-        with read_transaction():
-            system, campaign = _system(campaign_id)
-            values = _record(system, campaign.pk, report_id)["values"]
-            admit_campaign(campaign.pk, mutating=False)
-            try:
-                preview = draw(values, system, campaign)
-            except LookupError as error:
-                raise NotAvailable(str(error)) from None
-            names = version_user_names(system.active_configuration)
-            parish_id = system.active_configuration.parish.pk
-        _recheck(caller, service.store, actor, Capability.CONFIGURE)
-        _audit(actor, report_id, campaign.pk, parish_id)
-        return ReportEmailRender(
-            id=report_id,
-            campaign_id=campaign.pk,
-            name=values["name"],
-            subject=preview.subject,
-            text=preview.text,
-            as_of=preview.as_of,
-            as_of_at=preview.as_of_at.isoformat(),
-            updating=preview.updating,
-            mode=preview.mode,
-            recipients=recipients_by_kind(
-                preview.recipients, names, administrator=True
-            ),
-        )
-
-    return _held(step)
 
 
 def send_test(caller, service, report_id, *, campaign_id, request_key, context):

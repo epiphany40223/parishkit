@@ -47,11 +47,10 @@ The schedule change commands (``schedule preview`` and
 (with ``--watch``) follow (PR 4), then ``logs list`` and ``logs
 export`` (PR 8a, in ``admin_reports``), the export lifecycle (PR 8b, in
 ``admin_exports``), the aggregate report reads (PR 8c, in
-``admin_report_reads``), the digests (PR 8d, in ``admin_digests``), the
-Family-level exports (PR 8e, in ``admin_family_exports``), the Family
-portal maintenance switch (PR 7a, in ``admin_portal``), ``report
-source-form`` (in ``admin_source_form``), ``report data-to-fix`` (in
-``admin_data_to_fix``),
+``admin_report_reads``), the Family-level exports (PR 8e, in
+``admin_family_exports``), the Family portal maintenance switch (PR 7a,
+in ``admin_portal``), ``report source-form`` (in ``admin_source_form``),
+``report data-to-fix`` (in ``admin_data_to_fix``),
 ``content list``, ``content show``, ``content history``, ``content preview``
 and ``content confirm`` (PR 10, in
 ``admin_content``; their ``--edit`` mode, #1873, is the content editor's
@@ -1955,47 +1954,6 @@ def report_data_to_fix(args, preamble, runtime, context):
     return read_data_to_fix(context["caller"], runtime)
 
 
-def report_email_list(args, preamble, runtime, context):
-    """The Report emails table (#1786, delivery plan item 5)."""
-    from .admin_report_emails import read_list
-
-    return read_list(context["caller"], runtime, campaign_id=args.campaign)
-
-
-def report_email_show(args, preamble, runtime, context):
-    """One report email's values and next sends (#1786)."""
-    from .admin_report_emails import read_show
-
-    return read_show(
-        context["caller"], runtime, args.report_id, campaign_id=args.campaign
-    )
-
-
-def report_email_sends(args, preamble, runtime, context):
-    """One report email's past sends, ids and dates only (#1786)."""
-    from .admin_report_emails import read_sends
-
-    return read_sends(
-        context["caller"], runtime, args.report_id, campaign_id=args.campaign
-    )
-
-
-def report_email_copy(args, preamble, runtime, context):
-    """A saved copy's figures, never a Family's text (#1786)."""
-    from .admin_report_emails import read_copy
-
-    return read_copy(context["caller"], runtime, args.send_id, page=args.page)
-
-
-def report_email_render(args, preamble, runtime, context):
-    """One report email drawn from current data, as its Preview shows it (#2035)."""
-    from .admin_report_emails import read_render
-
-    return read_render(
-        context["caller"], runtime, args.report_id, campaign_id=args.campaign
-    )
-
-
 def report_email_send_test(args, preamble, runtime, context):
     """Send a test of one report email to the caller, as its row does (#2036)."""
     from .accounts.policy import Capability
@@ -2961,13 +2919,13 @@ def _census_edit_options(parser):
 
 
 def _report_email_options(parser):
-    """Options of ``report-email show`` and ``sends``: the campaign and report."""
+    """The campaign and report of ``report-email send-now`` and ``send-test``."""
     _schedule_options(parser)
     parser.add_argument(
         "report_id",
         type=_uuid,
         metavar="REPORT",
-        help="the report email's id, as report-email list prints it",
+        help="the report email's id, as pk-admin get report_emails shows it",
     )
 
 
@@ -2978,7 +2936,8 @@ def _report_email_preview_options(parser):
         "--expected-version",
         required=True,
         type=_digest,
-        help="the version report-email list or report-email show printed",
+        help="the configuration version: the base_digest of the Report emails "
+        "page's forms (pk-admin get report_emails)",
     )
     parser.add_argument(
         "--changes",
@@ -2988,8 +2947,8 @@ def _report_email_preview_options(parser):
             '{"operation": "create", "values": VALUES}, {"operation": "edit", '
             '"id": REPORT, "values": VALUES}, or {"operation": '
             '"pause|resume|delete|skip|unskip", "id": REPORT} (a skip or '
-            'unskip adds "sends": [SLOT, ...], the slot keys report-email '
-            "show lists, each once); VALUES holds the stored values it sets "
+            'unskip adds "sends": [SLOT, ...], the slot keys the Edit page\'s '
+            "send choices offer, each once); VALUES holds the stored values it sets "
             "(name, subject, intro_html, intro_text, recipients, schedule, "
             "as_of, blocks, content_required). Or - to read it from standard "
             "input"
@@ -3005,17 +2964,6 @@ def _report_email_confirm_options(parser):
         required=True,
         help="preview.token from report-email preview, or - for standard input",
     )
-
-
-def _report_email_copy_options(parser):
-    """Options of ``report-email copy``: the send, and a weekly report's page."""
-    parser.add_argument(
-        "send_id",
-        type=_uuid,
-        metavar="SEND",
-        help="a past send's id, as report-email sends prints it",
-    )
-    parser.add_argument("--page", help="a weekly report's page of items (default 1)")
 
 
 def _report_email_send_now_options(parser):
@@ -3665,9 +3613,9 @@ def _report_specs():
     """The report, export, digest and log commands (PR 8; 8a: the logs).
 
     PR 8b adds the export lifecycle (``admin_exports``), PR 8c the
-    aggregate report reads (``admin_report_reads``), PR 8d the digests
-    (``admin_digests``) and PR 8e the Family-level exports
-    (``admin_family_exports``).
+    aggregate report reads (``admin_report_reads``) and PR 8e the
+    Family-level exports (``admin_family_exports``); PR 8d's digest reads
+    are retired (#2780).
     """
     from .admin_census import CensusEdit, CensusReport, CensusResolve, CensusReview
     from .admin_census_export import CensusExport
@@ -3677,14 +3625,9 @@ def _report_specs():
     from .admin_limitations_export import LimitationsExport
     from .admin_report_emails import (
         ReportEmailConfirm,
-        ReportEmailCopy,
-        ReportEmailList,
         ReportEmailPreview,
-        ReportEmailRender,
         ReportEmailSendNow,
-        ReportEmailSends,
         ReportEmailSendTest,
-        ReportEmailShow,
     )
     from .admin_report_reads import (
         ComparisonReport,
@@ -3932,66 +3875,10 @@ def _report_specs():
             fresh_gated=True,
             prompts=True,
         ),
-        # Report emails (#1786, delivery plan item 5, ``admin_report_emails``):
-        # the Report emails page's table, a report's values and past sends,
-        # a saved copy (and the digests saved before the conversion), Send
-        # now and the row actions' review and Apply. They replaced the
-        # digest commands of PR 8d.
-        CommandSpec(
-            "report-email list",
-            "List the report emails, as Report emails does.",
-            report_email_list,
-            "read_only",
-            False,
-            ReportEmailList.field_names(),
-            8,
-            options=(_schedule_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "report-email show",
-            "Show one report email's values and next sends.",
-            report_email_show,
-            "read_only",
-            False,
-            ReportEmailShow.field_names(),
-            8,
-            options=(_report_email_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "report-email sends",
-            "List one report email's past sends.",
-            report_email_sends,
-            "read_only",
-            False,
-            ReportEmailSends.field_names(),
-            8,
-            options=(_report_email_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "report-email copy",
-            "Show a saved copy's figures, without Family text.",
-            report_email_copy,
-            "read_only",
-            False,
-            ReportEmailCopy.field_names(),
-            8,
-            options=(_report_email_copy_options,),
-            audit_event="report_email_viewed",
-        ),
-        CommandSpec(
-            "report-email render",
-            "Preview one report email: drawn from current data, never sent.",
-            report_email_render,
-            "read_only",
-            False,
-            ReportEmailRender.field_names(),
-            8,
-            options=(_report_email_options,),
-            audit_event="report_email_previewed",
-        ),
+        # Report emails (#1786). #2780 retired their reads; these stay while
+        # the list's Send a test to me, Send now, Pause and Resume, and New's
+        # recipients and blocks, are chosen through a script that pk-admin
+        # post cannot run.
         CommandSpec(
             "report-email send-test",
             "Send yourself a test of one report email, as its Send a test to me does.",
