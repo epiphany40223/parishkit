@@ -19,6 +19,7 @@ from parishkit.stewardship.web.refusals import (
     return_link,
 )
 
+from .admin_caller import AUTOMATION, as_caller
 from .admin_editing import editable_configuration, principal
 from .sessions import sign_in_instant
 
@@ -236,6 +237,11 @@ def withdraw(request, service, campaign_id, *, token, record=None):
         inventory = _inventory(campaign_id)
         if inventory != binding["inventory"] or inventory["blocking"]:
             raise StaleRecordError("Withdrawal work changed; review a new preview.")
+        # An automation session's irreversible notice names the campaign, as
+        # the retired go-live cancel command's did (#2780).
+        caller = as_caller(request)
+        if caller.channel == AUTOMATION:
+            caller.campaign_id = campaign_id
         created = ProductionWithdrawal.objects.create(
             **values,
             transition_id=uuid4(),
