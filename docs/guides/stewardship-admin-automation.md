@@ -1563,340 +1563,161 @@ private key" its `backup-key-opened` form. The `integration list`,
 `show`, `status`, `schedule-preview`, `backup-probe`, `dismiss`, `key
 status` and `backup-key confirm-opened` commands are retired (#2780).
 
-The commands below stay for now, because only they leave the automation
-`policy_change` notice a Slack, key or backup key change must leave (#2780):
-`integration preview` and `integration confirm` save settings and remove an
-integration (see
-[Changing integration settings](#changing-integration-settings)), the
-Finish switching commands finish switching to a new key (see
-[Following a key change and finishing the switch](#following-a-key-change-and-finishing-the-switch)),
-`integration key replace` saves a new key (see
-[Replacing a key](#replacing-a-key)), and the `integration backup-key`
-commands replace the Backup encryption key (see
-[Replacing the backup encryption key](#replacing-the-backup-encryption-key)).
-No key, key file or fingerprint is ever printed.
+Every settings change is the settings page's own form, posted with
+`pk-admin post`: Save, then its review's Apply; Remove, then its review's
+Apply; Save with a new key; Finish switching to the new key; and the
+Backup encryption key's steps. Each needs an Administrator and a full-scope
+session, and each Apply is privileged, so it is refused without `--yes`
+(exit 4) before anything is sent. A change to Slack (its settings or its
+removal), every key replacement, Finish switching and the backup key change
+also leave the automation `policy_change` notice on the Admin home page and
+alert every Administrator by email and Slack, as for other notification
+setting changes. The `integration preview`, `integration confirm`,
+`integration key finish-switching-preview`, `finish-switching` and
+`replace`, and `integration backup-key challenge`, `preview` and `confirm`
+commands are retired (#2779). No key, key file or fingerprint is ever
+printed.
 
 ### Changing integration settings
 
-`integration preview` and `integration confirm` are a settings page's
-**Save** (its review, then **Apply**) and its **Remove**. They need an
-Administrator and a full-scope session. It is a privileged action, so
-`integration confirm` asks you to type `yes` (or takes `--yes`) and leaves a notice on the Admin home
-page.
-
 ```sh
-pk-admin integration preview email --expected-version VERSION \
-    --changes '{"settings": {"reply_to": "office@example.org"}}'
-pk-admin integration confirm email --token TOKEN
-pk-admin integration preview slack --expected-version VERSION --remove
+pk-admin get integration_settings target=email --out email.json
+pk-admin post --from email.json --form integration-form \
+    reply_to=office@example.org --out review.json
+pk-admin post --from review.json --form integration-review-apply --yes
+pk-admin get integration_settings target=slack --out slack.json
+pk-admin post --from slack.json --form integration-remove --out review.json
+pk-admin post --from review.json --form integration-review-apply --yes
 ```
 
-`--changes` is a JSON document (or `-` for standard input) with a
-`settings` object: any of the page's
-fields for that integration (`delegated_email`; `sender`, `sender_name`,
-`reply_to`; `channel_id`; `target`, the Drive folder link). ParishSoft's
-only editable setting is its refresh schedule (below): its
-`organization_id` is chosen once, in setup, so it may come back unchanged,
-and another value is exit 1 (`invalid`) at
-`settings.organization_id` with the page's words ("The ParishSoft
-organization is Name (ID) and can't change after setup.",
-[#1554](https://github.com/epiphany40223/parishkit/issues/1554)). A field
-you leave out keeps its saved value; only
-`sender_name` may be null or empty, which drops the From name so mail uses
-the parish name. Keys are never accepted (they have their own steps), and
-the ParishSoft refresh schedule is kept exactly as saved unless you give
-`--refresh-schedule` (below). Slack, which its
-first key sets up, can't be set up here: the preview is exit 1 (`invalid`
-at `key`). `--remove` reviews removing Slack or Off-site backups; anything
-else, or one not set up, is `not_available`.
-
-The preview prints `version`, `target`, `name`, `removing`, `changes`
-(each `field` with its saved `before` and `after`) and `preview.token`; it
-changes nothing. The page's refusals are exit 1 (`invalid`) at
-`settings.<name>`, or at `settings` when nothing changed; a configuration
-changed since the version you gave is `stale_version`. `integration confirm`
-takes the token (or one the page made: tokens belong to you, not to the
-browser or the command line), prompts with the integration and the names
-of the settings it changes (never their values), and records a configuration request, exactly
-as the page's Apply does. It checks the Administrator role first, so a
-session whose user is no longer an Administrator is exit 1 (`denied`)
-before anything is looked up or prompted. Follow it with `config request show`; the change
-applies when the request installs. System logs records
-`admin_cmd_integration_confirm` with the request. A Slack change or removal
-also alerts every Administrator by email and Slack, as other notification
-setting changes do. Repeating the confirmation with the same token returns
-the same request and records nothing new.
-
-#### Changing the refresh schedule
-
-`integration preview parishsoft --refresh-schedule DOCUMENT` (or `-` for
-standard input) changes the ParishSoft refresh schedule, alone or with
-`--changes`. Write the schedule document (its shape is below), and preview
-it:
-
-```sh
-pk-admin integration preview parishsoft --expected-version VERSION \
-    --refresh-schedule - < schedule.json
-pk-admin integration confirm parishsoft --token TOKEN
-```
-
-The document is YAML or JSON, the rules the page's Advanced mode shows:
-
-```json
-{
-  "rules": [
-    {"kind": "full", "at": "02:00"},
-    {"kind": "full", "every": 120, "from": "08:00", "to": "18:00"}
-  ],
-  "skips": [{"from": "12:00", "to": "13:00"}],
-  "skip_around_family_emails": true
-}
-```
-
-| Member | What it holds |
-| --- | --- |
-| `rules` | Required. Each rule is `{"kind": "full", "at": "HH:MM"}`, or `{"kind": "full", "every": MINUTES, "from": "HH:MM", "to": "HH:MM"}` with `every` one of 15, 30, 60, 120, 180, 240, 360, 480 or 720. Quick updates were removed (#1147): a `"quick"` rule is refused |
-| `skips` | Optional (none when left out). Each skip is `{"at": "HH:MM"}` or `{"from": "HH:MM", "to": "HH:MM"}` (`to` itself is not skipped) |
-| `skip_around_family_emails` | Optional: `true` or `false` (not null), the page's "Skip refreshes around Family emails". Left out, it keeps its current value |
-
-Times are the parish's wall-clock times, in the zone the schedule runs in
-(the current campaign's, else the parish's), as on the page; the preview
-names it. Give each time as exactly `HH:MM` text; in YAML, quote it
-(`"12:30"`), since YAML reads an unquoted `12:30` as a number. A kind,
-time or interval that is not one of these is refused in fixed words that
-never repeat what you sent. The page's own editor checks the schedule,
-so the rules are exactly the page's: times on the quarter hour (an older
-schedule's off-quarter-hour times may be kept), refreshes at least 15
-minutes apart, at least one full refresh a day, at most 64 rules and 16
-skips. Each problem is exit 1 (`invalid`) at `refresh_schedule.rules[N]`,
-`refresh_schedule.skips[N]` or `refresh_schedule`, with the page's words.
-The schedule you were shown, posted back unchanged, is "No settings have
-changed." The editor's mode (Basic or Advanced) is saved as the page would
-save it with its toggle untouched.
-
-The preview's `schedule` holds `timezone`, `before` (the schedule as the
-page showed it), `after` and `differences`, the review page's list of
-what changes in words; it is null when the schedule does not change. The
-preview changes nothing. `integration confirm` prompts with the stored
-setting names that change (such as `refresh_rules`) and records the
-request as above; the new schedule applies when the request installs.
+The form's fields are the page's (`delegated_email`; `sender`,
+`sender_name`, `reply_to`; `channel_id`; `target`, the Drive folder link;
+the ParishSoft refresh schedule's rule rows, as in its Advanced mode). A
+field you leave out keeps its saved value. ParishSoft's organization is
+chosen once, in setup, and the page refuses another
+([#1554](https://github.com/epiphany40223/parishkit/issues/1554)). Save's
+answer is the page's review (`--text` prints its words); its Apply records
+the configuration request, exactly as the page's Apply does. Follow it with
+`config request show REQUEST_ID --watch 5`; the change applies when the
+request installs. Repeating the Apply returns the same request and records
+nothing new.
 
 ### Replacing a key
 
-`integration key replace TARGET` is a settings page's **Save** with a new
-key pasted: an API key (`parishsoft`), the mail service-account key
-(`google_workspace`) or the bot token (`slack`). It needs a full-scope
-session and an Administrator, and
-always asks before it does anything. The key is never an argument: the
-wrapper reads it from a file or from standard input and sends it to the
+A settings page's Save with a new key pasted (an API key for `parishsoft`,
+the mail service-account key for `google_workspace`, the bot token for
+`slack`) is `post` of the settings form with the key in its `candidate`
+field, given only with `--secret`:
+
+```sh
+pk-admin get integration_settings target=slack --out slack.json
+pk-admin post --from slack.json --form integration-form \
+    --secret candidate=$HOME/slack-token --yes   # a private file
+pk-admin post --from slack.json --form integration-form \
+    --secret candidate=- --yes                   # paste, then Ctrl-D
+```
+
+The key is never an argument: the wrapper reads it and sends it to the
 command on its own line after the session preamble, so it never appears in
 the process list, shell history, the command's output, System logs or the
 audit trail, and never in the wrapper's work directory.
 
-```sh
-# VERSION: the settings page's base_digest (pk-admin get integration_settings)
-pk-admin integration key replace slack --expected-version VERSION \
-    --secret-file ~/slack-token                # prompts at the terminal
-pk-admin integration key replace slack --expected-version VERSION \
-    --secret-stdin                             # paste, then Ctrl-D, then yes
-```
-
-- `--secret-file PATH` reads a regular file you own with no group or other
-  permissions (`chmod 600`), at most 128 KiB. A symbolic link, a FIFO, a
-  larger file or a file others may read is refused (exit 2) before
-  anything runs. Delete the file once the change is done. Keep it in a
+- `--secret candidate=PATH` reads a regular file you own with no group or
+  other permissions (`chmod 600`), at most 128 KiB. A symbolic link, a
+  FIFO, a larger file or a file others may read is refused (exit 2) before
+  anything runs. Delete the file once the change is done, and keep it in a
   directory only you can write to (your home directory, or one made with
-  `mkdir -m 700`): the shell cannot refuse a symbolic link that someone
-  swaps in at the instant between the wrapper's checks and its open. What
-  it reads must still be your own private regular file, but a private
-  directory leaves no such instant to anyone else.
-- `--secret-stdin` at a terminal turns echo off, so the key is not shown,
-  and reads until you press Ctrl-D at the start of a line (twice in the
-  middle of one); a multi-line Google Workspace JSON key can be pasted
-  whole. Echo comes back for the prompt's answer. If the command ends
-  before it reads the key (Staff is `denied`, the session has ended, the
-  web container is down), or what you paste is longer than 128 KiB,
-  `pk-admin` says so, keeps echo off and waits: finish the paste and press
-  Ctrl-D, and what you pasted is discarded, never left for your shell to
-  run or keep in its history (`pgrep`, which every run needs, finds the
-  reader that waits at your terminal so it can be stopped). A terminal
-  takes at most 1024 bytes on one line on macOS (4096 on Linux), and a
-  Google Workspace JSON key's `private_key` line is longer, so on a Mac
-  give that key with `--secret-file`. From a pipe it needs
-  `--yes`, because standard input then holds only the key, so read the
-  settings page first. Never pipe a key from `echo` or a
-  variable: the value would stay in shell history or the process list.
-  Piping from a password manager's command (`pass show slack | ...`) is
-  fine.
-- `--changes JSON` saves settings with the key, in `integration preview`'s
-  shape (`{"settings": {"channel_id": "C0123ABC"}}`): for example the
-  channel that sets Slack up with its first token. The ParishSoft
-  organization never changes this way (see above). It is literal JSON, never
-  `-`, since standard input carries the key. A refresh schedule change is
-  refused with a key, as on the page: change it first.
+  `mkdir -m 700`): the shell cannot refuse a symbolic link swapped in at the
+  instant between the wrapper's checks and its open.
+- `--secret candidate=-` at a terminal turns echo off, so the key is not
+  shown, and reads until you press Ctrl-D at the start of a line (twice in
+  the middle of one). If the command ends before it reads the key (Staff is
+  `denied`, the session has ended, the web container is down), or what you
+  paste is longer than 128 KiB, `pk-admin` says so, keeps echo off and
+  waits: finish the paste and press Ctrl-D, and what you pasted is
+  discarded. A terminal takes at most 1024 bytes on one line on macOS (4096
+  on Linux), and a Google Workspace JSON key's `private_key` line is
+  longer, so on a Mac give that key as a file. Never pipe a key from `echo`
+  or a variable; piping from a password manager's command is fine.
 
-The prompt names the integration, whether this sets it up or replaces its
-key, and the settings saved with it (never their values). Then the key is
-sealed for the integration's own installer and staged exactly as from the
-page; the installer checks it with the provider, installs it, and the
-configuration switches to it. If the check fails, nothing changes and the
-current key stays in use. The command prints `version`, `target`, `name`,
-`setup`, `changes`, `key_request_id` and `request` (the configuration
-request that switches to the key); follow the key change with
-`pk-admin get integration_settings target=TARGET --watch 5`.
-It records the page's own events, the privileged command's event and notice,
-`admin_cmd_integration_key_replace` and a `policy_change` notice for every
-Administrator.
-
-Refusals: Staff is exit 1 (`denied`) before the key is read; another
-version is `stale_version` (read the settings page again); a key change
-for the integration still running is `not_available` (wait for it, or
-follow its status line); a refused setting is `invalid` at
-`settings.NAME`, and an empty key, one that is not UTF-8, is too long or is
-in the wrong format at `key`, never quoting it. Each run is a new key
-change: if the outcome is unknown (exit 6), read the named request with
-`config request show` and the key change's status line before you try
-again.
+Settings saved with the key (Slack's `channel_id` when its first token
+sets it up) are more `NAME=VALUE` items. The key is sealed for the
+integration's own installer and staged exactly as from the page; the
+installer checks it with the provider, installs it, and the configuration
+switches to it. If the check fails, nothing changes and the current key
+stays in use. Follow it with `pk-admin get integration_settings
+target=TARGET --watch 5`, which ends once the key change is no longer
+running. A key change for the integration still running is refused. Each
+post is a new key change: if the outcome is unknown (exit 6), read the
+settings page's key change line before you try again.
 
 ### Replacing the backup encryption key
 
-The `integration backup-key` commands are the **Backup encryption key**
-page's three steps, in the same order and with the same checks as the
-page and the backup runbook's "Replacing the key". They need a full-scope
-session and an Administrator.
-The parish's trusted key maker makes the new key pair with `openssl`
+The **Backup encryption key** page's three steps, in the same order and
+with the same checks as the page and the backup runbook's "Replacing the
+key". The parish's trusted key maker makes the new key pair with `openssl`
 (version 3.5 or newer) on their own computer first (the backup runbook's
-[Making the pair](stewardship-backup-runbook.md#making-the-pair)). Copy
-its public key file, `stewardship-backup.pub`, as it is, to a file you own
-with mode 600 where you run `pk-admin`; never give this server the private
-key.
+[Making the pair](stewardship-backup-runbook.md#making-the-pair)). Copy its
+public key file, `stewardship-backup.pub`, as it is, to a file you own with
+mode 600 where you run `pk-admin`; never give this server the private key.
 
 ```sh
 chmod 600 ~/stewardship-backup.pub   # openssl writes it as 644
-pk-admin integration backup-key challenge --public-key-file ~/stewardship-backup.pub
-# on the computer that holds the key, in the key folder: paste the printed
-# command for that computer without pressing Enter, copy the challenge
-# (never paste it anywhere: the command reads it from the clipboard), then
-# press Enter; the command prints a code of 16 hexadecimal digits
-pk-admin integration backup-key preview --intent INTENT --code-stdin
-                                    # type the code, then Ctrl-D (not shown)
-pk-admin integration backup-key confirm --token TOKEN   # prompts
+pk-admin post integration_settings --arg target=backup_key \
+    --form backup-key-form --secret public_key=$HOME/stewardship-backup.pub \
+    --out step.json
+jq -r '.outputs[] | select(.name == "challenge") | .value' step.json
+# on the computer that holds the key, run the page's command for it with
+# that challenge; it prints a code of 16 hexadecimal digits
+pk-admin post --from step.json --form backup-key-proof --secret code=- \
+    --out review.json               # type the code, then Ctrl-D (not shown)
+pk-admin post --from review.json --form backup-key-review-apply --yes
 ```
 
-- `challenge` reads the public key from the file, as `--secret-file`
-  reads a key (a private regular file; it sends at most 16,384 bytes of
-  it, so the command sees a mistaken private key whole), and sends it to
-  the command on its own line, never as an argument. It refuses a private
-  key first, on this computer before anything is sent (any file that
-  contains `PRIVATE KEY`); the command then refuses a private key's bare
+- The public key is read from its file only, as a key file is (at most
+  16,384 bytes of it are sent, so the command sees a mistaken private key
+  whole). A file that contains `PRIVATE KEY` is refused on this computer
+  before anything is sent; the page then refuses a private key's bare
   base64, a text that is not one admitted public key, and the key already
-  in use, in the page's words. It prints `version`, `current` (the key in use
-  as the page's "Key in use" shows it: `source`, `fingerprint` and, for
-  the installed key, `backup_at`), `fingerprint` (the new key's: compare it
-  with the one recorded when the pair was made), `challenge` (an ML-KEM-1024
-  encapsulation to the new key, one line of 2,092 characters), `commands`
-  (the four fixed openssl commands, `macos`, `macos_file`, `git_bash` and
-  `file`, the same characters as the page and the backup runbook's
-  [proof commands](stewardship-backup-runbook.md#the-proof-commands):
-  `macos` and `git_bash` read the clipboard, `macos_file` and `file` read the
-  challenge saved as `challenge.txt` in the key folder, and the two Mac
-  commands name Homebrew's `openssl`) and `intent`, which `preview` takes
-  within fifteen minutes. It records nothing. For the file commands,
-  `jq -r .challenge` prints the line to save.
-- `preview` takes the intent and the code `openssl` printed, from
-  `--code-file PATH` or `--code-stdin` (echo off at a terminal; piped, it
-  needs no `--yes`, as nothing prompts). The code is read as the page
-  reads it: 16 hexadecimal digits, in any case, with spaces or dashes
-  ignored. A refused code is `invalid` at `code`, and the same intent may be
-  tried again: `code_format` is not 16 hexadecimal digits;
-  `code_openssl_failed` is `b8d98e8c7a91e8a1`, which the commands print when
-  `openssl` failed (its error is above the code); and `code_mismatch` means
-  the private key is not the pair of the public key (`openssl` prints no
-  error for a wrong key) or the challenge changed while it was copied. An
-  expired intent, or one made before the
-  settings changed, is `stale_version`: start again with `challenge`. It
-  prints `version`, `changes` (the fingerprint `before`, null when the
-  key in use is not known yet, and `after`) and `preview.token`. It
-  records nothing.
-- `confirm` prompts with both fingerprints and what the change means,
-  then makes the page's configuration request; `--yes` answers the
-  prompt, and `--token -` needs it. It records the privileged command's
-  event and notice, `admin_cmd_integration_backup_key_confirm` and a `policy_change`
-  notice. Once the configuration installer applies it, every
-  Administrator is told by the page's `backup_key_replaced` security
-  event, and the next backup is sealed to the new key. It prints
-  `created` and `request`; follow the request with
-  `config request show REQUEST_ID --watch 5`. Keep the old private key
-  until every backup sealed to it has been deleted by retention, and open
-  the next backup with the new private key, as the restore drill does (see
-  the backup runbook's
+  in use, in its words. The step's document holds the challenge in
+  `outputs` and the page's four fixed openssl commands (the backup
+  runbook's [proof commands](stewardship-backup-runbook.md#the-proof-commands)).
+- The code is read as the page reads it: 16 hexadecimal digits, in any
+  case, with spaces or dashes ignored. A refused code is refused at `code`,
+  and the same step may be tried again. An expired step, or one made
+  before the settings changed, is refused: start again.
+- The review shows both fingerprints; its Apply makes the page's
+  configuration request. Once the configuration installer applies it,
+  every Administrator is told by the page's `backup_key_replaced` security
+  event, and the next backup is sealed to the new key. Keep the old private
+  key until every backup sealed to it has been deleted by retention, and
+  open the next backup with the new private key (see the backup runbook's
   [Replacing the key](stewardship-backup-runbook.md#replacing-the-key)).
 
-Staff is exit 1 (`denied`) before the public key or the code is read, and
-a read-only session is refused. No private key, code or pasted text is ever
-printed or recorded.
+No private key, code or pasted text is ever printed or recorded.
 
 ### Following a key change and finishing the switch
 
-A new key (API key, service-account key or bot token) is pasted on the
-integration's settings page or given to `integration key replace` (see
-[Replacing a key](#replacing-a-key)). Follow it with `pk-admin get
-integration_settings target=TARGET --watch 5`; the settings page's key
-change line says when **Finish switching to the new key** is needed.
+When a new key is installed but switching to it did not finish (the
+settings page's key change line says so), the integration is stopped until
+an Administrator finishes the switch. The settings page then offers
+**Finish switching to the new key**: post that form, read its review (the
+settings saved with the key that the switch also applies), then post the
+review's Apply with `--yes`:
 
 ```sh
-pk-admin integration key finish-switching-preview parishsoft
-pk-admin integration key finish-switching-preview parishsoft \
-    | jq -r .result.preview.token \
-    | pk-admin integration key finish-switching parishsoft --token - --yes
+pk-admin get integration_settings target=parishsoft --out page.json
+jq -r '.forms[] | select(.hidden.action == "finish") | .id' page.json
+pk-admin post --from page.json --form FINISH_FORM_ID --out review.json
+jq -r '.forms[] | select(.hidden.request_id) | .id' review.json
+pk-admin post --from review.json --form APPLY_FORM_ID --yes
 ```
 
-The first preview is the review to read; the pipeline takes a fresh
-token straight through, so no file holds a usable token until it expires.
-The pipeline confirms that fresh preview, not the one you read: if the key
-change or the settings may have changed in between, read the review again.
-To confirm exactly the token you read, keep the review in a shell variable
-instead of a file:
-
-```sh
-review="$(pk-admin integration key finish-switching-preview parishsoft)"
-printf '%s\n' "$review"
-printf '%s' "$review" | jq -r .result.preview.token \
-    | pk-admin integration key finish-switching parishsoft --token - --yes
-```
-
-When the new key is installed but switching to it did not finish (the
-settings page's key change line is `unselected`), the integration is
-stopped until an Administrator finishes the switch. `integration key
-finish-switching-preview` is that page's review: it needs a full-scope
-session and an Administrator and prints `version`, `target`, `name`,
-`request_id`, `changes` (the settings saved with the key that the switch
-also applies, each `field`, `before` and `after`) and `preview.token`. It
-changes nothing. When nothing waits to be switched to it is exit 1
-(`not_available`); when the key was saved with a different ParishSoft
-organization than the loaded data's it is exit 1 (`invalid`) at
-`organization_id`, with the page's words ("The ParishSoft organization is
-Name (ID) and can't change after setup."). `integration key
-finish-switching` takes that token, preferably on standard input
-(`--token -`, as above) so it stays out of the argument list and shell
-history, or one the page signed for you. Standard input then carries the
-token, so `--yes` stands in for the prompt: read the review first. The
-token is the page's own signed (not encrypted) binding: like the page's
-hidden form field, it includes the new key's fingerprint, though no output
-field prints one. Given on the command line, the token is confirmed after
-a prompt naming the integration and the settings it also changes. Either
-way the command records the configuration request as the page's button
-does, with `admin_cmd_integration_key_finish_switching`, the
-privileged command's event and notice and a `policy_change` notice for every
-Administrator. A token for an earlier key change is exit 1 (`invalid`),
-including a repeat of an applied token after a newer key change started;
-an expired one, or one whose key is no longer current, is `stale_version`:
-review again. If the loaded ParishSoft organization changed meanwhile, the
-confirmation is exit 1 (`invalid`) at `organization_id`, where the page
-shows its refusal page. Neither command prints a key. Like `integration
-confirm`, `integration key finish-switching` checks the Administrator role
-first: a session whose user is no longer an Administrator is exit 1
-(`denied`) before any lookup or prompt.
+The review's signed token is the page's own binding (not encrypted): like
+the page's hidden form field it includes the new key's fingerprint, so keep
+`review.json` private and delete it once used. A switch that would change
+the loaded ParishSoft organization is refused with the page's words.
+Repeating the Apply returns the same request and records nothing new.
 
 ## Past campaigns
 
@@ -3319,12 +3140,23 @@ preview-upgrade`, since every deployment past initial setup holds users
 and the operator's `pk-stewardship upgrade-users --preview` keeps that
 preview ([users upgrade](../specs/stewardship/operations/spec.md#users-upgrade-from-sign-in-rules)).
 
-`users preview` and `users confirm` stay for now, because only they leave
-the automation `policy_change` notice of a high-impact change (granting
-Administrator, or demoting or deleting an Administrator). They review and
-apply a change to the users as the Portal users page does; both need a
-full-scope session. `--expected-version` is the users page's
-`base_digest`.
+New user and Edit user are their pages' forms: `get user_new` (or `get
+user_edit user_id=ID`) to a file, `post --from` it `--form
+user-entry-form` with `email=`, `name=` and `role=` (`administrator`,
+`staff` or `ministry_leader`), then its review's `user-review-apply`. A
+deletable row of the users table has its own Delete form,
+`user-delete-ID`, posted with `--table users --row N` and `--yes`
+(the reader's own row and the only Administrator's have none). Each is
+the page's own configuration request; a change that grants Administrator,
+or demotes or deletes an Administrator, also leaves the automation
+`policy_change` notice and alerts every Administrator. The `users
+preview` and `users confirm` commands are retired (#2779).
+
+```sh
+pk-admin get users --out users.json
+pk-admin post --from users.json --table users --row 3 \
+    --form user-delete-ID --yes
+```
 
 ## Ministry follow-up
 
