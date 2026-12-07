@@ -37,8 +37,6 @@ interface" and "In-process dispatch" say:
 Every route in the admin route set declares whether it shows personal
 data (``PERSONAL`` and ``NOT_PERSONAL``); a personal-data page is read only
 to an ``--out`` file.
-(System health's previews still call the recording privileged check, which
-asks a preview for --yes.)
 
 - **Files and watching.** ``--secret`` reaches only the fields
   ``secret_fields`` declares, under the host wrapper's tags and limits; a

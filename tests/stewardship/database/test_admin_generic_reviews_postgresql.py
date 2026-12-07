@@ -8,10 +8,14 @@ Apply form applies it, with ``--yes`` where the form is marked. Covered
 here: Parish settings (a settings page), the Backup encryption key change
 (its challenge read from the page document's ``outputs``), Start go-live
 (irreversible, so its notice and incident are recorded for the automation
-session) and Update ParishSoft's confirmation (a fake ParishSoft). A page
-download that the System logs' Export form posts is saved with ``post
---out``. Process admission is replaced by the test's own Django assembly;
-everything after it is real (AUTO-R-009, 010, 011, 016, 017, 018).
+session; its passed Check carries between invocations as the session's
+view state), Update ParishSoft's confirmation (a fake ParishSoft) and
+System health's Take a backup now (a preview needs no ``--yes``; Apply
+answers in place and reads as saved). A page download that the System
+logs' Export form posts is saved with ``post --out``. Process admission is
+replaced by the test's own Django assembly; everything after it is real
+(AUTO-R-009, 010, 011, 016, 017, 018). Every answer's Apply is paired with
+its dialog in test_review_apply_pairs.py.
 """
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
@@ -33,6 +37,7 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
+from parishkit.stewardship.jobs.backup_models import BackupRequest
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.responses import publication_tasks as tasks
 from parishkit.stewardship.responses.models import PublicationConfirmation
@@ -468,3 +473,56 @@ def test_update_parishsoft_checks_reviews_and_confirms_through_post(
     (update,) = TaskRun.objects.filter(task_type=tasks.PUBLICATION_TASK_TYPE)
     assert world.execute(update.pk)
     assert len(world.gateway.writes) == 1
+
+
+def test_system_health_previews_without_yes_and_its_apply_reads_saved(
+    scheduled, monkeypatch, tmp_path
+):
+    """Take a backup now's preview changes nothing, so it needs no --yes;
+    its review offers the Apply form, marked privileged; Apply answers in
+    place with 200 and its outcome marker reads saved (#2779 slice 2e)."""
+    login, service, _ = scheduled.arguments
+    run = runner(service, monkeypatch, tmp_path, scheduled.ring)
+    secret = approved(service, login)
+
+    code, payload, summary = out(run, "get", "system_health", secret=secret)
+    assert code == 0, summary
+    page = json.loads(payload)
+    assert form(page, "preview")["hidden"] == {"action": "preview"}
+    code, payload, summary = out(
+        run, "post", "system_health", "--form", "preview", secret=secret
+    )
+    # Before #2779 slice 2e the preview called the recording privileged
+    # check, which refused it without --yes.
+    assert code == 0, summary
+    review = json.loads(payload)
+    assert review["outcome"]["result"] == "none"
+    assert not BackupRequest.objects.exists() and not notices("fresh_gated")
+    apply = form(review, "backup-review-apply")
+    # The same address and action the page's dialog posts its Apply with.
+    dialog = form(page, "backup-review-apply")
+    assert apply["target"] == dialog["target"]
+    assert apply["hidden"]["action"] == dialog["hidden"]["action"] == "confirm"
+    assert apply["confirm"] == "privileged" and apply["hidden"]["key"]
+    saved = run.save(review, "backup-review")
+    code, payload, summary = out(
+        run, "post", "--from", saved, "--form", "backup-review-apply", secret=secret
+    )
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
+    assert not BackupRequest.objects.exists()
+    code, payload, summary = out(
+        run,
+        "post",
+        "--from",
+        saved,
+        "--form",
+        "backup-review-apply",
+        "--yes",
+        secret=secret,
+    )
+    assert code == 0, summary
+    # Applied in place with 200: the answer's outcome marker reads saved.
+    assert summary["outcome"]["result"] == "saved", summary
+    [request] = BackupRequest.objects.all()
+    assert str(request.pk) == apply["hidden"]["key"]
+    assert notices("fresh_gated") == 1
