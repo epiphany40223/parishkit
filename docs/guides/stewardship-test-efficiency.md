@@ -307,6 +307,30 @@ coverage instead (`parishkit.stewardship.quality_select`):
   changed file, unless the change touches the grants registry or
   provisioning (`src/*grants*.py`, `src/*provisioning*.py`). Schema and
   migration changes already run the whole group.
+- A test that restores a
+  [prepared database snapshot](stewardship-database-tests.md#prepared-database-snapshots)
+  never runs the setup code that built it, so coverage credits that code
+  only to the test that built the snapshot
+  ([#2742](https://github.com/epiphany40223/parishkit/issues/2742)). Each
+  partition therefore records every successful snapshot freeze and restore
+  (a fallback build records nothing), with the
+  key and the test phase's coverage context, in `snapshot-use.jsonl` beside
+  its `tests.json`. The shard runner creates that file before the run, so
+  it exists even when empty, and records its digest in the partition
+  receipt. A baseline part never records: a snapshot requested there stops
+  the run. When the gate builds the map, every file the building phase
+  executed is also credited to each test that used that snapshot, in any
+  partition, and so is every file the builder's earlier phases executed
+  (setup for a build in the test body; setup and the body for a build in
+  teardown), because the snapshot holds their database state too. Later
+  phases do not count at first, so the body of a test that built in setup
+  stays its own. Chains are then followed by test, in any phase: once a
+  test's use of one snapshot is credited, so is every snapshot that test
+  built, for example in its body on top of a restore in setup. Any record
+  the map cannot trust (missing or not matching its receipt, malformed, a
+  test outside the collection, a key restored but never built, a building
+  phase with no coverage at all) leaves the map out, so the next `affected`
+  runs run the whole group.
 
 The whole group runs, unselected, whenever the selection cannot be trusted:
 no usable map (none found, an expired artifact, an unfetchable commit, a

@@ -323,6 +323,13 @@ cache needs the same before a fixture that relies on it is converted. Each
 session drops its snapshot databases (`pkt_snap_*`) at the end, and any left by
 an interrupted session at the start.
 
+In a CI partition every successful `freeze` and `restore` is recorded for the
+[database test selection](stewardship-test-efficiency.md#database-test-selection)
+map, which credits the files of the building test phase, and of that test's
+earlier phases, to every test that restored the snapshot. A fallback build
+is not a use and records nothing. Build in a fixture: a build in a test body
+would also credit that whole body to every restoring test.
+
 ## Foundation boundaries
 
 The initial records establish storage contracts, not usable authentication.
