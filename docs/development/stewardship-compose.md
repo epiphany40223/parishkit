@@ -239,6 +239,13 @@ individually to exclude local operational artifacts. Dedicated specification,
 plan, and deployment fixture trees are mounted as directories; never store
 credentials or operational output in those trees.
 
+A test that reads a checkout file outside these mounts passes on the host and
+fails only in the image. `tests/stewardship/test_compose_mounts_cover_reads.py`
+catches that statically in the ordinary host run, in a second or two and
+without Docker: it resolves the checkout paths the in-image tests name and
+fails with the mount to add for each one neither a mount nor an image copy
+covers (#2823). It is a heuristic; the in-image run stays the full check.
+
 The opt-in lifecycle check below passes each image test by its node ID with
 `--require-no-skips` and compares the run's collection manifest with
 `IMAGE_TESTS`, so a skipped, missing, extra or repeated test fails. Collection
