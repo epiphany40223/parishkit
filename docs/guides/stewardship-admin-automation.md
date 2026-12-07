@@ -133,6 +133,59 @@ successful `logout`, when `login wait` reports `pairing_expired`, and when a
 name may be wrong, or a database restore may be under way. Exit 127 means
 `docker`, or `pk-stewardship` in the web container, was not found.
 
+## Pages and forms: `pages`, `get`, `post` and `help`
+
+The generic interface reaches every Admin page the way a person does, with
+no command per page; the per-page commands in the rest of this guide are
+deprecated and go with
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780). The rules
+are the [admin automation specification](../specs/automation/spec.md)'s;
+Stewardship's choices are in
+[its specification](../specs/stewardship/admin-automation/spec.md#generic-interface).
+
+```sh
+pk-admin pages --search pause
+pk-admin get delivery_control > controls.json
+pk-admin post --from controls.json --form preview_pause reason=- < reason.txt
+pk-admin post --from preview.json --form confirm --yes
+pk-admin get configuration_request request_id=ID --watch 5
+pk-admin get mail_queue --out queue.json
+pk-admin get report_export_download request_id=ID --out export.xlsx
+pk-admin post integration_settings --arg target=slack --form save \
+    --secret candidate=slack.key
+```
+
+- **Reading.** `get PAGE` prints the page as one JSON document (schema
+  `pk-page/1`): its notices, tables, links and forms, each form with
+  everything needed to submit it. `--html` or `--text` prints the rendered
+  page instead, for debugging, with every token and secret masked.
+- **Submitting.** `post` submits a form exactly as the page offers it:
+  `--from FILE` takes it from a saved document, `FIELD=VALUE` gives what a
+  person would type or choose, and `FIELD=-` reads one value from standard
+  input. A form that asks for confirmation needs `--yes` (exit 4 without
+  it); the response is the page the form lands on, with its outcome.
+- **Files.** The wrapper reads every file you name and sends it to the
+  command, which never sees the path: `--from FILE`, `FIELD=@PATH` (an
+  upload: a regular file of at most 32 MiB) and `--secret FIELD=PATH|-`.
+- **Secrets.** The integration key (`candidate`) and the Backup encryption
+  key change's public key (`public_key`) and proof code (`code`) are given
+  only with `--secret`, read as the key options are: a private file of
+  yours (mode 0600 or stricter), or standard input with echo off at a
+  terminal. The public key is read from its file only, and a file that
+  holds a `PRIVATE KEY` is refused before anything is sent.
+- **`--out FILE`.** Writes the document, the rendered page or a download (a
+  page whose `kind` is `file` in `pages`) to a new owner-only file, never
+  overwriting one; a plain name goes in the export directory. The file is
+  checked against the size and SHA-256 the command reports, and only its
+  path, size and `sha256` are printed. A page that shows Family-level
+  personal data is read only this way, and only from a full-scope session;
+  delete the file once used.
+- **`--watch SECONDS`.** Re-reads a page that updates itself (2 to 300
+  seconds apart) and prints one document per read until it settles (exit
+  0), `--timeout` passes (default and most, three hours; exit 7) or you
+  press Ctrl-C (exit 7 inside the container, 130 from the wrapper). Its
+  later reads are passive, as the page's own are.
+
 ## Ending sessions
 
 - `pk-admin logout` ends the session and deletes its file. If another
