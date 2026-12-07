@@ -258,6 +258,7 @@ NOT_PERSONAL = frozenset(
         "source_refresh",
         "campaign_load_status",
         "configuration_request",
+        "configuration_request_cancel",
         # Mail controls, counts and report email settings.
         "mail_root",
         "delivery_control",
