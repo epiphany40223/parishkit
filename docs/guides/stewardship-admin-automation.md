@@ -545,7 +545,7 @@ The document is JSON with two optional members:
 
 | Entry | Members |
 | --- | --- |
-| Change a saved schedule | `id` (from `schedule show`) and any of `date` and `time` (in the campaign's time zone, as for adding one) and `template_version`. `weekday` may be given only as `null`: no schedule has a day of the week since the weekly digests were retired, so any other value is exit 1 (`invalid`) naming that schedule's `weekday` ([#2102](https://github.com/epiphany40223/parishkit/issues/2102)). Members you leave out keep their values. Its `kind` cannot change, so it may not be given. A report email's sends are skipped and changed with `report-email preview` instead ([#1786](https://github.com/epiphany40223/parishkit/issues/1786)). |
+| Change a saved schedule | `id` (from `schedule show`) and any of `date` and `time` (in the campaign's time zone, as for adding one) and `template_version`. `weekday` may be given only as `null`: no schedule has a day of the week since the weekly digests were retired, so any other value is exit 1 (`invalid`) naming that schedule's `weekday` ([#2102](https://github.com/epiphany40223/parishkit/issues/2102)). Members you leave out keep their values. Its `kind` cannot change, so it may not be given. A report email's sends are skipped and changed on its Edit page instead ([Report emails](#report-emails), [#1786](https://github.com/epiphany40223/parishkit/issues/1786)). |
 | Remove a saved schedule | `id` and `"delete": true`, nothing else. |
 | Add a schedule | `kind` (`initial` or `reminder`; report emails replaced the digests, so no `daily_digest` or `weekly_digest` can be added, [#1786](https://github.com/epiphany40223/parishkit/issues/1786)) and the members its kind needs: `date`, and `time` (in the campaign's time zone, or in the new one when `window` changes `timezone` in the same document; the Admin portal takes times in your computer's zone instead) and `template_version`. A `time` may be written in any form the page accepts, such as `09:00:00`, `9:00`, `9am` or `21:00`, and is stored as `HH:MM:SS`. |
 | Add repeating reminders | `repeat` (the rule below), `time` and `template_version`, as for one reminder, and nothing else. It adds one ordinary reminder per date the rule gives, as if you listed each one. Every date must fit: unlike the page, which leaves out a date that does not fit, the command refuses the whole change. A problem with one date alone, such as a date after the campaign closes, names that date; a conflict between schedules, such as a date at the same moment as a saved reminder or not after the initial invitation, comes back as a plain `schedules` error, as for reminders listed one by one. A rule that gives no dates or more than 30, or skips a month, is exit 1 (`invalid`). The rule itself is not saved unless you add `"remember": true`, which also saves it as a reminder series holding exactly the reminders this repeat adds, so later changes can treat them as one. The reminders are the same either way, and they send as ordinary reminders. |
@@ -1604,7 +1604,7 @@ page (exit 1, `stale_version`).
 
 Every command for a privileged (fresh-gated) action, and every command
 whose page asks you to type a value or tick an acknowledgement, asks at a
-prompt before it acts, for example `report-email send-now`; the catalog's
+prompt before it acts, for example `export archive`; the catalog's
 `prompts` flag names every one. The command writes what it is about to do
 to standard error and waits for `yes`, or for the page's typed value.
 Anything else, or the end of input, changes nothing and exits 4
@@ -2211,10 +2211,11 @@ Administrator's, is exit 1 (`invalid`).
 
 The **Mail › Report emails** page
 ([report emails](../specs/stewardship/report-emails/spec.md#command-line))
-lists the campaign's report emails, their past sends and saved copies.
-Its reads run through `get`, and the row's Preview through `post`; the
-`report-email list`, `show`, `sends`, `copy` and `render` commands are
-retired ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)):
+lists the campaign's report emails, their past sends and saved copies, with
+each report's row actions; **New report email** and a report's Edit page
+add and change them. Every one runs through `get` and `post`; the
+`report-email` commands are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)):
 
 ```sh
 pk-admin get report_emails > reports.json
@@ -2234,56 +2235,94 @@ row's does; a saved copy records `report_email_viewed`. The list re-reads
 itself in a browser but shows no running work, so `--watch` reads it once:
 read it again to see a change.
 
-The list's Send a test to me, Send now, Pause and Resume name their report
-through the page's script (the row's button opens a dialog with the
-report's id), and New's recipients and blocks and the editor's time zone
-are filled in by its script too, so `post` cannot submit them yet. Until
-it can, these commands stay:
+### The list's row actions
+
+Each row action is a submitter of one of the list's forms, its value the
+report's id, so `--submit report=REPORT` chooses the row. A row that cannot
+take an action now offers no submitter for it (for example Pause on a
+paused report: exit 2, no such submitter).
 
 ```sh
-pk-admin report-email send-test REPORT [--request-key KEY]
-pk-admin report-email send-now REPORT --yes [--request-key KEY]
-pk-admin report-email preview --expected-version VERSION --changes FILE|-
-pk-admin report-email confirm --token TOKEN|-
+pk-admin get report_emails > reports.json
+pk-admin post --from reports.json --form report-test --submit report=REPORT
+pk-admin post --from reports.json --form report-send-now-REPORT --yes
+pk-admin post --from reports.json --form report-pause --submit report=REPORT
+pk-admin post --from reports.json --form report-resume --submit report=REPORT
+pk-admin post --from reports.json --form report-delete \
+    --submit report=REPORT --yes
+pk-admin get configuration_request request_id=ID --watch 5
 ```
 
-- `send-test REPORT` is the row's Send a test to me (#2036): the report as
-  its Preview draws it now, sent only to you (in Testing, to the Testing
-  recipient), labeled test in its subject and first line, never a send of
-  the report. A repeated `--request-key` returns the same test, with
-  `created` false; without one, a new key is made and written to standard
-  error first. It prints `id`, `report_id`, `created`, the labeled
-  `subject`, `updating`, `recipient` (`self` or `testing`) and `task`,
-  which makes its message; the message is then on Sent mail (`pk-admin
-  get deliveries purpose=admin_report_test --out sent.json`).
-  Administrators only, full scope. While a test of the report is still on
-  its way to you it is exit 1 (`stale_version`); before any ParishSoft
-  data, while the figures are being updated, while Production mail is
-  paused or for an archived campaign it is exit 1 (`not_available`). It
-  records `report_email_test_sent`.
-- `send-now REPORT` is the row's Send now: it asks the dialog's question
-  at the [confirmation prompt](#confirmations), or takes `--yes`, takes
-  `--request-key` as `send-test` does, and prints `created`,
-  `request_key`, `report_id` and `task`. While another send of the report
-  is being prepared or delivered, or the report changed, it is exit 1
-  (`stale_version`). It records `report_email_manual_requested` and
-  `admin_cmd_report_email_send_now`.
-- `preview` reviews a change document, `{"changes": [{"operation":
-  "pause"|"resume"|"delete"|"skip"|"unskip", "id": REPORT}]}`, against
-  `--expected-version` (the configuration version: the `base_digest`
-  hidden in the Report emails page's forms), and prints its token;
-  `confirm` applies it as a configuration request, recording
-  `admin_cmd_report_email_confirm`. A `skip` or `unskip` adds `"sends":
-  [SLOT, ...]`, one to fifty slot keys, each once: a skip names sends
-  still ahead (the choices of the Edit page's `send` field), an unskip
-  skipped sends still ahead, which then send again. Each send is checked
-  on its own and one refused send refuses the whole change; `confirm` is
-  refused once any reviewed send's time has passed. A `create` or `edit`
-  entry holds the report's `values` in the
-  [stored form](../specs/stewardship/report-emails/spec.md#stored-form).
-  A send in progress or uncertain blocks a change (no token).
+- **Send a test to me** (`report-test`, #2036) sends the report as its
+  Preview draws it now, only to you (in Testing, to the Testing recipient),
+  labeled test in its subject and first line, never a send of the report.
+  It reads as `saved` and lands on the list; the message is then on Sent
+  mail (`pk-admin get deliveries purpose=admin_report_test --out
+  sent.json`). While a test of the report is still on its way to you it is
+  refused (`stale_version`); before any ParishSoft data, while the figures
+  are being updated, while Production mail is paused or for an archived
+  campaign it is refused (`not_available`). It records
+  `report_email_test_sent`.
+- **Send now** has one form per report, `report-send-now-REPORT`, holding
+  the report's revision as the page drew it and the page's command id. Its
+  email cannot be recalled, so it needs `--yes` (exit 4 without it). It
+  lands on the list naming the request (`requested`), whose status line
+  links its saved copy once made. Each report's form has its own command
+  id, so one saved list can send several reports; posting the same form
+  again is the same request. While another send of the report is being prepared or
+  delivered, a newly read list's Send now form is unavailable, with the
+  row's reason (exit 1, `not_available`); a saved page whose report
+  changed since it was read is refused (`stale_version`). It records
+  `report_email_manual_requested`.
+- **Pause**, **Resume** and **Delete** record the change as a
+  configuration request, which the page then follows (`get
+  configuration_request ... --watch 5`). Delete needs `--yes`, as its
+  dialog's question is destructive. A send in progress or uncertain blocks
+  them, as on the page.
 
-An unknown `REPORT` is exit 1 (`not_available`).
+### New and Edit report email
+
+The editor's form, `report-email-form`, holds its recipients, blocks and
+time zone as hidden fields the server draws: Edit's from the saved report,
+New's from the starting point you name with `start=daily` or
+`start=weekly` (the page's **Start from**; plain New draws a blank form,
+which has no recipients or blocks to post). The times are read in the
+campaign's time zone, the zone the server draws them in. You give the
+fields a person types: `name`, `subject`, `time`, the schedule's fields and
+so on. Recipients and blocks are the drawn ones: to choose others, use the
+page. Its three submitters are **Add the report email** or **Review
+changes** (`review=yes`), **Preview** (`render=yes`) and **Send a test to
+me** (`test=yes`).
+
+```sh
+pk-admin get report_email_new start=weekly > new.json
+pk-admin post --from new.json --form report-email-form \
+    name="Council report" time=09:00 --submit review=yes > review.json
+pk-admin post --from review.json --form report-review-apply \
+    after_campaign=yes --yes
+pk-admin post --from new.json --form report-email-form \
+    name="Council report" time=09:00 --submit test=yes
+pk-admin get report_email_edit report_id=REPORT > report.json
+pk-admin post --from report.json --form report-skip-form \
+    send=SLOT send=SLOT --submit action=skip_preview > skip.json
+pk-admin post --from skip.json --form report-skip-review-apply
+pk-admin post --from report.json --form report-delete-form > delete.json
+pk-admin post --from delete.json --form report-delete-review-apply
+```
+
+- Review's answer is the review dialog's: its Apply form
+  (`report-review-apply`) applies it as a configuration request. A report
+  that sends after the campaign's last day asks for **Send after the
+  campaign ends**: give `after_campaign=yes` and `--yes`. A refused field
+  is `invalid`, named at its field.
+- Send a test to me sends the form as it is, saving nothing but the test;
+  it reads as `saved` and lands on the editor again.
+- On Edit of a repeating report, **Skip selected sends** and **Send
+  selected sends** (`report-skip-form`, `action=skip_preview` or
+  `unskip_preview`) take the `send` choices of the Next sends table, one to
+  fifty, each once: a skip names sends still ahead, an unskip skipped sends
+  still ahead, which then send again. One refused send refuses the whole
+  change, and Apply is refused once any reviewed send's time has passed.
 
 ## Report exports
 
@@ -3743,4 +3782,12 @@ Each change is recorded in System logs as on the page
   to the rest](#send-to-the-rest), [Clearing a halted mail
   sender](#clearing-a-halted-mail-sender), [Task retries](#task-retries),
   [Sent mail](#sent-mail), [Report emails](#report-emails)).
-  `report-email send-test`, `send-now`, `preview` and `confirm` remain.
+- `pk-admin/1` (#2780, #2779 slice 2g): a removal, kept on version 1.
+  `report-email send-test`, `send-now`, `preview` and `confirm` are gone
+  (an unknown command, exit 2 `usage`), and `admin_cmd_report_email_*`
+  events are no longer recorded; earlier events keep them. The Report
+  emails list's row actions are now submitters of its forms (`--submit
+  report=REPORT`), Send now has a form per report that needs `--yes`, and
+  New and Edit report email draw their recipients, blocks and time zone
+  on the server (New from `start=daily` or `start=weekly`), so `post`
+  submits them as drawn ([Report emails](#report-emails)).
