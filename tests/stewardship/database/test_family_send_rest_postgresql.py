@@ -1100,3 +1100,51 @@ def test_the_command_line_sends_to_the_rest_as_the_page_does(
         assert events.count() == 1 and gate.count() == 1
         code, document, _ = command("send", "rest-preview", secret=secret)
         assert code == 1 and document["error"]["code"] == "stale_version", document
+
+
+def test_pk_admin_post_sends_to_the_rest_as_the_page_does(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """``pk-admin get mail_queue`` offers Send to the rest; posting it draws
+    the page's review with its count, changing nothing; its Send needs
+    ``--yes`` (a privileged action), passes the fresh gate and records the
+    change and the page's event once; the same form again records nothing
+    more (#2780)."""
+    from .test_admin_generic_postgresql import form, page_out
+    from .test_admin_generic_postgresql import runner as generic_runner
+
+    harness, path = families
+    signed_in()
+    _, _, later = stopped_after_first(harness, path, monkeypatch)
+    run = generic_runner(auth_service, monkeypatch, tmp_path, harness.rings)
+    _, secret, _ = paired(auth_service)
+    gate = AuditEvent.objects.filter(event_type="automation_fresh_gate")
+    with campaign_clock(later):
+        code, queue, summary = page_out(run, "get", "mail_queue", secret=secret)
+        assert code == 0, summary
+        assert form(queue, "rest_preview")["available"]
+        code, review, summary = page_out(
+            run,
+            "post",
+            "--from",
+            run.save(queue, "queue"),
+            "--form",
+            "rest_preview",
+            secret=secret,
+        )
+        assert code == 0, summary
+        assert form(review, "rest_confirm")["available"]
+        saved = run.save(review, "review")
+        argv = ("post", "--from", saved, "--form", "rest_confirm")
+        code, _, summary = page_out(run, *argv, secret=secret)
+        assert code == 4 and summary["error"]["code"] == "confirmation_required"
+        assert not requested().exists() and not gate.exists()
+        for _ in range(2):
+            code, _, summary = page_out(run, *argv, "--yes", secret=secret)
+            assert code == 0, summary
+        assert requested().count() == 1
+        assert AuditEvent.objects.filter(event_type=REQUESTED).count() == 1

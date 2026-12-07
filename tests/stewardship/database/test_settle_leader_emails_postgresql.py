@@ -251,6 +251,53 @@ def test_the_command_line_settles_a_leader_email_as_the_page_does(request, admin
     assert document["result"]["choices"] == [], document
 
 
+def test_pk_admin_post_settles_a_leader_email_as_the_page_does(
+    request, admin, monkeypatch, tmp_path
+):
+    """Through ``pk-admin`` (#2780): the leader email's page asks what was
+    found, offering no resend; "It was sent" with a note marks it
+    delivered, and its page then asks nothing more."""
+    from .test_admin_generic_postgresql import page_out
+    from .test_admin_generic_postgresql import runner as generic_runner
+    from .test_admin_generic_test_sends_postgresql import rings
+
+    message = uncertain_leader_email(request)
+    run = generic_runner(admin.service, monkeypatch, tmp_path, rings())
+    _, secret, _ = paired(admin.service)
+    target = f"message_id={message.pk}"
+    code, shown, summary = page_out(run, "get", "delivery", target, secret=secret)
+    assert code == 0, summary
+    answers = {
+        item["hidden"]["action"]: item
+        for item in shown["forms"]
+        if item["target"]["page"] == "delivery_resolve"
+    }
+    assert set(answers) == {"accept", "confirm_unsent", "note"}
+    code, _, summary = page_out(
+        run,
+        "post",
+        "--from",
+        run.save(shown, "leader"),
+        "--form",
+        answers["accept"]["id"],
+        f"note={NOTE}",
+        secret=secret,
+    )
+    assert code == 0, summary
+    message.refresh_from_db()
+    assert (message.state, message.reason) == ("delivered", "admin_external_acceptance")
+    assert DeliveryResolution.objects.get().evidence_note == NOTE
+    assert uncertain_by_mode() == {}
+    code, shown, summary = page_out(run, "get", "delivery", target, secret=secret)
+    assert code == 0, summary
+    # Only the page's evidence note is left; no answer is asked for.
+    assert {
+        item["hidden"]["action"]
+        for item in shown["forms"]
+        if item["target"]["page"] == "delivery_resolve"
+    } <= {"note"}
+
+
 def test_an_unsettled_leader_email_holds_the_halt_until_it_is_settled(request, admin):
     """Clear the halt counts the leader email as unsettled, in the preview
     and in the clear guard; once it is settled the clear is recorded."""
