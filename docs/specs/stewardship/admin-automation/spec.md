@@ -1083,8 +1083,10 @@ web's rings, refuses a retry's or resend's sealing inside the
 transaction, which rolls back: exit 3 (`unavailable`). It never loads the
 private token ring, which the web never holds. The files are already
 readable by this process (the web's user and mounts), so this adds no
-access. The deprecated per-page commands load these rings only for their
-Family retries, resends and exports, until #2780 removes them.
+access. Of the deprecated per-page commands, only `export directory` and
+`export postal` load a ring (`family_code_mac`), until #2780 removes them;
+`delivery resolve`, which loaded them for a Family email's retry, is
+retired.
 
 It holds at most one database connection and closes it between `--watch`
 polls.

@@ -1906,12 +1906,18 @@ The Report emails pages are reached from the host command line through the
 Admin automation interface's
 [generic interface](../admin-automation/spec.md#generic-interface), under
 the same authorization, checks, signed previews, confirmation and audit as
-the pages: the review's confirm form, including the after-campaign
-confirmation, and Send now need `--yes`
+the pages: the list, a report's Edit page, a send's saved copy and the
+row's Preview are read and posted there, and a review's confirm form,
+including the after-campaign confirmation, needs `--yes`
 ([command-line confirmation](../admin-automation/spec.md#command-line-confirmation)).
-The deprecated `pk-admin report-email` commands, which replaced the digest
-commands with no aliases, go with
-[#2780](https://github.com/epiphany40223/parishkit/issues/2780).
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780) retired
+the deprecated `pk-admin report-email` reads (`list`, `show`, `sends`,
+`copy` and `render`). The list's Send a test to me, Send now, Pause and
+Resume name their report through the page's script, and New's recipients
+and blocks and the editor's time zone are filled in by its script, so the
+generic `post` cannot submit them yet; until it can, `report-email
+send-test`, `send-now`, `preview` and `confirm` remain (command only,
+until #2780 can retire them).
 
 ## Migration of the Daily and Weekly digests
 

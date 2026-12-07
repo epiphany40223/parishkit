@@ -342,11 +342,11 @@ to `DATA`, for example), becomes
 5. After a systemic failure, once the fault is fixed (the smoke check says
    `valid`), restart campaign sending. An Administrator can clear the halt
    without the server: settle every **Not sure it arrived** message first
-   ([below](#messages-in-delivery_unknown)), then run `pk-admin system mail-clear-preview`, which asks the
-   mail sender for its own mailbox check, and `pk-admin system mail-clear
-   --token …` once it passes (the
-   [automation guide](stewardship-admin-automation.md#system-mail-clear-preview-and-system-mail-clear)
-   describes both), or System health's **Clear the halt** in the Mail
+   ([below](#messages-in-delivery_unknown)), then post System health's
+   `clear_preview` form with `pk-admin`, which asks the mail sender for its
+   own mailbox check, and its `clear-halt-confirm-form` once it passes (the
+   [automation guide](stewardship-admin-automation.md#clearing-a-halted-mail-sender)
+   describes both), or use System health's **Clear the halt** in the Mail
    tile, which runs the same check and asks the same. One
    probe email per consumer is then sent; if the fault is still there,
    sending halts again. If System health still shows a halted mail sender

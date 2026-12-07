@@ -292,15 +292,13 @@ v1 [manual restore](../plans/stewardship/v1-launch.md#manual-restore-for-v1-repl
 
 ## Status commands
 
-These read what the matching Admin page shows, as counts, states,
-identifiers and UTC instants only: no Family names, email addresses, codes
-or other personal data. A read-only session can run every one of them. Each
-records the same view event in System logs as its page (`task list` and
-`task show` Background work's, `mail queue` and `send history` Sent
-mail's); `schedule show` records none, like its page. [Going
-live](#going-live), at the end of this section, is the exception: it runs
-the Go live pages through `get` and `post`, and one of them shows personal
-data.
+`schedule show` reads what the matching Admin page shows, as counts,
+states, identifiers and UTC instants only: no Family names, email
+addresses, codes or other personal data. A read-only session can run it,
+and it records no view event, like its page.
+[Background work and the mail queue](#background-work-and-the-mail-queue)
+and [Going live](#going-live) are the exceptions: they run their pages
+through `get` and `post`, and some of those pages show personal data.
 
 Home and System health are read as pages
 ([pages and forms](#pages-and-forms-pages-get-post-and-help)):
@@ -316,10 +314,6 @@ confirmation is privileged, so it needs `--yes`. The `status` and
 `system health` commands and those actions' commands are retired (#2780).
 
 ```sh
-pk-admin task list --state failed --size 20
-pk-admin task show TASK_ID --watch 5
-pk-admin mail queue --watch 10
-pk-admin send history
 pk-admin schedule show
 ```
 
@@ -328,42 +322,36 @@ ISO 8601 strings, identifiers are UUID strings, and enumerations are the
 stored values (for example `queued`, `initial`, `production`). A section
 your roles would not show on the page is `null`.
 
-### `task list` and `task show TASK_ID`
+### Background work and the mail queue
 
-| Field | What it holds |
-| --- | --- |
-| `as_of` | When it was read |
-| `counts`, `state`, `task_type` | `task list` only: nonterminal task counts by state, and the filters applied |
-| `page`, `size`, `sort`, `has_next`, `matching`, `matching_capped` | The page of rows, as on Background work |
-| `tasks` or `task` | Each task's `id`, `root_id`, `parent_id`, `retry_sequence`, `type`, `state`, `action`, `version`, `attempt`, `initiator_id`, `progress` (`phase`, `current`, `total`, `percent`), its instants and `active` |
-| `latest_run_id`, `events` | `task show` only: the newest retry, and the history (`version`, `at`, `action`, `state`, `attempt`, `progress`) |
+Background work, a task's page, the Mail queue and the Family email sends
+are read with `get`; `task list`, `task show`, `mail queue` and `send
+history` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
-### `mail queue` and `send history`
+```sh
+pk-admin get background state=failed size=20
+pk-admin get background_task_page task_id=TASK_ID
+pk-admin get mail_queue --out queue.json
+pk-admin get mail_queue_status
+pk-admin get family_email_sends --out sends.json
+```
 
-`mail queue` reads the Mail queue page: every email waiting to go out, of
-every kind, and the Family send in progress. It replaced `send progress`
-(#1562).
+Background work's filters, sorting and paging are its page's query
+(`state`, `task_type`, `page`, `size`, `sort`); a value the page refuses is
+exit 1 (`invalid`). Neither Background work page shows personal data, so a
+read-only session reads them. The Mail queue and the Family email sends
+show Family data, so they are read with `--out`, from a full-scope
+session; the queue's polled status region, `mail_queue_status`, holds its
+counts and the Family send's progress without them, and any session reads
+it.
 
-| Field | What it holds |
-| --- | --- |
-| `campaign_id` | The current campaign, or `null` |
-| `mode`, `paused`, `upcoming` | `mail queue` only: the operating mode, whether delivery is paused, and whether a Production send is about to start |
-| `counts` | `mail queue` only: the operating mode's queued emails as `queued`, `sending`, `retry_wait` and `paused` |
-| `other_mode_queued` | `mail queue` only: how many emails of the other mode are queued (never added to `counts`) |
-| `kinds` | `mail queue` only: one row per kind (`purpose`, as Sent mail's `--purpose` names it) with the same four counts; the retired `daily_digest` and `weekly_digest` have none |
-| `send` | `mail queue` only: the Family send in progress or the latest, or `null` |
-| `page`, `pages`, `count`, `size`, `sends` | `send history` only: one page of sends, newest first |
-
-Each send has `kind`, `active`, `paused`, `stalled`, `held`, `total`,
-`done`, `percent`, the counts `sent`, `failed`, `uncertain`, `remaining`,
-`unprepared`, `unplanned`, `waiting`, `unreachable`, `not_needed`,
-`workgroup_skipped` and `stopped` (emails an Administrator's stop
-cancelled), `stopped_at` (when the send was stopped, or `null`),
-`rate_per_minute`, `started_at`, `last_settled_at`, `finished_at`,
-`finish_at` and `minutes_left`. In `send history` each also has `send` (the
-value Sent mail's send filter takes), `number`, `mode`, `cycle`,
-`scheduled_at`, `replaced`, `current`, `earlier`, `live`, `cancelled` and
-`minutes`.
+A task's page shows its task running while it is queued, running or
+waiting to retry, and the Mail queue while email is queued, sending or
+waiting to retry, or a send runs or is about to start, so `get --watch`
+follows them and ends once the task has finished or nothing is left to
+send, as `task show --watch` and `mail queue --watch` did
+([#2830](https://github.com/epiphany40223/parishkit/issues/2830)).
 
 ### `schedule show`
 
@@ -426,59 +414,49 @@ while their work runs (Prepare's boxes, mail preparation, a stop), so
 `--watch 30` on `go_live_prepare`, `production_progress` or `go_live`
 follows that work and ends once the step waits for you (#2830).
 
-### `system mail-clear-preview` and `system mail-clear`
+### Clearing a halted mail sender
 
-System health's **Clear the halt**, in the Mail tile,
-for a mail sender halted by a fault that waiting cannot fix, once the
-cause is fixed (the
+System health's **Clear the halt**, in the Mail tile, for a mail sender
+halted by a fault that waiting cannot fix, once the cause is fixed (the
 [mail-provider outage runbook](stewardship-launch-runbooks.md#mail-provider-outage)
-describes when). Both need a full-scope session; neither needs a recent
-sign-in.
+describes when), runs through `post`; `system mail-clear-preview` and
+`system mail-clear` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). System
+health shows personal data, so it is read and posted with `--out` from a
+full-scope session; no step needs a recent sign-in.
 
-`system mail-clear-preview` asks the mail sender to check that the
-mailbox still signs in (unless a check is already running, or one passed
-in the last five minutes), waits for it (at most two minutes; `--no-wait`
-prints at once), and prints `halt` (`halt_id`, `kind`: `before_data` or
-`after_data`, `began_at`), `mailbox_check` (`status`: `waiting`, `running`,
-`passed`, `refused`, `unavailable` or `unanswered`), `waiting` (emails
-waiting to be sent), `unsettled` and `unsettled_ids` (emails in
-`delivery_unknown`, which must be settled first, as `delivery resolve`
-does), `delivery_paused`, `reason` (why the halt cannot be cleared now:
-`checking`, `check_failed`, `check_needed`, `unsettled`; null when it can)
-and `preview.token`, the signed binding, valid for 15 minutes and for this
-Administrator only (null with a reason). It records no audit event. It is
-refused (exit 1, `stale_version`) while no mail sender is halted, or its
-halt is not recorded yet (within about 30 seconds of the halt).
-
-`system mail-clear --token TOKEN` clears that halt. It always prompts (or
-takes `--yes`) with what clearing does. It records the clear signal (the
-token's key names it, so a repeat returns the first, `created` false) and
-`mail_halt_cleared` with `admin_cmd_system_mail_clear`. Like the page,
-it also acknowledges the halt's own entries in the critical-problems banner
-that the preview saw (`critical_events_acknowledged`, with the clear signal
-as its subject). It prints
-`clear_id`, `halt_id`, `created` and `created_at`. Both mail senders act on
-it within about 30 seconds and send one probe email per consumer (so up to
-two); if the fault is still there, sending halts again under a new halt. A halt that changed
-since the preview, an expired token, a mailbox check that no longer
-allows it or an email that became `delivery_unknown` is exit 1,
-`stale_version`: review again. With `--token -` the token is read from
-standard input, so add `--yes`. Follow it with
-`pk-admin get system_health --watch 60 --out FILE` (the mail senders).
-
-```text
-pk-admin system mail-clear-preview
-pk-admin system mail-clear --token TOKEN
+```sh
+pk-admin get system_health --out health.json
+pk-admin post --from health.json --form clear_preview --out review.json
+# Once the mailbox check passed, the preview again offers Confirm:
+pk-admin post --from health.json --form clear_preview --out review.json
+pk-admin post --from review.json --form clear-halt-confirm-form --out cleared.json
 ```
+
+The preview asks the mail sender to check that the mailbox still signs in
+(unless a check is already running, or one passed in the last five
+minutes) and says what is halted, how many emails wait and how many are
+not sure they arrived (settle those on Sent mail first). Its Confirm form,
+`clear-halt-confirm-form`, is unavailable, with the page's reason, until
+the check has passed; `clear-halt-check-form` is Check again. Confirm
+records the clear signal and `mail_halt_cleared`, and acknowledges the
+halt's own entries in the critical-problems banner, as the page does;
+posting the same saved review again returns the first signal. Both mail
+senders act on it within about 30 seconds and send one probe email each;
+if the fault is still there, sending halts again under a new halt. Read
+`get system_health --out FILE` again after about 30 seconds to see the
+mail senders (a watch of System health ends after one read unless a backup
+or full refresh runs).
 
 ### Watching and errors
 
-`--watch SECONDS` (2 to 300) on `task show` and `mail queue` prints one
-document per poll, `final` false until the last. It stops with exit 0 once
-the task has finished, or once nothing is queued and no send is in
-progress or about to start. It stops with exit 7 and the last state
-after `--timeout` seconds (default and maximum three hours;
-`watch_timeout`), and with exit 5 if the session ends.
+`--watch SECONDS` (2 to 300) on a command that takes it (`config request
+show`, `export status`) prints one document per poll, `final` false until
+the last. It stops with exit 0 at the state its section names, with exit 7
+and the last state after `--timeout` seconds (default and maximum three
+hours; `watch_timeout`), and with exit 5 if the session ends. The generic
+`get --watch` follows a page only while it shows work running
+([pages and forms](#pages-and-forms-pages-get-post-and-help)).
 Ctrl-C (or TERM, or a closed terminal or SSH session) stops the watch inside
 the web container too: `pk-admin` sends it SIGINT there, waits up to 10
 seconds for that stop and reports it if it fails or finds no watch, shows
@@ -494,7 +472,7 @@ meanwhile. Run in the container directly, Ctrl-C stops it with exit 7.
 Ctrl-C on any other command ends only `pk-admin`; the command in the
 container runs to its end. `--timeout` without
 `--watch` is refused. For commands that record a view event, only the first
-poll is recorded in System logs. An unknown task or campaign is exit 1
+poll is recorded in System logs. An unknown campaign is exit 1
 (`not_available`). A restore under review, or a configuration change being
 applied, is exit 3 (`unavailable`), so try again shortly.
 
@@ -660,11 +638,11 @@ what the page shows; any session may run it.
 ```sh
 pk-admin refresh status
 pk-admin refresh start --request-key "$(uuidgen | tr A-Z a-z)"
-pk-admin task show TASK_ROOT_ID --watch 10
+pk-admin get background_task_page task_id=TASK_ROOT_ID
 ```
 
 Pass your own `--request-key` (a UUID), or the command makes one and writes
-it to standard error before it acts, as `task retry` does. Repeating it
+it to standard error before it acts. Repeating it
 with the same key returns the same refresh and changes nothing; a key used
 on the page works here, and the other way round. A new request while a full
 refresh is already waiting joins that one, as on the page; while one is
@@ -675,7 +653,7 @@ version 4 UUID (`uuidgen` makes one).
 | --- | --- |
 | `created` | `refresh start`: false when this key was used before; the original refresh is returned |
 | `request_key` | `refresh start`: the key, yours or the one made for you |
-| `refresh` | `refresh start`: `command_id` (the key), `request_id` and `task_root_id` (follow it with `task show`) |
+| `refresh` | `refresh start`: `command_id` (the key), `request_id` and `task_root_id` (read it with `get background_task_page`) |
 | `running`, `waiting` | `refresh status`: whether a refresh is running, and whether a full refresh waits that a new request would join |
 | `lateness_minutes` | `refresh status`: how late a scheduled full refresh may be before it counts as overdue |
 | `source` | `refresh status`: the latest full refresh facts, as in `status`'s `source` without `refreshed_at` |
@@ -800,184 +778,83 @@ it again with `show`.
 
 ## Pause and resume mail
 
-`send controls` is the read of **Pause and resume mail**: whether live mail
-to Families is paused, what is queued or held, and what can be paused,
-resumed or resolved now. Like the page, it needs an Administrator; a
-session of any scope may run it, and it records nothing in System logs, as
-opening the page records nothing. It reads the current campaign only;
-without one it is exit 1 (`not_available`). The page's pause, resume and
-resolution follow below.
+**Pause and resume mail** runs through `get` and `post`; the `send
+controls`, `send pause-preview`, `resume-preview`, `resolve-preview` and
+`send confirm` commands are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). The page
+shows no Family data, so any session reads it; its previews need a
+full-scope session, and record nothing.
 
 ```sh
-pk-admin send controls
+pk-admin get delivery_control > controls.json
+pk-admin post --from controls.json --form preview_pause reason=- \
+    < reason.txt > preview.json
+pk-admin post --from controls.json --form preview_resume \
+    "reason=Reminder fixed" > preview.json
+pk-admin post --from controls.json --form preview_resolve decision=cancel \
+    receipt=yes admin_report=yes "reason=Campaign closed" > preview.json
+pk-admin post --from preview.json --form confirm --yes
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `campaign_id` | The current campaign |
-| `available` | Whether the page offers its controls: the current campaign is live (Production) and scheduled, active or closed, or in Testing it is the current draft and go-live has not started |
-| `paused` | Whether the campaign's email is paused (live email in Production, Testing email in Testing) |
-| `paused_at`, `reason` | When it was paused and the reason the pausing Administrator gave (both null when not paused) |
-| `inventory` | Live mail by state: `queued` (unsent, held or not), `held` (stopped by the pause), `submitting` (being handed to the mail service), `unknown` (not sure it arrived), `stranded` (held invitations and reminders a closed campaign will not send), and `types`, one entry per mail type: its `kind` and the same four counts |
-| `next_due` | The next scheduled send: `at` (null when none remain), `count` (schedules due then) and `types` (each `kind` and `count`); it counts schedules, not emails |
-| `health` | The [sender check](../specs/stewardship/admin-portal/spec.md#live-delivery-pause) a resume or release needs: `ready` (true while paused when no check is needed or it has passed; in Testing, which needs no check, true exactly while paused), `required`, `trouble` (why one is needed: `test_in_progress`, `provider_failure`, `test_failed` or `sender_changed`; null when not), `checked_at` and `expires_at` |
-| `pause_available` | Whether the page offers Preview pause: `available` and not paused |
-| `resume_available`, `resolve_available` | Whether the page offers Preview resume, or Resolve held messages (a paused, closed campaign); both false unless `available` |
-| `resolution` | The Resolve held messages choices, null unless `resolve_available`: `types` (each `kind`, `name`, `held` and `cancellable`), and whether `release`, `cancel` and `clear` are offered |
-| `family_recovery` | While paused, the page's overdue Family email counts: `selected`, `coalesced`, `skipped`, `blocked`, `deferred` and `unmaterialized` (null unless `available` and paused, and always null in Testing) |
-| `report_recovery` | While paused, the page's overdue Admin digest counts: `selected`, `slots`, `unmaterialized`, `prepared` and `blocked` (null unless `available` and paused, and always null in Testing) |
-
-`paused`, `paused_at`, `reason`, `inventory`, `next_due` and `health` print
-whatever `available` says; the controls and choices follow the page, which
-draws them only when `available` is true. Every number is a count, apart
-from the reason; no recipient, message or mail-service response is printed.
-
-Pausing, resuming and resolving held messages work as on the page: a
-preview first, then its confirmation. Each preview asks for a reason (the
-page shows it), needs a full-scope session and records nothing; each runs
-the page's own preview, so it is refused exactly where the page offers no
-such button (exit 1, `stale_version`), for example a Production resume while any
-email is still being handed to the mail service or not sure it arrived, or
-before a needed sender check has passed.
-
-```sh
-pk-admin send pause-preview --reason "Wrong reminder text" > preview.json
-jq -r .result.preview.token preview.json | pk-admin send confirm --token - --yes
-pk-admin send resume-preview --reason "Reminder fixed"
-pk-admin send resolve-preview --decision cancel --type receipt \
-    --type weekly_digest --reason "Campaign closed"
-```
-
-`send resolve-preview` is the Resolve held messages form of a paused,
-closed campaign: `--decision release` or `cancel` takes one or more
-`--type` (`receipt` or `admin_report`, a report email; `daily_digest` and
-`weekly_digest` for digests held from before report emails), and `clear` takes
-none. A preview prints `action`, `campaign_id`, the `reason`, `expires_at`, the
-`inventory` it bound (as `send controls` prints it), for a resume its
-`plan` (`before_start`: nothing is overdue yet; `family`: the overdue
-`family_recovery` and `report_recovery` counts; `testing`: every held Testing email is released to the Testing recipient), for a resolution its
-`resolution` (`decision`, `types` and each type's follow-up `coverage`),
-and `preview.token`.
-
-`send confirm --token TOKEN` is the preview's Confirm button. The token is
-the page's own and lasts five minutes, so a preview made on the page
-confirms here and the other way round. It is a privileged action and needs
-a full-scope session, so it always asks, naming the action, the reason, the counts and the page's own caution
-(for a resolution, each type's follow-up coverage too); `--yes` answers,
-and `--token -` (standard input) needs it. The page then checks everything
-again, as it does for its own button, and records the control. System logs
-then show the page's own events (`campaign_pause` or `campaign_resume`;
-for a resolution `delivery_held_release`, `delivery_held_cancel` or
-`delivery_held_clear`, with `campaign_resume` when it ends the pause), with `automation_fresh_gate` and
-`admin_cmd_send_confirm` beside them. An out-of-date
-token is exit 1 (`stale_version`): preview again. Repeating a confirmed
-token returns the same control with `created` false and records nothing.
-The result is `created`, `command_id`, `action` and `status`, which is
-`send controls`'s document after the change.
+The page offers a preview form only where it offers the button (Preview
+resume once a needed sender check has passed; Resolve held messages for a
+paused, closed campaign, whose `decision` is `release`, `cancel` or `clear`
+and whose ticked message types are its fields). A preview draws the
+page's counts and its confirm form, which is privileged, so it needs
+`--yes`; the page then checks everything again and records the control,
+and System logs show the page's own events with `automation_fresh_gate`
+beside them. A preview's binding lasts five minutes: an out-of-date one
+is refused as on the page (exit 1, `stale_version`), so preview again.
 
 ## Stop this send
 
-`send stop-preview` and `send stop-confirm` are the Mail queue's
-[Stop this send](../specs/stewardship/admin-portal/spec.md#stop-this-send):
-they stop the Family send the Family send panel shows, in Testing or
-Production, for example to end a rehearsal or to stop an invitation sent
-with the wrong content. Like the page, they need an Administrator. The
-preview needs a full-scope session and records nothing; with no send to
-stop (none in progress, or the one shown already stopped) it is exit 1
-(`stale_version`).
+The Mail queue's
+[Stop this send](../specs/stewardship/admin-portal/spec.md#stop-this-send)
+runs through `post`; `send stop-preview` and `send stop-confirm` are
+retired ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
+It stops the Family send the Family send panel shows, in Testing or
+Production. The Mail queue shows Family data, so it is read and posted with
+`--out` from a full-scope session.
 
 ```sh
-pk-admin send stop-preview > stop.json
-jq -r .result.preview.token stop.json | pk-admin send stop-confirm --token - --yes
+pk-admin get mail_queue --out queue.json
+pk-admin post --from queue.json --form stop_preview --out stop.json
+pk-admin post --from stop.json --form stop_confirm --yes --out stopped.json
 ```
 
-The preview prints `campaign_id`, `definition_id`, `revision_id`, `kind`
-(`initial` or `reminder`), `mode`, `due_at`, `expires_at`, `impact` and
-`preview.token`. `impact` holds the counts: `skipped` (emails the stop
-cancels now, `cancelled` of them already prepared), `sending` (being handed
-to the mail service now: each goes out with its outcome recorded, or is
-stopped before it is sent), `unknown` (not sure it arrived: they stay for
-you to resolve on Sent mail), `busy` (being prepared: the worker stops
-them) and `unreached` (Families planning has not reached: they get
-nothing from this send; `null` while the Family list is being refreshed,
-when that count is not known yet).
-
-`send stop-confirm --token TOKEN` is the preview's Stop this send button.
-The token is the page's own and lasts five minutes, so a preview made on
-the page confirms here and the other way round. It is a privileged action
-and always asks, naming the send, its counts and the page's caution
-(for an invitation, that reminders whose time passes before it reaches
-those Families are skipped for them);
-`--yes` answers, and `--token -` needs it. The page then checks everything
-again and records the stop with the counts it applied at that moment. The
-result is `created`, `stop_id`, `definition_id`, `revision_id`, `mode` and
-`impact`. System logs show `family_send_stopped` with
-`automation_fresh_gate` and `admin_cmd_send_stop_confirm` beside it. An
-expired or out-of-date token, or a send already stopped, is exit 1
-(`stale_version`); another Administrator's is `denied`. Repeating a
-confirmed token returns the same stop with `created` false and records
-nothing. The Families a stop skipped get nothing more from that send; to
-email them, use `send rest-preview` and `send rest-confirm` (below).
+The queue offers `stop_preview` only while the send shown can be stopped.
+The preview shows the page's counts (emails cancelled now, being handed to
+the mail service, not sure they arrived, being prepared, and Families not
+reached yet) and offers `stop_confirm`, a privileged action that needs
+`--yes`, and `stop_cancel`. System logs show `family_send_stopped` with
+`automation_fresh_gate` beside it. Posting the same saved confirm again
+returns the same stop and records nothing. The Families a stop skipped get
+nothing more from that send; to email them, use Send to the rest (below).
 
 ## Send to the rest
 
-`send rest-preview` and `send rest-confirm` are the Mail queue's
-[Send to the rest](../specs/stewardship/admin-portal/spec.md#send-to-the-rest):
-they send a stopped Family send to the Families it skipped, in Testing or
-Production. A reminder's send time moves to now; an invitation keeps its
-send time, one minute earlier, so it stays before every reminder and can
-be sent to the rest even after a reminder has gone out. That is a
-schedule change like any other, so it makes a new send, due at once and
-owed to every Family whose email of that schedule has not gone out;
-Families who already got it are not emailed again. Families reached by an
-invitation sent to the rest skip the reminders already sent
-([Reminders already sent](../specs/stewardship/background-processing/spec.md#reminders-already-sent)).
-They act on the stopped send the Mail queue's offer
-line names: when several are stopped, one that can be sent to the rest
-now comes first, and the preview's `revision_id` says which. Like the page,
-they need an Administrator. The preview needs a full-scope session and
-records nothing; with no stopped send to send (none, its schedule already
-changed, its own Send to the rest still being applied, or a campaign that
-no longer sends it) it is exit 1 (`stale_version`).
+The Mail queue's
+[Send to the rest](../specs/stewardship/admin-portal/spec.md#send-to-the-rest)
+runs through `post`; `send rest-preview` and `send rest-confirm` are
+retired ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
+It sends a stopped Family send to the Families it skipped, in Testing or
+Production, as a schedule change that makes a new send due at once
+(an invitation keeps its send time, one minute earlier, so it stays before
+every reminder); Families who already got it are not emailed again.
 
 ```sh
-pk-admin send rest-preview > rest.json
-jq -r .result.preview.token rest.json | pk-admin send rest-confirm --token - --yes
+pk-admin get mail_queue --out queue.json
+pk-admin post --from queue.json --form rest_preview --out rest.json
+pk-admin post --from rest.json --form rest_confirm --yes --out sent.json
 ```
 
-The preview prints `campaign_id`, `definition_id`, `revision_id`, `kind`
-(`initial` or `reminder`), `mode`, `due_at`, `stopped_at`, `send_at` (the
-new send time), `sent` (the Families who got the stopped send), `families`
-(the Families who get it; `null` while the Family list is being refreshed),
-`failed` (how many of those had their email fail), `blocking` (emails of the
-stopped send still going out or not sure they arrived: resolve them on Sent
-mail first), `reason` (why there is nothing to confirm: `changing`, another
-change to the schedule, such as a Pages and emails change to its email, is
-still waiting; `notdue`, its send time has not come yet; `sending`;
-`unknown`; `nobody`, which includes a campaign whose end has passed; or
-`rule`, an invitation in the campaign's first minute, which can't move a
-minute earlier, or any other refusal of the schedule review), `problems`
-(the schedule's rules refusing the new time, in the page's words),
-`expires_at` and `preview`. `preview` is `null` when there is nothing to
-confirm. Once a Pages and emails change to the email is applied, the send
-stays stopped, and Send to the rest then sends the new text.
-
-`send rest-confirm --token TOKEN` is the preview's Send to N Families
-button. The token is the page's own and lasts five minutes. It is a
-privileged action and always asks, naming the send, its new send time and
-the Families who get it, and which reminders are skipped; `--yes` answers,
-and `--token -` needs it. It
-records the schedule change as `schedule confirm` would, and the
-configuration installer applies it, usually within a minute. The result is
-`created`, `definition_id`, `revision_id`, `send_at`, `families` (the
-Families counted again when it was confirmed) and `request` (follow it
-with `config request show`). System logs show
-`family_send_rest_requested` with `automation_fresh_gate` and
-`admin_cmd_send_rest_confirm` beside it. An expired or out-of-date token,
-a send already sent to the rest, another change to its schedule still
-waiting, or no Family left is exit 1 (`stale_version`); another
-Administrator's is `denied`. Repeating a confirmed token returns the same
-request with `created` false and records nothing.
+The queue offers `rest_preview` on its offer line for the stopped send it
+names. The preview shows the new send time and the Families who get it, or
+why there is nothing to confirm, and offers `rest_confirm`, a privileged
+action that needs `--yes`, and `rest_cancel`. Confirming records the
+schedule change, which the configuration installer applies, usually within
+a minute; System logs show `family_send_rest_requested` with
+`automation_fresh_gate` beside it.
 
 ## Pages and emails
 
@@ -1701,58 +1578,43 @@ and counts), and the commands' `admin_cmd_history_preview`,
 
 ## Task retries
 
-`task retry` is the **Retry** button of a failed task on Background work,
-for the four kinds of work that page can retry: Family mail preparation,
-daily and weekly digest work, and export file cleanup. It needs a
-full-scope session, and asks for no confirmation, as the page asks for
-none. Fix the cause first, as the page says.
+A failed task's **Retry** on its Background work page (Family mail
+preparation, report email work, or export file cleanup) runs through
+`post`; `task retry` is retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Fix the
+cause first, as the page says.
 
 ```sh
-pk-admin task list --state failed
-pk-admin task retry TASK_ID --request-key "$(uuidgen | tr A-Z a-z)"
-pk-admin task show NEW_TASK_ID --watch 10
+pk-admin get background state=failed
+pk-admin get background_task_page task_id=TASK_ID > task.json
+pk-admin post --from task.json --form FORM_ID
 ```
 
-Pass your own `--request-key` (a UUID). Without one, the command makes one
-and writes it to standard error (`pk-admin: request key ...`) before it
-acts. Repeating the command with the same key returns the same retry and
-changes nothing, and a key used on the page works here, and the other way
-round.
-
-| `task retry` field | What it holds |
-| --- | --- |
-| `created` | False when this key retried the task before: the original retry is returned and nothing changes |
-| `request_key` | The key, yours or the one made for you |
-| `task` | The retry: `id` (follow it with `task show`), `root_id`, `parent_id` (the failed task), `retry_sequence`, `type` and `state` |
-
-A task the page offers no retry for, or an unknown task, is exit 1
-(`not_available`). A task that is not the latest failed run of its chain
-(it was retried already, or it has not failed) is exit 1 (`stale_version`):
-read it again with `task show`, whose `latest_run_id` names the newest
-retry. A key belongs to a task's chain of retries: one another
-Administrator used for this task is exit 1 (`invalid`), and one used for
-another run of the chain, by anyone, is exit 1 (`stale_version`; `invalid`
-for an export cleanup). A key used only for another task is a new key here.
-Exit 6 (`outcome_unknown`) names the key in
-`error.request_id`: repeat the command with it, or look for the retry with
-`task show`. System logs show each retry as `admin_cmd_task_retry`,
-attributed to the approving Administrator with the automation session as
-its subject; it creates no automation notice.
+The page offers its retry form only when the task can be retried; the
+form posts to `retry_family_preparation`, `retry_report_email` or
+`retry_export_cleanup` (its `target.page`) and carries the page's request
+key, so posting the same saved form again returns the same retry and
+changes nothing. It asks for no confirmation, as the page asks for none,
+and needs a full-scope session. The answer is the new retry's task page;
+read it again with `get background_task_page task_id=NEW_TASK_ID`. A task
+that is no longer the latest failed run of its chain is refused as on the
+page (exit 1, `stale_version`).
 
 ## Confirmations
 
-Every command for a privileged (fresh-gated) action, and every command whose page asks you to type a value or tick an
-acknowledgement, asks at a prompt before it acts, for example `test sample`
-while an earlier test's outcome is unknown, `delivery resend`, `delivery
-refusal-clear` and `delivery bounce-report`; the catalog's `prompts` flag
-names every one. The command writes what it is about to do to standard error
-and waits for `yes`, or for the page's typed value (`Production` for the
-Production confirmation). Anything else, or the end of input, changes
-nothing and exits 4 (`confirmation_required`). The wrapper passes one line
-typed at your terminal to a prompting command, so run it from a terminal, or
-pass `--yes` in a script; `--yes` is required when the command also reads an
+Every command for a privileged (fresh-gated) action, and every command
+whose page asks you to type a value or tick an acknowledgement, asks at a
+prompt before it acts, for example `report-email send-now`; the catalog's
+`prompts` flag names every one. The command writes what it is about to do
+to standard error and waits for `yes`, or for the page's typed value.
+Anything else, or the end of input, changes nothing and exits 4
+(`confirmation_required`). The wrapper passes one line typed at your
+terminal to a prompting command, so run it from a terminal, or pass
+`--yes` in a script; `--yes` is required when the command also reads an
 input from standard input (`-`). Logs record whether the answer came from
-the prompt or from `--yes`.
+the prompt or from `--yes`. The generic `post` never prompts: a form that
+needs confirming needs `--yes` (exit 4 without), and a page's ticked
+acknowledgement is one of the form's fields.
 
 A prompting command checks your role first: if your user no longer may do
 the action (an Administrator who is now Staff, say), it exits 1 (`denied`)
@@ -1771,136 +1633,58 @@ irreversible and also email and post to Slack.
 
 ## Sent mail
 
-The delivery commands read Sent mail and Refused addresses as their
-pages do, and resolve a delivery as its page's form does. Each read records
-the pages' view event in System logs; any session may run them.
-`delivery resolve` needs a full-scope session. No document names a
-recipient: there is no email address, Family DUID or Family id, and a
-resolution note's text stays on the page. To see who a delivery was for,
-open it on the page.
+Sent mail, a Mail message page and Refused addresses run through `get`
+and `post`; the `delivery` commands are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). These
+pages show recipients, so each is read and posted with `--out` from a
+full-scope session; keep the files private.
 
 ```sh
-pk-admin delivery list --state delivery_unknown
-pk-admin delivery list --recipient 1234
-pk-admin delivery list --state needs_attention --purpose admin_report --from 2026-10-01
-pk-admin delivery show MESSAGE_ID
-pk-admin delivery resolve MESSAGE_ID --action accept --expected-version 3 --note - < note.txt
-pk-admin delivery refusals
-pk-admin delivery refusal-show REFUSAL_ID
-pk-admin delivery resend MESSAGE_ID --expected-version 3 --note - --yes < note.txt
-pk-admin delivery refusal-clear REFUSAL_ID --source-snapshot-id SNAPSHOT_ID \
-    --source-generation 2 --note - --yes < note.txt
-pk-admin delivery bounce-report MESSAGE_ID --address ADDRESS \
-    --note - --yes < note.txt
+pk-admin get deliveries state=delivery_unknown --out sent.json
+pk-admin get deliveries purpose=admin_report start=2026-10-01 \
+    zone=America/New_York --out sent.json
+pk-admin get delivery message_id=MESSAGE_ID --out message.json
+pk-admin post --from message.json --form answer-sent note=- \
+    --out answered.json < note.txt
+pk-admin post --from message.json --form answer-resend note=- \
+    duplicate_acknowledged=yes --out answered.json < note.txt
+pk-admin get delivery_refusals duid=1234 --out refusals.json
+pk-admin get delivery_refusal refusal_id=REFUSAL_ID --out refusal.json
+pk-admin post --from refusal.json --form FORM_ID note=- verified=yes \
+    --out cleared.json < note.txt
+pk-admin post --from message.json --form FORM_ID address=ADDRESS note=- \
+    observed=yes --out reported.json < note.txt
 ```
 
-`delivery list` takes Sent mail's filters: `--recipient` (a Family DUID, an
-email address, a delivery id, or any other text as part of a Family's or a
-person's name, ignoring case, as input only), `--purpose` (`initial`,
-`reminder`, `receipt`, `family_test`, `admin_report` (a report email),
-`admin_report_test` (a report email's Send a test to me),
-`daily_digest`, `weekly_digest` (digests sent before report emails),
-`operational`, `security_event` or `leader_email`, or the group `family`:
-invitations and reminders), `--state` (a state, or the groups `needs_attention`,
-`needs_review`, `not_delivered` and `still_sending`, as the page defines
-them), `--mode`
-(`production` or `testing`; both when left out), `--from` and `--to` (whole
-days, in the time zone `--zone` names, the parish's time zone by default),
-`--send` (send history's `send` value), `--page`, `--size` and `--sort`. The
-list includes operational and security notices and Ministry leader emails,
-as the page does. `--sort` takes the page's tokens:
-`changed` (when the email last changed; the default is `-changed`, latest
-first), `name` (emails to people, Administrators and Ministry leaders, last,
-by their Name or address),
-`duid`, `purpose`, `mode`, `state` and `attempts`, and also
-`created`. `delivery refusals` takes `--duid`, and its `--sort` takes
-`refused`, `name` (the Family's name, as `delivery list`), `duid`
-(the default), `address` and `id`.
+Sent mail's filters, sorting and paging are its page's query (`state`,
+`purpose`, `mode`, `send`, `recipient`, `start` and `end` with the `zone`
+they are days in, `page`, `size`, `sort`), as are Refused addresses'
+(`duid`, `sort`).
 
-| Field | What it holds |
-| --- | --- |
-| `deliveries`, `delivery` | Each message's `id`, `campaign_id`, `purpose`, `mode`, `state`, `version`, `attempt`, `task_id`, `created_at`, `updated_at`, `finished_at` |
-| `refused` | `delivery list`, in each of `deliveries`: how many of the email's refused addresses are still unresolved, as Sent mail marks it (0 for none) |
-| `state`, `purpose`, `mode`, `start`, `end`, `send`, `page`, `size`, `sort`, `has_next`, `matching`, `matching_capped` | `delivery list`: the filters (never the recipient) and the page of rows |
-| `task` | `delivery show`: the latest task's `id`, `state`, `version` and `retry_sequence` |
-| `actions`, `retry_unavailable` | `delivery show`: the resolutions the page offers now, and whether a retry is refused by the campaign's resend rule |
-| `events` | `delivery show`: the history's `version`, `at`, `state`, `action`, `attempt` and `result` (a stored code) |
-| `notes` | `delivery show`: each resolution's `created_at` and `action` (`count_delivered` or `count_unsent` for a report email's coverage decision) |
-| `report_waiting` | `delivery list`: each report send waiting on an earlier email, whatever the filters, as its `send` id, `due_at` and the `message_id` it waits on; `delivery show`: the sends (`send`, `due_at`) waiting on this email (#1872) |
-| `refusals` | `delivery refusals`: each unresolved refusal's `id`, `kind` and `created_at` |
-| `id`, `kind`, `created_at`, `resolved`, `source`, `can_clear` | `delivery refusal-show`: the refusal (its `kind` is `provider` when the provider refused the address, `reported_bounce` when an Administrator reported a bounce; a report's note stays on the page), how and when it was resolved (`kind`, `at`), the source version to verify (`snapshot_id`, `generation`), and whether a clearance can be recorded now |
+A Mail message page asks its question and offers one form per answer, with
+the id `answer-CHOICE` (as the email's state allows: `answer-sent`,
+`answer-resend`, `answer-not_sent` and `answer-unsure` when it is not sure
+it arrived; `answer-send_again` and `answer-keep_failed` when it failed;
+`answer-try_again` while it is still sending; `answer-reached` and
+`answer-not_reached` for a cancelled report email; each posts to
+`delivery_resolve` with its `action`), plus the history's note form, and **Report a bounced address**
+(the form whose `target.page` is `delivery_bounce_report`) for a
+delivered Family email. Each answer takes a `note`; Send it again also
+needs the page's duplicate-risk tick, `duplicate_acknowledged=yes`, since
+the Family may get the email twice, and loads the web's Family keys for
+that one post. A Refused address page offers its verified clearance (the
+form whose `target.page` is `delivery_refusal_clear`), which takes a
+`note` and the tick `verified=yes`; clear an address only after you
+verified it with the Family. A bounce report takes the `address` the
+bounce message names, a `note` and the tick `observed=yes`.
 
-`delivery resolve` takes `--action` (`note`, `accept`, `confirm_unsent`,
-`retry_failed`, `retry_unsent`, or, for an earlier report email that was
-once unknown and then cancelled, `count_delivered` or `count_unsent`, as
-offered in `actions`; an offered `resend` is `delivery resend`), `--expected-version` (the delivery's
-`version`), `--note` (or `-`) and
-`--request-key`, made for you and written to standard error when left out.
-Give evidence that names people as `--note -` from a file or standard
-input: an inline `--note` is visible in shell history and the process
-list.
-Repeating it with the same key returns the same resolution (`created`
-false); the page's form with that key does too. A delivery that changed,
-or a change that collided with another, is exit 1 (`stale_version`); a key
-used for another resolution is exit 1 (`invalid`). Retrying a Family email
-loads the web's Family keys for that one command; if they differ from the
-running web's (a key rotation in progress), it is exit 2
-(`credential_mismatch`): retry after the web service is recreated. While a
-key rotation is being applied it is exit 3 (`unavailable`): retry shortly.
-A retry never changes a Family's code or link. An invitation or reminder
-of a send an Administrator stopped is not sent again: it is exit 1
-(`stale_version`) with the reason `send_stopped`; `send rest-preview` and
-`send rest-confirm` email the Families a stop skipped. A stopped reminder
-sent to the rest is not sent again to a Family whose invitation reached it
-after that reminder's time: it is exit 1 (`stale_version`) with the reason
-`invitation_after_reminder`. The result has `created`,
-`request_key` and `resolution` (`id`, `message_id`, `action`,
-`expected_version`, `previous_task_id`, `retry_task_id`, `created_at`).
-System logs show it as `admin_cmd_delivery_resolve`.
-
-The duplicate-risk **Resend** and clearing a refused address ask you to
-tick an acknowledgement on the page, so their commands show the page's
-words and ask for `yes` (see [Confirmations](#confirmations)). Both need a
-full-scope session, a `--note` (or `-`, which needs `--yes`) and take
-`--request-key` as `delivery resolve` does; the page's form with the same
-key returns the same result.
-
-`delivery resend` takes `--expected-version` and resends a delivery whose
-outcome is unknown (`resend` in `delivery show`'s `actions`). The prior
-attempt may already have arrived, so the Family may get the email twice.
-Its result is `delivery resolve`'s, its errors are too (including the
-Family key exits 2 and 3), and System logs show it as
-`admin_cmd_delivery_resend`.
-
-`delivery refusal-clear` takes the `source` `snapshot_id` and `generation`
-from `delivery refusal-show`; clear an address only after you verified it
-with the Family. A refusal already cleared, or a source that moved on, is
-exit 1 (`stale_version`): read it again. The result has `created`,
-`request_key` and `resolution` (`id`, `refusal_id`, `source_snapshot_id`,
-`source_generation`, `created_at`), never the note. System logs show it as
-`admin_cmd_delivery_refusal_clear`.
-
-`delivery bounce-report` is the Mail message page's **Report a bounced
-address**: when a bounce message for a delivered Family email arrives in the
-sending mailbox, it sets that address aside for the Family, as a provider's
-refusal does, until `delivery refusal-clear` clears it. It shows the page's
-words ("I saw a bounce message for this address from this email") and asks
-for `yes`; it needs a full-scope session of an Administrator, as on the
-page. When the address is the Family's only one left, the
-prompt also warns, as the page's notice does, that the Family will then get
-no campaign email until the address is cleared or ParishSoft is corrected;
-`--yes` skips that warning too. `--address` is the address the bounce
-message names (spaces and capitals are ignored); no command lists an email's
-addresses, so take it from the bounce message, or see the email on its page.
-`--address` takes the address itself: `-` is not read from standard input.
-`--note` (or `-`) records what the bounce message said. An email that is not
-a delivered Production Family email, an address it was not sent to, or one
-already set aside is exit 1 (`stale_version`); an unknown email is exit 1
-(`not_available`); a key used for another report is exit 1 (`invalid`). The
-result has `created`, `request_key` and `refusal` (`id`, which is the
-request key, `message_id`, `kind` and `created_at`), never the address or
-the note; follow it with `delivery refusal-show`. System logs show it as
-`recipient_bounce_reported` and `admin_cmd_delivery_bounce_report`.
+Every form carries the page's request key, so posting the same saved form
+again returns the first result and changes nothing; the page's own
+refusals (an email that changed, a stopped send's email, a resend the
+campaign's rule refuses) answer as on the page. A retry never changes a
+Family's code or link. An invitation or reminder of a send an
+Administrator stopped is not sent again; Send to the rest emails the
+Families a stop skipped.
 
 ## System logs
 
@@ -2352,10 +2136,10 @@ nothing is read or queued.
 
 ```sh
 pk-admin census update-check
-pk-admin task show TASK_ID --watch 5
+pk-admin get background_task_page task_id=TASK_ID
 pk-admin census update-plan
 pk-admin census update-confirm PLAN_ID
-pk-admin task show TASK_ID --watch 5
+pk-admin get background_task_page task_id=TASK_ID
 pk-admin census update-plan PLAN_ID
 pk-admin census update-rerun PLAN_ID
 ```
@@ -2367,8 +2151,8 @@ unavailable: nothing Ready to update (`invalid`,
 finished, or other campaign work holding the campaign (`not_available`,
 with `publication_running`, `publication_stopped` or
 `publication_campaign_held`). It prints `created`, `request_key` and the
-check's `task` (`id`, `state`); follow it with `task show TASK_ID --watch
-5`. System logs show `census_publication_preflight_requested` and the
+check's `task` (`id`, `state`); read it with `pk-admin get
+background_task_page task_id=TASK_ID`. System logs show `census_publication_preflight_requested` and the
 command's `admin_cmd_census_update_check`.
 
 `census update-plan` reads the newest check's plan, or the plan `PLAN_ID`
@@ -2403,8 +2187,8 @@ would not offer: a plan that is not the newest check (`stale_version`,
 under way, or the campaign held (`not_available`). The result has
 `created`, `request_key`, `plan_id`, `confirmation` (`id`, `created_at`,
 `write_entities`, `write_fields`, `blocked_entities`) and the run's `task`;
-follow it with `task show TASK_ID --watch 5`, then `census update-plan
-PLAN_ID` for each change's result. System logs show
+read it with `pk-admin get background_task_page task_id=TASK_ID`, then
+`census update-plan PLAN_ID` for each change's result. System logs show
 `census_publication_confirmed`, the `automation_fresh_gate` event and the
 command's `admin_cmd_census_update_confirm`.
 
@@ -2425,68 +2209,53 @@ Administrator's, is exit 1 (`invalid`).
 
 ## Report emails
 
-The `report-email` commands (#1786) are the **Mail › Report emails** page
-([report emails](../specs/stewardship/report-emails/spec.md#command-line)):
-the campaign's report emails, their past sends and saved copies,
-Send now, Pause, Resume and Delete, New and Edit report email, and Skip
-and Send selected sends. They replaced the
-`digest` commands, which are gone, with no aliases.
+The **Mail › Report emails** page
+([report emails](../specs/stewardship/report-emails/spec.md#command-line))
+lists the campaign's report emails, their past sends and saved copies.
+Its reads run through `get`, and the row's Preview through `post`; the
+`report-email list`, `show`, `sends`, `copy` and `render` commands are
+retired ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)):
 
 ```sh
-pk-admin report-email list
-pk-admin report-email show REPORT
-pk-admin report-email sends REPORT
-pk-admin report-email copy SEND [--page 2]
-pk-admin report-email render REPORT
+pk-admin get report_emails > reports.json
+pk-admin get report_email_edit report_id=REPORT > report.json
+pk-admin get report_email_send send_id=SEND --out copy.json
+pk-admin get daily_digest_snapshot snapshot_id=SNAPSHOT --out daily.json
+pk-admin get weekly_digest_snapshot snapshot_id=SNAPSHOT --out weekly.json
+pk-admin post --from reports.json --form report-preview \
+    --submit report=REPORT --out preview.json
+```
+
+The list and a report's Edit page show no Family data; a saved copy, a
+daily or weekly report saved before report emails, and the Preview may, so
+they are read with `--out` from a full-scope session. The Preview draws the
+report from current data and records `report_email_previewed`, as the
+row's does; a saved copy records `report_email_viewed`. The list re-reads
+itself in a browser but shows no running work, so `--watch` reads it once:
+read it again to see a change.
+
+The list's Send a test to me, Send now, Pause and Resume name their report
+through the page's script (the row's button opens a dialog with the
+report's id), and New's recipients and blocks and the editor's time zone
+are filled in by its script too, so `post` cannot submit them yet. Until
+it can, these commands stay:
+
+```sh
 pk-admin report-email send-test REPORT [--request-key KEY]
 pk-admin report-email send-now REPORT --yes [--request-key KEY]
 pk-admin report-email preview --expected-version VERSION --changes FILE|-
 pk-admin report-email confirm --token TOKEN|-
 ```
 
-- `list` is the page's table: each report's `id`, `name`, `schedule` in
-  plain words (times as UTC instants), `next_send`, `last_send` (its
-  `send_id`, `kind`, `made_at` and `result`), `status` (`upcoming`,
-  `sending`, `paused`, `done` or `attention`) and `paused_since`; for an
-  Administrator also `recipients` in short and the configuration
-  `version` a change document names. `deleted` lists the deleted reports
-  that sent something. Any session may read it; it records no event.
-- `show REPORT` prints the report's saved values (recipients by kind,
-  outside addresses to Administrators only), its blocks, skip dates, pause
-  intervals and `next_sends` (each `send`, the slot key a skip names, and
-  `due_at`; a skipped send is left out, and is in `skip_dates`).
-- `sends REPORT` lists its past sends, newest first: `send_id`, `kind`
-  (`report`, or `daily`/`weekly` for a digest sent before the
-  conversion), `made_at`, `how`, `as_of`, `recipients`, `result` and a
-  list block's `count`.
-- `copy SEND` prints a saved copy: each block's figures and, for the open
-  requests block, each request's `item_id`, `submitted_at` and current
-  `disposition`, never what a Family wrote; `as_of_line`, the page's "All
-  data is as of" line; `how` it was sent and the days a recovery send
-  covers (`covers`); and `recipients` by kind (`users` by name, `groups`
-  with how many people each reached, and `outside` addresses, which only
-  an Administrator gets; Staff get `outside_count`). It records
-  `report_email_viewed`. A daily or weekly digest saved before the
-  conversion prints as `digest daily` and `digest weekly` printed it
-  (`--page` pages a weekly report's items).
-- `render REPORT` is the row's Preview (#2035): the report drawn from
-  current data, never sent or saved. It prints the `subject`, the plain
-  `text` (never the HTML; its "Open protected report" link is the Report
-  emails page and its request links the live requests, since a preview
-  has no saved copy), `as_of` and `as_of_at`, `updating` (the
-  figures are not yet those a send would use now), `mode` and the
-  `recipients` it would go to now, by kind. Administrators only; any
-  session scope. It records `report_email_previewed`. Before any
-  ParishSoft data is loaded, or while the figures are being updated, it
-  is exit 1 (`not_available`).
 - `send-test REPORT` is the row's Send a test to me (#2036): the report as
-  `render` draws it now, sent only to you (in Testing, to the Testing
+  its Preview draws it now, sent only to you (in Testing, to the Testing
   recipient), labeled test in its subject and first line, never a send of
-  the report. It takes `--request-key` as [task retries](#task-retries)
-  do (a repeated key returns the same test, with `created` false), and
-  prints `id`, `report_id`, `created`, the labeled `subject`, `updating`,
-  `recipient` (`self` or `testing`) and `task`, which makes its message;
-  follow it with `delivery list --purpose admin_report_test`.
+  the report. A repeated `--request-key` returns the same test, with
+  `created` false; without one, a new key is made and written to standard
+  error first. It prints `id`, `report_id`, `created`, the labeled
+  `subject`, `updating`, `recipient` (`self` or `testing`) and `task`,
+  which makes its message; the message is then on Sent mail (`pk-admin
+  get deliveries purpose=admin_report_test --out sent.json`).
   Administrators only, full scope. While a test of the report is still on
   its way to you it is exit 1 (`stale_version`); before any ParishSoft
   data, while the figures are being updated, while Production mail is
@@ -2494,25 +2263,27 @@ pk-admin report-email confirm --token TOKEN|-
   records `report_email_test_sent`.
 - `send-now REPORT` is the row's Send now: it asks the dialog's question
   at the [confirmation prompt](#confirmations), or takes `--yes`, takes
-  `--request-key` as [task retries](#task-retries) do, and prints
-  `created`, `request_key`, `report_id` and `task`. While another send of
-  the report is being prepared or delivered, or the report changed, it is
-  exit 1 (`stale_version`). It records `report_email_manual_requested`
-  and `admin_cmd_report_email_send_now`.
+  `--request-key` as `send-test` does, and prints `created`,
+  `request_key`, `report_id` and `task`. While another send of the report
+  is being prepared or delivered, or the report changed, it is exit 1
+  (`stale_version`). It records `report_email_manual_requested` and
+  `admin_cmd_report_email_send_now`.
 - `preview` reviews a change document, `{"changes": [{"operation":
   "pause"|"resume"|"delete"|"skip"|"unskip", "id": REPORT}]}`, against
-  `--expected-version`, and prints its token; `confirm` applies it as a
-  configuration request, recording `admin_cmd_report_email_confirm`. A
-  `skip` or `unskip` adds `"sends": [SLOT, ...]`, one to fifty slot keys,
-  each once: a skip names sends `show` lists in `next_sends`, an unskip
-  skipped sends still ahead from its `skip_dates`, which then send again.
-  Each send is checked on its own and one refused send refuses the whole
-  change; `confirm` is refused once any reviewed send's time has passed.
-  A `create` or `edit` entry holds the report's `values` in the
+  `--expected-version` (the configuration version: the `base_digest`
+  hidden in the Report emails page's forms), and prints its token;
+  `confirm` applies it as a configuration request, recording
+  `admin_cmd_report_email_confirm`. A `skip` or `unskip` adds `"sends":
+  [SLOT, ...]`, one to fifty slot keys, each once: a skip names sends
+  still ahead (the choices of the Edit page's `send` field), an unskip
+  skipped sends still ahead, which then send again. Each send is checked
+  on its own and one refused send refuses the whole change; `confirm` is
+  refused once any reviewed send's time has passed. A `create` or `edit`
+  entry holds the report's `values` in the
   [stored form](../specs/stewardship/report-emails/spec.md#stored-form).
   A send in progress or uncertain blocks a change (no token).
 
-An unknown `REPORT` or `SEND` is exit 1 (`not_available`).
+An unknown `REPORT` is exit 1 (`not_available`).
 
 ## Report exports
 
@@ -3958,3 +3729,18 @@ Each change is recorded in System logs as on the page
   recorded; earlier events keep them. Stop go-live's Apply, which the page
   asks about first, now needs `--yes` (`destructive`). Use `get` and `post` on the Go live
   pages and Production activation instead ([Going live](#going-live)).
+- `pk-admin/1` (#2780): a removal, kept on version 1. `task list`, `task
+  show`, `task retry`, `mail queue`, `send history`, `send controls`,
+  `send pause-preview`, `resume-preview`, `resolve-preview`, `confirm`,
+  `stop-preview`, `stop-confirm`, `rest-preview` and `rest-confirm`,
+  `system mail-clear-preview` and `mail-clear`, the eight `delivery`
+  commands, and `report-email list`, `show`, `sends`, `copy` and `render`
+  are gone (an unknown command, exit 2 `usage`), and their `admin_cmd_*`
+  events are no longer recorded; earlier events keep them. Use `get` and
+  `post` on their pages instead ([Background work and the mail
+  queue](#background-work-and-the-mail-queue), [Pause and resume
+  mail](#pause-and-resume-mail), [Stop this send](#stop-this-send), [Send
+  to the rest](#send-to-the-rest), [Clearing a halted mail
+  sender](#clearing-a-halted-mail-sender), [Task retries](#task-retries),
+  [Sent mail](#sent-mail), [Report emails](#report-emails)).
+  `report-email send-test`, `send-now`, `preview` and `confirm` remain.
