@@ -1086,10 +1086,9 @@ Stewardship applies them.
   unchanged, until
   [#2780](https://github.com/epiphany40223/parishkit/issues/2780) removes
   them; none gains an option and no new one is added. The operator guide
-  marks them deprecated when #2779 lands. Until #2779 deletes
-  `admin_parity.LEDGER` and its test, a new `admin:` route still gets a
-  ledger entry, as a `deferred` exemption naming #2779, never a new
-  command.
+  marks them deprecated when #2779 lands. #2779 deleted the route-parity
+  ledger (`admin_parity.LEDGER`) and its test, so a new `admin:` route
+  needs no ledger entry and no command (`AUTO-R-001`).
 - **Command-only reads and actions.** A few deprecated commands offer
   what no page does (for example the latest-data export's request, the
   Response dashboard's activity series and email reach counts, and

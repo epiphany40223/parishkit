@@ -11,7 +11,6 @@ import json
 import pytest
 
 from parishkit.stewardship import admin_cli, admin_workgroup
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.source.workgroups import evidence_for
 
@@ -134,13 +133,6 @@ def test_the_documents_print_only_allowed_names():
     )
     for name in names:
         assert FORBIDDEN.search(name) is None, name
-
-
-def test_the_ledger_covers_the_page():
-    """The page is covered by its read, Review and Apply; nothing is owed."""
-    parity = LEDGER["reminder_workgroup"]
-    assert parity.kind == "command" and parity.owed is None
-    assert parity.detail == ("workgroup show", "workgroup preview", "workgroup confirm")
 
 
 @pytest.mark.parametrize(

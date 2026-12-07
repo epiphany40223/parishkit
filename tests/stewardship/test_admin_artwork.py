@@ -15,7 +15,6 @@ import pytest
 
 from parishkit.stewardship import admin_artwork, admin_cli
 from parishkit.stewardship.accounts.artwork_views import SLOT_LABELS, UNAVAILABLE
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.campaigns.configuration import ARTWORK_SLOTS
 
@@ -170,19 +169,6 @@ def test_the_removal_documents_print_only_allowed_names():
 def test_the_parser_slots_are_the_pages():
     """The parser's spelled-out slots stay equal to the configuration's."""
     assert admin_cli.ARTWORK_SLOTS == ARTWORK_SLOTS
-
-
-def test_the_ledger_covers_the_page():
-    """Campaign images is covered by its read and its removal; uploads stay
-    a permanent exemption."""
-    parity = LEDGER["artwork_settings"]
-    assert parity.kind == "command" and parity.owed is None
-    assert parity.detail == (
-        "artwork show",
-        "artwork remove-preview",
-        "artwork remove",
-    )
-    assert LEDGER["artwork_upload"].kind == "permanent"
 
 
 @pytest.mark.parametrize(

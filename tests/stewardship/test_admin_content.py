@@ -19,7 +19,6 @@ import pytest
 
 from parishkit.stewardship import admin_cli, admin_content
 from parishkit.stewardship.accounts.content_forms import StaleMarkup
-from parishkit.stewardship.admin_parity import LEDGER
 
 from .admin_cli_helpers.reads import FORBIDDEN, members
 
@@ -419,28 +418,6 @@ def test_the_catalog_entries(name, model, options):
     assert names == {"--config", "--session-stdin"} | options
     assert entry["arguments"] == (["KIND", "SLOT"] if name == "content show" else [])
     assert entry["result_fields"] == list(model.field_names())
-
-
-def test_the_ledger_covers_the_pages():
-    """The catalog and both history routes are covered."""
-    assert LEDGER["content_catalog"].detail == ("content list",)
-    # The editor as it opens, and its Review and Apply (#1873).
-    for route in ("content_edit", "content_revision"):
-        assert LEDGER[route].kind == "command"
-        assert LEDGER[route].detail == (
-            "content show",
-            "content preview",
-            "content confirm",
-        )
-        assert LEDGER[route].owed is None
-    # The email tables' Delete and the editors' plain-text preview (#463).
-    assert LEDGER["content_delete"].kind == "command"
-    assert LEDGER["content_delete"].detail == ("content preview", "content confirm")
-    assert LEDGER["content_plain_text"].kind == "command"
-    assert LEDGER["content_plain_text"].detail == ("content preview",)
-    for route in ("content_history", "content_history_revision"):
-        assert LEDGER[route].kind == "command"
-        assert LEDGER[route].detail == ("content history",)
 
 
 @pytest.mark.parametrize(

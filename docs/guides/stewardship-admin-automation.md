@@ -643,9 +643,7 @@ poll is recorded in System logs. An unknown task or campaign is exit 1
 (`not_available`). A restore under review, or a configuration change being
 applied, is exit 3 (`unavailable`), so try again shortly.
 
-`pk-admin commands` lists every command's result fields. The route-parity
-ledger, `src/parishkit/stewardship/admin_parity.py`, says which command
-covers each Admin page, or why none does yet.
+`pk-admin commands` lists every command's result fields.
 
 ## Schedule changes
 

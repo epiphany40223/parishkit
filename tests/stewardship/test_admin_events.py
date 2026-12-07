@@ -14,7 +14,6 @@ from uuid import UUID
 import pytest
 
 from parishkit.stewardship import admin_cli, admin_events
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.admin_reads import plain
 from parishkit.stewardship.audit.critical_events import shown
 from parishkit.stewardship.observability import Event
@@ -186,14 +185,6 @@ def test_the_catalog_entries():
         "--security",
         "--critical",
     }
-
-
-def test_the_ledger_covers_both_acknowledgements():
-    """Both Acknowledge routes are covered, with nothing still owed."""
-    for route in ("security_event_acknowledge", "critical_events_acknowledge"):
-        assert LEDGER[route].kind == "command"
-        assert LEDGER[route].detail == ("events list", "events acknowledge")
-        assert LEDGER[route].owed is None
 
 
 @pytest.mark.parametrize(

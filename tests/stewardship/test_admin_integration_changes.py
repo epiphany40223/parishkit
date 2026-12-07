@@ -27,7 +27,6 @@ from parishkit.stewardship.admin_integration_changes import (
     schedule_rows,
     setting_names,
 )
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 
 
@@ -216,27 +215,6 @@ def test_the_catalog_entries():
     assert confirm["result_fields"] == list(IntegrationConfirm.field_names())
     options = {option["name"]: option for option in confirm["options"]}
     assert options["--token"]["required"]
-
-
-def test_the_ledger_covers_the_settings_pages_save_and_remove():
-    """The settings page's read, review, Apply and Save with a key, Finish
-    switching in its dialog (#1568), and the Backup encryption key's steps,
-    including "I opened the newest backup" (#2637); nothing is owed."""
-    entry = LEDGER["integration_settings"]
-    assert entry.kind == "command" and entry.owed is None
-    assert entry.detail == (
-        "integration show",
-        "integration preview",
-        "integration confirm",
-        "integration backup-probe",
-        "integration key replace",
-        "integration key finish-switching-preview",
-        "integration key finish-switching",
-        "integration backup-key challenge",
-        "integration backup-key preview",
-        "integration backup-key confirm",
-        "integration backup-key confirm-opened",
-    )
 
 
 VERSION = ["--expected-version", "a" * 64]
