@@ -11,12 +11,12 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..policy_factory import address
+from .archive_builders import archived_campaign
 from .auth_builders import signed_in
 from .campaign_builders import change, restored_runtime
 from .retained_content_urls import RETAINED
 from .test_background_grants_postgresql import task_login
 from .test_branding_postgresql import branding_patch, ready
-from .test_clone_views_postgresql import setup
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -28,7 +28,7 @@ def test_archived_samples_keep_old_parish_content_and_logo(auth_service, google)
     actor = uuid4()
     old_logo, values = ready(store.active(), actor)
     change(store, store.active(), actor, branding_patch(store.active(), values))
-    campaign, _ = setup(store)
+    campaign = archived_campaign(store)
     old = campaign.active_configuration.configuration
     old_name = old.parish.name
     record = old.canonical_document["sections"]["content"][0]
@@ -60,7 +60,7 @@ def test_archived_samples_keep_old_parish_content_and_logo(auth_service, google)
 
 def test_history_is_get_only_and_revision_is_campaign_scoped(auth_service, google):
     """A UUID cannot select an absent revision or turn a preview into a write."""
-    campaign, _ = setup(auth_service.store, returned=False)
+    archived_campaign(auth_service.store, returned=False)
     browser, _ = signed_in()
     path = "/admin/campaign/content/history/"
     assert browser.get(path).status_code == 200
@@ -84,7 +84,7 @@ def test_history_is_get_only_and_revision_is_campaign_scoped(auth_service, googl
 def test_non_admin_cannot_read_retained_configuration(auth_service, google, role):
     """Knowing an archived campaign UUID does not disclose its configuration."""
     store = auth_service.store
-    campaign, _ = setup(store)
+    archived_campaign(store)
     change(
         store,
         store.active(),
@@ -136,7 +136,7 @@ def test_history_never_waits_behind_the_work_lock(auth_service, google):
 
     from .test_schedule_views_postgresql import other_session
 
-    campaign, _ = setup(auth_service.store, returned=False)
+    campaign = archived_campaign(auth_service.store, returned=False)
     record = campaign.active_configuration.configuration.canonical_document["sections"][
         "content"
     ][0]

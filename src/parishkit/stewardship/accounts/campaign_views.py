@@ -1,6 +1,6 @@
 """Admin structural editing of the current campaign through exact YAML requests.
 
-Creating another campaign is retired until the single-campaign change (#145):
+Creating another campaign is refused, since an installation runs one (#145):
 the one campaign is created by Create the campaign (campaign_create_views,
 #142; admin-portal spec, decision 11), the old New campaign address only
 redirects here, and ``_target`` refuses a new draft for every caller.
@@ -306,8 +306,8 @@ def _catalog(configuration, source, previous):
 def _target(configuration, campaigns, held, campaign_id):
     """Structural mutation uses the canonical current-campaign guards.
 
-    ``campaign_id`` None asks for a new draft (Copy campaign passes it), which
-    is refused until the single-campaign change (#145; navigation rule 10).
+    ``campaign_id`` None asks for a new draft, which is refused: an
+    installation runs one campaign (#145; navigation rule 10).
     """
     if campaign_id is None:
         raise creation_refused()

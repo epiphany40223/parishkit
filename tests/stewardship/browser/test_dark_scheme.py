@@ -32,8 +32,8 @@ pytestmark = pytest.mark.parametrize(
 
 # Home, a page full of form controls, sign-in, a setup wizard step, the
 # System health dashboard, System logs (a shared table) and the Response
-# charts (test_chart_scheme.py checks every chart page's drawing); then the
-# two email sample previews and the new campaign's copy preview.
+# charts (test_chart_scheme.py checks every chart page's drawing); then an
+# email sample preview (Preview and test email's reviewed sample).
 ADMIN_PAGES = (
     "/home",
     "/campaign-settings",
@@ -43,7 +43,7 @@ ADMIN_PAGES = (
     "/logs",
     "/charts",
 )
-PREVIEWS = ("/clone-preview",)
+PREVIEWS = ("/campaign-mail",)
 
 CONTRAST = """async () => (await axe.run(document, {
     runOnly: {type: 'rule', values: ['color-contrast']}

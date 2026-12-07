@@ -281,7 +281,7 @@ The earlier multi-campaign designs are retired: Copy campaign (cloning a
 campaign into a successor draft), archive and unarchive, Return to Testing
 after archive, successor drafts, historical-campaign reporting and campaign
 purge. Only Copy campaign reached the portal, as a greyed-out control the
-server refuses, and #145 removes it now. The others were never built as a
+server refused, and #145 removed it. The others were never built as a
 portal page or command, and the close-out wizard
 ([#527](https://github.com/epiphany40223/parishkit/issues/527)) no longer needs
 an in-place next campaign. Some code paths remain until #145 removes them

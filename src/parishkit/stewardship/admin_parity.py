@@ -184,12 +184,6 @@ LEDGER = {
     # Its Families count preview (#1393): ``campaign create-preview`` prints
     # the same two counts.
     "campaign_create_families": command("campaign create-preview"),
-    # Copy campaign refuses every request before reading anything until
-    # #145 (navigation rule 10), so a command could only repeat that
-    # refusal; #145 decides whether copying comes back.
-    "campaign_clone": deferred(
-        "#145, the single-campaign change, which retires or restores Copy campaign"
-    ),
     # A Campaign setup step's Continue (#1404), and Pages and emails'
     # editor's Keep as is and go back (one item, #1404 PR 6b), only record
     # the browser stepper's "kept as is" and open the next step page (or

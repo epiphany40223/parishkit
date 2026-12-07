@@ -1855,7 +1855,7 @@ slot. The former `submission_confirmation` page slot, a closing note appended
 to the receipt, is retired (#260): no new revision may use it, but an applied
 configuration that already carries one stays valid and its receipts keep
 appending it. The confirmation email editor opens with that note folded into
-the email body, and saving the email (or cloning the campaign) stores the
+the email body, and saving the email stores the
 folded body and removes the note in the same request. Receipts render an
 email and note exactly as that folded body: the HTML joined, and the plain
 text generated from the joined HTML when both parts' plain text was generated,
@@ -1869,8 +1869,8 @@ operational alerts are sent with fixed text (see
 in that slot was never sent. No new revision may use it, and the content list,
 setup content step, defaults and editor no longer offer it. An applied
 configuration that already carries one stays valid and the record is inert;
-configuration history still labels it. Cloning a campaign, or finishing a
-setup whose draft saved one, leaves it behind. The slot and its setup step
+configuration history still labels it. Finishing a setup whose draft saved
+one leaves it behind. The slot and its setup step
 name stay allowed in the database schema only so applied history keeps
 verifying.
 

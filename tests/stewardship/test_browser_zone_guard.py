@@ -93,8 +93,9 @@ FORM_DATES = {
     ("SeriesRule", "start"): "calendar: Repeat range",
     ("SeriesRule", "until"): "calendar: Repeat range",
     # A send date: read with its time in the browser zone where the formset
-    # opts in (schedule_local, browser_times); the retired Copy campaign page
-    # keeps campaign-local values (ui-conventions, "Until a page's PR lands").
+    # opts in (schedule_local, browser_times); without it the formset keeps
+    # campaign-local values, which no page draws since Copy campaign was
+    # removed (#145).
     ("ScheduleForm", "date"): "browser zone: send date",
     # A report email (#1786): its one-time send date is read with its time
     # in the browser zone; its repeat bounds are campaign calendar days.
@@ -136,9 +137,9 @@ SERVER_INSTANTS = {
 # Form fields whose label, help or errors name a fixed zone, by (form class,
 # field).
 FORM_ZONE_TEXT = {
-    # The default help, shown only on the retired Copy campaign page; every
-    # browser-mode page replaces it with BROWSER_TIME_HELP.
-    ("ScheduleForm", "time"): "Copy campaign page only",
+    # The default help, which no page draws since Copy campaign was removed
+    # (#145); every browser-mode page replaces it with BROWSER_TIME_HELP.
+    ("ScheduleForm", "time"): "default help no page draws",
 }
 # Visible "UTC" text allowed in Admin templates, matched exactly.
 # None since no export asks for a time zone (#1679): System logs' "Times in"

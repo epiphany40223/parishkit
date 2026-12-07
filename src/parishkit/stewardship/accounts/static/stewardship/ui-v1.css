@@ -889,13 +889,11 @@ textarea { max-width: 56rem; }
 /* A single yes/no checkbox sits beside its label, with any help below the
    label, instead of on a line of its own; so does each box of a group that
    needs one ticked (data-require-one, Campaign settings' modules, #2144), so
-   every box of the group lines up, first, in the same place, and so does
-   each box of campaign-fields.html where Copy campaign draws it in a
-   .campaign-fields panel rather than straight in its form. */
-:is(form, fieldset, :where([data-require-one], .campaign-fields)) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .65rem; align-items: center; margin-block: .85rem; clear: both; }
-:is(form, fieldset, :where([data-require-one], .campaign-fields)) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > input[type=checkbox] { grid-column: 1; grid-row: 1; }
-:is(form, fieldset, :where([data-require-one], .campaign-fields)) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > label { grid-column: 2; grid-row: 1; margin: 0; font-weight: 550; cursor: pointer; }
-:is(form, fieldset, :where([data-require-one], .campaign-fields)) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > :is(.helptext, .errorlist) { grid-column: 2; margin: .2rem 0 0; }
+   every box of the group lines up, first, in the same place. */
+:is(form, fieldset, :where([data-require-one])) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .65rem; align-items: center; margin-block: .85rem; clear: both; }
+:is(form, fieldset, :where([data-require-one])) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > input[type=checkbox] { grid-column: 1; grid-row: 1; }
+:is(form, fieldset, :where([data-require-one])) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > label { grid-column: 2; grid-row: 1; margin: 0; font-weight: 550; cursor: pointer; }
+:is(form, fieldset, :where([data-require-one])) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > :is(.helptext, .errorlist) { grid-column: 2; margin: .2rem 0 0; }
 /* One radio of a group, drawn as a div holding the radio and its own label
    (Edit scheduled email's Apply this edit to and Delete, #1656): the circle
    beside its words, as a lone checkbox is above, with that choice's help or
@@ -914,8 +912,8 @@ textarea { max-width: 56rem; }
    an open one does, the row's "i" stays beside a long label (the label
    wraps, not the "i") and the row never gets the extra line a wrapped "i"
    would add. Opening the tip does not grow the row (its bubble floats). */
-:is(form, fieldset, :where([data-require-one], .campaign-fields)) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .label-row { grid-column: 2; grid-row: 1; margin: 0; flex-wrap: nowrap; }
-:is(form, fieldset, :where([data-require-one], .campaign-fields)) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .label-row > label { font-weight: 550; }
+:is(form, fieldset, :where([data-require-one])) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .label-row { grid-column: 2; grid-row: 1; margin: 0; flex-wrap: nowrap; }
+:is(form, fieldset, :where([data-require-one])) > div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .label-row > label { font-weight: 550; }
 /* On desktop, consecutive short fields (dates, times, numbers) share a row.
    (!important: it must win over the help-text column rule above, whose
    selector is necessarily more specific.) */

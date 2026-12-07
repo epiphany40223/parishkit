@@ -355,8 +355,8 @@ def confirm_intent(
     intent = load_preview(token, salt=salt, link=link)
     if intent["actor"] != str(actor.identity):
         raise PermissionError("Preview belongs to another Administrator.")
-    # Until #145 no editor may add a campaign, even with a preview signed
-    # before New campaign and Copy campaign were retired (rule 10). Create the
+    # No editor may add a campaign, even with a preview signed before New
+    # campaign and Copy campaign were retired (rule 10, #145). Create the
     # campaign adds the first one; each salt keeps its previews apart.
     refuse_campaign_creation(intent["patch"], first=first_campaign)
     key = UUID(intent["key"])

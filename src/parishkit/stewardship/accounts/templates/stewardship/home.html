@@ -42,7 +42,7 @@
     </div>{% endif %}
     {% endwith %}
     {% elif dashboard.first_campaign %}{% include 'stewardship/home-first-campaign.html' with first_campaign=dashboard.first_campaign %}{% if dashboard.first_campaign == 'held' %}<p class="visually-hidden" role="status" data-live-announcer="first-campaign"></p>{% endif %}
-    {% else %}<p>{% translate "There is no current campaign. Creating a campaign here is disabled until the single-campaign change (#145)." %}</p>{% endif %}
+    {% else %}<p>{% translate "There is no current campaign. An installation runs one campaign, so a campaign cannot be created here." %}</p>{% endif %}
     {% if not dashboard.campaign %}<dl class="home-facts">{% include "stewardship/home-data-age.html" %}</dl>
     {% if dashboard.can_refresh %}<p><a href="{% url 'admin:source_refresh' %}">{% translate "Refresh now" %}</a></p>{% endif %}{% endif %}
   </section>

@@ -583,7 +583,7 @@ REVIEWED = {
 }
 REVIEWED_SHA256 = "93894765ccfd064167d5dd5167fee83f46bcbee0fd4b84a1df29a2ab45c8c67a"
 # The reviewed pages since given a topic, or taken out of the portal.
-GIVEN_A_TOPIC = frozenset()
+GIVEN_A_TOPIC = frozenset({"campaign_clone"})  # Copy campaign removed (#145)
 # The pages added since with no topic, each with the reason it has none, which
 # the pull request's reviewer accepts: {"page": "why no topic can cover it yet"}.
 ADDED = {}

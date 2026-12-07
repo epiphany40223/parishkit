@@ -12,7 +12,6 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext
 
 from parishkit.stewardship.accounts import admin_navigation, google_account_help, stages
-from parishkit.stewardship.campaigns import single_campaign
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_NAME
 from parishkit.stewardship.pipeline import Decision
 from parishkit.stewardship.source.source_status import source_status_label
@@ -943,16 +942,6 @@ def table_actions(
         "confirm_name": confirm_name or name,
         "caution": bool(caution),
     }
-
-
-@register.inclusion_tag("stewardship/components/disabled-control.html")
-def multi_campaign_control(control_id, label):
-    """A greyed-out multi-campaign control with the one #145 tip (rule 10).
-
-    Every control whose only purpose is working with more than one campaign
-    shows the same tip, defined once in ``campaigns.single_campaign``.
-    """
-    return {"control_id": control_id, "label": label, "tip": single_campaign.TIP}
 
 
 @register.inclusion_tag(

@@ -6,8 +6,8 @@ their page as nouns (``removal/``, ``confirmation/``, ``cancellation/``); an
 image upload posts to its slot. Part A (NAV-9) moved the settings, content,
 image and schedule pages; part B (NAV-10) the test email pages, the go-live
 chain, Production activation and Cancel go-live. Campaign Ministries joined
-Campaign settings (#1119). Copy campaign keeps its
-refusal (decision 18) at its new address.
+Campaign settings (#1119). Copy campaign was removed with the single-campaign
+decision (#145).
 """
 
 from django.urls import path
@@ -22,7 +22,6 @@ from ..accounts import (
     campaign_views,
     campaign_wizard_views,
     campaign_work_status,
-    clone_views,
     confirmation_views,
     content_delete_views,
     content_history,
@@ -83,7 +82,6 @@ patterns = [
         campaign_wizard_views.step_continue,
         name="campaign_step_continue",
     ),
-    _page("campaign/copy/", clone_views.campaign_clone, "campaign_clone"),
     _page("campaign/content/", content_views.content_settings, "content_catalog"),
     # Delete for the email template tables' confirmation dialog (#879),
     # POST only, like schedule deletion.

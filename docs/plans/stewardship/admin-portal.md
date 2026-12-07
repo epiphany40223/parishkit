@@ -141,10 +141,9 @@ action checks how long ago the Admin signed in; there is no step-up.
      always-on sentence "not a list of who will receive it") and check
      `test_admin_schedule_cli_postgresql` (it checks only the first `due_at`'s form, and the 2054 fixture
      campaign makes from-now equal from-start there); the review dialog in
-     three engines. The guard keeps only `clone-preview.html`, which the
-     server refuses until
+     three engines. The guard keeps only `clone-preview.html`, which
      [#145](https://github.com/epiphany40223/parishkit/issues/145)
-     removes it. Administrator check on pk-local before merge (the
+     later removed with Copy campaign. Administrator check on pk-local before merge (the
      review's send times look different).
 
    Later #1129 slices, not planned here: a live preview on New and Edit

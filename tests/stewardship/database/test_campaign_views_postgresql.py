@@ -1,6 +1,7 @@
 """Draft editor uses real Google sessions, YAML requests, SQL guards and source."""
 
 import re
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -35,6 +36,35 @@ NEW = "/admin/campaign/new"
 def url(row):
     """Each retained campaign has its own authorized structural editor."""
     return "/admin/campaign/settings/"
+
+
+def signed_preview(salt, patch):
+    """A preview signed exactly as an editor signs one for the Administrator.
+
+    It binds the signed-in Administrator, the applied configuration and the
+    same scope fingerprint Campaign settings confirms against, so it is valid
+    in every respect but its patch.
+    """
+    from parishkit.stewardship.accounts.admin_editing import sign_preview
+    from parishkit.stewardship.accounts.authentication import runtime
+    from parishkit.stewardship.accounts.campaign_views import _scope
+    from parishkit.stewardship.accounts.policy_models import PortalUser
+    from parishkit.stewardship.campaigns.work_locks import read_transaction
+
+    with read_transaction():
+        configuration, snapshot = _scope(runtime())
+    return sign_preview(
+        actor=SimpleNamespace(identity=PortalUser.objects.get().pk),
+        configuration=configuration,
+        patch=patch,
+        salt=salt,
+        snapshot=snapshot,
+    )
+
+
+def added_campaign():
+    """The patch a new draft adds: one new campaign record."""
+    return [{"operation": "add", "section": "campaigns", **campaign()}]
 
 
 def fields(store, row=None, **changes):
@@ -88,8 +118,6 @@ def test_new_campaign_address_is_gone_and_records_nothing(auth_service, google):
     A form left open on the old page, even one carrying a valid signed
     creation preview, records nothing.
     """
-    from .test_clone_views_postgresql import added_campaign, signed_preview
-
     browser, _ = signed_in()
     store = auth_service.store
     assert browser.get(NEW).status_code == 404
@@ -110,8 +138,6 @@ def test_signed_creation_preview_is_refused_by_campaign_settings(auth_service, g
     settings' salt; posting it there is refused and records nothing, while an
     edit signed the same way is still accepted.
     """
-    from .test_clone_views_postgresql import added_campaign, signed_preview
-
     store = auth_service.store
     add_draft(store, store.active(), uuid4())
     row = Campaign.objects.get()

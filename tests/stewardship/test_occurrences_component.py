@@ -30,12 +30,9 @@ HAND_DRAWN = re.compile(
     re.S,
 )
 # Templates that still draw an occurrence list by hand, each with why. A
-# template leaves this list when it draws the include.
-STILL_HAND_DRAWN = {
-    # Copy campaign's review lists each copied schedule's sends; the server
-    # refuses it until #145 removes it.
-    "clone-preview.html",
-}
+# template leaves this list when it draws the include. None does since Copy
+# campaign's review left with it (#145).
+STILL_HAND_DRAWN = set()
 
 
 def render(preview):

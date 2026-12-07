@@ -301,7 +301,7 @@ Among the sections the table above does not list:
   [site footer](../ui-conventions/spec.md#site-footer),
   [pages the role may not open](../ui-conventions/spec.md#pages-the-role-may-not-open),
   [legacy URLs](../ui-conventions/spec.md#addresses-and-legacy-urls),
-  [single-campaign interim](../ui-conventions/spec.md#single-campaign-interim).
+  [single campaign](../ui-conventions/spec.md#single-campaign).
 - **Tables and files:**
   [Admin tables](../ui-conventions/spec.md#admin-tables),
   [new pages and in-page panes](../ui-conventions/spec.md#new-pages-and-in-page-panes),

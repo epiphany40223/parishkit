@@ -1,11 +1,11 @@
-"""The single-campaign interim: refuse multi-campaign actions until #145.
+"""Refuse multi-campaign actions: an installation runs one campaign (#145).
 
-The system moves to a single campaign after this one (#145). Until that change
-removes multi-campaign support, every control whose only purpose is working
-with more than one campaign is greyed out with ``TIP`` and the server refuses
-its action (UX conventions spec, navigation rule 10; admin-portal spec,
-decisions 11, 18 and 19). The refusals live here, in campaign service code
-rather than in the views. ``accounts.admin_editing.confirm`` and
+The Administrator decided that a Stewardship installation runs exactly one
+campaign (admin-portal spec, navigation decision 31). The server refuses
+every action whose only purpose is working with more than one campaign (UX
+conventions spec, navigation rule 10; admin-portal spec, decisions 11 and
+19). The refusals live here, in campaign service code rather than in the
+views. ``accounts.admin_editing.confirm`` and
 ``campaign_views._target`` call them, so any caller that goes through those
 functions (or calls ``refuse_campaign_creation`` itself), as the ADM-11 host
 commands are planned to, will get the same refusal as the pages. Note that
@@ -25,16 +25,7 @@ from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.web.refusals import UserFacingGone
 
-# The tip on every greyed-out multi-campaign control. Templates take it from
-# the ``multi_campaign_control`` template tag, so the wording lives here only.
-TIP = _("Disabled; will be removed with the single-campaign change (#145)")
-
-_FIX = _("It will be removed with the single-campaign change (#145).")
-
-
-def copy_refused():
-    """The refusal for Copy campaign (cloning an archived campaign)."""
-    return UserFacingGone(_("Copying a campaign is disabled."), fix=_FIX)
+_FIX = _("An installation runs one campaign; a later campaign is a fresh installation.")
 
 
 def creation_refused():
@@ -51,8 +42,7 @@ def not_current_refused():
     return UserFacingGone(
         _("This campaign is no longer the current campaign."),
         fix=_(
-            "Reports show the current campaign only, until the single-campaign "
-            "change (#145)."
+            "Reports show the current campaign only: an installation runs one campaign."
         ),
     )
 
@@ -72,8 +62,8 @@ def no_current_refused():
 def refuse_campaign_creation(patch, *, first=False):
     """Refuse a configuration change that adds a campaign record.
 
-    Creating a draft and copying one both add a ``campaigns`` record; every
-    other editor only updates the current campaign. Create the campaign
+    Creating a draft adds a ``campaigns`` record; every other editor only
+    updates the current campaign. Create the campaign
     passes ``first=True`` and admits its one record under
     ``first_campaign_admitted`` instead.
     """

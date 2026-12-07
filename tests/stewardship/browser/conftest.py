@@ -47,7 +47,6 @@ from parishkit.stewardship.accounts.ministry_views import (
 )
 from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.presence import PRESENCE_SORTING
-from parishkit.stewardship.accounts.schedule_changes import describe as _describe
 from parishkit.stewardship.accounts.schedule_forms import (
     Schedules,
     ScheduleWindow,
@@ -864,69 +863,6 @@ def component_responses():
                 "intent": "synthetic-intent",
                 "code_error": "That code does not match.",
                 **page_context("A" * 2092),
-            },
-        ),
-        (
-            "/clone-settings",
-            "clone-settings",
-            {
-                "source": {
-                    "pk": mail_campaign["id"],
-                    "active_configuration": mail_campaign["values"],
-                },
-                "form": CampaignForm(
-                    initial={
-                        "timezone": "America/New_York",
-                        "census": True,
-                        "base_digest": "a" * 64,
-                    }
-                ),
-                # The copied invitation sends a real saved email, so its
-                # editor describes it (#446).
-                "schedules": Schedules(
-                    previous=[
-                        schedule(
-                            mail_campaign["id"],
-                            template_version=mail_emails[0]["id"],
-                            subject="initial mail",
-                        )
-                    ],
-                    templates=mail_emails,
-                    campaign_id=mail_campaign["id"],
-                    campaign=mail_campaign["values"],
-                    prefix="schedules",
-                ),
-                "clone_seed": "synthetic-seed",
-            },
-        ),
-        (
-            "/clone-preview",
-            "clone-preview",
-            {
-                "source": {
-                    "pk": mail_campaign["id"],
-                    "active_configuration": mail_campaign["values"],
-                },
-                "changes": [
-                    {
-                        "label": "Campaign dates",
-                        "after": "2055-10-01 through 2055-10-31",
-                    }
-                ],
-                "schedules": [
-                    _describe(mail["values"], mail_campaign["values"], now=NOW)
-                ],
-                "preview": "synthetic-preview",
-                "content_previews": [
-                    {
-                        "label": "Welcome",
-                        "rendered": {
-                            "subject": None,
-                            "html": "<p>Welcome, Sample Family.</p>",
-                            "text": "Welcome, Sample Family.",
-                        },
-                    }
-                ],
             },
         ),
         (

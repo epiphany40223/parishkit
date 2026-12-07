@@ -92,16 +92,13 @@ def test_a_new_schedule_describes_the_email_it_chooses(page, component_origin):
     assert summary(row).inner_text().strip() == ""
 
 
-@pytest.mark.parametrize("path", ["/schedule-editor-mail", "/clone-settings"])
-def test_setup_and_copy_show_at_most_one_line_under_the_list(
-    page, component_origin, path
-):
-    """Setup and Copy show at most the links line under the list (#2130).
+def test_setup_shows_at_most_one_line_under_the_list(page, component_origin):
+    """Setup shows at most the links line under the list (#2130).
 
     A saved row says nothing about who sends its email, and the list is
     described by its line too.
     """
-    page.goto(component_origin + path)
+    page.goto(component_origin + "/schedule-editor-mail")
     saved = page.locator("fieldset[data-schedule-row]").first
     assert summary(saved).locator("p").count() <= 1
     assert "Sent by" not in summary(saved).inner_text()

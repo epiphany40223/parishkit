@@ -9,7 +9,7 @@ Configurations applied before the change may still carry a block. Such a
 block stays structurally valid, because applied history must keep verifying,
 and receipts keep appending it exactly as before, so no Admin text is lost or
 changed. The confirmation email editor opens with the block already folded
-into the body; saving that email (or cloning the campaign) stores the folded
+into the body; saving that email stores the folded
 body and drops the block. The storage kind and slot names stay allowed in the
 schema, which is frozen for launch.
 """

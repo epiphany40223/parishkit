@@ -491,19 +491,6 @@ def test_settings_layout_is_tight_and_uniform(page, component_origin, width, pat
     assert tip_left >= right and tip_top < bottom and tip_bottom > top, found
 
 
-@pytest.mark.parametrize("width", [1366, 320])
-def test_copy_campaign_lines_up_every_module_box(page, component_origin, width):
-    """Copy campaign draws the same fields in a panel (#2144): every module
-    box, Collect additional information's too, sits first, in one place,
-    beside its label's first line."""
-    page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + "/clone-settings")
-    found = page.evaluate(LAYOUT.split("const legend")[0] + "return modules; }")
-    assert len({round(left, 1) for left, _, _, _ in found}) == 1, found
-    for _, right, label_left, offset in found:
-        assert right < label_left and -20 < offset < 20, found
-
-
 def test_a_module_box_comes_before_its_tip_in_keyboard_order(page, component_origin):
     """Tab meets a module box, then its "i", in the order they are drawn
     (#2144), never the "i" before the box it sits beside."""

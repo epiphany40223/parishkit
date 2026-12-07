@@ -281,7 +281,6 @@ NOT_PERSONAL = frozenset(
         "campaign_create",
         "campaign_create_families",
         "campaign_step_continue",
-        "campaign_clone",
         "content_catalog",
         "content_delete",
         "content_history",

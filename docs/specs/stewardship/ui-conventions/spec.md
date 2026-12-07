@@ -75,7 +75,7 @@ when it lands.
   [Clear filters](#clear-filters),
   [Basic and Advanced modes](#basic-and-advanced-modes),
   [choices that fill a form](#choices-that-fill-a-form),
-  [single-campaign interim](#single-campaign-interim),
+  [single campaign](#single-campaign),
   [addresses and legacy URLs](#addresses-and-legacy-urls),
   [not-found pages](#not-found-pages),
   [unavailable menu pages](#unavailable-menu-pages),
@@ -286,7 +286,7 @@ stewardship response-date filters
 shows each send only as a moment in the browser's zone, never as the saved
 campaign-local date and time with the campaign's zone.
 Until a page's PR lands, it keeps its current zone, including the campaign
-zone for the retired Copy campaign page, campaign date-times and report day buckets (the
+zone for campaign date-times and report day buckets (the
 participation chart still buckets by campaign time). One field is a recorded
 exception that stays in the refresh schedule's own time zone (the current
 campaign's, else the parish's, as the scheduler reads it) after every #558 PR:
@@ -2347,9 +2347,7 @@ change, once its code is proved, is a compact review (its proof steps act in
 place). The in-place review panel of #532 is retired
 ([#1429](https://github.com/epiphany40223/parishkit/issues/1429),
 [in-place controls](#in-place-controls)), and no editor uses a separate
-Review or Change status page; Copy campaign, which still has one, refuses
-every request until
-[#145](https://github.com/epiphany40223/parishkit/issues/145)
+Review or Change status page
 ([#750](https://github.com/epiphany40223/parishkit/issues/750)).
 
 ### Conditional fields
@@ -2891,37 +2889,29 @@ report email ([#2037](https://github.com/epiphany40223/parishkit/issues/2037)).
 - **After filling.** Focus stays on the choice, and a reserved line says
   what was filled, so nothing moves ([no layout shift](#no-layout-shift)).
 
-### Single-campaign interim
+### Single campaign
 
-**Rule.** Copy campaign, the one remaining multi-campaign-only control, is
-greyed out with one shared tip until #145 removes it; no report page shows a
-campaign chooser or a line that only names the campaign. **Why.** An
-installation runs one campaign
-([decision 31](../admin-portal/spec.md#navigation-decisions)). Copy campaign stays until #145
-removes the clone code behind it, so a half-removed flow is never reachable;
-a chooser or a campaign-name line has no flow behind it and tells the reader
-nothing when there is one campaign, so the report pages dropped them during
-the campaign (Administrator, 2026-10-12, #1125). **Shared code.** The `multi_campaign_control`
-template tag (`accounts/templatetags/stewardship.py`) and its tip
-`campaigns.single_campaign.TIP`. **Precedent.** #145, #1125.
+**Rule.** No page offers a control whose only purpose is working with more
+than one campaign, and no report page shows a campaign chooser or a line that
+only names the campaign. **Why.** An installation runs one campaign
+([decision 31](../admin-portal/spec.md#navigation-decisions)); a chooser or a
+campaign-name line tells the reader nothing when there is one campaign, so
+the report pages dropped them during the campaign (Administrator,
+2026-10-12, #1125), and Copy campaign, the last greyed multi-campaign
+control, was removed with its page and route (#145). **Shared code.**
+`campaigns/single_campaign.py`, the server's refusals.
+**Precedent.** #145, #1125.
 
-The Admin portal serves one current campaign. An installation runs one
-campaign ([decision 31](../admin-portal/spec.md#navigation-decisions)), so
-navigation assumes it: there
-is no campaign chooser and no New campaign control (the one campaign is
-created by [Create the campaign](../admin-portal/spec.md#create-the-campaign), offered only while the
-deployment has never had a campaign), and no Admin URL names a campaign. The
-"Choose a retained campaign" links that Participation and Ministry requests
-once showed greyed out are removed, and report pages do not open with the
-campaign's name (#1125). **Copy campaign** on Campaign settings, the one
-remaining control whose only purpose is working with more than one campaign,
-is shown greyed out until #145 removes it: an unavailable control, not a link
-or action, with the tip "Disabled; will be removed with the single-campaign
-change (#145)", shown and announced the same way as an unavailable menu
-entry's reason. The server refuses the matching actions too, so a greyed
-control cannot be bypassed
-([navigation rule 10](#navigation-rules), [decisions 18 and
-19](../admin-portal/spec.md#navigation-decisions)).
+The Admin portal serves one current campaign, and navigation assumes it:
+there is no campaign chooser, no New campaign control and no Copy campaign
+(the one campaign is created by
+[Create the campaign](../admin-portal/spec.md#create-the-campaign), offered
+only while the deployment has never had a campaign), and no Admin URL names a
+campaign. The "Choose a retained campaign" links that Participation and
+Ministry requests once showed greyed out are removed, and report pages do not
+open with the campaign's name (#1125). The server refuses the matching
+actions too ([navigation rule 10](#navigation-rules),
+[decisions 11, 19 and 31](../admin-portal/spec.md#navigation-decisions)).
 
 ### Addresses and legacy URLs
 
@@ -3194,15 +3184,14 @@ registry and the rendered pages.
    fragments, sign-in and the setup wizard), and a test requires every new
    route to be classified. A route that answers only POST or only JSON is a
    non-page, not a page.
-10. **Multi-campaign controls are greyed out.** Every reachable or visible
-    control whose only purpose is multi-campaign work is an unavailable
-    control with the tip "Disabled; will be removed with the single-campaign
-    change (#145)", reachable by keyboard and announced as its description.
-    The only such control is Copy campaign on Campaign settings. There is no
-    successor draft to offer
-    ([decision 31](../admin-portal/spec.md#navigation-decisions)). The server
-    refuses the matching actions: cloning, creating a second campaign, and
-    choosing a campaign other than the current one for a report. The retired
+10. **No multi-campaign controls.** An installation runs one campaign
+    ([decision 31](../admin-portal/spec.md#navigation-decisions)), so no page
+    offers a control whose only purpose is multi-campaign work. Until #145
+    they were greyed out with the tip "Disabled; will be removed with the
+    single-campaign change (#145)"; Copy campaign, the last of them, was
+    removed with its page and route. The server refuses the matching
+    actions: creating a second campaign, and choosing a campaign other than
+    the current one for a report. The retired
     chooser addresses are gone (404, #864). New campaign is removed outright ([decision
     11](../admin-portal/spec.md#navigation-decisions)), not greyed, and so are the "Choose a retained
     campaign" links once greyed on Participation and Ministry requests (#1125).
@@ -3280,7 +3269,7 @@ match.
    [review dialog](#review-dialog). The review dialog, or its
    confirmation, stays where a change reaches people or cannot be undone:
    creating the campaign (one campaign only, in the
-   [single-campaign interim](#single-campaign-interim)) and removing a file
+   [single campaign](#single-campaign)) and removing a file
    (confirmations), going live, Confirm Production, and every change to a
    scheduled, live or closed campaign. A direct save keeps every server
    check of a confirmed Review except the signed preview, and records the
@@ -5180,10 +5169,6 @@ each date and why it is not added, as a code, and posts them with the send
 time and both zones to a read-only fragment
 (`repeat_dates_preview`), which draws them through the component and owns
 the reasons' words. No page script draws an occurrence list.
-Copy campaign's review still lists its copied schedules through the mail
-review's summary until
-[#145](https://github.com/epiphany40223/parishkit/issues/145) removes the
-page, which the server refuses.
 
 ## Tables
 
