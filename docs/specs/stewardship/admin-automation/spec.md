@@ -2178,7 +2178,9 @@ reason (`AUTO-R-002`):
   [architecture](../architecture/spec.md#public-interfaces) requires.
 - **Any route that answers with a secret or token** (`AUTO-R-019`):
   #2779 confirms that no `admin:` route does so today; one that ever does
-  is excluded unless the Administrator decides otherwise.
+  is excluded, with no exception (the Administrator's decision of
+  2026-12-06 in the top-level
+  [decided points](../../automation/spec.md#decided-points)).
 
 Restore release, reopen, archive and return to Testing have no pages yet;
 each workflow's own specification decides whether its final confirmation
