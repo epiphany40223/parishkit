@@ -487,12 +487,28 @@ check .`, `ruff format --check .`, `tests/test_import_boundary.py`, and each
 changed product's fast tests (`FAST_TESTS`; for Sync `sync-tests`' options,
 with the paths its `tests` collects under Sync's settings named outright:
 `tests/sync` and `SYNC_SHARED_TESTS` in `tests/conftest.py`, so a re-check
-on the releaser's machine runs nothing outside them, and within `tests/sync`
-the `container_only` marker and the host-tooling tiers keep anything that
-starts a real script or sends a signal off that machine
+runs nothing outside them
 ([#2743](https://github.com/epiphany40223/parishkit/issues/2743)); and the
 two `ruff` commands exactly `validate`'s, which tests pin).
-It runs in a clean checkout of the tagged tree and refuses a dirty one. The
+It runs in a clean checkout of the tagged tree and refuses a dirty one.
+Sync's fast tests start real scripts that may not run on a developer's Mac,
+and Sync marks those `container_only` only as it finds them
+([#2838](https://github.com/epiphany40223/parishkit/pull/2838)), so the
+re-check runs them only where the `container_only` gate would run marked
+tests, on Linux with `PARISHKIT_CONTAINER_TESTS=1` (`release.yml`'s runner);
+anywhere else, such as `release.sh` on a Mac, it refuses before running any
+of its checks
+([#2839](https://github.com/epiphany40223/parishkit/issues/2839)).
+Release a commit whose own full run is the evidence instead, as releases
+normally do, or dispatch a full run that covers it. Every check of the
+re-check, and `release.sh`'s documentation checks (`release_evidence.py
+docs-checks`: the Markdown lint and the documentation tests), run with only
+`PATH`, `HOME`, `TMPDIR`, `PYTHONPATH`, `LANG` and `LC_*` from the
+environment, plus
+`PARISHKIT_CONTAINER_TESTS=1` where that gate holds (so `release.yml` still
+runs the `container_only` tests CI runs): an operator's `PYTEST_ADDOPTS`,
+`DJANGO_SETTINGS_MODULE` or Sync opt-in such as
+`PARISHKIT_RUN_SYNC_IMAGE_TESTS` cannot change what runs. The
 release notes name what ran. A failed `ruff` or import-boundary check
 refuses the release. A failure of another product's fast tests does not,
 because a red Sync job never costs Stewardship its evidence (above): the

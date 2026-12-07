@@ -767,10 +767,17 @@ def run_release(tmp_path, work, *args, ci_runs="", stdin="", **env):
     # (default the pinned one); FAKE_NO_DEV fails the development-environment
     # import check; FAKE_RECHECK_STATUS makes release_evidence.py recheck
     # exit with it (3: an inner limit passed, as its stdout says);
-    # everything else runs on the real interpreter.
+    # everything else runs on the real interpreter. The checks run with a
+    # scrubbed environment (#2839), so the stand-in reads the FAKE_ settings
+    # from a file, and records each pytest's environment in pytest.env.
+    fakes = {"FAKE_DIR": str(tmp_path)}
+    fakes.update((k, v) for k, v in env.items() if k.startswith("FAKE_"))
+    settings = bin_dir / "fake.env"
+    settings.write_text("".join(f"{k}={shlex.quote(v)}\n" for k, v in fakes.items()))
     executable_stub(
         bin_dir,
         "python",
+        f". {shlex.quote(str(settings))}\n"
         'if [ "${2-}" = recheck ] && [ -n "${FAKE_RECHECK_STATUS-}" ]; then\n'
         '    line="timed out: ruff check . (limit 600 s, elapsed 601 s)"\n'
         '    echo "release_evidence: $line" >&2; echo "$line"\n'
@@ -780,6 +787,7 @@ def run_release(tmp_path, work, *args, ci_runs="", stdin="", **env):
         '"-m pymarkdown") echo "python $*" >>"$FAKE_DIR/python.calls"\n'
         '    exit "${FAKE_LINT_STATUS:-0}" ;;\n'
         '"-m pytest") echo "python $*" >>"$FAKE_DIR/python.calls"\n'
+        '    { echo "python $*"; env; } >>"$FAKE_DIR/pytest.env"\n'
         '    case "$*" in\n'
         # Sync's fast tests name the import-boundary test too: match them first.
         '    *parishkit.sync.settings*) exit "${FAKE_SYNC_TESTS_STATUS:-0}" ;;\n'
@@ -1858,8 +1866,27 @@ def test_release_re_checks_another_products_changed_paths(tmp_path):
     git("push", "-q", "origin", "main", cwd=work)
     sha = git("rev-parse", "HEAD", cwd=work)
     common = {"ci_runs": f"60|{tested}\n", "FAKE_HEAD": sha, "FAKE_RELEASE_RUN": "99"}
-    result, calls = run_release(tmp_path / "ok", work, "--yes", "1.2.3", **common)
+    # The operator's settings reach no check (#2839).
+    leaks = {
+        "PYTEST_ADDOPTS": "--co",
+        "PYTEST_PLUGINS": "leaked_plugin",
+        "PARISHKIT_RUN_SYNC_IMAGE_TESTS": "1",
+        "SYNC_IMAGE": "leaked-image",
+        "DJANGO_SETTINGS_MODULE": "leaked.settings",
+    }
+    result, calls = run_release(
+        tmp_path / "ok", work, "--yes", "1.2.3", **leaks, **common
+    )
     assert result.returncode == 0, result.stderr
+    # The documentation tests (docs-checks) and the re-check's pytest runs
+    # alike; this test runs only in a container, so
+    # PARISHKIT_CONTAINER_TESTS=1 is kept for them.
+    seen = (tmp_path / "ok" / "pytest.env").read_text()
+    assert seen.count("python -m pytest") == 3
+    assert not [name for name in (*leaks, "FAKE_DIR") if f"\n{name}=" in seen]
+    assert seen.count("\nPARISHKIT_CONTAINER_TESTS=1\n") == 3
+    for kept in ("PATH", "HOME", "PYTHONPATH"):
+        assert seen.count(f"\n{kept}=") == 3, kept
     assert not any("workflow run" in c for c in calls)
     assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
     checks = lines(tmp_path / "ok" / "python.calls")

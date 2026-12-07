@@ -102,7 +102,8 @@ docs-checks (#2671) runs the Markdown lint and the docs-tests in the
 checkout, which holds the tagged tree, each under its own limit, for
 release.sh. It prints nothing and exits 0 when both pass, exits 1 when one
 fails or cannot run, and exits 3 past a limit, printing "timed out: " and
-what timed out, its limit and the time taken.
+what timed out, its limit and the time taken. Both run in recheck's
+scrubbed environment (#2839).
 
 foreign-jobs prints the job ids of every other product's own jobs, one per
 line, so release.sh's ci-watch.sh can ignore them (#2208).
@@ -111,7 +112,9 @@ recheck (#2208) compares the evidence commit with the tagged commit and,
 when another product's own paths differ, runs RECHECK's whole-tree checks
 and each such product's FAST_TESTS in the checkout, which must hold the
 tagged tree. It prints what it ran on one line (nothing when no other
-product's paths differ) and exits 1 when a check fails or cannot run.
+product's paths differ) and exits 1 when a check fails or cannot run. The
+checks run in a scrubbed environment, and FAST_TESTS only on Linux with
+PARISHKIT_CONTAINER_TESTS=1: elsewhere it refuses (#2839).
 
 release-order (#1834) checks the EARLIER_RELEASE_REQUIRED table against the
 remote's previous release tag: it prints each refusal on stderr and exits 1
@@ -273,13 +276,10 @@ PRODUCT_SETTINGS = {
 # commit to tag instead (#2209 kept that rather than defining one).
 # Sync's are ci.yml's sync-tests options, with the paths that job's `tests`
 # collects under Sync's settings named outright (#2743): tests/sync and
-# tests/conftest.py's SYNC_SHARED_TESTS. release.sh runs the re-check on the
-# releaser's machine, so it must run no more than those even if that
-# conftest's limit changes or new tests land elsewhere under tests/. Within
-# tests/sync, the container_only marker and tests/sync/host's tiers keep
-# what starts real scripts or signals off that machine.
-# test_release_evidence.py pins the options to ci.yml and the paths to the
-# conftest, so a new shared Sync test must be added here too.
+# tests/conftest.py's SYNC_SHARED_TESTS, so a re-check runs no more than
+# those even if that conftest's limit changes or new tests land elsewhere
+# under tests/. test_release_evidence.py pins the options to ci.yml and the
+# paths to the conftest, so a new shared Sync test must be added here too.
 FAST_TESTS = {
     "sync": (
         "tests/sync",
@@ -292,6 +292,25 @@ FAST_TESTS = {
         "-q",
     ),
 }
+# recheck runs every product's FAST_TESTS only where tests/conftest.py's
+# container_only gate would run marked tests: on Linux with
+# CONTAINER_VARIABLE=1, as in release.yml (#2839). Sync's start real scripts
+# with a real timeout (tests/sync/test_image.py's smoke.sh tests), which may
+# not run on a releaser's Mac, and Sync marks such tests only as they are
+# found (#2838); a product added here later gets the same rule. Elsewhere
+# recheck refuses before running anything: release a commit whose own full
+# run is the evidence, as releases normally do. Stewardship's own checks
+# (RECHECK) are not limited.
+CONTAINER_VARIABLE = "PARISHKIT_CONTAINER_TESTS"
+# The only variables recheck's and docs-checks' checks inherit (#2839):
+# enough to find the interpreter, the tagged tree's package (release.sh sets
+# PYTHONPATH), a home, a temporary directory and the locale. Nothing the
+# operator happens to have set (PARISHKIT_RUN_SYNC_*, SYNC_IMAGE*, PYTEST_ADDOPTS,
+# PYTEST_PLUGINS, DJANGO_SETTINGS_MODULE, GITHUB_ACTIONS, ...) can start
+# containers, add test paths or plugins, or switch settings. child_env adds
+# CONTAINER_VARIABLE back only where this process is itself isolated, so a
+# release.yml re-check still runs the container_only tests that CI runs.
+CHILD_VARIABLES = frozenset({"PATH", "HOME", "TMPDIR", "PYTHONPATH", "LANG"})
 # The whole-tree checks recheck always runs, which block a release when they
 # fail: -m arguments (test_release_evidence.py pins the ruff ones to ci.yml's
 # validate steps).
@@ -529,7 +548,7 @@ def stop_group(process, what, unreaped=False):
         STOPPING = False
 
 
-def limited(what, limit, command, cwd=None, stream=False):
+def limited(what, limit, command, cwd=None, stream=False, env=None):
     """Run a command (in cwd) with a time limit; log and raise TimedOut past it.
 
     The command runs in its own session and process group (PS-R-004), and a
@@ -543,7 +562,8 @@ def limited(what, limit, command, cwd=None, stream=False):
     during the stop then ends this process with 128 plus its number. With
     stream, its output goes straight to this process's stderr as it runs (a
     long check shows progress, and a hung one leaves its partial output),
-    and the result carries none.
+    and the result carries none. With env, the command gets that environment
+    instead of this process's.
     """
     global STARTING, STOPPING
     start = time.monotonic()
@@ -569,6 +589,7 @@ def limited(what, limit, command, cwd=None, stream=False):
             text=True,
             start_new_session=True,
             cwd=cwd,
+            env=env,
         )
     except BaseException:
         STARTING = False
@@ -1158,6 +1179,51 @@ def changed_products(product, paths):
     )
 
 
+def isolated(platform=sys.platform, environ=os.environ):
+    """Whether this process may run tests marked container_only (#2839).
+
+    The same predicate as ContainerOnlyGate.isolated() in tests/conftest.py,
+    which test_release_evidence.py checks: Linux, with CONTAINER_VARIABLE
+    exactly "1". That conftest cannot be imported here (it needs pytest, and
+    tests copy it alone into synthetic trees).
+    """
+    return platform == "linux" and environ.get(CONTAINER_VARIABLE) == "1"
+
+
+def child_env(environ=None, platform=sys.platform):
+    """The environment recheck's and docs_checks' checks run in.
+
+    CHILD_VARIABLES and LC_* from environ (default this process's), plus
+    CONTAINER_VARIABLE where isolated() holds, so a re-check in CI keeps
+    CI's container_only tests.
+    """
+    environ = os.environ if environ is None else environ
+    env = {
+        name: value
+        for name, value in environ.items()
+        if name in CHILD_VARIABLES or name.startswith("LC_")
+    }
+    if isolated(platform, environ):
+        env[CONTAINER_VARIABLE] = "1"
+    return env
+
+
+def require_isolation(others, commit):
+    """Refuse other products' fast tests where isolated() fails (#2839).
+
+    FAST_TESTS run only isolated; anywhere else, such as a releaser's Mac,
+    the re-check refuses before running anything.
+    """
+    unsafe = sorted(set(others) & FAST_TESTS.keys())
+    if unsafe and not isolated():
+        raise RuntimeError(
+            f"the re-check of {commit} would run {', '.join(unsafe)}'s fast tests, "
+            f"which run only on Linux with {CONTAINER_VARIABLE}=1 (a test "
+            "container or CI), not here; release a commit whose own full CI run "
+            "is the evidence, or dispatch a full run (jobs=all) that covers it"
+        )
+
+
 def recheck_commands(product, others, python):
     """The re-check's commands, as (what, argv, owner).
 
@@ -1257,8 +1323,10 @@ def recheck(checkout, remote, evidence, commit, product, python):
     when any differ this runs RECHECK (ruff, the import-boundary test) and
     each such product's FAST_TESTS in checkout, which must hold commit's
     tree and nothing else (a dirty tree is refused: the checks would test
-    other content). Returns (what ran, the products whose fast tests
-    failed), both empty when no other product's paths differ. Raises
+    other content). The checks get child_env()'s environment, and another
+    product's FAST_TESTS are refused where isolated() fails (#2839).
+    Returns (what ran, the products whose fast tests failed), both empty
+    when no other product's paths differ. Raises
     RuntimeError when a RECHECK check fails or any check cannot run; a
     failure of another product's fast tests only warns, because a red Sync
     job never costs Stewardship its evidence (#2208).
@@ -1309,11 +1377,15 @@ def recheck(checkout, remote, evidence, commit, product, python):
     if not others:
         log(f"no other product's paths differ between {evidence} and {commit}")
         return [], []
+    # Before anything runs: a refusal leaves nothing half-checked.
+    require_isolation(others, commit)
     require_pinned_ruff(checkout, commit, python, run)
     ran, failed = [], []
     for what, command, owner in recheck_commands(product, others, python):
         log(f"re-check of {commit} for {', '.join(others)}'s paths: {what}")
-        result = run(what, RECHECK_SECONDS, command, cwd=checkout, stream=True)
+        result = run(
+            what, RECHECK_SECONDS, command, cwd=checkout, stream=True, env=child_env()
+        )
         ran.append(what)
         if result.returncode and owner is None:
             raise RuntimeError(f"re-check failed on {commit}: {what}")
@@ -1332,6 +1404,7 @@ def docs_checks(checkout, python):
     (TERM, the grace, then KILL), with its output streamed to stderr. Under
     release.sh's shell limit, which can stop only a process group whose
     leader it has not reaped, pytest's children could outlive it (#2671 B4).
+    Both get child_env()'s environment, as recheck's checks do (#2839).
     Returns what ran; raises RuntimeError when a check fails or cannot run,
     TimedOut past a limit.
     """
@@ -1377,7 +1450,8 @@ def docs_checks(checkout, python):
         ),
     )
     for what, limit, command in checks:
-        if run(what, limit, command, cwd=checkout, stream=True).returncode:
+        result = run(what, limit, command, cwd=checkout, stream=True, env=child_env())
+        if result.returncode:
             raise RuntimeError(f"{what} failed")
     return [what for what, _, _ in checks]
 
