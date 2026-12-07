@@ -1942,7 +1942,8 @@ sealing a key) never refuse for a missing `--yes`. Either refusal exits 4 with
 
 `--yes` states intent; it never fills in a value. The typed value or
 acknowledgement is an ordinary field the caller gives (for example
-`confirmation=Production`), and the view checks it exactly as for a person.
+Confirm Production's `typed=Production`), and the view checks it exactly as
+for a person.
 A reason is input, not confirmation. The structured log records
 `confirmation` as `yes` on the invocation's `task_started` line for a form
 that needed it; the audit trail does not record it.
@@ -2007,8 +2008,8 @@ new context keys:
   incident are recorded in the cleanup's own transaction by
   `start_cleanup` itself whenever the caller is an automation session (a
   `post` of Start go-live's Apply, #2779), once a new request has begun
-  (never for a replay); the deprecated `go-live start` command's `record`
-  hook (PR 12) then finds that notice and records no second one.
+  (never for a replay). The retired `go-live start` command's `record`
+  hook (PR 12) found that notice and recorded no second one.
 - **Reads** (`get`) record exactly the view events the page records (for
   example `delivery_viewed`, `system_logs_viewed`), because the view
   records them, and no others.

@@ -557,7 +557,7 @@ Report sends use the shared machinery unchanged:
   report emails due at once" (`daily_messages`), one as of when it is made
   under "Weekly report emails due at once" (`weekly_messages`); the keys keep
   the names of the digests these reports replaced, since the confirmation's
-  recorded outcomes and the `go-live` command's output name them. The
+  recorded outcomes name them. The
   overdue sends folded into one are `coalesced_slots`, a report whose send
   would be skipped as empty counts once in `empty_weekly_reports`, and a
   report with a send already under way or of unknown outcome counts in
