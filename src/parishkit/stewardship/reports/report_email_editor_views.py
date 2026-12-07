@@ -25,7 +25,9 @@ The report-emails spec ("New and Edit report email", "Review and Apply",
 - ``action=preview`` with ``test=yes`` (Send a test to me, #2036), a page
   script's post, sends the unsaved form as Preview draws it to the
   Administrator (``report_email_test_views.test_answer``), saving nothing
-  but the test; it answers JSON, a refused field by its label.
+  but the test; it answers JSON, a refused field by its label. Posted as a
+  page instead (``pk-admin post``, #2779), a refused field answers this
+  page again, as Review does, and a queued test redirects to this page.
 - ``action=confirm`` (the dialog's Apply) records the signed change under
   the work lock (``confirm_intent``). A change whose report would send
   after the campaign's last day needs the dialog's "Send after the campaign
@@ -63,6 +65,7 @@ from parishkit.stewardship.campaigns.work_locks import (
 )
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
 from parishkit.stewardship.web.contracts import filters
+from parishkit.stewardship.web.error_pages import page_request
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
     unexpected_fields,
@@ -552,7 +555,7 @@ def _editor(request, campaign_id, report_id=None):
         saved, others = _saved(state, campaign, report_id)
         form = _form(request, state, campaign, saved, others, report_id)
         testing = request.method == "POST" and request.POST.get("test") == "yes"
-        if testing and not form.is_valid():
+        if testing and not form.is_valid() and not page_request(request):
             from .report_email_test_views import form_errors
 
             return form_errors(form)
@@ -578,7 +581,14 @@ def _editor(request, campaign_id, report_id=None):
         # Send a test to me of the unsaved form (spec): only the test is kept.
         from .report_email_test_views import test_answer
 
-        return test_answer(request, service, actor, values, definition_id=report_id)
+        return test_answer(
+            request,
+            service,
+            actor,
+            values,
+            definition_id=report_id,
+            landing=request.path,
+        )
     given = {name: value for name, value in values.items() if name in EDITABLE}
     entries = [
         {"operation": "create", "values": given}

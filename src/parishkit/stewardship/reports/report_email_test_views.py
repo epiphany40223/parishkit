@@ -11,6 +11,13 @@ figures were ``updating``; a field refusal is ``400`` with ``{"errors":
 [{"field", "message"}]}``; any other refusal is the shared refusal body
 (``web.refusals``), which the line shows in words.
 
+The same forms posted as a page (``web.error_pages.page_request``: a form
+post rather than the script's fetch, as ``pk-admin post`` sends it; #2779)
+answer as pages do instead: a queued test redirects (the row's to Report
+emails, the editor's to its own page), so the command line reads it as
+saved, and the editor's refused fields are drawn at their fields as its
+Review draws them.
+
 Only Administrators send tests. Each records ``report_email_test_sent``
 with the request (``report_email_test.request_test``).
 """
@@ -18,7 +25,8 @@ with the request (``report_email_test.request_test``).
 from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.http import JsonResponse
+from django.http import HttpResponseRedirect, JsonResponse
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from parishkit.stewardship.accounts.admin_editing import error_response
@@ -28,6 +36,7 @@ from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.jobs.delivery_views import _command_scope
 from parishkit.stewardship.jobs.delivery_views import _principal as admin_principal
 from parishkit.stewardship.web.contracts import filters
+from parishkit.stewardship.web.error_pages import page_request
 from parishkit.stewardship.web.refusals import (
     unexpected_fields,
     with_codes,
@@ -65,12 +74,14 @@ def form_errors(form):
     return with_codes(_answer({"errors": errors}, status=400), "invalid")
 
 
-def test_answer(request, service, actor, values, *, definition_id):
+def test_answer(request, service, actor, values, *, definition_id, landing):
     """Draw ``values`` now and queue the test, inside the page's command scope.
 
     ``definition_id`` names the saved report (None for an unsaved New
     form). The compile runs first, outside the work lock; the request is
-    then recorded under it, with the session rechecked around it.
+    then recorded under it, with the session rechecked around it. The
+    script's fetch gets JSON; a page's form post is redirected to
+    ``landing`` once the test is queued.
     """
     _row, preview, _created = request_test(
         actor.identity,
@@ -78,6 +89,8 @@ def test_answer(request, service, actor, values, *, definition_id):
         definition_id=definition_id,
         scope=_command_scope(request, service, actor),
     )
+    if page_request(request):
+        return HttpResponseRedirect(landing)
     return _answer({"queued": True, "updating": preview.updating})
 
 
@@ -118,7 +131,12 @@ def report_email_test(request, campaign_id):
             # No sources: the field was allowed; the id is no report's.
             raise unexpected_fields()
         return test_answer(
-            request, service, actor, records[report], definition_id=UUID(report)
+            request,
+            service,
+            actor,
+            records[report],
+            definition_id=UUID(report),
+            landing=reverse("admin:report_emails"),
         )
     except ObjectDoesNotExist:
         return error_response(PermissionError("No configuration."))
