@@ -38,6 +38,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
 
+from parishkit.stewardship.accounts.admin_caller import AUTOMATION, as_caller
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.policy import Capability
 from parishkit.stewardship.accounts.role_refusal import require
@@ -49,6 +50,7 @@ from parishkit.stewardship.accounts.sessions import (
 )
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
+from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TaskRun
 from parishkit.stewardship.jobs.storage import TaskRetryConflict
 from parishkit.stewardship.jobs.views import (
@@ -431,17 +433,26 @@ def _update_step(request, service, principal, campaign_id):
     if shown != {name: counts[name] for name in COUNTS}:
         raise publication.CHANGED.refusal()
     try:
-        confirm_and_publish(
-            service.store,
-            principal.identity,
-            plan.pk,
-            correlation_id=current_correlation(),
-            enabled=publication.enabled(),
-            session_id=request.portal_session.pk,
-            authenticated_at=sign_in_instant(request),
-            request_key=key,
-            **shown,
-        )
+        # The sign-in instant is read in the run's own transaction: an
+        # automation session's check locks its row and records its notice
+        # there (sign_in_instant), so they commit or roll back with the run,
+        # and a repeated Apply records no second notice (#2779). The notice
+        # names the campaign, as the retired command's did.
+        caller = as_caller(request)
+        if caller.channel == AUTOMATION:
+            caller.campaign_id = campaign_id
+        with work_transaction():
+            confirm_and_publish(
+                service.store,
+                principal.identity,
+                plan.pk,
+                correlation_id=current_correlation(),
+                enabled=publication.enabled(),
+                session_id=request.portal_session.pk,
+                authenticated_at=sign_in_instant(request, record=not replay),
+                request_key=key,
+                **shown,
+            )
     except PublicationDisabled:
         # Switched off between the page's check and the service's.
         raise publication.OFF.refusal() from None
