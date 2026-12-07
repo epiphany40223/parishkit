@@ -309,7 +309,7 @@ CI pin tests updated.
   - `spawn` when `posix_spawn` succeeds but opening the pidfd fails: the
     child is recorded without a pidfd and stopped by its group, still its
     own and unreaped (R-PROC-4), and the run says so.
-- [ ] 5.3b **Terminal calls and Podman's helpers** (about 700; needs 5.3a;
+- [x] 5.3b **Terminal calls and Podman's helpers** (about 700; needs 5.3a;
   shared paths: `ci.yml`): terminal calls (`os.tcsetpgrp` with `SIGTTOU`
   masked, the refusal of a tool not in the foreground, and the step that
   hands the terminal back after every call's end, stops and abandons
