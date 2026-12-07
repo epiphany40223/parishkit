@@ -401,6 +401,28 @@ def _kind(name, pattern, pages, polled):
     return "action"
 
 
+class _NoLimiter:
+    """The sign-in limiter, which the command process does not assemble.
+
+    Any use raises ``LimiterUnavailable``, so an Admin action that consults
+    the limiter (Open form's hand-off, user name suggestions) answers with
+    its own limiter-outage 503, ``unavailable`` (exit 3), never an
+    unlimited use and never a crash.
+    """
+
+    def __getattr__(self, name):
+        """Refuse every use of the limiter.
+
+        Python's own protocol lookups (``__deepcopy__``, ``hasattr`` of a
+        dunder) still get ``AttributeError``, so only a real use is refused.
+        """
+        from .accounts.limiting import LimiterUnavailable
+
+        if name.startswith("__"):
+            raise AttributeError(name)
+        raise LimiterUnavailable("No sign-in limiter in the command process.")
+
+
 class StewardshipAdapter(SessionAdapter):
     """The Admin portal's side of ``pk-admin pages|get|post|help``."""
 
@@ -565,23 +587,30 @@ class StewardshipAdapter(SessionAdapter):
 
     @staticmethod
     def _install_web_runtime(runtime):
-        """Give the in-process views the web's authority runtime.
+        """Give the in-process views the web's request runtimes.
 
-        The views read ``settings.STEWARDSHIP_AUTH_RUNTIME`` (``runtime()``)
-        and the public origin, which the web's own startup sets. Admin pages
-        never use the sign-in limiter (only the excluded sign-in routes
-        do), so none is assembled here.
+        The views read the authority runtime (``authentication.runtime()``),
+        the Family keys (``family_authentication.runtime()``: the Family
+        directory and a Family's timeline decrypt codes with them, a
+        delivery retry seals with them) and the public origin, which the
+        web's own startup sets; ``runtime_web.install_request_runtimes``
+        installs the first two here as there. The Family keyrings are the
+        running web's, checked against its published receipts
+        (``admin_cli.load_keyrings``: exit 2 when they differ). No sign-in
+        limiter is assembled: the few Admin actions that consult one (Open
+        form's hand-off, user name suggestions) answer as in a limiter
+        outage (``_NoLimiter``).
         """
         from django.conf import settings
 
-        from .accounts.authentication import AuthRuntime
+        from .runtime_web import FAMILY_RINGS, install_request_runtimes
 
-        if not isinstance(
-            getattr(settings, "STEWARDSHIP_AUTH_RUNTIME", None), AuthRuntime
-        ):
-            settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(
-                runtime.store, None, runtime.setup_complete
-            )
+        install_request_runtimes(
+            runtime.store,
+            _NoLimiter(),
+            runtime.setup_complete,
+            runtime.keyrings(FAMILY_RINGS),
+        )
         if not getattr(settings, "STEWARDSHIP_PUBLIC_ORIGIN", None):
             settings.STEWARDSHIP_PUBLIC_ORIGIN = runtime.public_origin
 

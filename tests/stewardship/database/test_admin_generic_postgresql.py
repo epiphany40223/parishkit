@@ -33,6 +33,7 @@ from parishkit.stewardship.campaigns.delivery_control_models import (
 )
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import Event
+from parishkit.stewardship.runtime_web import FAMILY_RINGS
 
 from .admin_cli_helpers.go_live import approved
 from .admin_cli_helpers.report_email import revoke
@@ -53,11 +54,26 @@ pytestmark = pytest.mark.django_db(transaction=True)
 ORIGIN = "https://campaign.example.org"
 
 
-def runner(service, monkeypatch, tmp_path):
+def runner(service, monkeypatch, tmp_path, ring):
     """Run generic commands in this process; ``run`` returns (code, doc, stderr).
 
-    ``run.save(document)`` writes a document to a file for ``--from``.
+    ``ring`` holds the test's Family keyrings, which stand in for the web's
+    (``admin_cli.load_keyrings``); ``run.loaded`` lists the names each
+    invocation loaded. ``run.save(document)`` writes a document to a file
+    for ``--from``.
     """
+    rings = {
+        "general_encryption": ring.general,
+        "family_code_mac": ring.mac,
+        "token_public": ring.public,
+    }
+    loaded = []
+
+    def keyrings(names):
+        """The test's rings by name, as ``load_keyrings`` returns the web's."""
+        loaded.append(tuple(names))
+        return tuple(rings[name] for name in names)
+
     monkeypatch.setattr(
         "parishkit.stewardship.observability.configure_logging", lambda: None
     )
@@ -75,20 +91,39 @@ def runner(service, monkeypatch, tmp_path):
             ),
             public_origin=ORIGIN,
             setup_complete=service.setup_complete,
+            keyrings=keyrings,
         )
 
     monkeypatch.setattr(admin_cli, "ADMISSION", admitted)
+    media, reports = tmp_path / "media", tmp_path / "reports"
+    media.mkdir(exist_ok=True)
+    reports.mkdir(exist_ok=True)
     outputs = []
+
+    @contextlib.contextmanager
+    def command_process():
+        """The command's process as the wrapper runs it, for every invocation.
+
+        The restricted web login, no web runtimes, the deployment's own
+        host (which its settings allow) and the web's private media and
+        reports roots, which the command's own assembly sets
+        (``admin_cli.configure_admin_process``).
+        """
+        with (
+            task_login(ServiceRole.WEB, exact=True, reconnect=True),
+            without_web_runtimes(),
+            override_settings(
+                ALLOWED_HOSTS=["campaign.example.org"],
+                STEWARDSHIP_MEDIA_ROOT=media,
+                STEWARDSHIP_REPORTS_ROOT=reports,
+            ),
+        ):
+            yield
 
     def run(*argv, secret, answer=b""):
         """One command as the wrapper runs it, on the restricted web login."""
         out, err = io.StringIO(), io.StringIO()
-        with (
-            task_login(ServiceRole.WEB, exact=True, reconnect=True),
-            without_web_runtimes(),
-            # The deployment's own host, which its settings allow.
-            override_settings(ALLOWED_HOSTS=["campaign.example.org"]),
-        ):
+        with command_process():
             code = admin_cli.main(
                 [*argv, "--config", "web.yaml", "--session-stdin"],
                 stdin=io.BytesIO(
@@ -114,11 +149,7 @@ def runner(service, monkeypatch, tmp_path):
         """
         data = io.BytesIO()
         out, err = io.TextIOWrapper(data, encoding="utf-8"), io.StringIO()
-        with (
-            task_login(ServiceRole.WEB, exact=True, reconnect=True),
-            without_web_runtimes(),
-            override_settings(ALLOWED_HOSTS=["campaign.example.org"]),
-        ):
+        with command_process():
             code = admin_cli.main(
                 [*argv, "--config", "web.yaml", "--session-stdin"],
                 stdin=io.BytesIO(
@@ -134,6 +165,7 @@ def runner(service, monkeypatch, tmp_path):
     run.save = save
     run.raw = raw
     run.outputs = outputs
+    run.loaded = loaded
     return run
 
 
@@ -155,7 +187,7 @@ def test_get_then_preview_and_confirm_through_from_and_form(
     caplog.set_level(logging.INFO)
     item = scheduled
     login, service, campaign_id = item.arguments
-    run = runner(service, monkeypatch, tmp_path)
+    run = runner(service, monkeypatch, tmp_path, scheduled.ring)
     secret = approved(service, login)
     future_message(item)
 
@@ -316,7 +348,7 @@ def test_refusals_before_anything_is_sent(scheduled, monkeypatch, tmp_path):
     """Usage, exclusion, personal data, scope, and ended or unknown sessions."""
     item = scheduled
     login, service, _ = item.arguments
-    run = runner(service, monkeypatch, tmp_path)
+    run = runner(service, monkeypatch, tmp_path, scheduled.ring)
     secret = approved(service, login)
     reader = approved(service, login, scope="read-only")
 
@@ -364,10 +396,13 @@ def test_refusals_before_anything_is_sent(scheduled, monkeypatch, tmp_path):
 def test_the_home_page_has_the_menu_and_pages_lists_every_route(
     scheduled, monkeypatch, tmp_path
 ):
-    """``get index`` includes the menu; ``pages`` reads no database."""
+    """``get index`` includes the menu; ``pages`` reads no database.
+
+    ``get`` loads the web's Family keyrings for the views, as the web holds
+    them; ``pages`` loads none."""
     item = scheduled
     login, service, _ = item.arguments
-    run = runner(service, monkeypatch, tmp_path)
+    run = runner(service, monkeypatch, tmp_path, scheduled.ring)
     secret = approved(service, login)
     code, home, _ = run("get", "index", secret=secret)
     assert code == 0, home
@@ -376,6 +411,7 @@ def test_the_home_page_has_the_menu_and_pages_lists_every_route(
     code, listing, _ = run("pages", "--search", "pause", secret=secret)
     assert code == 0
     assert "delivery_control" in [entry["name"] for entry in listing["pages"]]
+    assert run.loaded == [FAMILY_RINGS]
 
 
 def test_a_web_post_still_needs_its_csrf_token(scheduled):
@@ -405,7 +441,7 @@ def test_rendered_pages_out_files_and_a_settled_watch(scheduled, monkeypatch, tm
 
     item = scheduled
     login, service, _ = item.arguments
-    run = runner(service, monkeypatch, tmp_path)
+    run = runner(service, monkeypatch, tmp_path, scheduled.ring)
     secret = approved(service, login)
     reader = approved(service, login, scope="read-only")
 
