@@ -22,7 +22,6 @@ from parishkit.stewardship import (
     admin_pledges,
     admin_report_emails,
     admin_roster_tick,
-    admin_tests,
     admin_worklists,
     mail_halt_clear,
 )
@@ -35,8 +34,6 @@ ROLE_FIRST = {
     # Clear the halt's confirmation (ADM-13 PR 4a): before the token is read.
     "system mail-clear": None,
     "config request cancel": None,
-    "test sample": None,
-    "test families": None,
     "portal maintenance set": None,
     "delivery resend": Capability.BACKGROUND_WORK,
     "delivery refusal-clear": Capability.BACKGROUND_WORK,
@@ -112,8 +109,6 @@ LATER = (
     (admin_cli, "_request_key"),
     (admin_cli, "confirm"),
     (mail_halt_clear, "clear_prompt_lines"),
-    (admin_tests, "unknown_outcome"),
-    (admin_tests, "families_count"),
     (admin_report_emails, "send_now_lines"),
     (family_maintenance, "clean_message"),
     (admin_delivery_control, "confirm_prompt_lines"),

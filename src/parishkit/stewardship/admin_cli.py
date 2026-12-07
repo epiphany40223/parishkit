@@ -58,7 +58,10 @@ source-form`` (in ``admin_source_form``), ``report data-to-fix`` (in
 and ``content confirm`` (PR 10, in
 ``admin_content``; their ``--edit`` mode, #1873, is the content editor's
 Review and Apply, reading its fields from standard input after the
-preamble) and ``campaign shares`` (PR 10, in ``admin_settings``). A
+preamble) and ``campaign shares`` (PR 10, in ``admin_settings``). The
+Testing send commands (``test *``, PR 6b and 6c) and ``refresh
+start``/``refresh status`` (PR 6a) were retired by #2780 in favour of
+``pk-admin get``/``post`` on their pages. A
 command that streams a file (``logs export``, ``export census``,
 ``export limitations``, ``export roster``, ``export pledges``, ``followup
 export`` and ``export download --stream``) writes the file's bytes, and nothing else,
@@ -1336,156 +1339,6 @@ def delivery_resolve(args, preamble, runtime, context):
         request_key=key,
         context=context,
     )
-
-
-def refresh_status(args, preamble, runtime, context):
-    """The Refresh from ParishSoft page's read (PR 6a).
-
-    Pending work and the latest refresh.
-    """
-    from .admin_refresh import read_refresh_status
-
-    return read_refresh_status(context["caller"], runtime)
-
-
-def refresh_start(args, preamble, runtime, context):
-    """Ask for a full refresh as the Refresh from ParishSoft page does (PR 6a).
-
-    Without ``--request-key`` a new key is made and written to standard error
-    before anything is done, so a run that crashes can be repeated with it.
-    """
-    from uuid import uuid4
-
-    from .admin_refresh import start_refresh
-
-    key = args.request_key
-    if key is None:
-        key = uuid4()
-        print(
-            f"pk-admin: request key {key}; repeat with --request-key {key} "
-            "to request safely.",
-            file=context["stderr"],
-            flush=True,
-        )
-    return start_refresh(context["caller"], runtime, request_key=key, context=context)
-
-
-def sample_preview(args, preamble, runtime, context):
-    """Review a sample test email, as its page does (PR 6b)."""
-    from uuid import uuid4
-
-    from .admin_tests import preview_sample
-
-    return preview_sample(
-        context["caller"],
-        runtime,
-        args.revision_id,
-        request_key=args.request_key or uuid4(),
-    )
-
-
-def sample_test(args, preamble, runtime, context):
-    """Send a reviewed sample test email, as its page's button does (PR 6b).
-
-    The page's acknowledgement is asked only while an earlier test's outcome
-    is unknown, as the page shows its checkbox only then, and before any
-    transaction opens.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_tests import UNKNOWN_ACKNOWLEDGEMENT, send_sample, unknown_outcome
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    token = _input(args.token, context, TOKEN_LIMIT)
-    unknown = unknown_outcome(context["caller"], runtime)
-    if unknown:
-        confirm(
-            context,
-            (
-                "An earlier test email's outcome is unknown.",
-                UNKNOWN_ACKNOWLEDGEMENT,
-            ),
-        )
-    return send_sample(
-        context["caller"],
-        runtime,
-        token=token,
-        acknowledge_unknown=unknown,
-        context=context,
-    )
-
-
-def families_preview(args, preamble, runtime, context):
-    """Review a chosen-Family test, as its page does (PR 6c).
-
-    With ``--names`` (and optionally ``--format`` and ``--timezone``) it
-    also requests the export of the names the page shows beside the DUIDs
-    (#817), as CSV, XLSX or PDF (#966). That changes state, so without
-    ``--request-key`` the new key is written to standard error first, so a
-    run that crashes can be repeated with it. The file has no times in its
-    rows, so no zone is needed (#1127): without ``--timezone`` its frame
-    times use the parish's time zone, as a host command has no browser.
-    """
-    from uuid import uuid4
-
-    from .admin_tests import preview_families, preview_families_with_names
-
-    if args.timezone is not None and not args.names:
-        raise UsageError("--timezone goes with --names.")
-    if args.format is not None and not args.names:
-        raise UsageError("--format goes with --names.")
-    if args.names:
-        return preview_families_with_names(
-            context["caller"],
-            runtime,
-            args.revision_id,
-            args.family,
-            request_key=_request_key(args, context),
-            zone=args.timezone,
-            format=args.format or DEFAULT_EXPORT_FORMAT,
-            context=context,
-        )
-    return preview_families(
-        context["caller"],
-        runtime,
-        args.revision_id,
-        args.family,
-        request_key=args.request_key or uuid4(),
-    )
-
-
-def families_test(args, preamble, runtime, context):
-    """Send a reviewed chosen-Family test, as its page's confirmation does (PR 6c).
-
-    The page always asks for its acknowledgement, so this always prompts,
-    before any transaction opens.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_tests import FAMILIES_ACKNOWLEDGEMENT, families_count, send_families
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    token = _input(args.token, context, TOKEN_LIMIT)
-    count = families_count(token)
-    confirm(
-        context,
-        (
-            "Send a chosen-Family test of "
-            + ("the reviewed Families" if count is None else f"{count} Families")
-            + " to the Testing recipient.",
-            FAMILIES_ACKNOWLEDGEMENT,
-        ),
-    )
-    return send_families(context["caller"], runtime, token=token, context=context)
-
-
-def families_status(args, preamble, runtime, context):
-    """The page's Recent Family tests, without DUIDs (PR 6c)."""
-    from .admin_tests import read_families_status
-
-    return read_families_status(context["caller"], runtime)
 
 
 def portal_maintenance_show(args, preamble, runtime, context):
@@ -3011,84 +2864,6 @@ def _mail_clear_options(parser):
         required=True,
         help="preview.token from system mail-clear-preview, or - for "
         "standard input (then answer the prompt with --yes)",
-    )
-
-
-def _refresh_start_options(parser):
-    """Options of ``refresh start``: the request key, a version 4 UUID."""
-    parser.add_argument(
-        "--request-key",
-        type=_uuid4,
-        help="a UUID that makes a repeat safe (default: a new one, "
-        "written to standard error)",
-    )
-
-
-def _sample_preview_options(parser):
-    """Options of ``test sample-preview``: the email revision and the key."""
-    parser.add_argument("revision_id", type=_uuid, metavar="REVISION_ID")
-    parser.add_argument(
-        "--request-key",
-        type=_uuid4,
-        help="a version 4 UUID the token binds, so a send is safe to repeat "
-        "(default: a new one)",
-    )
-
-
-def _duid(value):
-    """A Family DUID option value, as the page accepts one."""
-    from .jobs.delivery_metadata import family_duid
-
-    try:
-        return family_duid(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError("not a Family DUID") from None
-
-
-def _families_preview_options(parser):
-    """Options of ``test families-preview``: the email, the Families, the key
-    and, for the names export (#817), ``--names`` with its optional time zone
-    and file format (#966)."""
-    parser.add_argument("revision_id", type=_uuid, metavar="REVISION_ID")
-    parser.add_argument(
-        "--family",
-        required=True,
-        action="append",
-        type=_duid,
-        metavar="DUID",
-        help="a ParishSoft Family DUID; repeat for up to ten Families",
-    )
-    parser.add_argument(
-        "--request-key",
-        type=_uuid4,
-        help="a version 4 UUID the token binds, so a send is safe to repeat "
-        "(default: a new one)",
-    )
-    parser.add_argument(
-        "--names",
-        action="store_true",
-        help="also request an export of the Families' names, which the "
-        "page shows, for export fetch",
-    )
-    parser.add_argument(
-        "--timezone",
-        help="with --names: the time zone of the file's capture and request "
-        "times, for example America/New_York (default: the parish's)",
-    )
-    parser.add_argument(
-        "--format",
-        choices=("csv", "xlsx", "pdf"),
-        help=f"with --names: the file format (default {DEFAULT_EXPORT_FORMAT})",
-    )
-
-
-def _sample_test_options(parser):
-    """Options of ``test sample``: the reviewed token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from test sample-preview, or - to read it from "
-        "standard input (needs --yes)",
     )
 
 
@@ -4789,110 +4564,6 @@ def _operation_specs():
             options=(_bounce_report_options,),
             prompts=True,
             request_key=True,
-        ),
-    )
-
-
-def _refresh_specs():
-    """The manual ParishSoft refresh commands (PR 6a)."""
-    from .admin_refresh import RefreshStart, RefreshStatus
-
-    return (
-        CommandSpec(
-            "refresh start",
-            "Ask for a full ParishSoft refresh now, as the Refresh from ParishSoft "
-            "page does.",
-            refresh_start,
-            "full",
-            True,
-            RefreshStart.field_names(),
-            6,
-            options=(_refresh_start_options,),
-            request_key=True,
-        ),
-        CommandSpec(
-            "refresh status",
-            "Show whether a refresh is running or waiting, and the latest ones.",
-            refresh_status,
-            "read_only",
-            False,
-            RefreshStatus.field_names(),
-            6,
-            audit_event=None,
-        ),
-    )
-
-
-def _test_specs():
-    """The Testing send commands: sample (PR 6b) and chosen-Family (PR 6c)."""
-    from .admin_tests import (
-        FamiliesPreview,
-        FamiliesStatus,
-        FamiliesTest,
-        SamplePreview,
-        SampleTest,
-    )
-
-    return (
-        CommandSpec(
-            "test sample-preview",
-            "Review a sample test email for one email revision.",
-            sample_preview,
-            "full",
-            False,
-            SamplePreview.field_names(),
-            6,
-            options=(_sample_preview_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "test sample",
-            "Send a reviewed sample test email to the Testing recipient.",
-            sample_test,
-            "full",
-            True,
-            SampleTest.field_names(),
-            6,
-            options=(_sample_test_options,),
-            prompts=True,
-        ),
-        CommandSpec(
-            "test families-preview",
-            "Review a test of one email for up to ten chosen Families.",
-            families_preview,
-            "full",
-            False,
-            FamiliesPreview.field_names(),
-            6,
-            options=(_families_preview_options,),
-            # The review itself changes nothing; --names requests an export
-            # and records this event (#817). The catalog has no per-option
-            # state, so changes_state stays False for the plain review and
-            # the named audit event marks the --names exception (see the
-            # spec's "Discovering commands").
-            audit_event="admin_cmd_export_family_test_names",
-        ),
-        CommandSpec(
-            "test families",
-            "Send a reviewed chosen-Family test to the Testing recipient.",
-            families_test,
-            "full",
-            True,
-            FamiliesTest.field_names(),
-            6,
-            options=(_sample_test_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "test status",
-            "Show the recent chosen-Family tests, without DUIDs.",
-            families_status,
-            "read_only",
-            False,
-            FamiliesStatus.field_names(),
-            6,
-            audit_event=None,
         ),
     )
 
@@ -7453,8 +7124,6 @@ COMMANDS = (
     COMMANDS
     + _read_specs()
     + _change_specs()
-    + _refresh_specs()
-    + _test_specs()
     + _portal_specs()
     + _file_specs()
     + _settings_specs()
