@@ -1,0 +1,200 @@
+"""Portal users through ``pk-admin get``/``post`` (#2780).
+
+The retired ``users list`` and ``users timeline`` commands read the Portal
+users pages; ``pk-admin`` now reads them through the pages themselves, on
+the web's restricted login (``test_admin_generic_postgresql`` runs the
+dispatcher): ``get users`` and ``get user_timeline`` (personal data, so
+only to ``--out`` from a full-scope session) and the Timeline's filters as
+the page's query. New user's and Edit user's Save with their review
+dialog's Apply work through ``post`` too, each the pages' own
+configuration request. ``users preview`` and ``users confirm`` stay for
+now: only they record the automation ``policy_change`` notice of a
+high-impact change. Import Ministry leaders and Email Ministry leaders are
+proved beside their page tests (test_leader_import_postgresql.py and
+test_leader_emails_cli_postgresql.py).
+"""
+
+import json
+from uuid import uuid4
+
+import pytest
+
+from parishkit.stewardship.accounts.configuration_installation import install_request
+from parishkit.stewardship.accounts.policy_models import PolicySecurityEvent
+from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
+from parishkit.stewardship.audit.models import AuditEvent
+
+from ..policy_factory import address, domain
+from .admin_cli_helpers.generic import form, generic, out
+from .automation_builders import paired
+from .user_builders import (
+    add_rules,
+    convert,
+    identity,
+    signed_in_before,
+    user_id,
+    users,
+)
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+ADMIN = "admin@example.org"
+
+
+def sample(service, google):
+    """Users of every role, converted from rules; a full-scope session's secret.
+
+    The deployment's Administrator signs in, as on the approval page.
+    """
+    add_rules(
+        service.store,
+        address("second@example.org", ("administrator", "staff")),
+        address("leader@example.org", ("ministry_leader",)),
+        domain("example.org", ("ministry_leader", "staff")),
+    )
+    signed_in_before("colleague@example.org", hosted="example.org")
+    identity("idle@example.org", hosted="example.org", disabled=True)
+    google[0].update(email=ADMIN, sub="synthetic-google-subject")
+    convert(service.store)
+    _, secret, _ = paired(service)
+    return secret
+
+
+def events(kind):
+    """How many audit events of ``kind`` are recorded."""
+    return AuditEvent.objects.filter(event_type=kind).count()
+
+
+def applied(store, known):
+    """Install the one configuration request made since ``known``."""
+    [request] = ConfigurationChangeRequest.objects.exclude(pk__in=known)
+    receipt = install_request(store, request_id=request.pk, correlation_id=uuid4())
+    assert receipt.state == "applied"
+    return request
+
+
+def requests():
+    """The configuration requests recorded so far, by id."""
+    return set(ConfigurationChangeRequest.objects.values_list("pk", flat=True))
+
+
+def test_users_and_a_timeline_are_read_through_get(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """``get users`` lists every user; ``get user_timeline`` reads one, and
+    its filter form narrows it; a read-only session may read neither."""
+    secret = sample(auth_service, google)
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _, reader, _ = paired(auth_service, scope="read-only")
+    viewed = events("portal_users_viewed")
+    code, page, summary = out(run, "get", "users", secret=secret)
+    assert code == 0, summary
+    text = json.dumps(page)
+    for email in (ADMIN, "second@example.org", "leader@example.org"):
+        assert email in text
+    assert events("portal_users_viewed") == viewed + 1
+    code, page, summary = out(run, "get", "users", secret=reader)
+    assert code == 1 and page is None and summary["error"]["code"] == "denied"
+
+    leader = user_id(auth_service.store, "leader@example.org")
+    code, timeline, summary = out(
+        run, "get", "user_timeline", f"user_id={leader}", secret=secret
+    )
+    assert code == 0, summary
+    assert timeline["page"]["name"] == "user_timeline"
+    assert "Became a user" in json.dumps(timeline)
+    assert events("user_timeline_viewed") == 1
+    # The filters are the page's query: its GET form's Apply and Clear are
+    # both unnamed submitters, so the query is given to get directly.
+    [kind] = [
+        field
+        for field in form(timeline, "table-filters")["fields"]
+        if field["name"] == "kind"
+    ]
+    other = next(
+        choice["value"]
+        for choice in kind["choices"]
+        if not choice.get("disabled") and choice["value"] not in ("all", "")
+    )
+    code, narrowed, summary = out(
+        run, "get", "user_timeline", f"user_id={leader}", f"kind={other}", secret=secret
+    )
+    assert code == 0, summary
+    assert narrowed["page"]["name"] == "user_timeline"
+    assert events("user_timeline_viewed") == 2
+
+
+def test_users_are_added_and_changed_through_post(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """New user and Edit user: Save draws the review, whose Apply records
+    the pages' request; granting Administrator raises the portal's security
+    event; the same Apply again changes nothing."""
+    secret = sample(auth_service, google)
+    store = auth_service.store
+    run = generic(auth_service, monkeypatch, tmp_path)
+
+    # New user.
+    code, entry, _ = run("get", "user_new", secret=secret)
+    assert code == 0, entry
+    code, review, _ = run(
+        "post",
+        "--from",
+        run.save(entry, "new"),
+        "--form",
+        "user-entry-form",
+        "email=New@Example.org",
+        "name=New, Nell",
+        "role=ministry_leader",
+        secret=secret,
+    )
+    assert code == 0 and review["outcome"]["result"] == "none", review
+    assert "new@example.org" not in users(store)
+    known = requests()
+    code, landed, _ = run(
+        "post",
+        "--from",
+        run.save(review, "new-review"),
+        "--form",
+        "user-review-apply",
+        secret=secret,
+    )
+    assert code == 0 and landed["outcome"]["result"] == "saved", landed
+    applied(store, known)
+    assert users(store)["new@example.org"] == ("New, Nell", "ministry_leader")
+    assert events("user_change_requested") == 1
+
+    # Edit user: grant Administrator.
+    leader = user_id(store, "leader@example.org")
+    code, entry, _ = run("get", "user_edit", f"user_id={leader}", secret=secret)
+    assert code == 0, entry
+    code, review, _ = run(
+        "post",
+        "--from",
+        run.save(entry, "edit"),
+        "--form",
+        "user-entry-form",
+        "role=administrator",
+        secret=secret,
+    )
+    assert code == 0, review
+    known = requests()
+    saved = run.save(review, "edit-review")
+    code, landed, _ = run(
+        "post", "--from", saved, "--form", "user-review-apply", secret=secret
+    )
+    assert code == 0 and landed["outcome"]["result"] == "saved", landed
+    applied(store, known)
+    assert users(store)["leader@example.org"][1] == "administrator"
+    # The portal's own security event. The automation policy_change notice
+    # is still recorded only by the kept ``users confirm`` (#2780 report).
+    assert PolicySecurityEvent.objects.filter(
+        target="leader@example.org", kind="administrator_granted"
+    ).exists()
+    # The same Apply again returns the first request and records nothing.
+    known = requests()
+    code, again, _ = run(
+        "post", "--from", saved, "--form", "user-review-apply", secret=secret
+    )
+    assert code == 0 and again["outcome"]["result"] == "saved", again
+    assert requests() == known
