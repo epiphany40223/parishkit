@@ -75,6 +75,23 @@ def test_the_route_set_is_the_admin_namespace_with_its_marks():
     )
 
 
+def test_a_routes_fixed_arguments_are_not_page_arguments():
+    """A page reference holds only the arguments its path captured: the
+    report email retry route's fixed ``report`` argument stays the view's,
+    or its form's post would carry it as a query the view refuses."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from django.urls import reverse
+
+    from parishkit.automation.dispatch import Dispatcher
+
+    task = uuid4()
+    path = reverse("admin:retry_report_email", kwargs={"task_id": task})
+    found = Dispatcher.page_of(SimpleNamespace(namespace="admin"), path)
+    assert found == {"page": "retry_report_email", "args": {"task_id": str(task)}}
+
+
 def test_every_route_in_the_admin_route_set_declares_personal_data():
     """No default (AUTO-R-013): each reachable route is declared once, as
     personal or not, and an excluded route needs no declaration."""

@@ -145,9 +145,13 @@ class Dispatcher:
             return None
         if match.namespace != self.namespace or not match.url_name:
             return None
+        # Only the arguments the path captured: a route's fixed extra
+        # arguments (``retry_report_email``'s ``report``) are its view's
+        # own, and as page arguments a form's post would send them back as
+        # a query the view refuses.
         return {
             "page": match.url_name,
-            "args": {key: str(value) for key, value in match.kwargs.items()},
+            "args": {key: str(value) for key, value in match.captured_kwargs.items()},
         }
 
     def resolve_link(self, href, current):
