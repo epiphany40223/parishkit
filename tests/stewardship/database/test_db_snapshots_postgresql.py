@@ -5,6 +5,7 @@ they check the helper itself. Each test makes its own ``Snapshots`` and
 sweeps it afterwards, so no snapshot outlives the test that made it.
 """
 
+import json
 import types
 from contextlib import contextmanager
 from uuid import uuid4
@@ -762,3 +763,74 @@ def test_a_level_restores_over_its_parent_in_one_test(snapshots):
     Group.objects.create(name="extra")
     assert level("high") == "built"
     assert "rows differ from the snapshot's start" in helper.said[-2]
+
+
+def test_freeze_and_restore_record_their_use_for_the_test_map(
+    snapshots, tmp_path, request
+):
+    """Each freeze and restore names its key and test phase (#2742).
+
+    The test map credits the files of the building phase and the builder's
+    earlier phases to every test that restored the snapshot; a fallback
+    build is not a use and records nothing.
+    """
+    usage = tmp_path / snapshot_module.SNAPSHOT_USE
+    helper = snapshots(usage=usage)
+    Group.objects.create(name="first")
+    helper.freeze("rows")
+    helper.restore("rows")
+    helper.restore("missing")
+    # A fallback decided by a pre-swap check (here the files rule) is no use.
+    assert helper.restore("rows", files=tmp_path / "files") is None
+    assert helper.said[-1].startswith("snapshot rows: building normally:")
+    context = f"{request.node.nodeid}|run"
+    assert [json.loads(line) for line in usage.read_text().splitlines()] == [
+        {"key": "rows", "context": context, "built": True},
+        {"key": "rows", "context": context, "built": False},
+    ]
+
+
+@pytest.mark.parametrize(
+    "current,context",
+    [
+        ("tests/a.py::t[x (y)] (setup)", "tests/a.py::t[x (y)]|setup"),
+        ("tests/a.py::t (call)", "tests/a.py::t|run"),
+        # Unknown to the map, which then runs the whole group.
+        (None, "|"),
+    ],
+)
+def test_current_context_names_pytest_covs_context(current, context):
+    """A phase maps to the context name pytest-cov records coverage under."""
+    environ = {} if current is None else {"PYTEST_CURRENT_TEST": current}
+    assert snapshot_module.current_context(environ) == context
+
+
+class Options:
+    """A pytest config stand-in answering ``getoption`` from a dict."""
+
+    def __init__(self, **options):
+        """Keep the options, named as pytest stores them."""
+        self.options = options
+
+    def getoption(self, name, default=None):
+        """One option's value, or ``default``."""
+        return self.options.get(name.lstrip("-").replace("-", "_"), default)
+
+
+def test_usage_file_records_only_into_the_runners_file(tmp_path):
+    """Only a CI partition records, into the file the runner created.
+
+    A missing file or a baseline part (whose receipts share the directory)
+    refuses loudly instead of recording where the map never looks.
+    """
+    evidence = tmp_path / "tests.json"
+    assert snapshot_module.usage_file(Options()) is None
+    with pytest.raises(RuntimeError, match="the CI runner creates it"):
+        snapshot_module.usage_file(Options(ci_evidence=str(evidence)))
+    (tmp_path / snapshot_module.SNAPSHOT_USE).touch()
+    assert snapshot_module.usage_file(Options(ci_evidence=str(evidence))) == (
+        tmp_path / snapshot_module.SNAPSHOT_USE
+    )
+    baseline = Options(ci_evidence=str(tmp_path / "baseline-1.json"), ci_baseline="1/4")
+    with pytest.raises(RuntimeError, match="baseline run never uses"):
+        snapshot_module.usage_file(baseline)

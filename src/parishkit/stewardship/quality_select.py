@@ -14,6 +14,13 @@ the tests that can observe the change:
   file the diff touches, and every test the map does not know (``select``).
 * A changed database test module also runs every database test module that
   imports it, directly or through other test modules (``importing_tests``).
+* A test that restores a prepared database snapshot (#2742) skips the setup
+  code that built it, so coverage credits that code only to the test that
+  built the snapshot. Each database run therefore records which tests built
+  and restored each snapshot (``SNAPSHOT_USE``, attested by digest in the
+  partition receipt), and ``build_map`` credits a file the builder's phase,
+  or one of its earlier phases, executed to every test that used the
+  snapshot.
 * Tests marked ``sql_rules`` assert only that the database refuses something
   (a trigger, guard or grant). The marker mainly documents them and rarely
   skips anything: they run whenever the map or a changed file selects them,
@@ -63,6 +70,17 @@ MAP_ATTEMPTS = 3
 # always logs its own kill (what, limit, elapsed) before GitHub kills it.
 TOOL_TIMEOUT_SECONDS = 60
 BUDGET_SECONDS = 6 * 60
+# Each database run's record of prepared-snapshot use (#2742), beside its
+# tests.json: one JSON object per line with the snapshot's ``key``, the
+# coverage ``context`` (``<nodeid>|<phase>``) of the test phase that built or
+# restored it, and ``built``. quality_ci.run_shard creates it empty and
+# records its digest in the receipt afterwards;
+# tests/stewardship/database/snapshots.py appends to it.
+SNAPSHOT_USE = "snapshot-use.jsonl"
+SNAPSHOT_FIELDS = frozenset({"key", "context", "built"})
+# The coverage phases of one test, in the order they run. A snapshot frozen
+# in one phase holds the database state of that phase and every earlier one.
+PHASES = ("setup", "run", "teardown")
 # Functions whose body runs once per process and is then served from a
 # cache, so coverage credits only the first test that called them.
 CACHE_DECORATORS = frozenset({"cache", "lru_cache", "cached_property"})
@@ -121,7 +139,100 @@ def run_tool(root, *command, timeout=TOOL_TIMEOUT_SECONDS):
     return result.stdout.splitlines()
 
 
-def build_map(data, root, universe, count):
+def read_snapshot_use(partitions):
+    """Read the ``SNAPSHOT_USE`` records of every partition directory.
+
+    Every partition has the file (empty when it used no snapshot). A
+    missing file or a malformed record raises ValueError, so no map is
+    written and affected runs run the whole group.
+    """
+    records = []
+    for directory in partitions:
+        path = Path(directory) / SNAPSHOT_USE
+        if not path.is_file():
+            raise ValueError(f"{path} is missing")
+        for line in path.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            if not (
+                isinstance(record, dict)
+                and set(record) == SNAPSHOT_FIELDS
+                and isinstance(record["key"], str)
+                and isinstance(record["context"], str)
+                and "|" in record["context"]
+                and type(record["built"]) is bool
+            ):
+                raise ValueError(f"malformed snapshot use in {path}: {line}")
+            records.append(record)
+    return records
+
+
+def _node(context):
+    """The test node id of a coverage context: ``<nodeid>|<phase>``."""
+    return context.rsplit("|", 1)[0]
+
+
+def _through(context):
+    """A build context widened to its phase and the test's earlier phases.
+
+    A snapshot frozen in ``|run`` also holds what ``|setup`` wrote, and one
+    frozen in ``|teardown`` holds both. An unknown phase stays as it is
+    (``build_map`` then rejects it as having no coverage).
+    """
+    node, phase = context.rsplit("|", 1)
+    if phase not in PHASES:
+        return {context}
+    return {f"{node}|{earlier}" for earlier in PHASES[: PHASES.index(phase) + 1]}
+
+
+def snapshot_groups(records, index):
+    """Return ``[(build contexts, builder nodes, use contexts)]``, one per key.
+
+    The build contexts are widened by ``_through`` to every phase whose
+    database state the snapshot holds. Every doubt raises ValueError (no
+    map, so the whole group runs): a use by a test outside the universe, or
+    a key some test restored that no recorded build produced. Keys from
+    different partitions merge, because each build of a key runs the same
+    setup code.
+    """
+    built, used = {}, {}
+    for record in records:
+        key, context = record["key"], record["context"]
+        if _node(context) not in index:
+            raise ValueError(f"snapshot {key} used by unknown test context {context}")
+        used.setdefault(key, set()).add(context)
+        if record["built"]:
+            built.setdefault(key, set()).update(_through(context))
+    if missing := sorted(set(used) - set(built)):
+        raise ValueError(f"snapshot {missing[0]} was restored but never built")
+    return [
+        (built[key], {_node(context) for context in built[key]}, used[key])
+        for key in sorted(used)
+    ]
+
+
+def credit_snapshots(contexts, groups):
+    """Add every use of a snapshot whose build executed one of ``contexts``.
+
+    The first hop matches by context: only the phase that built a snapshot,
+    and the builder's earlier phases (``snapshot_groups``), pass a file on,
+    so the body of a test that built in setup stays its own. Later hops
+    match by test and repeat until nothing changes: once a test's use of a
+    snapshot is credited, so is every snapshot that test built, in any
+    phase. That follows a chain such as a restore in setup and a build on
+    top of it in the test body. Crediting too much only selects more.
+    """
+    credited = set()
+    while True:
+        before = len(credited)
+        nodes = {_node(context) for context in credited}
+        for built, builders, used in groups:
+            if contexts & built or nodes & builders:
+                credited |= used
+        if len(credited) == before:
+            return set(contexts) | credited
+
+
+def build_map(data, root, universe, count, partitions):
     """Map each measured ``src/`` file to the database tests that execute it.
 
     ``data`` is combined CoverageData recorded with ``--cov-context=test``,
@@ -129,19 +240,40 @@ def build_map(data, root, universe, count):
     of the non-database baseline, and the empty context of import-time code,
     are not database tests and are dropped. Tests are stored once, by index,
     to keep the artifact small.
+
+    The snapshot use recorded in the ``partitions`` directories
+    (``read_snapshot_use``) credits a snapshot builder's files to the tests
+    that restored it (``credit_snapshots``). ``partitions`` is required:
+    every partition has a record, so an empty list would silently credit
+    no snapshot. A recorded build context with no coverage at all means the
+    record and the coverage disagree (a renamed phase, say), so it raises
+    ValueError rather than write a map that would credit nothing.
     """
     index = {node: number for number, node in enumerate(universe)}
-    files = {}
+    records = read_snapshot_use(partitions)
+    groups = snapshot_groups(records, index)
+    files, measured = {}, set()
     for filename in sorted(data.measured_files()):
-        tests = set()
-        for contexts in data.contexts_by_lineno(filename).values():
-            for context in contexts:
-                number = index.get(context.rsplit("|", 1)[0])
-                if number is not None:
-                    tests.add(number)
+        contexts = {
+            context
+            for line_contexts in data.contexts_by_lineno(filename).values()
+            for context in line_contexts
+        }
+        measured |= contexts
+        tests = {
+            index[node]
+            for context in credit_snapshots(contexts, groups)
+            if (node := _node(context)) in index
+        }
         if tests:
             path = Path(filename).resolve().relative_to(root).as_posix()
             files[path] = sorted(tests)
+    # Check the recorded build contexts only: the earlier phases that
+    # snapshot_groups adds may rightly have run no measured code.
+    recorded = {record["context"] for record in records if record["built"]}
+    unmeasured = sorted(recorded - measured)
+    if unmeasured:
+        raise ValueError(f"snapshot build context {unmeasured[0]} has no coverage")
     return {"schema": MAP_SCHEMA, "count": count, "tests": universe, "files": files}
 
 

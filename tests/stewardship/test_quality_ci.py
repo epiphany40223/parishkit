@@ -21,6 +21,7 @@ from parishkit.stewardship import quality_ci as ci
 from parishkit.stewardship import quality_pytest as qp
 from parishkit.stewardship import quality_sharding as sharding
 from parishkit.stewardship.quality_pytest import baseline_receipt
+from parishkit.stewardship.quality_select import SNAPSHOT_USE
 from parishkit.stewardship.quality_sharding import (
     baseline_partition,
     node_summary,
@@ -394,6 +395,8 @@ def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False, count=
         cov.stop()
         cov.save()
         selected = partition(nodes, index, count)
+        # As run_shard leaves it for a partition that used no snapshot.
+        (output / SNAPSHOT_USE).touch()
         tests = output / "tests.json"
         tests.write_text(
             json.dumps(
@@ -416,6 +419,7 @@ def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False, count=
                     "tree": tree_digest(root),
                     "data_sha256": hashlib.sha256(data.read_bytes()).hexdigest(),
                     "tests_sha256": hashlib.sha256(tests.read_bytes()).hexdigest(),
+                    "snapshot_use_sha256": hashlib.sha256(b"").hexdigest(),
                 }
             )
         )
@@ -1927,6 +1931,9 @@ def test_successful_shard_baseline_and_deadline(
     # for its parts; partition two needs none.
     split = output / ci.BASELINE_SPLIT
     assert split.exists() is (index == 1)
+    # The snapshot-use record exists, empty here, and the receipt attests it.
+    assert (output / SNAPSHOT_USE).read_bytes() == b""
+    assert receipt["snapshot_use_sha256"] == hashlib.sha256(b"").hexdigest()
     if index == 1:
         assert json.loads(split.read_text()) == {
             "tree": tree_digest(repository),
@@ -2608,6 +2615,82 @@ def test_combine_writes_the_test_map(repository, tmp_path, monkeypatch, capsys):
     assert ci.combine(repository, directory, tmp_path / "again.json", 2, test_map) == 0
     assert "database test map not written" in capsys.readouterr().err
     assert json.loads(test_map.read_text()) == written
+
+
+def record_snapshot_use(directory, index, uses, *, attest=True):
+    """Write partition ``index``'s snapshot-use record and, with ``attest``,
+    its digest in the receipt, as a database run and run_shard would."""
+    use = directory / str(index) / SNAPSHOT_USE
+    use.write_text(
+        "".join(
+            json.dumps({"key": key, "context": context, "built": built}) + "\n"
+            for key, context, built in uses
+        )
+    )
+    if attest:
+        path = directory / str(index) / "receipt.json"
+        receipt = json.loads(path.read_text())
+        receipt["snapshot_use_sha256"] = hashlib.sha256(use.read_bytes()).hexdigest()
+        path.write_text(json.dumps(receipt))
+    return use
+
+
+def test_combine_credits_snapshot_users_in_the_test_map(
+    repository, tmp_path, monkeypatch, capsys
+):
+    """A partition's snapshot-use record credits its builder's files (#2742).
+
+    A record the map cannot trust leaves the map out, never the user.
+    """
+    monkeypatch.setenv("COVERAGE_CORE", "ctrace")
+    nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
+    directory = artifacts(repository, tmp_path, monkeypatch, nodes=nodes, contexts=True)
+    uses = [("ready", f"{nodes[1]}|run", True), ("ready", f"{nodes[5]}|setup", False)]
+    record_snapshot_use(directory, 1, uses)
+    test_map = tmp_path / "map.json"
+    assert (
+        ci.combine(repository, directory, tmp_path / "combined.json", 2, test_map) == 0
+    )
+    expected = sorted(sorted(nodes).index(nodes[index]) for index in (1, 2, 5))
+    assert json.loads(test_map.read_text())["files"]["src/parishkit/shared.py"] == (
+        expected
+    )
+    record_snapshot_use(directory, 1, uses[1:])
+    again = tmp_path / "again.json"
+    assert ci.combine(repository, directory, tmp_path / "combined2.json", 2, again) == 0
+    assert "restored but never built" in capsys.readouterr().err
+    assert not again.exists()
+
+
+@pytest.mark.parametrize("problem", ["altered", "missing", "unattested"])
+def test_combine_leaves_out_the_map_without_an_attested_record(
+    repository, tmp_path, monkeypatch, capsys, problem
+):
+    """A snapshot-use record that differs from its receipt, or that is gone,
+    drops only the map: the combined coverage still passes."""
+    monkeypatch.setenv("COVERAGE_CORE", "ctrace")
+    nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
+    directory = artifacts(repository, tmp_path, monkeypatch, nodes=nodes, contexts=True)
+    use = record_snapshot_use(directory, 2, [])
+    if problem == "altered":
+        # A restore appended after the receipt was written.
+        use.write_text(
+            json.dumps({"key": "ready", "context": f"{nodes[5]}|setup", "built": False})
+            + "\n"
+        )
+    elif problem == "missing":
+        use.unlink()
+    else:
+        path = directory / "2" / "receipt.json"
+        receipt = json.loads(path.read_text())
+        del receipt["snapshot_use_sha256"]
+        path.write_text(json.dumps(receipt))
+    test_map = tmp_path / "map.json"
+    assert (
+        ci.combine(repository, directory, tmp_path / "combined.json", 2, test_map) == 0
+    )
+    assert "snapshot-use record is not attested" in capsys.readouterr().err
+    assert not test_map.exists()
 
 
 def test_packed_job_passes_affected_options(repository, tmp_path, monkeypatch):

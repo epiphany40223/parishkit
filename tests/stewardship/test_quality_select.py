@@ -166,12 +166,220 @@ def test_build_map_keeps_only_database_test_contexts(tmp_path):
     ):
         data.set_context(context)
         data.add_arcs({str(path): {(-1, 1), (1, -1)}})
-    assert qs.build_map(data, root, TESTS, 14) == {
+    assert qs.build_map(data, root, TESTS, 14, []) == {
         "schema": 1,
         "count": 14,
         "tests": TESTS,
         "files": {"src/one.py": [0, 1]},
     }
+
+
+def snapshot_map(tmp_path, executed, *partitions):
+    """Build a map from synthetic coverage and each partition's snapshot use.
+
+    ``executed`` maps ``src/<name>.py`` to the coverage contexts that ran
+    it. Each partition is a list of ``(key, context, built)`` records or raw
+    lines, written to its own directory's file; None writes no file.
+    """
+    root = tmp_path.resolve()
+    data = CoverageData(basename=str(tmp_path / "data"))
+    for name, contexts in executed.items():
+        path = root / "src" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("x = 1\n")
+        for context in contexts:
+            data.set_context(context)
+            data.add_arcs({str(path): {(-1, 1), (1, -1)}})
+    directories = []
+    for number, uses in enumerate(partitions, start=1):
+        directories.append(tmp_path / f"partition-{number}")
+        directories[-1].mkdir()
+        if uses is not None:
+            (directories[-1] / qs.SNAPSHOT_USE).write_text(
+                "".join(
+                    (
+                        use
+                        if isinstance(use, str)
+                        else json.dumps(dict(zip(USE, use, strict=True)))
+                    )
+                    + "\n"
+                    for use in uses
+                )
+            )
+    return qs.build_map(data, root, SNAPSHOT_TESTS, 14, directories)
+
+
+USE = ("key", "context", "built")
+SNAPSHOT_TESTS = [f"{DB}/test_s.py::test_{n}" for n in range(5)]
+T = SNAPSHOT_TESTS
+
+
+def test_snapshot_users_share_the_builders_setup_files(tmp_path):
+    """A setup file only the snapshot's builder ran selects every user (#2742).
+
+    test_0 builds snapshot "ready" during setup; test_1 restores it, so its
+    coverage lacks setup.py. test_2 restores "ready" and builds "links" on
+    top of it, which test_3 restores. test_4 uses no snapshot. Only the
+    builder's own phase passes on: its test-body file stays its own. A
+    second partition that used no snapshot has an empty record.
+    """
+    test_map = snapshot_map(
+        tmp_path,
+        {
+            "setup.py": [f"{T[0]}|setup", f"{T[4]}|setup"],
+            "links.py": [f"{T[2]}|setup"],
+            "body.py": [f"{T[0]}|run"],
+        },
+        [
+            ("ready", f"{T[0]}|setup", True),
+            ("ready", f"{T[1]}|setup", False),
+            ("ready", f"{T[2]}|setup", False),
+            ("links", f"{T[2]}|setup", True),
+            ("links", f"{T[3]}|setup", False),
+        ],
+        [],
+    )
+    assert test_map["files"] == {
+        "src/setup.py": [0, 1, 2, 3, 4],
+        "src/links.py": [2, 3],
+        "src/body.py": [0],
+    }
+    selection, _ = qs.select(["src/setup.py"], test_map)
+    assert selection["tests"] == SNAPSHOT_TESTS
+    assert qs.select(["src/body.py"], test_map)[0]["tests"] == [T[0]]
+
+
+def test_snapshot_chains_cross_phases(tmp_path):
+    """A restore in setup and a build in the test body still chain.
+
+    test_2 restores "ready" in setup, runs extra.py on top of it still in
+    setup, then builds "links" in its body (a fixture requested with
+    getfixturevalue); test_3 restores "links". A change to "ready"'s build
+    code reaches test_3 too, and so does extra.py, whose rows "links" holds.
+    test_2's body is credited to "links" users, which only selects more.
+    """
+    test_map = snapshot_map(
+        tmp_path,
+        {
+            "setup.py": [f"{T[0]}|setup"],
+            "extra.py": [f"{T[2]}|setup"],
+            "links.py": [f"{T[2]}|run"],
+            "body.py": [f"{T[0]}|run"],
+        },
+        [
+            ("ready", f"{T[0]}|setup", True),
+            ("ready", f"{T[2]}|setup", False),
+            ("links", f"{T[2]}|run", True),
+            ("links", f"{T[3]}|setup", False),
+        ],
+    )
+    assert test_map["files"] == {
+        "src/setup.py": [0, 2, 3],
+        "src/extra.py": [2, 3],
+        "src/links.py": [2, 3],
+        "src/body.py": [0],
+    }
+
+
+def test_snapshot_built_in_body_credits_the_builders_setup(tmp_path):
+    """A snapshot frozen in the body also holds what that test's setup wrote.
+
+    test_0 runs prep.py in setup and builds "done" in its body; test_1
+    restores "done", so a change to prep.py reaches it. test_0's teardown
+    runs after the freeze, so cleanup.py stays its own.
+    """
+    test_map = snapshot_map(
+        tmp_path,
+        {
+            "prep.py": [f"{T[0]}|setup"],
+            "body.py": [f"{T[0]}|run"],
+            "cleanup.py": [f"{T[0]}|teardown"],
+        },
+        [("done", f"{T[0]}|run", True), ("done", f"{T[1]}|setup", False)],
+    )
+    assert test_map["files"] == {
+        "src/prep.py": [0, 1],
+        "src/body.py": [0, 1],
+        "src/cleanup.py": [0],
+    }
+
+
+def test_snapshot_earlier_phase_without_coverage_is_not_doubtful(tmp_path):
+    """Only the recorded build phase must have coverage, not the earlier ones."""
+    test_map = snapshot_map(
+        tmp_path,
+        {"body.py": [f"{T[0]}|run"]},
+        [("done", f"{T[0]}|run", True), ("done", f"{T[1]}|setup", False)],
+    )
+    assert test_map["files"] == {"src/body.py": [0, 1]}
+
+
+def test_snapshot_builds_in_two_partitions_merge(tmp_path):
+    """Each partition builds the key itself; every build credits every user.
+
+    test_0 builds "ready" in partition one and test_2 in partition two, each
+    restored by the next test. A file only partition two's build ran (a
+    data-dependent branch) still reaches partition one's users.
+    """
+    test_map = snapshot_map(
+        tmp_path,
+        {
+            "setup.py": [f"{T[0]}|setup", f"{T[2]}|setup"],
+            "branch.py": [f"{T[2]}|setup"],
+            "body.py": [f"{T[2]}|run"],
+        },
+        [("ready", f"{T[0]}|setup", True), ("ready", f"{T[1]}|setup", False)],
+        [("ready", f"{T[2]}|setup", True), ("ready", f"{T[3]}|setup", False)],
+    )
+    assert test_map["files"] == {
+        "src/setup.py": [0, 1, 2, 3],
+        "src/branch.py": [0, 1, 2, 3],
+        "src/body.py": [2],
+    }
+
+
+def test_snapshot_built_in_teardown_credits_every_phase(tmp_path):
+    """A snapshot frozen in teardown holds the state of all three phases."""
+    test_map = snapshot_map(
+        tmp_path,
+        {
+            "prep.py": [f"{T[0]}|setup"],
+            "body.py": [f"{T[0]}|run"],
+            "cleanup.py": [f"{T[0]}|teardown"],
+        },
+        [("done", f"{T[0]}|teardown", True), ("done", f"{T[1]}|setup", False)],
+    )
+    assert test_map["files"] == {
+        "src/prep.py": [0, 1],
+        "src/body.py": [0, 1],
+        "src/cleanup.py": [0, 1],
+    }
+
+
+@pytest.mark.parametrize(
+    "uses,reason",
+    [
+        ([("ready", f"{T[1]}|setup", False)], "restored but never built"),
+        # PYTEST_CURRENT_TEST was missing when the use was recorded.
+        ([("ready", "|setup", True)], "unknown test context"),
+        ([("ready", f"{DB}/test_gone.py::t|setup", True)], "unknown test context"),
+        # The recorded phase never appears in the coverage (a renamed phase).
+        ([("ready", f"{T[0]}|call", True)], "has no coverage"),
+        (['{"key": "ready", "context": "no phase", "built": true}'], "malformed"),
+        (['{"key": "ready"}'], "malformed"),
+        # Every partition has a record, empty or not.
+        (None, "is missing"),
+    ],
+)
+def test_doubtful_snapshot_use_writes_no_map(tmp_path, uses, reason):
+    """Any snapshot use the map cannot credit leaves the map out entirely.
+
+    Without a map an affected run runs the whole group, so a doubt never
+    lets a restoring test be skipped.
+    """
+    executed = {"setup.py": [f"{T[0]}|setup"]}
+    with pytest.raises(ValueError, match=reason):
+        snapshot_map(tmp_path, executed, uses)
 
 
 class Tools:

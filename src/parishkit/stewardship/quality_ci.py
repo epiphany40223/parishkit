@@ -29,7 +29,7 @@ from . import quality_template as template
 from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import STACK_DUMP_SIGNAL, baseline_receipt
-from .quality_select import build_map
+from .quality_select import SNAPSHOT_USE, build_map
 from .quality_sharding import (
     baseline_partition,
     carriers,
@@ -472,6 +472,9 @@ def run_shard(
     digest = tree_digest(root)
     output = outside(root, output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    # The database run appends its snapshot use here (#2742). Created first,
+    # so the receipt's digest attests the record even when it stays empty.
+    (output / SNAPSHOT_USE).touch(exist_ok=False)
     data = output / "coverage.data"
     env = environment()
     if coverage:
@@ -580,6 +583,9 @@ def run_shard(
         ),
         "tests_sha256": hashlib.sha256(
             (output / "tests.json").read_bytes()
+        ).hexdigest(),
+        "snapshot_use_sha256": hashlib.sha256(
+            (output / SNAPSHOT_USE).read_bytes()
         ).hexdigest(),
     }
     with (output / "receipt.json").open("x", encoding="utf-8") as stream:
@@ -1162,6 +1168,10 @@ def combine(root, directory, report, count, test_map=None):
     combined.set_option("run:data_file", str(report) + ".data")
     seen = set()
     shares = []
+    # Whether every partition's snapshot-use record matches its receipt. The
+    # record only feeds the optional test map, so a doubt drops the map
+    # (affected runs then run the whole group), never the combined coverage.
+    attested = True
     for path in receipts:
         receipt = json.loads(path.read_text())
         index = receipt["index"]
@@ -1188,6 +1198,12 @@ def combine(root, directory, report, count, test_map=None):
             != receipt["tests_sha256"]
         ):
             raise ValueError("CI shard artifact digest mismatch")
+        use = path.parent / SNAPSHOT_USE
+        attested = attested and (
+            use.is_file()
+            and receipt.get("snapshot_use_sha256")
+            == hashlib.sha256(use.read_bytes()).hexdigest()
+        )
         tests = json.loads(tests_path.read_text())
         if tests != {"universe": universe, "selected": expected, "completed": expected}:
             raise ValueError("CI shard did not execute its complete test partition")
@@ -1215,7 +1231,14 @@ def combine(root, directory, report, count, test_map=None):
     combined.json_report(outfile=str(report))
     lines, branches = coverage_percentages(root, scope, report)
     if test_map is not None:
-        write_map(root, test_map, combined.get_data(), universe, count)
+        write_map(
+            root,
+            test_map,
+            combined.get_data(),
+            universe,
+            count,
+            [path.parent for path in receipts] if attested else None,
+        )
     print(f"All {len(universe):,} database tests accounted for across {count} shards")
     print(
         f"All {len(baseline):,} baseline tests accounted for across "
@@ -1225,15 +1248,19 @@ def combine(root, directory, report, count, test_map=None):
     return 0 if lines >= FLOOR and branches >= FLOOR else 1
 
 
-def write_map(root, path, data, universe, count):
+def write_map(root, path, data, universe, count, partitions):
     """Write the database test map; a failure is logged, never fatal.
 
     The map only lets later "affected" runs skip tests, so it must never
     change a full run's (or release evidence's) outcome. Without a map,
-    affected runs fall back to the whole database group.
+    affected runs fall back to the whole database group, as they do when a
+    partition directory's snapshot-use record (#2742) cannot be trusted:
+    ``partitions`` is None when one is missing or differs from its receipt.
     """
     try:
-        document = build_map(data, root, universe, count)
+        if partitions is None:
+            raise ValueError("a partition's snapshot-use record is not attested")
+        document = build_map(data, root, universe, count, partitions)
         with outside(root, path).open("x", encoding="utf-8") as stream:
             json.dump(document, stream)
     except Exception as error:  # noqa: BLE001 - optional output only
