@@ -60,7 +60,8 @@
 #      on the release commit in a temporary worktree. Only another
 #      product's failed fast tests let the release go ahead, with a
 #      WARNING line.
-#   4. Ask for the tag name to be typed (skipped with --yes), check once
+#   4. Ask for the tag name to be typed (skipped with --yes; waited for
+#      STEWARDSHIP_CONFIRM_MINUTES, then recorded as a timeout), check once
 #      more that the run still decides and passed, create the annotated
 #      tag stewardship-vVERSION at the release commit and push it; a failed
 #      push deletes the local tag again. Pushing a release tag needs a
@@ -91,9 +92,12 @@
 #                              tree differs (for the documentation checks
 #                              and the re-check)
 #   STEWARDSHIP_FIND_MINUTES   how long to wait for a dispatched or release
-#                              run to appear (default 5)
-#   STEWARDSHIP_WATCH_MINUTES  ci-watch.sh's limit per run (default 120)
-#   STEWARDSHIP_POLL_SECONDS   pause between checks (default 60)
+#                              run to appear (default 5, 1 to 1440)
+#   STEWARDSHIP_WATCH_MINUTES  ci-watch.sh's limit per run (default 120, 1
+#                              to 1440)
+#   STEWARDSHIP_POLL_SECONDS   pause between checks (default 60, 1 to 3600)
+#   STEWARDSHIP_CONFIRM_MINUTES  how long step 4 waits for the tag name to be
+#                              typed (default 60, 1 to 1440)
 
 set -euo pipefail
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
@@ -151,8 +155,12 @@ image_repo=${STEWARDSHIP_IMAGE_REPO:-ghcr.io/epiphany40223/parishkit/stewardship
 python=${STEWARDSHIP_PYTHON:-python3}
 find_minutes=${STEWARDSHIP_FIND_MINUTES:-5}
 poll=${STEWARDSHIP_POLL_SECONDS:-60}
-ops_require_count STEWARDSHIP_FIND_MINUTES "$find_minutes"
-ops_require_count STEWARDSHIP_POLL_SECONDS "$poll"
+ops_require_bounded STEWARDSHIP_FIND_MINUTES "$find_minutes" 1 1440
+ops_require_bounded STEWARDSHIP_POLL_SECONDS "$poll" 1 3600
+ops_require_gh_seconds
+confirm_minutes=${STEWARDSHIP_CONFIRM_MINUTES:-60}
+ops_require_bounded STEWARDSHIP_CONFIRM_MINUTES "$confirm_minutes" 1 1440
+confirm_seconds=$((confirm_minutes * 60))
 checkout=$(CDPATH='' cd "$here/../.." && pwd)
 git=(git -C "$checkout")
 
@@ -185,8 +193,9 @@ fi
 # main's head descends from it by definition.
 if [ "$sha" != "$main_head" ]; then
     previous="" listed=0 began=$SECONDS
-    previous=$("$python" "$here/release_evidence.py" previous-release \
-        --commit "$main_head" --checkout "$checkout" --remote "$remote") || listed=$?
+    ops_capture previous ops_job "finding the previous release" "$python" \
+        "$here/release_evidence.py" previous-release --commit "$main_head" \
+        --checkout "$checkout" --remote "$remote" || listed=$?
     if [ "$listed" = "$OPS_TIMEOUT_STATUS" ]; then
         ops_timeout "a git call in finding the previous release (named above)" "its own limit" "$began"
     fi
@@ -215,7 +224,8 @@ for existing in "$tag" "$old_tag"; do
         ops_refuse "Tag $existing already exists in this checkout"
     fi
 done
-remote_tag=$(ops_limited 120 "git ls-remote" "${git[@]}" ls-remote --tags "$remote" "refs/tags/$tag" "refs/tags/$old_tag")
+ops_capture remote_tag ops_limited 120 "git ls-remote" "${git[@]}" ls-remote --tags "$remote" \
+    "refs/tags/$tag" "refs/tags/$old_tag"
 if [ -n "$remote_tag" ]; then
     ops_refuse "Tag $tag or $old_tag already exists on $remote"
 fi
@@ -226,8 +236,8 @@ ops_log "release commit $sha (version $version; main is $main_head)"
 # deployed); a release carrying both could never be deployed. The table and
 # its reasons are in release_evidence.py; it logs each refusal.
 order=0 began=$SECONDS
-"$python" "$here/release_evidence.py" release-order --commit "$sha" \
-    --checkout "$checkout" --remote "$remote" || order=$?
+ops_job "the release-order check" "$python" "$here/release_evidence.py" release-order \
+    --commit "$sha" --checkout "$checkout" --remote "$remote" || order=$?
 if [ "$order" = "$OPS_TIMEOUT_STATUS" ]; then
     ops_timeout "a git call in the release-order check of $sha (named above)" "its own limit" "$began"
 fi
@@ -238,8 +248,9 @@ fi
 # Step 6 verifies the image with gh attestation verify; a gh too old for it
 # or its flags would otherwise fail there, after the tag is pushed, with a
 # misleading "did not verify". Ask its help text now, before any tag exists.
-help_status=0
-gh_help=$(ops_gh attestation verify --help 2>&1) || help_status=$?
+help_status=0 gh_help=""
+OPS_TIMEOUT_RETURNS=1 ops_capture --stderr gh_help ops_gh attestation verify --help ||
+    help_status=$?
 # The capture also took the timeout record and gh's own error text; show
 # them, since nothing else will.
 if [ "$help_status" -ne 0 ]; then
@@ -275,20 +286,25 @@ release_runs() {
         --commit "$sha" --event push --limit 20 --json databaseId -q '.[].databaseId'
 }
 
-# Wait for the first id from command "$2" that is not among "$3" (ids seen
-# before the dispatch or push); $1 says what for the timeout record.
+# Set variable $1 to the first id from command "$3" that is not among "$4"
+# (ids seen before the dispatch or push); $2 says what for the timeout
+# record. The listing runs in this shell (ops_capture), so a signal stops it
+# at once; a listing that fails or passes its limit (recorded) is listed
+# again at the next poll.
 await_new_run() {
-    local what=$1 list=$2 before=$3 start=$SECONDS found
+    local what=$2 list=$3 before=$4 start=$SECONDS listed found
     while :; do
-        found=$("$list" | grep -vxF -e "${before:-none}" | head -n 1 || true)
+        listed=""
+        OPS_TIMEOUT_RETURNS=1 ops_capture listed "$list" || true
+        found=$(printf '%s\n' "$listed" | grep -vxF -e "${before:-none}" | head -n 1 || true)
         if [ -n "$found" ]; then
-            printf '%s\n' "$found"
+            printf -v "$1" '%s' "$found"
             return
         fi
         if [ $((SECONDS - start)) -ge $((find_minutes * 60)) ]; then
             ops_timeout "$what" "$find_minutes minutes" "$start"
         fi
-        sleep "$poll"
+        ops_sleep "$poll"
     done
 }
 
@@ -299,7 +315,10 @@ watch() {
     # ${2-}: the release run's watch passes no ignore list, and set -u
     # (bash 4 and later) refuses an unset $2 in a substitution.
     local status=0 ignore=${2-}
-    STEWARDSHIP_WATCH_IGNORE_JOBS=${ignore//$'\n'/ } "$here/ci-watch.sh" "$1" >&2 || status=$?
+    # A job this shell waits for, so a signal stops the watch at once; the
+    # watch limits each of its own calls, and the watch as a whole.
+    STEWARDSHIP_WATCH_IGNORE_JOBS=${ignore//$'\n'/ } ops_job "the watch of CI run $1" \
+        "$here/ci-watch.sh" "$1" >&2 || status=$?
     if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
         exit "$OPS_TIMEOUT_STATUS"
     fi
@@ -323,9 +342,9 @@ evidence() {
     if [ -n "$run" ]; then
         given=(--run "$run" --retry-seconds "$((poll < 10 ? poll : 10))")
     fi
-    line=$("$python" "$here/release_evidence.py" select --repo "$repo" \
-        --commit "$sha" --checkout "$checkout" --remote "$remote" \
-        ${given[@]+"${given[@]}"}) || found=$?
+    ops_capture line ops_job "the release evidence lookup" "$python" \
+        "$here/release_evidence.py" select --repo "$repo" --commit "$sha" \
+        --checkout "$checkout" --remote "$remote" ${given[@]+"${given[@]}"} || found=$?
     if [ "$found" = "$OPS_TIMEOUT_STATUS" ]; then
         ops_timeout "a git or gh call in the release evidence lookup (named above)" "its own limit" "$start"
     fi
@@ -343,56 +362,56 @@ evidence() {
 # import-boundary test and the changed product's fast tests, when another
 # product's paths differ). A failure refuses here, before the tag is pushed.
 # They need STEWARDSHIP_PYTHON to be a development environment.
+#
+# Both run as the temporary worktree's own release_evidence.py (the tagged
+# tree's copy, as release.yml uses), which runs each check under its Python
+# limited(): in a session of its own, stopped as a whole past its own limit
+# (#2671 B4), with its output on stderr. Each run is a job of this shell
+# (ops_limited, its stdout captured with ops_capture) whose limit is above
+# every inner limit and git call it makes, so an inner limit fires first;
+# a signal stops it at once, and it then stops its check, within the
+# longer grace it gets here (OPS_NESTED_GRACE_SECONDS). Past an inner
+# limit it prints "timed out: WHAT (limit N s, elapsed M s)", recorded here
+# as every timeout is (record_inner_timeout).
 docs_checks() {
-    local checked=0
+    local checked=0 out="" checks warning tool began
     if [ "${docs:-0}" = 0 ]; then
         return 0
     fi
     docs_tree=$(mktemp -d)/tree
     # Remove the worktree however this ends: a refusal, a timeout (exit 3)
-    # or Ctrl-C (exit 130) all leave through EXIT.
+    # or a signal (129, 130 or 143) all leave through EXIT.
     trap remove_docs_tree EXIT
     ops_limited 120 "git worktree add of $sha" "${git[@]}" worktree add -q --detach "$docs_tree" "$sha"
-    # Every step must pass: `|| checked=$?` turns off set -e inside the
-    # subshell, so each step exits on its own failure.
-    (
-        cd "$docs_tree" || exit 1
-        export PYTHONPATH=$docs_tree/src
-        IFS=$'\n' read -r -d '' -a md < <(git ls-files '*.md' && printf '\0') || exit 1
-        IFS=$'\n' read -r -d '' -a tests < <("$python" tools/stewardship-ops/release_evidence.py docs-tests && printf '\0') || exit 1
-        if [ "${#md[@]}" = 0 ] || [ "${#tests[@]}" = 0 ]; then
-            echo "No Markdown files or no documentation tests to run on $sha" >&2
-            exit 1
-        fi
-        ops_log "documentation checks on $sha: Markdown lint and ${tests[*]}"
-        ops_limited 600 "Markdown lint of $sha" "$python" -m pymarkdown --config .pymarkdown.json scan "${md[@]}" >&2 || exit $?
-        ops_limited 1200 "documentation tests of $sha" "$python" -m pytest "${tests[@]}" \
-            --ds=parishkit.stewardship.settings.test -p no:cacheprovider -q >&2 || exit $?
-        # recheck limits each check (and kills its process group) itself;
-        # this bounds the whole, above every inner limit and git call. It
-        # prints what ran and a warning (another product's fast tests
-        # failed, which never refuses, #2208), or past an inner limit
-        # "timed out: WHAT (limit N s, elapsed M s)", recorded here as every
-        # timeout is. Past this outer limit ops_limited records its own,
-        # and the output carries no such line.
-        local rechecked=0 out checks warning recheck_start=$SECONDS
-        out=$(ops_limited 4500 "the re-check of $sha for another product's paths" \
-            "$python" tools/stewardship-ops/release_evidence.py recheck \
-            --evidence "$head" --commit "$sha" --remote "$remote" \
-            --python "$python") || rechecked=$?
-        if [ "$rechecked" = "$OPS_TIMEOUT_STATUS" ]; then
-            if [[ $out =~ timed\ out:\ (.*)\ \(limit\ ([0-9]+)\ s,\ elapsed\ ([0-9]+)\ s\) ]]; then
-                ops_timeout "${BASH_REMATCH[1]}, in the re-check of $sha" "${BASH_REMATCH[2]} s" \
-                    "$((SECONDS - BASH_REMATCH[3]))"
-            elif [ -n "$out" ]; then
-                # An inner timeout in a form this does not parse is still
-                # recorded; only the outer limit leaves no output (and has
-                # recorded itself).
-                ops_timeout "the re-check of $sha ($out)" "its own limit" "$recheck_start"
-            fi
-            exit "$OPS_TIMEOUT_STATUS"
-        fi
-        [ "$rechecked" = 0 ] || exit "$rechecked"
+    tool=$docs_tree/tools/stewardship-ops/release_evidence.py
+    # A release commit older than docs-checks (#2671) has a tool without it,
+    # whose argparse would fail with "invalid choice", reported as a failed
+    # check. Say what it is instead: that commit's own release.sh runs its
+    # own steps.
+    if ! PYTHONPATH=$docs_tree/src ops_limited 120 "the docs-checks help of $sha" \
+        "$python" "$tool" docs-checks --help >/dev/null; then
+        ops_refuse "The release_evidence.py of $sha has no docs-checks command (the commit predates it); run release.sh from a worktree at $sha; not tagging"
+    fi
+    ops_log "documentation checks on $sha: Markdown lint and the documentation tests"
+    began=$SECONDS
+    PYTHONPATH=$docs_tree/src OPS_TIMEOUT_RETURNS=1 \
+        OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS ops_capture out \
+        ops_limited 2400 "the documentation checks of $sha" \
+        "$python" "$tool" docs-checks --checkout "$docs_tree" --python "$python" ||
+        checked=$?
+    record_inner_timeout "$checked" "$out" "the documentation checks of $sha" "$began"
+    if [ "$checked" = 0 ]; then
+        # recheck prints what ran and a warning (another product's fast
+        # tests failed, which never refuses, #2208).
+        began=$SECONDS
+        PYTHONPATH=$docs_tree/src OPS_TIMEOUT_RETURNS=1 \
+            OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS ops_capture out \
+            ops_limited 4500 "the re-check of $sha for another product's paths" \
+            "$python" "$tool" recheck --evidence "$head" --commit "$sha" \
+            --checkout "$docs_tree" --remote "$remote" --python "$python" || checked=$?
+        record_inner_timeout "$checked" "$out" "the re-check of $sha" "$began"
+    fi
+    if [ "$checked" = 0 ]; then
         { IFS= read -r checks || true; IFS= read -r warning || true; } <<<"$out"
         if [ -n "$checks" ]; then
             ops_log "re-checked $sha: $checks"
@@ -400,8 +419,7 @@ docs_checks() {
         if [ -n "$warning" ]; then
             ops_log "WARNING: $warning; tagging continues"
         fi
-        exit 0
-    ) || checked=$?
+    fi
     remove_docs_tree
     trap - EXIT
     if [ "$checked" = "$OPS_TIMEOUT_STATUS" ]; then
@@ -409,6 +427,24 @@ docs_checks() {
     fi
     if [ "$checked" != 0 ]; then
         ops_refuse "The documentation checks or the re-check failed on $sha; not tagging"
+    fi
+}
+
+# Record the inner timeout that release_evidence.py's output $2 names, when
+# its status $1 says one passed (3); $3 says what ran, and $4 is the
+# $SECONDS value when it began. Past the outer limit ops_limited has
+# recorded its own, and the output carries no such line.
+record_inner_timeout() {
+    local out=$2
+    if [ "$1" != "$OPS_TIMEOUT_STATUS" ]; then
+        return 0
+    fi
+    if [[ $out =~ timed\ out:\ (.*)\ \(limit\ ([0-9]+)\ s,\ elapsed\ ([0-9]+)\ s\) ]]; then
+        ops_record_timeout "${BASH_REMATCH[1]}, in $3" "${BASH_REMATCH[2]} s" \
+            "$((SECONDS - BASH_REMATCH[3]))"
+    elif [ -n "$out" ]; then
+        # An inner timeout in a form this does not parse is still recorded.
+        ops_record_timeout "$3 ($out)" "its own limit" "$4"
     fi
 }
 
@@ -465,14 +501,15 @@ else
     if [ "${status:-}" = unreadable ]; then
         ops_log "full CI run $chosen's commit $head cannot be read; a new full run on main will decide instead"
     fi
-    before=$(dispatch_runs)
+    ops_capture before dispatch_runs
     # Step 1's read of main is minutes old by now (the gh check, the
     # evidence lookup and its retries ran since), and main may move at any
     # time: read it again just before dispatching. A move after this read
     # still makes the run test another head; await_new_run then times out.
     # A timeout is already recorded (exit 3); any other failure is a refusal,
     # not git's own status.
-    now=$(ops_limited 120 "git ls-remote of main" "${git[@]}" ls-remote "$remote" refs/heads/main) || {
+    ops_capture now ops_limited 120 "git ls-remote of main" "${git[@]}" ls-remote "$remote" \
+        refs/heads/main || {
         read_status=$?
         [ "$read_status" = "$OPS_TIMEOUT_STATUS" ] && exit "$OPS_TIMEOUT_STATUS"
         ops_refuse "Cannot read main's head from $remote before dispatching"
@@ -483,7 +520,7 @@ else
     fi
     ops_log "dispatching CI on main"
     ops_gh workflow run ci.yml --repo "$repo" --ref main -f jobs=all
-    run=$(await_new_run "the dispatched CI run on $sha to appear (if main moved, it ran on the new head)" dispatch_runs "$before")
+    await_new_run run "the dispatched CI run on $sha to appear (if main moved, it ran on the new head)" dispatch_runs "$before"
 fi
 ops_log "CI run $run"
 require_docs_tools
@@ -518,24 +555,48 @@ fi
 
 # 4. Confirm; then, immediately before tagging, check that no newer run
 # took its place as the one release.yml will check; tag and push.
+# The answer is waited for STEWARDSHIP_CONFIRM_MINUTES (PS-R-012): past
+# that, the wait is recorded as a timeout and nothing is tagged; a re-run
+# finds the same passing run at once. bash's read takes a signal at once.
 if [ "$yes" != 1 ]; then
-    printf 'Type %s to create and push the annotated tag %s at %s: ' "$tag" "$tag" "$sha" >&2
-    answer=""
-    read -r answer || true
+    (printf 'Type %s to create and push the annotated tag %s at %s: ' "$tag" "$tag" "$sha" >&2) ||
+        true
+    answer="" asked=$SECONDS read_status=0
+    read -r -t "$confirm_seconds" answer || read_status=$?
+    # Past -t's limit bash 4 and newer return above 128, but bash 3.2 (a
+    # Mac's /bin/bash) returns 1, as at end of input; the clock tells the
+    # two apart there.
+    if [ "$read_status" -gt 128 ] ||
+        { [ "$read_status" != 0 ] && [ $((SECONDS - asked)) -ge "$confirm_seconds" ]; }; then
+        ops_timeout "the tag $tag to be confirmed" "$confirm_minutes minutes" "$asked"
+    fi
     if [ "$answer" != "$tag" ]; then
         ops_refuse "The tag was not confirmed"
     fi
 fi
 require_evidence "Just before tagging"
-before=$(release_runs)
-"${git[@]}" tag -a "$tag" -m "ParishKit $version" "$sha"
-# In a subshell, so that a push past its limit (recorded) still reaches the
-# cleanup below; whether a timed-out push landed is unknown, so say so.
+ops_capture before release_runs
+
+# Delete the local tag again when its push did not finish (it failed,
+# passed its limit, or a signal stopped it); whether such a push landed is
+# unknown, so say so.
+unpushed() {
+    "${git[@]}" tag -d "$tag" >/dev/null 2>&1 || true
+    (echo "Pushing $tag failed, so the local tag was deleted again; check git ls-remote --tags $remote before retrying." >&2) || true
+}
+
+# The EXIT trap is set before the tag exists, so a signal between the two
+# cannot leave an unpushed local tag (step 1 found none in the checkout). A
+# push past its limit (recorded) returns here, and a signal's exit runs the
+# EXIT trap, so either way the local tag goes again.
 pushed=0
-(ops_limited 120 "git push of $tag" "${git[@]}" push -q "$remote" "refs/tags/$tag") || pushed=$?
+trap unpushed EXIT
+"${git[@]}" tag -a "$tag" -m "ParishKit $version" "$sha"
+OPS_TIMEOUT_RETURNS=1 ops_limited 120 "git push of $tag" "${git[@]}" push -q "$remote" \
+    "refs/tags/$tag" || pushed=$?
+trap - EXIT
 if [ "$pushed" != 0 ]; then
-    "${git[@]}" tag -d "$tag" >/dev/null
-    echo "Pushing $tag failed, so the local tag was deleted again; check git ls-remote --tags $remote before retrying." >&2
+    unpushed
     if [ "$pushed" = "$OPS_TIMEOUT_STATUS" ]; then
         exit "$OPS_TIMEOUT_STATUS"
     fi
@@ -544,7 +605,8 @@ fi
 ops_log "pushed $tag at $sha"
 
 # 5. The release run on the tag, and the digest it published.
-release=$(await_new_run "the release.yml run for $tag to appear" release_runs "$before")
+release=""
+await_new_run release "the release.yml run for $tag to appear" release_runs "$before"
 ops_log "release run $release"
 if ! watch "$release"; then
     ops_refuse "Release run $release did not pass; the tag $tag stays pushed, see the run"
@@ -555,10 +617,14 @@ fi
 pattern="${image_repo//./\\.}@sha256:[0-9a-f]{64}"
 digest=""
 for _ in 1 2 3; do
-    digest=$( (ops_gh run view "$release" --repo "$repo" --log || true) |
+    # A failed or timed-out (recorded) read is tried again.
+    run_log=""
+    OPS_TIMEOUT_RETURNS=1 ops_capture run_log ops_gh run view "$release" --repo "$repo" --log ||
+        true
+    digest=$(printf '%s\n' "$run_log" |
         grep -oE "Application image: \`$pattern\`" | grep -oE "$pattern" | sort -u || true)
     [ -z "$digest" ] || break
-    sleep "$poll"
+    ops_sleep "$poll"
 done
 if [ -z "$digest" ]; then
     ops_refuse "Release run $release passed but its log names no $image_repo digest; read the release notes"

@@ -70,6 +70,7 @@ Usage:
         [--limit N] [--interval SECONDS] [--total-seconds SECONDS]
         [--appear-polls N]
     release_evidence.py docs-tests
+    release_evidence.py docs-checks [--checkout DIR] [--python PATH]
     release_evidence.py foreign-jobs [--product stewardship|sync]
     release_evidence.py release-order --commit SHA [--checkout DIR]
         [--remote NAME]
@@ -96,6 +97,12 @@ run passed; exits 1, saying why, when it failed, is unreadable, or no
 qualifying run appeared within --appear-polls polls; and exits 3 when a git
 or gh call or --total-seconds runs out, logging what, the limit and the
 time spent.
+
+docs-checks (#2671) runs the Markdown lint and the docs-tests in the
+checkout, which holds the tagged tree, each under its own limit, for
+release.sh. It prints nothing and exits 0 when both pass, exits 1 when one
+fails or cannot run, and exits 3 past a limit, printing "timed out: " and
+what timed out, its limit and the time taken.
 
 foreign-jobs prints the job ids of every other product's own jobs, one per
 line, so release.sh's ci-watch.sh can ignore them (#2208).
@@ -314,6 +321,13 @@ REAP_SECONDS = 5
 # set, limited() and nap() cap each call and retry pause by the time left,
 # so a wait ends at its limit however its polls spend the time (#2209).
 DEADLINE = None
+# The limits of the documentation checks (docs-checks) that release.sh runs
+# on the tagged tree when the evidence tree differs: the Markdown lint and
+# DOCS_TESTS, each far above its usual run. release.sh bounds the whole above
+# their sum plus a git call and one stop (test_release_evidence.py checks
+# that), so a check's own limit, which stops its process group, fires first.
+DOCS_LINT_SECONDS = 600
+DOCS_TESTS_SECONDS = 1200
 # The limit of each recheck command; each finishes in well under a minute.
 # release.sh and release.yml's step bound the whole recheck at more than
 # all of these plus its git calls (test_release_evidence.py computes that
@@ -1309,6 +1323,65 @@ def recheck(checkout, remote, evidence, commit, product, python):
     return ran, failed
 
 
+def docs_checks(checkout, python):
+    """Run the Markdown lint and DOCS_TESTS in checkout, the tagged tree.
+
+    release.sh runs these before it tags when the evidence tree differs
+    from the tagged one, as release.yml does on the tag. Each runs under
+    limited(): in a session of its own, stopped as a whole past its limit
+    (TERM, the grace, then KILL), with its output streamed to stderr. Under
+    release.sh's shell limit, which can stop only a process group whose
+    leader it has not reaped, pytest's children could outlive it (#2671 B4).
+    Returns what ran; raises RuntimeError when a check fails or cannot run,
+    TimedOut past a limit.
+    """
+
+    def run(what, limit, command, **options):
+        """limited(), with a command that cannot start refused by name."""
+        try:
+            return limited(what, limit, command, **options)
+        except OSError as error:
+            raise RuntimeError(f"cannot run {what}: {error}") from None
+
+    listed = run(
+        "git ls-files of the Markdown files",
+        GIT_SECONDS,
+        ["git", "-C", checkout, "ls-files", "*.md"],
+    )
+    files = listed.stdout.splitlines()
+    if listed.returncode or not files:
+        raise RuntimeError(f"no Markdown files listed in {checkout}")
+    log(f"documentation checks: Markdown lint and {' '.join(DOCS_TESTS)}")
+    checks = (
+        (
+            "Markdown lint",
+            DOCS_LINT_SECONDS,
+            [
+                python,
+                "-m",
+                "pymarkdown",
+                "--config",
+                ".pymarkdown.json",
+                "scan",
+                *files,
+            ],
+        ),
+        (
+            "documentation tests",
+            DOCS_TESTS_SECONDS,
+            [
+                *(python, "-m", "pytest", *DOCS_TESTS),
+                *("--ds=parishkit.stewardship.settings.test", "-p", "no:cacheprovider"),
+                "-q",
+            ],
+        ),
+    )
+    for what, limit, command in checks:
+        if run(what, limit, command, cwd=checkout, stream=True).returncode:
+            raise RuntimeError(f"{what} failed")
+    return [what for what, _, _ in checks]
+
+
 def positive(text):
     """argparse type: a whole number of at least 1 (wait's bounds: a zero
     interval would poll gh in a tight loop)."""
@@ -1343,6 +1416,9 @@ def main(argv=None):
     poll.add_argument("--total-seconds", type=positive, default=85 * 60)
     poll.add_argument("--appear-polls", type=positive, default=5)
     sub.add_parser("docs-tests")
+    documentation = sub.add_parser("docs-checks")
+    documentation.add_argument("--checkout", default=".")
+    documentation.add_argument("--python", default=sys.executable)
     foreign = sub.add_parser("foreign-jobs")
     foreign.add_argument("--product", choices=PRODUCTS, default=DEFAULT_PRODUCT)
     again = sub.add_parser("recheck")
@@ -1368,6 +1444,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "docs-tests":
         print("\n".join(DOCS_TESTS))
+        return 0
+    if args.command == "docs-checks":
+        # Prints nothing when every check passed; past a limit, "timed out: "
+        # and the logged description, for release.sh's persistent record,
+        # as recheck does.
+        try:
+            docs_checks(args.checkout, args.python)
+        except TimedOut as error:
+            print(f"timed out: {error}")
+            return TIMEOUT_STATUS
+        except RuntimeError as error:
+            log(str(error))
+            return 1
         return 0
     if args.command == "foreign-jobs":
         print(

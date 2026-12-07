@@ -18,7 +18,7 @@
 #   -m MODE     production or testing (default production)
 #   -s SINCE    count only messages created from this timestamp on, such
 #               as '2026-10-03 12:00Z' (default five minutes before start)
-#   -n MINUTES  watch limit (default 90)
+#   -n MINUTES  watch limit (default 90, 1 to 1440)
 #
 # Exit status: 0 the send settled; 1 a refusal; 2 a usage error; 3 the limit
 # passed first (recorded as lib.sh's ops_timeout describes).
@@ -27,7 +27,7 @@
 # settings (STEWARDSHIP_PROJECT, STEWARDSHIP_DATABASE, ...):
 #   STEWARDSHIP_HOST          ssh destination (required)
 #   STEWARDSHIP_TIMEZONE      time zone the times are shown in (default UTC)
-#   STEWARDSHIP_POLL_SECONDS  pause between lines (default 60)
+#   STEWARDSHIP_POLL_SECONDS  pause between lines (default 60, 1 to 3600)
 
 set -euo pipefail
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
@@ -78,9 +78,9 @@ if [ "$since" = now ]; then
     ops_refuse "SINCE must be a fixed timestamp, not now"
 fi
 ops_require_timestamp SINCE "$since"
-ops_require_count MINUTES "$minutes"
+ops_require_bounded MINUTES "$minutes" 1 1440
 poll=${STEWARDSHIP_POLL_SECONDS:-60}
-ops_require_count STEWARDSHIP_POLL_SECONDS "$poll"
+ops_require_bounded STEWARDSHIP_POLL_SECONDS "$poll" 1 3600
 ops_require_host
 tz=$(ops_timezone)
 project=${STEWARDSHIP_PROJECT:-stewardship}
@@ -99,12 +99,14 @@ seen_work=0
 while :; do
     # A failed poll (a dropped ssh connection, or one past its limit, which
     # is recorded) is shown and retried at the next poll rather than ending
-    # the watch; the watch limit still applies.
-    if ! line=$(ops_psql -qAt -F ' | ' -v purpose="$purpose" -v mode="$mode" \
-        -v since="$since" -v tz="$tz" <"$here/send-monitor.sql"); then
+    # the watch; the watch limit still applies. Captured in this shell, not
+    # in $(...), so a signal stops the call at once (lib.sh's ops_capture).
+    if ! OPS_TIMEOUT_RETURNS=1 ops_capture line ops_psql -qAt -F ' | ' -v purpose="$purpose" \
+        -v mode="$mode" -v since="$since" -v tz="$tz" <"$here/send-monitor.sql"; then
         line="query failed"
     fi
-    if ! logs=$(ops_ssh sh -c "$counts" sh "$project" "$logs_since" </dev/null); then
+    if ! OPS_TIMEOUT_RETURNS=1 ops_capture logs ops_ssh sh -c "$counts" sh "$project" \
+        "$logs_since" </dev/null; then
         logs="log counts failed"
     fi
     echo "$line | $logs"
@@ -121,5 +123,5 @@ while :; do
     if [ $((SECONDS - start)) -ge $((minutes * 60)) ]; then
         ops_timeout "the $mode $purpose send to settle (last: ${states:-unknown})" "$minutes minutes" "$start"
     fi
-    sleep "$poll"
+    ops_sleep "$poll"
 done

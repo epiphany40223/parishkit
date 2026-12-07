@@ -80,10 +80,50 @@ def clean_env(tmp_path, bin_dir, **extra):
     return {
         **base,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        "STEWARDSHIP_POLL_SECONDS": "0",
+        "STEWARDSHIP_POLL_SECONDS": "1",
         "STEWARDSHIP_OPS_LOG": str(tmp_path / "ops.log"),
         **extra,
     }
+
+
+# A pause is at least a second (#2671 B1), and a watch limit at least a
+# minute, so the scripts the tests run use a copy of lib.sh on a test clock:
+# a pause moves $SECONDS on by its length instead of sleeping. Only the
+# signal tests below, which need a real pause, run lib.sh as it is.
+TEST_CLOCK = (
+    "\n# The tests' clock (test_ops_scripts.py): a pause moves $SECONDS on.\n"
+    "ops_sleep() { SECONDS=$((SECONDS + $1)); }\n"
+)
+
+
+def on_test_clock(lib):
+    """Put a copy of lib.sh on the test clock (once)."""
+    text = lib.read_text()
+    if TEST_CLOCK not in text:
+        lib.write_text(text + TEST_CLOCK)
+
+
+def clocked(tmp_path, script):
+    """The script to run: a copy beside a lib.sh on the test clock.
+
+    A script of this checkout is copied, with the files it reads (its SQL,
+    and the send report's guide at its path relative to the script), into
+    tmp_path/clock; a copy already in a test's tree gets its own lib.sh
+    put on the clock.
+    """
+    if script.parent != OPS:
+        on_test_clock(script.parent / "lib.sh")
+        return script
+    ops = tmp_path / "clock" / "tools" / "stewardship-ops"
+    ops.mkdir(parents=True, exist_ok=True)
+    # lib.sh sources ssh-kex.sh from its own directory (#2594).
+    for path in (script, OPS / "lib.sh", OPS / "ssh-kex.sh", *OPS.glob("*.sql")):
+        shutil.copy(path, ops / path.name)
+    guides = ops.parent.parent / "docs" / "guides"
+    guides.mkdir(parents=True, exist_ok=True)
+    shutil.copy(REPORT_GUIDE, guides / REPORT_GUIDE.name)
+    on_test_clock(ops / "lib.sh")
+    return ops / script.name
 
 
 def lines(path):
@@ -103,6 +143,52 @@ def test_scripts_are_executable_strict_bash():
         assert subprocess.run(["bash", "-n", str(script)]).returncode == 0, name
     for name in ("lib.sh", "ssh-kex.sh"):
         assert subprocess.run(["bash", "-n", str(OPS / name)]).returncode == 0
+
+
+def test_an_inherited_timeout_return_is_reset(tmp_path):
+    """OPS_TIMEOUT_RETURNS from the environment (a caller's prefix
+    assignment, which bash exports) never changes how a timeout ends."""
+    result = subprocess.run(
+        ["bash", "-c", f'. "{OPS / "lib.sh"}"\nprintf "[%s]" "$OPS_TIMEOUT_RETURNS"'],
+        env=clean_env(tmp_path, tmp_path, OPS_TIMEOUT_RETURNS="1"),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "[]"
+
+
+def test_a_job_gets_no_pager_and_no_prompt(tmp_path):
+    """A limited call is a background job that never gets the terminal, so a
+    pager (the operator's PAGER=less) or a prompt would stop it until its
+    limit: gh and git run with no pager and no prompt (ops_start)."""
+    bin_dir = tmp_path / "bin"
+    executable_stub(
+        bin_dir,
+        "gh",
+        'echo "gh $GH_PAGER $GIT_PAGER $GH_PROMPT_DISABLED $GIT_TERMINAL_PROMPT"',
+    )
+    script = f'. "{OPS / "lib.sh"}"\nops_gh pr view 1\nops_job "a test" gh\n'
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env=clean_env(
+            tmp_path,
+            bin_dir,
+            PAGER="less",
+            GH_PAGER="less",
+            GIT_PAGER="less",
+            GH_PROMPT_DISABLED="",
+            GIT_TERMINAL_PROMPT="1",
+        ),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "gh cat cat 1 0\n" * 2
 
 
 def test_shellcheck_is_clean():
@@ -387,7 +473,7 @@ def run_watch(tmp_path, *args, **env):
     """Run ci-watch.sh with the scripted gh; return (result, gh calls)."""
     bin_dir = fake_gh(tmp_path)
     result = subprocess.run(
-        ["bash", str(OPS / "ci-watch.sh"), *args],
+        ["bash", str(clocked(tmp_path, OPS / "ci-watch.sh")), *args],
         env=clean_env(tmp_path, bin_dir, FAKE_DIR=str(tmp_path), **env),
         capture_output=True,
         text=True,
@@ -404,6 +490,15 @@ def test_watch_refuses_bad_arguments_before_gh(tmp_path):
             (("123", "x"), {}, "PR_NUMBER must be"),
             (("123",), {"STEWARDSHIP_WATCH_MINUTES": "-1"}, "WATCH_MINUTES"),
             (("123",), {"STEWARDSHIP_POLL_SECONDS": "soon"}, "POLL_SECONDS"),
+            # Every limit and pause is bounded below and above (#2671 B1,
+            # A7; PS-R-012): a pause of 0 would poll gh without a break.
+            (("123",), {"STEWARDSHIP_WATCH_MINUTES": "0"}, "from 1 to 1440"),
+            (("123",), {"STEWARDSHIP_WATCH_MINUTES": "1441"}, "WATCH_MINUTES"),
+            (("123",), {"STEWARDSHIP_POLL_SECONDS": "0"}, "from 1 to 3600"),
+            (("123",), {"STEWARDSHIP_POLL_SECONDS": "3601"}, "POLL_SECONDS"),
+            (("123",), {"STEWARDSHIP_POLL_SECONDS": "060"}, "POLL_SECONDS"),
+            (("123",), {"STEWARDSHIP_GH_SECONDS": "0"}, "GH_SECONDS"),
+            (("123",), {"STEWARDSHIP_GH_SECONDS": "3601"}, "GH_SECONDS"),
         )
     ):
         result, calls = run_watch(tmp_path / str(n), *args, **env)
@@ -472,7 +567,7 @@ def test_watch_query_names_every_job_that_did_not_pass():
         pytest.skip("jq is not installed")
     script = (OPS / "ci-watch.sh").read_text()
     query = script.split("--json status,conclusion,jobs \\\n        -q '")[1]
-    query = query.split("') || query=$?")[0]
+    query = query.split("' || query=$?")[0]
     document = {
         "status": "completed",
         "conclusion": "failure",
@@ -518,7 +613,7 @@ def test_watch_keeps_a_matrix_job_name_whole(tmp_path):
         )
     )
     result = subprocess.run(
-        ["bash", str(OPS / "ci-watch.sh"), "123"],
+        ["bash", str(clocked(tmp_path, OPS / "ci-watch.sh")), "123"],
         env=clean_env(
             tmp_path,
             bin_dir,
@@ -573,14 +668,19 @@ def test_watch_outcomes(tmp_path):
 
 def test_watch_timeout_is_recorded(tmp_path):
     """At the limit it says what, the limit and the elapsed time, and keeps it."""
-    result, _ = run_watch(
-        tmp_path, "123", FAKE_RUN_STATE="in_progress||", STEWARDSHIP_WATCH_MINUTES="0"
+    result, calls = run_watch(
+        tmp_path,
+        "123",
+        FAKE_RUN_STATE="in_progress||",
+        STEWARDSHIP_WATCH_MINUTES="1",
+        STEWARDSHIP_POLL_SECONDS="30",
     )
     assert result.returncode == 3
+    assert len(calls) == 3
     record = (tmp_path / "ops.log").read_text()
     for text in (result.stderr, record):
         assert "timed out waiting for Actions run 123" in text
-        assert "limit 0 minutes, elapsed " in text
+        assert "limit 1 minutes, elapsed 6" in text
 
 
 # ---------------------------------------------------------------------------
@@ -634,6 +734,7 @@ def release_repo(tmp_path, version="1.2.3"):
         "release_evidence.py",
     ):
         shutil.copy(OPS / name, ops / name)
+    on_test_clock(ops / "lib.sh")
     # release_evidence.py loads the shared release tag rule and #2207's
     # classifier from tools/.
     shutil.copy(OPS.parent / "release_tags.py", ops.parent / "release_tags.py")
@@ -753,6 +854,23 @@ def test_release_refuses_bad_arguments_before_anything(tmp_path):
         result, calls = run_release(tmp_path / str(n), work, *args)
         assert result.returncode == code, args
         assert needle in result.stderr, args
+        assert calls == []
+    for name, value in (
+        ("STEWARDSHIP_FIND_MINUTES", "0"),
+        ("STEWARDSHIP_FIND_MINUTES", "1441"),
+        ("STEWARDSHIP_POLL_SECONDS", "0"),
+        ("STEWARDSHIP_POLL_SECONDS", "3601"),
+        ("STEWARDSHIP_CONFIRM_MINUTES", "0"),
+        ("STEWARDSHIP_CONFIRM_MINUTES", "1441"),
+        # Checked at startup: the first gh call is captured with its stderr,
+        # so a refusal there would vanish with the capture's file.
+        ("STEWARDSHIP_GH_SECONDS", "0"),
+        ("STEWARDSHIP_GH_SECONDS", "3601"),
+    ):
+        place = tmp_path / f"{name}-{value}"
+        result, calls = run_release(place, work, "1.2.3", **{name: value})
+        assert result.returncode == 1 and name in result.stderr, (name, value)
+        assert "must be a whole number from" in result.stderr, (name, value)
         assert calls == []
     assert remote_tag(remote, "stewardship-v1.2.3") == ""
 
@@ -915,12 +1033,105 @@ def test_release_refuses_a_failed_mismatched_or_superseded_run(tmp_path):
         ci_runs="77\n",
         FAKE_HEAD=sha,
         FAKE_RUN_STATE="in_progress||",
-        STEWARDSHIP_WATCH_MINUTES="0",
+        STEWARDSHIP_WATCH_MINUTES="1",
+        STEWARDSHIP_POLL_SECONDS="60",
     )
     assert result.returncode == 3 and "timed out waiting for Actions run 77" in (
         result.stderr
     )
     assert remote_tag(remote, "stewardship-v1.2.3") == ""
+
+
+def confirmation_block():
+    """release.sh's step 4 prompt, the block that waits for the tag name."""
+    script = (OPS / "release.sh").read_text()
+    (block,) = re.findall(
+        r'^if \[ "\$yes" != 1 \]; then\n.*?^fi\n', script, re.M | re.S
+    )
+    assert 'read -r -t "$confirm_seconds" answer' in block
+    assert "confirm_seconds=$((confirm_minutes * 60))\n" in script
+    return block
+
+
+def run_confirmation(tmp_path, shell, setup, stdin, **env):
+    """Run the confirmation block in ``shell`` after lib.sh and ``setup``."""
+    body = (
+        f'. "{OPS / "lib.sh"}"\n'
+        "yes=0 tag=stewardship-v1.2.3 sha=abc confirm_minutes=7\n"
+        + setup
+        + confirmation_block()
+    )
+    return subprocess.run(
+        [shell, "-c", body, "release.sh"],
+        env=clean_env(tmp_path, tmp_path, FAKE_DIR=str(tmp_path), **env),
+        stdin=stdin,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize(
+    "status,advance,needle",
+    [(142, 0, "timed out"), (1, 420, "timed out"), (1, 0, "not confirmed")],
+    ids=["past-limit-bash4", "past-limit-bash32", "end-of-input"],
+)
+def test_release_waits_for_the_confirmation_within_its_limit(
+    tmp_path, status, advance, needle
+):
+    """The tag name is waited for STEWARDSHIP_CONFIRM_MINUTES (#2671 B3,
+    PS-R-012). Here `read` is a stub that answers as a read past its -t
+    limit would (above 128 in bash 4 and newer; 1, as at end of input, in
+    bash 3.2, once the limit's time has passed) or as end of input would:
+    a timeout is recorded with what, the limit and the elapsed time, and
+    exits 3; end of input is a refusal. Nothing is tagged either way."""
+    setup = (
+        "confirm_seconds=420\n"
+        'read() { printf "%s\\n" "$*" >"$FAKE_DIR/read.args"\n'
+        "    SECONDS=$((SECONDS + FAKE_ADVANCE))\n"
+        '    return "$FAKE_STATUS"; }\n'
+    )
+    result = run_confirmation(
+        tmp_path,
+        "bash",
+        setup,
+        subprocess.DEVNULL,
+        FAKE_STATUS=str(status),
+        FAKE_ADVANCE=str(advance),
+    )
+    assert (tmp_path / "read.args").read_text() == "-r -t 420 answer\n"
+    assert needle in result.stderr
+    if needle == "not confirmed":
+        assert result.returncode == 1
+        return
+    assert result.returncode == 3
+    record = (tmp_path / "ops.log").read_text()
+    assert "timed out waiting for the tag stewardship-v1.2.3 to be confirmed" in record
+    assert re.search(rf"limit 7 minutes, elapsed ({advance}|{advance + 1}) s", record)
+
+
+# The shells the real read below runs under: bash on the PATH, and a
+# Mac's /bin/bash 3.2 where there is one (its read returns 1 past -t's
+# limit, not a status above 128).
+CONFIRM_SHELLS = ["/bin/bash", "bash"] if Path("/bin/bash").exists() else ["bash"]
+
+
+@pytest.mark.parametrize("shell", CONFIRM_SHELLS)
+def test_a_real_read_past_its_limit_is_a_timeout(tmp_path, shell):
+    """bash's own read -t, on a pipe that is held open and never written,
+    is recorded as a timeout and exits 3 under every bash, with a one
+    second limit standing in for the minutes."""
+    reader, writer = os.pipe()
+    try:
+        result = run_confirmation(tmp_path, shell, "confirm_seconds=1\n", reader)
+    finally:
+        os.close(reader)
+        os.close(writer)
+    assert result.returncode == 3, result.stderr
+    assert "not confirmed" not in result.stderr
+    record = (tmp_path / "ops.log").read_text()
+    assert "timed out waiting for the tag stewardship-v1.2.3 to be confirmed" in record
+    assert re.search(r"limit 7 minutes, elapsed [12] s", record)
 
 
 def test_release_with_a_named_run_tags_and_prints_the_digest(tmp_path):
@@ -1584,6 +1795,47 @@ def test_release_reuses_a_full_run_on_a_docs_only_different_tree(tmp_path):
     assert not any("status,conclusion,jobs" in c for c in calls)
 
 
+def test_release_refuses_a_commit_that_predates_docs_checks(tmp_path):
+    """A full run on main can cover an older release commit, whose
+    release_evidence.py has no docs-checks (#2671): release.sh says so and
+    names the way out, rather than reporting a failed check; nothing is
+    tagged and the worktree is gone."""
+    work, remote, _ = release_repo(tmp_path)
+    tool = work / "tools" / "stewardship-ops" / "release_evidence.py"
+    text = tool.read_text()
+    assert text.count('sub.add_parser("docs-checks")') == 1
+    tool.write_text(
+        text.replace('sub.add_parser("docs-checks")', 'sub.add_parser("x")')
+    )
+    git("commit", "-q", "-a", "--amend", "--no-edit", cwd=work)
+    git("push", "-q", "-f", "origin", "main", cwd=work)
+    tested = git("rev-parse", "HEAD", cwd=work)
+    (work / "docs").mkdir()
+    (work / "docs" / "note.md").write_text("A note.\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "docs", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    sha = git("rev-parse", "HEAD", cwd=work)
+    result, _ = run_release(
+        tmp_path / "old",
+        work,
+        "--yes",
+        "1.2.3",
+        ci_runs=f"60|{tested}\n",
+        FAKE_HEAD=sha,
+        FAKE_RELEASE_RUN="99",
+    )
+    assert result.returncode == 1, result.stderr
+    assert (
+        f"The release_evidence.py of {sha} has no docs-checks command (the commit "
+        f"predates it); run release.sh from a worktree at {sha}; not tagging"
+    ) in result.stderr
+    assert "documentation checks or the re-check failed" not in result.stderr
+    assert lines(tmp_path / "old" / "python.calls") == []
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+    assert git("worktree", "list", "--porcelain", cwd=work).count("worktree ") == 1
+
+
 def test_release_re_checks_another_products_changed_paths(tmp_path):
     """A run that predates a Sync change is evidence, after a re-check (#2208).
 
@@ -1790,11 +2042,12 @@ def test_release_timeouts_are_recorded(tmp_path):
         "1.2.3",
         ci_runs=f"50|{UNKNOWN}\n",
         FAKE_HEAD=sha,
-        STEWARDSHIP_FIND_MINUTES="0",
+        STEWARDSHIP_FIND_MINUTES="1",
+        STEWARDSHIP_POLL_SECONDS="60",
     )
     assert result.returncode == 3
     assert "the dispatched CI run on " + sha in result.stderr
-    assert "limit 0 minutes, elapsed" in (tmp_path / "ci" / "ops.log").read_text()
+    assert "limit 1 minutes, elapsed" in (tmp_path / "ci" / "ops.log").read_text()
     assert remote_tag(remote, "stewardship-v1.2.3") == ""
     result, _ = run_release(
         tmp_path / "rel",
@@ -1805,7 +2058,8 @@ def test_release_timeouts_are_recorded(tmp_path):
         ci_runs="50\n",
         FAKE_HEAD=sha,
         FAKE_OLD_RELEASE="98",
-        STEWARDSHIP_FIND_MINUTES="0",
+        STEWARDSHIP_FIND_MINUTES="1",
+        STEWARDSHIP_POLL_SECONDS="60",
     )
     assert result.returncode == 3
     assert "the release.yml run for stewardship-v1.2.3 to appear" in result.stderr
@@ -1859,7 +2113,7 @@ def run_host(
     for name in unset:
         full.pop(name, None)
     result = subprocess.run(
-        ["bash", str(script), *args],
+        ["bash", str(clocked(tmp_path, script)), *args],
         env=full,
         capture_output=True,
         text=True,
@@ -1907,7 +2161,15 @@ def test_host_scripts_refuse_a_bad_setting_before_ssh(tmp_path, script, args):
             ("STEWARDSHIP_STATEMENT_TIMEOUT", "forever"),
             ("STEWARDSHIP_REMOTE_SECONDS", "-5"),
             ("STEWARDSHIP_REMOTE_SECONDS", "0"),
+            # Upper bounds and plain forms (#2671 A7, PS-R-012).
+            ("STEWARDSHIP_REMOTE_SECONDS", "86401"),
+            ("STEWARDSHIP_REMOTE_SECONDS", "0360"),
+            ("STEWARDSHIP_REMOTE_SECONDS", "9" * 30),
             ("STEWARDSHIP_STATEMENT_TIMEOUT", "5ms"),
+            ("STEWARDSHIP_STATEMENT_TIMEOUT", "1441min"),
+            ("STEWARDSHIP_STATEMENT_TIMEOUT", "86401s"),
+            ("STEWARDSHIP_STATEMENT_TIMEOUT", "86400001ms"),
+            ("STEWARDSHIP_STATEMENT_TIMEOUT", "9999999999s"),
         )
     ):
         result, calls, _ = run_host(
@@ -2009,16 +2271,21 @@ def test_predeploy_failures_and_timeouts(tmp_path):
     assert result.returncode == 1
     assert "post-quantum key exchange, which these tools require" in result.stderr
     assert "The checks did not run (ssh or psql exited 255" in result.stderr
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
     result, _, _ = run_host(
         tmp_path / "hang",
         script,
         FAKE_SSH_SLEEP="10",
         STEWARDSHIP_REMOTE_SECONDS="1",
+        TMPDIR=str(scratch),
     )
     assert result.returncode == 3
     record = (tmp_path / "hang" / "ops.log").read_text()
     assert "timed out waiting for ssh to the host (docker exec)" in record
     assert "limit 1 s, elapsed" in record
+    # The captured output's file goes with the exit (lib.sh's ops_exit).
+    assert list(scratch.iterdir()) == []
 
 
 def test_send_monitor_refuses_bad_options_before_ssh(tmp_path):
@@ -2029,6 +2296,8 @@ def test_send_monitor_refuses_bad_options_before_ssh(tmp_path):
             (("-m", "live"), 1, "MODE must be"),
             (("-p", "Initial;"), 1, "PURPOSE must be"),
             (("-n", "soon"), 1, "MINUTES must be"),
+            (("-n", "0"), 1, "MINUTES must be a whole number from 1 to 1440"),
+            (("-n", "1441"), 1, "MINUTES must be"),
             (("-s", "yesterday"), 1, "SINCE must be"),
             (("-s", "now"), 1, "SINCE must be a fixed timestamp"),
             (("-s", "2026-10-03'; DROP"), 1, "SINCE must be"),
@@ -2069,7 +2338,8 @@ def test_send_monitor_settles_only_after_seeing_work(tmp_path):
     assert stdin == (OPS / "send-monitor.sql").read_text() * 3
     # The log counts run on the host for this project's labelled containers.
     counts = shlex.split(calls[1])
-    assert counts[:2] == ["sh", "-c"] and counts[-2:] == ["stewardship", "10s"]
+    # Logs since the poll (1 s here) plus 10 s.
+    assert counts[:2] == ["sh", "-c"] and counts[-2:] == ["stewardship", "11s"]
     assert "label=com.docker.compose.project=$p" in counts[2]
 
 
@@ -2079,8 +2349,9 @@ def test_send_monitor_defaults_since_and_records_its_timeout(tmp_path):
         tmp_path,
         OPS / "send-monitor.sh",
         "-n",
-        "0",
+        "1",
         FAKE_PSQL="12:00:00 | delivered=5 pending=3 | accepted_last_min=0",
+        STEWARDSHIP_POLL_SECONDS="60",
     )
     assert result.returncode == 3
     assert "settled" not in result.stdout
@@ -2088,7 +2359,7 @@ def test_send_monitor_defaults_since_and_records_its_timeout(tmp_path):
     assert re.fullmatch(r"since=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", since)
     record = (tmp_path / "ops.log").read_text()
     assert "the production initial send to settle" in record
-    assert "limit 0 minutes, elapsed" in record
+    assert "limit 1 minutes, elapsed" in record
 
 
 # ---------------------------------------------------------------------------
@@ -2208,8 +2479,8 @@ def test_send_report_passes_the_variables_to_psql(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ops_limited's edges: a first gh query that hangs, Ctrl-C during a limited
-# call, and no watcher left behind after a call that finished in time.
+# ops_limited's edges: a first gh query that hangs, and Ctrl-C during a
+# limited call.
 
 
 def test_watch_first_query_timeout_exits_3(tmp_path):
@@ -2259,19 +2530,164 @@ def test_ctrl_c_stops_a_limited_call_at_once(tmp_path):
     assert not (tmp_path / "ops.log").exists()
 
 
-def test_a_finished_call_leaves_no_watcher(tmp_path):
-    """The watcher's sleep goes with it once the limited call returns."""
-    if shutil.which("pgrep") is None:
-        pytest.skip("pgrep is not installed")
-    result, _, _ = run_host(
+# Signals and limits in the starting shell (#2671 step 5, PS-R-013, PS-R-015,
+# PS-R-016 and the process-safety spec's shell scripts section). These run
+# the scripts for real, so only in the test container (PS-R-017). Every
+# process a run starts carries a random mark in its environment; the test
+# signals only the script it started (its Popen's PID), and a marked process
+# still there afterwards fails the test by its PID and is left alone.
+
+
+def marked(token):
+    """The PIDs of the processes whose environment carries the run's mark."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            environ = (entry / "environ").read_bytes()
+        except OSError:
+            continue
+        if f"PK_OPS_TEST_MARK={token}".encode() in environ.split(b"\0"):
+            found.append(int(entry.name))
+    return found
+
+
+def assert_nothing_left(token):
+    """No marked process remains, a second after the script ended."""
+    import time
+
+    deadline = time.monotonic() + 3
+    while marked(token) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert marked(token) == [], "left running (and left alone)"
+
+
+def start_marked(tmp_path, script, *args, preexec=None, ssh=FAKE_SSH, **env):
+    """Start a host script with a recording ssh and the scripted gh, marked;
+    its standard error goes to tmp_path/stderr.
+
+    Skipped where there is no /proc (a Mac), before anything starts: these
+    tests send real signals, and the stopping script sends real group
+    signals, so they run only in the test container or Linux CI, and they
+    need /proc to find what a run left behind."""
+    import uuid
+
+    if not Path("/proc").is_dir():
+        pytest.skip("needs /proc (run in the test container)")
+    token = uuid.uuid4().hex
+    bin_dir = fake_gh(tmp_path)
+    executable_stub(bin_dir, "ssh", ssh)
+    full = clean_env(
+        tmp_path,
+        bin_dir,
+        FAKE_DIR=str(tmp_path),
+        STEWARDSHIP_HOST="host.invalid",
+        PK_OPS_TEST_MARK=token,
+        **env,
+    )
+    with (tmp_path / "stderr").open("w") as stderr:
+        process = subprocess.Popen(
+            ["bash", str(script), *args],
+            env=full,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+            start_new_session=True,
+            preexec_fn=preexec,
+        )
+    return process, token
+
+
+def wait_for(path):
+    """Wait (up to 10 s) until a stand-in has written path."""
+    import time
+
+    deadline = time.monotonic() + 10
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert path.exists()
+
+
+SIGNALS = pytest.mark.parametrize("name", ["SIGHUP", "SIGINT", "SIGTERM"])
+
+
+@SIGNALS
+@pytest.mark.parametrize(
+    "script,args,started,env",
+    [
+        ("predeploy-check.sh", (), "ssh.calls", {"FAKE_SSH_SLEEP": "60"}),
+        ("ci-watch.sh", ("123",), "gh.calls", {"FAKE_GH_SLEEP": "60"}),
+        # Between polls: the pause is a job too.
+        (
+            "ci-watch.sh",
+            ("123",),
+            "gh.calls",
+            {"FAKE_RUN_STATE": "in_progress||", "STEWARDSHIP_POLL_SECONDS": "60"},
+        ),
+    ],
+    ids=["predeploy-ssh", "watch-gh", "watch-pause"],
+)
+def test_a_signal_to_the_script_stops_its_call_at_once(
+    tmp_path, name, script, args, started, env
+):
+    """HUP, INT or TERM sent to the script alone (not its group) stops the
+    call it waits for, even one captured for its output, and the script ends
+    with 128 plus the signal's number, leaving nothing behind (PS-R-016)."""
+    import signal
+    import time
+
+    number = getattr(signal, name)
+    process, token = start_marked(tmp_path, OPS / script, *args, **env)
+    wait_for(tmp_path / started)
+    time.sleep(0.3)
+    sent = time.monotonic()
+    os.kill(process.pid, number)
+    assert process.wait(timeout=15) == 128 + number
+    assert time.monotonic() - sent < 5
+    assert f"{name} received" in (tmp_path / "stderr").read_text()
+    assert_nothing_left(token)
+
+
+def test_a_call_that_ignores_term_gets_kill_after_the_grace(tmp_path):
+    """Past its limit the call is recorded, sent TERM, and after the 5 s
+    grace KILL, to its whole group (PS-R-013, PS-R-014, PS-R-015)."""
+    import time
+
+    ignoring = FAKE_SSH.replace(
+        "remote=${@: -1}\n", 'remote=${@: -1}\ntrap "" TERM\n', 1
+    )
+    process, token = start_marked(
         tmp_path,
         OPS / "predeploy-check.sh",
-        FAKE_PSQL="predeploy: blocking=0",
-        STEWARDSHIP_REMOTE_SECONDS="4242",
+        ssh=ignoring,
+        FAKE_SSH_SLEEP="60",
+        STEWARDSHIP_REMOTE_SECONDS="1",
     )
-    assert result.returncode == 0, result.stderr
-    stray = subprocess.run(["pgrep", "-f", "sleep 4242"], capture_output=True)
-    assert stray.returncode == 1, stray.stdout
+    started = time.monotonic()
+    assert process.wait(timeout=30) == 3
+    assert time.monotonic() - started >= 5
+    stderr = (tmp_path / "stderr").read_text()
+    assert "did not end within 5s of TERM; sent KILL" in stderr
+    assert "timed out waiting for ssh to the host" in (tmp_path / "ops.log").read_text()
+    assert_nothing_left(token)
+
+
+@pytest.mark.parametrize("name", ["SIGHUP", "SIGINT", "SIGTERM", "SIGCHLD"])
+def test_a_signal_ignored_at_start_is_refused(tmp_path, name):
+    """It could not stop the script cleanly: refused before any call."""
+    import signal
+
+    number = getattr(signal, name)
+    process, _ = start_marked(
+        tmp_path,
+        OPS / "predeploy-check.sh",
+        preexec=lambda: signal.signal(number, signal.SIG_IGN),
+    )
+    assert process.wait(timeout=15) == 1
+    stderr = (tmp_path / "stderr").read_text()
+    assert f"{name} was ignored when predeploy-check.sh started" in stderr
+    assert not (tmp_path / "ssh.calls").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -2428,6 +2844,7 @@ def train_repo(tmp_path, extra=False):
     ops.mkdir(parents=True)
     for name in ("merge-train.sh", "lib.sh", "ssh-kex.sh", "release_evidence.py"):
         shutil.copy(OPS / name, ops / name)
+    on_test_clock(ops / "lib.sh")
     # release_evidence.py loads the shared release tag rule and #2207's
     # classifier from tools/.
     shutil.copy(OPS.parent / "release_tags.py", ops.parent / "release_tags.py")
@@ -2473,8 +2890,9 @@ def run_merge_train(tmp_path, work, *args, **env):
                 "FAKE_REMOTE": str(work.parent / "remote.git"),
                 "STEWARDSHIP_PYTHON": sys.executable,
                 "STEWARDSHIP_MERGE_TRIES": "2",
-                # No real pause between merge attempts.
-                "STEWARDSHIP_POLL_SECONDS": "0",
+                # No real pause between merge attempts: the copied lib.sh
+                # is on the test clock.
+                "STEWARDSHIP_POLL_SECONDS": "1",
                 "STEWARDSHIP_READY_RUN_TRIES": "2",
                 **GIT_ENV,
                 **env,
@@ -2725,6 +3143,22 @@ def test_merge_train_refuses_bad_arguments_before_gh(tmp_path):
         assert result.returncode == code, args
         assert needle in result.stderr, args
         assert calls == [], args
+    # Every count and pause is bounded below and above (#2671 B1, PS-R-012).
+    for name, value in (
+        ("STEWARDSHIP_MERGE_TRIES", "0"),
+        ("STEWARDSHIP_MERGE_TRIES", "101"),
+        ("STEWARDSHIP_POLL_SECONDS", "0"),
+        ("STEWARDSHIP_READY_RUN_TRIES", "0"),
+        ("STEWARDSHIP_READY_RUN_TRIES", "101"),
+        ("STEWARDSHIP_GH_SECONDS", "0"),
+        ("STEWARDSHIP_GH_SECONDS", "3601"),
+    ):
+        place = tmp_path / f"{name}-{value}"
+        result, calls = run_merge_train(
+            place, work, train, f"1:{heads[1]}", **{name: value}
+        )
+        assert result.returncode == 1 and name in result.stderr, (name, value)
+        assert calls == [], (name, value)
 
 
 # Paths a commit that is not the train's may change (#2659): the release
