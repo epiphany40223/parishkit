@@ -420,8 +420,8 @@ and the documentation-reading tests (`release_evidence.py docs-tests` lists
 them: `test_traceability.py`, `test_build.py`, `test_ops_scripts.py` and
 `test_local_script.py`, no database) on the tagged
 tree before building, and the release notes name those checks. `release.sh`
-runs the same checks on `main`'s head in a temporary worktree before it tags,
-so a failure refuses before the tag is pushed.
+runs the same checks on the commit it releases, in a temporary worktree,
+before it tags, so a failure refuses before the tag is pushed.
 
 Another product's own paths are not covered by the evidence run either. They
 cannot affect the released product's jobs, but `ruff`, the import-boundary
@@ -501,18 +501,49 @@ approved PR heads in a fixed order on top of current `main`:
    and why, in the train record.
 3. When it passes, merge with
    [`tools/stewardship-ops/merge-train.sh`](../../tools/stewardship-ops/merge-train.sh)
-   `TRAIN PR:SHA ...`, in train order. It refuses unless `main` is still the
-   train's base and the train's full run passed. It retargets stacked PRs,
-   marks drafts ready, admin-merges each PR pinned to its tested head (and
-   afterwards waits briefly for, and cancels, the CI run that marking it
-   ready started, #2451), and
-   stops with `MAIN-MOVED` if anything else lands on `main` meanwhile. It
-   ends by printing `TREE-EQUAL`, or by printing `TREE-DIFFERS` and exiting
-   non-zero. When it stops partway, fix the cause and run it again with the
-   same arguments: it skips the PRs already merged, in order, at the head of
-   the list. Copy its output into the train record. Run `-h` for details.
-   Train PRs must be branches of this repository, not forks.
-4. Leave the push runs on `main` alone. `main-tree-evidence` is `main`'s
+   `TRAIN PR:SHA ...`, in train order. It refuses unless the train's full
+   run passed. It retargets stacked PRs, marks drafts ready, admin-merges
+   each PR pinned to its tested head (and afterwards waits briefly for, and
+   cancels, the CI run that marking it ready started, #2451), and reads each
+   merge commit from the PR itself, never from `main`'s head. When it stops
+   partway, fix the cause and run it again with the same arguments: it
+   skips the PRs already merged, in order, at the head of the list. Copy its
+   output into the train record. Run `-h` for details. Train PRs must be
+   branches of this repository, not forks.
+4. `main` need not stand still while the train merges, so other products
+   need not hold their merges
+   ([#2659](https://github.com/epiphany40223/parishkit/issues/2659)). A
+   commit that lands on `main` before or between the train's merges ends up
+   in the release commit, so the script judges it by the release evidence
+   rule (`release_evidence.py covers`, for Stewardship). A change only to
+   docs-safe paths or Sync's own is tolerated, and `release.sh` re-checks it
+   before tagging. A change to Stewardship or shared paths prints
+   `FOREIGN-CHANGE` and stops before the next PR merges: rebuild the train
+   on `main` and run its CI again. Commits that land after the last merge do
+   not matter, since they are not released.
+5. The release commit is the last PR's merge commit. The script compares its
+   tree with the train's under the same rule and prints `TREE-EQUAL` (the
+   same tree) or `TREE-COVERED` (only tolerated paths differ), then
+   `RELEASE-COMMIT` and its SHA. Pass that SHA to `release.sh --commit`,
+   which checks and tags exactly that commit, wherever `main` has moved
+   since. Run it from a worktree at that commit:
+   `tools/stewardship-ops/release.sh --commit <RELEASE-COMMIT> <VERSION>`
+   (the
+   [operator scripts guide](stewardship-operator-scripts.md#releases) has
+   the full example). After `TREE-COVERED`, `release.sh` also runs the
+   documentation checks and the re-check of the differing paths on that
+   commit before it tags, so it needs a development `STEWARDSHIP_PYTHON`
+   and more of the maintenance window. Otherwise the script prints
+   `TREE-DIFFERS` and exits non-zero: do not tag that commit until a full
+   run covering its tree has passed. Start one on a branch at the commit,
+   with the commands the message prints
+   (`git push origin <RELEASE-COMMIT>:refs/heads/release-evidence/<VERSION>`,
+   then `gh workflow run ci.yml --ref release-evidence/<VERSION> -f jobs=all`),
+   and pass that run's id to
+   `release.sh --commit <RELEASE-COMMIT> <VERSION> <RUN_ID>`. While `main`
+   differs from the commit only in docs-safe paths or Sync's own, a
+   `jobs=all` run on `main`'s head covers it too.
+6. Leave the push runs on `main` alone. `main-tree-evidence` is `main`'s
    check, and cancelling it defeats it.
 
 Include the version-bump PR in the train. A bump merged after the train's
@@ -522,9 +553,13 @@ passed: `release.yml` fetches the evidence commit by SHA, and a deleted
 branch's head may no longer be served.
 
 A lone hotfix outside a train meets the same rule. Bring its branch up to
-date with `main`, dispatch a full run on its exact head, and merge only after
-that run passes and while `main` has not moved. A merge commit of an
-up-to-date branch has the head's tree.
+date with `main`, dispatch a full run on its exact head, and merge it once
+that run passes. Then pass the pull request's merge commit to
+`release.sh --commit`, which decides by the evidence rule. When nothing
+landed on `main` between the update and the merge, the merge commit has the
+head's tree. When something did, only docs-safe or Sync's own changes are
+tolerated; otherwise `release.sh` refuses and prints the commands for a full
+run on the merge commit.
 
 Every push to `main` runs one cheap job, `main-tree-evidence`, instead of the
 suite. For each product (Stewardship, then Sync) it asks
