@@ -176,8 +176,8 @@ Go helpers only where a concrete need appears.
   the job groups a change can affect. It wraps
   `parishkit.stewardship.quality_paths`, so Stewardship's decisions stay
   identical; a Sync-only change runs only lint and Sync's `sync-tests`,
-  `sync-process`, `sync-browser-engine`, `sync-browser` and `sync-image`
-  jobs (the browser
+  `sync-process`, `sync-podman`, `sync-browser-engine`, `sync-browser` and
+  `sync-image` jobs (the browser
   jobs run Sync's browser and axe checks in Chromium, Firefox and WebKit,
   each engine in shards,
   [#2458](https://github.com/epiphany40223/parishkit/issues/2458),

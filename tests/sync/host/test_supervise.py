@@ -61,6 +61,8 @@ class Fake(supervise.Syscalls):
     moves_on_term: dict = field(default_factory=dict)
     unwatched: bool = False
     fail_ended_once: Exception | None = None
+    fail_hand_over: Exception | None = None
+    fail_release: Exception | None = None
     clock: float = START
     events: list = field(default_factory=list)
     groups: dict = field(default_factory=dict)
@@ -88,6 +90,16 @@ class Fake(supervise.Syscalls):
             self.handler(self.during_spawn)
             self.during_spawn = None
         return pid, None if self.unwatched else f"pidfd:{pid}"
+
+    def hand_over(self, child):
+        self.events.append(("hand_over", child.pid, self.clock))
+        if self.fail_hand_over is not None:
+            raise self.fail_hand_over
+
+    def release(self, child):
+        self.events.append(("release", child.pid, self.clock))
+        if self.fail_release is not None:
+            raise self.fail_release
 
     def _settle(self):
         """End every process whose time has come."""
@@ -206,7 +218,7 @@ def call(what="podman pull", limit=5, grace=2):
     return Call(what, ("/usr/bin/podman", "pull"), limit, grace)
 
 
-TERM, KILL = signal.SIGTERM, signal.SIGKILL
+TERM, CONT, KILL = signal.SIGTERM, signal.SIGCONT, signal.SIGKILL
 
 
 # A call that ends in time.
@@ -230,12 +242,17 @@ def test_a_leader_that_leaves_members_running_has_its_group_stopped(
     fake.program(Process(runs_for=1), Process())
     ended = supervisor.run(call(limit=60))
     assert ended == Ended(0, 1.0)
-    assert fake.signals() == [(4242, TERM, START + 1), (4242, KILL, START + 1)]
+    assert fake.signals() == [
+        (4242, TERM, START + 1),
+        (4242, CONT, START + 1),
+        (4242, KILL, START + 1),
+    ]
     assert fake.kinds("reap") == [("reap", 4242, START + 1)]
     assert reports == ["podman pull ended, but left processes running; stopping them"]
 
 
-# The stop: TERM, the grace, KILL to the group, then the reap (R-PROC-3).
+# The stop: TERM and CONT, the grace, KILL to the group, then the reap
+# (R-PROC-3).
 
 
 def test_a_call_past_its_limit_gets_term_then_kill_then_is_reaped(
@@ -245,7 +262,11 @@ def test_a_call_past_its_limit_gets_term_then_kill_then_is_reaped(
     ended = supervisor.run(call())
     assert ended == Ended(-TERM, 5.0, timed_out=True)
     # TERM emptied the group; KILL still goes, reaching nothing.
-    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 5)]
+    assert fake.signals() == [
+        (4242, TERM, START + 5),
+        (4242, CONT, START + 5),
+        (4242, KILL, START + 5),
+    ]
     assert fake.kinds("reap") == [("reap", 4242, START + 5)]
     assert reports == [
         "podman pull did not finish within its limit (5.0 s); stopping it after 5.0 s"
@@ -256,13 +277,21 @@ def test_kill_comes_a_grace_after_term_and_not_before(fake, supervisor):
     fake.program(Process(on_term=False))
     ended = supervisor.run(call())
     assert ended == Ended(-KILL, 7.0, timed_out=True)
-    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 7)]
+    assert fake.signals() == [
+        (4242, TERM, START + 5),
+        (4242, CONT, START + 5),
+        (4242, KILL, START + 7),
+    ]
 
 
 def test_a_member_that_ignores_term_gets_kill_after_its_leader_ended(fake, supervisor):
     fake.program(Process(), Process(on_term=False))
     supervisor.run(call())
-    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 7)]
+    assert fake.signals() == [
+        (4242, TERM, START + 5),
+        (4242, CONT, START + 5),
+        (4242, KILL, START + 7),
+    ]
     # The leader is reaped only once nothing in its group runs (R-PROC-6).
     assert fake.kinds("reap") == [("reap", 4242, START + 7)]
 
@@ -272,8 +301,8 @@ def test_a_group_that_empties_during_the_grace_is_seen_at_once(fake, supervisor)
     # and the reap follow within a poll, not at the grace's end.
     fake.program(Process(), Process(runs_for=5.5, on_term=False))
     supervisor.run(call())
-    (term, kill) = fake.signals()
-    assert term == (4242, TERM, START + 5)
+    (term, cont, kill) = fake.signals()
+    assert (term, cont) == ((4242, TERM, START + 5), (4242, CONT, START + 5))
     assert START + 5.5 <= kill[2] <= START + 5.5 + supervise.POLL
     assert kill[1] == KILL
 
@@ -286,6 +315,7 @@ def test_the_timeout_is_reported_before_the_stop(fake):
     sup.run(call())
     assert [event[0] for event in fake.kinds("report", "killpg")] == [
         "report",
+        "killpg",
         "killpg",
         "killpg",
     ]
@@ -306,7 +336,7 @@ def test_a_report_that_fails_still_lets_the_stop_run(fake, leader, members):
     sup.prepare()
     fake.program(leader, *members)
     ended = sup.run(call())
-    assert [event[1] for event in fake.signals()] == [TERM, KILL]
+    assert [event[1] for event in fake.signals()] == [TERM, CONT, KILL]
     assert fake.kinds("reap") != []
     assert sup.children[0].state == "reaped"
     ((text, error),) = sup.report_failures
@@ -342,6 +372,8 @@ def test_every_stop_ends_with_kill_to_the_group_before_the_reap(fake, path):
     sent = fake.kinds("killpg", "reap")
     assert [event[1] for event in sent] == [4242] * len(sent)
     assert sent[0][:3] == ("killpg", 4242, TERM)
+    # CONT right after TERM: a stopped member acts on TERM in the grace.
+    assert sent[1][:3] == ("killpg", 4242, CONT)
     assert sent[-2][:3] == ("killpg", 4242, KILL)
     assert sent[-1][0] == "reap"
 
@@ -356,7 +388,11 @@ def test_a_group_that_kill_cannot_empty_is_reported_and_left_unreaped(
     with pytest.raises(Unfinished, match="podman pull") as raised:
         supervisor.run(call())
     assert raised.value.what == "podman pull"
-    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 7)]
+    assert fake.signals() == [
+        (4242, TERM, START + 5),
+        (4242, CONT, START + 5),
+        (4242, KILL, START + 7),
+    ]
     assert fake.kinds("reap") == []
     child = supervisor.children[0]
     assert child.state == "abandoned"
@@ -431,7 +467,7 @@ def test_a_leader_that_leaves_its_group_mid_stop_is_left_and_reported(
     fake.moves_on_term = {4242: 4243}
     with pytest.raises(Unfinished):
         supervisor.run(call())
-    # TERM went; KILL is refused, and nothing is signalled after.
+    # TERM went; CONT is refused, and nothing is signalled after.
     assert fake.signals() == [(4242, TERM, START + 5)]
     assert supervisor.children[0].state == "abandoned"
     assert reports[-1].startswith(
@@ -497,7 +533,11 @@ def test_an_interrupt_mid_call_stops_it_and_exits_128_plus_the_signal(
     with pytest.raises(Interrupted) as raised:
         supervisor.run(call(limit=60))
     assert raised.value.signum == signum
-    assert fake.signals() == [(4242, TERM, START + 2), (4242, KILL, START + 2)]
+    assert fake.signals() == [
+        (4242, TERM, START + 2),
+        (4242, CONT, START + 2),
+        (4242, KILL, START + 2),
+    ]
     assert fake.kinds("reap") == [("reap", 4242, START + 2)]
     assert supervisor.exit_status() == 128 + signum
 
@@ -511,7 +551,11 @@ def test_later_signals_are_counted_and_do_not_cut_the_grace(fake, supervisor):
     ]
     with pytest.raises(Interrupted):
         supervisor.run(call(limit=60))
-    assert fake.signals() == [(4242, TERM, START + 2), (4242, KILL, START + 4)]
+    assert fake.signals() == [
+        (4242, TERM, START + 2),
+        (4242, CONT, START + 2),
+        (4242, KILL, START + 4),
+    ]
     assert supervisor.interrupts.first == signal.SIGINT
     assert supervisor.interrupts.count == 3
     assert supervisor.exit_status() == 130
@@ -522,7 +566,11 @@ def test_an_interrupt_during_a_timeout_stop_ends_the_run_after_it(fake, supervis
     fake.signals_at = [(START + 6, signal.SIGTERM)]
     with pytest.raises(Interrupted):
         supervisor.run(call())
-    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 7)]
+    assert fake.signals() == [
+        (4242, TERM, START + 5),
+        (4242, CONT, START + 5),
+        (4242, KILL, START + 7),
+    ]
     assert supervisor.exit_status() == 143
 
 
@@ -557,7 +605,11 @@ def test_a_signal_during_the_start_stops_that_child_once_recorded(fake, supervis
         supervisor.run(call("second"))
     assert [child.call.what for child in supervisor.children] == ["first", "second"]
     # Only the new child's group, at once; never the earlier, reaped one.
-    assert fake.signals() == [(4243, TERM, START + 1), (4243, KILL, START + 1)]
+    assert fake.signals() == [
+        (4243, TERM, START + 1),
+        (4243, CONT, START + 1),
+        (4243, KILL, START + 1),
+    ]
     assert fake.kinds("reap")[-1] == ("reap", 4243, START + 1)
 
 
@@ -620,7 +672,11 @@ def test_a_cleanup_call_keeps_its_limit(fake, supervisor):
     results = []
     supervisor.cleanup([lambda: results.append(supervisor.run(call("podman rm")))])
     assert results == [Ended(-TERM, 5.0, timed_out=True)]
-    assert fake.signals() == [(4242, TERM, START + 5), (4242, KILL, START + 5)]
+    assert fake.signals() == [
+        (4242, TERM, START + 5),
+        (4242, CONT, START + 5),
+        (4242, KILL, START + 5),
+    ]
 
 
 def test_after_cleanup_signals_act_again(supervisor, fake):
@@ -667,6 +723,9 @@ def test_the_exit_status_without_signals_or_leftovers_is_the_runs_own(supervisor
         {"output": 2},
         {"output": "1"},
         {"output": True},
+        {"terminal": 1},
+        {"terminal": "yes"},
+        {"terminal": True, "output": 7},
     ],
 )
 def test_a_call_with_bad_fields_is_refused(fields):
@@ -678,7 +737,8 @@ def test_a_call_with_bad_fields_is_refused(fields):
 def test_a_good_call_is_accepted():
     assert call(limit=0.5, grace=1).limit == 0.5
     good = Call("podman pull", ("/usr/bin/podman",), 5, 2, (("HOME", "/root"),), 7)
-    assert (good.env, good.output) == ((("HOME", "/root"),), 7)
+    assert (good.env, good.output, good.terminal) == ((("HOME", "/root"),), 7, False)
+    assert Call("cosign", ("/usr/bin/cosign",), 5, 2, terminal=True).terminal
 
 
 def test_an_unexpected_error_while_following_still_stops_and_reaps(fake, supervisor):
@@ -688,7 +748,11 @@ def test_an_unexpected_error_while_following_still_stops_and_reaps(fake, supervi
     fake.fail_ended_once = OSError("waitid failed")
     with pytest.raises(OSError, match="waitid failed"):
         supervisor.run(call())
-    assert fake.signals() == [(4242, TERM, START), (4242, KILL, START)]
+    assert fake.signals() == [
+        (4242, TERM, START),
+        (4242, CONT, START),
+        (4242, KILL, START),
+    ]
     assert fake.kinds("reap") == [("reap", 4242, START)]
     assert supervisor.children[0].state == "reaped"
 
@@ -701,7 +765,11 @@ def test_a_child_that_cannot_be_watched_is_stopped_by_its_group(
     fake.program(Process())
     with pytest.raises(supervise.Unwatched, match="podman pull"):
         supervisor.run(call())
-    assert fake.signals() == [(4242, TERM, START), (4242, KILL, START)]
+    assert fake.signals() == [
+        (4242, TERM, START),
+        (4242, CONT, START),
+        (4242, KILL, START),
+    ]
     assert fake.kinds("reap") == [("reap", 4242, START)]
     assert reports == ["podman pull started but could not be watched; stopping it"]
 
@@ -712,6 +780,8 @@ def test_the_abstract_syscalls_does_nothing():
     for name, arguments in [
         ("prepare", (None,)),
         ("spawn", (None,)),
+        ("hand_over", (None,)),
+        ("release", (None,)),
         ("wait", ([], 0)),
         ("ended", (None,)),
         ("running", (None,)),
@@ -724,3 +794,182 @@ def test_the_abstract_syscalls_does_nothing():
     ]:
         with pytest.raises(NotImplementedError):
             getattr(base, name)(*arguments)
+
+
+# Terminal calls (R-PROC-7, R-PROC-2): handed the terminal once recorded,
+# given it back after every end; a Ctrl-C or a hang-up there is the run's.
+
+INT, HUP, QUIT = signal.SIGINT, signal.SIGHUP, signal.SIGQUIT
+
+
+def terminal_call(limit=5, grace=2):
+    """A call that reads its prompt at the terminal."""
+    return Call(
+        "cosign generate-key-pair", ("/usr/bin/cosign",), limit, grace, terminal=True
+    )
+
+
+def terminal_events(fake):
+    """The events that matter to a terminal call, in order."""
+    return [
+        event[:2] if event[0] != "killpg" else (event[0], event[2])
+        for event in fake.kinds("spawn", "hand_over", "killpg", "reap", "release")
+        if event[0] != "spawn"
+    ]
+
+
+def test_a_terminal_call_is_handed_the_terminal_and_given_it_back(fake, supervisor):
+    fake.program(Process(runs_for=1))
+    assert supervisor.run(terminal_call()).status == 0
+    # SIGCONT after the hand-over: a read before it stopped the call.
+    assert terminal_events(fake) == [
+        ("hand_over", 4242),
+        ("killpg", CONT),
+        ("reap", 4242),
+        ("release", 4242),
+    ]
+
+
+def test_an_ordinary_call_never_touches_the_terminal(fake, supervisor):
+    fake.program(Process(runs_for=1))
+    supervisor.run(call())
+    assert fake.kinds("hand_over", "release") == []
+    assert fake.signals() == []
+
+
+def test_a_terminal_call_past_its_limit_is_stopped_then_given_back(fake, supervisor):
+    # It keeps its limit (R-PROC-7); the terminal comes back after the stop.
+    fake.program(Process())
+    ended = supervisor.run(terminal_call())
+    assert ended.timed_out
+    assert terminal_events(fake) == [
+        ("hand_over", 4242),
+        ("killpg", CONT),
+        ("killpg", TERM),
+        ("killpg", CONT),
+        ("killpg", KILL),
+        ("reap", 4242),
+        ("release", 4242),
+    ]
+
+
+def test_a_terminal_call_is_given_back_after_an_abandon(fake, supervisor):
+    fake.program(Process(on_term=False, on_kill=False))
+    with pytest.raises(Unfinished):
+        supervisor.run(terminal_call())
+    assert fake.kinds("release") == [("release", 4242, START + 5 + 2 + 2)]
+    assert fake.kinds("reap") == []
+
+
+def test_a_terminal_call_is_given_back_after_an_interrupt(fake, supervisor):
+    fake.program(Process())
+    fake.signals_at.append((START + 1, signal.SIGTERM))
+    with pytest.raises(Interrupted):
+        supervisor.run(terminal_call())
+    assert terminal_events(fake)[-2:] == [("reap", 4242), ("release", 4242)]
+
+
+def test_an_unwatched_terminal_call_is_stopped_and_given_back(fake, supervisor):
+    # Never handed the terminal; taking it back is harmless.
+    fake.unwatched = True
+    fake.program(Process())
+    with pytest.raises(supervise.Unwatched):
+        supervisor.run(terminal_call())
+    assert terminal_events(fake) == [
+        ("killpg", TERM),
+        ("killpg", CONT),
+        ("killpg", KILL),
+        ("reap", 4242),
+        ("release", 4242),
+    ]
+
+
+def test_a_failed_hand_over_stops_the_call_and_gives_the_terminal_back(
+    fake, supervisor
+):
+    # Left without the terminal, the call would stop at its first read and
+    # wait out its limit: it is stopped at once and the error goes on.
+    fake.program(Process())
+    fake.fail_hand_over = OSError("tcsetpgrp failed")
+    with pytest.raises(OSError, match="tcsetpgrp failed"):
+        supervisor.run(terminal_call())
+    assert terminal_events(fake) == [
+        ("hand_over", 4242),
+        ("killpg", TERM),
+        ("killpg", CONT),
+        ("killpg", KILL),
+        ("reap", 4242),
+        ("release", 4242),
+    ]
+
+
+def test_a_failed_give_back_is_reported_not_raised(fake, supervisor, reports):
+    fake.program(Process(runs_for=1, status=3))
+    fake.fail_release = OSError("tcsetpgrp failed")
+    assert supervisor.run(terminal_call()).status == 3
+    assert reports == [
+        "the terminal could not be taken back after cosign generate-key-pair: "
+        "tcsetpgrp failed"
+    ]
+
+
+def test_a_failed_give_back_that_cannot_be_reported_is_kept(fake):
+    supervisor = supervise.Supervisor(fake, failing_report)
+    supervisor.prepare()
+    fake.program(Process(runs_for=1))
+    fake.fail_release = OSError("tcsetpgrp failed")
+    assert supervisor.run(terminal_call()).status == 0
+    assert [text for text, _ in supervisor.report_failures] == [
+        "the terminal could not be taken back after cosign generate-key-pair: "
+        "tcsetpgrp failed"
+    ]
+
+
+@pytest.mark.parametrize(("signum", "status"), [(INT, 130), (HUP, 129)])
+def test_a_terminal_call_ended_by_ctrl_c_or_a_hang_up_interrupts_the_run(
+    fake, supervisor, signum, status
+):
+    # The terminal sent it to the call, its foreground group, not the tool.
+    fake.program(Process(runs_for=1, status=-signum))
+    with pytest.raises(Interrupted) as raised:
+        supervisor.run(terminal_call())
+    assert raised.value.signum == signum
+    assert fake.kinds("release") == [("release", 4242, START + 1)]
+    assert supervisor.exit_status() == status
+    with pytest.raises(Interrupted):
+        supervisor.run(call())  # nothing more starts (R-PROC-8)
+    assert len(supervisor.children) == 1
+
+
+def test_a_terminal_call_ended_by_sigquit_is_an_ordinary_failed_call(fake, supervisor):
+    # Not one of R-PROC-2's signals: cleanup runs and the failure is the
+    # caller's to report.
+    fake.program(Process(runs_for=1, status=-QUIT))
+    assert supervisor.run(terminal_call()).status == -QUIT
+    assert supervisor.exit_status(1) == 1
+
+
+@pytest.mark.parametrize("signum", [INT, HUP])
+def test_an_ordinary_call_ended_by_int_or_hup_is_an_ordinary_end(
+    fake, supervisor, signum
+):
+    # Nothing at a terminal sent it, so it is not the run's interrupt.
+    fake.program(Process(runs_for=1, status=-signum))
+    assert supervisor.run(call()).status == -signum
+    assert supervisor.exit_status() == 0
+
+
+def test_a_ctrl_c_at_a_terminal_call_in_cleanup_sets_the_status_only(fake, supervisor):
+    # As any first signal during cleanup: no step is skipped (R-PROC-9).
+    fake.program(Process(runs_for=1, status=-INT))
+    fake.program(Process(runs_for=1))
+    results = []
+    failed = supervisor.cleanup(
+        [
+            lambda: results.append(supervisor.run(terminal_call()).status),
+            lambda: results.append(supervisor.run(call()).status),
+        ]
+    )
+    assert failed == []
+    assert results == [-INT, 0]
+    assert supervisor.exit_status() == 130

@@ -111,18 +111,21 @@ ALLOWED = {
     # for a group's members, and its open() only reads (a test checks).
     "syscalls": set(
         words(
-            "contextlib.suppress import:contextlib import:os import:posixpath "
-            "import:selectors import:signal import:time open os.CLD_EXITED "
+            "contextlib.contextmanager contextlib.suppress import:contextlib "
+            "import:os import:posixpath import:selectors import:signal "
+            "import:termios import:time open os.CLD_EXITED "
             "os.O_RDONLY os.O_WRONLY os.POSIX_SPAWN_DUP2 os.POSIX_SPAWN_OPEN "
             "os.P_PID os.P_PIDFD os.WEXITED os.WNOHANG os.WNOWAIT os.close "
-            "os.getpgid os.getpgrp os.getpid os.killpg os.listdir os.pidfd_open "
-            "os.pipe os.posix_spawn os.read os.set_blocking os.set_inheritable "
-            "os.waitid path:/proc "
+            "os.getpgid os.getpgrp os.getpid os.isatty os.killpg os.listdir "
+            "os.pidfd_open os.pipe os.posix_spawn os.read os.set_blocking "
+            "os.set_inheritable os.tcgetpgrp os.tcsetpgrp os.waitid path:/proc "
             "posixpath.isabs posixpath.join selectors.DefaultSelector "
             "selectors.EVENT_READ "
-            "signal.SIGCHLD signal.SIGKILL signal.SIGSTOP signal.SIG_DFL "
-            "signal.SIG_UNBLOCK signal.pthread_sigmask signal.set_wakeup_fd "
-            "signal.signal signal.valid_signals time.monotonic"
+            "signal.SIGCHLD signal.SIGKILL signal.SIGSTOP signal.SIGTTOU "
+            "signal.SIG_BLOCK signal.SIG_DFL signal.SIG_SETMASK signal.SIG_UNBLOCK "
+            "signal.pthread_sigmask signal.set_wakeup_fd "
+            "signal.signal signal.valid_signals termios.TCSANOW termios.error "
+            "termios.tcgetattr termios.tcsetattr time.monotonic"
         )
     ),
     # Signal numbers only, which the spec allows: every action goes
@@ -132,8 +135,8 @@ ALLOWED = {
     # but reaches only the Signals class, no capability.)
     "supervise": set(
         words(
-            "contextlib.suppress import:contextlib import:signal signal.SIGHUP "
-            "signal.SIGINT signal.SIGKILL signal.SIGTERM"
+            "contextlib.suppress import:contextlib import:signal signal.SIGCONT "
+            "signal.SIGHUP signal.SIGINT signal.SIGKILL signal.SIGTERM"
         )
     ),
     # runtime runs before any module of the package may be imported, so it

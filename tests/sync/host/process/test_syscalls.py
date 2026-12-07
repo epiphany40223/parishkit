@@ -362,7 +362,7 @@ def test_a_group_left_as_it_was_is_reported_and_never_signalled_again(
     with pytest.raises(Unfinished):
         supervisor.run(Call("sleep", ("/bin/sleep", "60"), 0.5, 0.5))
     child = supervisor.children[0]
-    assert sent == [signal.SIGTERM, signal.SIGKILL]
+    assert sent == [signal.SIGTERM, signal.SIGCONT, signal.SIGKILL]
     assert child.state == "abandoned"
     assert supervisor.exit_status() == 1
     assert "could not be stopped: it did not end after KILL" in reports[-1]

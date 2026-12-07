@@ -209,8 +209,10 @@ start goes through them, and nothing else in the package may import
   to the call's limit (R-PROC-6). A group the rules above refuse to
   signal mid-stop (its leader left it) is left unreaped, never signalled
   again, and reported, and the run exits with status 1, as for R-PROC-19.
-- **Limits:** every call has a limit and a grace: TERM to the group at the
-  limit, KILL to the group a grace later, then reap as above. A timeout is
+- **Limits:** every call has a limit and a grace: TERM to the group at
+  the limit, then CONT (a stopped member acts on TERM only once resumed,
+  see Terminal calls), KILL to the group a grace later, then reap as
+  above. A timeout is
   reported with what, the limit and the elapsed time, in the install log
   too. A message the install log failed to take (a timeout's record among
   them) never stops the run: once cleanup has ended it is said again on
@@ -233,14 +235,36 @@ start goes through them, and nothing else in the package may import
   their own made the terminal's foreground group for the call
   (`os.tcsetpgrp`) and given back after, so the prompt can be read and a
   Ctrl-C reaches the call; the tool sees the call end and stops too
-  (R-PROC-7, R-PROC-2). Taking the terminal back from the background would
-  stop the tool with `SIGTTOU`, so `SIGTTOU` is blocked (masked, never
-  ignored) around both hand-overs. If the tool dies while the call holds
-  the terminal, the shell takes the terminal back when the tool ends, and
-  the call, left in the background, is stopped at its next read and, as an
-  orphaned group, ended by the kernel's hang-up. A tool not in its
-  terminal's foreground group (started in the background) refuses a
-  terminal call, saying to run it in the foreground.
+  (R-PROC-7, R-PROC-2). The terminal is the tool's standard input, never
+  `/dev/tty`; the call keeps the tool's standard input, output and error,
+  so a terminal call's output is not captured, and a tool whose three are
+  not all terminals (its output piped to `tee`, say) refuses one. The
+  call's group gets `SIGCONT` after the hand-over, since a read before it
+  stops the call. The terminal is taken back after every end of the
+  call, stops and abandons included, and its modes, saved before the
+  hand-over, are put back, so a call that dies at a password prompt does
+  not leave echo off; a failure there is reported, never raised over the
+  call's own outcome. A Ctrl-Z there stops the call, not the tool, which
+  does not see it; a stop sends `CONT` right after `TERM`, so a stopped
+  call is resumed by its stop and can act on `TERM` within the grace.
+  Taking the terminal back from the background would stop the tool with
+  `SIGTTOU`, so `SIGTTOU` is blocked (masked, never ignored) around both
+  hand-overs and the restore of the modes. Decided: a terminal call that
+  ends by `SIGINT` (Ctrl-C) stops the run as its INT (130), and one that
+  ends by `SIGHUP` (the terminal hung up) as its HUP (129); one that ends
+  by `SIGQUIT` (Ctrl-\\), or that catches `SIGINT` and exits (130 or
+  otherwise), is an ordinary failed call, so cleanup runs and the failure
+  is reported, and R-PROC-2 gains no signal. If the tool dies while the
+  call holds the terminal, the shell takes the terminal back when the
+  tool ends, and the call, left in the background, is stopped at its next
+  read and, as an orphaned group, ended by the kernel's hang-up. A tool
+  not in its terminal's foreground group (started in the background)
+  refuses a terminal call, saying to run it in the foreground. Known and
+  accepted: with `stty tostop`, a message the tool writes while the call
+  holds the terminal stops the tool until `fg`; a Ctrl-Z and `bg` of the
+  tool in the instant between its foreground check and the hand-over
+  would let the call take the terminal from the shell; and a program that
+  stops itself again after the one `SIGCONT` waits until its limit.
 - **systemd's jobs:** killing a `systemctl` client does not cancel the job
   it queued in systemd. Units are started and stopped with `--no-block`
   and their state is then polled against the call's deadline; before it
@@ -425,7 +449,26 @@ skips a check. Tests build a `FakeHost`:
    namespace of their own (a container), so even a mistaken broadcast
    reaches only the sandbox. Their harness also refuses, before the call,
    any signal to a target it did not start (R-PROC-16). Their CI job lands
-   with the first of them.
+   with the first of them. The one named departure: the Podman fact (that
+   conmon and aardvark-dns leave the Podman client's group, see
+   [Processes](#processes-and-signals)) needs Podman, and Podman nested in
+   the tier P container would need `--privileged`, so it runs on the CI
+   runner itself, as root as on the hosts, in a job of its own,
+   `sync-podman`. Its tests are in a directory of their own, collected
+   only on Linux with `PARISHKIT_RUN_SYNC_PODMAN_TESTS=1` and in GitHub
+   Actions; only that job sets the variable, it collects nothing else,
+   and tier P's job never runs Podman. The test process sends no signal
+   (its harness refuses every one, with a failing example for each
+   refused call). It starts Podman, which pulls one pinned image through
+   mirror.gcr.io, creates one network (and with it aardvark-dns) and runs
+   one container, all named for the run, and a short `sleep` as a
+   control; it removes the container and the network by exact name. The
+   job's one signal is Podman's own: `podman rm --force` kills its
+   container. Sync's release evidence does not require the job, so a run
+   in which it was skipped or is missing still counts; one in which it
+   failed does not, as for any failed Sync job: a red fact means the
+   design's assumption must be proved again (after a runner image changes
+   Podman, say), with a pin update.
 3. **Structural tests** (tier S): the rules below, over the source, with
    `ast`.
 4. **End-to-end** (tier E): the real installer on a disposable machine (see
@@ -641,8 +684,8 @@ makes unnecessary, kept so its number is not reused.
 - **R-PROC-2** HUP, INT and TERM are acted on at once, also mid-call: the
   call is stopped, cleanup runs, the exit is 128+signal; a Ctrl-C at a
   terminal call reaches the call.
-- **R-PROC-3** Stopping is TERM, the grace, KILL to the group, then reap
-  (R-PROC-6).
+- **R-PROC-3** Stopping is TERM, then CONT (a stopped member acts on TERM
+  only once resumed), the grace, KILL to the group, then reap (R-PROC-6).
 - **R-PROC-4** Only children this process spawned are signalled, through
   their pidfds; a group only as [Processes](#processes-and-signals)
   states (its own spawned child's group, greater than 1, not ours, still

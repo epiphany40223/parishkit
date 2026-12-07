@@ -312,10 +312,14 @@ CI pin tests updated.
   hands the terminal back after every call's end, stops and abandons
   included), tested in a pty; and the last fact the design rests on,
   Podman's helpers (conmon, aardvark-dns) leaving the client's group on
-  Podman 4.9.3, proved in a small job of its own on the runner (the one
-  named departure from R-PROC-16, which the spec records with its
-  reason). R-PROC-2, 7. Tier P. Nothing that relies on the lock holder
-  (5.5) merges before it.
+  Podman 4.9.3, proved as root in a small job of its own on the runner,
+  `sync-podman` (the one named departure from R-PROC-16, which the spec
+  records with its reason), with a gate of its own in `tiers.GATED`: the
+  directory `tests/sync/host/podman` and the variable
+  `PARISHKIT_RUN_SYNC_PODMAN_TESTS`, in GitHub Actions only, so tier P's
+  job never runs Podman and the Podman job never collects tier P.
+  R-PROC-2, 7. Tier P. Nothing that relies on the lock holder (5.5)
+  merges before it.
 - [ ] 5.4 **Durability** (about 1,400; needs 5.3a, whose job runs its
   process tests): `durable` and the fake
   filesystem's power-cut model, with tests of the model itself, and the

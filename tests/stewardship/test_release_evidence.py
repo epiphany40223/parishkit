@@ -2610,7 +2610,8 @@ def test_foreign_jobs_names_the_other_products_jobs(capsys):
     """release.sh's watch ignores exactly what product_conclusion forgives."""
     assert evidence.main(["foreign-jobs"]) == 0
     assert capsys.readouterr().out == (
-        "sync-tests\nsync-process\nsync-browser-engine\nsync-browser\nsync-image\n"
+        "sync-tests\nsync-process\nsync-podman\nsync-browser-engine\n"
+        "sync-browser\nsync-image\n"
     )
     assert evidence.main(["foreign-jobs", "--product", "sync"]) == 0
     assert capsys.readouterr().out.split() == [

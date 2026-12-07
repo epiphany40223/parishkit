@@ -27,6 +27,17 @@ structural rule holds every other module to that). What it does:
   child's status is read with ``os.waitid(..., WNOWAIT)``, and reaping
   never blocks. Whether anything in a group runs is read from ``/proc``
   (a zombie does not run).
+- **The terminal** (R-PROC-7): the tool's standard input, if it is a
+  terminal; ``/dev/tty`` is never opened. A terminal call is refused
+  before it starts unless the tool's standard input, output and error are
+  all terminals and the tool is its terminal's foreground group; the call
+  keeps the tool's three. Both hand-overs (``os.tcsetpgrp``), and the
+  restore of the terminal's modes, run with ``SIGTTOU`` blocked, never
+  ignored: the tool takes the terminal back as a background process,
+  which would otherwise stop it. The modes are saved before the hand-over
+  and put back after the give-back, so a call that dies at a password
+  prompt does not leave echo off. A call whose leader has already ended
+  is still handed the terminal: until it is reaped, its group exists.
 """
 
 import contextlib
@@ -35,10 +46,11 @@ import os
 import posixpath
 import selectors
 import signal
+import termios
 import time
 
 from . import paths
-from .supervise import INTERRUPTS, Refused
+from .supervise import INTERRUPTS, NoTerminal, Refused
 from .supervise import Syscalls as Decisions
 
 # How long a wait may be when a child has no pidfd to wake it.
@@ -46,6 +58,9 @@ UNWATCHED_POLL = 0.1
 
 # Every child's environment starts from this, and a call may not replace it.
 BASE_ENVIRONMENT = {"PATH": paths.PROGRAM_PATH, "LC_ALL": "C.UTF-8"}
+
+# The descriptor a terminal call reads: the tool's standard input.
+TERMINAL = 0
 
 
 class Syscalls(Decisions):
@@ -56,6 +71,8 @@ class Syscalls(Decisions):
         self._selector = None
         self._wakeup = None
         self._previous_wakeup = -1
+        # The terminal's modes as they were before each terminal call.
+        self._modes = {}
 
     def prepare(self, handler):
         """Make the process ready to start children (R-PROC-14, R-PROC-18).
@@ -102,13 +119,18 @@ class Syscalls(Decisions):
         if not posixpath.isabs(program):
             raise ValueError(f"{call.what}: the program must be an absolute path")
         environment = environment_for(call)
-        null = str(paths.DEV_NULL)
-        actions = [(os.POSIX_SPAWN_OPEN, 0, null, os.O_RDONLY, 0)]
-        if call.output is None:
-            actions.append((os.POSIX_SPAWN_OPEN, 1, null, os.O_WRONLY, 0))
+        if call.terminal:
+            check_foreground(call)
+            # Standard input, output and error stay the tool's terminal.
+            actions = []
         else:
-            actions.append((os.POSIX_SPAWN_DUP2, call.output, 1))
-        actions.append((os.POSIX_SPAWN_DUP2, 1, 2))
+            null = str(paths.DEV_NULL)
+            actions = [(os.POSIX_SPAWN_OPEN, 0, null, os.O_RDONLY, 0)]
+            if call.output is None:
+                actions.append((os.POSIX_SPAWN_OPEN, 1, null, os.O_WRONLY, 0))
+            else:
+                actions.append((os.POSIX_SPAWN_DUP2, call.output, 1))
+            actions.append((os.POSIX_SPAWN_DUP2, 1, 2))
         pid = os.posix_spawn(
             program,
             list(call.argv),
@@ -125,6 +147,36 @@ class Syscalls(Decisions):
         except OSError:
             return pid, None
         return pid, pidfd
+
+    def hand_over(self, child):
+        """Make a terminal call's group the terminal's foreground group."""
+        if child.pid not in self._unreaped:
+            raise Refused(f"{child.call.what} is not an unreaped child")
+        self._modes[child.pid] = termios.tcgetattr(TERMINAL)
+        with ttou_blocked():
+            os.tcsetpgrp(TERMINAL, child.pid)
+
+    def release(self, child):
+        """Make the tool's own group the terminal's foreground group again,
+        and put back the modes the terminal had before the call (a call
+        killed at a password prompt leaves echo off). ``TCSANOW``, not
+        ``TCSADRAIN``: a terminal whose output is held (Ctrl-S) would make
+        a drain wait without end."""
+        modes = self._modes.pop(child.pid, None)
+        # Both are tried, and a failure of each is said, not only the last.
+        failures = []
+        with ttou_blocked():
+            try:
+                os.tcsetpgrp(TERMINAL, os.getpgrp())
+            except OSError as error:
+                failures.append(f"giving it back: {error}")
+            if modes is not None:
+                try:
+                    termios.tcsetattr(TERMINAL, termios.TCSANOW, modes)
+                except (OSError, termios.error) as error:
+                    failures.append(f"putting back its modes: {error}")
+        if failures:
+            raise OSError("; ".join(failures))
 
     def wait(self, children, deadline):
         """Wait for a child's pidfd, the wakeup descriptor or ``deadline``.
@@ -246,6 +298,43 @@ def mark_inherited_non_inheritable():
         except OSError as error:
             if error.errno != errno.EBADF:
                 raise
+
+
+# The descriptors a terminal call keeps, as refusals name them.
+STANDARD = ((0, "standard input"), (1, "standard output"), (2, "standard error"))
+
+
+def check_foreground(call):
+    """Refuse a terminal call unless the tool's standard input, output and
+    error are terminals, and the foreground group of its standard input's
+    is the tool's own (R-PROC-7); a refusal says which is wrong."""
+    for descriptor, name in STANDARD:
+        if not os.isatty(descriptor):
+            raise NoTerminal(
+                f"{call.what} needs a terminal, and the tool's {name} is not "
+                "one (piped or redirected?): run it directly in a terminal"
+            )
+    try:
+        foreground = os.tcgetpgrp(TERMINAL)
+    except OSError:
+        # A terminal, but not the tool's controlling one.
+        raise NoTerminal(
+            f"{call.what} needs the tool's own terminal: run it directly in one"
+        ) from None
+    if foreground != os.getpgrp():
+        raise NoTerminal(f"{call.what} needs the terminal; run it in the foreground")
+
+
+@contextlib.contextmanager
+def ttou_blocked():
+    """Block ``SIGTTOU`` (never ignore it) while the tool changes its
+    terminal, so a tool in the background is not stopped by the change;
+    the mask is put back after."""
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def environment_for(call):

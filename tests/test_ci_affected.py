@@ -597,15 +597,19 @@ def test_sync_tests_are_their_own_job_outside_validate():
 
 
 SYNC_PROCESS_GATE = "PARISHKIT_RUN_SYNC_PROCESS_TESTS"
+SYNC_PODMAN_GATE = "PARISHKIT_RUN_SYNC_PODMAN_TESTS"
+
+
+def gate_elsewhere(workflow, gate, owner):
+    """Whether anything but job ``owner`` sets ``gate``: another job, or a
+    workflow-level env that every job would inherit."""
+    jobs = {name: job for name, job in workflow["jobs"].items() if name != owner}
+    return gate in yaml.safe_dump({**workflow, "jobs": jobs})
 
 
 def process_gate_elsewhere(workflow):
-    """Whether anything but the sync-process job sets the tier P gate: another
-    job, or a workflow-level env that every job would inherit."""
-    jobs = {
-        name: job for name, job in workflow["jobs"].items() if name != "sync-process"
-    }
-    return SYNC_PROCESS_GATE in yaml.safe_dump({**workflow, "jobs": jobs})
+    """Whether anything but the sync-process job sets the tier P gate."""
+    return gate_elsewhere(workflow, SYNC_PROCESS_GATE, "sync-process")
 
 
 def test_sync_process_runs_the_host_process_tests_in_a_container():
@@ -649,6 +653,50 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert "tests.sync.host.process." in check
     assert not any(
         "sync-process" in str(other.get("needs", "")) for other in jobs.values()
+    )
+
+
+def test_sync_podman_runs_only_the_podman_fact_on_the_runner():
+    """sync-podman (#2225) proves the Podman fact: conmon and aardvark-dns
+    leave the Podman client's process group. It needs Podman, so it runs on
+    the runner itself, with no container (the one named departure from
+    R-PROC-16, which its harness narrows by refusing every signal).
+
+    It follows validate's sync output as sync-tests does, with a time
+    limit and contents: read only. Its gate is set by it alone, it never
+    sets tier P's, and it runs only the Podman fact's directory, as root
+    (as on the hosts), with no skip allowed, then checks it was
+    collected. No other job needs it.
+    """
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    jobs = workflow["jobs"]
+    job = jobs["sync-podman"]
+    assert job["needs"] == "validate"
+    assert job["if"] == jobs["sync-tests"]["if"]
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert "container" not in job
+    assert 0 < job["timeout-minutes"] <= 15
+    assert job["permissions"] == {"contents": "read"}
+    assert job["env"] == {SYNC_PODMAN_GATE: "1"}
+    assert not gate_elsewhere(workflow, SYNC_PODMAN_GATE, "sync-podman")
+    # Mutation check: the gate set at the workflow level is caught.
+    assert gate_elsewhere(
+        {**workflow, "env": {SYNC_PODMAN_GATE: "1"}}, SYNC_PODMAN_GATE, "sync-podman"
+    )
+    steps = {step["name"]: step for step in job["steps"]}
+    run = steps["The Podman fact"]["run"]
+    # As root, as on the hosts: sudo before pytest, once. (sudo before each
+    # podman call would start a new session for it.)
+    assert run.startswith(
+        'sudo -E env "PATH=$PATH" python -m pytest tests/sync/host/podman '
+    )
+    assert run.count("sudo") == 1
+    assert "--ds=parishkit.sync.settings.test" in run
+    assert "--require-no-skips" in run
+    check = steps["Check the Podman fact was collected"]["run"]
+    assert "tests.sync.host.podman." in check
+    assert not any(
+        "sync-podman" in str(other.get("needs", "")) for other in jobs.values()
     )
 
 
@@ -909,8 +957,8 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     Django step is skipped when its output is false, as are the heavy jobs
     (their groups are all false for a Sync-only change, as
     test_a_sync_only_change_runs_only_sync shows), which leaves Sync's own
-    jobs, sync-tests, sync-process, sync-browser-engine, sync-browser and
-    sync-image.
+    jobs, sync-tests, sync-process, sync-podman, sync-browser-engine,
+    sync-browser and sync-image.
     """
     steps = validate_steps()
     gated = {

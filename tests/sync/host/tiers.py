@@ -11,15 +11,21 @@ is not collected, and ``test_tiers.py`` fails until it is put on one.
 
 Tiers P and E live in directories of their own, collected only on Linux
 with their CI job's variable set (``PARISHKIT_RUN_SYNC_PROCESS_TESTS`` or
-``PARISHKIT_RUN_SYNC_E2E_TESTS``, R-PROC-17). Anywhere else they are left
-out at collection, never skipped, and pytest's summary says so. pytest
-does not ask ``pytest_ignore_collect`` about a file named on the command
-line, so ``Gate`` refuses such a file in ``pytest_collect_file``, before
-its module is imported: a collection error, since it was asked for.
+``PARISHKIT_RUN_SYNC_E2E_TESTS``, R-PROC-17), and so does the Podman fact
+(``PARISHKIT_RUN_SYNC_PODMAN_TESTS``), which needs Podman and so runs in
+its own CI job on the runner itself: tier P's job never runs Podman, and
+the Podman job never collects tier P. Since nothing but the runner
+sandboxes it, it also needs GitHub Actions (``GITHUB_ACTIONS=true``), so
+a developer's Linux machine with the variable copied still leaves it out.
+Anywhere else they are left out at collection, never skipped, and
+pytest's summary says so. pytest does not ask ``pytest_ignore_collect``
+about a file named on the command line, so ``Gate`` refuses such a file
+in ``pytest_collect_file``, before its module is imported: a collection
+error, since it was asked for.
 
 pytest imports the conftest of a directory named on the command line,
 and a package's ``__init__.py`` found by ``--pyargs``, before any of this
-runs. So every module of a tier P or E directory, ``__init__.py`` and
+runs. So every module of a gated directory, ``__init__.py`` and
 ``conftest.py`` included, calls ``require`` first (``test_tiers.py``
 checks), and refuses to load anywhere it may not run.
 """
@@ -55,19 +61,41 @@ HELPERS = frozenset(
 GATED = (
     (PurePosixPath("process"), "PARISHKIT_RUN_SYNC_PROCESS_TESTS", "tier P (process)"),
     (PurePosixPath("e2e"), "PARISHKIT_RUN_SYNC_E2E_TESTS", "tier E (end-to-end)"),
+    (PurePosixPath("podman"), "PARISHKIT_RUN_SYNC_PODMAN_TESTS", "the Podman fact"),
 )
+# The gated variables whose tests run only in GitHub Actions, on its
+# runner: no container of their own sandboxes them.
+CI_ONLY = frozenset({"PARISHKIT_RUN_SYNC_PODMAN_TESTS"})
+
+
+def allowed(variable, platform, environ):
+    """Whether the tests gated by ``variable`` may run here: Linux, with
+    the variable set to 1, and in GitHub Actions too for ``CI_ONLY``."""
+    return (
+        platform == "linux"
+        and environ.get(variable) == "1"
+        and (variable not in CI_ONLY or environ.get("GITHUB_ACTIONS") == "true")
+    )
+
+
+def needs(variable):
+    """Say what the tests gated by ``variable`` need, for messages."""
+    if variable in CI_ONLY:
+        return f"Linux, {variable}=1 and GitHub Actions"
+    return f"Linux and {variable}=1"
 
 
 def require(variable, platform=sys.platform, environ=os.environ):
-    """Refuse to load a tier P or E module where its tests may not run.
+    """Refuse to load a gated module where its tests may not run.
 
-    Each module of a tier P or E directory calls this before anything
+    Each module of a gated directory (tier P or E, the Podman fact) calls
+    this before anything
     else, with its tier's variable: on Linux with it set to 1 it does
     nothing; anywhere else the import fails, saying why.
     """
-    if platform != "linux" or environ.get(variable) != "1":
+    if not allowed(variable, platform, environ):
         raise pytest.UsageError(
-            f"These tests run only on Linux with {variable}=1 (see "
+            f"These tests run only with {needs(variable)} (see "
             "tests/sync/host/tiers.py)."
         )
 
@@ -105,10 +133,10 @@ class Gate:
             return None
         relative = PurePosixPath(path.relative_to(self.root).as_posix())
         for directory, variable, tier in GATED:
-            if relative.is_relative_to(directory) and (
-                self.platform != "linux" or self.environ.get(variable) != "1"
+            if relative.is_relative_to(directory) and not allowed(
+                variable, self.platform, self.environ
             ):
-                return f"{tier} tests need Linux and {variable}=1"
+                return f"{tier} tests need {needs(variable)}"
         if self.platform == "linux" or path.name == "__pycache__":
             return None
         if path.suffix == ".py":
