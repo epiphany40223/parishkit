@@ -59,6 +59,8 @@ class Fake(supervise.Syscalls):
     pgrp: int = ME
     moved: dict = field(default_factory=dict)
     moves_on_term: dict = field(default_factory=dict)
+    unwatched: bool = False
+    fail_ended_once: Exception | None = None
     clock: float = START
     events: list = field(default_factory=list)
     groups: dict = field(default_factory=dict)
@@ -85,7 +87,7 @@ class Fake(supervise.Syscalls):
             # A signal arriving while the child is being started.
             self.handler(self.during_spawn)
             self.during_spawn = None
-        return pid, f"pidfd:{pid}"
+        return pid, None if self.unwatched else f"pidfd:{pid}"
 
     def _settle(self):
         """End every process whose time has come."""
@@ -129,6 +131,9 @@ class Fake(supervise.Syscalls):
         self._settle()
 
     def ended(self, child):
+        if self.fail_ended_once is not None:
+            error, self.fail_ended_once = self.fail_ended_once, None
+            raise error
         self._settle()
         return self._group(child).leader.ended
 
@@ -650,6 +655,18 @@ def test_the_exit_status_without_signals_or_leftovers_is_the_runs_own(supervisor
         {"limit": "5"},
         {"grace": 0},
         {"grace": None},
+        {"env": {"HOME": "/root"}},
+        {"env": (("HOME",),)},
+        {"env": (("1HOME", "/root"),)},
+        {"env": (("HOME", "/ro\0ot"),)},
+        {"env": (("HOME", "/root"), ("HOME", "/tmp"))},
+        {"env": (("HOME", 1),)},
+        {"output": -1},
+        {"output": 0},
+        {"output": 1},
+        {"output": 2},
+        {"output": "1"},
+        {"output": True},
     ],
 )
 def test_a_call_with_bad_fields_is_refused(fields):
@@ -660,6 +677,33 @@ def test_a_call_with_bad_fields_is_refused(fields):
 
 def test_a_good_call_is_accepted():
     assert call(limit=0.5, grace=1).limit == 0.5
+    good = Call("podman pull", ("/usr/bin/podman",), 5, 2, (("HOME", "/root"),), 7)
+    assert (good.env, good.output) == ((("HOME", "/root"),), 7)
+
+
+def test_an_unexpected_error_while_following_still_stops_and_reaps(fake, supervisor):
+    # A failed read (here of the leader's status) leaves no child running
+    # (PS-R-015); the error still goes on to the caller.
+    fake.program(Process())
+    fake.fail_ended_once = OSError("waitid failed")
+    with pytest.raises(OSError, match="waitid failed"):
+        supervisor.run(call())
+    assert fake.signals() == [(4242, TERM, START), (4242, KILL, START)]
+    assert fake.kinds("reap") == [("reap", 4242, START)]
+    assert supervisor.children[0].state == "reaped"
+
+
+def test_a_child_that_cannot_be_watched_is_stopped_by_its_group(
+    fake, supervisor, reports
+):
+    # No pidfd: still recorded, its group still its own (R-PROC-4).
+    fake.unwatched = True
+    fake.program(Process())
+    with pytest.raises(supervise.Unwatched, match="podman pull"):
+        supervisor.run(call())
+    assert fake.signals() == [(4242, TERM, START), (4242, KILL, START)]
+    assert fake.kinds("reap") == [("reap", 4242, START)]
+    assert reports == ["podman pull started but could not be watched; stopping it"]
 
 
 def test_the_abstract_syscalls_does_nothing():

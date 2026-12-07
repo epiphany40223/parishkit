@@ -7,7 +7,8 @@ sensitive unless it comes from this package or from one of the few
 standard modules of pure computation (``PURE``) without passing through
 another module, so a call nobody thought of fails closed. ``RULES`` then
 says which modules may declare which kinds of name: only ``syscalls``
-spawns or signals, only the host's filesystem adapter (and ``build``)
+spawns or signals, only the entry points import ``syscalls`` or the real
+host, only the host's filesystem adapter (and ``build``)
 writes, only ``output`` writes messages, only ``paths`` (and ``runtime``
 and ``build``, before and outside the package) holds host paths, only
 the host reads ``/proc``, and nobody reaches names indirectly. A
@@ -106,11 +107,34 @@ ALLOWED = {
         )
     ),
     "paths": set(words("path:/ pathlib.PurePosixPath")),
+    # The only module that spawns, signals, waits or reaps. It reads /proc
+    # for a group's members, and its open() only reads (a test checks).
+    "syscalls": set(
+        words(
+            "contextlib.suppress import:contextlib import:os import:posixpath "
+            "import:selectors import:signal import:time open os.CLD_EXITED "
+            "os.O_RDONLY os.O_WRONLY os.POSIX_SPAWN_DUP2 os.POSIX_SPAWN_OPEN "
+            "os.P_PID os.P_PIDFD os.WEXITED os.WNOHANG os.WNOWAIT os.close "
+            "os.getpgid os.getpgrp os.getpid os.killpg os.listdir os.pidfd_open "
+            "os.pipe os.posix_spawn os.read os.set_blocking os.set_inheritable "
+            "os.waitid path:/proc "
+            "posixpath.isabs posixpath.join selectors.DefaultSelector "
+            "selectors.EVENT_READ "
+            "signal.SIGCHLD signal.SIGKILL signal.SIGSTOP signal.SIG_DFL "
+            "signal.SIG_UNBLOCK signal.pthread_sigmask signal.set_wakeup_fd "
+            "signal.signal signal.valid_signals time.monotonic"
+        )
+    ),
     # Signal numbers only, which the spec allows: every action goes
+    # through the injected Syscalls; contextlib.suppress keeps a failed
+    # stop from hiding the error that made it.
     # through the injected Syscalls. (type(signal.SIGKILL) gets through,
     # but reaches only the Signals class, no capability.)
     "supervise": set(
-        words("import:signal signal.SIGHUP signal.SIGINT signal.SIGKILL signal.SIGTERM")
+        words(
+            "contextlib.suppress import:contextlib import:signal signal.SIGHUP "
+            "signal.SIGINT signal.SIGKILL signal.SIGTERM"
+        )
     ),
     # runtime runs before any module of the package may be imported, so it
     # reads the kernel's name itself and writes its own refusal.
@@ -193,10 +217,13 @@ INDIRECT = tuple(
         "runpy.* import:code code.* import:codeop codeop.*"
     )
 ) + tuple(f".{name}" for name in sorted(FRAMES))
+# The modules that act on the real machine.
+REAL_MACHINE = (f"{PACKAGE_NAME}.syscalls", f"{PACKAGE_NAME}.host")
+REAL_MACHINE_IMPORTS = tuple(f"import:{module}" for module in REAL_MACHINE)
 RULES = (
     ("spawning, signalling, waiting or reaping", PROCESS, {"syscalls"}),
     ("writing files", WRITES, {"host", "build"}),
-    ("opening files", ("open",), {"host", "build", "runtime"}),
+    ("opening files", ("open",), {"host", "build", "runtime", "syscalls"}),
     ("writing messages", MESSAGES, {"output"}),
     # runtime refuses before output may be imported.
     ("writing errors", ("sys.stderr*",), {"output", "runtime"}),
@@ -210,7 +237,11 @@ RULES = (
     # runtime's refusal names /usr/bin/python3, before paths may be imported;
     # build writes it as each zipapp's shebang.
     ("holding a host path", ("path:/",), {"paths", "runtime", "build"}),
-    ("reading /proc", ("path:/proc",), {"host", "runtime"}),
+    # syscalls reads a group's members, for supervise.
+    ("reading /proc", ("path:/proc",), {"host", "runtime", "syscalls"}),
+    # The real machine is built only by each tool's entry point; every other
+    # module works over what it is given (supervise over a Syscalls).
+    ("building the real machine", REAL_MACHINE_IMPORTS, {"installer", "command"}),
     ("importing by name", ("importlib.import_module",), {"runtime"}),
     ("reaching names indirectly", INDIRECT, set()),
 )
@@ -417,6 +448,9 @@ def used_names(source, module=PACKAGE_NAME + "._"):
                     used.add(record)
                 if in_class and isinstance(node, ast.Import):
                     used.add(target)
+                # Importing the real machine, or anything from it.
+                for name in (target, record.removeprefix("import:")):
+                    used |= _real_machine(name)
     docstrings = _docstrings(tree)
     for node in ast.walk(tree):
         parent = parents.get(id(node))
@@ -438,6 +472,8 @@ def used_names(source, module=PACKAGE_NAME + "._"):
                     name = f"{target}.{chain[1]}"
                     if _sensitive(name):
                         used.add(name)
+                    # Reaching it through the package counts as importing it.
+                    used |= _real_machine(name)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             root = isinstance(parent, ast.Attribute) and parent.value is node
             if node.id in aliases and not root:
@@ -455,6 +491,16 @@ def used_names(source, module=PACKAGE_NAME + "._"):
         elif isinstance(node, ast.Constant) and id(node) not in docstrings:
             used |= _path_names(node.value)
     return used
+
+
+def _real_machine(name):
+    """Return ``{"import:<module>"}`` if a dotted name is, or is inside, a
+    module of the real machine, else an empty set."""
+    return {
+        f"import:{module}"
+        for module in REAL_MACHINE
+        if name == module or name.startswith(f"{module}.")
+    }
 
 
 def _maybe_path_call(name, call):

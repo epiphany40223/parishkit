@@ -2549,13 +2549,15 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
                 name,
                 need,
             )
-    # Sync evidence means Sync's UI was checked too (#2458), and its image
-    # built and smoke-tested (#2209).
+    # Sync evidence means Sync's UI was checked too (#2458), its image
+    # built and smoke-tested (#2209), and its host tools' process rules
+    # proved against real processes (#2225).
     assert evidence.REQUIRED_JOBS["sync"] == (
         "validate",
         "sync-tests",
         "sync-browser",
         "sync-image",
+        "sync-process",
     )
     for product, required in evidence.REQUIRED_JOBS.items():
         assert required[0] == "validate"
@@ -2608,7 +2610,7 @@ def test_foreign_jobs_names_the_other_products_jobs(capsys):
     """release.sh's watch ignores exactly what product_conclusion forgives."""
     assert evidence.main(["foreign-jobs"]) == 0
     assert capsys.readouterr().out == (
-        "sync-tests\nsync-browser-engine\nsync-browser\nsync-image\n"
+        "sync-tests\nsync-process\nsync-browser-engine\nsync-browser\nsync-image\n"
     )
     assert evidence.main(["foreign-jobs", "--product", "sync"]) == 0
     assert capsys.readouterr().out.split() == [

@@ -175,12 +175,18 @@ start goes through them, and nothing else in the package may import
   a pipe nobody reads), a process group of its own (`setpgroup=0`), an
   empty signal mask (`setsigmask=()`) and every catchable signal at its
   default (`setsigdef`), so no child inherits a blocked or ignored signal.
-  Every descriptor the tool opens is non-inheritable, so a child gets only
-  the ones the spawn names. `subprocess.Popen` is never used: it reaps a
+  The one exception, found by the process tests: glibc's two internal
+  signals (32 and 33), which Python cannot name and glibc's `posix_spawn`
+  leaves ignored in the child; no program the tools start uses them.
+  Every descriptor the tool opens is non-inheritable, and those it
+  inherited are made so when it starts, so a child gets only the ones the
+  spawn names. `subprocess.Popen` is never used: it reaps a
   child whenever it is signalled or waited for.
 - **The pidfd:** opened at once after the spawn (`os.pidfd_open`). The
   child cannot have been reaped meanwhile, because nothing reaps but
-  `syscalls`, and `SIGCHLD` is at its default.
+  `syscalls`, and `SIGCHLD` is at its default. If it cannot be opened, the
+  child is still recorded, stopped at once by its group (its own, and
+  unreaped: R-PROC-4) and waited for by its PID, and the run says so.
 - **Signalling a child:** only through its pidfd
   (`signal.pidfd_send_signal`), and only while it is unreaped.
 - **Signalling a group (R-PROC-4):** `os.killpg(pgid, …)` is called only
@@ -270,13 +276,14 @@ start goes through them, and nothing else in the package may import
   fatal; messages still reach the install log, and cleanup still runs
   (R-PROC-13).
 
-Facts the design rests on that were not confirmed while writing this;
-each is proved by a test that lands in or before 5.3, which does not merge
-until all are: `posix_spawn`'s mask and default dispositions as seen by
-the child on Python 3.12.3 (including a tool started with `SIGCHLD`
-ignored); that conmon and aardvark-dns leave the Podman client's process
-group (Podman 4.9.3); and the audit-event names the tier L guard relies
-on.
+Facts the design rests on that were not confirmed while writing this,
+each proved by a test: `posix_spawn`'s mask and default dispositions as
+seen by the child on Python 3.12.3 (including a tool started with
+`SIGCHLD` ignored) and the audit-event names the tier L guard relies on,
+both in the process-test job, before 5.3a merges; and that conmon and
+aardvark-dns leave the Podman client's process group (Podman 4.9.3),
+before 5.3b merges. Nothing that relies on the lock holder lands before
+5.3b.
 
 ## Durability
 

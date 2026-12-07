@@ -36,6 +36,7 @@ The decisions:
   that child; a run already interrupted starts nothing more.
 """
 
+import contextlib
 import math
 import signal
 from dataclasses import dataclass
@@ -64,6 +65,14 @@ class Interrupted(Exception):
         self.signum = signum
 
 
+class Unwatched(Exception):
+    """A call started but could not be watched (no pidfd): it was stopped."""
+
+    def __init__(self, what):
+        super().__init__(f"{what} started but could not be watched; it was stopped")
+        self.what = what
+
+
 class Unfinished(Exception):
     """A call's group would not empty after KILL and a grace (R-PROC-19)."""
 
@@ -77,14 +86,21 @@ class Call:
     """One program to run: how messages name it, its arguments, its limit
     and the grace between TERM and KILL, in seconds (R-PROC-1).
 
-    How it is started (its environment, standard streams and terminal)
-    is ``syscalls``' to decide.
+    ``env`` holds the ``(name, value)`` pairs the program needs on top of
+    the fixed base ``syscalls`` gives every child (R-PROC-21), and
+    ``output`` the descriptor its standard output and error go to, an
+    unlinked temporary file its caller opened and reads after (None for
+    ``/dev/null``); the caller keeps it, so ``Ended`` needn't carry it. It
+    is never 0, 1 or 2: the child's output would be lost, or reach the
+    tool's own terminal.
     """
 
     what: str
     argv: tuple
     limit: float
     grace: float
+    env: tuple = ()
+    output: int | None = None
 
     def __post_init__(self):
         if not self.what:
@@ -103,6 +119,31 @@ class Call:
                 and value > 0
             ):
                 raise ValueError(f"{self.what}: {name} must be a positive number")
+        if not (
+            isinstance(self.env, tuple)
+            and all(_variable(pair) for pair in self.env)
+            and len({name for name, _ in self.env}) == len(self.env)
+        ):
+            raise ValueError(f"{self.what}: env must be distinct (name, value) pairs")
+        if self.output is not None and not (
+            isinstance(self.output, int)
+            and not isinstance(self.output, bool)
+            and self.output >= 3
+        ):
+            raise ValueError(f"{self.what}: output must be a descriptor from 3 up")
+
+
+def _variable(pair):
+    """Whether ``pair`` is a (name, value) an environment can hold."""
+    if not (isinstance(pair, tuple) and len(pair) == 2):
+        return False
+    name, value = pair
+    return (
+        isinstance(name, str)
+        and isinstance(value, str)
+        and name.isidentifier()
+        and "\0" not in value
+    )
 
 
 @dataclass(eq=False)
@@ -260,7 +301,23 @@ class Supervisor:
         # during the start, so the stop below reaches this child (R-PROC-8).
         child = Child(pid, handle, call, self.syscalls.now())
         self.children.append(child)
-        ended = self._follow(child)
+        if handle is None:
+            # No pidfd: its end can't be watched, so it is stopped now, by
+            # its group, which is still its own (R-PROC-4).
+            self._say(f"{call.what} started but could not be watched; stopping it")
+            self._stop(child)
+            raise Unwatched(call.what)
+        try:
+            ended = self._follow(child)
+        except Unfinished:
+            raise
+        except Exception:
+            # Something unexpected (a read of /proc, a wait): the child is
+            # still stopped and reaped before the error goes on (PS-R-015).
+            if child.state == "running":
+                with contextlib.suppress(Exception):
+                    self._stop(child)
+            raise
         if self._acts_on_interrupts():
             raise Interrupted(self.interrupts.first)
         return ended

@@ -278,43 +278,56 @@ CI pin tests updated.
   a recording `Syscalls`: the group-target rules, the TERM, grace, KILL
   and reap schedule, the bounded reap and its report, counting handlers,
   the launch order, cleanup. R-PROC-3 to 6, 8, 9, 19 (decisions). Tier L.
-- [ ] 5.3 **Process syscalls** (about 1,400; needs 5.2; shared paths:
+- [x] 5.3a **Process syscalls** (about 1,400; needs 5.2; shared paths:
   `ci.yml`): `syscalls` (`posix_spawn` with its mask, defaults and output
-  files, pidfds, `waitid`, `killpg`, the wakeup descriptor, the
-  environment, terminal calls), the signals at start, and the process-test
-  job (in a PID namespace of its own, its harness refusing unrecorded
-  targets; every module of the process tests' directory, `__init__.py` and
-  `conftest.py` included, calls `tiers.require` first), and a structural
-  rule, with a failing example, saying which modules may import `syscalls`
-  and the real host (the entry points; `supervise` takes an injected
-  `Syscalls`). It does not merge
-  until each fact the design rests on is proved by test: `posix_spawn`'s
-  mask and defaults as the child sees them on Python 3.12.3 (a tool
-  started with `SIGCHLD` ignored included), Podman's helpers leaving the
-  client's group, and the audit events the tier L guard relies on.
-  R-PROC-1, 2, 7, 13, 14, 16, 18, 21, R-PROC-3 to 6, 8, 19 (in real
-  processes). Tiers P, S. Left by 5.2's review for 5.3:
-  - `running()` reads `/proc`, which the structural rules give only to
-    `host` and `runtime`: adjust that rule, or read through the host;
-  - `Call` gains the environment, terminal calls and output files, and
-    `Ended` carries the output;
-  - a step that hands the terminal back after every call's end, stops
-    and abandons included;
-  - `reap` never blocks (and raises if the leader has not ended), and the
+  file, pidfds, `waitid`, `killpg`, the wakeup descriptor, the
+  environment), the signals at start, and the process-test job (in a PID
+  namespace of its own, its harness refusing unrecorded targets; every
+  module of the process tests' directory, `__init__.py` and `conftest.py`
+  included, calls `tiers.require` first), and a structural rule, with a
+  failing example, saying which modules may import `syscalls` and the real
+  host (the entry points; `supervise` takes an injected `Syscalls`). It
+  merges once two of the facts the design rests on are proved by test:
+  `posix_spawn`'s mask and defaults as the child sees them on Python
+  3.12.3 (a tool started with `SIGCHLD` ignored included), and the audit
+  events the tier L guard relies on (the guard's tests, run in the
+  process-test job on that Python). R-PROC-1 to 6, 8, 13, 14, 16, 18,
+  21 (in real processes), R-PROC-19 (in real processes, with the group
+  made to look stuck: no container can hold a process stuck in the
+  kernel). Tiers P, S. What 5.2's review
+  left for it:
+  - `running()` reads `/proc`: the structural rules let `syscalls` read it
+    (and open files, only to read them);
+  - `Call` gains the environment and the output file (a descriptor its
+    caller opened and reads, so `Ended` needn't carry it); terminal calls
+    are 5.3b's;
+  - `reap` never blocks (it raises if the leader has not ended), and the
     real `wait` drains the wakeup descriptor;
-  - `spawn` when `posix_spawn` succeeds but opening the pidfd fails:
-    define the behaviour consistently with R-PROC-4 (a child without a
-    pidfd is signalled, by PID or group, only if R-PROC-4 allows it),
-    for 5.3's reviewer to check.
-- [ ] 5.4 **Durability** (about 1,400; needs 5.3, whose job runs its
+  - `spawn` when `posix_spawn` succeeds but opening the pidfd fails: the
+    child is recorded without a pidfd and stopped by its group, still its
+    own and unreaped (R-PROC-4), and the run says so.
+- [ ] 5.3b **Terminal calls and Podman's helpers** (about 700; needs 5.3a;
+  shared paths: `ci.yml`): terminal calls (`os.tcsetpgrp` with `SIGTTOU`
+  masked, the refusal of a tool not in the foreground, and the step that
+  hands the terminal back after every call's end, stops and abandons
+  included), tested in a pty; and the last fact the design rests on,
+  Podman's helpers (conmon, aardvark-dns) leaving the client's group on
+  Podman 4.9.3, proved in a small job of its own on the runner (the one
+  named departure from R-PROC-16, which the spec records with its
+  reason). R-PROC-2, 7. Tier P. Nothing that relies on the lock holder
+  (5.5) merges before it.
+- [ ] 5.4 **Durability** (about 1,400; needs 5.3a, whose job runs its
   process tests): `durable` and the fake
   filesystem's power-cut model, with tests of the model itself, and the
   real filesystem adapter. R-DUR-1, 2, 20. Tiers L, P, S.
-- [ ] 5.5 **Locks and the holder** (about 1,300; needs 5.3, 5.4): `locks`
+- [ ] 5.5 **Locks and the holder** (about 1,300; needs 5.3b, 5.4): `locks`
   (the three locks, lock-file rules, answers, bounded waits) and the lock
   holder, proved by killing a caller mid-call, with a decision test that
-  every KILL, on the timeout path too, goes to the holder's group. R-LCK-1
-  to 9, 11, 16 (the lock itself). Tiers L, P.
+  every KILL, on the timeout path too, goes to the holder's group. Every
+  descriptor is non-inheritable since 5.3a (inherited ones too), so the
+  holder gets its lock descriptor only through a spawn action (`Call`
+  naming it, `syscalls` adding a `POSIX_SPAWN_DUP2` for it). R-LCK-1 to 9,
+  11, 16 (the lock itself). Tiers L, P.
 - [ ] 5.6 **The host and state** (about 1,400; needs 5.4): the `Host`
   boundary, real and fake (without fake programs yet), and `state`
   (`state.json`, `changing`, the hold, the pending list). R-DUR-3, 14
@@ -332,7 +345,8 @@ CI pin tests updated.
   As the first entry point that runs `supervise`, it says again on
   standard error, after cleanup, the messages the install log failed to
   take (`report_failures`), saying the log is incomplete, with its exit
-  status unchanged, and tests that. Tiers L, S.
+  status unchanged, and tests that; and a call that raised `Unwatched`
+  ends the run with a failing status. Tiers L, S.
 - [ ] 6.2 **Backup and restore** (about 1,200; needs 6.1): online backup,
   re-checks where the image's user can write, publishing by link, the
   restore one-off the installer uses. R-DUR-21, 22, R-OTH-11, 12. Tiers
