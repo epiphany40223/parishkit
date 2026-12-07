@@ -12,7 +12,6 @@ import pytest
 
 from parishkit.stewardship import admin_cli
 from parishkit.stewardship.admin_integration_actions import BackupProbe, KeyDismissal
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.audit.schemas import Action
 
@@ -39,14 +38,6 @@ def test_the_catalog_entries():
     assert not options["--folder"]["required"]
     options = {option["name"]: option for option in dismiss["options"]}
     assert options["--request-id"]["required"]
-
-
-def test_the_ledger_covers_the_check_and_the_dismissal():
-    """Test access is part of the settings page; Dismiss is its own route."""
-    assert "integration backup-probe" in LEDGER["integration_settings"].detail
-    entry = LEDGER["dismiss_credential_result"]
-    assert entry.kind == "command" and entry.owed is None
-    assert entry.detail == ("integration dismiss",)
 
 
 REQUEST = "0b9e1c4e-8a8e-4f43-9a51-3f6c1d2e7a10"

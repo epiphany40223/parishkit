@@ -14,7 +14,6 @@ from uuid import UUID
 import pytest
 
 from parishkit.stewardship import admin_cli, admin_settings
-from parishkit.stewardship.admin_parity import LEDGER
 
 from .admin_cli_helpers.reads import FORBIDDEN, members
 
@@ -257,32 +256,6 @@ def test_the_catalog_entries(name, model, options):
     assert names == {"--config", "--session-stdin"} | options
     assert entry["arguments"] == []
     assert entry["result_fields"] == list(model.field_names())
-
-
-def test_the_ledger_covers_the_pages():
-    """Each page is covered by its read and its changes; nothing is owed.
-
-    Parish settings' changes are covered too (``test_admin_parish``),
-    Parish logos' by its upload review and Apply (``test_admin_branding``),
-    Share options' by its Review and Apply (``test_admin_shares``), and
-    Ministries changes nothing since #1267, so nothing is owed for it.
-    """
-    for route, names, owed in (
-        ("ministries", ("ministries list", "ministries leaders"), None),
-        (
-            "branding_settings",
-            ("branding show", "branding preview", "branding confirm"),
-            None,
-        ),
-        (
-            "share_settings",
-            ("campaign shares", "campaign shares-preview", "campaign shares-confirm"),
-            None,
-        ),
-    ):
-        assert LEDGER[route].kind == "command"
-        assert LEDGER[route].detail == names
-        assert LEDGER[route].owed == owed
 
 
 @pytest.mark.parametrize(

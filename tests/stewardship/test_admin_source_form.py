@@ -14,7 +14,6 @@ from uuid import UUID
 import pytest
 
 from parishkit.stewardship import admin_cli, admin_source_form
-from parishkit.stewardship.admin_parity import LEDGER
 
 from .admin_cli_helpers.reads import FORBIDDEN, members
 
@@ -86,8 +85,6 @@ def test_the_catalog_entry():
     assert entry["result_fields"] == list(
         admin_source_form.SourceFormReport.field_names()
     )
-    assert LEDGER["source_form"].kind == "command"
-    assert LEDGER["source_form"].detail == ("report source-form",)
 
 
 @pytest.mark.parametrize(

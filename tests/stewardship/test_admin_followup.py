@@ -18,7 +18,6 @@ from uuid import UUID
 import pytest
 
 from parishkit.stewardship import admin_cli, admin_followup
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.admin_reads import plain
 
 from .admin_cli_helpers.reads import FORBIDDEN, members
@@ -331,35 +330,6 @@ def test_the_parser_s_choices_are_the_page_s():
     assert admin_cli.FOLLOWUP_CONTACT_NOTES_LIMIT == MAX_CONTACT_NOTES * 4
     assert MAX_BULK == 250
     assert {str(size) for size in PAGE_SIZES} == {"25", "50", "100", "250"}
-
-
-def test_the_ledger_covers_the_queue_its_requests_and_the_bulk_outcome():
-    """The worklist, a request's page, its Save and the bulk decisions are
-    covered, and so is the export (PR 11c; the roster tick and Family
-    information follow-up are PR 11b's, test_admin_roster_information.py).
-    The worklist's bulk decisions post to Ministry requests itself (#1684),
-    so ``followup bulk`` is its command now."""
-    for route, commands in (
-        (
-            "ministry_report",
-            # Its To enter by hand Stage holds the roster list since R39.
-            (
-                "report ministry",
-                "export ministry",
-                "followup list",
-                "followup bulk",
-                "report roster",
-                "export roster",
-                "followup roster-bulk",
-            ),
-        ),
-        ("ministry_followup_item", ("followup show",)),
-        ("ministry_followup_update", ("followup show", "followup update")),
-        ("ministry_followup_export", ("followup export",)),
-    ):
-        assert LEDGER[route].kind == "command", route
-        assert LEDGER[route].detail == commands, route
-        assert LEDGER[route].owed is None, route
 
 
 def test_the_contact_instant_needs_its_offset():

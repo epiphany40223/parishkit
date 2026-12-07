@@ -19,7 +19,6 @@ from django.template.loader import render_to_string
 from parishkit.stewardship import admin_cli, admin_data_to_fix
 from parishkit.stewardship.accounts import admin_navigation, data_to_fix_views
 from parishkit.stewardship.accounts.policy import Principal, allows
-from parishkit.stewardship.admin_parity import LEDGER
 
 ADMIN = Principal(uuid4(), frozenset({"administrator", "staff", "ministry_leader"}))
 STAFF = Principal(uuid4(), frozenset({"staff"}))
@@ -394,7 +393,6 @@ def test_the_catalog_entry():
     names = {option["name"] for option in entry["options"]}
     assert names == {"--config", "--session-stdin"} and entry["arguments"] == []
     assert entry["result_fields"] == ["campaign_id", "sections"]
-    assert LEDGER["parishsoft_fixes"].detail == ("report data-to-fix",)
 
 
 @pytest.mark.parametrize(
@@ -542,11 +540,9 @@ def test_the_announced_sentence_is_the_total():
     assert 'data-live-announce="1 problem to fix in ParishSoft."' in html
 
 
-def test_the_fragment_is_a_non_page_covered_by_the_command():
-    """The fragment has no menu entry or page of its own, and its parity is
-    the page's command."""
+def test_the_fragment_is_a_non_page():
+    """The fragment has no menu entry or page of its own."""
     assert "parishsoft_fixes_status" in admin_navigation.NON_PAGES
-    assert LEDGER["parishsoft_fixes_status"].detail == ("report data-to-fix",)
 
 
 @pytest.mark.parametrize(

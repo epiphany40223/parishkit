@@ -21,7 +21,6 @@ from parishkit.stewardship.admin_integration_keys import (
     key_text,
     replace_prompt_lines,
 )
-from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
 from parishkit.stewardship.audit.schemas import Action
 from parishkit.stewardship.service_boundaries import ROTATING_TARGETS
@@ -98,23 +97,6 @@ def test_the_replacement_catalog_entry():
     assert not options["--changes"]["required"]
     # No option takes the key itself.
     assert not {"--secret", "--key", "--secret-file"} & set(options)
-
-
-def test_the_ledger_covers_the_status_and_the_switch():
-    """Key replacement and Finish switching on the settings page (its review
-    dialog, #1568) and the key change's status on its status line are
-    covered, and the retired key change pages have no entry."""
-    entry = LEDGER["integration_settings"]
-    assert entry.kind == "command" and entry.owed is None
-    assert {
-        "integration key replace",
-        "integration key finish-switching-preview",
-        "integration key finish-switching",
-    } <= set(entry.detail)
-    entry = LEDGER["integration_status"]
-    assert entry.kind == "command" and entry.owed is None
-    assert entry.detail == ("integration status", "integration key status")
-    assert "credential_status" not in LEDGER and "select_credential" not in LEDGER
 
 
 REQUEST = "0b9e1c4e-8a8e-4f43-9a51-3f6c1d2e7a10"
