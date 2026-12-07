@@ -43,7 +43,7 @@ class SendStopped(UserFacingStale):
     """A resend of a Family email whose send an Administrator stopped (#531).
 
     The stop covers the whole send, so dispatch would only cancel the
-    email; Sent mail and ``pk-admin delivery resolve`` refuse it instead,
+    email; Sent mail refuses it instead,
     with ``SEND_STOPPED_TEXT`` (HTTP 409, ``stale_version`` with the reason
     ``send_stopped``). Send to the rest (#2546), the deliberate whole-send
     way, or a schedule edit emails the Families a stop skipped; the
@@ -66,8 +66,8 @@ class InvitationAfterReminder(SendStopped):
     Family's invitation reached it after a stopped reminder's time (#2563).
 
     The Family skips that reminder (the Administrator's rule: no reminder
-    before the invitation), so Sent mail and ``pk-admin delivery resolve``
-    refuse a resend, as for a stopped send's email, with
+    before the invitation), so Sent mail refuses a resend, as for a stopped
+    send's email, with
     ``INVITATION_AFTER_REMINDER_TEXT`` (HTTP 409, ``stale_version`` with
     the reason ``invitation_after_reminder``). A subclass, so every place
     that answers a stopped send's refusal answers this one too.

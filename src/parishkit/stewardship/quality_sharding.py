@@ -285,9 +285,10 @@ SLOW_TEST_SECONDS = {
     "test_a_stop_between_claim_and_send_holds_the_message_until_restart": 5,
     "test_complete_capture_is_not_the_interactive_page": 30,
     "test_funnel_from_real_paths_as_of_cutoffs_modes_and_parity": 28,
-    # Restoring the scheduled campaign's snapshot (SNAPSHOT_AFFINITY), it
-    # takes about 6 s; it took 30 s while it built the campaign itself.
-    "test_a_paused_closed_campaign_offers_its_resolution": 7,
+    # Restoring the scheduled campaign's snapshot (SNAPSHOT_AFFINITY), its
+    # retired command line twin's setup took about 6 s, and 30 s while it
+    # built the campaign itself.
+    "test_a_closed_campaigns_held_mail_is_resolved_through_post": 7,
     # Measured in #2739, each more than 25 s above DEFAULT_SECONDS.
     "test_database_grants_wait_for_the_swap_closures_functions": 38,
     "test_sql_admits_three_load_agains_and_refuses_a_fourth": 33,
@@ -321,9 +322,7 @@ MODULE_SECONDS = {
     "test_go_live_check_postgresql.py": 6,
     "test_go_live_confirm_postgresql.py": 5,
     "test_testing_pause_postgresql.py": 2,
-    "test_admin_delivery_control_cli_postgresql.py": 2,
     "test_admin_generic_postgresql.py": 6,
-    "test_admin_send_controls_cli_postgresql.py": 9,
     "test_schedule_test_link_postgresql.py": 2,
     "test_setup_completion_postgresql.py": 1,
     "test_setup_final_execution_postgresql.py": 5,
@@ -403,11 +402,9 @@ SNAPSHOT_AFFINITY = {
     "scheduled campaign, first half": (
         17,
         _modules(
-            "admin_delivery_control_cli",
             "admin_generic",
             "admin_generic_mail",
             "admin_generic_reviews",
-            "admin_send_controls_cli",
             "delivery_closed",
         )
         + (

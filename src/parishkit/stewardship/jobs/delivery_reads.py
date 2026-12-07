@@ -1,9 +1,8 @@
 """Sent mail and refused address reads, moved out of the delivery views.
 
-The Admin pages (``jobs.delivery_views``) and the Admin automation command
-line (``delivery list``, ``delivery show``, ``delivery refusals`` and
-``delivery refusal-show``, ADM-11 PR 9b) read through these functions, so
-both see the same rows, filters, sort orders and offered actions. Nothing
+The Admin pages (``jobs.delivery_views``, which ``pk-admin get`` reaches
+too) read their rows, filters, sort orders and offered actions through
+these functions. Nothing
 here takes a request or checks authority: each caller admits first, reads
 inside its own transaction and rechecks afterwards. ``parameters`` is the
 page's query (a ``QueryDict``); repeated, unknown or malformed options are
@@ -205,8 +204,7 @@ def with_family_names(rows, snapshot, key="family__family_duid"):
     Administrator report and for a Family that snapshot lacks.
     The email itself stores no name, so the names are read for the shown
     page only: at most two small queries (its Families and their heads),
-    however many rows. The command line's ``delivery list`` does not read
-    them. ``key`` names each row's Family DUID: an email's
+    however many rows. ``key`` names each row's Family DUID: an email's
     ``family__family_duid`` on Sent mail, a refusal's ``family_duid`` on
     Refused addresses (#935).
     """
@@ -708,24 +706,6 @@ def current_recipients(family_id):
             [family_id],
         )
         return [address for (address,) in cursor.fetchall()]
-
-
-def only_address_left(message_id, address):
-    """Whether ``address`` is the only one left of the email's Family.
-
-    The panel's ``last`` notice for ``delivery bounce-report``'s prompt
-    (#1211): reporting it would leave the Family with no campaign email.
-    False for an unknown email or one with no Family; the report itself
-    then refuses it.
-    """
-    from .outbox_models import OutboxMessage
-
-    family_id = (
-        OutboxMessage.objects.filter(pk=message_id)
-        .values_list("family_id", flat=True)
-        .first()
-    )
-    return family_id is not None and current_recipients(family_id) == [address]
 
 
 def bounce_panel(delivery, recipients, *, can_change):

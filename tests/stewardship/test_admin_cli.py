@@ -44,39 +44,14 @@ def test_the_catalog_lists_every_command_with_its_flags():
     entries = {entry["name"]: entry for entry in admin_cli.catalog()}
     assert set(entries) == {spec.name for spec in admin_cli.COMMANDS}
     session = {"login start", "login wait", "logout", "whoami", "sessions", "commands"}
-    reads = {
-        "task list",
-        "task show",
-        "mail queue",
-        "send history",
-        "schedule show",
-    }
-    # Clear the halt (ADM-13 PR 4a), catalogued with System health; its
-    # other actions are pk-admin post system_health (#2780).
-    health = {
-        "system mail-clear-preview",
-        "system mail-clear",
-    }
+    reads = {"schedule show"}
     changes = {
         "schedule preview",
         "schedule confirm",
         "config request show",
         "config request cancel",
     }
-    portal = {"portal maintenance show", "portal maintenance set", "send controls"}
-    # Pause and resume mail's controls (PR 7b, #463).
-    portal |= {
-        "send pause-preview",
-        "send resume-preview",
-        "send resolve-preview",
-        "send confirm",
-        # The Mail queue's Stop this send (#531).
-        "send stop-preview",
-        "send stop-confirm",
-        # The Mail queue's Send to the rest (#2546).
-        "send rest-preview",
-        "send rest-confirm",
-    }
+    portal = {"portal maintenance show", "portal maintenance set"}
     configuration = {
         "content list",
         "content show",
@@ -97,26 +72,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "campaign create",
         "campaign shares-preview",
         "campaign shares-confirm",
-    }
-    operations = {
-        "task retry",
-        "delivery list",
-        "delivery show",
-        "delivery resolve",
-        "delivery resend",
-        "delivery refusals",
-        "delivery refusal-show",
-        "delivery refusal-clear",
-        # The Mail message page's bounce report (#806, #1211).
-        "delivery bounce-report",
-    }
-    # The commands that ask for the page's acknowledgement (PR 9c). Other
-    # branches add their own prompting commands, so this checks these two
-    # and that --yes comes exactly with ``prompts``, not a closed list.
-    acknowledged = {
-        "delivery resend",
-        "delivery refusal-clear",
-        "delivery bounce-report",
     }
     reports = {
         "logs list",
@@ -205,15 +160,7 @@ def test_the_catalog_lists_every_command_with_its_flags():
     # Past campaigns' archive import (#1018), listed with the reports.
     reports |= {"history list", "history preview", "history confirm", "history remove"}
     assert set(entries) == (
-        session
-        | reads
-        | health
-        | changes
-        | portal
-        | configuration
-        | operations
-        | reports
-        | users
+        session | reads | changes | portal | configuration | reports | users
     )
     for entry in entries.values():
         names = {option["name"] for option in entry["options"]}
@@ -228,8 +175,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
             if name in portal
             else 10
             if name in configuration
-            else 9
-            if name in operations
             else 8
             if name in reports
             else 11
@@ -247,11 +192,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
                 "export postal",
                 "export family-timeline",
                 "export archive",
-                "send confirm",
-                # The Mail queue's Stop this send (#531).
-                "send stop-confirm",
-                # The Mail queue's Send to the rest (#2546).
-                "send rest-confirm",
                 # Update ParishSoft's Update (#1755).
                 "census update-confirm",
             }
@@ -274,8 +214,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
                 "export pledges",
             }
         ), name
-        if name in acknowledged:
-            assert entry["prompts"], name
     # Every read-only entry records no command event: changes_state and
     # audit_event agree (the --names exception went with its command, #2780).
     assert not {
@@ -315,48 +253,14 @@ def test_the_catalog_lists_every_command_with_its_flags():
     options = {option["name"]: option for option in listed["options"]}
     assert not options["--campaign"]["required"]
     for name in reads:
-        # Read-only status: any session, no state change, the page's event.
+        # Read-only status: any session, no state change, no watch.
         assert entries[name]["scope"] == "read_only", name
         assert not entries[name]["changes_state"], name
-        assert entries[name]["watch"] == (name in {"task show", "mail queue"})
-    assert entries["task list"]["audit_event"] == "background_viewed"
-    assert entries["send history"]["audit_event"] == "delivery_viewed"
+        assert not entries[name]["watch"], name
     # The pages record no view event, so neither do these reads.
     assert entries["schedule show"]["audit_event"] is None
     campaign = {option["name"] for option in entries["schedule show"]["options"]}
     assert "--campaign" in campaign
-    assert entries["task show"]["arguments"] == ["TASK_ID"]
-    # Clear the halt (ADM-13 PR 4a): a preview that asks for a mailbox check
-    # and records no audit event, then its token's confirmation, which
-    # always asks. Neither needs a recent sign-in (#1547).
-    review = entries["system mail-clear-preview"]
-    assert review["scope"] == "full" and not review["changes_state"]
-    assert review["audit_event"] is None and not review["prompts"]
-    assert not review["fresh_gated"]
-    assert {option["name"] for option in review["options"]} >= {"--no-wait"}
-    assert review["result_fields"] == [
-        "halt",
-        "mailbox_check",
-        "waiting",
-        "unsettled",
-        "unsettled_ids",
-        "delivery_paused",
-        "reason",
-        "preview",
-    ]
-    clear = entries["system mail-clear"]
-    assert clear["scope"] == "full" and clear["changes_state"]
-    assert clear["prompts"] and not clear["fresh_gated"] and not clear["request_key"]
-    assert clear["audit_event"] == "admin_cmd_system_mail_clear"
-    assert {option["name"]: option for option in clear["options"]}["--token"][
-        "required"
-    ]
-    assert clear["result_fields"] == ["clear_id", "halt_id", "created", "created_at"]
-    for name in ("mail queue",):
-        watch = {option["name"] for option in entries[name]["options"]}
-        assert {"--watch", "--timeout"} <= watch, name
-    states = {option["name"]: option for option in entries["task list"]["options"]}
-    assert states["--state"]["choices"][:2] == ["nonterminal", "all"]
     start = {option["name"]: option for option in entries["login start"]["options"]}
     assert start["--scope"]["choices"] == ["read-only", "full"]
     assert start["--label"]["required"] and not start["--days"]["required"]
@@ -381,33 +285,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert request["scope"] == "read_only" and not request["changes_state"]
     assert request["arguments"] == ["REQUEST_ID"] and request["watch"]
     assert request["audit_event"] is None
-    # A task retry changes state with a full-scope session, keyed as the
-    # page's form is, and records its admin_cmd_* event.
-    retry = entries["task retry"]
-    assert retry["scope"] == "full" and retry["changes_state"]
-    assert retry["request_key"] and not retry["expected_version"]
-    assert retry["audit_event"] == "admin_cmd_task_retry"
-    assert retry["arguments"] == ["TASK_ID"] and not retry["watch"]
-    options = {option["name"]: option for option in retry["options"]}
-    assert not options["--request-key"]["required"]
-    assert retry["result_fields"] == ["created", "request_key", "task"]
-    # The delivery reads: any session, the page's view event; resolve is
-    # keyed and versioned, with a full-scope session.
-    for name in (
-        "delivery list",
-        "delivery show",
-        "delivery refusals",
-        "delivery refusal-show",
-    ):
-        assert entries[name]["scope"] == "read_only", name
-        assert not entries[name]["changes_state"], name
-        assert entries[name]["audit_event"] == "delivery_viewed", name
-    resolve = entries["delivery resolve"]
-    assert resolve["scope"] == "full" and resolve["changes_state"]
-    assert resolve["request_key"] and resolve["expected_version"]
-    assert resolve["audit_event"] == "admin_cmd_delivery_resolve"
-    actions = {option["name"]: option for option in resolve["options"]}
-    assert "resend" not in actions["--action"]["choices"]
     # The System logs: any session reads the screen; its download, like
     # every export, needs a full-scope session. Each records the page's event.
     listing, export = entries["logs list"], entries["logs export"]
@@ -601,31 +478,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert change["audit_event"] == "admin_cmd_report_email_confirm"
     preview = entries["report-email preview"]
     assert preview["expected_version"] and not preview["changes_state"]
-    # resend and refusal-clear: keyed, full scope, asking at the prompt.
-    resend = entries["delivery resend"]
-    assert resend["scope"] == "full" and resend["changes_state"]
-    assert resend["request_key"] and resend["expected_version"]
-    assert resend["audit_event"] == "admin_cmd_delivery_resend"
-    assert resend["arguments"] == ["MESSAGE_ID"]
-    assert resend["result_fields"] == resolve["result_fields"]
-    clear = entries["delivery refusal-clear"]
-    assert clear["scope"] == "full" and clear["changes_state"]
-    assert clear["request_key"] and not clear["expected_version"]
-    assert clear["audit_event"] == "admin_cmd_delivery_refusal_clear"
-    assert clear["arguments"] == ["REFUSAL_ID"]
-    assert clear["result_fields"] == ["created", "request_key", "resolution"]
-    # bounce-report: keyed, full scope, not fresh-gated (as its page), asking
-    # for the page's tick at the prompt; the address is an option, never in
-    # the document (#1211).
-    bounce = entries["delivery bounce-report"]
-    assert bounce["scope"] == "full" and bounce["changes_state"]
-    assert bounce["request_key"] and not bounce["expected_version"]
-    assert bounce["prompts"] and not bounce["fresh_gated"]
-    assert bounce["audit_event"] == "admin_cmd_delivery_bounce_report"
-    assert bounce["arguments"] == ["MESSAGE_ID"]
-    assert bounce["result_fields"] == ["created", "request_key", "refusal"]
-    options = {option["name"]: option for option in bounce["options"]}
-    assert options["--address"]["required"] and options["--note"]["required"]
     # census resolve: a Census changes row's Record outcome, keyed and
     # versioned, full scope, not fresh-gated, as its page asks for no recent
     # sign-in. Every outcome can be undone now (#1840), so nothing asks,
@@ -758,16 +610,9 @@ def test_every_state_change_has_a_registered_described_event():
         if (entry["audit_event"] or "").startswith("admin_cmd_")
     ]
     assert events == [
-        "admin_cmd_system_mail_clear",
         "admin_cmd_schedule_confirm",
         "admin_cmd_config_request_cancel",
         "admin_cmd_portal_maintenance_set",
-        # send confirm: Pause and resume mail's Confirm (PR 7b, #463).
-        "admin_cmd_send_confirm",
-        # send stop-confirm: the Mail queue's Stop this send (#531).
-        "admin_cmd_send_stop_confirm",
-        # send rest-confirm: the Mail queue's Send to the rest (#2546).
-        "admin_cmd_send_rest_confirm",
         "admin_cmd_content_confirm",
         "admin_cmd_workgroup_confirm",
         "admin_cmd_campaign_confirm",
@@ -775,11 +620,6 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_campaign_create",
         # campaign shares-confirm: Share options' Apply (PR 10).
         "admin_cmd_campaign_shares_confirm",
-        "admin_cmd_task_retry",
-        "admin_cmd_delivery_resolve",
-        "admin_cmd_delivery_resend",
-        "admin_cmd_delivery_refusal_clear",
-        "admin_cmd_delivery_bounce_report",
         "admin_cmd_export_create",
         # The Campaign comparison's download (#1018, slice 6).
         "admin_cmd_export_comparison",
@@ -845,6 +685,15 @@ RETIRED_EVENTS = (
     "admin_cmd_go_live_stop",
     "admin_cmd_go_live_confirm",
     "admin_cmd_go_live_cancel",
+    "admin_cmd_task_retry",
+    "admin_cmd_delivery_resolve",
+    "admin_cmd_delivery_resend",
+    "admin_cmd_delivery_refusal_clear",
+    "admin_cmd_delivery_bounce_report",
+    "admin_cmd_send_confirm",
+    "admin_cmd_send_stop_confirm",
+    "admin_cmd_send_rest_confirm",
+    "admin_cmd_system_mail_clear",
 )
 
 
@@ -888,10 +737,11 @@ def test_commands_needs_no_database_and_prints_one_document():
         ["login", "start", "--config", "x", "--session-stdin"],
         ["login", "wait", "--config", "x", "--session-stdin", "--timeout", "601"],
         ["unknown", "--config", "x", "--session-stdin"],
-        ["task", "show", "not-a-uuid", "--config", "x", "--session-stdin"],
+        ["config", "request", "show", "not-a-uuid", "--config", "x", "--session-stdin"],
         # Canonical UUIDs only: no upper case, braces or missing hyphens.
         [
-            "task",
+            "config",
+            "request",
             "show",
             "00000000-0000-4000-8000-00000000000A",
             "--config",
@@ -913,7 +763,6 @@ def test_commands_needs_no_database_and_prints_one_document():
         ],
         # --timeout belongs to --watch; alone it is refused, not ignored.
         ["send", "progress", "--timeout", "60", "--config", "x", "--session-stdin"],
-        ["task", "list", "--state", "done", "--config", "x", "--session-stdin"],
         # PR 4: the change needs its version (a configuration digest) and
         # document, the confirmation its token; a group alone is no command.
         ["schedule", "preview", "--changes", "{}", "--config", "x", "--session-stdin"],
@@ -1188,13 +1037,6 @@ def test_canonical_uuids_are_accepted():
     """The lower-case hyphenated form is the only accepted spelling."""
     value = "00000000-0000-4000-8000-00000000000a"
     assert str(admin_cli._uuid(value)) == value
-
-
-def test_the_task_state_filter_is_the_pages():
-    """Spelled out for the parser, it stays equal to the task states."""
-    from parishkit.stewardship.jobs.models import TASK_STATES
-
-    assert ("nonterminal", "all", *TASK_STATES) == admin_cli.TASK_STATE_FILTERS
 
 
 # Unexpected failures leave a trace (#612). The text every forced error
@@ -1571,35 +1413,6 @@ def fresh_environment():
             ["config", "request", "show", str(uuid4()), "--watch", "2"],
             (2, "configuration"),
         ),
-        # The operations commands (PR 9).
-        (
-            "stub",
-            PREAMBLE,
-            ["task", "retry", str(uuid4()), "--request-key", str(uuid4())],
-            (2, "configuration"),
-        ),
-        (
-            "stub",
-            PREAMBLE,
-            ["delivery", "list", "--state", "pending"],
-            (2, "configuration"),
-        ),
-        (
-            "stub",
-            PREAMBLE,
-            [
-                "delivery",
-                "resolve",
-                str(uuid4()),
-                "--action",
-                "note",
-                "--expected-version",
-                "3",
-                "--note",
-                "x",
-            ],
-            (2, "configuration"),
-        ),
         # The System logs (PR 8a); logs export shares its module and options.
         (
             "stub",
@@ -1621,9 +1434,6 @@ def fresh_environment():
         "admitted-schedule-preview",
         "admitted-schedule-confirm",
         "admitted-config-request-show",
-        "admitted-task-retry",
-        "admitted-delivery-list",
-        "admitted-delivery-resolve",
         "admitted-logs-list",
     ],
 )
@@ -1901,6 +1711,10 @@ def test_an_unreadable_keyring_is_a_credential_mismatch(tmp_path):
         admin_cli.load_keyrings(files, receipts, ("family_code_mac",))
 
 
+# Two keyrings the web loads, which ``load_keyrings`` checks by receipt.
+RINGS = ("general_encryption", "token_public")
+
+
 def family_key_files(tmp_path):
     """The web's general and public token keyring files, and their receipts."""
     from types import SimpleNamespace
@@ -1943,12 +1757,9 @@ def test_family_keys_load_only_the_two_rings_the_web_loaded(tmp_path):
     )
 
     configuration, receipts = family_key_files(tmp_path)
-    general, public = admin_cli.load_keyrings(
-        configuration, receipts, admin_cli.FAMILY_KEYRINGS
-    )
+    general, public = admin_cli.load_keyrings(configuration, receipts, RINGS)
     assert isinstance(general, GeneralKeyring)
     assert isinstance(public, TokenPublicKeyring)
-    assert admin_cli.FAMILY_KEYRINGS == ("general_encryption", "token_public")
 
 
 @pytest.mark.parametrize("name", ["general_encryption", "token_public"])
@@ -1956,12 +1767,10 @@ def test_family_keys_refuse_a_ring_the_web_did_not_load(tmp_path, name):
     """A rotated or unmounted ring is credential_mismatch (exit 2)."""
     configuration, receipts = family_key_files(tmp_path)
     with pytest.raises(admin_cli.CredentialMismatch):
-        admin_cli.load_keyrings(
-            configuration, {**receipts, name: "0" * 64}, admin_cli.FAMILY_KEYRINGS
-        )
+        admin_cli.load_keyrings(configuration, {**receipts, name: "0" * 64}, RINGS)
     del configuration.secrets[name]
     with pytest.raises(admin_cli.CredentialMismatch):
-        admin_cli.load_keyrings(configuration, receipts, admin_cli.FAMILY_KEYRINGS)
+        admin_cli.load_keyrings(configuration, receipts, RINGS)
     assert admin_cli.EXIT_CODES["credential_mismatch"] == 2
 
 
@@ -1977,26 +1786,7 @@ def test_family_keys_refuse_an_unreadable_ring(tmp_path):
     write_private(configuration.secrets["general_encryption"], bad)
     receipts["general_encryption"] = credential_receipt(bad, "general_encryption")
     with pytest.raises(admin_cli.CredentialMismatch):
-        admin_cli.load_keyrings(configuration, receipts, admin_cli.FAMILY_KEYRINGS)
-        admin_cli.load_family_keys(configuration, receipts)
-
-
-@pytest.mark.parametrize(
-    "template,text",
-    [
-        # The resend's answer form on the Mail message page (#1563).
-        ("delivery-answer.html", admin_cli.RESEND_ACKNOWLEDGEMENT),
-        ("delivery-refusal.html", admin_cli.CLEAR_ACKNOWLEDGEMENT),
-    ],
-)
-def test_the_prompts_ask_the_pages_own_acknowledgement(template, text):
-    """The prompt shows the words the page's checkbox shows, unchanged."""
-    from pathlib import Path
-
-    from parishkit.stewardship import accounts
-
-    page = Path(accounts.__file__).parent / "templates" / "stewardship" / template
-    assert '{% translate "' + text + '" %}' in page.read_text()
+        admin_cli.load_keyrings(configuration, receipts, RINGS)
 
 
 def test_every_command_name_fits_the_durable_failure_shape():

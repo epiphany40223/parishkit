@@ -3,10 +3,10 @@
 A Ministry leader email whose provider answer was lost stays Not sure it
 arrived; it belongs to no campaign, and its page never sends it again
 (applying the Email Ministry leaders review again sends a new one). Its
-Mail message page and ``pk-admin delivery resolve`` settle it with "It was
-sent" (accept) or "It was not sent" (confirm_unsent), each with a note,
-through the resolution guard frozen file 0191 replaces; resending is
-refused by the page, the command line, Python and the guard alone. Until it
+Mail message page (in a browser or through ``pk-admin post``) settles it
+with "It was sent" (accept) or "It was not sent" (confirm_unsent), each
+with a note, through the resolution guard frozen file 0191 replaces;
+resending is refused by the page, Python and the guard alone. Until it
 is settled it holds a recorded mail halt from being cleared, and it counts
 as review needed.
 
@@ -17,6 +17,7 @@ provider answer is seeded (``seed_uncertain``), as the notices' are.
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -32,8 +33,6 @@ from parishkit.stewardship.jobs.delivery_resolution_models import DeliveryResolu
 from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRecipient
 
 from .admin_cli_helpers.delivery import NOTE
-from .admin_cli_helpers.delivery import resolve as cli_resolve
-from .admin_cli_helpers.task_retry import runner
 from .auth_builders import unguarded
 from .automation_builders import paired
 from .test_background_grants_postgresql import task_login
@@ -71,13 +70,13 @@ LEADERS = {"production": "leader-9@example.org", "testing": "ann@example.org"}
 
 
 @pytest.fixture
-def admin(mail_ready, auth_service, monkeypatch):  # noqa: F811
-    """Commands over the shared authentication service.
+def admin(mail_ready, auth_service):  # noqa: F811
+    """The shared authentication service, as ``admin.service``.
 
     ``mail_ready`` comes first so the deployment the service installs has
     the mail channels the leader emails need, whichever fixture builds it.
     """
-    return runner(auth_service, monkeypatch)
+    return SimpleNamespace(service=auth_service)
 
 
 def uncertain_leader_email(request, deployment="production", *, fail=True):
@@ -163,27 +162,13 @@ def test_the_page_settles_a_leader_email_without_offering_a_resend(
 
 
 def test_resending_a_leader_email_is_refused_everywhere(request, admin):
-    """A leader email is never sent again from here: the page's server and
-    the command line refuse a resend, Python refuses one, and the guard
-    alone refuses one inserted directly."""
+    """A leader email is never sent again from here: the page's server
+    refuses a resend (``pk-admin post`` posts the same form), Python refuses
+    one, and the guard alone refuses one inserted directly."""
     message = uncertain_leader_email(request)
-    browser, secret, row = paired(admin.service)
+    browser, _, row = paired(admin.service)
     response = post(browser, message, "resend", duplicate_acknowledged="yes")
     assert response.status_code == 403
-    code, document, _ = admin(
-        "delivery",
-        "resend",
-        str(message.pk),
-        "--expected-version",
-        str(message.version),
-        "--note",
-        NOTE,
-        "--request-key",
-        str(uuid4()),
-        "--yes",
-        secret=secret,
-    )
-    assert code == 1 and document["error"]["code"] == "denied", document
     with pytest.raises(PermissionError), task_login(ServiceRole.WEB, exact=True):
         resolve_delivery(
             admin.service.store,
@@ -214,41 +199,6 @@ def test_resending_a_leader_email_is_refused_everywhere(request, admin):
     message.refresh_from_db()
     assert message.state == "delivery_unknown"
     assert not DeliveryResolution.objects.exists()
-
-
-def test_the_command_line_settles_a_leader_email_as_the_page_does(request, admin):
-    """``delivery show`` asks the leader email's question; ``delivery
-    resolve`` marks it delivered with its note, audited as the command, and
-    afterwards it asks nothing and a retry is refused."""
-    message = uncertain_leader_email(request)
-    _, secret, _ = paired(admin.service)
-    code, document, _ = admin("delivery", "show", str(message.pk), secret=secret)
-    assert code == 0, document
-    shown = document["result"]
-    assert shown["outcome"] == "needs_resolution"
-    assert [
-        (each["choice"], each["action"], each["unavailable"])
-        for each in shown["choices"]
-    ] == [
-        ("sent", "accept", None),
-        ("not_sent", "confirm_unsent", None),
-        ("unsure", "note", None),
-    ]
-    assert "resend" not in shown["actions"]
-    key = uuid4()
-    code, document, _ = cli_resolve(admin, secret, message, "accept", key)
-    assert code == 0, document
-    assert document["result"]["resolution"]["action"] == "accept"
-    message.refresh_from_db()
-    assert (message.state, message.reason) == ("delivered", "admin_external_acceptance")
-    assert DeliveryResolution.objects.get(pk=key).evidence_note == NOTE
-    assert AuditEvent.objects.filter(event_type="admin_cmd_delivery_resolve").exists()
-    assert AuditEvent.objects.filter(event_type="delivery_resolution_accept").exists()
-    assert uncertain_by_mode() == {}
-    code, document, _ = cli_resolve(admin, secret, message, "retry_failed", uuid4())
-    assert code == 1 and document["error"]["code"] == "denied", document
-    code, document, _ = admin("delivery", "show", str(message.pk), secret=secret)
-    assert document["result"]["choices"] == [], document
 
 
 def test_pk_admin_post_settles_a_leader_email_as_the_page_does(
