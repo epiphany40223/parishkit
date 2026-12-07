@@ -213,14 +213,44 @@ SELECT kind, object, e.privilege_type, e.is_grantable
  ORDER BY 1, 2, 3, 4
 """
 
-# Everything role_grants.grant_runtime can grant, revoked. REVOKE on a
-# table also revokes the matching privileges on each of its columns.
-REVOKE = (
-    "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}",
-    "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {}",
-    "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {}",
-    "REVOKE ALL ON SCHEMA public FROM {}",
-)
+# A query that generates the statements revoking everything
+# role_grants.grant_runtime can grant (tables, sequences, columns and
+# routines in public, and the schema itself) from one role, one per object
+# the role holds a privilege on. Only those
+# objects: REVOKE on an object whose access list is NULL (the built-in
+# default) stores that default explicitly, even when there was nothing to
+# revoke. A bulk "REVOKE ALL ON ALL ROUTINES IN SCHEMA public" did that to
+# every function, and a frozen migration file run again later (as
+# test_users_swap_postgresql does) then failed its check that a new
+# function's NULL access list matches its twin's (#2831). Columns are
+# revoked one by one, so a column-only grant leaves its table's list alone.
+# The object names come from regclass/regprocedure output and %I, both
+# already quoted for SQL.
+REVOKE = """
+WITH r AS (SELECT oid FROM pg_roles WHERE rolname = %(role)s)
+SELECT format('REVOKE ALL ON %%s %%s FROM %%I',
+              CASE c.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END,
+              c.oid::regclass, %(role)s)
+  FROM pg_class c
+ WHERE c.relnamespace = 'public'::regnamespace
+   AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) e, r WHERE e.grantee = r.oid)
+UNION ALL
+SELECT format('REVOKE ALL (%%I) ON TABLE %%s FROM %%I',
+              a.attname, a.attrelid::regclass, %(role)s)
+  FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+ WHERE c.relnamespace = 'public'::regnamespace
+   AND EXISTS (SELECT 1 FROM aclexplode(a.attacl) e, r WHERE e.grantee = r.oid)
+UNION ALL
+SELECT format('REVOKE ALL ON ROUTINE %%s FROM %%I', p.oid::regprocedure, %(role)s)
+  FROM pg_proc p
+ WHERE p.pronamespace = 'public'::regnamespace
+   AND EXISTS (SELECT 1 FROM aclexplode(p.proacl) e, r WHERE e.grantee = r.oid)
+UNION ALL
+SELECT format('REVOKE ALL ON SCHEMA public FROM %%I', %(role)s)
+  FROM pg_namespace n
+ WHERE n.nspname = 'public'
+   AND EXISTS (SELECT 1 FROM aclexplode(n.nspacl) e, r WHERE e.grantee = r.oid)
+"""
 
 
 class Fallback(Exception):
@@ -603,13 +633,18 @@ class Snapshots:
         return held
 
     def _revoke(self, roles):
-        """Revoke everything ``grant_runtime`` can grant from each of ``roles``."""
+        """Revoke everything ``grant_runtime`` can grant from each of ``roles``.
+
+        Only on the objects each role holds a privilege on (see ``REVOKE``),
+        so every other access list stays exactly as it was.
+        """
         from django.db import connection
 
         with connection.cursor() as cursor:
             for role in roles:
-                for statement in REVOKE:
-                    cursor.execute(sql.SQL(statement).format(_identifier(role)))
+                cursor.execute(REVOKE, {"role": role})
+                for (statement,) in cursor.fetchall():
+                    cursor.execute(statement)
 
     def _try_roles(self):
         """Prove, then roll back, that revoking and re-granting is exact.

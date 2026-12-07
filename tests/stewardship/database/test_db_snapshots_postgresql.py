@@ -289,6 +289,59 @@ def test_freeze_failing_after_the_revoke_grants_the_role_back(
     assert snapshot_databases(helper) == set()
 
 
+def access_lists():
+    """Every stored access list in public that does not name ``ROLE``.
+
+    A NULL list (the built-in default) is kept as None, so a REVOKE that
+    stores the default explicitly shows up as a difference.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH lists (object, acl) AS (
+              SELECT c.oid::regclass::text, c.relacl FROM pg_class c
+               WHERE c.relnamespace = 'public'::regnamespace
+              UNION ALL
+              SELECT a.attrelid::regclass::text || '.' || a.attname, a.attacl
+                FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+               WHERE c.relnamespace = 'public'::regnamespace AND a.attnum > 0
+              UNION ALL
+              SELECT p.oid::regprocedure::text, p.proacl FROM pg_proc p
+               WHERE p.pronamespace = 'public'::regnamespace
+            )
+            SELECT object, acl::text FROM lists
+             WHERE acl IS NULL OR NOT EXISTS (
+                   SELECT 1 FROM aclexplode(acl) e WHERE e.grantee = %s::regrole)
+             ORDER BY 1
+            """,
+            [ROLE],
+        )
+        return cursor.fetchall()
+
+
+def test_freezing_leaves_every_other_access_list_alone(
+    snapshots,
+    config_role,  # noqa: F811
+    monkeypatch,
+):
+    """Freezing revokes only the role's own grants, built or fallen back (#2831).
+
+    A REVOKE on an object whose access list is NULL stores the default
+    explicitly. Once every function had one, a frozen migration file run
+    again (test_users_swap_postgresql) made a twin with a NULL list, and its
+    closing check, which compares the two, refused it.
+    """
+    before = access_lists()
+    report = "stewardship_information_report_v1(uuid,jsonb,integer,uuid,integer)"
+    assert (report, None) in before
+    helper = snapshots()
+    assert helper.freeze("roles") is not None
+    assert access_lists() == before
+    with blocking_session(monkeypatch):
+        assert helper.freeze("again") is None
+    assert access_lists() == before
+
+
 def test_unrecorded_grants_force_a_normal_build(snapshots, config_role):  # noqa: F811
     """A grant the registry does not record would be lost, so no snapshot.
 
