@@ -26,6 +26,7 @@ one is refused as a usage error before anything is read.
 
 import argparse
 import contextlib
+import html
 import json
 import logging
 import uuid
@@ -561,8 +562,19 @@ def help_document(adapter, topic=None):
     return {"schema": HELP_SCHEMA, "topic": topic, "text": adapter.help_text(topic)}
 
 
+def secret_forms(secret):
+    """The ways ``secret`` can be written in output (AUTO-R-019).
+
+    Raw, HTML-escaped (with and without quotes escaped, as a page or an
+    attribute draws it) and JSON-escaped, each of those. The guard tests
+    search for the same forms, so redaction and its test cannot disagree.
+    """
+    written = {secret, html.escape(secret), html.escape(secret, quote=False)}
+    return written | {json.dumps(value)[1:-1] for value in written}
+
+
 def redact(text, secrets):
-    """``text`` with every known secret replaced, raw and JSON-escaped alike.
+    """``text`` with every known secret replaced, in each of its written forms.
 
     Longest first, so a secret inside another is not left half replaced. A
     value shorter than ``SECRET_MINIMUM`` is skipped: it could match
@@ -571,7 +583,7 @@ def redact(text, secrets):
     forms = set()
     for secret in secrets:
         if secret and len(secret) >= SECRET_MINIMUM:
-            forms |= {secret, json.dumps(secret)[1:-1]}
+            forms |= secret_forms(secret)
     for value in sorted(forms, key=len, reverse=True):
         text = text.replace(value, REDACTED)
     return text
