@@ -1,6 +1,5 @@
-# Enumerate files in mixed-use scripts/tools directories to exclude local
-# operational output. Dedicated spec/plan/deployment fixture trees are mounted
-# as directories. Build inputs use separate reference paths, never overlays.
+# The tests service mounts only what the few in-image tests read, file by
+# file (#2800). Build inputs use separate reference paths, never overlays.
 x-test-bind: &test-bind
   type: bind
   read_only: true
@@ -73,186 +72,50 @@ services:
       - <<: *test-bind
         source: Dockerfile.dockerignore
         target: /app/checkout-build-inputs/deploy/stewardship/Dockerfile.dockerignore
+      # Only what test_compose.IMAGE_TESTS read: the shared conftests, those
+      # test modules and the test modules they import (test_compose.py
+      # checks this list covers them), and the fixtures and the
+      # specification they read. CI's path classifier runs compose-core for
+      # any change under these mounts (#2800).
       - <<: *test-bind
-        source: ../../tests
-        target: /app/tests
+        source: ../../tests/conftest.py
+        target: /app/tests/conftest.py
       - <<: *test-bind
-        source: ../../.dockerignore
-        target: /app/.dockerignore
+        source: ../../tests/stewardship/__init__.py
+        target: /app/tests/stewardship/__init__.py
       - <<: *test-bind
-        source: ../../scripts/pk-stewardship/pk-stewardship.py
-        target: /app/scripts/pk-stewardship/pk-stewardship.py
+        source: ../../tests/stewardship/conftest.py
+        target: /app/tests/stewardship/conftest.py
       - <<: *test-bind
-        source: ../../scripts/pk-stewardship/README.md
-        target: /app/scripts/pk-stewardship/README.md
+        source: ../../tests/stewardship/test_build.py
+        target: /app/tests/stewardship/test_build.py
       - <<: *test-bind
-        source: ../../scripts/pk-stewardship/example-config.yaml
-        target: /app/scripts/pk-stewardship/example-config.yaml
+        source: ../../tests/stewardship/test_backup_sealing.py
+        target: /app/tests/stewardship/test_backup_sealing.py
       - <<: *test-bind
-        source: ../../scripts/pk-cron-runner/pk-cron-runner.py
-        target: /app/scripts/pk-cron-runner/pk-cron-runner.py
+        source: ../../tests/stewardship/backup_keys.py
+        target: /app/tests/stewardship/backup_keys.py
       - <<: *test-bind
-        source: ../../scripts/pk-cron-runner/README.md
-        target: /app/scripts/pk-cron-runner/README.md
+        source: ../../tests/stewardship/test_chart_rendering.py
+        target: /app/tests/stewardship/test_chart_rendering.py
       - <<: *test-bind
-        source: ../../scripts/pk-cron-runner/example-config.yaml
-        target: /app/scripts/pk-cron-runner/example-config.yaml
+        source: ../../tests/stewardship/test_chart_specs.py
+        target: /app/tests/stewardship/test_chart_specs.py
       - <<: *test-bind
-        source: ../../scripts/pk-query-ps-memfam/pk-query-ps-memfam.py
-        target: /app/scripts/pk-query-ps-memfam/pk-query-ps-memfam.py
+        source: ../../tests/stewardship/test_comparison_charts.py
+        target: /app/tests/stewardship/test_comparison_charts.py
       - <<: *test-bind
-        source: ../../scripts/pk-query-ps-memfam/README.md
-        target: /app/scripts/pk-query-ps-memfam/README.md
+        source: ../../tests/stewardship/test_participation_rendering.py
+        target: /app/tests/stewardship/test_participation_rendering.py
       - <<: *test-bind
-        source: ../../scripts/pk-query-ps-memfam/example-config.yaml
-        target: /app/scripts/pk-query-ps-memfam/example-config.yaml
+        source: ../../tests/stewardship/test_response_metrics.py
+        target: /app/tests/stewardship/test_response_metrics.py
       - <<: *test-bind
-        source: ../../scripts/pk-print-ps-ministries/pk-print-ps-ministries.py
-        target: /app/scripts/pk-print-ps-ministries/pk-print-ps-ministries.py
+        source: ../../tests/stewardship/fixtures/throwaway_backup_keys
+        target: /app/tests/stewardship/fixtures/throwaway_backup_keys
       - <<: *test-bind
-        source: ../../scripts/pk-print-ps-ministries/README.md
-        target: /app/scripts/pk-print-ps-ministries/README.md
-      - <<: *test-bind
-        source: ../../scripts/pk-print-ps-ministries/example-config.yaml
-        target: /app/scripts/pk-print-ps-ministries/example-config.yaml
-      - <<: *test-bind
-        source: ../../scripts/pk-validate-gcalendar-reservations/pk-validate-gcalendar-reservations.py
-        target: /app/scripts/pk-validate-gcalendar-reservations/pk-validate-gcalendar-reservations.py
-      - <<: *test-bind
-        source: ../../scripts/pk-validate-gcalendar-reservations/README.md
-        target: /app/scripts/pk-validate-gcalendar-reservations/README.md
-      - <<: *test-bind
-        source: ../../scripts/pk-validate-gcalendar-reservations/example-config.yaml
-        target: /app/scripts/pk-validate-gcalendar-reservations/example-config.yaml
-      - <<: *test-bind
-        source: ../../scripts/pk-create-ps-ministry-rosters/pk-create-ps-ministry-rosters.py
-        target: /app/scripts/pk-create-ps-ministry-rosters/pk-create-ps-ministry-rosters.py
-      - <<: *test-bind
-        source: ../../scripts/pk-create-ps-ministry-rosters/README.md
-        target: /app/scripts/pk-create-ps-ministry-rosters/README.md
-      - <<: *test-bind
-        source: ../../scripts/pk-create-ps-ministry-rosters/example-config.yaml
-        target: /app/scripts/pk-create-ps-ministry-rosters/example-config.yaml
-      - <<: *test-bind
-        source: ../../scripts/pk-sync-ps-to-ggroup/pk-sync-ps-to-ggroup.py
-        target: /app/scripts/pk-sync-ps-to-ggroup/pk-sync-ps-to-ggroup.py
-      - <<: *test-bind
-        source: ../../scripts/pk-sync-ps-to-ggroup/README.md
-        target: /app/scripts/pk-sync-ps-to-ggroup/README.md
-      - <<: *test-bind
-        source: ../../scripts/pk-sync-ps-to-ggroup/example-config.yaml
-        target: /app/scripts/pk-sync-ps-to-ggroup/example-config.yaml
-      - <<: *test-bind
-        source: ../../scripts/pk-sync-ps-to-cc/pk-sync-ps-to-cc.py
-        target: /app/scripts/pk-sync-ps-to-cc/pk-sync-ps-to-cc.py
-      - <<: *test-bind
-        source: ../../scripts/pk-sync-ps-to-cc/README.md
-        target: /app/scripts/pk-sync-ps-to-cc/README.md
-      - <<: *test-bind
-        source: ../../scripts/pk-sync-ps-to-cc/example-config.yaml
-        target: /app/scripts/pk-sync-ps-to-cc/example-config.yaml
-      - <<: *test-bind
-        source: ../../tools/prepare-release.py
-        target: /app/tools/prepare-release.py
-      - <<: *test-bind
-        source: ../../tools/release_tags.py
-        target: /app/tools/release_tags.py
-      - <<: *test-bind
-        source: ../../tools/stewardship-preflight.py
-        target: /app/tools/stewardship-preflight.py
-      - <<: *test-bind
-        source: ../../tools/stewardship-migration-numbers.py
-        target: /app/tools/stewardship-migration-numbers.py
-      - <<: *test-bind
-        source: ../../tools/ci-pip-install.sh
-        target: /app/tools/ci-pip-install.sh
-      - <<: *test-bind
-        source: ../../tools/ci-docker-mirror.sh
-        target: /app/tools/ci-docker-mirror.sh
-      - <<: *test-bind
-        source: ../../tools/ci/affected.py
-        target: /app/tools/ci/affected.py
-      - <<: *test-bind
-        source: ../../tools/ci/main-evidence.sh
-        target: /app/tools/ci/main-evidence.sh
-      - <<: *test-bind
-        source: ../../tools/stewardship-grype-review-dates.py
-        target: /app/tools/stewardship-grype-review-dates.py
-      - <<: *test-bind
-        source: ../../.grype.yaml
-        target: /app/.grype.yaml
-      - <<: *test-bind
-        source: ../../tools/stewardship-dev-deploy.sh
-        target: /app/tools/stewardship-dev-deploy.sh
-      - <<: *test-bind
-        source: ../../tools/stewardship-upgrade.sh
-        target: /app/tools/stewardship-upgrade.sh
-      - <<: *test-bind
-        source: ../../tools/stewardship-upgrade-host.sh
-        target: /app/tools/stewardship-upgrade-host.sh
-      - <<: *test-bind
-        source: ../../tools/stewardship-prune-images.sh
-        target: /app/tools/stewardship-prune-images.sh
-      - <<: *test-bind
-        source: ../../tools/stewardship-local.sh
-        target: /app/tools/stewardship-local.sh
-      - <<: *test-bind
-        source: ../../tools/stewardship-local-vm.sh
-        target: /app/tools/stewardship-local-vm.sh
-      - <<: *test-bind
-        source: ../../tools/stewardship-ops
-        target: /app/tools/stewardship-ops
-      - <<: *test-bind
-        source: ../../docs/guides/stewardship-local-environment.md
-        target: /app/docs/guides/stewardship-local-environment.md
-      - <<: *test-bind
-        source: ../../docs/guides/stewardship-operator-scripts.md
-        target: /app/docs/guides/stewardship-operator-scripts.md
-      - <<: *test-bind
-        source: ../../docs/guides/stewardship-mail-send-report.md
-        target: /app/docs/guides/stewardship-mail-send-report.md
-      - <<: *test-bind
-        source: ../../docs/guides/stewardship-deployment-runbook.md
-        target: /app/docs/guides/stewardship-deployment-runbook.md
-      - <<: *test-bind
-        source: ../../docs/guides/stewardship-backup-runbook.md
-        target: /app/docs/guides/stewardship-backup-runbook.md
-      - <<: *test-bind
-        source: ../../install.py
-        target: /app/install.py
-      - <<: *test-bind
-        source: ../../coverage-stewardship.toml
-        target: /app/coverage-stewardship.toml
-      - <<: *test-bind
-        source: ../../requirements.txt
-        target: /app/requirements.txt
-      - <<: *test-bind
-        source: ../../docs/specs/stewardship
-        target: /app/docs/specs/stewardship
-      - <<: *test-bind
-        source: ../../docs/plans/stewardship
-        target: /app/docs/plans/stewardship
-      - <<: *test-bind
-        source: ../../docs/development/stewardship-acceptance.yaml
-        target: /app/docs/development/stewardship-acceptance.yaml
-      - <<: *test-bind
-        source: ../../docs/development/stewardship.md
-        target: /app/docs/development/stewardship.md
-      - <<: *test-bind
-        source: ../../.github/workflows/ci.yml
-        target: /app/.github/workflows/ci.yml
-      - <<: *test-bind
-        source: ../../.github/workflows/release.yml
-        target: /app/.github/workflows/release.yml
-      - <<: *test-bind
-        source: ../../.github/workflows/security-scan.yml
-        target: /app/.github/workflows/security-scan.yml
-      - <<: *test-bind
-        source: ../../.github/workflows/nightly-evidence.yml
-        target: /app/.github/workflows/nightly-evidence.yml
-      - <<: *test-bind
-        source: ../../deploy/stewardship
-        target: /app/deploy/stewardship
+        source: ../../docs/specs/stewardship/operations/spec.md
+        target: /app/docs/specs/stewardship/operations/spec.md
     environment:
       DJANGO_SETTINGS_MODULE: parishkit.stewardship.settings.test
       PARISHKIT_TEST_CHECKOUT_ROOT: /app/checkout-build-inputs

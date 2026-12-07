@@ -320,11 +320,29 @@ def reachable():
     return REAL_BROWSER_MODULES(ROOT)
 
 
-MOUNTS = paths.compose_mounts(ROOT)
+@functools.cache
+def inputs():
+    """This checkout's compose-core inputs, which must be readable.
+
+    compose_inputs returns None when any part cannot be read (which runs
+    compose-core for every change); fail with that cause, not a TypeError
+    or a misleading classification, in the tests that rely on them.
+    """
+    found = paths.compose_inputs(ROOT)
+    assert found is not None, (
+        "compose_inputs(ROOT) returned None: the compose-core job, the tests "
+        "service's mounts or a host-side test module could not be read"
+    )
+    return found
+
+
 NO_BROWSER = {**ALL, "browser": False}
+NO_COMPOSE = {**ALL, "compose": False}
+NEITHER = {**NO_BROWSER, "compose": False}
 COMPOSE = {**NONE, "compose": True}
 TEMPLATES = {**NONE, "postgresql": True, "browser": True, "compose": True}
 STATIC = {**NONE, "browser": True, "compose": True}
+OPERATIONAL = {**NONE, "operational": True}
 CONTAINERS = {**NONE, "compose": True, "operational": True}
 # Synthetic application modules: one the browser tests import, one they do not.
 UI = "src/parishkit/stewardship/accounts/page_forms.py"
@@ -338,15 +356,19 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         # non-database suite, traceability included.
         (["docs/guides/a.md", "CLAUDE.md"], NONE),
         (["LICENSE", "AGENTS.md", ".pymarkdown.json"], NONE),
-        # Documentation the tests service mounts also runs compose-core, as
-        # every mounted path does.
-        (["docs/specs/stewardship/spec.md"], COMPOSE),
-        (["docs/development/stewardship-acceptance.yaml"], COMPOSE),
-        (["scripts/pk-cron-runner/README.md"], COMPOSE),
+        # Specifications, plans and wrapper READMEs no longer run compose-core,
+        # whose image smoke cannot see them (#2800).
+        (["docs/specs/stewardship/spec.md"], NONE),
+        (["docs/development/stewardship-acceptance.yaml"], NONE),
+        (["scripts/pk-cron-runner/README.md"], NONE),
+        # The one specification an in-image test reads is mounted.
+        (["docs/specs/stewardship/operations/spec.md"], COMPOSE),
+        # A guide one of compose-core's host-side tests reads.
+        (["docs/development/stewardship.md"], COMPOSE),
         # A guide whose SQL a database test executes keeps the shards.
         (
             ["docs/guides/stewardship-mail-send-report.md"],
-            {**COMPOSE, "postgresql": True},
+            {**NONE, "postgresql": True},
         ),
         # CI, deployment, settings, schema, migrations and CI tooling run
         # everything.
@@ -374,9 +396,19 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         (["coverage-stewardship.toml"], ALL),
         (["tests/conftest.py"], ALL),
         (["tests/stewardship/conftest.py"], ALL),
-        # Stewardship test modules and helpers follow the application rule.
-        (["tests/stewardship/test_x.py"], NO_BROWSER),
-        (["tests/stewardship/browser_helpers.py"], ALL),
+        # Stewardship test modules and helpers follow the application rule,
+        # but run compose-core only when it observes them (#2800).
+        (["tests/stewardship/test_x.py"], NEITHER),
+        (["tests/stewardship/browser_helpers.py"], NO_COMPOSE),
+        # A host-side test ci.yml's compose-core job names, a test module it
+        # imports, a sibling script it runs, and an in-image test (mounted).
+        (["tests/stewardship/test_compose.py"], NO_BROWSER),
+        (["tests/stewardship/runtime_setup_compose.py"], NO_BROWSER),
+        (["tests/stewardship/runtime_setup_probe.py"], NO_BROWSER),
+        (["tests/stewardship/test_chart_specs.py"], NO_BROWSER),
+        # Fixtures keep compose-core: its host-side tests read them by name.
+        (["tests/stewardship/fixtures/x.py"], NO_BROWSER),
+        (["tests/stewardship/fixtures/local-compose.golden.json"], ALL),
         # Unknown paths, including a new top-level directory, run everything.
         (["unknown-top-level-file"], ALL),
         (["newdir/module.py"], ALL),
@@ -399,17 +431,24 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         ([WORKER], NO_BROWSER),
         ([UI], ALL),
         ([WORKER, "src/parishkit/stewardship/accounts/templates/x.html"], ALL),
-        # Browser tests, like all of tests/, are mounted: compose-core too.
-        (["tests/stewardship/browser/test_x.py"], {**CONTAINERS, "browser": True}),
-        # Database tests run in the shards; mounted, they run compose-core.
+        # Browser and database tests: their own group and the operational
+        # scenarios, not compose-core (#2800).
+        (["tests/stewardship/browser/test_x.py"], {**OPERATIONAL, "browser": True}),
         (
             ["tests/stewardship/database/test_x.py"],
-            {**CONTAINERS, "postgresql": True},
+            {**OPERATIONAL, "postgresql": True},
         ),
-        # Tools, wrappers and non-stewardship tests: the container groups.
-        (["tools/x.sh", "scripts/y/run.py", "tests/test_config.py"], CONTAINERS),
+        # Tools, wrappers and non-stewardship tests: the operational scenarios.
+        (["tools/x.sh", "scripts/y/run.py", "tests/test_config.py"], OPERATIONAL),
+        # A CI helper the compose-core job runs.
+        (["tools/ci-docker-mirror.sh"], CONTAINERS),
         # Operator SQL is executed by a database test.
-        (["tools/stewardship-ops/predeploy.sql"], {**CONTAINERS, "postgresql": True}),
+        (["tools/stewardship-ops/predeploy.sql"], {**OPERATIONAL, "postgresql": True}),
+        # Operator tools compose-core's host-side tests run, one named as a
+        # path in pieces (ROOT / "tools" / "x").
+        (["tools/stewardship-ops/pk-inspect"], {**CONTAINERS, "postgresql": True}),
+        (["tools/stewardship-ops/pk-restore"], {**CONTAINERS, "postgresql": True}),
+        (["tools/stewardship-upgrade-host.sh"], CONTAINERS),
         # A mixed change runs the union of its needs.
         (
             ["docs/a.md", "src/parishkit/stewardship/accounts/static/a.css"],
@@ -424,29 +463,153 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
 def test_classify(changed, expected):
     """Skip a group only when no changed path needs it."""
     reachable = frozenset({UI, "tests/stewardship/browser_helpers.py"})
-    assert paths.classify(changed, reachable, MOUNTS) == expected
+    assert paths.classify(changed, reachable, inputs()) == expected
 
 
 def test_unknown_browser_reach_runs_the_engines_for_application_python():
     """Without the import closure, any application Python runs everything."""
-    assert paths.classify([WORKER], None, MOUNTS) == ALL
-    assert paths.classify(["docs/a.md"], None, MOUNTS) == NONE
+    assert paths.classify([WORKER], None, inputs()) == ALL
+    assert paths.classify(["docs/a.md"], None, inputs()) == NONE
 
 
 def test_compose_mounts_come_from_the_development_tests_service():
-    """The mounts are read from the Compose file, including the whole test tree."""
-    assert MOUNTS is not None
+    """The mounts are read from the Compose file: what the in-image tests
+    read, not the whole test tree (#2800)."""
+    mounts = paths.compose_mounts(ROOT)
+    assert mounts is not None
     for mount in (
         "src",
-        "tests",
-        "deploy/stewardship",
-        "docs/specs/stewardship",
-        ".github/workflows/ci.yml",
-        "tools/stewardship-ops",
-        "docs/guides/stewardship-deployment-runbook.md",
+        "README.md",
+        "deploy/stewardship/Dockerfile",
+        "tests/conftest.py",
+        "tests/stewardship/test_build.py",
+        "docs/specs/stewardship/operations/spec.md",
     ):
-        assert mount in MOUNTS
-    assert all(not mount.startswith(("/", "..")) for mount in MOUNTS)
+        assert mount in mounts
+    for broad in ("tests", "docs/specs/stewardship", "tools/stewardship-ops"):
+        assert broad not in mounts
+    assert all(not mount.startswith(("/", "..")) for mount in mounts)
+    assert set(mounts) <= inputs()
+
+
+def test_compose_job_files_come_from_ci_yml():
+    """Every checkout file the compose-core job's commands name, node IDs by
+    their file; words that are not files are ignored."""
+    named = paths.compose_job_files(ROOT)
+    assert named is not None
+    for name in (
+        "tests/stewardship/test_compose.py",
+        "tests/stewardship/test_container_isolation.py",
+        "tests/stewardship/test_database_layout.py",
+        "tools/ci-docker-mirror.sh",
+        "tools/ci-pip-install.sh",
+        "deploy/stewardship/compose.development.yaml",
+    ):
+        assert name in named
+    assert all((ROOT / name).is_file() for name in named)
+    assert named <= inputs()
+
+
+@pytest.mark.parametrize(
+    "workflow",
+    [
+        "",
+        "{",
+        "jobs: {}\n",
+        "jobs:\n  stewardship-compose-core: {steps: [{run: tools/x.sh}]}\n",
+        "jobs:\n  stewardship-compose-core: {steps: [{run: python -m pytest}]}\n",
+    ],
+)
+def test_an_unreadable_compose_job_runs_compose(tmp_path, workflow):
+    """No job, or a job that names no test file, runs compose-core always."""
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/x.sh").write_text("")
+    target = tmp_path / paths.WORKFLOW
+    target.parent.mkdir(parents=True)
+    target.write_text(workflow)
+    assert paths.compose_job_files(tmp_path) is None
+    assert paths.compose_inputs(tmp_path) is None
+
+
+def synthetic_compose_tree(root, module):
+    """A minimal checkout: a Compose file, a compose-core job naming one
+    host-side test (as a node ID), and that test's text."""
+    files = {
+        str(paths.COMPOSE_DEVELOPMENT): (
+            "services:\n  tests:\n    volumes:\n"
+            "      - {source: ../../tests/stewardship/test_image.py,"
+            " target: /app/tests/stewardship/test_image.py}\n"
+        ),
+        str(paths.WORKFLOW): (
+            "jobs:\n  stewardship-compose-core:\n    steps:\n"
+            "      - run: tools/mirror.sh\n"
+            "      - run: >-\n"
+            "          python -m pytest 'tests/stewardship/test_host.py::test_a' -q\n"
+        ),
+        "tools/mirror.sh": "",
+        "tools/other.sh": "",
+        "tools/pieces.sh": "",
+        "tests/stewardship/__init__.py": "",
+        "tests/stewardship/test_image.py": "",
+        "tests/stewardship/test_host.py": module,
+        "tests/stewardship/helper.py": "VALUE = 1\n",
+        "tests/stewardship/probe.py": "",
+        "tests/stewardship/unrelated.py": "",
+        "tests/stewardship/fixtures/golden.txt": "",
+    }
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+
+
+def test_compose_inputs_follow_the_host_tests(tmp_path):
+    """Mounts, job files, imported test modules, sibling files and checkout
+    paths a host-side test names; nothing else under tests/ or tools/."""
+    synthetic_compose_tree(
+        tmp_path,
+        "from .helper import VALUE\n"
+        "PROBE = 'probe.py'\n"
+        "TOOL = 'tools/other.sh'\n"
+        "PIECES = ROOT / 'tools' / 'pieces.sh'\n"
+        "PARTIAL = ROOT / name / 'nowhere' / 'pieces.sh'\n"
+        "GOLDEN = 'tests/stewardship/fixtures'\n"
+        "IGNORED = ('missing.py', '/etc/passwd', '../outside', 'tests', 'a\\nb')\n"
+        # Names too long to exist (Linux stat raises ENAMETOOLONG for them).
+        f"LONG = ('{'x' * 300}', 'tools/{'y' * 300}')\n",
+    )
+    assert paths.compose_inputs(tmp_path) == {
+        "tests/stewardship/test_image.py",
+        "tools/mirror.sh",
+        "tests/stewardship/test_host.py",
+        "tests/stewardship/__init__.py",
+        "tests/stewardship/helper.py",
+        "tests/stewardship/probe.py",
+        "tools/other.sh",
+        "tools/pieces.sh",
+        "tests/stewardship/fixtures",
+    }
+    inputs = paths.compose_inputs(tmp_path)
+    outside = frozenset()  # the browser tests reach neither module
+    unrelated = "tests/stewardship/unrelated.py"
+    assert paths.classify([unrelated], outside, inputs) == NEITHER
+    assert paths.classify(["tests/stewardship/probe.py"], outside, inputs) == NO_BROWSER
+    assert paths.classify(["tools/other.sh"], None, inputs) == CONTAINERS
+
+
+def test_a_deleted_path_runs_compose(tmp_path):
+    """A deleted file a host-side test may still name runs compose-core;
+    deleted documentation does not."""
+    synthetic_compose_tree(tmp_path, "")
+    assert paths.decide_paths(["tools/gone.sh"], tmp_path) == CONTAINERS
+    assert paths.decide_paths(["docs/gone.md"], tmp_path) == NONE
+    assert paths.decide_paths(["tools/other.sh"], tmp_path) == OPERATIONAL
+
+
+def test_an_unparsable_host_test_runs_compose(tmp_path):
+    """A host-side test that does not parse leaves compose-core always on."""
+    synthetic_compose_tree(tmp_path, "def broken(:\n")
+    assert paths.compose_inputs(tmp_path) is None
+    assert paths.classify(["docs/a.md"], None, None) == COMPOSE
 
 
 @pytest.mark.parametrize(

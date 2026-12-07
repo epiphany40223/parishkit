@@ -22,7 +22,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-from parishkit.stewardship import runtime_topology
+from parishkit.stewardship import quality_paths, runtime_topology
 from parishkit.stewardship.deployment import SECRET_NAMES
 from parishkit.stewardship.services import prepare_development
 from parishkit.stewardship.urls import internal_patterns
@@ -247,6 +247,29 @@ def test_test_fixture_mounts_require_existing_read_only_sources():
         "environment"
     ]
     assert environment["PARISHKIT_TEST_CHECKOUT_ROOT"] == "/app/checkout-build-inputs"
+
+
+def test_test_mounts_cover_what_the_image_tests_import():
+    """The tests service mounts test files one by one (#2800): every module
+    IMAGE_TESTS and the shared conftests import from tests/, and each one's
+    package, must be mounted, or the in-image run cannot even collect.
+
+    Mounting more than needed only costs compose-core runs, because CI's
+    path classifier runs compose-core for any change under a mount.
+    """
+    mounts = quality_paths.compose_mounts(ROOT)
+    start = {node.split("::", 1)[0] for node in IMAGE_TESTS}
+    start |= {"tests/conftest.py", "tests/stewardship/conftest.py"}
+    modules = quality_paths.import_closure(
+        ROOT, [ROOT / name for name in start], ("tests",)
+    )
+    needed = {path.relative_to(ROOT).as_posix() for path in modules}
+    needed |= {
+        package.relative_to(ROOT).as_posix()
+        for path in modules
+        if (package := path.parent / "__init__.py").is_file()
+    }
+    assert sorted(needed - set(mounts)) == []
 
 
 def compose_environment(root):

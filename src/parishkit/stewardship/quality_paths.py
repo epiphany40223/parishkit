@@ -15,14 +15,16 @@ Documentation is not free of tests: several non-database tests read docs,
 workflows and deployment files (traceability, build and release contracts).
 The ``validate`` job therefore runs the complete non-database suite whenever
 the PostgreSQL group is skipped, because shards one and two normally run that suite.
-Compose-core once ran the complete suite inside the image too, over the
-checkout paths the development ``tests`` service bind-mounts (all of
-``tests/``, selected scripts, tools and documentation, and the workflows);
-since #2790 it runs only a smoke of the built image and a few tests that need
-the image. Any change under those mounts, documentation included, still runs
-compose-core: that is broader than the smoke needs, but a false positive only
-costs runner time. The mounts are read from the Compose file itself, so the
-list cannot drift.
+Compose-core builds the image, smokes it, runs the few tests that need the
+image (#2790) and then its host-side container tests. It runs for what it can
+observe (``compose_inputs``, #2800): the image's inputs (``src/``, packaging,
+locks and ``deploy/``, which the rules below already send to every group),
+whatever the development ``tests`` service bind-mounts into the image, every
+checkout file the compose-core job's commands in ci.yml name, and the test
+modules, sibling files and checkout paths those host-side tests import or
+name. The mounts are read from the Compose file and the commands from ci.yml,
+so neither list can drift. Other test, tool, script and documentation changes
+skip compose-core; any doubt runs it.
 
 Browser tests render templates and import application forms, views and helpers
 directly. An application Python change therefore skips the browser engines
@@ -35,6 +37,7 @@ so it cannot drift from the tests.
 
 import argparse
 import ast
+import errno
 import re
 import subprocess
 import sys
@@ -76,49 +79,53 @@ DATABASE_INPUTS = (
     "tools/release_tags.py",
 )
 
+DOCUMENTATION = (
+    "docs/*",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "LICENSE",
+    ".pymarkdown.json",
+    "scripts/*/README.md",
+)
+
 # Ordered (patterns, groups) rules; the first matching rule wins. A path that
-# matches none of them runs every group. Any path under a compose mount also
-# runs compose-core (see classify).
+# matches none of them runs every group. A path compose-core observes also
+# runs it (``compose_inputs``; see classify).
 RULES = (
     # Documentation needs only validate, which then runs the complete
     # non-database suite (traceability and documentation contracts), plus
-    # compose-core when the tests service mounts it. README.md is not here:
+    # compose-core for what the image's tests read. README.md is not here:
     # the application image and package metadata include it.
-    (
-        (
-            "docs/*",
-            "AGENTS.md",
-            "CLAUDE.md",
-            "LICENSE",
-            ".pymarkdown.json",
-            "scripts/*/README.md",
-        ),
-        frozenset(),
-    ),
+    (DOCUMENTATION, frozenset()),
     # Templates: the browser engines exercise them, compose-core builds them
     # into the image, and many database tests render pages and mail from
     # them. Only the operational bootstrap scenarios do not depend on markup.
     (("src/*/templates/*",), frozenset({"postgresql", "browser", "compose"})),
     # Static assets are served to browsers, never rendered by a database test.
     (("src/*/static/*",), frozenset({"browser", "compose"})),
-    # Browser-only and database-only tests are mounted into the tests
-    # service, like all of tests/, so they keep the container groups.
+    # Browser-only and database-only tests keep the operational scenarios,
+    # as before #2800, which only narrowed compose-core.
     (
         ("tests/stewardship/browser/*",),
-        frozenset({"browser", "compose", "operational"}),
+        frozenset({"browser", "operational"}),
     ),
     (
         ("tests/stewardship/database/*",),
-        frozenset({"postgresql", "compose", "operational"}),
+        frozenset({"postgresql", "operational"}),
     ),
-    # Non-stewardship tools, wrappers and their tests: the tests service
-    # mounts them (the container groups); validate's complete non-database
-    # suite covers them on the host.
+    # Non-stewardship tools, wrappers and their tests: validate's complete
+    # non-database suite covers them on the host; the operational scenarios
+    # keep them, as before #2800.
     (
         ("tools/*", "scripts/*", "tests/test_*.py"),
-        frozenset({"compose", "operational"}),
+        frozenset({"operational"}),
     ),
 )
+
+# Test modules and helpers reach compose-core only through compose_inputs
+# (#2800). Fixtures stay with it: its host-side tests read them by name.
+TEST_TREE = ("tests/*",)
+TEST_FIXTURES = ("tests/stewardship/fixtures/*",)
 
 # Application Python, and stewardship test modules and helpers, outside the
 # browser tests' reach skip only the engines. (The browser and database test
@@ -152,6 +159,8 @@ BROWSER_EXCLUDED = ("src/parishkit/sync",)
 DOTTED = re.compile(r"(?:parishkit|tests)(?:\.\w+)+")
 
 COMPOSE_DEVELOPMENT = Path("deploy/stewardship/compose.development.yaml")
+WORKFLOW = Path(".github/workflows/ci.yml")
+COMPOSE_JOB = "stewardship-compose-core"
 
 # A git query that runs longer than this is abandoned (and logged), which
 # runs every group.
@@ -206,6 +215,26 @@ def _imported_names(path, root):
     return names
 
 
+def import_closure(root, start, prefixes):
+    """Return the files reachable from ``start`` through imports of modules
+    whose dotted names begin with ``prefixes``, ``start`` included.
+
+    Raises OSError, SyntaxError, UnicodeDecodeError or ValueError when a file
+    cannot be read or parsed; callers turn that into "run the group".
+    """
+    pending = list(start)
+    seen = set()
+    while pending:
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        for name in _imported_names(path, root):
+            if name.startswith(prefixes):
+                pending.extend(_module_files(root, name))
+    return seen
+
+
 def browser_modules(root):
     """Return repository-relative Python files the browser tests can reach.
 
@@ -214,26 +243,35 @@ def browser_modules(root):
     nothing"); None makes every application Python change run the browser
     engines.
     """
-    pending = [
+    start = [
         path
         for pattern in BROWSER_ROOTS
         for path in root.glob(pattern)
         if "node_modules" not in path.parts
         and not any(path.relative_to(root).is_relative_to(x) for x in BROWSER_EXCLUDED)
     ]
-    seen = set()
     try:
-        while pending:
-            path = pending.pop()
-            if path in seen:
-                continue
-            seen.add(path)
-            for name in _imported_names(path, root):
-                if name.startswith(("parishkit", "tests")):
-                    pending.extend(_module_files(root, name))
+        seen = import_closure(root, start, ("parishkit", "tests"))
     except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
         return None
     return frozenset(path.relative_to(root).as_posix() for path in seen) or None
+
+
+def _probe(check, path):
+    """Run ``check`` (Path.exists or Path.is_file) on a candidate path; a
+    name too long to exist counts as absent.
+
+    Linux refuses to stat a name over NAME_MAX bytes (ENAMETOOLONG), which a
+    long string constant such as an SQL statement or a ``python -c`` script
+    becomes when tried as a file name; macOS reports such a name missing.
+    Any other error still propagates, so its caller runs compose-core.
+    """
+    try:
+        return check(path)
+    except OSError as error:
+        if error.errno == errno.ENAMETOOLONG:
+            return False
+        raise
 
 
 def compose_mounts(root):
@@ -264,9 +302,124 @@ def compose_mounts(root):
     return tuple(mounts) or None
 
 
-def _mounted(path, mounts):
-    """Whether a path is a mounted file or lies under a mounted directory."""
-    return any(path == mount or path.startswith(f"{mount}/") for mount in mounts)
+def compose_job_files(root):
+    """Return the checkout files the compose-core job's commands name.
+
+    Each whitespace-separated word of each ``run`` step in ci.yml's
+    compose-core job that names an existing file counts: its test files, the
+    CI helpers it runs and the Compose files it builds from. A pytest node ID
+    counts by its file. Returns None when the workflow cannot be read or the
+    job names no test file, which makes compose-core run for every change.
+    """
+    try:
+        document = yaml.safe_load((root / WORKFLOW).read_text())
+        steps = document["jobs"][COMPOSE_JOB]["steps"]
+        words = [
+            word.strip("\"'").split("::", 1)[0]
+            for step in steps
+            for word in str(step.get("run", "")).split()
+        ]
+        files = {
+            word
+            for word in words
+            if word
+            and not PurePosixPath(word).is_absolute()
+            and ".." not in PurePosixPath(word).parts
+            and _probe(Path.is_file, root / word)
+        }
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError):
+        return None
+    if not any(_matches(word, ("tests/*.py",)) for word in files):
+        return None
+    return frozenset(files)
+
+
+def _joined_strings(tree):
+    """Yield each string constant, and each ``a / "b" / "c"`` chain's
+    trailing string pieces joined as ``"b/c"``.
+
+    Only a whole chain is joined (never its inner ``a / "b"``), so
+    ``ROOT / "tools" / "x.sh"`` yields "tools/x.sh" but not "tools".
+    """
+    inner = {
+        id(node.left)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.value
+        elif (
+            isinstance(node, ast.BinOp)
+            and isinstance(node.op, ast.Div)
+            and id(node) not in inner
+        ):
+            pieces = []
+            while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+                right = node.right
+                if not isinstance(right, ast.Constant) or not isinstance(
+                    right.value, str
+                ):
+                    break
+                pieces.insert(0, right.value)
+                node = node.left
+            if len(pieces) > 1:
+                yield "/".join(pieces)
+
+
+def _references(path, root):
+    """List checkout paths one test module names in string constants.
+
+    Host-side container tests run sibling scripts and read sibling data
+    (``Path(__file__).with_name("probe.py")``) and checkout files
+    (``ROOT / "tools/stewardship-ops/pk-inspect"``, or the same path in
+    pieces). A string without a slash counts when it names a file beside the
+    module; one with a slash counts when it names an existing checkout file
+    or directory. A path assembled any other way (a variable piece, an
+    f-string) is missed; a full run before each release catches that.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    found = set()
+    for value in _joined_strings(tree):
+        value = value.split("::", 1)[0]
+        pure = PurePosixPath(value)
+        if not value or "\n" in value or pure.is_absolute() or ".." in pure.parts:
+            continue
+        if "/" in value:
+            if _probe(Path.exists, root / value):
+                found.add(pure.as_posix())
+        elif _probe(Path.is_file, path.parent / value):
+            found.add((path.parent / value).relative_to(root).as_posix())
+    return found
+
+
+def compose_inputs(root):
+    """Return the checkout paths (files, or directories as prefixes) whose
+    change compose-core can observe beyond the image inputs the rules send it.
+
+    That is the ``tests`` service's mounts (what the in-image tests read),
+    the files the compose-core job's commands name, and the test modules
+    those host-side tests import with the sibling files and checkout paths
+    they name. Returns None when any part cannot be read, which makes
+    compose-core run for every change.
+    """
+    mounts = compose_mounts(root)
+    named = compose_job_files(root)
+    if mounts is None or named is None:
+        return None
+    start = [root / name for name in named if _matches(name, ("tests/*.py",))]
+    try:
+        modules = import_closure(root, start, ("tests",))
+        references = set().union(*(_references(path, root) for path in modules))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+    files = {path.relative_to(root).as_posix() for path in modules}
+    return frozenset({*mounts, *named, *files, *references})
+
+
+def _mounted(path, inputs):
+    """Whether a path is an input file or lies under an input directory."""
+    return any(path == item or path.startswith(f"{item}/") for item in inputs)
 
 
 def needs(path, reachable):
@@ -278,18 +431,21 @@ def needs(path, reachable):
         if _matches(path, patterns):
             return groups | extra
     if _matches(path, APPLICATION_PYTHON):
-        if reachable is None or path in reachable:
-            return EVERY
-        return EVERY - {"browser"}
+        groups = EVERY
+        if reachable is not None and path not in reachable:
+            groups -= {"browser"}
+        if _matches(path, TEST_TREE) and not _matches(path, TEST_FIXTURES):
+            groups -= {"compose"}
+        return groups
     return EVERY
 
 
-def classify(paths, reachable=None, mounts=None):
+def classify(paths, reachable=None, inputs=None):
     """Return ``{group: must_run}`` for one change's paths.
 
     ``reachable`` is the browser tests' module closure (``browser_modules``);
     without it every application Python change runs the browser engines.
-    ``mounts`` are the tests service's bind mounts (``compose_mounts``); any
+    ``inputs`` are the paths compose-core observes (``compose_inputs``); any
     changed path under one runs compose-core, and without them compose-core
     always runs. An empty change set runs everything: a diff that lists
     nothing is more likely a checkout problem than a no-op change.
@@ -298,7 +454,7 @@ def classify(paths, reachable=None, mounts=None):
     if not paths:
         return dict.fromkeys(GROUPS, True)
     required = set().union(*(needs(path, reachable) for path in paths))
-    if mounts is None or any(_mounted(path, mounts) for path in paths):
+    if inputs is None or any(_mounted(path, inputs) for path in paths):
         required.add("compose")
     return {group: group in required for group in GROUPS}
 
@@ -408,16 +564,25 @@ def decide_paths(paths, root):
     tools/ci/affected.py calls this with the paths that can affect
     Stewardship (#2207), so both callers share one decision.
     """
-    mounts = compose_mounts(root)
+    inputs = compose_inputs(root)
+    if inputs is not None:
+        # A deleted or renamed file a compose-core test still names is no
+        # longer found in this tree, so any deleted path but documentation
+        # runs compose-core.
+        inputs |= {
+            path
+            for path in paths
+            if not (root / path).exists() and not _matches(path, DOCUMENTATION)
+        }
     # Parsing the application takes a few seconds; only Python needs it.
     if not any(_matches(path, APPLICATION_PYTHON) for path in paths):
-        return classify(paths, mounts=mounts)
+        return classify(paths, inputs=inputs)
     reachable = browser_modules(root)
     if reachable is not None:
         # A deleted module's former importers cannot be traced in this tree,
         # so a deleted application module runs the browser engines too.
         reachable |= {path for path in paths if not (root / path).exists()}
-    return classify(paths, reachable, mounts)
+    return classify(paths, reachable, inputs)
 
 
 def main(argv=None):

@@ -253,11 +253,16 @@ jobs:
         if: ${{ steps.paths.outputs.postgresql == 'false' && steps.paths.outputs.stewardship != 'false' }}
         run: python -m pytest tests --ds=parishkit.stewardship.settings.test -p no:cacheprovider -q
 
+      # Django's system checks (warnings fail too) and pending migrations, on
+      # every Stewardship change: compose-core repeats both inside the image,
+      # but runs only for what the image can show (#2800).
       - name: Migration drift
         if: ${{ steps.paths.outputs.stewardship != 'false' }}
         env:
           DJANGO_SETTINGS_MODULE: parishkit.stewardship.settings.test
-        run: python -m django makemigrations --check --dry-run
+        run: |
+          python -m django check --fail-level WARNING
+          python -m django makemigrations --check --dry-run
 
   # Sync's tests (#2207) run in their own process under Sync's settings,
   # which tests/conftest.py limits to tests/sync and the shared tests Sync
