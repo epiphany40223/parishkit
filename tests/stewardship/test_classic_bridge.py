@@ -20,6 +20,7 @@ from parishkit.stewardship.web import buttons
 from parishkit.stewardship.web import design_tokens as tokens
 
 from .test_button_guard import TEMPLATES
+from .test_converted_pages import CONVERTED, NEW_BASES
 from .test_design_tokens import MARKS_ON, TEXT_ON, contrast
 from .test_stewardship_accent import (
     ACCENT,
@@ -310,21 +311,25 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
 SHELL = read(Path(parishkit.ui.__file__).parent / "static/parishkit/shell.css")
 # A Django template tag or variable inside an attribute's value.
 TEMPLATE_TAG = re.compile(r"{%.*?%}|{{.*?}}", re.S)
-ADMIN_BASES = {"admin-page.html", "admin-shell.html"}
+# The templates that are not classic: the Admin shell, the new bases and the
+# pages on them. A converted page (such as #2633's Family refusals) uses the
+# family layer's own classes, some of which shell.css also names (.icon).
+NOT_CLASSIC = {"admin-shell.html"} | NEW_BASES | set(CONVERTED)
 
 
 def test_the_shared_shell_names_no_classic_class():
     """The shared shell (parishkit/shell.css, #2627) stands round a classic
     body: no class it styles is one ui-v1.css styles, and no classic template
     puts one of its classes on an element, so none of its rules reaches a
-    classic page's markup and the page keeps its look."""
+    classic page's markup and the page keeps its look. Converted pages are
+    not classic: they share the family layer's classes with the shell."""
     shell = class_names(SHELL)
     assert {"shell", "sidebar", "topbar", "sidebar-brand", "pk-skip-link"} <= shell
     assert shell & class_names(CLASSIC) == set()
     carried = {
-        (path.name, name)
+        (str(path.relative_to(TEMPLATES)), name)
         for path in TEMPLATES.rglob("*.html")
-        if path.name not in ADMIN_BASES
+        if str(path.relative_to(TEMPLATES)) not in NOT_CLASSIC
         for value in re.findall(r'class="([^"]*)"', path.read_text(encoding="utf-8"))
         for name in template_classes(value)
         if name in shell
