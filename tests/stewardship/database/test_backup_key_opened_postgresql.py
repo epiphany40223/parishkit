@@ -1,8 +1,8 @@
 """Confirming a backup key change's proof (#2637).
 
 An Administrator who opened the newest backup with the kept private key
-says so on the **Backup encryption key** page (or with ``pk-admin
-integration backup-key confirm-opened``): every key change up to that backup
+says so on the **Backup encryption key** page (or posts that page's form
+with ``pk-admin post``): every key change up to that backup
 then stops counting, whatever key it switched to, its incident resolves at
 the next collection, silently, and is not opened again for those changes; a
 later change opens a new episode.
@@ -30,7 +30,6 @@ from parishkit.stewardship.jobs.operational_models import (
     OperationalNotice,
 )
 
-from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in
 from .test_background_grants_postgresql import task_login
 from .test_backup_key_postgresql import URL, field
@@ -237,71 +236,43 @@ def test_only_an_administrator_confirms(auth_service, google, role):
     assert opened_events() == []
 
 
-COMMAND_EVENT = "admin_cmd_integration_backup_key_confirm_opened"
-
-
-@pytest.fixture
-def admin(auth_service, google, monkeypatch):
-    """Commands over the authentication service the pages run on (no mail)."""
-    return runner(auth_service, monkeypatch)
-
-
-def confirm_cli(admin, secret, fingerprint):
-    """Run ``integration backup-key confirm-opened --fingerprint FP``."""
-    return admin(
-        "integration",
-        "backup-key",
-        "confirm-opened",
-        "--fingerprint",
-        fingerprint,
-        secret=secret,
-    )
-
-
-def test_pk_admin_confirms_as_the_page_does(admin):
-    """The newest backup's key is confirmed with both events; another key,
-    or a second confirmation, records nothing."""
+def test_pk_admin_confirms_through_the_pages_form(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """``pk-admin post integration_settings --arg target=backup_key --form
+    backup-key-opened`` records the newest backup's key as the page does;
+    the same form again records nothing more; a read-only session is
+    refused (#2780)."""
+    from .admin_cli_helpers.generic import form, generic
     from .automation_builders import paired
 
-    _, secret, _ = paired(admin.service)
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _, secret, _ = paired(auth_service)
+    _, reader, _ = paired(auth_service, scope="read-only")
     newest = changed()
     observe()
     assert key_episode() is not None
-    code, document, _ = confirm_cli(admin, secret, LATER)
-    assert code == 0, document
-    assert document["result"] == {
-        "fingerprint": LATER,
-        "backup": None,
-        "recorded": False,
-    }
+    code, page, _ = run(
+        "get", "integration_settings", "target=backup_key", secret=secret
+    )
+    assert code == 0, page
+    opened = form(page, "backup-key-opened")
+    assert opened["hidden"]["backup"] == str(newest.pk)
+    saved = run.save(page, "backup-key")
+    code, refused, _ = run(
+        "post", "--from", saved, "--form", "backup-key-opened", secret=reader
+    )
+    assert code == 1 and refused["error"]["code"] == "denied"
     assert opened_events() == []
-    code, document, _ = confirm_cli(admin, secret, NEW)
-    assert code == 0, document
-    assert document["result"] == {
-        "fingerprint": NEW,
-        "backup": str(newest.pk),
-        "recorded": True,
-    }
+    code, landed, _ = run(
+        "post", "--from", saved, "--form", "backup-key-opened", secret=secret
+    )
+    assert code == 0, landed
     assert opened_events() == [newest.pk]
-    assert AuditEvent.objects.filter(event_type=COMMAND_EVENT).count() == 1
-    code, document, _ = confirm_cli(admin, secret, NEW)
-    assert code == 0 and document["result"]["recorded"] is False
-    assert AuditEvent.objects.filter(event_type=COMMAND_EVENT).count() == 1
+    code, again, _ = run(
+        "post", "--from", saved, "--form", "backup-key-opened", secret=secret
+    )
+    assert code == 0, again
+    assert opened_events() == [newest.pk]
     observe()
     assert key_episode() is None and phases() == ["opened"]
-
-
-def test_pk_admin_refuses_readers(admin, monkeypatch):
-    """A read-only session and Staff are denied; nothing is recorded."""
-    from .automation_builders import as_staff, paired
-
-    changed()
-    _, reader, _ = paired(admin.service, scope="read-only")
-    code, document, _ = confirm_cli(admin, reader, NEW)
-    assert code == 1 and document["error"]["code"] == "denied"
-    _, staff, _ = paired(admin.service)
-    as_staff(monkeypatch)
-    code, document, _ = confirm_cli(admin, staff, NEW)
-    assert code == 1 and document["error"]["code"] == "denied"
-    assert opened_events() == []
-    assert not AuditEvent.objects.filter(event_type=COMMAND_EVENT).exists()

@@ -20,7 +20,6 @@ from parishkit.stewardship import (
     admin_followup,
     admin_go_live,
     admin_history,
-    admin_hosted_files,
     admin_integration_changes,
     admin_integration_keys,
     admin_pledges,
@@ -29,7 +28,6 @@ from parishkit.stewardship import (
     admin_tests,
     admin_worklists,
     mail_halt_clear,
-    system_health,
 )
 from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts.policy import Capability
@@ -37,10 +35,6 @@ from parishkit.stewardship.accounts.policy import Capability
 # Each prompting command whose handler checks the role itself, and the
 # capability it checks (None: ``CONFIGURE``, an Administrator's).
 ROLE_FIRST = {
-    "system backup-now": None,
-    "system debug-off": None,
-    "system refresh-accept": None,
-    "system debug-allow": None,
     # Clear the halt's confirmation (ADM-13 PR 4a): before the token is read.
     "system mail-clear": None,
     "config request cancel": None,
@@ -73,8 +67,6 @@ ROLE_FIRST = {
     "send stop-confirm": None,
     # The Mail queue's Send to the rest confirm (#2546).
     "send rest-confirm": None,
-    # The Email Ministry leaders Apply (#1622); its --confirm path.
-    "users email-leaders": Capability.MANAGE_USERS,
     # The Go live page's prompting actions (PR 12, #1809).
     "go-live start": None,
     "go-live refresh-again": None,
@@ -99,7 +91,6 @@ STAFF_MAY = {
 # Prompting commands whose first step is their page's own admitting read
 # (it checks the role before it reads anything), with that read.
 ADMITTING_READ = {
-    "files delete": (admin_hosted_files, "preview_deletion", {"file_id": ["a"]}),
     "history confirm": (admin_history, "pending_replacement", {"token": "-"}),
     # The page's own admission, which admits a leader of any Ministry.
     "followup bulk": (admin_followup, "admit_followup", {}),
@@ -129,10 +120,6 @@ LATER = (
     (admin_cli, "_input"),
     (admin_cli, "_request_key"),
     (admin_cli, "confirm"),
-    (system_health, "backup_preview_lines"),
-    (system_health, "debug_off_preview_lines"),
-    (system_health, "debug_allow_preview_lines"),
-    (system_health, "accept_prompt_lines"),
     (mail_halt_clear, "clear_prompt_lines"),
     (admin_tests, "unknown_outcome"),
     (admin_tests, "families_count"),

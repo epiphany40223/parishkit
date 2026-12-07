@@ -602,12 +602,8 @@ def read_families(address, actor_id, *, codes=False):
     return tuple(parts)
 
 
-def record_family_views(timeline, actor_id, *, printed=None):
+def record_family_views(timeline, actor_id):
     """Record a ``family_timeline_viewed`` for each Family the page showed.
-
-    ``printed``, for the command line, is the DUIDs of the Families whose
-    lines it prints: it shows no Family summary, so a Family none of whose
-    lines pass the filters was not looked at and is not recorded.
 
     A shown Family's panel and lines are what its own Timeline shows (its
     code included), so each is recorded as that page records a view: the
@@ -620,7 +616,7 @@ def record_family_views(timeline, actor_id, *, printed=None):
     from parishkit.stewardship.audit.services import record_action
 
     for part in timeline.families:
-        if part.state == "shown" and (printed is None or part.duid in printed):
+        if part.state == "shown":
             record_action(
                 Action.FAMILY_TIMELINE_VIEWED,
                 actor_kind=ActorKind.PORTAL_USER,

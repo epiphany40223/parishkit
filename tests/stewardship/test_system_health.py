@@ -40,7 +40,6 @@ from parishkit.stewardship.system_health import (
     DropAcceptanceStatus,
     DropCount,
     Problem,
-    RefreshAcceptPreview,
     Subject,
     SystemHealth,
     Unrecorded,
@@ -299,56 +298,6 @@ def section(body, marker):
     the section it opens."""
     start = body.index(marker)
     return body[start : body.index("</section>", start)]
-
-
-def test_the_document_holds_states_counts_and_instants_only():
-    """No translated text, names or messages: the projection is plain values."""
-    document = health(
-        problems=(
-            Problem("sender_halted", (Subject("mail-dispatch", "main"),), at=NOW),
-        ),
-        refused_at=NOW,
-        refused_counts=(DropCount("family", 1084, 612, 25, True),),
-        offsite=SimpleNamespace(
-            kind="failed", message="Translated text", at=NOW, last_copy_at=None
-        ),
-    ).to_document()
-    assert document["problems"] == [
-        {
-            "kind": "sender_halted",
-            "severity": "error",
-            "tiles": ["mail"],
-            "subjects": [
-                {"service": "mail-dispatch", "process": "main", "target": None}
-            ],
-            "at": NOW.isoformat(),
-            "count": 0,
-            "message_id": None,
-        }
-    ]
-    assert document["refused_counts"][0] == {
-        "measure": "family",
-        "before": 1084,
-        "after": 612,
-        "limit_percent": 25,
-        "failed": True,
-    }
-    assert document["offsite"] == {
-        "state": "failed",
-        "at": NOW.isoformat(),
-        "last_copy_at": None,
-    }
-    assert document["refresh"]["full_succeeded_at"] == NOW.isoformat()
-    assert "Translated text" not in str(document)
-    assert health().to_document()["offsite"] == {"state": "unset"}
-    assert health().to_document()["debug_switch"] is None
-    # The newest debug-off switch's times and who cleared it, never who set it.
-    switch = DebugSwitchStatus(set_at=NOW, cleared_at=None, cleared_by=None)
-    assert health(debug_switch=switch).to_document()["debug_switch"] == {
-        "set_at": NOW.isoformat(),
-        "cleared_at": None,
-        "cleared_by": None,
-    }
 
 
 def test_every_problem_kind_has_one_home_tile_and_a_severity():
@@ -1570,55 +1519,6 @@ def test_how_far_a_count_fell_is_rounded_up():
     assert DropCount("family", 1000, 1200, 25, False).fell_percent is None
     assert DropCount("family", None, 10, 25, False).fell_percent is None
     assert DropCount("family", 0, 0, 25, True).fell_percent is None
-
-
-def test_the_acceptance_document_never_names_who_gave_it():
-    """The id, times and whether it is live; who accepted is the page's."""
-    document = health(refused_counts=FAILED, drop_acceptance=accepted()).to_document()
-    assert document["drop_acceptance"] == {
-        "id": str(ACCEPTANCE),
-        "created_at": NOW.isoformat(),
-        "expires_at": (NOW + timedelta(hours=24)).isoformat(),
-        "live": True,
-    }
-    assert health().to_document()["drop_acceptance"] is None
-
-
-def test_the_preview_document_holds_counts_example_duids_and_the_binding_only():
-    """``system refresh-accept-preview`` prints counts and example Family
-    DUIDs (PR 5c), never names."""
-    attempt = uuid4()
-    document = RefreshAcceptPreview(
-        attempt_id=attempt,
-        refused_at=NOW.isoformat(),
-        counts=[
-            {
-                "measure": "family",
-                "before": 1084,
-                "after": 612,
-                "limit_percent": 25,
-                "failed": True,
-            }
-        ],
-        examples={"family": [101, 102]},
-        preview={"token": "signed"},
-    ).to_document()
-    assert set(document) == {
-        "attempt_id",
-        "refused_at",
-        "counts",
-        "examples",
-        "preview",
-    }
-    assert document["examples"] == {"family": [101, 102]}
-    assert document["attempt_id"] == str(attempt)
-    assert set(document["counts"][0]) == {
-        "measure",
-        "before",
-        "after",
-        "limit_percent",
-        "failed",
-    }
 
 
 def test_accept_this_change_once_is_offered_for_an_open_refusal():
@@ -3361,19 +3261,6 @@ def test_when_a_failed_request_clears(status, backup_after, listed):
     backup_at = NOW + timedelta(hours=1) if backup_after else NOW - timedelta(hours=1)
     found = problems(backup_request=failed_request(status), backup_at=backup_at)
     assert found == (["backup_request_failed"] if listed else []), status
-
-
-def test_a_watch_stops_when_only_problems_waiting_cannot_clear_remain():
-    """``system health --watch`` ends with only off-site copies not set up or
-    a failed request left, and keeps watching while anything else holds."""
-    from parishkit.stewardship.system_health import WAIT_CANNOT_CLEAR
-
-    assert {"offsite_missing", "backup_request_failed"} == WAIT_CANNOT_CLEAR
-    assert health().terminal
-    stuck = (Problem("offsite_missing"), request_problem("not_picked_up"))
-    assert health(problems=stuck).terminal
-    for other in (Problem("backup_rpo_breach", at=NOW), Problem("backup_key_mismatch")):
-        assert not health(problems=(*stuck, other)).terminal, other.kind
 
 
 def test_waiting_to_retry_counts_sent_mails_family_group():

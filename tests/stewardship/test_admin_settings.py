@@ -1,8 +1,9 @@
-"""``parish show``, ``ministries list``, ``branding show``, ``campaign shares``.
+"""``campaign shares``: Share options' read.
 
-Pure tests: the golden documents, built through the projections the
-commands use from stand-ins for the pages' own reads; the catalog entries;
-the ledger; and usage errors. The commands against a real database are in
+Pure tests: the golden document, built through the projection the command
+uses from stand-ins for the page's own reads; the catalog entry; and usage
+errors. Parish settings, Ministries and Parish logos are read with
+``pk-admin get`` (#2780); the command against a real database is in
 database/test_admin_settings_cli_postgresql.py.
 """
 
@@ -18,44 +19,11 @@ from parishkit.stewardship import admin_cli, admin_settings
 from .admin_cli_helpers.reads import FORBIDDEN, members
 
 CAMPAIGN = UUID("00000000-0000-4000-8000-000000000081")
-SNAPSHOT = UUID("00000000-0000-4000-8000-000000000082")
 OPTION = "00000000-0000-4000-8000-000000000083"
 OTHER_OPTION = "00000000-0000-4000-8000-000000000084"
 VERSION = "b" * 64
-# Each command's member names at any depth: exactly what it may print.
-# ``phone`` is the parish's public telephone and ``duid`` a Ministry's, never
-# a Family's, so each is allowed past the personal-data pattern for its
-# command alone.
+# The command's member names at any depth: exactly what it may print.
 ALLOWED = {
-    "parish show": {
-        "version",
-        "parish",
-        "name",
-        "website",
-        "timezone",
-        "phone",
-        "online_giving_url",
-        "date_format",
-    },
-    "ministries list": {
-        "version",
-        "campaign_id",
-        "snapshot_id",
-        "ministries",
-        "duid",
-        "name",
-        "included",
-    },
-    "branding show": {
-        "version",
-        "logos",
-        "slot",
-        "id",
-        "width",
-        "height",
-        "size",
-        "sha256",
-    },
     "campaign shares": {
         "version",
         "campaign_id",
@@ -69,13 +37,12 @@ ALLOWED = {
         "free_text",
     },
 }
-PUBLIC = {"parish show": {"phone"}, "ministries list": {"duid"}}
 
 
 def check_members(command, document):
     """The document's members are exactly the allowlist, none personal."""
     assert set(members(document)) == ALLOWED[command]
-    for name in ALLOWED[command] - PUBLIC.get(command, set()):
+    for name in ALLOWED[command]:
         assert FORBIDDEN.search(name) is None, (command, name)
 
 
@@ -87,57 +54,6 @@ def configuration(document=None, current=None):
             digest=VERSION, canonical_document=document
         ),
     )
-
-
-def test_parish_show_is_its_golden_projection():
-    """The editor's fields, with the date format's default and no giving URL."""
-    document = {
-        "sections": {
-            "parish": [
-                {
-                    "id": "parish",
-                    "values": {
-                        "name": "St. Example",
-                        "website": "https://example.org/",
-                        "timezone": "America/New_York",
-                        "phone": "+12125551234",
-                        # Kept for branding, never printed.
-                        "large_logo_id": "x",
-                    },
-                }
-            ]
-        }
-    }
-    result = admin_settings.parish_model(configuration(document)).to_document()
-    assert result == {
-        "version": VERSION,
-        "parish": {
-            "name": "St. Example",
-            "website": "https://example.org/",
-            "timezone": "America/New_York",
-            "phone": "+12125551234",
-            "online_giving_url": None,
-            "date_format": "us_long",
-        },
-    }
-    check_members("parish show", result)
-
-
-def test_ministries_list_is_its_golden_projection():
-    """Every catalog row in the page's order; no ``active`` (#1267)."""
-    catalog = [
-        {"duid": 7, "name": "Choir", "included": True},
-        {"duid": 3, "name": "Ushers", "included": False},
-    ]
-    state = (configuration(current=CAMPAIGN), SimpleNamespace(snapshot_id=SNAPSHOT))
-    result = admin_settings.ministry_model((*state, catalog, None)).to_document()
-    assert result == {
-        "version": VERSION,
-        "campaign_id": str(CAMPAIGN),
-        "snapshot_id": str(SNAPSHOT),
-        "ministries": catalog,
-    }
-    check_members("ministries list", result)
 
 
 def test_campaign_shares_is_its_golden_projection():
@@ -195,53 +111,9 @@ def test_campaign_shares_is_its_golden_projection():
     assert not live.editable and live.short_names_editable
 
 
-def test_branding_show_is_its_golden_projection():
-    """The parish record's logos in slot order; a missing asset is left out,
-    as the page draws only the logos whose rows exist."""
-    ids = {slot: UUID(int=index + 1) for index, slot in enumerate(("l", "m", "i", "f"))}
-    parish = SimpleNamespace(
-        large_logo_id=ids["l"],
-        menu_logo_id=ids["m"],
-        icon_logo_id=ids["i"],
-        favicon_id=ids["f"],
-    )
-
-    def asset(key, size):
-        """A stand-in ``BrandingAsset`` row."""
-        return SimpleNamespace(
-            pk=ids[key], width=size, height=size, size=size * 10, sha256="c" * 64
-        )
-
-    # Deliberately out of slot order, and without the menu logo.
-    assets = {row.pk: row for row in (asset("f", 32), asset("l", 512), asset("i", 64))}
-    result = admin_settings.branding_model(VERSION, parish, assets).to_document()
-    assert result == {
-        "version": VERSION,
-        "logos": [
-            {
-                "slot": slot,
-                "id": str(ids[key]),
-                "width": size,
-                "height": size,
-                "size": size * 10,
-                "sha256": "c" * 64,
-            }
-            for slot, key, size in (
-                ("favicon", "f", 32),
-                ("icon", "i", 64),
-                ("large", "l", 512),
-            )
-        ],
-    }
-    check_members("branding show", result)
-
-
 @pytest.mark.parametrize(
     "name,model,options",
     [
-        ("parish show", admin_settings.ParishShow, set()),
-        ("ministries list", admin_settings.MinistryList, set()),
-        ("branding show", admin_settings.BrandingShow, set()),
         ("campaign shares", admin_settings.CampaignShares, {"--campaign"}),
     ],
 )
@@ -261,9 +133,6 @@ def test_the_catalog_entries(name, model, options):
 @pytest.mark.parametrize(
     "argv",
     [
-        ["parish", "show", "extra"],
-        ["ministries", "list", "--campaign", OPTION],
-        ["branding", "show", "extra"],
         ["campaign", "shares", "--campaign", "not-a-uuid"],
     ],
 )

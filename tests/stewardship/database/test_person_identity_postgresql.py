@@ -5,8 +5,8 @@ and Members whose contacts hold one address) and
 ``stewardship_family_users_v1`` (the users whose address is a contact of one
 Family or its Members). These tests check what each returns and refuses,
 the file's DO block, the user Timeline's Family panel and merged lines, the
-Family Timeline's "People in this Family who are users", both pages'
-statement counts, and ``pk-admin users timeline``'s Family identifiers.
+Family Timeline's "People in this Family who are users" and both pages'
+statement counts.
 
 The source fixture (``response_builders.response_source``) gives Family 1 the
 Family contact ``family@example.org`` and its Member 3 the contact
@@ -33,7 +33,6 @@ from ..policy_factory import user
 from ..test_outbox_validation import rendering
 from .admin_cli_helpers.status import admin, one  # noqa: F401
 from .auth_builders import signed_in
-from .automation_builders import paired
 from .response_builders import activate_response_service
 from .test_outbox_postgresql import permit
 from .test_sent_mail_postgresql import call_as
@@ -340,57 +339,3 @@ def test_both_pages_read_a_fixed_number_of_statements(member, monkeypatch):
     for _ in range(5):
         AuditEvent.objects.create(event_type="family_login", actor_id=family)
     assert (statements(person), statements(household)) == before
-
-
-def test_users_timeline_prints_family_identifiers_only(
-    admin,  # noqa: F811
-    response_service,
-    google,
-):
-    """Families by DUID, record id and state, Family lines by DUID; the
-    Family's name and code appear nowhere, and only a Family whose lines it
-    printed is audited as viewed."""
-    from parishkit.stewardship.reports.timeline_views import read_identity
-
-    activate_response_service(response_service)
-    harness = admin
-    store = harness.service.store
-    convert(store)
-    # A Name unlike the Family's ("Example, Member"), which must not print.
-    add_rules(store, user(MEMBER, role="staff", name="Staff, Sam"))
-    record = user_id(store, MEMBER)
-    _, secret, _ = paired(harness.service, scope="read-only")
-    code, document = one(harness, "users", "timeline", "--user", record, secret=secret)
-    assert code == 0 and document["ok"], document
-    families = document["result"]["families"]
-    assert [(each["duid"], each["state"]) for each in families] == [(1, "shown")]
-    with transaction.atomic():
-        identity = read_identity(
-            FamilyCampaign.objects.get(pk=families[0]["family_id"]), codes=True
-        )
-    assert identity.name and identity.code
-    printed = str(document["result"])
-    assert identity.name not in printed and identity.code not in printed
-    lines = document["result"]["lines"]
-    assert any(line["family_duid"] == 1 for line in lines)
-    for line in lines:
-        assert line["family_duid"] in (None, 1) and "tag" not in line
-    # The Family lines it printed are audited as a view of that Family.
-    assert AuditEvent.objects.filter(
-        event_type="family_timeline_viewed", subject_id=families[0]["family_id"]
-    ).exists()
-    code, document = one(
-        harness, "users", "timeline", "--user", record, "--kind", "form", secret=secret
-    )
-    assert code == 0 and document["result"]["kind"] == "form", document
-    # Role changes print no Family line, so no Family view is recorded.
-    viewed = AuditEvent.objects.filter(event_type="family_timeline_viewed").count()
-    code, document = one(
-        harness, "users", "timeline", "--user", record, "--kind", "roles", secret=secret
-    )
-    assert code == 0 and document["ok"], document
-    assert not any(line["family_duid"] for line in document["result"]["lines"])
-    assert document["result"]["families"][0]["state"] == "shown"
-    assert (
-        AuditEvent.objects.filter(event_type="family_timeline_viewed").count() == viewed
-    )

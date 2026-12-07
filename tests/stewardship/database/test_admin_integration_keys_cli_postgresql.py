@@ -1,4 +1,4 @@
-"""``integration key status`` and Finish switching (ADM-11 PR 10).
+"""``integration key finish-switching`` (ADM-11 PR 10).
 
 Process admission is replaced by the test's own Django assembly; everything
 after it is the real command line on the restricted web login. The key is
@@ -50,11 +50,6 @@ pytestmark = pytest.mark.django_db(transaction=True)
 EVENT = "admin_cmd_integration_key_finish_switching"
 
 
-def status(admin, secret, *extra):
-    """Run ``integration key status parishsoft``."""
-    return admin("integration", "key", "status", "parishsoft", *extra, secret=secret)
-
-
 def preview(admin, secret, target="parishsoft"):
     """Run ``integration key finish-switching-preview``."""
     return admin(
@@ -96,22 +91,13 @@ def trail():
 
 
 def test_a_failed_switch_is_shown_reviewed_and_finished(keys):  # noqa: F811
-    """The status page's offer, the page's review of the switch, a prompt
+    """The page's review of the switch, a prompt
     naming only the setting, and the request with its trail; a repeat
     returns the same request and records nothing new. The key's save is
     forged with another organization (#1554), so the switch has a setting
     to name while nothing is loaded."""
     row = failed_switch(keys.working, organization="54321")
     _, secret, _ = paired(keys.service)
-    code, document, _ = status(keys, secret)
-    assert code == 0, document
-    assert document["result"] == {
-        "target": "parishsoft",
-        "request_id": str(row.pk),
-        "state": "applied",
-        "pending": False,
-        "selectable": True,
-    }
     count = ConfigurationChangeRequest.objects.count()
     code, document, _ = preview(keys, secret)
     assert code == 0, document
@@ -149,9 +135,7 @@ def test_a_failed_switch_is_shown_reviewed_and_finished(keys):  # noqa: F811
     assert code == 0 and not again["result"]["created"], again
     assert again["result"]["request"]["request_id"] == str(request_id)
     assert trail() == (1, 1, 1, 1)
-    # Switched: no longer offered, and nothing is left to review.
-    code, document, _ = status(keys, secret)
-    assert code == 0 and document["result"]["selectable"] is False
+    # Switched: nothing is left to review.
     code, document, _ = preview(keys, secret)
     assert code == 1
     refused(document, "not_available")
@@ -195,34 +179,16 @@ def test_an_altered_or_other_pages_token_is_invalid(keys):  # noqa: F811
 
 
 def test_nothing_to_switch_is_not_available(keys):  # noqa: F811
-    """No key change waits for a switch: no status of one's own, no review,
-    and a key change still running is pending, with no offer."""
+    """No key change waits for a switch: no review, and a key change still
+    running offers none either."""
     _, secret, row = paired(keys.service)
-    for code, document, _ in (status(keys, secret), preview(keys, secret)):
-        assert code == 1
-        refused(document, "not_available")
-    request_id = staged(row)
-    code, document, _ = status(keys, secret)
-    assert code == 0, document
-    assert document["result"]["request_id"] == str(request_id)
-    assert document["result"]["state"] == "staged"
-    assert document["result"]["pending"] and not document["result"]["selectable"]
     code, document, _ = preview(keys, secret)
     assert code == 1
     refused(document, "not_available")
-    # Another integration's, or an unknown, key change is the page's 404.
-    for target, wanted in (("slack", request_id), ("parishsoft", uuid4())):
-        code, document, _ = keys(
-            "integration",
-            "key",
-            "status",
-            target,
-            "--request-id",
-            str(wanted),
-            secret=secret,
-        )
-        assert code == 1
-        refused(document, "not_available")
+    staged(row)
+    code, document, _ = preview(keys, secret)
+    assert code == 1
+    refused(document, "not_available")
 
 
 def test_a_changed_loaded_organization_is_invalid(keys, monkeypatch):  # noqa: F811
@@ -245,22 +211,19 @@ def test_a_changed_loaded_organization_is_invalid(keys, monkeypatch):  # noqa: F
 
 
 def test_refused_sessions(keys, monkeypatch):  # noqa: F811
-    """A read-only session reads the status but cannot review or switch;
-    Staff is denied; an ended session is exit 5; nothing is recorded."""
+    """A read-only session cannot review or switch; Staff is denied; an
+    ended session is exit 5; nothing is recorded."""
     failed_switch(keys.working)
     _, secret, _ = paired(keys.service)
     code, document, _ = preview(keys, secret)
     token = document["result"]["preview"]["token"]
     _, reader, _ = paired(keys.service, scope="read-only")
-    code, document, _ = status(keys, reader)
-    assert code == 0 and document["result"]["selectable"]
     for code, document, _ in (preview(keys, reader), finish(keys, reader, token)):
         assert code == 1
         refused(document, "denied")
     _, ended, _ = paired(keys.service)
     revoke(keys.service, ended)
     for code, document, _ in (
-        status(keys, ended),
         preview(keys, ended),
         finish(keys, ended, token),
     ):
@@ -269,7 +232,6 @@ def test_refused_sessions(keys, monkeypatch):  # noqa: F811
     _, staff, _ = paired(keys.service)
     as_staff(monkeypatch)
     for code, document, _ in (
-        status(keys, staff),
         preview(keys, staff),
         finish(keys, staff, token),
     ):
@@ -286,39 +248,6 @@ def test_refused_sessions(keys, monkeypatch):  # noqa: F811
         refused(document, "denied")
         assert "This " not in stderr and "Type yes" not in stderr, stderr
     assert trail()[0] == 0
-
-
-def staged_by(actor_id, target="parishsoft"):
-    """Stage a synthetic key change (no key) for ``actor_id``; return its id."""
-    from datetime import timedelta
-
-    from django.utils import timezone
-
-    from parishkit.stewardship.accounts.secret_requests import stage_secret_request
-
-    request_id = uuid4()
-    stage_secret_request(
-        request_id=request_id,
-        target=target,
-        staging_reference=uuid4(),
-        actor_id=actor_id,
-        reauthenticated_at=timezone.now() - timedelta(minutes=1),
-        expires_at=timezone.now() + timedelta(minutes=10),
-        expected_fingerprint="a" * 64,
-        correlation_id=uuid4(),
-    )
-    return request_id
-
-
-def test_another_administrators_key_change_is_not_available(keys):  # noqa: F811
-    """Status reads only one's own key changes, latest or named."""
-    _, secret, _ = paired(keys.service)
-    other = staged_by(uuid4())
-    for extra in ((), ("--request-id", str(other))):
-        code, document, _ = status(keys, secret, *extra)
-        assert code == 1
-        refused(document, "not_available")
-        assert str(other) not in repr(document)
 
 
 def test_another_administrators_token_is_denied(keys):  # noqa: F811

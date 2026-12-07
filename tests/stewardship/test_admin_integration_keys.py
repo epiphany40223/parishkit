@@ -1,4 +1,4 @@
-"""``integration key status``, Finish switching and key replacement: pure tests.
+"""Finish switching and key replacement: pure tests.
 
 The catalog entries, the ledger, usage errors and the key line. The commands against a
 real database are in
@@ -16,7 +16,6 @@ from parishkit.stewardship.admin_integration_keys import (
     FinishConfirm,
     FinishPreview,
     KeyReplacement,
-    KeyStatus,
     ReplaceReview,
     key_text,
     replace_prompt_lines,
@@ -35,16 +34,13 @@ def test_the_targets_are_the_rotating_keys():
 
 
 def test_the_catalog_entries():
-    """Status is a read any session runs; the preview is full scope and
-    records nothing; the confirmation is fresh-gated, prompts and records
-    its own described event."""
+    """The preview is full scope and records nothing; the confirmation is
+    fresh-gated, prompts and records its own described event; ``integration
+    key status`` is retired (``pk-admin get integration_status``, #2780)."""
     entries = {entry["name"]: entry for entry in admin_cli.catalog()}
-    status = entries["integration key status"]
+    assert "integration key status" not in entries
     preview = entries["integration key finish-switching-preview"]
     finish = entries["integration key finish-switching"]
-    assert status["scope"] == "read_only" and status["watch"]
-    assert not status["changes_state"] and status["audit_event"] is None
-    assert not status["prompts"] and not status["fresh_gated"]
     assert preview["scope"] == "full" and not preview["changes_state"]
     assert preview["audit_event"] is None and not preview["prompts"]
     assert not preview["fresh_gated"] and not preview["expected_version"]
@@ -53,14 +49,11 @@ def test_the_catalog_entries():
     assert finish["audit_event"] == EVENT
     assert Action(EVENT) and EVENT in DESCRIPTIONS
     for entry, model in (
-        (status, KeyStatus),
         (preview, FinishPreview),
         (finish, FinishConfirm),
     ):
         assert entry["pr"] == 10
         assert entry["result_fields"] == list(model.field_names())
-    options = {option["name"]: option for option in status["options"]}
-    assert not options["--request-id"]["required"]
     options = {option["name"]: option for option in finish["options"]}
     assert options["--token"]["required"]
 
@@ -68,7 +61,7 @@ def test_the_catalog_entries():
 def test_no_document_names_a_fingerprint_or_key():
     """The results carry request ids, states and public settings only
     (``key_request_id`` is the key change's id, not the key)."""
-    for model in (KeyStatus, FinishPreview, FinishConfirm, KeyReplacement):
+    for model in (FinishPreview, FinishConfirm, KeyReplacement):
         for name in model.field_names():
             assert "fingerprint" not in name, name
             assert "key" not in name or name == "key_request_id", name
@@ -99,16 +92,9 @@ def test_the_replacement_catalog_entry():
     assert not {"--secret", "--key", "--secret-file"} & set(options)
 
 
-REQUEST = "0b9e1c4e-8a8e-4f43-9a51-3f6c1d2e7a10"
-
-
 @pytest.mark.parametrize(
     "argv",
     [
-        ["integration", "key", "status"],
-        ["integration", "key", "status", "backup"],
-        ["integration", "key", "status", "email"],
-        ["integration", "key", "status", "slack", "--request-id", "not-a-uuid"],
         ["integration", "key", "finish-switching-preview"],
         ["integration", "key", "finish-switching-preview", "backup"],
         ["integration", "key", "finish-switching", "slack"],
@@ -132,7 +118,7 @@ REQUEST = "0b9e1c4e-8a8e-4f43-9a51-3f6c1d2e7a10"
     ],
 )
 def test_malformed_commands_are_usage_errors(argv):
-    """No or a keyless integration, a malformed request id, no token, a key
+    """No or a keyless integration, no token, a key
     replacement without its version or key line, or with --changes -."""
     out = io.StringIO()
     code = admin_cli.main(
@@ -142,29 +128,6 @@ def test_malformed_commands_are_usage_errors(argv):
         stderr=out,
     )
     assert code == 2 and json.loads(out.getvalue())["error"]["code"] == "usage"
-
-
-def test_a_watch_keeps_following_the_first_key_change(monkeypatch):
-    """Without --request-id, the first read's key change is pinned, so a
-    watch never moves to a newer one that starts meanwhile."""
-    from argparse import Namespace
-    from uuid import UUID, uuid4
-
-    from parishkit.stewardship import admin_integration_keys
-
-    seen = []
-
-    def read(caller, runtime, target, request_id=None):
-        """Answer the latest key change, a new one on every call."""
-        seen.append(request_id)
-        return KeyStatus(target, str(uuid4()), "staged", True, False)
-
-    monkeypatch.setattr(admin_integration_keys, "read_key_status", read)
-    args = Namespace(target="slack", request_id=None)
-    first = admin_cli.integration_key_status(args, None, None, {"caller": None})
-    admin_cli.integration_key_status(args, None, None, {"caller": None})
-    assert seen == [None, UUID(first.request_id)]
-    assert args.request_id == UUID(first.request_id)
 
 
 def test_the_role_is_checked_before_any_lookup_or_prompt(monkeypatch):

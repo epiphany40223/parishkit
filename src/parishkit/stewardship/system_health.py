@@ -11,12 +11,10 @@ the newest backup and off-site copy, the waiting retries, the 24-hour send
 count (through its definer function) and the applied migrations. It never
 calls ParishSoft, Google or Slack.
 
-``SystemHealth`` is the read model; ``to_document()`` is its defined
-projection (states, counts, stored enumeration values and instants, never
-a name, an address, a reason someone typed or a translated label), which the
-``system health`` command will print. The page renders the same model in
-words. The actions (take a backup now, clear a halt, accept a large change,
-turn off debug logging) come with ADM-13 PR 3 to PR 6, each with its own
+``SystemHealth`` is the read model, which the page renders in words
+(``pk-admin get system_health`` reads that page, #2780). The actions
+(take a backup now, clear a halt, accept a large change, turn off debug
+logging) come with ADM-13 PR 3 to PR 6, each with its own
 service function here; Take a backup now (PR 3), Accept this change once
 (PR 5b) and Turn off debug logging (PR 6b) have landed, and share
 ``_record_action_row``. Allow debug logging again (PR 6c), Testing's clear of the
@@ -31,11 +29,10 @@ tiles the page shows.
 """
 
 import logging
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
 
-from .admin_reads import ReadModel, plain
 from .service_status import NOT_RUNNING_SECONDS
 
 # A process whose record is older than this is shown as not running.
@@ -170,13 +167,6 @@ UNLINKED_EVENTS = frozenset({"mail_provider_failed"})
 # these by their own sentence instead, with no link
 # (system-health-home-line.html), and its count line then links nothing.
 BLOCKS_PAGE = frozenset({"backup_key_unchecked"})
-# Problems a short watch cannot wait out, so ``system health --watch``
-# stops with them still listed (SystemHealth.terminal): off-site copies that
-# are not set up, which need an Administrator, and a requested backup that
-# failed, did not finish or was never picked up. The next nightly backup
-# clears a failed or unfinished request (``_request_failed``), hours away;
-# one never picked up needs the server operator or a newer request.
-WAIT_CANNOT_CLEAR = frozenset({"offsite_missing", "backup_request_failed"})
 # How bad each tile state is, for "worst of".
 RANK = {"working": 0, "warning": 1, "error": 2}
 
@@ -946,7 +936,7 @@ def find_problems(
 
 
 @dataclass(frozen=True)
-class SystemHealth(ReadModel):
+class SystemHealth:
     """Everything the System health page shows, read in one snapshot.
 
     ``refresh`` is the ``FullRefreshStatus`` Home and the refresh page show;
@@ -1003,61 +993,6 @@ class SystemHealth(ReadModel):
     # Last, with a default, so a model built before it existed still builds.
     drop_acceptance: object = None
     links_missing: bool = False
-
-    def to_document(self):
-        """The defined projection: states, counts and instants only.
-
-        The refresh and off-site outcomes are projected to their states and
-        times; their translated messages are not part of the document.
-        """
-        document = {}
-        for item in fields(self):
-            value = getattr(self, item.name)
-            if item.name == "refresh":
-                value = None if value is None else _refresh_document(value)
-            elif item.name == "offsite":
-                value = (
-                    {"state": "unset"}
-                    if value is None
-                    else {
-                        "state": value.kind,
-                        "at": value.at,
-                        "last_copy_at": value.last_copy_at,
-                    }
-                )
-            elif item.name == "incidents":
-                # A list of fixed members, not a mapping keyed by kind, so
-                # the document's member names never depend on the data.
-                value = [
-                    {"kind": kind, "since": since}
-                    for kind, since in sorted(value.items())
-                ]
-            elif item.name in {"backup_request", "debug_switch", "drop_acceptance"}:
-                value = None if value is None else _members(value)
-            elif item.name == "problems":
-                value = [
-                    {
-                        "kind": problem.kind,
-                        "severity": problem.severity,
-                        "tiles": list(problem.tiles),
-                        "subjects": [_members(subject) for subject in problem.subjects],
-                        "at": problem.at,
-                        "count": problem.count,
-                        "message_id": problem.message_id,
-                    }
-                    for problem in value
-                ]
-            elif item.name in {"processes", "refused_counts"}:
-                value = [_members(entry) for entry in value]
-            document[item.name] = plain(value)
-        return document
-
-    @property
-    def terminal(self):
-        """``system health --watch`` repeats until everything is working,
-        or only problems that waiting cannot clear remain
-        (``WAIT_CANNOT_CLEAR``)."""
-        return all(problem.kind in WAIT_CANNOT_CLEAR for problem in self.problems)
 
     @property
     def runbooks(self):
@@ -1629,30 +1564,6 @@ def dashboard(health, *, loaded=None):
         state = max(states, key=RANK.__getitem__, default="working")
         tiles.append(Tile(key, state, tuple(shown[key]), tuple(counted[key])))
     return Dashboard(tuple(tiles))
-
-
-def _members(entry):
-    """A dataclass entry's fields as a mapping, for a document."""
-    return {part.name: getattr(entry, part.name) for part in fields(entry)}
-
-
-def _refresh_document(status):
-    """The refresh outcome's states and times, as ``admin_reads.Status`` has them."""
-    connection = status.connection
-    return {
-        "full_succeeded_at": status.succeeded_at,
-        "full_failed_at": status.failed_at,
-        "full_running": status.running,
-        "full_started_at": status.full_started_at,
-        "data_as_of": status.data_as_of,
-        "connection": None if connection is None else connection.state,
-        "connection_at": None if connection is None else connection.at,
-        "overdue_full_at": status.overdue_at,
-        "out_of_date": status.out_of_date,
-        "held_for_send": status.held_for_send,
-        "resume_at": status.resume_at,
-        "next_full_at": status.next_full_at,
-    }
 
 
 @cache
@@ -2536,18 +2447,16 @@ def _admit_requester(caller, store):
 @dataclass(frozen=True)
 class _ActionRow:
     """What differs between the guarded actions ``_record_action_row`` records:
-    the row's model, its audit events (the page's and the command's) and
-    the words of each refusal."""
+    the row's model, its audit event and the words of each refusal."""
 
     model: object
     action: object
-    command_action: object
     other_actor: str
     busy: str
     refused: type
 
 
-def _record_action_row(caller, store, kind, *, key, command, values=None, then=None):
+def _record_action_row(caller, store, kind, *, key, values=None, then=None):
     """Record one guarded action row; return ``(row, created)``.
 
     Shared by Take a backup now, Accept this change once and Turn off debug
@@ -2558,9 +2467,8 @@ def _record_action_row(caller, store, kind, *, key, command, values=None, then=N
     guard checks again, in the same transaction, that the session is live
     and bound to that instant, and its own one-at-a-time rule. A repeated
     confirmation with the same ``key`` returns the first row (``created``
-    false). ``kind.action`` is recorded with the row as its subject, and
-    from the command line (``command``) also ``kind.command_action`` naming
-    the automation session. ``values`` are the row's own further columns
+    false). ``kind.action`` is recorded with the row as its subject.
+    ``values`` are the row's own further columns
     (an acceptance's refusal and reviewed counts). ``then(row, actor)``,
     when given, runs after those events in the same transaction, only for a
     new row, so whatever it records commits or rolls back with the row (an
@@ -2604,14 +2512,6 @@ def _record_action_row(caller, store, kind, *, key, command, values=None, then=N
                 subject_id=row.pk,
                 context={"outcome": Outcome.SUCCEEDED},
             )
-            if command:
-                record_action(
-                    kind.command_action,
-                    actor_kind=ActorKind.PORTAL_USER,
-                    actor_id=actor.identity,
-                    subject_id=caller.automation_session_id,
-                    context={"outcome": Outcome.SUCCEEDED},
-                )
             if then is not None:
                 then(row, actor)
             return row, True
@@ -2645,134 +2545,20 @@ def _backup_kind():
     return _ActionRow(
         model=BackupRequest,
         action=Action.BACKUP_REQUESTED,
-        command_action=Action.ADMIN_CMD_SYSTEM_BACKUP_NOW,
         other_actor="This backup request was made by another Administrator.",
         busy="A backup request is already waiting or running.",
         refused=BackupRequestRefused,
     )
 
 
-def request_backup(caller, store, *, key, command=False):
+def request_backup(caller, store, *, key):
     """Record one Take a backup now request; return ``(row, created)``.
 
     ``_record_action_row`` reads the sign-in in the request's transaction
-    and records ``backup_requested`` (and, from the command line
-    (``command``), ``admin_cmd_system_backup_now``). The request's guard
+    and records ``backup_requested``. The request's guard
     also refuses one while another is live or a restore is under review.
     """
-    return _record_action_row(caller, store, _backup_kind(), key=key, command=command)
-
-
-@dataclass(frozen=True)
-class BackupNow(ReadModel):
-    """``system backup-now``'s result: the request it recorded (or the one
-    an earlier run with the same ``--request-key`` recorded), as System
-    health's Backups panel words it.
-
-    ``status`` is the panel's word for it (``waiting`` until the server's
-    five-minute check picks it up); ``created`` is false for a repeat.
-    """
-
-    request_id: object
-    created: bool
-    status: str
-    created_at: str | None
-
-
-def backup_preview_lines(store, *, key=None):
-    """What Take a backup now's preview says, as plain lines for the
-    command line's confirmation prompt. Reads only what the page reads and
-    refuses (``StaleRecordError``) as the page's preview does. A repeat (a
-    request already recorded with ``key``) needs no preview: it returns
-    None, and ``request_backup`` returns that first request."""
-    from django.template.defaultfilters import filesizeformat
-
-    from .accounts.configuration_installation import coherent_configuration
-    from .accounts.sessions import database_now
-    from .campaigns.work_locks import read_transaction
-    from .jobs.backup_models import BackupRequest
-    from .source.send_hold import family_send_active
-    from .storage import StaleRecordError
-
-    with read_transaction():
-        if key is not None and BackupRequest.objects.filter(pk=key).exists():
-            return None
-        configuration = coherent_configuration(store)
-        if configuration.restore_review_required:
-            raise StaleRecordError("No backup request during a restore review.")
-        if _refusal(database_now()) is not None:
-            raise StaleRecordError("A backup request is already waiting or running.")
-        backup_at, _, backup_bytes, _ = _backup(configuration)
-        offsite = _offsite(configuration) is not None
-        held = family_send_active()
-    lines = [
-        "Ask the server to take a backup now, of the same kind as the scheduled ones."
-    ]
-    if backup_at is None:
-        lines.append("No backup has been recorded yet.")
-    else:
-        size = (
-            "" if backup_bytes is None else f" and was {filesizeformat(backup_bytes)}"
-        )
-        lines.append(f"The last backup finished at {plain(backup_at)}{size}.")
-    lines.append(
-        "It will also be copied off-site."
-        if offsite
-        else "Off-site copies are not set up, so it stays on the server only."
-    )
-    lines.append(
-        "It follows the usual retention rules and adds to the server's disk use."
-    )
-    if held:
-        lines.append(
-            "A Family email send is in progress, so the backup waits until it finishes."
-        )
-    return tuple(lines)
-
-
-def backup_now(caller, service, *, key, context):
-    """``system backup-now``: Take a backup now, as System health's button.
-
-    The command has already shown ``backup_preview_lines`` and had them
-    confirmed. ``request_backup`` checks the session (a full-scope
-    automation session's command session, which the request's guard binds
-    as it binds a browser's) inside the request's transaction and records
-    ``backup_requested`` with the command's own
-    ``admin_cmd_system_backup_now``. ``key`` (the command's
-    ``--request-key``) is the request's identity, so a repeat returns the
-    first request. ``context["committed"]`` is set once it may have
-    committed (exit 6 then). Returns the request as the panel words it.
-    """
-    from django.db import DatabaseError
-
-    from .accounts.sessions import database_now
-    from .observability import _guard_refusal
-
-    try:
-        row, created = request_backup(caller, service.store, key=key, command=True)
-    except DatabaseError as error:
-        # A failure at the commit itself may have committed.
-        if not _guard_refusal(error):
-            context["committed"] = True
-        raise
-    context["committed"] = True
-    status = request_status(
-        {
-            "state": row.state,
-            "created_at": row.created_at,
-            "held_at": row.held_at,
-            "claimed_at": row.claimed_at,
-            "finished_at": row.finished_at,
-            "failure_kind": row.failure_kind,
-        },
-        database_now(),
-    )
-    return BackupNow(
-        request_id=row.pk,
-        created=created,
-        status=status,
-        created_at=plain(row.created_at),
-    )
+    return _record_action_row(caller, store, _backup_kind(), key=key)
 
 
 # ------------------------------------------------- turn off debug logging
@@ -2841,108 +2627,22 @@ def _debug_kind():
     return _ActionRow(
         model=DebugOffSwitch,
         action=Action.DEBUG_LOGGING_TURNED_OFF,
-        command_action=Action.ADMIN_CMD_SYSTEM_DEBUG_OFF,
         other_actor="This debug-off switch was set by another Administrator.",
         busy=SWITCH_SET,
         refused=DebugOffRefused,
     )
 
 
-def turn_off_debug(caller, store, *, key, command=False):
+def turn_off_debug(caller, store, *, key):
     """Set the debug-off switch; return ``(row, created)``.
 
     ``_record_action_row`` reads the sign-in in the switch's transaction
-    and records ``debug_logging_turned_off`` (and, from the command line
-    (``command``), ``admin_cmd_system_debug_off``). The switch's guard
+    and records ``debug_logging_turned_off``. The switch's guard
     (0078) also refuses one while another is set. Every process that
     reaches the database then turns its own debug logging off
     (``debug_switch``) on its next connection or status record.
     """
-    return _record_action_row(caller, store, _debug_kind(), key=key, command=command)
-
-
-@dataclass(frozen=True)
-class DebugOff(ReadModel):
-    """``system debug-off``'s result: the switch it set (or the one an
-    earlier run with the same ``--request-key`` set).
-
-    ``created`` is false for a repeat; ``active`` is whether that switch is
-    still set (a repeat after the server operator cleared it says false).
-    """
-
-    switch_id: object
-    created: bool
-    set_at: str | None
-    active: bool
-
-
-def debug_off_preview_lines(store, *, key=None):
-    """What Turn off debug logging's preview says, as plain lines for the
-    command line's confirmation prompt. Refuses (``StaleRecordError``) as
-    the page's preview does. A repeat (a switch already set with ``key``)
-    needs no preview: it returns None, and ``turn_off_debug`` returns that
-    first switch."""
-    from .campaigns.work_locks import read_transaction
-    from .jobs.debug_switch_models import DebugOffSwitch
-    from .storage import StaleRecordError
-
-    with read_transaction():
-        if key is not None and DebugOffSwitch.objects.filter(pk=key).exists():
-            return None
-        if _switch_set():
-            raise StaleRecordError(SWITCH_SET)
-        processes = _debug_processes()
-    lines = [
-        "Turn debug logging off in every service now, until the server "
-        "operator clears the debug-off switch."
-    ]
-    if processes:
-        names = ", ".join(line.label for line in processes)
-        lines.append(f"Debug logging is on in: {names}.")
-    else:
-        lines.append("No service reports debug logging right now.")
-    lines += [
-        "Lines already written stay in the logs, and so do lines a service "
-        "writes when it starts, before it first reads the switch.",
-        "The setting on the server still says on until the server operator "
-        "recreates the services without it.",
-        "Only the server operator can clear the switch, offline, with "
-        "pk-stewardship debug-off-clear.",
-    ]
-    return tuple(lines)
-
-
-def debug_off(caller, service, *, key, context):
-    """``system debug-off``: Turn off debug logging, as System health's button.
-
-    The command has already shown ``debug_off_preview_lines`` and had them
-    confirmed. ``turn_off_debug`` checks the session (a full-scope
-    automation session's command session, which the switch's guard binds
-    as it binds a browser's) inside the
-    switch's transaction and records ``debug_logging_turned_off`` with the
-    command's own ``admin_cmd_system_debug_off``. ``key`` (the command's
-    ``--request-key``) is the switch's identity, so a repeat returns the
-    first switch. ``context["committed"]`` is set once it may have
-    committed (exit 6 then).
-    """
-    from django.db import DatabaseError
-
-    from .observability import _guard_refusal
-
-    try:
-        row, created = turn_off_debug(caller, service.store, key=key, command=True)
-    except DatabaseError as error:
-        # A failure at the commit itself may have committed.
-        if not _guard_refusal(error):
-            context["committed"] = True
-        raise
-    context["committed"] = True
-    return DebugOff(
-        switch_id=row.pk,
-        created=created,
-        set_at=plain(row.set_at),
-        active=row.cleared_at is None,
-    )
+    return _record_action_row(caller, store, _debug_kind(), key=key)
 
 
 # ------------------------------------------------- accept this change once
@@ -3155,7 +2855,6 @@ def _accept_kind():
     return _ActionRow(
         model=SourceDropAcceptance,
         action=Action.SOURCE_DROP_ACCEPTED,
-        command_action=Action.ADMIN_CMD_SYSTEM_REFRESH_ACCEPT,
         other_actor="This change was accepted by another Administrator.",
         # Every guard refusal that is not about the sign-in (the refusal is
         # no longer the newest, a full refresh promoted, the counts differ,
@@ -3257,7 +2956,7 @@ def _acknowledge_refusal(service, actor, row):
         emit_failure(error, level=logging.WARNING, name_class=True)
 
 
-def accept_change(caller, service, *, token, command=False, recorded=None):
+def accept_change(caller, service, *, token):
     """Record one acceptance of the reviewed refusal and ask for a full
     refresh; return ``(row, created, refresh)``.
 
@@ -3269,12 +2968,9 @@ def accept_change(caller, service, *, token, command=False, recorded=None):
     refusal is still the newest with nothing accepted, which this answers
     as ``StaleRecordError`` (``ACCEPT_CHANGED``). ``_record_action_row`` reads
     the sign-in in the row's transaction and records
-    ``source_drop_accepted`` (and from the command line ``command``,
-    ``admin_cmd_system_refresh_accept``). ``refresh`` is the requested full
-    refresh's root task, or None (``_request_refresh``). ``recorded`` is
-    called once the acceptance has committed, before the refresh is asked
-    for (the command line marks its outcome committed there); nothing after
-    that point raises. A new acceptance also acknowledges its refusal's
+    ``source_drop_accepted``. ``refresh`` is the requested full refresh's
+    root task, or None (``_request_refresh``); nothing after the acceptance
+    commits raises. A new acceptance also acknowledges its refusal's
     critical problem in its own transaction (``_acknowledge_refusal``); a
     repeat, or a refused or expired confirmation, acknowledges nothing.
     """
@@ -3284,133 +2980,10 @@ def accept_change(caller, service, *, token, command=False, recorded=None):
         service.store,
         _accept_kind(),
         key=key,
-        command=command,
         values={"attempt_id": attempt, "counts": counts},
         then=lambda row, actor: _acknowledge_refusal(service, actor, row),
     )
-    if recorded is not None:
-        recorded()
     return row, created, _request_refresh(caller, service, key)
-
-
-@dataclass(frozen=True)
-class RefreshAcceptPreview(ReadModel):
-    """``system refresh-accept-preview``: the page's preview of Accept this
-    change once, for the newest refusal.
-
-    ``counts`` are every recorded count (``measure``, ``before``, ``after``,
-    ``limit_percent``, ``failed``), counts only; ``examples`` maps each
-    failing count with example Families to their Family DUIDs, without
-    names (the automation spec's personal data rule); ``preview.token`` is
-    the signed binding ``system refresh-accept --token`` takes, valid for 15
-    minutes and for this Administrator only.
-    """
-
-    attempt_id: object
-    refused_at: str
-    counts: list
-    examples: dict
-    preview: dict
-
-
-def refresh_accept_preview(caller, service):
-    """``system refresh-accept-preview``: Accept this change once's preview.
-
-    Admits an Administrator as the page does: the preview changes nothing,
-    and ``system refresh-accept``, which does, is a privileged command.
-    Refused (``stale_version``) while the newest
-    refusal cannot be accepted, as the page's preview is.
-    """
-    actor = _admit_requester(caller, service.store)
-    preview = _accept_preview(actor)
-    return RefreshAcceptPreview(
-        attempt_id=preview.attempt_id,
-        refused_at=plain(preview.refused_at),
-        counts=[_members(count) for count in preview.counts],
-        examples={
-            measure: [duid for duid, _ in pairs]
-            for measure, pairs in preview.examples.items()
-        },
-        preview={"token": preview.token},
-    )
-
-
-def accept_prompt_lines(service, token, caller):
-    """What ``system refresh-accept`` asks the Administrator to confirm: the
-    counts that fell too far, as the page's preview lists them, and the
-    page's tick box. Checks the token first, so a bad one is refused before
-    the prompt."""
-    _, _, counts = _unsign(_signer(caller, service.store), token)
-    lines = ["Accept this large ParishSoft change once:"]
-    for measure, value in sorted(counts.items()):
-        if value.get("failed"):
-            lines.append(
-                f"{measure}: {value.get('before')} before, {value.get('after')} after"
-            )
-    lines += [
-        "Records missing from ParishSoft leave the campaign's data after the "
-        "next full refresh.",
-        "I checked this in ParishSoft, and the change is real.",
-    ]
-    return tuple(lines)
-
-
-@dataclass(frozen=True)
-class RefreshAccept(ReadModel):
-    """``system refresh-accept``'s result: the acceptance it recorded (or the
-    one an earlier run with the same token recorded) and the full refresh
-    it asked for.
-
-    ``created`` is false for a repeat; ``live`` is whether that acceptance
-    is still in effect; ``task_root_id`` is the requested full refresh's
-    root task, or null when the request could not be recorded (the next
-    full refresh uses the acceptance anyway).
-    """
-
-    acceptance_id: object
-    created: bool
-    created_at: str
-    expires_at: str
-    live: bool
-    task_root_id: object
-
-
-def refresh_accept(caller, service, *, token, context):
-    """``system refresh-accept``: Accept this change once, as the page's
-    confirmation (``accept_change``), with ``admin_cmd_system_refresh_accept``.
-
-    ``context["committed"]`` is set once the acceptance may have committed
-    (exit 6 then): as soon as ``_record_action_row`` returns, or on a database
-    failure that may have been the commit itself.
-    """
-    from django.db import DatabaseError, connection
-
-    from .observability import _guard_refusal
-
-    def recorded():
-        """The acceptance committed: any later error is outcome unknown."""
-        context["committed"] = True
-
-    try:
-        row, created, refresh = accept_change(
-            caller, service, token=token, command=True, recorded=recorded
-        )
-    except DatabaseError as error:
-        # A failure at the commit itself may have committed.
-        if not _guard_refusal(error):
-            context["committed"] = True
-        raise
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT public.stewardship_source_drop_acceptance_active_v1()")
-        (live,) = cursor.fetchone()
-    return RefreshAccept(
-        acceptance_id=row.pk,
-        created=created,
-        created_at=plain(row.created_at),
-        expires_at=plain(row.expires_at),
-        live=live == row.pk,
-        task_root_id=refresh,
-    )
 
 
 # ------------------------------------------------- allow debug logging again
@@ -3483,15 +3056,14 @@ def preview_debug_allow(caller, store):
         return DebugAllowPreview(key=switch.pk, set_at=switch.set_at)
 
 
-def allow_debug(caller, store, *, key, command=False):
+def allow_debug(caller, store, *, key):
     """Clear the debug-off switch ``key`` in Testing; return ``(row, created)``.
 
     The Administrator's clear (``cleared_by`` ``administrator``) is one
     UPDATE of the switch, in a transaction that also reads the sign-in
     (``sessions.sign_in_instant``, whose automation-session check commits
     or rolls back with it) and records ``debug_logging_allowed``
-    naming the switch, and from the command line (``command``) also
-    ``admin_cmd_system_debug_allow`` naming the automation session. The
+    naming the switch. The
     switch's guard (0088, 0114) checks again that the mode is Testing, the
     Administrator has a live session and the switch is cleared once. A repeat
     for a switch this Administrator already cleared returns it (``created`` false); one
@@ -3550,14 +3122,6 @@ def allow_debug(caller, store, *, key, command=False):
                 subject_id=key,
                 context={"outcome": Outcome.SUCCEEDED},
             )
-            if command:
-                record_action(
-                    Action.ADMIN_CMD_SYSTEM_DEBUG_ALLOW,
-                    actor_kind=ActorKind.PORTAL_USER,
-                    actor_id=actor.identity,
-                    subject_id=caller.automation_session_id,
-                    context={"outcome": Outcome.SUCCEEDED},
-                )
             return DebugOffSwitch.objects.get(pk=key), True
     except DatabaseError as error:
         if getattr(error.__cause__, "sqlstate", None) != "42501":
@@ -3572,79 +3136,3 @@ def allow_debug(caller, store, *, key, command=False):
         raise DebugAllowRefused(
             "The server refused this action; the System logs say why."
         ) from error
-
-
-@dataclass(frozen=True)
-class DebugAllow(ReadModel):
-    """``system debug-allow``'s result: the switch it cleared (or the one an
-    earlier run with the same ``--switch`` cleared).
-
-    ``created`` is false for a repeat; ``cleared_at`` is when it was cleared.
-    """
-
-    switch_id: object
-    created: bool
-    cleared_at: str | None
-
-
-def debug_allow_preview_lines(store, *, switch=None):
-    """What Allow debug logging again's preview says, as plain lines for the
-    command line's confirmation prompt, with the switch it clears.
-
-    Returns ``(key, lines)``. ``switch`` names the switch (a repeat); by
-    default it is the one set now. Refused in Production and while no
-    switch is set, as the page's preview is. A repeat for a switch already
-    cleared needs no preview: ``lines`` is None, and ``allow_debug`` returns
-    it or refuses it.
-    """
-    from .campaigns.work_locks import read_transaction
-    from .jobs.debug_switch_models import DebugOffSwitch
-    from .storage import StaleRecordError
-
-    with read_transaction():
-        _require_testing(store)
-        if switch is not None:
-            row = DebugOffSwitch.objects.filter(pk=switch).first()
-            if row is not None and row.cleared_at is not None:
-                return switch, None
-        else:
-            row = _set_switch()
-        if row is None:
-            raise StaleRecordError(SWITCH_CLEARED)
-    return row.pk, (
-        f"Clear the debug-off switch set at {plain(row.set_at)} (Testing only).",
-        "Services started with debug logging on log in debug form again "
-        "within about a minute; it never turns debug logging on in a "
-        "service started without it.",
-        "Debug logs can hold Families' personal information.",
-    )
-
-
-def debug_allow(caller, service, *, switch, context):
-    """``system debug-allow``: Allow debug logging again, as System health's
-    button (Testing only).
-
-    The command has already shown ``debug_allow_preview_lines`` and had
-    them confirmed; ``switch`` is the switch they named. ``allow_debug``
-    checks the session (a full-scope automation session's command session,
-    which the switch's guard accepts as a browser's) inside the clear's
-    transaction and records
-    ``debug_logging_allowed`` with the command's own
-    ``admin_cmd_system_debug_allow``. ``context["committed"]`` is set once
-    it may have committed (exit 6 then).
-    """
-    from django.db import DatabaseError
-
-    from .observability import _guard_refusal
-
-    try:
-        row, created = allow_debug(caller, service.store, key=switch, command=True)
-    except DatabaseError as error:
-        # A failure at the commit itself may have committed.
-        if not _guard_refusal(error):
-            context["committed"] = True
-        raise
-    context["committed"] = True
-    return DebugAllow(
-        switch_id=row.pk, created=created, cleared_at=plain(row.cleared_at)
-    )

@@ -1,5 +1,4 @@
-"""Turn off debug logging on System health, and ``pk-admin system debug-off``
-(ADM-13 PR 6b, #530).
+"""Turn off debug logging on System health (ADM-13 PR 6b, #530).
 
 The control appears while a service reports debug logging. Preview, then
 confirm, in the shared review dialog (#1356): the preview is a one-sentence
@@ -7,26 +6,22 @@ confirmation, Apply's answer draws the region again, and a refusal is a
 fragment the dialog shows as drawn; a sign-in of any age turns it off
 (#1547); a repeated confirmation returns the first switch; one
 switch at a time; Administrators only; the audit event names the switch,
-and the panel says who set it. The command shows the page's preview at the
-prompt and sets the switch through the page's own ``turn_off_debug`` on the
-restricted web login, bound to the automation command session.
+and the panel says who set it. ``pk-admin post system_health`` runs the
+same preview and Apply on the restricted web login (#2780).
 """
 
 import re
-from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship.accounts.automation_models import AutomationSession
-from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.debug_switch_models import DebugOffSwitch
 
 from ..policy_factory import address
-from .admin_cli_helpers.sample import runner
-from .auth_builders import signed_in, stale_sign_in, unguarded
+from .admin_cli_helpers.generic import form, generic, out, with_action
+from .auth_builders import signed_in, stale_sign_in
 from .automation_builders import paired
 from .campaign_builders import change
 from .test_background_grants_postgresql import task_login
@@ -254,64 +249,61 @@ def test_a_missing_grant_is_said_plainly(auth_service, google, monkeypatch, capl
     assert "task_failed" in caplog.text
 
 
-@pytest.fixture
-def admin(auth_service, google, monkeypatch):
-    """Commands over the authentication service the page runs on."""
-    return runner(auth_service, monkeypatch)
-
-
-def debug_off(admin, secret, *options, answer=b""):
-    """``system debug-off`` with ``options``, ``answer`` typed at the prompt."""
-    return admin("system", "debug-off", *options, secret=secret, answer=answer)
-
-
-def test_debug_logging_is_turned_off_from_the_command_line(admin):
-    """The prompt shows the preview; the switch, its events and a safe repeat."""
+def test_debug_logging_is_turned_off_through_get_and_post(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """``pk-admin post system_health``: the preview needs no --yes; its
+    review offers the Apply, marked privileged, which sets one switch only
+    with --yes and reads as saved; the same Apply again returns the first
+    switch; a read-only session posts nothing (#2780)."""
     debug_service("worker")
-    _, secret, row = paired(admin.service)
-    # The session's sign-in is ten minutes old, which no longer matters
-    # (#1547): the command session is bound like a browser's.
-    older = row.authenticated_at - timedelta(minutes=10)
-    with unguarded():
-        AutomationSession.objects.filter(pk=row.pk).update(authenticated_at=older)
-        PortalSession.objects.filter(principal_id=row.principal_id).update(
-            authenticated_at=older
-        )
-    for answer in (b"", b"no\n"):
-        code, refused, errors = debug_off(admin, secret, answer=answer)
-        assert code == 4 and refused["error"]["code"] == "confirmation_required"
-        assert "Debug logging is on in: Background worker." in errors
-        assert "pk-stewardship debug-off-clear" in errors
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _, secret, row = paired(auth_service)
+    _, reader, _ = paired(auth_service, scope="read-only")
+    code, page, summary = out(run, "get", "system_health", secret=secret)
+    assert code == 0, summary
+    offer = with_action(page, "debug_off_preview")
+    assert offer["available"] and offer["confirm"] is None
+
+    code, review, summary = out(
+        run,
+        "post",
+        "--from",
+        run.save(page, "health"),
+        "--form",
+        offer["id"],
+        secret=secret,
+    )
+    assert code == 0, summary
+    assert review["outcome"]["result"] == "none"
     assert not DebugOffSwitch.objects.exists()
-
-    key = str(uuid4())
-    code, document, _ = debug_off(admin, secret, "--request-key", key, answer=b"yes\n")
-    assert code == 0, document
-    result = document["result"]
-    assert result["switch_id"] == key and result["created"] is True
-    assert result["active"] is True and result["set_at"]
+    apply = form(review, "debug-off-review-apply")
+    assert apply["confirm"] == "privileged" and apply["hidden"]["key"]
+    saved = run.save(review, "debug-off-review")
+    code, _, summary = out(
+        run, "post", "--from", saved, "--form", apply["id"], secret=secret
+    )
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
+    assert not DebugOffSwitch.objects.exists()
+    code, _, summary = out(
+        run, "post", "--from", saved, "--form", apply["id"], "--yes", secret=secret
+    )
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
     switch = DebugOffSwitch.objects.get()
+    assert str(switch.pk) == apply["hidden"]["key"]
     assert switch.actor_id == row.principal_id and switch.cleared_at is None
-    assert count("debug_logging_turned_off") == count("admin_cmd_system_debug_off") == 1
-    [event] = AuditEvent.objects.filter(event_type="admin_cmd_system_debug_off")
-    assert event.actor_id == row.principal_id and event.subject_id == row.pk
+    assert count("debug_logging_turned_off") == 1
     assert count("automation_fresh_gate") == 1
-
-    # The same key again returns the first switch and records nothing new.
-    code, document, _ = debug_off(admin, secret, "--request-key", key, "--yes")
-    assert code == 0 and document["result"]["created"] is False
+    # The same Apply again returns the first switch and records nothing new.
+    code, _, summary = out(
+        run, "post", "--from", saved, "--form", apply["id"], "--yes", secret=secret
+    )
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
     assert DebugOffSwitch.objects.count() == 1
     assert count("debug_logging_turned_off") == 1
-
-    # Another while this one is set is refused before the prompt.
-    code, refused, _ = debug_off(admin, secret, "--yes")
-    assert code == 1 and refused["error"]["code"] == "stale_version"
+    # A read-only session may not read the page, let alone post its form.
+    code, _, summary = out(
+        run, "post", "--from", saved, "--form", apply["id"], "--yes", secret=reader
+    )
+    assert code == 1 and summary["error"]["code"] == "denied"
     assert DebugOffSwitch.objects.count() == 1
-
-
-def test_a_read_only_session_cannot_turn_off_debug_logging(admin):
-    """Turn off debug logging needs a full-scope session, as every change does."""
-    _, reader, _ = paired(admin.service, scope="read-only")
-    code, refused, _ = debug_off(admin, reader, "--yes")
-    assert code != 0 and refused["error"]["code"] in {"denied", "scope_required"}
-    assert not DebugOffSwitch.objects.exists()
