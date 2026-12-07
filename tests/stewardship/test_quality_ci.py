@@ -331,14 +331,15 @@ def test_parameter_cost_override_preserves_all_cases(monkeypatch):
     monkeypatch.setattr(sharding, "SLOW_TEST_SECONDS", {"case": 100})
     monkeypatch.setattr(sharding, "CASE_SECONDS", {"case[False]": 10})
     nodes = ["a.py::case[False]", "a.py::case[True]", "a.py::new"]
-    assert [sharding.estimated_seconds(node) for node in nodes] == [10, 100, 1]
+    default = sharding.DEFAULT_SECONDS
+    assert [sharding.estimated_seconds(node) for node in nodes] == [10, 100, default]
     groups = [partition(nodes, index, 2) for index in (1, 2)]
     assert sorted(node for group in groups for node in group) == sorted(nodes)
     assert groups == [partition(nodes[::-1], index, 2) for index in (1, 2)]
 
 
 def test_module_fixture_cost_is_used_unless_exact_case_is_known(monkeypatch):
-    """Setup-heavy new cases inherit measured module cost, not one second."""
+    """Setup-heavy new cases inherit measured module cost, not the default."""
     monkeypatch.setattr(sharding, "MODULE_SECONDS", {"test_slow.py": 20})
     monkeypatch.setattr(sharding, "SLOW_TEST_SECONDS", {"long": 100})
     monkeypatch.setattr(sharding, "CASE_SECONDS", {"long[short]": 5})
@@ -348,7 +349,8 @@ def test_module_fixture_cost_is_used_unless_exact_case_is_known(monkeypatch):
         "a/test_slow.py::long[short]",
         "a/test_unknown.py::new",
     ]
-    assert [sharding.estimated_seconds(node) for node in nodes] == [20, 100, 5, 1]
+    default = sharding.DEFAULT_SECONDS
+    assert [sharding.estimated_seconds(node) for node in nodes] == [20, 100, 5, default]
     assert sorted(partition(nodes, 1, 2) + partition(nodes, 2, 2)) == sorted(nodes)
 
 
@@ -632,8 +634,8 @@ def test_baseline_parts_balance_the_slow_baseline_cases():
     slow = [
         "tests/stewardship/test_quality_select.py::"
         "test_real_suite_import_graph_traces_shared_test_helpers",
-        "tests/stewardship/test_admin_error_codes.py::"
-        "test_every_validation_error_the_tests_draw_has_a_code",
+        "tests/test_import_boundary.py::"
+        "test_no_product_imports_another_and_shared_code_imports_neither",
     ]
     build = "tests/stewardship/test_build.py::"
     scan = [f"{build}test_reach_check_refuses_injected_uses[overlay{n}]" for n in "01"]
@@ -644,7 +646,8 @@ def test_baseline_parts_balance_the_slow_baseline_cases():
     nodes = slow + scan + sources + ordinary
     shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
     assert sorted(node for share in shares for node in share) == sorted(nodes)
-    assert [sum(node in share for node in slow) for share in shares] == [1, 1, 0, 0]
+    placed = sorted(sum(node in share for node in slow) for share in shares)
+    assert placed == [0, 0, 1, 1]
     for group in (scan, sources):
         assert sum(set(group) <= set(share) for share in shares) == 1
     # Another test_build.py test shares no scan, so it is no group's member

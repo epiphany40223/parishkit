@@ -20,6 +20,8 @@ BROWSER_ENGINES = ("chromium", "firefox", "webkit")
 # on that run, the quarters take about 1,430 s and the paired sevenths 1,580
 # to 1,690 s, 47 to 56% of the budget, so a runner 60% slower still
 # finishes. (Firefox was halved in #1380 and the pair split in five in #1529.)
+# By the hints refitted in #2739 the quarters take about 815 s and the paired
+# sevenths 1,000 to 1,250 s, 27 to 42% of the budget.
 # WebKit, the slowest engine, runs last in its job so it inherits whatever
 # time Chromium leaves of its reserved share (quality_browser.partition_limit,
 # #1112). When a job's tests near 60% of the budget again, refit the hints
@@ -43,11 +45,11 @@ BROWSER_JOBS = (
 # the nightly run on main, #2787) still runs BROWSER_JOBS, every engine, so
 # one shows within a day. Chromium alone runs in quarters, one per job, not
 # in BROWSER_JOBS's seven paired jobs, which would each sit half idle. By
-# the hints below Chromium's suite is about 5,270 s (CI run 47634433843's
-# 2,963 cases), so a quarter is about 1,320 s, 44% of the budget, and still
-# 66% on a runner 50% slower; thirds would be 1,760 s, 88% on that runner.
-# (Measured, that run's quarters took 632 to 792 s of tests: the Chromium
-# hints run high, #2739.) The label below asks a pull request's run for
+# the hints below (refitted in #2739) Chromium's suite is about 2,560 s (CI
+# run 47789334927's 2,992 cases), so a quarter is about 640 s, 21% of the
+# budget, and 32% on a runner 50% slower; thirds would be about 850 s, 43%
+# on that runner. (The earlier hints, about twice too high, put a quarter at
+# 1,320 s and thirds at 88%.) The label below asks a pull request's run for
 # every engine; a run reads it when it starts, so it takes effect at the
 # pull request's next run (a push, or reopening it).
 BROWSER_PR_JOBS = (
@@ -79,49 +81,54 @@ def browser_job_engines(jobs):
 
 
 # Scheduling hints only, fitted by quality_browser_hints to the per-test
-# CI_PROGRESS seconds of every browser job of CI run 39905434294, attempts 1
-# to 4 (#2051; docs/guides/stewardship-browser-ci.md says how to refit). A
-# test file costs its engine's fixed seconds (opening pages and module
-# fixtures) plus its per-case seconds for each case, plus any
+# CI_PROGRESS seconds of every browser job of CI runs 47722100940,
+# 47738692802 and 47759604805 (every engine) and of the Chromium-only jobs of
+# pull request runs 47766853859, 47785958155, 47788780596, 47789074215 and
+# 47789334927 (#2739; docs/guides/stewardship-browser-ci.md says how to
+# refit). A test file costs its engine's fixed seconds (opening pages and
+# module fixtures) plus its per-case seconds for each case, plus any
 # BROWSER_FILE_EXTRA_SECONDS: fixed waits in that file that cost about the
-# same on every engine. Replayed on that run, every partition's estimate fell
-# within about 7% of its actual seconds; the previous fit (run 38719928786,
-# #1380) had fallen 1.2 to 2.1 times low as the suite grew. Hints never select
-# or exclude a test; they only balance whole files (which keeps module-scoped
-# fixtures together) across an engine's partitions, and give each
-# partition's logged estimate.
+# same on every engine. Replayed on those runs, every partition's estimate
+# fell within about 13% of its actual seconds; the previous fit (run
+# 39905434294, #2051) had come out 1.2 to 2.5 times high as the suite got
+# faster. Hints never select or exclude a test; they only balance whole
+# files (which keeps module-scoped fixtures together) across an engine's
+# partitions, and give each partition's logged estimate.
 BROWSER_ENGINE_SECONDS = {
     # engine: (seconds per file, seconds per case)
-    "chromium": (14, 0.26),
-    "firefox": (19, 0.81),
-    "webkit": (12, 1.19),
+    "chromium": (1, 0.33),
+    "firefox": (2, 0.72),
+    "webkit": (2, 1.02),
 }
 BROWSER_FILE_EXTRA_SECONDS = {
-    "test_system_health.py": 530,
-    "test_campaign_stepper.py": 111,
-    "test_about_page.py": 74,
-    "test_export_in_place.py": 69,
-    "test_family_pledge_walks.py": 49,
+    "test_system_health.py": 544,
+    "test_campaign_stepper.py": 127,
+    "test_about_page.py": 104,
+    "test_export_in_place.py": 65,
+    "test_family_pledge_walks.py": 48,
     "test_live_status_in_place.py": 40,
-    "test_refresh_stage_boxes.py": 32,
-    "test_system_health_clear_halt.py": 31,
-    "test_refresh_schedule_editor.py": 27,
-    "test_send_progress.py": 24,
-    "test_go_live_prepare.py": 21,
+    "test_participation_in_place.py": 37,
+    "test_send_progress.py": 34,
+    "test_system_health_clear_halt.py": 34,
+    "test_refresh_stage_boxes.py": 33,
+    "test_leader_import_then_email.py": 24,
     "test_schedule_calendar.py": 21,
-    "test_family_acceptance.py": 19,
+    "test_family_acceptance.py": 21,
+    "test_go_live_prepare.py": 18,
     "test_admin_stepper_row.py": 18,
-    "test_financial_report.py": 17,
     "test_report_workspace.py": 17,
-    "test_schedule_fields.py": 17,
+    "test_refresh_schedule_editor.py": 17,
+    "test_schedule_list.py": 15,
+    "test_financial_report.py": 15,
     "test_campaign_comparison.py": 14,
-    "test_family_financial.py": 13,
-    "test_go_live_confirm.py": 13,
-    "test_report_email_editor.py": 12,
-    "test_setup_mail.py": 12,
-    "test_schedule_list.py": 11,
-    "test_setup_back_path.py": 10,
-    "test_time_entry.py": 10,
+    "test_schedule_fields.py": 13,
+    "test_review_worklist_compact.py": 12,
+    "test_editor_gates.py": 12,
+    "test_family_test_pick.py": 12,
+    "test_actor_links.py": 10,
+    "test_schedule_new_pane.py": 10,
+    "test_automation.py": 10,
+    "test_admin_javascript_gate.py": 10,
 }
 
 
@@ -235,44 +242,58 @@ def browser_partition(cases, engine, index=1, count=1):
 # Scheduling hints in seconds, from CI run 35438716036. The entries marked
 # #1200 below (and the revised reference-population and upgrade-parity
 # figures) come from the per-test CI_PROGRESS seconds of runs 38324583316,
-# 38330576705 and 38336036264, three partitions to a hosted runner. Hints
-# never select or exclude tests: unknown/new cases receive the default
-# weight. Keep full-duration lease/drain checks; distribute their waiting
-# time instead of shortening it. One coupling: quality_ci keeps its hang
-# stack dump at least twice the largest hint in these maps, so a much
-# slower hint asks for that review.
+# 38330576705 and 38336036264, three partitions to a hosted runner. #2739
+# refitted every hint here, and DEFAULT_SECONDS, that was off by more than
+# about 30% or 15 s from the per-test CI_PROGRESS seconds of eleven full
+# PostgreSQL runs of 2026-12-07 (dispatches 47722100940, 47738692802 and
+# 47759604805; pull request runs 47752199867, 47752872245, 47766853859,
+# 47769954492, 47785958155, 47788780596, 47789074215 and 47789334927): each
+# test's median, averaged over its parametrizations and rounded up, leaving
+# out each partition's first case. Hints never select or exclude tests:
+# unknown/new cases receive DEFAULT_SECONDS. Keep full-duration lease/drain
+# checks; distribute their waiting time instead of shortening it. One
+# coupling: quality_ci keeps its hang stack dump at least twice the largest
+# hint in these maps, so a much slower hint asks for that review.
 SLOW_TEST_SECONDS = {
     "test_cancel_cleans_catalog_and_its_final_load_but_keeps_bound_receipts": 100,
-    "test_real_finalization_producer_and_compiled_worker": 22,
+    "test_real_finalization_producer_and_compiled_worker": 11,
     "test_failed_helper_drain_keeps_checkpoint_until_real_lease_expiry": 60,
     "test_first_setup_is_atomic_and_has_real_family_codes": 15,
     "test_late_failures_roll_back_every_effect_and_allow_same_live_owner_retry": 16,
-    "test_prepared_receipt_does_not_replace_current_consumer_proof": 13,
-    "test_final_load_has_new_fences_and_exact_selected_financial_coverage": 15,
-    "test_original_cancel_between_final_pages_stops_staging": 10,
-    "test_wrong_mounted_key_prevents_final_provider_reads": 10,
+    "test_prepared_receipt_does_not_replace_current_consumer_proof": 7,
+    "test_final_load_has_new_fences_and_exact_selected_financial_coverage": 10,
+    "test_original_cancel_between_final_pages_stops_staging": 5,
+    "test_wrong_mounted_key_prevents_final_provider_reads": 5,
     # The existing short fake-provider budget now removes an unrelated wait.
     "test_real_worker_removes_only_expired_setup_rows": 10,
     "test_reference_family_population_does_not_expand_interactive_queries": 35,
-    "test_production_lookup_and_sessions_at_reference_population": 50,
+    "test_production_lookup_and_sessions_at_reference_population": 30,
     "test_reference_population_capture_is_one_query_and_within_page_budget": 67,
     "test_forced_shutdown_waits_for_real_deadline_then_never_resends": 36,
     "test_blocked_prefix_advances_without_rescanning": 23,
-    "test_installed_request_expiry_restores_prior_before_terminal_receipt": 20,
-    "test_crash_after_ack_decision_completes_even_after_deadline": 20,
-    "test_metrics_expiry_restores_prior_without_persisting_its_hash": 20,
-    "test_all_entity_kinds_stage_in_bounded_batches_at_reference_scale": 15,
+    "test_installed_request_expiry_restores_prior_before_terminal_receipt": 6,
+    "test_crash_after_ack_decision_completes_even_after_deadline": 6,
+    "test_metrics_expiry_restores_prior_without_persisting_its_hash": 6,
+    "test_all_entity_kinds_stage_in_bounded_batches_at_reference_scale": 23,
     "test_reference_confirmation_and_family_submit_during_incomplete_catchup": 90,
     # 2,700 Families populated and their occurrences seeded in bulk (#640);
-    # about 5 s locally.
-    "test_a_realistic_population_goes_idle_cheaply": 10,
-    # Measured in #1200; each had been weighted as an ordinary one-second case.
-    "test_closure_functions_list_every_granted_routine_the_swap_closure_adds": 145,
-    "test_scope_cost_on_a_history_sized_roster": 60,
-    "test_a_stop_between_claim_and_send_holds_the_message_until_restart": 35,
+    # about 5 s locally, 16 s in CI (#2739).
+    "test_a_realistic_population_goes_idle_cheaply": 16,
+    # Measured in #1200; each had been weighted as an ordinary case (then 1 s).
+    "test_closure_functions_list_every_granted_routine_the_swap_closure_adds": 117,
+    "test_scope_cost_on_a_history_sized_roster": 47,
+    "test_a_stop_between_claim_and_send_holds_the_message_until_restart": 5,
     "test_a_paused_closed_campaign_offers_its_resolution": 30,
     "test_complete_capture_is_not_the_interactive_page": 30,
     "test_funnel_from_real_paths_as_of_cutoffs_modes_and_parity": 28,
+    # Measured in #2739, each more than 25 s above DEFAULT_SECONDS.
+    "test_database_grants_wait_for_the_swap_closures_functions": 38,
+    "test_sql_admits_three_load_agains_and_refuses_a_fourth": 33,
+    "test_check_preview_families_and_start_go_live": 29,
+    # Three subprocess migrations into two extra databases (issue #487);
+    # about 130 s on a packed runner (#1200), 146 s median and up to 215 s
+    # in #2739's runs.
+    "test_previous_release_upgraded_matches_fresh_install": 146,
 }
 
 # Per-test fixture construction is often more expensive than the assertion.
@@ -293,22 +314,26 @@ MODULE_SECONDS = {
     "test_confirmation_readiness_postgresql.py": 23,
     "test_confirmation_guards_postgresql.py": 20,
     "test_confirmation_sql_postgresql.py": 20,
-    "test_setup_final_loading_postgresql.py": 7,
-    "test_setup_completion_postgresql.py": 14,
-    "test_setup_final_execution_postgresql.py": 14,
-    "test_setup_credential_installation_postgresql.py": 5,
-    "test_security_fanout_postgresql.py": 8,
-    "test_security_dispatch_postgresql.py": 8,
-    # Three subprocess migrations into two extra databases (issue #487);
-    # about 130 s on a packed runner (#1200).
-    "test_upgrade_parity_postgresql.py": 130,
+    "test_setup_completion_postgresql.py": 1,
+    "test_setup_final_execution_postgresql.py": 5,
+    "test_security_fanout_postgresql.py": 2,
+    "test_security_dispatch_postgresql.py": 2,
 }
 
 # Only the loaded case retains a real source lease. Do not assign the unloaded
 # case its sibling's 90-second expiry cost simply because they share a name.
 CASE_SECONDS = {
-    "test_cancel_cleans_catalog_and_its_final_load_but_keeps_bound_receipts[False]": 10,
+    "test_cancel_cleans_catalog_and_its_final_load_but_keeps_bound_receipts[False]": 5,
 }
+
+# Every other database test's seconds. In #2739's runs the tests without a
+# hint took about 2.5 s on average (median 1.5 s), not the one second they
+# had been weighted. Replayed on those runs with the refitted hints above, a
+# one-second default left the carriers, which take the last and cheapest
+# looking tests, 25 to 40% over their half share. Three, slightly high,
+# keeps them at it and puts the slowest ordinary partition 14% over the
+# mean on average across the runs, against 30% with the old hints.
+DEFAULT_SECONDS = 3
 
 
 # The leading partitions that carry the CPU-heavy non-database baseline's
@@ -343,7 +368,9 @@ def estimated_seconds(nodeid):
     module = nodeid.split("::", 1)[0].rsplit("/", 1)[-1]
     return CASE_SECONDS.get(
         case,
-        SLOW_TEST_SECONDS.get(case.split("[", 1)[0], MODULE_SECONDS.get(module, 1)),
+        SLOW_TEST_SECONDS.get(
+            case.split("[", 1)[0], MODULE_SECONDS.get(module, DEFAULT_SECONDS)
+        ),
     )
 
 
@@ -410,23 +437,29 @@ def partition(
 # the node digest dealt it, and the slowest of three parts ran 4 to 14% over
 # their mean. Like the database hints, these change placement only. The
 # task-creator scans' 155 and 21 s hints went when #2675 made them share one
-# parse and one import index. The ten-year participation render's 95 s hint
-# became an estimated 20 s when #2794 stopped laying out every row of its
-# 306-page PDF (about a sixth of its old time locally, under coverage);
-# measure it again from CI logs.
+# parse and one import index. #2739 refitted the hints off by more than
+# about 30% or 15 s from the slowest-20 durations of the nine full runs of
+# 2026-12-07 that had #2795 and #2815 (dispatch 47759604805 and pull request
+# runs 47752199867, 47752872245, 47766853859, 47769954492, 47785958155,
+# 47788780596, 47789074215 and 47789334927): each case's median setup, call
+# and teardown, rounded up. After #2732, #2733 and #2734 the validation-code,
+# traceability and retired-word scans took about 5 s or less (when they
+# showed in their part's slowest 20 at all), so they lost their hints;
+# cases that took 15 s or more gained one.
 BASELINE_CASE_SECONDS = {
-    "test_every_validation_error_the_tests_draw_has_a_code": 52,
-    "test_real_suite_import_graph_traces_shared_test_helpers": 38,
-    "test_the_scan_reads_every_kind_of_admin_text": 38,
-    "test_every_spec_section_package_and_scenario_has_an_owner": 30,
-    "test_every_validation_error_in_the_package_has_a_code": 21,
-    "test_annual_and_multi_year_documents_render_all_observations[3653]": 20,
-    "test_no_new_retired_words_in_admin_text": 20,
-    "test_no_product_imports_another_and_shared_code_imports_neither": 20,
+    "test_real_suite_import_graph_traces_shared_test_helpers": 22,
+    "test_the_scan_reads_every_kind_of_admin_text": 16,
+    # #2794 stopped laying out every row of its 306-page PDF (95 s before).
+    "test_annual_and_multi_year_documents_render_all_observations[3653]": 25,
+    "test_no_product_imports_another_and_shared_code_imports_neither": 34,
     "test_reference_volume_preserves_latest_pledges_and_first_responses"
     "[historical]": 18,
+    "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 17,
     "test_release_refuses_a_tree_that_needs_an_earlier_release": 16,
+    "test_release_refuses_a_chosen_commit_before_the_previous_release": 16,
+    "test_stewardship_python_starts_no_ssh": 16,
     "test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes": 15,
+    "test_share_wording_beyond_a_spreadsheet_cell_continues_in_later_rows": 15,
 }
 BASELINE_DEFAULT_SECONDS = Fraction(1, 16)
 
@@ -460,6 +493,14 @@ BASELINE_AFFINITY = {
     # The module-scoped package_sources fixture parses the package: 11.3 and
     # 11.8 s of setup in the two parts of that run that showed it.
     "task creator sources": (12, ("tests/stewardship/test_task_creators.py",)),
+    # test_quality_paths.reachable(), the browser tests' import closure, which
+    # test_ci_affected reuses: in #2739's runs the first test in a part to
+    # need it took 14 to 52 s (median 32 s), and when the two files were in
+    # different parts both paid it.
+    "browser closure": (
+        32,
+        ("tests/stewardship/test_quality_paths.py", "tests/test_ci_affected.py"),
+    ),
 }
 
 

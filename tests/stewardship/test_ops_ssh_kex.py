@@ -367,6 +367,13 @@ def test_stewardship_python_starts_no_ssh():
         for hit in found["src/parishkit/stewardship/backup_sealing.py"]
         if hit[1] != key_type_regex
     ]
+    # quality_sharding.py names this test as a timing-hint key (#2739); a
+    # test name runs nothing. Exempt exactly that string.
+    found["src/parishkit/stewardship/quality_sharding.py"] = [
+        hit
+        for hit in found["src/parishkit/stewardship/quality_sharding.py"]
+        if hit[1] != "test_stewardship_python_starts_no_ssh"
+    ]
     assert {name: lines for name, lines in found.items() if lines} == {}
 
 
