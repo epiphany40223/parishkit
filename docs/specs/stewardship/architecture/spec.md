@@ -1522,8 +1522,8 @@ for 500 rows and 2 seconds since the last report, so a refresh makes only a
 few. The first staging report and the validating report, which carries the
 final count, are unchanged, and the same transitions take the same locks in
 the same order. Progress renews no lease, so a sparser report mainly
-changes how often the Admin page's count moves. The CLI `refresh status`
-count and the task's progress history get sparser in the same way.
+changes how often the Admin page's count moves. The task's progress history
+gets sparser in the same way.
 
 The guard's check was also slow for a reason of its own: it ran with planner
 statistics that predate the new snapshot. The completion trigger analyzes
