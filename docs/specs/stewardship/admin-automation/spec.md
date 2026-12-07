@@ -2190,8 +2190,8 @@ what it needs to run an Admin view without HTTP:
   - a `confirm` form: `data-pk-confirm`, which a review answer's Apply
     form (the `reviewapply` tag: `privileged` for an integration, backup
     key, System health or Update ParishSoft change, `irreversible` for
-    Start go-live, Confirm Production and Cancel go-live,
-    `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
+    Start go-live, Confirm Production and Cancel go-live, `destructive`
+    for Stop go-live, `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
     replacement of an import and a report email that sends after the
     campaign ends) and the
     chosen-Family test's Send (`privileged`) carry; the adapter lists the
