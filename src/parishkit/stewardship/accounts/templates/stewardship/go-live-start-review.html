@@ -28,7 +28,7 @@
 <dt>{% translate "Testing records to delete" %}</dt><dd>{{ cleanup.inventory.total|number }}</dd></dl>
 <p><a href="{% url 'admin:go_live_families' %}">{% translate "View Testing responses" %}</a></p>
 <p class="notice">{% translate "Deleted Testing data cannot be restored, even if you stop going live later. Testing sign-ins end now. Family codes and links keep working, so a code or link in a Testing email now opens that Family's real form." %}</p>
-<input type="hidden" name="preview_token" value="{{ start.token }}" data-review-preview>
+{% url 'admin:go_live' as apply_url %}{% reviewapply id="go-live-start-review-apply" url=apply_url confirm="irreversible" %}<input type="hidden" name="preview_token" value="{{ start.token }}" data-review-preview>{% endreviewapply %}
 </div>{% endwith %}
 {% else %}<div data-review-refusal>{% if start.refused == "started" %}<p data-go-live-start-refused="started">{% translate "Another Administrator already started go-live." %}</p>{% if start.stage.in_progress_url %}<p><a href="{{ start.stage.in_progress_url }}">{% translate "Continue to Prepare" %}</a></p>{% endif %}
 {% elif start.refused == "stopping" %}<p data-go-live-start-refused="stopping">{% translate "Go-live is still stopping. Start go-live is available again once stopping finishes." %}</p>

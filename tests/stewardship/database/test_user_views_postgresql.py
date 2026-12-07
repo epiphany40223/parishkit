@@ -847,7 +847,9 @@ def test_the_review_dialog_gets_a_fragment_and_follows_the_change(converted):
     assert reviewed.status_code == 200, reviewed.content
     text = reviewed.content.decode()
     assert "data-review-answer" in text and 'data-review-done="User added."' in text
-    assert "<html" not in text and "<form" not in text and "<h1" not in text
+    assert "<html" not in text and "<h1" not in text
+    # Its one form is its own Apply ({% reviewapply %}), posting to Users.
+    assert text.count("<form") == 1 and 'action="/admin/users/"' in text
     assert "dialog@example.org" not in users(store)
     with web():
         applied = fetched(

@@ -233,12 +233,14 @@ def test_a_new_reminder_is_reviewed_then_applied_from_the_list(
         ),
     )
     assert review.status_code == 200, review.content
-    # The dialog's fragment: no page, no form of its own; the page names
-    # where its Apply posts and where the reader returns.
+    # The dialog's fragment: no page, only its own Apply form; the page
+    # names where the reader returns.
     text = review.content.decode()
     assert "data-review-answer" in text
     assert 'data-review-done="Scheduled email added."' in text
-    assert "<html" not in text and "<form" not in text and "<h1" not in text
+    assert "<html" not in text and "<h1" not in text
+    # Its one form is its own Apply ({% reviewapply %}).
+    assert text.count("<form") == 1 and "data-review-apply-form" in text
     assert "data-review-preview" in text
     # One schedule that sends once: a confirmation (#1356), no schedule or
     # counts repeated.

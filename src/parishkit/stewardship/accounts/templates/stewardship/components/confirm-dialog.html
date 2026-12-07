@@ -77,7 +77,13 @@
     field of the review's fragment: its signed preview (marked
     data-review-preview, without which there is no Apply) and any other
     field an editor needs, such as a version. The answer is the change's
-    status, which the dialog follows.
+    status, which the dialog follows. A review answer holds its own
+    complete Apply form ({% reviewapply %}: its address, CSRF token,
+    action and hidden fields, the same form the command line's post
+    reads, AUTO-R-016), its address the same apply_url; Apply then posts
+    that form's fields (its action in place of apply_action) to apply_url,
+    this form's own fields standing aside. They are what Apply posts only
+    for an answer without one.
   - return_url, when set, is the table page a New or Edit page returns to
     once the change is applied; without it the page's regions are redrawn
     in place. Either way outcome_id names that page's reserved status line
