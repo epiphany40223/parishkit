@@ -353,7 +353,8 @@ def known_kills():
 # The known ways to reach a program or a builtin around the stub functions (a
 # shell of any name, or $BASH, $SHELL or $0, included). The allowed texts name
 # a shell only as arguments of a stub (docker, `limited`), or $0 as a name to
-# print; a printf's fixed text is not code.
+# print; a printf's fixed text is not code, nor is a message to pk-admin's
+# `notice` that holds only text and plain variables.
 AROUND = re.compile(
     r"\b(command|builtin|enable|env|exec|busybox|xargs|timeout|nohup|setsid|pkill"
     r"|killall|skill|unset|eval|perl|python\d?|ruby|awk|find|sudo|nsenter"
@@ -378,6 +379,7 @@ def around(text):
         for allowed in ALLOWED:
             x = x.replace(allowed, "")
         x = re.sub(r"\bprintf '[^']*'", "printf ''", x)
+        x = re.sub(r'\bnotice "(?:[^"$`\\]|\$\w+)*"', 'notice ""', x)
         x = re.sub(r"(>>?|<|&>)\s*/dev/null", "", x)
         if AROUND.search(x):
             found.append(x)
@@ -722,10 +724,29 @@ walkers = pytest.mark.parametrize("name,shell", WALKERS)
 
 def walker(name):
     """The functions that stop a process tree, under the script's options,
-    with the test's directory as the work directory dash's job list needs."""
+    with the test's directory as the work directory dash's job list needs.
+    pk-admin's refusals also go to its own log, here ``pk-admin.log`` in the
+    test's directory (ADMIN_LOG)."""
     text = TEXTS[name]
     options = "set -eu\n" if name == "pk-admin" else "set -euo pipefail\n"
+    if name == "pk-admin":
+        options += "log_file=$TMPDIR/pk-admin.log\n"
+        options += function(text, "log_line") + function(text, "notice")
     return options + "work=$TMPDIR\n" + function(text, "refused_pid") + block(text)
+
+
+# One line of pk-admin's own log: the time, the wrapper's process ID, the text.
+ADMIN_LOG = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ pk-admin\[\d+\]: (.*)")
+
+
+def admin_log(tmp_path):
+    """The texts of pk-admin's log lines, in order ([] with no log)."""
+    path = tmp_path / "pk-admin.log"
+    if not path.exists():
+        return []
+    lines = path.read_text().splitlines()
+    assert all(ADMIN_LOG.fullmatch(x) for x in lines), lines
+    return [ADMIN_LOG.fullmatch(x).group(1) for x in lines]
 
 
 @pytest.mark.parametrize("shell", SH)
@@ -870,11 +891,131 @@ def test_a_closed_stderr_does_not_end_the_walk(tmp_path, name, shell):
     assert outcome.kills == [f"kill -s TERM {B}", f"kill -s TERM {A}"]
 
 
+@pytest.mark.parametrize("shell", SH)
+def test_a_refused_value_is_kept_in_the_admin_log(tmp_path, shell):
+    """PS-R-007 (proposed, #2670): pk-admin keeps each refused value in its
+    own log, as the one line it shows on standard error, with the time and
+    its process ID, in a file only its owner may read."""
+    body = walker("pk-admin") + "stop_tree -1 here TERM\nstop_tree 007 there TERM\n"
+    outcome = run(tmp_path, shell, body)
+    assert_refused(outcome, ("-1", "here"), ("007", "there"), prefix="pk-admin: ")
+    assert admin_log(tmp_path) == [x[len("pk-admin: ") :] for x in outcome.refusals]
+    assert (tmp_path / "pk-admin.log").stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("log", ["$TMPDIR/gone/pk-admin.log", "$TMPDIR", ""])
+def test_an_admin_log_that_cannot_be_written_changes_nothing(tmp_path, shell, log):
+    """PS-R-014 (proposed, #2670): a log in a missing directory, one that is
+    a directory, or none at all, never fails the caller or changes its
+    status; the refusal is still on standard error."""
+    body = walker("pk-admin") + f'log_file="{log}"\nstop_tree -1 here TERM\n'
+    outcome = run(tmp_path, shell, body)
+    assert_refused(outcome, ("-1", "here"), prefix="pk-admin: ")
+    assert not (tmp_path / "gone").exists()
+
+
 @walkers
 def test_a_report_never_joins_captured_output(tmp_path, name, shell):
     """Inside $(...), a refusal leaves the captured text alone."""
     body = walker(name) + '[ -z "$(stop_tree -1 here TERM)" ]\n'
     assert_refused(run(tmp_path, shell, body), ("-1", "here"), prefix=f"{name}: ")
+
+
+# pk-admin refuses to start with a signal ignored at its start (the spec's
+# shell scripts section; PS-R-003, PS-R-016, proposed, #2670). Its check reads
+# SigIgn from /proc/$$/status on Linux; here from a file the test writes.
+SIGNAL_BITS = {"HUP": 1, "INT": 2, "QUIT": 3, "PIPE": 13, "TERM": 15, "CHLD": 17}
+
+
+def ignored_at_start(status, **variables):
+    """pk-admin's check, reading ``status`` (None: no such file) for its
+    SigIgn; it says its status and the names it found on standard error,
+    then lists the traps left set (none, once it has reset its own)."""
+    check = function(ADMIN, "ignored_at_start")
+    assert check.count('"/proc/$$/status"') == 1
+    check = check.replace('"/proc/$$/status"', '"$TMPDIR/status"')
+    return (
+        "set -eu\n"
+        + "".join(f"{name}={value}\n" for name, value in variables.items())
+        + check
+        + "status=0\nignored_at_start || status=$?\n"
+        + 'printf "%s:%s\\n" "$status" "$ignored" >&2\n'
+        + "trap >&2\n"
+    ), status
+
+
+def check_ignored(tmp_path, shell, status, **variables):
+    """Run the check; return its status and what it named, and that it left
+    no trap set."""
+    body, status = ignored_at_start(status, **variables)
+    if status is not None:
+        (tmp_path / "status").write_text(status)
+    outcome = run(tmp_path, shell, body)
+    assert outcome.result.returncode == 0, outcome.result.stderr
+    said, *traps = outcome.result.stderr.splitlines()
+    assert traps == []
+    code, names = said.split(":", 1)
+    return int(code), names.split()
+
+
+def sigign(*names, high=""):
+    """A /proc status file whose SigIgn lists these signals."""
+    mask = sum(1 << (SIGNAL_BITS[x] - 1) for x in names)
+    return f"Name:\tsh\nSigBlk:\t{0:016x}\nSigIgn:\t{high}{mask:0{16 - len(high)}x}\n"
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("name", ["HUP", "INT", "QUIT", "TERM", "CHLD"])
+def test_a_signal_ignored_at_start_is_named(tmp_path, shell, name):
+    """Each of the five signals the wrapper relies on is found ignored by
+    its own bit of SigIgn."""
+    assert check_ignored(tmp_path, shell, sigign(name)) == (0, [name])
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_other_ignored_signals_are_not_named(tmp_path, shell):
+    """PIPE (not on the spec's list: a write then fails instead of ending
+    the wrapper), the bits of every other signal, and those above 32, are
+    not checked."""
+    others = sigign("PIPE", high="ffffffff")
+    others = others.replace("00001000\n", "fffe3ef8\n")
+    assert check_ignored(tmp_path, shell, others) == (0, [])
+    assert check_ignored(tmp_path, shell, sigign()) == (0, [])
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_several_ignored_signals_are_all_named(tmp_path, shell):
+    """Every ignored one is named, in a fixed order."""
+    status = sigign("TERM", "HUP", "CHLD")
+    assert check_ignored(tmp_path, shell, status) == (0, ["HUP", "TERM", "CHLD"])
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_the_fetch_download_may_have_int_and_quit_ignored(tmp_path, shell):
+    """export fetch's own download is a background job, started with INT and
+    QUIT ignored; marked so, it accepts those two only."""
+    status = sigign("INT", "QUIT", "HUP")
+    marked = {"PK_ADMIN_FETCH_DOWNLOAD": "yes"}
+    assert check_ignored(tmp_path, shell, status, **marked) == (0, ["HUP"])
+    other = {"PK_ADMIN_FETCH_DOWNLOAD": "no"}
+    assert check_ignored(tmp_path, shell, status, **other) == (
+        0,
+        ["HUP", "INT", "QUIT"],
+    )
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize(
+    "status",
+    [None, "Name:\tsh\n", "SigIgn:\t0000000g00000002\n", "SigIgn:\t0002\n"],
+    ids=["no file", "no line", "not hex", "short"],
+)
+def test_without_a_readable_mask_only_bash_can_tell(tmp_path, shell, status):
+    """With no SigIgn to read, bash still tells by `trap -p` (here nothing
+    was ignored); any other shell cannot tell and says so (status 1)."""
+    expected = (0, []) if is_bash(shell) else (1, [])
+    assert check_ignored(tmp_path, shell, status) == expected
 
 
 def test_every_caller_names_a_source():
@@ -1139,6 +1280,7 @@ def admin_interrupt(number, **variables):
     return (
         walker("pk-admin")
         + function(ADMIN, "await")
+        + function(ADMIN, "since")
         + handler
         + "STOP_WATCH=stop\n"
         + "".join(f"{name}={value}\n" for name, value in state.items())
@@ -1288,6 +1430,50 @@ def test_a_watch_s_refusals_are_shown(tmp_path, shell, number, stop, refused):
     assert ("could not be stopped (exit 4)" in err) == (stop == 4)
     assert ("did not finish within 10 seconds" in err) == (stop == "none")
     assert ("no running watch was found" in err) == (stop == 3)
+    # PS-R-007, PS-R-014 (proposed, #2670): every refusal the stop reported
+    # is kept in the wrapper's log, and so is the 10-second wait given up.
+    logged = admin_log(tmp_path)
+    if stop == "none":
+        gave_up = (
+            r"the stop command did not finish within 10 seconds \(\d+ s elapsed\); "
+            r"the watch ends at its timeout, or revoke the session in Automation access"
+        )
+        assert re.fullmatch(gave_up, logged.pop()), logged
+        assert re.search(gave_up, err)
+    if stop == 0 and number == 130:
+        # After Ctrl-C a stopped watch's last document is awaited; here none
+        # comes, so that wait is given up too.
+        assert logged.pop().startswith("the watch's last document did not arrive")
+    kept = f"the watch's stop in the web container: {WATCH_REFUSED}"
+    assert logged == ([kept] if refused else [])
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_a_wait_for_the_last_document_given_up_is_logged(tmp_path, shell):
+    """PS-R-014 (proposed, #2670): after Ctrl-C the handler waits at most 5
+    seconds for the stopped watch's last document. Giving up is said on
+    standard error and kept in the wrapper's log, with what was waited for,
+    the limit and the elapsed seconds; the status is still the signal's."""
+    body = admin_interrupt(130, started="yes", token="abc", running=B).replace(
+        "STOP_WATCH=stop\n", "STOP_WATCH=stop\ndocker() { return 0; }\n"
+    )
+    outcome = run(tmp_path, shell, body)
+    assert outcome.result.returncode == 130
+    [logged] = admin_log(tmp_path)
+    said = "the watch's last document did not arrive within 5 seconds"
+    assert re.fullmatch(re.escape(said) + r" \(\d+ s elapsed\)", logged)
+    assert f"pk-admin: {logged}\n" in outcome.result.stderr
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_the_elapsed_time_of_a_wait_is_whole_seconds_or_unknown(tmp_path, shell):
+    """The record of a wait given up says how long it took, in whole
+    seconds, or "?" when the start was not read."""
+    body = function(ADMIN, "since") + (
+        '{ since ""; since 12x; since "$(($(date +%s) - 7))"; } >&2\n'
+    )
+    said = run(tmp_path, shell, body).result.stderr.split()
+    assert said[:2] == ["?", "?"] and said[2] in ("7", "8")
 
 
 # What pk-restore's interrupt handler calls besides the walk: its messages
