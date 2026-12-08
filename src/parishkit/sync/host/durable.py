@@ -42,10 +42,21 @@ through here (R-DUR-2). What it provides:
   command's holds a note of who holds it, written in place (not
   atomically: only the lock's holder writes it), so a second host
   command can name the first (R-LCK-16).
+- **Plain reads and removals**: what is at a path (``lstat``, no link
+  followed), what is in a directory (``entries``), a whole regular file
+  read within a size limit, and a name removed with its directory
+  flushed, for ``state``.
+- **The leftovers of atomic writes** (R-DUR-26): ``leftovers`` finds, by
+  exact name, the ``.NAME.TOKEN.tmp`` files beside a name, and
+  ``remove_leftover`` removes one only if its name has that form and it
+  is a regular file, no link followed. ``state.sweep`` uses them over
+  ``paths``' table.
 """
 
 import contextlib
 import errno
+import re
+import stat
 
 # How many temporary names an atomic write tries before giving up: each is
 # fresh randomness, so a clash means something else is making them.
@@ -71,6 +82,13 @@ CHUNK = 1 << 20
 # A lock file's note is always this many bytes, padded with spaces, so a
 # note written over a longer one leaves nothing of it.
 NOTE_SIZE = 128
+
+# A leftover of an atomic write: ``TEMPORARY`` with a token of its one
+# form; the group is NAME (R-DUR-26). NAME may hold dots, so the token is
+# the last 16 characters before ``.tmp``.
+LEFTOVER = re.compile(
+    rf"\.(.+)\.[{''.join(sorted(TOKEN_DIGITS))}]{{{TOKEN_LENGTH}}}\.tmp", re.DOTALL
+)
 
 # The owner and mode of what the tools write unless a caller says
 # otherwise: root's, readable by root alone.
@@ -108,8 +126,9 @@ class Filesystem:
         """Open a regular file for appending, creating it if absent.
 
         A link raises ``OSError`` (``ELOOP``), a directory ``EISDIR``,
-        another file that is not a regular one ``NOT_REGULAR`` and a file
-        with more than one name ``HARD_LINKED``. Its owner and mode are set
+        another file that is not a regular one ``NOT_REGULAR`` (a FIFO
+        no one reads fails to open first: ``ENXIO``) and a file with more
+        than one name ``HARD_LINKED``. Its owner and mode are set
         to those given; a file this call created is removed if that fails.
         """
         raise NotImplementedError
@@ -128,7 +147,8 @@ class Filesystem:
         raise NotImplementedError
 
     def fs_flush(self, path):
-        """Flush a named file or directory (a link raises ``ELOOP``)."""
+        """Flush a named file or directory (a link raises ``ELOOP``, a
+        FIFO ``EINVAL``, as ``fsync`` does)."""
         raise NotImplementedError
 
     def fs_rename(self, old, new):
@@ -186,6 +206,19 @@ class Filesystem:
         or shared (``flock``). Returns if the lock is taken; raises
         ``OSError`` as the system does otherwise, ``EWOULDBLOCK`` when
         another open file holds a lock that conflicts."""
+        raise NotImplementedError
+
+    def fs_list(self, path):
+        """Return the names in a directory, in no particular order.
+
+        A link raises ``OSError`` (``ELOOP``), anything else that is not a
+        directory ``ENOTDIR``.
+        """
+        raise NotImplementedError
+
+    def fs_lstat(self, path):
+        """Return what is at ``path`` as an ``os.stat_result``, a link
+        described as itself, never followed (``lstat``)."""
         raise NotImplementedError
 
 
@@ -383,6 +416,80 @@ class Durable:
                 with contextlib.suppress(OSError):
                     self.fs.fs_close(reader)
 
+    def lstat(self, path):
+        """What is at ``path``, no link followed (``FileNotFoundError`` if
+        nothing is)."""
+        return self.fs.fs_lstat(path)
+
+    def read(self, path, limit):
+        """Return the whole of a regular file, no link followed.
+
+        A file of more than ``limit`` bytes raises ``ValueError``: what the
+        tools read whole is small, and a larger one is not theirs.
+        """
+        reader = self.fs.fs_open_read(path)
+        try:
+            data = b""
+            # One byte past the limit is enough to know it is too large.
+            while len(data) <= limit and (
+                more := self.fs.fs_read(reader, limit + 1 - len(data))
+            ):
+                data += more
+        finally:
+            with contextlib.suppress(OSError):
+                self.fs.fs_close(reader)
+        if len(data) > limit:
+            raise ValueError(f"{path} holds more than {limit} bytes")
+        return data
+
+    def remove(self, path):
+        """Remove the name ``path``, if anything has it, then flush its
+        directory, so the removal survives a power cut: also when the name
+        was already gone, since an earlier run's removal may not have
+        been flushed. Returns whether this call removed it."""
+        try:
+            self.fs.fs_unlink(path)
+            removed = True
+        except FileNotFoundError:
+            removed = False
+        self.flush(f"removing {path}", [path.parent])
+        return removed
+
+    def entries(self, path):
+        """The names in the directory ``path``, sorted, no link followed: a
+        link raises ``ELOOP``, anything else not a directory ``ENOTDIR``,
+        nothing there ``FileNotFoundError``."""
+        return sorted(self.fs.fs_list(path))
+
+    def leftovers(self, path):
+        """The leftovers a power cut mid-write of ``path`` may have left
+        beside it (R-DUR-26): every name in its directory of the exact form
+        ``.NAME.TOKEN.tmp``, NAME being ``path``'s, sorted. A missing
+        directory has none; a link where it should be raises ``ELOOP``."""
+        try:
+            names = self.entries(path.parent)
+        except FileNotFoundError:
+            return []
+        return [path.parent / n for n in names if leftover_of(n) == path.name]
+
+    def remove_leftover(self, path):
+        """Remove one leftover of an atomic write, checked (R-DUR-26).
+
+        Its name must have a leftover's exact form (``ValueError``
+        otherwise), and only a regular file is removed: anything else,
+        a link, directory or FIFO, is left as it is, and False returned.
+        The removal is not flushed: a power cut that undoes it leaves a
+        leftover the next sweep removes. Under ``Filesystem``'s
+        precondition only root can put something else at the name between
+        the check and the removal, and ``unlink`` follows no link anyway.
+        """
+        if leftover_of(path.name) is None:
+            raise ValueError(f"{path} is not the name of an atomic write's leftover")
+        if not stat.S_ISREG(self.fs.fs_lstat(path).st_mode):
+            return False
+        self.fs.fs_unlink(path)
+        return True
+
     def _beside(self, path, mode, uid, gid):
         """Create a temporary file beside ``path``; return it and its fd.
 
@@ -447,3 +554,11 @@ class Durable:
         """
         with contextlib.suppress(OSError):
             self.fs.fs_unlink(path)
+
+
+def leftover_of(name):
+    """The NAME whose atomic write left a file named ``name``, or None if
+    ``name`` is not exactly ``.NAME.TOKEN.tmp`` with a token of its one
+    form (R-DUR-26)."""
+    found = LEFTOVER.fullmatch(name)
+    return found and found.group(1)

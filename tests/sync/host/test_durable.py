@@ -465,3 +465,181 @@ def test_a_comparison_past_its_limit_stops():
     fs.plant(STATE / "other", OLD)
     with pytest.raises(durable.TimedOut, match="comparing"):
         disk.same(NAME, STATE / "other", limit=1.5, what="comparing", chunk=4)
+
+
+# Plain reads and removals, and the leftovers of atomic writes (R-DUR-26).
+
+LEFTOVER = STATE / f".state.json.{token(7)}.tmp"
+
+
+@pytest.mark.parametrize(
+    ("name", "of"),
+    [
+        (f".state.json.{token(1)}.tmp", "state.json"),
+        (".changing.abcdef0123456789.tmp", "changing"),
+        # NAME may hold dots, and even look like a leftover itself.
+        (f"..x.{token(2)}.tmp.{token(3)}.tmp", f".x.{token(2)}.tmp"),
+        (f".a\nb.{token(1)}.tmp", "a\nb"),
+        # Not of the exact form: token length, case, digits, dots, NAME.
+        (f".state.json.{token(1)[:-1]}.tmp", None),
+        (f".state.json.{token(1)}0.tmp", None),
+        (".state.json.ABCDEF0123456789.tmp", None),
+        (".state.json.ghijkl0123456789.tmp", None),
+        (f"state.json.{token(1)}.tmp", None),
+        (f".state.json{token(1)}.tmp", None),
+        (f".state.json.{token(1)}.tmp.", None),
+        (f".state.json.{token(1)}.tmpx", None),
+        (f"..{token(1)}.tmp", None),
+        (f".state.json.{token(1)}.TMP", None),
+        ("state.json", None),
+    ],
+)
+def test_a_leftovers_name_has_one_exact_form(name, of):
+    assert durable.leftover_of(name) == of
+
+
+def test_the_leftover_form_is_the_temporary_form():
+    # Every temporary name a write makes is a leftover of its own name.
+    name = durable.TEMPORARY.format(name="state.json", token=token(9))
+    assert durable.leftover_of(name) == "state.json"
+
+
+def test_leftovers_are_found_by_their_exact_names_only():
+    fs, disk = machine()
+    for name in (
+        LEFTOVER.name,
+        f".state.json.{token(8)}.tmp",
+        f".changing.{token(1)}.tmp",
+        ".state.json.ABCDEF0123456789.tmp",
+        f".state.json.{token(1)[1:]}.tmp",
+        "state.json.bak",
+    ):
+        fs.plant(STATE / name)
+    assert disk.leftovers(NAME) == [LEFTOVER, STATE / f".state.json.{token(8)}.tmp"]
+    assert fs.operations == [("fs_list", STATE)]
+
+
+def test_a_directorys_entries_are_sorted_and_follow_no_link():
+    fs, disk = machine()
+    fs.plant(STATE / "b")
+    fs.plant_dir(STATE / "a")
+    assert disk.entries(STATE) == ["a", "b", "state.json"]
+    assert fs.operations == [("fs_list", STATE)]
+    fs.plant_link(PurePosixPath("/linked"), str(STATE))
+    with pytest.raises(OSError) as raised:
+        disk.entries(PurePosixPath("/linked"))
+    assert raised.value.errno == errno.ELOOP
+    with pytest.raises(FileNotFoundError):
+        disk.entries(PurePosixPath("/nowhere"))
+
+
+def test_a_missing_directory_has_no_leftovers():
+    fs, disk = machine()
+    assert disk.leftovers(PurePosixPath("/nowhere/state.json")) == []
+
+
+def test_leftovers_follow_no_link_to_their_directory():
+    fs, disk = machine()
+    fs.plant(PurePosixPath("/elsewhere") / LEFTOVER.name)
+    fs.plant_link(PurePosixPath("/linked"), "/elsewhere")
+    with pytest.raises(OSError) as raised:
+        disk.leftovers(PurePosixPath("/linked/state.json"))
+    assert raised.value.errno == errno.ELOOP
+    assert fs.names(PurePosixPath("/elsewhere")) == [LEFTOVER.name]
+
+
+def test_a_regular_leftover_is_removed_unflushed():
+    fs, disk = machine()
+    fs.plant(LEFTOVER, b"half")
+    assert disk.remove_leftover(LEFTOVER) is True
+    assert fs.names(STATE) == ["state.json"]
+    # Not flushed: a reboot may find it again, for the next sweep.
+    assert fs.operations == [("fs_lstat", LEFTOVER), ("fs_unlink", LEFTOVER)]
+    assert {LEFTOVER.name in r.names(STATE) for r in fs.reboots()} == {True, False}
+
+
+@pytest.mark.parametrize("kind", ["link", "dir", "fifo"])
+def test_only_a_regular_leftover_is_removed(kind):
+    fs, disk = machine()
+    if kind == "link":
+        fs.plant_link(LEFTOVER, NAME)
+    elif kind == "dir":
+        fs.plant_dir(LEFTOVER)
+    else:
+        fs.plant_fifo(LEFTOVER)
+    before = fs.snapshot()
+    assert disk.remove_leftover(LEFTOVER) is False
+    assert fs.snapshot() == before
+    assert fs.operation_names() == ["fs_lstat"]
+
+
+@pytest.mark.parametrize(
+    "name", ["state.json", f".state.json.{token(1)[:-1]}.tmp", "x.tmp"]
+)
+def test_removing_anything_but_a_leftovers_name_is_refused_untouched(name):
+    fs, disk = machine()
+    fs.plant(STATE / name)
+    with pytest.raises(ValueError, match="not the name of an atomic write"):
+        disk.remove_leftover(STATE / name)
+    assert fs.operations == []
+    assert name in fs.names(STATE)
+
+
+def test_a_read_returns_the_whole_file_within_its_limit():
+    fs, disk = machine()
+    assert disk.read(NAME, len(OLD)) == OLD
+    assert disk.read(NAME, 1000) == OLD
+    with pytest.raises(ValueError, match=f"more than {len(OLD) - 1} bytes"):
+        disk.read(NAME, len(OLD) - 1)
+    # Every descriptor is closed, the refused read's too.
+    assert fs.operation_names().count("fs_open_read") == 3
+    assert fs.operation_names().count("fs_close") == 3
+
+
+def test_a_read_reads_until_the_end_a_few_bytes_at_a_time():
+    fs, disk = machine()
+    fs.plant(NAME, bytes(range(200)))
+    reads = []
+    real = fs.fs_read
+    fs.fs_read = lambda fd, size: reads.append(size) or real(fd, min(size, 64))
+    assert disk.read(NAME, 300) == bytes(range(200))
+    assert reads == [301, 237, 173, 109, 101]
+
+
+@pytest.mark.parametrize("kind", ["link", "fifo"])
+def test_a_read_refuses_what_is_not_a_regular_file(kind):
+    fs, disk = machine(existing=False)
+    if kind == "link":
+        fs.plant(STATE / "other", OLD)
+        fs.plant_link(NAME, STATE / "other")
+    else:
+        fs.plant_fifo(NAME)
+    with pytest.raises(OSError) as raised:
+        disk.read(NAME, 100)
+    assert raised.value.errno == (
+        errno.ELOOP if kind == "link" else durable.NOT_REGULAR
+    )
+
+
+def test_lstat_describes_a_link_as_itself():
+    fs, disk = machine()
+    fs.plant_link(STATE / "link", NAME)
+    assert disk.lstat(STATE / "link").st_mode & 0o170000 == 0o120000
+    with pytest.raises(FileNotFoundError):
+        disk.lstat(STATE / "missing")
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_a_removal_flushes_its_directory_even_when_already_gone(existing):
+    fs, disk = machine(existing=existing)
+    assert disk.remove(NAME) is existing
+    assert fs.operations == [("fs_unlink", NAME), ("fs_flush", STATE)]
+    assert {"state.json" in r.names(STATE) for r in fs.reboots()} == {False}
+
+
+def test_a_removal_that_cannot_flush_says_so():
+    fs, disk = machine()
+    fs.failures[1] = OSError(errno.EIO, "I/O error")
+    with pytest.raises(durable.NotFlushed) as raised:
+        disk.remove(NAME)
+    assert raised.value.unflushed == (STATE,)

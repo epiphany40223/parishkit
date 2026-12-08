@@ -53,18 +53,20 @@ in place, not appended, so its unflushed content has no outcomes: a
 reboot finds what was on the disk. The real ones are on ``/run``, a tmpfs
 a reboot empties, and nothing reads a note across a reboot.
 
-Tests set up a tree with ``plant``, ``plant_dir`` and ``plant_link``,
-which are not operations and are on the disk at once, and look at it with
-``read``, ``names``, ``stat`` and ``snapshot``. Paths must be absolute.
-No link is followed: one at the last component is refused as the
-primitives refuse it, and a path with a link at an earlier component
-raises ``NotImplementedError``: the tools never build such paths, and the
-fake does not model following them.
+Tests set up a tree with ``plant``, ``plant_dir``, ``plant_link`` and
+``plant_fifo``, which are not operations and are on the disk at once, and
+look at it with ``read``, ``names``, ``stat`` and ``snapshot``. Paths
+must be absolute. No link is followed: one at the last component is
+refused as the primitives refuse it (``fs_lstat`` describes it as
+itself), and a path with a link at an earlier component raises
+``NotImplementedError``: the tools never build such paths, and the fake
+does not model following them.
 """
 
 import errno
 import itertools
 import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
@@ -74,6 +76,14 @@ from parishkit.sync.host import durable
 CREATED = (0, 0, 0)
 CREATED_DIR = (0o700, 0, 0)
 SETGID = 0o2000
+
+# Each kind of node's file type, as ``lstat`` gives it.
+KINDS = {
+    "file": stat.S_IFREG,
+    "dir": stat.S_IFDIR,
+    "link": stat.S_IFLNK,
+    "fifo": stat.S_IFIFO,
+}
 
 # New content up to this many bytes comes back cut short at every
 # proper, non-empty prefix; longer content at a sample of them.
@@ -88,9 +98,13 @@ class PowerCut(BaseException):
     """
 
 
+# Every node's inode number, distinct across fakes.
+INODES = itertools.count(1)
+
+
 @dataclass(eq=False)
 class Node:
-    """A file, directory or link. ``content`` and ``entries`` are what the
+    """A file, directory, link or FIFO. ``content`` and ``entries`` are what the
     running system sees; ``synced``, ``disk`` and ``synced_meta`` what is
     on the disk; ``pending`` a directory's unflushed namespace operations,
     each ``(label, effects)``."""
@@ -108,6 +122,9 @@ class Node:
     target: str = ""
     # Opened as a lock file: its note is written in place (see reboots).
     lock: bool = False
+    # Its inode number, distinct for each node, so no two look the same
+    # file to a same-file check; a reboot keeps it.
+    inode: int = field(default_factory=lambda: next(INODES))
 
     def meta(self):
         return (self.mode, self.uid, self.gid)
@@ -201,8 +218,12 @@ class FakeFilesystem(durable.Filesystem):
             node = self._new(path, Node("file"))
         elif node.kind == "link":
             raise error(errno.ELOOP, path)
-        elif node.kind != "file":
+        elif node.kind == "dir":
             raise error(errno.EISDIR, path)
+        elif node.kind == "fifo":
+            # The real open (write-only, non-blocking) fails first: nothing
+            # in the fake ever reads a FIFO.
+            raise error(errno.ENXIO, path)
         elif self._link_count(node) != 1:
             raise error(durable.HARD_LINKED, path)
         node.mode, node.uid, node.gid = mode, uid, gid
@@ -251,6 +272,8 @@ class FakeFilesystem(durable.Filesystem):
             raise error(errno.ENOENT, path)
         if node.kind == "link":
             raise error(errno.ELOOP, path)
+        if node.kind == "fifo":
+            raise error(errno.EINVAL, path)  # as fsync on one
         self._sync(node)
 
     def fs_rename(self, old, new):
@@ -352,6 +375,8 @@ class FakeFilesystem(durable.Filesystem):
             raise error(errno.ELOOP, path)
         if node.kind == "dir":
             raise error(errno.EISDIR, path)  # opened read-write
+        if node.kind != "file":
+            raise error(durable.NOT_REGULAR, path)  # opened, then checked
         if self._link_count(node) != 1:
             raise error(durable.HARD_LINKED, path)
         if node.meta() == (0, uid, gid):
@@ -380,6 +405,32 @@ class FakeFilesystem(durable.Filesystem):
         if others and (exclusive or any(others)):
             raise error(errno.EWOULDBLOCK, fd)
         held[fd] = exclusive
+
+    def fs_list(self, path):
+        """The names in a directory, as the running system sees it."""
+        self._operation("fs_list", path)
+        node = self._lookup(path)
+        if node is None:
+            raise error(errno.ENOENT, path)
+        if node.kind == "link":
+            raise error(errno.ELOOP, path)
+        if node.kind != "dir":
+            raise error(errno.ENOTDIR, path)
+        return list(node.entries)
+
+    def fs_lstat(self, path):
+        """What is at ``path``, as ``os.lstat`` describes it: its kind and
+        mode, owner, link count and size (an ``os.stat_result``)."""
+        self._operation("fs_lstat", path)
+        node = self._lookup(path)
+        if node is None:
+            raise error(errno.ENOENT, path)
+        size = len(node.target if node.kind == "link" else node.content)
+        mode = KINDS[node.kind] | node.mode
+        links = self._link_count(node) if node.kind == "file" else 1
+        return os.stat_result(
+            (mode, node.inode, 0, links, node.uid, node.gid, size, 0, 0, 0)
+        )
 
     # The power-cut model.
 
@@ -439,14 +490,16 @@ class FakeFilesystem(durable.Filesystem):
 
     def _rebuilt(self, kept, chosen, metas):
         """A new fake holding one state a reboot could find."""
-        rebooted = FakeFilesystem()
+        rebooted = self._booted()
         copies = {}
 
         def build(node):
             if node in copies:
                 return copies[node]
             meta = metas.get(node, node.synced_meta)
-            copy = Node(node.kind, *meta, synced_meta=meta, target=node.target)
+            copy = Node(
+                node.kind, *meta, synced_meta=meta, target=node.target, inode=node.inode
+            )
             copies[node] = copy
             copy.content = copy.synced = chosen.get(node, node.synced)
             names = dict(node.disk)
@@ -458,6 +511,11 @@ class FakeFilesystem(durable.Filesystem):
 
         rebooted.root = build(self.root)
         return rebooted
+
+    def _booted(self):
+        """A fresh fake for a reboot to fill: of this one's own kind, so a
+        FakeHost reboots into a FakeHost, which may carry more over."""
+        return type(self)()
 
     def _nodes(self):
         """Every node the running state, the disk or an unflushed
@@ -533,7 +591,7 @@ class FakeFilesystem(durable.Filesystem):
 
     def _lookup(self, path):
         """The node at ``path``, its last component not followed, or None."""
-        if PurePosixPath(path) == PurePosixPath("/"):
+        if len(absolute(path).parts) == 1:  # the root
             return self.root
         parent, name = self._parent(path, missing_ok=True)
         return None if parent is None else parent.entries.get(name)
@@ -550,7 +608,9 @@ class FakeFilesystem(durable.Filesystem):
         """The directory holding ``path``, and the last component's name.
 
         A link at an earlier component is refused (see the module's
-        docstring), never treated as absent.
+        docstring), never treated as absent; with ``missing_ok``, a missing
+        one gives ``(None, None)``, but one that is not a directory still
+        raises ``ENOTDIR``.
         """
         parts = absolute(path).parts
         node = self.root
@@ -558,9 +618,10 @@ class FakeFilesystem(durable.Filesystem):
             node = node.entries.get(part)
             if node is not None and node.kind == "link":
                 raise NotImplementedError(f"{path}: the fake follows no link ({part})")
+            if node is None and missing_ok:
+                return None, None
             if node is None or node.kind != "dir":
-                if missing_ok:
-                    return None, None
+                # As the system: what is not a directory is never "missing".
                 raise error(errno.ENOENT if node is None else errno.ENOTDIR, path)
         return node, parts[-1]
 
@@ -587,6 +648,14 @@ class FakeFilesystem(durable.Filesystem):
         """Put a symbolic link there, on the disk."""
         path = PurePosixPath(path)
         node = Node("link", 0o777, synced_meta=(0o777, 0, 0), target=str(target))
+        parent = self.plant_dir(path.parent)
+        parent.entries[path.name] = parent.disk[path.name] = node
+
+    def plant_fifo(self, path, mode=0o600, uid=0, gid=0):
+        """Put a FIFO there, on the disk: something that is neither a file,
+        a directory nor a link."""
+        path = PurePosixPath(path)
+        node = Node("fifo", mode, uid, gid, synced_meta=(mode, uid, gid))
         parent = self.plant_dir(path.parent)
         parent.entries[path.name] = parent.disk[path.name] = node
 
@@ -627,6 +696,8 @@ class FakeFilesystem(durable.Filesystem):
                 return ("dir", *node.meta(), inside)
             if node.kind == "link":
                 return ("link", node.target)
+            if node.kind == "fifo":
+                return ("fifo", *node.meta())
             number = numbers.setdefault(node, len(numbers))
             return ("file", *node.meta(), node.content, number)
 

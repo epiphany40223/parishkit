@@ -340,7 +340,7 @@ CI pin tests updated.
   L, P. The holder mode of each zipapp (its entry point running
   `locks.Holder` for `hold` arguments) is wired by the entry point's own
   task (6.1, 7.1).
-- [ ] 5.6 **The host and state** (about 1,400; needs 5.4): the `Host`
+- [x] 5.6 **The host and state** (about 1,400; needs 5.4): the `Host`
   boundary, real and fake (without fake programs yet), and `state`
   (`state.json`, `changing`, the hold, the pending list, added to `paths`'
   table of files written atomically), and R-DUR-26's sweep as a function:
@@ -356,7 +356,9 @@ CI pin tests updated.
   subclasses `Disk` rather than holding one, since the structural rule
   would record a delegation (`self._disk.fs_write`) in the host module.
   R-DUR-3, 14
-  (the record's form), 19 (the list's form), R-REF-1 to 3. The fake
+  (the record's form), 19 (the list's form), R-REF-1 to 3; the files'
+  forms are the host-tooling spec's
+  [State files](../host-tooling/spec.md#state-files). The fake
   host's harness joins the structural tests' `modules()`. Tiers L, S.
 
 ### Phase 6: the host command (`Refs #2225`)
@@ -397,7 +399,16 @@ CI pin tests updated.
   unfinished-change rules, the refusals and their words; fake systemctl
   and getent. R-REF-4, 5, 6 (the backup checks), 10 (systemctl's and
   getent's absent statuses), 12 to 15, R-DUR-26 (its use, under the
-  exclusive lock). The installer's holder mode (5.5): `hold` arguments
+  exclusive lock; when the sweep's listing of a directory of the table
+  fails, with any `OSError` (`ELOOP` for a linked directory, `ENOTDIR`
+  for one replaced by a file, or any other), the installer refuses with
+  a clear message naming the path, never skipping it silently). Its
+  check of a missing `state.json` (`state.installed_state`, R-REF-2)
+  passes as `marks` the units the installer installs and Sync's data
+  volume, the strongest mark: a host installed once and never upgraded
+  has no snapshot, rollback copy, record or pending list, so with no
+  marks a lost `state.json` there reads as a first install over a live
+  database. The installer's holder mode (5.5): `hold` arguments
   run `locks.Holder` with the environment the entry point reads and its
   messages written to `syscalls.REPORT` (the tool's standard error, never
   the call's output), its launcher starts Python isolated (`-I`), and
@@ -420,7 +431,11 @@ CI pin tests updated.
 - [ ] 7.4 **A change, part 1** (about 1,400; needs 7.3): the start hold,
   the record, the snapshot and its swap, the barriers, `migrate`,
   `state.json`, `collectstatic`. R-DUR-4 to 6, 8 to 11, 14 (its use), 15,
-  16, R-OTH-16, 19, R-LCK-12 (the second look). Tier L.
+  16, R-OTH-16, 19, R-LCK-12 (the second look). A first install writes its
+  record before it places the hold ([State files](../host-tooling/spec.md#state-files)).
+  The snapshot's `.new` copy, its `.for` file and the swap marker, which
+  only an upgrade or rollback makes, join `state.NEVER_FIRST` (R-REF-2).
+  Tier L.
 - [ ] 7.5 **A change, part 2** (about 1,300; needs 7.4): the start through
   systemd's jobs, the HTTPS check, the setup code; first install and
   upgrade end to end, with the power-cut sweep and the reboot invariant

@@ -26,7 +26,7 @@ def test_every_module_is_declared():
 
 @pytest.mark.parametrize("module", sorted(SOURCES))
 def test_each_module_uses_only_what_it_declares(module):
-    name = f"{structure.PACKAGE_NAME}.{module}"
+    name = structure.dotted(module)
     assert (
         structure.undeclared(SOURCES[module], structure.ALLOWED[module], name) == set()
     )
@@ -34,7 +34,7 @@ def test_each_module_uses_only_what_it_declares(module):
 
 @pytest.mark.parametrize("module", sorted(SOURCES))
 def test_each_declaration_is_used(module):
-    name = f"{structure.PACKAGE_NAME}.{module}"
+    name = structure.dotted(module)
     assert structure.unused(SOURCES[module], structure.ALLOWED[module], name) == set()
 
 
@@ -236,6 +236,12 @@ DURABLE_CALLS = {
     "write_note": "disk.write_note(fd, 'setup')\n",
     "read_note": "disk.read_note(fd)\n",
     "release_lock": "disk.release_lock(fd)\n",
+    "lstat": "found = disk.lstat(p)\n",
+    "read": "data = disk.read(p, limit=1)\n",
+    "remove": "disk.remove(p)\n",
+    "entries": "found = disk.entries(p)\n",
+    "leftovers": "found = disk.leftovers(p)\n",
+    "remove_leftover": "disk.remove_leftover(p)\n",
     "close": "log.close()\n",
 }
 

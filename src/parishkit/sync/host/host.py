@@ -1,11 +1,13 @@
-"""The real host: for now, the filesystem adapter ``durable`` works over.
+"""The real host: ``Host``, and the filesystem adapter ``durable`` works over.
 
 The host-tooling spec's Testing (The host boundary) makes this module the
-boundary between the flows and the machine; the ``Host`` itself, real and
-fake, arrives with task 5.6. Only each tool's entry point imports this
-module (a structural rule), and only it names the calls that write,
-rename, link, remove, change modes or owners (another), or take locks
-(``fcntl.flock``, a third).
+boundary between the flows and the machine: ``Host`` is the real one,
+``tests/sync/host/fakehost.py``'s ``FakeHost`` the tests'. ``Host``
+subclasses the adapter (``Disk``) rather than holding one, so ``durable``
+is given the host itself and no delegation names a primitive here. Only
+each tool's entry point imports this module (a structural rule), and only
+it names the calls that write, rename, link, remove, change modes or
+owners (another), or take locks (``fcntl.flock``, a third).
 
 Every descriptor opened here is non-inheritable (Python's default, made
 explicit with ``O_CLOEXEC``) and opened with ``O_NOFOLLOW``, so a link at
@@ -16,11 +18,21 @@ there from becoming the tool's controlling terminal.
 """
 
 import contextlib
+import errno
 import fcntl
 import os
+import secrets
 import stat
+import time
 
-from .durable import HARD_LINKED, NOT_ITS_OWN, NOT_REGULAR, Filesystem
+from .durable import (
+    HARD_LINKED,
+    NOT_ITS_OWN,
+    NOT_REGULAR,
+    TOKEN_LENGTH,
+    Durable,
+    Filesystem,
+)
 
 NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 APPEND = (
@@ -212,6 +224,60 @@ class Disk(Filesystem):
         """One ``flock`` that never waits (``LOCK_NB``)."""
         kind = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
         fcntl.flock(fd, kind | fcntl.LOCK_NB)
+
+    def fs_list(self, path):
+        """List a directory opened with no link followed (``ELOOP`` for a
+        link, ``ENOTDIR`` for anything else not a directory)."""
+        try:
+            fd = os.open(path, DIRECTORY)
+        except NotADirectoryError:
+            # Linux refuses a link opened with O_DIRECTORY | O_NOFOLLOW as
+            # not a directory; say ELOOP, as every primitive does for one.
+            if stat.S_ISLNK(os.lstat(path).st_mode):
+                raise refusal(errno.ELOOP, path) from None
+            raise
+        try:
+            names = os.listdir(fd)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            raise
+        os.close(fd)
+        return names
+
+    def fs_lstat(self, path):
+        return os.lstat(path)
+
+
+class Host(Disk):
+    """The real machine, as the flows reach it (the host-tooling spec's
+    Testing, The host boundary): its filesystem primitives (inherited, so
+    ``durable`` is given the host itself), its clocks, randomness and user
+    ID. Each later task adds the effects its flow needs (programs, the
+    terminal, HTTPS, ...); ``FakeHost`` in the tests answers each the same
+    way. Only each tool's entry point builds one, rooted at ``/``, and it
+    has no test hook.
+    """
+
+    def clock(self):
+        """Monotonic seconds, for limits and deadlines."""
+        return time.monotonic()
+
+    def now(self):
+        """The wall clock, in seconds since the epoch, for timestamps."""
+        return time.time()
+
+    def token(self):
+        """A fresh token for a temporary name: durable's one form."""
+        return secrets.token_hex(TOKEN_LENGTH // 2)
+
+    def euid(self):
+        """The process's effective user ID."""
+        return os.geteuid()
+
+    def durable(self):
+        """``durable`` over this host, with its tokens and clock."""
+        return Durable(self, self.token, self.clock)
 
 
 def refusal(number, path):
