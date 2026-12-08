@@ -467,6 +467,28 @@ def carriers(count):
     return max(1, min(BASELINE_CARRIERS, count - 1))
 
 
+# Partitions one CI job runs concurrently, each against its own PostgreSQL
+# cluster and Valkey (issue #625). This is the one tuning knob: the contract
+# tests derive the workflow's job matrix and its Valkey services from it, and
+# fail naming what to change (the job starts one PostgreSQL cluster per
+# partition itself, quality_template). Three per job keeps a full run's
+# PostgreSQL group to ten of the account's twenty concurrent job slots for
+# twenty-eight partitions (#625, #1200, #1529, #2065), and eleven for
+# twenty-nine once the baseline needed a second carrier job (#2707). It also
+# fits a 4 vCPU / 16 GB hosted runner: the partitions spend much of their
+# time waiting on PostgreSQL and on real lease and drain deadlines, and three
+# 2 GiB tmpfs clusters plus three pytest processes stay well inside 16 GB.
+# Each carrier job holds only its carrier partition and that carrier's
+# baseline parts, which need no cluster.
+PARTITIONS_PER_JOB = 3
+
+
+def job_count(count, per_job=PARTITIONS_PER_JOB):
+    """Return how many packed CI jobs run ``count`` partitions."""
+    light = carriers(count)
+    return light + -(-(count - light) // per_job)
+
+
 def estimated_seconds(nodeid):
     """Estimate execution only; parameter changes remain independently assigned."""
     case = nodeid.rsplit("::", 1)[-1]

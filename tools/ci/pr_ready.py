@@ -30,7 +30,10 @@ tools/ci/affected.py prints each ``output=true|false`` line it writes, and
 ``quality_browser --plan`` prints ``CI_BROWSER_PLAN EVENT: N job(s) testing
 ENGINES``. Pull-request runs test Chromium only unless the PR carries the
 ``ci: all-engines`` label (#2797); the tool reports the engines and the label
-but does not judge them.
+but does not judge them. ``quality_select`` prints a ``CI_DATABASE_SHADOW``
+line with what the database test selection would have run (shadow mode,
+#2844); the tool reports it without judging it, since every database test
+still runs.
 """
 
 import argparse
@@ -77,6 +80,9 @@ AGGREGATED = (
 UNGATED = ("sync-podman",)
 OUTPUT_LINE = re.compile(rf"^\S+ ({'|'.join(OUTPUTS)})=(true|false)\s*$")
 PLAN_LINE = re.compile(r"CI_BROWSER_PLAN \S+: (\d+) job\(s\) testing ?(.*?)\s*$")
+# Only the selector's own line: a log timestamp, then the token, so a test's
+# output that merely contains the token is never shown as the selection.
+SHADOW_LINE = re.compile(r"^\S+ CI_DATABASE_SHADOW ((?:subset|all): .*?)\s*$")
 ENGINE_IN_NAME = re.compile(r"(\w+):\d+/\d+")
 # Exit statuses (2 is argparse's usage error, and also a gh or git error).
 EXIT = {"READY": 0, "NOT READY": 1, "WAIT": 3}
@@ -157,6 +163,14 @@ def validate_outputs(log):
         elif match := PLAN_LINE.search(line):
             plan = (int(match[1]), match[2] or "none")
     return outputs, plan
+
+
+def database_shadow(log):
+    """Return validate's shadow database selection line (#2844), or None."""
+    for line in log.splitlines():
+        if match := SHADOW_LINE.match(line):
+            return match[1]
+    return None
 
 
 def natural(name):
@@ -309,17 +323,18 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
         pending.append(f"run {status}")
     jobs = fetch_jobs(fetch, repo, chosen["id"])
     validate = next((j for j in jobs if j["name"] == "validate"), None)
-    outputs, plan = {}, None
+    outputs, plan, shadow = {}, None, None
     if validate and validate["status"] == "completed":
         try:
-            outputs, plan = validate_outputs(
-                fetch(f"repos/{repo}/actions/jobs/{validate['id']}/logs")
-            )
+            log = fetch(f"repos/{repo}/actions/jobs/{validate['id']}/logs")
+            outputs, plan = validate_outputs(log)
+            shadow = database_shadow(log)
         except RuntimeError as error:
             lines.append(f"  validate log unavailable: {error}")
     shown = " ".join(f"{name}={outputs.get(name, '?')}" for name in OUTPUTS)
     lines.append(f"validate outputs: {shown}")
     lines.append(engines_line(jobs, outputs, plan, labels))
+    lines.append(f"database selection (shadow, not applied): {shadow or 'none'}")
     lines.append("jobs:")
     before = len(reasons)
     lines += judge_jobs(jobs, finished, reasons, pending)

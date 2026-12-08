@@ -218,7 +218,7 @@ class StackDump:
 
 
 def failures_path(receipt):
-    """The sidecar beside a browser receipt that lists failed test phases."""
+    """The sidecar beside a browser or database receipt listing failed phases."""
     return receipt.with_name(f"{receipt.name}.failed")
 
 
@@ -567,11 +567,20 @@ class Progress:
         self.emit(f"START {nodeid}")
 
     def pytest_runtest_logreport(self, report):
-        """A test is complete only after teardown, not just its assertion body."""
+        """A test is complete only after teardown, not just its assertion body.
+
+        A database shard also appends each failed phase's node ID to the
+        failure sidecar beside its receipt as it happens, so the shadow
+        selection check (``quality_select.report_misses``, #2844) can tell
+        whether a selection would have run every failing test.
+        """
         if report.when == "teardown":
             self.completed.append(report.nodeid)
         if self.baseline:
             return
+        if report.failed and self.evidence:
+            with failures_path(self.evidence).open("a", encoding="utf-8") as stream:
+                stream.write(f"{report.nodeid}\n")
         self.durations.setdefault(report.nodeid, {})[report.when] = report.duration
         if report.when == "teardown":
             elapsed = time.monotonic() - self.started.pop(report.nodeid)

@@ -32,8 +32,10 @@ from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import STACK_DUMP_SIGNAL, baseline_receipt
 from .quality_select import SNAPSHOT_USE, build_map
 from .quality_sharding import (
+    PARTITIONS_PER_JOB,
     baseline_partition,
     carriers,
+    job_count,
     node_summary,
     partition,
     split_baseline,
@@ -73,20 +75,6 @@ BASELINE_PARTS = 6
 BASELINE_COLLECTION_SECONDS = 5 * 60
 # The split a carrier computes for itself when not given one (#2789).
 BASELINE_SPLIT = "baseline-split.json"
-# Partitions one CI job runs concurrently, each against its own PostgreSQL
-# cluster and Valkey (issue #625). This is the one tuning knob: the contract
-# tests derive the workflow's job matrix and its Valkey services from it, and
-# fail naming what to change (the job starts one PostgreSQL cluster per
-# partition itself, quality_template). Three per job keeps a full run's
-# PostgreSQL group to ten of the account's twenty concurrent job slots for
-# twenty-eight partitions (#625, #1200, #1529, #2065), and eleven for
-# twenty-nine once the baseline needed a second carrier job (#2707). It also
-# fits a 4 vCPU / 16 GB hosted runner: the partitions spend much of their
-# time waiting on PostgreSQL and on real lease and drain deadlines, and three
-# 2 GiB tmpfs clusters plus three pytest processes stay well inside 16 GB.
-# Each carrier job holds only its carrier partition and that carrier's
-# baseline parts, which need no cluster.
-PARTITIONS_PER_JOB = 3
 # Each pytest child's deadline: a partition's database run, and each
 # baseline part beside a carrier's. Packed fourteen ways, partitions took
 # 1,120 to 1,690 s and the baseline 1,310 to 1,330 s in October 2026 (#1200);
@@ -1010,12 +998,6 @@ def report_margins(job, directories):
             f"({type(error).__name__}: {error})",
             flush=True,
         )
-
-
-def job_count(count, per_job=PARTITIONS_PER_JOB):
-    """Return how many packed CI jobs run ``count`` partitions."""
-    light = carriers(count)
-    return light + -(-(count - light) // per_job)
 
 
 def job_partitions(job, count, per_job=PARTITIONS_PER_JOB):

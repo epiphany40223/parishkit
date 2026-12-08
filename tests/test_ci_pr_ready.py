@@ -343,3 +343,33 @@ def test_every_ci_job_is_modelled():
     named = [name for group in groups for name in group]
     assert len(named) == len(set(named))
     assert set(named) == set(jobs)
+
+
+def test_shadow_database_selection_is_reported_not_judged():
+    """validate's CI_DATABASE_SHADOW line (#2844) is printed; it never
+    changes the verdict, since every database test still ran."""
+    number, responses = load("green")
+    log = next(path for path in responses if path.endswith("/logs"))
+    line = (
+        "CI_DATABASE_SHADOW subset: 15 of 9,219 known tests in 3 of 412 files, "
+        "about 60 of 41,000 estimated seconds, about 2 of 11 jobs; strict "
+        "rules: all; selector 21 s"
+    )
+    responses[log] = [*responses[log], f"2026-12-08T10:00:00Z {line}"]
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    shown = line.split("CI_DATABASE_SHADOW ", 1)[1]
+    assert f"database selection (shadow, not applied): {shown}" in lines
+    lines, verdict = judge("green")
+    assert "database selection (shadow, not applied): none" in lines
+    # Only a line that starts with the timestamp and the token counts: not
+    # an echo, nor test output quoting it.
+    for other in (
+        "T echo CI_DATABASE_SHADOW all: x",
+        "2026-12-08T10:00:01Z E   assert 'CI_DATABASE_SHADOW all: x'",
+        "2026-12-08T10:00:01Z FAILED t - CI_DATABASE_SHADOW subset: 1 of 2",
+    ):
+        assert pr_ready.database_shadow(other) is None, other
+    assert pr_ready.database_shadow(f"T0 {line}\nT1 x CI_DATABASE_SHADOW all: y") == (
+        shown
+    )
