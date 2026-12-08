@@ -4484,14 +4484,13 @@ stops the configuration installer moves it, as the installer's log says.
 - **What it does.** The dialog posts its own form (`change-cancel`, to
   `configuration_request_cancel` at `/admin/changes/<request>/cancellation/`
   with the change's own `request` id and the `reason`). The form runs the
-  same shared
-  cancellation as the deprecated `config request cancel` command, with the
-  same checks and lock order. In one durable transaction it records the
-  immutable abort journal with the reason and the page's
-  `campaign_end_date_cancelled` audit event (subject: the request). The
-  command records that event too, with its own
-  `admin_cmd_config_request_cancel`. Repeating the same reason records
-  nothing new. The configuration installer then restores the previous
+  shared cancellation, which the retired `config request cancel` command
+  ran too until #2780, with its checks and lock order. In one durable
+  transaction it records the immutable abort journal with the reason and
+  the page's `campaign_end_date_cancelled` audit event (subject: the
+  request). An automation session posts the same form
+  (`pk-admin post`, with `--yes`, as its dialog asks first). Repeating the
+  same reason records nothing new. The configuration installer then restores the previous
   settings and records the request as failed, before any other request.
 - **Refusals.** A refusal is said in the dialog under its buttons, in
   plain words, and nothing changes. A blank or too long reason is marked at
