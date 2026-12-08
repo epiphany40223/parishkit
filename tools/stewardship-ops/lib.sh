@@ -58,8 +58,6 @@ OPS_JOB=""
 OPS_WHAT=""
 # The file ops_capture is writing, removed if a signal ends the script.
 OPS_CAPTURE=""
-OPS_NEWLINE='
-'
 # Set to 1 only for one call (OPS_TIMEOUT_RETURNS=1 ops_limited ...), where
 # a timeout returns 3 instead of exiting. A value inherited from the
 # environment (such as a calling script's prefix assignment, which bash
@@ -199,8 +197,10 @@ ops_timeout() {
 # then end the script with 128 plus the signal's number, so 129, 130 or 143
 # (PS-R-016); a script's own EXIT trap still runs. A trap runs at once while
 # the shell waits for a job (ops_limited, ops_job), but only once a
-# foreground command or a $(...) ends, which is why every call that can
-# block is a job. Later signals are caught and do nothing, never ignored, so
+# foreground command ends, which is why every call that can block is a
+# job. A SIGINT sent to the script alone that lands while bash waits for a
+# $(...) to exit is lost, never run (#2853): the waits these helpers repeat
+# use none, and the brief $(...) steps between calls are an accepted risk. Later signals are caught and do nothing, never ignored, so
 # the cleanup goes to its end and whatever it starts gets every signal at
 # its default (PS-R-003).
 #   $1  the signal's name, $2 its number
@@ -226,22 +226,49 @@ ops_traps() {
 # defines "unreaped" for a shell). That list is only compared with $1,
 # never used as a process ID (PS-R-006). A job may still end, and be reaped,
 # between this check and a signal: the spec's shell reaping window, an
-# allowed risk. The list is read by a $(...) subshell in the terminal's
-# group, which starts with INT at its default (a subshell drops the
-# script's traps), so a Ctrl-C landing during it ends the subshell and
-# leaves the list empty. `jobs -rp` itself never fails, so a failed list is
-# read again rather than taken as "not running", which would end a wait
-# early or skip a stop.
+# allowed risk.
+#
+# The list goes through a pipeline (bash lets the jobs builtin's output be
+# piped), never a $(...) (#2853): ops_limited checks it every 50 to 250 ms
+# for as long as a call runs, and bash loses a SIGINT sent to the script
+# alone (PS-R-016) that lands while it waits for a $(...) to exit. It
+# runs a SIGINT trap after a wait only for a foreground job, which a
+# pipeline is and a $(...) is not. HUP and TERM were never affected.
+# The pipeline's processes start with INT at their default (a subshell
+# drops the script's traps), so a Ctrl-C to the terminal's group can end
+# them and cut the list short. `jobs -rp` itself never fails, so the
+# answer counts only when both ran to their end: listed (0 0) or not
+# (0 1). Anything else is read again rather than taken as "not running",
+# which would end a wait early or skip a stop.
 ops_job_running() {
-    local list
+    local statuses
     case ${1-} in
         '' | *[!0123456789]*) return 1 ;;
     esac
-    until list=$(jobs -rp); do :; done
-    case $OPS_NEWLINE$list$OPS_NEWLINE in
-        *"$OPS_NEWLINE$1$OPS_NEWLINE"*) return 0 ;;
-    esac
-    return 1
+    while :; do
+        # Both branches read the statuses: a bare pipeline would end the
+        # script under set -e when it fails.
+        # Joined by hand: ${PIPESTATUS[*]} would join them with IFS.
+        if jobs -rp | ops_line_is "$1"; then
+            statuses="${PIPESTATUS[0]} ${PIPESTATUS[1]}"
+        else
+            statuses="${PIPESTATUS[0]} ${PIPESTATUS[1]}"
+        fi
+        case $statuses in
+            "0 0") return 0 ;;
+            "0 1") return 1 ;;
+        esac
+    done
+}
+
+# Whether one whole line of standard input is $1. Every line is read, so
+# the command writing them never meets a closed pipe.
+ops_line_is() {
+    local line found=1
+    while IFS= read -r line; do
+        if [ "$line" = "$1" ]; then found=0; fi
+    done
+    return "$found"
 }
 
 # Send signal $1 to the process group of OPS_JOB, the call being waited for,
@@ -386,8 +413,11 @@ ops_sleep() {
 # with --stderr, its standard error) going to a file, then set VAR to that
 # output less its trailing newlines, as VAR=$(COMMAND) would. Returns
 # COMMAND's status. Unlike $(...), whose subshell a signal's trap waits
-# for, COMMAND's limited call is a job of this shell, which a trap stops at
-# once (PS-R-016). Not nested: one capture at a time.
+# for (or, for a SIGINT sent to the script alone, loses: ops_interrupted),
+# COMMAND's limited call is a job of this shell, which a trap stops at
+# once (PS-R-016). Its own brief $(...) steps, before and after the call,
+# are the accepted risk ops_interrupted names. Not nested: one capture at
+# a time.
 ops_capture() {
     local _ops_stderr=0 _ops_name _ops_status=0
     if [ "$1" = --stderr ]; then

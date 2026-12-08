@@ -2676,6 +2676,47 @@ def test_a_signal_to_the_script_stops_its_call_at_once(
     assert_nothing_left(token)
 
 
+# A script that waits in ops_limited while each check of its job list
+# lingers 0.2 s after listing, so a signal nearly always lands while the
+# shell waits for the list's process to exit. Here `jobs -rp` lists the
+# call while /proc shows it alive, dropping it once it is a zombie (a
+# little sooner than the builtin, which lists it until it is reaped).
+LINGERING_JOB_LIST = """\
+set -euo pipefail
+. "$1"
+jobs() {
+    local stat=""
+    stat=$(cat "/proc/$OPS_JOB/stat" 2>/dev/null) || true
+    case $stat in "" | *") Z "*) ;; *) echo "$OPS_JOB" ;; esac
+    exec >&-
+    sleep 0.2
+}
+echo started >"$FAKE_DIR/started"
+ops_limited 60 "a long call" sleep 60
+"""
+
+
+def test_a_sigint_while_the_job_list_is_read_stops_the_call_at_once(tmp_path):
+    """bash runs a SIGINT trap after a wait only when it waited for a
+    foreground job, and loses a SIGINT sent to the script alone while it
+    waits for a $(...): ops_job_running reads its list through a pipeline,
+    so the signal still stops the call at once (#2853, PS-R-016)."""
+    import signal
+    import time
+
+    script = tmp_path / "lingering.sh"
+    script.write_text(LINGERING_JOB_LIST)
+    process, token = start_marked(tmp_path, script, str(OPS / "lib.sh"))
+    wait_for(tmp_path / "started")
+    time.sleep(0.5)
+    sent = time.monotonic()
+    os.kill(process.pid, signal.SIGINT)
+    assert process.wait(timeout=15) == 128 + signal.SIGINT
+    assert time.monotonic() - sent < 5
+    assert "SIGINT received; stopping a long call" in (tmp_path / "stderr").read_text()
+    assert_nothing_left(token)
+
+
 def test_a_call_that_ignores_term_gets_kill_after_the_grace(tmp_path):
     """Past its limit the call is recorded, sent TERM, and after the 5 s
     grace KILL, to its whole group (PS-R-013, PS-R-014, PS-R-015)."""

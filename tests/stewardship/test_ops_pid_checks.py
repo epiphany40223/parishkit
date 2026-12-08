@@ -292,8 +292,9 @@ JOB_LISTS = [
 ]
 # lib.sh's one `jobs -…` line: ops_job_running's list, likewise only compared
 # with a $! (PS-R-006, PS-R-009 and the process-safety spec's shell scripts
-# section; #2671 step 5).
-LIB_JOB_LISTS = ["until list=$(jobs -rp); do :; done"]
+# section; #2671 step 5), and read through a pipeline, never a $(...)
+# (#2853).
+LIB_JOB_LISTS = ['if jobs -rp | ops_line_is "$1"; then']
 
 
 def shell_files(directory=OPS):
@@ -652,6 +653,7 @@ def test_text_around_the_stubs_is_refused(tmp_path, text):
         "OPS_JOB=$(jobs -rp)\n",
         "case $OPS_NEWLINE$(jobs -rp)$OPS_NEWLINE in\n",
         "until list=$(jobs -rp); do :; done\n",
+        'if jobs -rp | ops_line_is "$1"; then\n',
     ],
 )
 @pytest.mark.parametrize(
@@ -1969,8 +1971,9 @@ def test_the_watch_line_the_handler_looks_for_is_the_real_one(tmp_path):
 # $CHILDREN/stubborn exists, for every signal but KILL; CONT never), and
 # fails a group signal when $CHILDREN/no-group exists; `sleep` moves $SECONDS
 # on by one. $SECONDS is unset first, which makes it a plain variable for the
-# rest of the shell, so real time never adds to the stub's count (#2851). The
-# only process started is the shell's own subshell running the builtin `:`.
+# rest of the shell, so real time never adds to the stub's count (#2851).
+# Besides the stub's sed, the only processes started are the shell's own
+# subshells, such as the pipeline that reads the job list.
 LIB_STUBS = """
 unset SECONDS; SECONDS=0
 jobs() {
@@ -1989,8 +1992,6 @@ wait() { printf 'wait %s\\n' "$*" >>"$CALLS"; }
 sleep() { printf 'sleep %s\\n' "$*" >>"$CALLS"; SECONDS=$((SECONDS + 1)); }
 OPS_TIMEOUT_STATUS=3 OPS_GRACE_SECONDS=5 OPS_NESTED_GRACE_SECONDS=15
 OPS_JOB="" OPS_WHAT="" OPS_CAPTURE=""
-OPS_NEWLINE='
-'
 """
 LIB_FUNCTIONS = (
     "is_pid",
@@ -2003,6 +2004,7 @@ LIB_FUNCTIONS = (
     "ops_interrupted",
     "ops_traps",
     "ops_job_running",
+    "ops_line_is",
     "ops_signal_job",
     "ops_stop_job",
     "ops_start",
@@ -2052,10 +2054,11 @@ def test_a_library_job_that_ignores_term_gets_kill_after_the_grace(tmp_path):
 
 
 def test_a_failed_job_list_is_read_again_not_taken_as_ended(tmp_path):
-    """A second Ctrl-C can end the $(...) that reads `jobs -rp` (it starts
-    with INT at its default), leaving the list empty. That is read again,
-    never taken as "not running": the stop still sends TERM, the grace runs
-    its full 5 s, and KILL follows. Here every other listing fails."""
+    """A second Ctrl-C can end the pipeline that reads `jobs -rp` (its
+    processes start with INT at their default), cutting the list short.
+    That is read again, never taken as "not running": the stop still sends
+    TERM, the grace runs its full 5 s, and KILL follows. Here every other
+    listing fails."""
     body = (
         "jobs() {\n"
         '    if [ -s "$CHILDREN/failed" ]; then\n'
