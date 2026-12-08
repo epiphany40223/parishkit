@@ -23,7 +23,7 @@ session found at either check raises ``SessionUnusable`` (exit 5).
 Nothing here takes a request (see the specification's "Read models").
 """
 
-from dataclasses import dataclass, fields
+from dataclasses import fields
 from datetime import date, datetime
 from decimal import Decimal
 from typing import ClassVar
@@ -187,47 +187,6 @@ def query(**values):
 
 
 # ---------------------------------------------------------------- schedules
-
-
-# --------------------------------------------------- configuration requests
-
-# A configuration request's checkpoint states that never change again.
-REQUEST_TERMINAL_STATES = frozenset({"applied", "failed", "cancelled"})
-
-
-@dataclass(frozen=True)
-class ConfigRequest(ReadModel):
-    """One configuration request's latest checkpoint, as its status page shows.
-
-    ``state`` and ``failure`` (the stored failure code; None unless it
-    failed) are the stored values the page translates;
-    ``applied_version_id`` is set only once an activation committed it.
-    Terminal once applied, failed or cancelled.
-    """
-
-    request_id: UUID
-    state: str
-    sequence: int
-    failure: str | None
-    candidate_version_id: UUID
-    applied_version_id: UUID | None
-
-    @property
-    def terminal(self):
-        """Applied, failed and cancelled requests never change again."""
-        return self.state in REQUEST_TERMINAL_STATES
-
-
-def config_request(status):
-    """The read model of one ``configuration_requests.RequestStatus``."""
-    return ConfigRequest(
-        request_id=status.request_id,
-        state=status.state,
-        sequence=status.sequence,
-        failure=status.failure_code or None,
-        candidate_version_id=status.candidate_version_id,
-        applied_version_id=status.applied_version_id,
-    )
 
 
 # ------------------------------------------------------------ system health

@@ -319,7 +319,8 @@ class Action(StrEnum):
     ADMIN_CMD_USERS_CONFIRM = "admin_cmd_users_confirm"
     # parish confirm: the Parish settings page's Apply (ADM-11 PR 10).
     ADMIN_CMD_PARISH_CONFIRM = "admin_cmd_parish_confirm"
-    # artwork remove: Campaign images' Apply of a removal (ADM-11 PR 10).
+    # artwork remove: Campaign images' Apply of a removal (ADM-11 PR 10),
+    # retired by #2780; earlier events still name it.
     ADMIN_CMD_ARTWORK_REMOVE = "admin_cmd_artwork_remove"
     # branding preview and confirm: Parish logos' upload Review and its
     # review dialog's Apply (#1865).
@@ -349,7 +350,8 @@ class Action(StrEnum):
     ADMIN_CMD_INTEGRATION_BACKUP_KEY_CONFIRM_OPENED = (
         "admin_cmd_integration_backup_key_confirm_opened"
     )
-    # workgroup confirm: the No-reminders WorkGroup page's Apply (ADM-11 PR 10).
+    # workgroup confirm: the No-reminders WorkGroup page's Apply (ADM-11 PR
+    # 10), retired by #2780; earlier events still name it.
     ADMIN_CMD_WORKGROUP_CONFIRM = "admin_cmd_workgroup_confirm"
     # campaign confirm: Campaign settings' Apply (ADM-11 PR 10); campaign
     # create: Create the campaign's Apply (#1899); campaign shares-confirm:

@@ -11,20 +11,17 @@ get``/``post`` on Dates and mail schedules and Change status. What stays:
   through, with ``form_data`` binding such a document to the page's forms
   (also New and Edit scheduled email's and Campaign settings' live
   end-date check) and ``checked_rule``, a repeat rule's check (#1808);
-- ``InvalidChange``, ``FieldProblem`` and the admission helpers
-  (``_admit_change``, ``_ended_or_raise``) the remaining per-page commands
-  share until #2780 retires them.
+- ``InvalidChange``, ``FieldProblem`` and ``_admit_change``, which the
+  remaining per-page commands share until #2780 retires them.
 """
 
 from datetime import date
 
 from django.http import QueryDict
 
-from .admin_reads import NotAvailable, _recheck
+from .admin_reads import NotAvailable
 from .campaigns.recurrence import RULE_ERRORS, canonical_rule, expand
 
-# The page's limit: a signed preview of at most 256,000 characters.
-TOKEN_LIMIT = 256_000
 # The window's members. The overlap acknowledgement was retired (#2293):
 # a commitment period must start after the campaign ends. As with
 # ``weekday`` (#2102), a document may still carry it (true, false or null),
@@ -334,14 +331,6 @@ def _admit_change(caller, service, *, read_only=False, capability=None):
         if authenticated_admin(caller, store=service.store, read_only=True) is None:
             raise SessionUnusable("session_ended") from None
         raise
-
-
-def _ended_or_raise(caller, service, actor, error):
-    """Re-raise a refusal, as exit 5 when the session ended meanwhile."""
-    from .accounts.policy import Capability
-
-    _recheck(caller, service.store, actor, Capability.CONFIGURE)
-    raise error
 
 
 def review_change(service, actor, target, parsed, *, expected_version):

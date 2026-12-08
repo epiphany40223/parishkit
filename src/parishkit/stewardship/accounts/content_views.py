@@ -133,7 +133,7 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
     without it the editor is a new, empty email. An unknown kind or slot, a
     page slot the campaign does not show, ``revision_id`` on a page, or a
     revision the campaign does not hold raises ``LookupError``. The page
-    and ``pk-admin content show`` (#463) both read through here.
+    reads through here (``pk-admin content show`` did too, until #2780).
     """
     labels = (
         page_slots(campaign.active_configuration.values)
@@ -227,7 +227,7 @@ def _content_state(record):
     """Catalog status of one revision: "empty", "default" (unmodified) or "edited".
 
     The page shows them as Empty, Default text and Edited (#1404 PR 6b
-    renamed Customized), and ``pk-admin content list`` prints the same words.
+    renamed Customized).
     """
     if record is None:
         return "empty"
@@ -255,7 +255,7 @@ def catalog_entries(configuration, campaign):
         )
         pages.append(
             {
-                # The slot names the page to ``pk-admin content list`` (#463).
+                # The slot names the page (#463).
                 "slot": slot,
                 "label": label,
                 "url": reverse("admin:content_edit", args=["page", slot]),
@@ -591,8 +591,8 @@ class Refused(Exception):
 def preview_salt(campaign_id, kind, slot, revision_id):
     """The editor's signing salt: one page or email of one campaign.
 
-    The editor and ``pk-admin content preview --edit`` (#1873) both sign
-    with it, so a token confirms only the page or email it was built for.
+    The editor signs with it, so a token confirms only the page or email it
+    was built for.
     """
     return f"stewardship-content-preview-v1:{campaign_id}:{kind}:{slot}:{revision_id}"
 
@@ -602,10 +602,10 @@ def review_change(
 ):
     """Build and sign one editor change from a bound form, without the request.
 
-    The editor's Preview changes (``_preview``) and ``pk-admin content
-    preview --edit`` (#1873) both build through here, so the two cannot
-    drift. Validates ``form``, checks its base against the pinned state
-    (``stale_page`` when another tab or session changed it), makes the
+    The editor's Preview changes (``_preview``) builds through here
+    (``pk-admin content preview --edit`` did too, until #2780). Validates
+    ``form``, checks its base against the pinned state (``stale_page``
+    when another tab or session changed it), makes the
     change (``revision_patch``, the banner choice and any folded receipt
     closing note), checks the candidate (``build_candidate``) and signs it
     with ``salt``. Returns, for a direct save (``key``, #1404 PR 4b), the
@@ -1064,8 +1064,8 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
 def plain_text(source):
     """What the server makes of HTML source: cleaned HTML, plain text, removals.
 
-    Request-free, so the editors' live preview (``plain_text_preview``) and
-    ``pk-admin content preview --html`` (#463) answer alike: ``html`` is the
+    Request-free, for the editors' live preview (``plain_text_preview``,
+    which ``pk-admin content preview --html`` shared until #2780): ``html`` is the
     sanitized HTML, ``text`` the plain text generated from it and
     ``removed`` the markup the sanitizer drops, in plain words. Nothing
     saves. Source the sanitizer cannot read raises ``ValueError``.

@@ -77,8 +77,8 @@ def _chosen(parameters):
 def chosen_ids(values):
     """The chosen revision IDs, at least one and each once, as strings.
 
-    Request-free, so the page's form check and ``pk-admin content preview
-    --delete`` (#463) refuse the same choices with the same words. A value
+    Request-free (``pk-admin content preview --delete`` shared it until
+    #2780 retired it). A value
     that is not a UUID raises ``ValueError``.
     """
     if not values:
@@ -124,8 +124,8 @@ def deletion_patch(document, campaign, records, identifiers):
 def review_deletion(service, actor, state, campaign, identifiers):
     """Build and sign the removal of the chosen emails, as the dialog confirms it.
 
-    Request-free, so the page's Delete and ``pk-admin content preview
-    --delete`` (#463) build the same change. ``state`` is
+    Request-free (``pk-admin content preview --delete`` shared it until
+    #2780 retired it). ``state`` is
     ``campaign_views._state`` read in the caller's work transaction and
     ``campaign`` its ``content_views._content_campaign``; the caller checks
     its own base version first. A base that is no longer the applied one

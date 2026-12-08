@@ -212,12 +212,12 @@ def _preview(request, service, actor, configuration, campaign, form):
 def review_change(service, actor, configuration, campaign, name):
     """The page's review of setting the WorkGroup to ``name``, or None.
 
-    Request-free, so the page's Review and ``workgroup preview`` (ADM-11)
-    build the same review and the same signed token (the page's salt, bound
-    to the campaign). ``name`` is the form's cleaned value; empty turns the
-    setting off. None means nothing would change. A configuration that moved
-    on since ``configuration`` was read raises ``UserFacingStale``; a
-    candidate the configuration refuses raises ``ConfigError``.
+    Request-free (``workgroup preview`` shared it until #2780 retired it);
+    the token is signed with the page's salt, bound to the campaign.
+    ``name`` is the form's cleaned value; empty turns the setting off. None
+    means nothing would change. A configuration that moved on since
+    ``configuration`` was read raises ``UserFacingStale``; a candidate the
+    configuration refuses raises ``ConfigError``.
     """
     before = campaign.active_configuration.values.get(REMINDER_WORKGROUP)
     after = name or None
