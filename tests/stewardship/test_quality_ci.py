@@ -755,7 +755,9 @@ def test_every_database_hint_names_a_real_test():
 def affinity_load(share):
     """A part's estimated seconds: its nodes' hints plus, once, the shared
     setup of each BASELINE_AFFINITY group it holds a node of."""
-    names = {sharding.affinity_group(node) for node in share} - {None}
+    names = {
+        sharding.affinity_group(node, sharding.BASELINE_AFFINITY) for node in share
+    } - {None}
     return sum(map(sharding.baseline_seconds, share)) + sum(
         sharding.BASELINE_AFFINITY[name][0] for name in names
     )
@@ -787,7 +789,7 @@ def test_baseline_parts_balance_the_slow_baseline_cases():
         assert sum(set(group) <= set(share) for share in shares) == 1
     # Another test_build.py test shares no scan, so it is no group's member
     # (though, as parts hold whole files, it lands in the scan's part).
-    assert sharding.affinity_group(ordinary[-1]) is None
+    assert sharding.affinity_group(ordinary[-1], sharding.BASELINE_AFFINITY) is None
     loads = [affinity_load(share) for share in shares]
     assert max(loads) - min(loads) <= 20 * sharding.BASELINE_DEFAULT_SECONDS
     assert len(shares[0]) < len(shares[1]) < len(shares[2])
@@ -822,7 +824,9 @@ def test_baseline_affinity_groups_stay_together_and_balanced(monkeypatch, parts)
     assert sorted(node for share in shares for node in share) == sorted(nodes)
     for group in (module, function + siblings):
         assert sum(set(group) <= set(share) for share in shares) == 1
-    assert {sharding.affinity_group(node) for node in siblings} == {None}
+    assert {
+        sharding.affinity_group(node, sharding.BASELINE_AFFINITY) for node in siblings
+    } == {None}
     loads = [affinity_load(share) for share in shares]
     assert max(loads) - min(loads) <= 10 * sharding.BASELINE_DEFAULT_SECONDS
     assert shares == [
@@ -894,6 +898,118 @@ def test_every_baseline_affinity_member_names_a_real_test():
                 line.startswith((f"def {function}(", f"async def {function}("))
                 for line in lines
             ), member
+
+
+@pytest.mark.parametrize("count", [2, 8, 29])
+def test_snapshot_groups_stay_together_and_balanced(monkeypatch, count):
+    """Each SNAPSHOT_AFFINITY group's collected tests (whole modules, or
+    every parametrization of one function) land in one partition, so its
+    snapshot builds there once; a function member wins over another group's
+    module, and does not catch a sibling whose name it prefixes; the split
+    still covers every node once, independent of collection order, and
+    balances to within the heaviest unit, its build counted once (#2742)."""
+    monkeypatch.setattr(sharding, "SLOW_TEST_SECONDS", {})
+    monkeypatch.setattr(sharding, "MODULE_SECONDS", {"test_mod.py": 4})
+    database = "tests/stewardship/database/"
+    modules = (f"{database}test_mod.py", f"{database}test_mod2.py")
+    monkeypatch.setattr(
+        sharding,
+        "SNAPSHOT_AFFINITY",
+        {
+            "modules": (30, (*modules, f"{database}test_fn.py")),
+            "function": (20, (f"{database}test_fn.py::test_scan",)),
+        },
+    )
+    module = [f"{database}test_mod.py::test_{n}" for n in range(40)]
+    module += [f"{database}test_mod2.py::test_{n}" for n in range(10)]
+    module += [f"{database}test_fn.py::test_scanner_{n}" for n in range(40)]
+    function = [f"{database}test_fn.py::test_scan[{n}]" for n in range(25)]
+    ordinary = [f"{database}test_{n % 300}.py::test_{n}" for n in range(3000)]
+    nodes = module + function + ordinary
+    shares = [partition(nodes, index, count) for index in range(1, count + 1)]
+    assert sorted(node for share in shares for node in share) == sorted(nodes)
+    for group, name in ((module, "modules"), (function, "function")):
+        assert sum(set(group) <= set(share) for share in shares) == 1
+        assert {
+            sharding.affinity_group(n, sharding.SNAPSHOT_AFFINITY) for n in group
+        } == {name}
+
+    def load(share):
+        """A partition's estimate: its nodes, and each group's build once."""
+        names = {sharding.affinity_group(n, sharding.SNAPSHOT_AFFINITY) for n in share}
+        return sum(map(sharding.estimated_seconds, share)) + sum(
+            sharding.SNAPSHOT_AFFINITY[name][0] for name in names - {None}
+        )
+
+    loads = [load(share) for share in shares]
+    light = sharding.carriers(count)
+    heaviest = 30 + 4 * 40 + 3 * 10 + 3 * 40
+    assert max(loads[light:]) - min(loads[light:]) <= heaviest
+    assert shares == [partition(nodes[::-1], i, count) for i in range(1, count + 1)]
+    # With no groups the same nodes deal out one by one, as before #2742.
+    plain = [partition(nodes, i, count, affinity={}) for i in range(1, count + 1)]
+    assert sum(set(module) <= set(share) for share in plain) == 0
+
+
+def test_snapshot_groups_leave_the_baseline_split_alone(monkeypatch):
+    """The baseline collects the database tests only to skip them, and
+    deals whole files, so SNAPSHOT_AFFINITY must not group its files."""
+    members = [
+        member for _, names in sharding.SNAPSHOT_AFFINITY.values() for member in names
+    ]
+    nodes = [f"{member}::test_{n}" for member in members for n in range(3)]
+    nodes += [f"tests/test_{n % 40}.py::test_{n}" for n in range(400)]
+    real = [baseline_partition(nodes, part, 6) for part in range(1, 7)]
+    monkeypatch.setattr(sharding, "SNAPSHOT_AFFINITY", {})
+    assert real == [baseline_partition(nodes, part, 6) for part in range(1, 7)]
+
+
+# Database modules that use db_snapshots but never restore a chain's
+# snapshot, so SNAPSHOT_AFFINITY leaves them out (#2742).
+NEVER_RESTORE = {
+    # Patches the go-live preview's pages before ready_cleanup.
+    "test_admin_generic_guard_postgresql.py",
+    # Its confirmed campaign starts two days ago, which is not snapshotted.
+    "test_confirmation_load_postgresql.py",
+    # delivery_scheduled patches the chain's pinned inputs.
+    "test_delivery_workgroup_recovery_postgresql.py",
+}
+
+
+def test_every_snapshot_affinity_member_names_a_real_snapshot_user():
+    """A stale SNAPSHOT_AFFINITY member (a moved or renamed module or test,
+    or one that no longer uses a chain) would silently stop keeping its
+    group together, so each must name a database test module that uses
+    ``db_snapshots`` and one of the chain's fixtures and, where it gives
+    one, a module-level test function in it. No member repeats, and no
+    group names both a module and a function in it. And a module
+    that starts using ``db_snapshots`` must join a group or NEVER_RESTORE,
+    or its snapshot would build in every partition again (#2742)."""
+    groups = sharding.SNAPSHOT_AFFINITY.values()
+    members = [member for _, names in groups for member in names]
+    assert members and len(members) == len(set(members))
+    for _, names in groups:
+        modules = {name for name in names if "::" not in name}
+        functions = {name.split("::")[0] for name in names if "::" in name}
+        assert not functions & modules, names
+    for member in members:
+        path, _, function = member.partition("::")
+        assert path.startswith(f"{ci.DATABASE_TESTS}/test_"), member
+        assert (ROOT / path).is_file(), member
+        text = (ROOT / path).read_text(encoding="utf-8")
+        assert "db_snapshots" in text, member
+        chain = ("ready_cleanup", "ready_links", "scheduled", "confirmed(")
+        assert any(word in text for word in chain), member
+        if function:
+            assert re.search(rf"^(async )?def {function}\(", text, re.M), member
+    grouped = {member.split("::")[0].rsplit("/", 1)[-1] for member in members}
+    users = {
+        path.name
+        for path in (ROOT / ci.DATABASE_TESTS).glob("test_*.py")
+        if "db_snapshots" in path.read_text(encoding="utf-8")
+    }
+    assert users - grouped == NEVER_RESTORE
+    assert not grouped & NEVER_RESTORE
 
 
 def test_nodes_digest_is_order_free_and_unambiguous():

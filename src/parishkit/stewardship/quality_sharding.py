@@ -283,13 +283,14 @@ SLOW_TEST_SECONDS = {
     "test_closure_functions_list_every_granted_routine_the_swap_closure_adds": 117,
     "test_scope_cost_on_a_history_sized_roster": 47,
     "test_a_stop_between_claim_and_send_holds_the_message_until_restart": 5,
-    "test_a_paused_closed_campaign_offers_its_resolution": 30,
     "test_complete_capture_is_not_the_interactive_page": 30,
     "test_funnel_from_real_paths_as_of_cutoffs_modes_and_parity": 28,
+    # Restoring the scheduled campaign's snapshot (SNAPSHOT_AFFINITY), it
+    # takes about 6 s; it took 30 s while it built the campaign itself.
+    "test_a_paused_closed_campaign_offers_its_resolution": 7,
     # Measured in #2739, each more than 25 s above DEFAULT_SECONDS.
     "test_database_grants_wait_for_the_swap_closures_functions": 38,
     "test_sql_admits_three_load_agains_and_refuses_a_fourth": 33,
-    "test_check_preview_families_and_start_go_live": 29,
     # Three subprocess migrations into two extra databases (issue #487);
     # about 130 s on a packed runner (#1200), 146 s median and up to 215 s
     # in #2739's runs.
@@ -300,24 +301,134 @@ SLOW_TEST_SECONDS = {
 # Rounded module means include setup/call/teardown, excluding each runner's
 # first case (which pays session-wide schema creation). Expensive exact cases
 # above take precedence. New modules still get the conservative default; these
-# hints affect distribution only, never which tests must execute.
+# hints affect distribution only, never which tests must execute. The modules
+# of SNAPSHOT_AFFINITY's groups below weigh what their tests take restoring a
+# snapshot, not building it (#2742); see there.
 MODULE_SECONDS = {
-    "test_delivery_closed_postgresql.py": 25,
-    "test_go_live_cleanup_postgresql.py": 17,
+    "test_delivery_closed_postgresql.py": 8,
+    "test_go_live_cleanup_postgresql.py": 4,
     "test_mail_health_postgresql.py": 7,
-    "test_withdrawal_postgresql.py": 23,
-    "test_withdrawal_work_postgresql.py": 21,
-    "test_activation_sql_races_postgresql.py": 16,
-    "test_activation_views_postgresql.py": 20,
+    "test_withdrawal_postgresql.py": 6,
+    "test_withdrawal_work_postgresql.py": 2,
+    "test_activation_sql_races_postgresql.py": 5,
+    "test_activation_views_postgresql.py": 8,
     "test_delivery_control_postgresql.py": 26,
     "test_delivery_digest_recovery_postgresql.py": 23,
     "test_confirmation_readiness_postgresql.py": 23,
-    "test_confirmation_guards_postgresql.py": 20,
-    "test_confirmation_sql_postgresql.py": 20,
+    "test_confirmation_guards_postgresql.py": 5,
+    "test_confirmation_sql_postgresql.py": 4,
+    "test_admin_go_live_actions_cli_postgresql.py": 15,
+    "test_admin_go_live_cli_postgresql.py": 8,
+    "test_automation_fresh_confirmation_postgresql.py": 7,
+    "test_go_live_check_postgresql.py": 6,
+    "test_go_live_confirm_postgresql.py": 5,
+    "test_testing_pause_postgresql.py": 2,
+    "test_admin_delivery_control_cli_postgresql.py": 2,
+    "test_admin_generic_postgresql.py": 6,
+    "test_admin_send_controls_cli_postgresql.py": 9,
+    "test_schedule_test_link_postgresql.py": 2,
     "test_setup_completion_postgresql.py": 1,
     "test_setup_final_execution_postgresql.py": 5,
     "test_security_fanout_postgresql.py": 2,
     "test_security_dispatch_postgresql.py": 2,
+}
+
+# Database tests that restore one prepared-database snapshot (#2742). A
+# partition's pytest session builds a snapshot the first time one of its
+# tests needs it, and its later tests restore a copy instead, so a key's
+# tests spread over many partitions built it in each: about 15 s for the
+# confirmed campaign and 17 s for the scheduled one (each test's median
+# before snapshots less its restoring seconds in pull request run
+# 47957134123), 61 builds in that run. partition() keeps each group's
+# collected tests in one partition, as baseline_partition does for
+# BASELINE_AFFINITY. A group is (seconds of one build, members). A member
+# names a database test module (every test in it) or a module and
+# module-level test function, which wins over another group's module. A
+# member module's tests that build normally (a patched input or another
+# start offset) come along at their own hints.
+#
+# Each chain is split in two by module name. A partition runs its tests in
+# name order, so a half's tests run close together, within the ten-minute
+# snapshot age limit (snapshots.TTL_ENV), and build about once; a whole
+# chain spans most of a partition's run and was rebuilt once more. Halves
+# also bound the damage when every test builds again (snapshots switched
+# off, or a regression that always falls back): before snapshots a whole
+# chain's tests took 1,185 to 1,384 s, more than an ordinary partition, but
+# a half at most about 700 s. Replayed with every test building, the
+# slowest partition took 1,230 to 1,550 s (1,120 to 1,280 s ungrouped), so
+# switching snapshots off in CI for good means emptying this map and
+# refitting its modules' hints in the same change.
+#
+# Those modules' hints above are refitted to their tests' restoring
+# seconds, from that run and, less the build, six earlier full pull request
+# runs of 2026-12-07 (47886349826, 47887295327, 47907112304, 47918129629,
+# 47931187267 and 47947015106), wherever off by more than about 30% or
+# 15 s (#2739's rule). Replayed on all nine runs of that day, the groups
+# cut each run's database seconds by about 830 s (750 to 860), and with the
+# refitted hints the slowest ordinary partition went from a median 28% over
+# the mean to 12%. Each half weighs at most about 340 s of estimate,
+# a third of an ordinary partition's share. test_quality_ci checks that
+# every member still names a snapshot user, and that every module using
+# db_snapshots is a member or named as one that never restores.
+_DATABASE = "tests/stewardship/database/test_"
+
+
+def _modules(*names):
+    """The database test modules NAMES, as SNAPSHOT_AFFINITY members."""
+    return tuple(f"{_DATABASE}{name}_postgresql.py" for name in names)
+
+
+SNAPSHOT_AFFINITY = {
+    # ready_cleanup and ready_links, undated.
+    "confirmed campaign, first half": (
+        15,
+        _modules(
+            "activation_sql_races",
+            "activation_views",
+            "admin_go_live_actions_cli",
+            "admin_go_live_cli",
+            "automation_fresh_confirmation",
+            "confirmation_guards",
+            "confirmation_readiness",
+            "confirmation_sql",
+        ),
+    ),
+    "confirmed campaign, second half": (
+        15,
+        _modules(
+            "go_live_check", "go_live_cleanup", "go_live_confirm", "testing_pause"
+        ),
+    ),
+    # The scheduled campaign: ready_cleanup, ready_links and the confirmed
+    # level, dated two days ahead (dated_setup). Two tests in the confirmed
+    # campaign's modules call confirmed(days=2) in their bodies, which
+    # restores this chain's snapshot when their partition holds one.
+    "scheduled campaign, first half": (
+        17,
+        _modules(
+            "admin_delivery_control_cli",
+            "admin_generic",
+            "admin_send_controls_cli",
+            "delivery_closed",
+        )
+        + (
+            f"{_DATABASE}admin_go_live_actions_cli_postgresql.py"
+            "::test_cancel_go_live_before_the_start",
+            f"{_DATABASE}admin_go_live_cli_postgresql.py"
+            "::test_progress_of_a_scheduled_confirmation",
+        ),
+    ),
+    "scheduled campaign, second half": (
+        17,
+        _modules(
+            "delivery_control",
+            "delivery_digest_recovery",
+            "resume_sender_check",
+            "schedule_test_link",
+            "withdrawal",
+            "withdrawal_work",
+        ),
+    ),
 }
 
 # Only the loaded case retains a real source lease. Do not assign the unloaded
@@ -380,6 +491,7 @@ def partition(
     count: int,
     cost=estimated_seconds,
     first_share=FIRST_SHARE,
+    affinity=None,
 ) -> list[str]:
     """Assign every unique test once, independently of collection ordering.
 
@@ -388,6 +500,11 @@ def partition(
     Each of the ``carriers(count)`` leading partitions ends with about
     ``first_share`` of an ordinary partition's estimated seconds (see
     FIRST_SHARE); ``1`` gives every partition an equal share.
+
+    ``affinity`` maps group names to (setup seconds, members), as
+    SNAPSHOT_AFFINITY (the default) does; ``{}`` groups nothing. The nodes
+    of each group travel as one unit, weighed as their costs plus the setup
+    once, so they all land in one partition. Any other node is its own unit.
     """
     if (
         type(index) is not int
@@ -396,6 +513,21 @@ def partition(
         or len(nodeids) != len(set(nodeids))
     ):
         raise ValueError("Invalid or duplicate CI test partition")
+    affinity = SNAPSHOT_AFFINITY if affinity is None else affinity
+    # A unit is a lone node (its ID) or a group's nodes (the 1-tuple of the
+    # group's name, which no node ID can equal). A unit is labelled by its
+    # lowest node ID for the digest tie-break, so a lone node sorts exactly
+    # as it did before groups existed.
+    units = {}
+    for node in nodeids:
+        name = affinity_group(node, affinity)
+        units.setdefault(node if name is None else (name,), []).append(node)
+    weight = {
+        unit: sum(cost(node) for node in nodes)
+        + (affinity[unit[0]][0] if type(unit) is tuple else 0)
+        for unit, nodes in units.items()
+    }
+    label = {unit: min(nodes) for unit, nodes in units.items()}
     groups = [[] for _ in range(count)]
     loads = [0] * count
     # Heaviest-first assignment fills the least-loaded partition, so a head
@@ -409,23 +541,23 @@ def partition(
         raise ValueError("Invalid first partition share")
     if count > 1 and share != 1:
         light = carriers(count)
-        total = sum(cost(node) for node in nodeids)
+        total = sum(weight.values())
         start = (1 - share) * total / (count - light + light * share)
         loads[:light] = [start] * light
     # Lexical ties repeatedly put the same parameter positions on one runner.
     # A stable digest spreads those unrelated fixture costs without randomizing
     # collection or omitting any node. Return each owner's nodes in normal order.
-    for node in sorted(
-        nodeids,
-        key=lambda node: (
-            -cost(node),
-            hashlib.sha256(node.encode()).digest(),
-            node,
+    for unit in sorted(
+        units,
+        key=lambda unit: (
+            -weight[unit],
+            hashlib.sha256(label[unit].encode()).digest(),
+            label[unit],
         ),
     ):
         target = min(range(count), key=lambda shard: (loads[shard], shard))
-        groups[target].append(node)
-        loads[target] += cost(node)
+        groups[target].extend(units[unit])
+        loads[target] += weight[unit]
     return sorted(groups[index - 1])
 
 
@@ -510,13 +642,18 @@ def baseline_seconds(nodeid):
     return BASELINE_CASE_SECONDS.get(case, BASELINE_DEFAULT_SECONDS)
 
 
-def affinity_group(nodeid):
-    """The name of the BASELINE_AFFINITY group holding a node, or None."""
+def affinity_group(nodeid, affinity):
+    """The name of the group in ``affinity`` holding a node, or None.
+
+    ``affinity`` is BASELINE_AFFINITY or SNAPSHOT_AFFINITY. A group naming
+    the node's module-level test function wins over one naming its module.
+    """
     path, _, case = nodeid.partition("::")
     function = f"{path}::{case.split('[', 1)[0]}"
-    for name, (_, members) in BASELINE_AFFINITY.items():
-        if path in members or function in members:
-            return name
+    for wanted in (function, path):
+        for name, (_, members) in affinity.items():
+            if wanted in members:
+                return name
     return None
 
 
@@ -546,7 +683,7 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
     seconds = {path: sum(map(baseline_seconds, nodes)) for path, nodes in files.items()}
     groups = {}
     for node in nodeids:
-        if (name := affinity_group(node)) is not None:
+        if (name := affinity_group(node, BASELINE_AFFINITY)) is not None:
             groups.setdefault(name, set()).add(node.split("::", 1)[0])
     # Each unit is one file, or a group's files under its first file's name.
     units = {path: [path] for path in files}
@@ -560,7 +697,11 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
             units[unit] += units.pop(path)
         seconds[unit] = sum(seconds[path] for path in units[unit])
         seconds[unit] += BASELINE_AFFINITY[name][0]
-    share = partition(list(units), index, count, cost=seconds.get, first_share=1)
+    # The units are already grouped (and the database modules SNAPSHOT_AFFINITY
+    # names are only skipped here), so the split groups nothing more.
+    share = partition(
+        list(units), index, count, cost=seconds.get, first_share=1, affinity={}
+    )
     return sorted(
         node for unit in share for path in units[unit] for node in files[path]
     )
