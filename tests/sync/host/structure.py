@@ -58,6 +58,12 @@ from . import words
 
 PACKAGE = Path(__file__).parents[3] / "src" / "parishkit" / "sync" / "host"
 PACKAGE_NAME = "parishkit.sync.host"
+# The fake host's harness: held to the same rules as the package, so the
+# fake reaches nothing of the real machine. Its modules are named
+# ``harness.NAME`` here.
+HARNESS = Path(__file__).parent
+HARNESS_NAME = __package__
+HARNESS_MODULES = ("fakefs", "fakehost")
 
 # Standard modules of pure computation: names from them are not
 # sensitive, unless they lead to another module. typing and functools
@@ -129,9 +135,9 @@ ALLOWED = {
     "durable": set(
         words(
             ".fs_append .fs_close .fs_create .fs_flock .fs_flush .fs_fsync "
-            ".fs_link .fs_mkdir .fs_open_lock .fs_open_read .fs_read .fs_rename "
-            ".fs_unlink .fs_write "
-            "contextlib.suppress import:contextlib"
+            ".fs_link .fs_list .fs_lstat .fs_mkdir .fs_open_lock .fs_open_read "
+            ".fs_read .fs_rename .fs_unlink .fs_write "
+            "contextlib.suppress import:contextlib import:stat stat.S_ISREG"
         )
     ),
     # The real filesystem adapter: the only module that writes, renames,
@@ -146,7 +152,9 @@ ALLOWED = {
             "os.O_NOCTTY os.O_NOFOLLOW os.O_NONBLOCK os.O_RDONLY os.O_RDWR "
             "os.O_WRONLY os.close "
             "os.fchmod os.fchown os.fstat os.fsync os.link os.mkdir os.open "
-            "os.read os.rename os.rmdir os.strerror os.unlink os.write stat.S_ISREG"
+            "os.read os.rename os.rmdir os.strerror os.unlink os.write stat.S_ISREG "
+            "import:secrets import:time os.geteuid os.listdir os.lstat "
+            "secrets.token_hex stat.S_ISLNK time.monotonic time.time"
         )
     ),
     # The only module that spawns, signals, waits or reaps. It reads /proc
@@ -191,6 +199,22 @@ ALLOWED = {
             ".end_by .others_running .signal_child .spawn_member "
             "contextlib.suppress import:contextlib import:signal signal.SIGCONT "
             "signal.SIGHUP signal.SIGINT signal.SIGKILL signal.SIGTERM"
+        )
+    ),
+    # Sync's state files, through durable: it only looks at a file's type.
+    "state": set(words("import:stat stat.S_ISDIR stat.S_ISREG")),
+    # The fake host's harness (HARNESS): the fake filesystem builds
+    # OSErrors and lstat's answers as the system does, and nothing else.
+    "harness.fakefs": set(
+        words(
+            "import:os import:stat os.stat_result os.strerror pathlib.PurePosixPath "
+            "stat.S_IFDIR stat.S_IFIFO stat.S_IFLNK stat.S_IFREG"
+        )
+    ),
+    "harness.fakehost": set(
+        words(
+            "relative1:fakefs.Clock relative1:fakefs.FakeFilesystem "
+            "relative1:fakefs.Tokens"
         )
     ),
     # runtime runs before any module of the package may be imported, so it
@@ -697,17 +721,31 @@ def misowned(table):
 
 
 def modules():
-    """Return {module name: source} for every module of the package.
+    """Return {module name: source} for every module of the package and
+    of the fake host's harness.
 
     Names are relative to the package (``runtime``, or ``sub.name`` in a
-    subpackage), and subpackages are included, so none escapes the rules.
+    subpackage), and subpackages are included, so none escapes the rules;
+    the harness's are ``harness.NAME``.
     """
-    return {
+    found = {
         ".".join(path.relative_to(PACKAGE).with_suffix("").parts): path.read_text(
             encoding="utf-8"
         )
         for path in sorted(PACKAGE.rglob("*.py"))
     }
+    for name in HARNESS_MODULES:
+        source = (HARNESS / f"{name}.py").read_text(encoding="utf-8")
+        found[f"harness.{name}"] = source
+    return found
+
+
+def dotted(module):
+    """A name ``modules`` gives, as the module's full dotted name (for its
+    relative imports)."""
+    if module.startswith("harness."):
+        return f"{HARNESS_NAME}.{module.removeprefix('harness.')}"
+    return f"{PACKAGE_NAME}.{module}"
 
 
 # runtime's source starts every zipapp, so the oldest python3 a host that

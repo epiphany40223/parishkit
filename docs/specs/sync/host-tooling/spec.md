@@ -366,9 +366,10 @@ before 5.3b merges. Nothing that relies on the lock holder lands before
 `durable` is pure logic over a small set of filesystem primitives of the
 host (`durable.Filesystem`): open for writing (a new file) or for
 appending, write, `fsync`, close, flush by name, `rename`, `link`,
-`unlink`, `mkdir`, open for reading, read, open a lock file, and lock one
+`unlink`, `mkdir`, open for reading, read, open a lock file, lock one
 with a single try that never waits (`flock` with `LOCK_NB`, for
-[Locks](#locks)). Owner and mode are set
+[Locks](#locks)), list a directory (no link followed) and `lstat` (for
+R-DUR-26's sweep and the state files' checks). Owner and mode are set
 inside the primitives that create a file or directory, before anything
 else can use it, so there is no separate `chown` or `chmod`. Only the
 real host's adapter calls the operating system, and nothing else in the
@@ -443,6 +444,67 @@ A test can cut the power at any operation and see what a reboot would
 find, in every combination the rules allow. This is how the
 directory-flush requirements (R-DUR-7, R-DUR-8) are tested, which the bash
 tests could not do.
+
+### State files
+
+Sync's state on the host is four files in `/var/lib/parishkit-sync/`,
+each written by the atomic write above. The three that are read
+(`state.json`, `changing` and `pending`) are read only as a regular file
+with one name, root's, not writable by others, at most 64 KiB and ending
+in a newline; an empty or cut-short one is damaged, never "none"
+(R-DUR-3). The hold is never read. Their forms are defined here, and `state.py` follows this text.
+[Why Python](#why-python) says "The bash branch
+(`pr/sync-install-script`, never merged) is the reference for
+behaviour"; it is not a reference for these forms. As it never merged,
+no release shipped its files, and none of its forms is read. A host
+installed from that branch is not upgradeable in place and needs a fresh
+install.
+
+- **`state.json`** (R-REF-1) is a JSON object in UTF-8, each field at most
+  once, with no NaN or infinity. It must have `release` (`sync-vX.Y.Z`,
+  or `rehearsal` for a rehearsal, which has no version of its own),
+  `version` (`X.Y.Z`; `release` is `sync-v` and it, unless `release` is
+  `rehearsal`), `sync_image` (an image by digest,
+  `REGISTRY/NAME[:TAG]@sha256:HEX`: the registry in lowercase DNS labels
+  with a dot or a port, or `localhost`; the name one or more lowercase
+  components, none empty; an optional tag,
+  `[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}`; and 64 lowercase hexadecimal
+  digits), `host` (the lowercase DNS name Sync is served at) and
+  `verified_by` (`keyless` or `test-key`). It may have `caddy_image` (by
+  digest, in the same form: `deploy/sync/caddy-image` names Caddy by a
+  tag and a digest, and the image's label and `release.json` carry it as
+  it is), `install_id`, `installed_at` and
+  `rollback_backup` (text, not empty), `cosign` (an object), `units` (a
+  list of text, none empty), `https_verified` and `rehearsal` (true or false) and
+  `rollback_from` (a release). Any other field is accepted unchecked, so a
+  newer release's file stays readable by the release a rollback goes back
+  to.
+- **`changing`**, the record of an unfinished change (R-DUR-14), is a JSON
+  object in the same form. It must have `from_release`, `from_version`
+  and `from_image`, the release the change goes from (all three null on a
+  first install, otherwise all given), and `to_release`, `to_version` and
+  `to_image`, the release it goes to; each release matches its version as
+  in `state.json`. It may have `rollback_from` (a release),
+  `rollback_backup` (text, not empty) and `restored` (true or false), and
+  any other field unchecked. As a release reads a record a newer one wrote
+  (a rollback finishing an upgrade), one that adds a field the run
+  finishing the change must honour also makes the record one an older
+  release refuses. A first install writes its record before it places
+  the hold, so every interrupted first install that is held has its
+  record, and the hold without one is never a first install's.
+- **The hold** (`hold`, R-DUR-16) holds a line saying why, but only its
+  presence counts: anything at its name, a link or a directory included,
+  keeps Sync from starting.
+- **`pending`** (R-DUR-19) is ASCII text, one item a line, each line
+  ending in a newline, written in the order they are done:
+  `daemon-reload`, then `restart`, each at most once (read in either
+  order, as the two together are everything pending either way). A list
+  with no items is never written (the file is removed instead), so an
+  empty file, like one with an unknown or repeated item or one that
+  cannot be read, means everything is pending.
+
+A writer reads back what it would write as the readers do, so nothing is
+written that a later run would refuse.
 
 ## Locks
 
@@ -740,7 +802,8 @@ makes unnecessary, kept so its number is not reused.
 - **R-DUR-14** Every change of release, rollback and first install is
   recorded in `changing` before the database is first touched, and the
   record is removed only once `state.json` names the release the change
-  ends on and the hold is gone.
+  ends on and the hold is gone. The record's form is in
+  [State files](#state-files).
 - **R-DUR-15** `state.json` naming the new release is written right after
   a successful `migrate`; `https_verified` becomes true only after the
   HTTPS check.
@@ -756,7 +819,8 @@ makes unnecessary, kept so its number is not reused.
   power cut writes emptied files whole again.
 - **R-DUR-19** The restarts and reload a change needs are recorded in
   `pending` before the change is installed and cleared one by one as they
-  succeed; a list that cannot be read is everything pending.
+  succeed; a list that cannot be read is everything pending. The list's
+  form is in [State files](#state-files).
 - **R-DUR-20** A flush is named, and one that fails stops the run (except
   R-DUR-13's kept copy). Copies and comparisons of database files are
   bounded by a deadline.
@@ -883,13 +947,25 @@ makes unnecessary, kept so its number is not reused.
 ### Refusals and state checks
 
 - **R-REF-1** A `state.json` that is not a plain, root-owned, whole file
-  with its fields exactly once and valid is refused, in the same words by
-  the installer and the host command.
+  with its fields exactly once and valid ([State files](#state-files)) is
+  refused, in the same words by the installer and the host command.
 - **R-REF-2** A missing `state.json` on a host that holds an installation
   is refused, never taken for a first install; a held host with
   `state.json` lost says to stop and ask for help
-  ([#2579](https://github.com/epiphany40223/parishkit/issues/2579)).
-- **R-REF-3** A damaged `changing` record is refused, naming the way out.
+  ([#2579](https://github.com/epiphany40223/parishkit/issues/2579)). A
+  first install that never finished (its record, the release it goes
+  from null, and nothing a first install never makes: the snapshot,
+  anything in `rollback/`, or `rollback/` itself if it is not a directory
+  that can be listed) holds no installation: that installer is run
+  again. A first install's record beside something a first install never
+  makes is no first install's.
+- **R-REF-3** A damaged `changing` record is refused, naming the way out;
+  with a snapshot there, the way out keeps a copy of it first, since the
+  run that goes on no longer knows the change was unfinished (R-DUR-11).
+  With `state.json` missing too, the way out puts `state.json` back first
+  when anything else marks an installation (the hold included), and,
+  when the record is the only mark, is a first install's: the record
+  moved aside and that installer run again.
 - **R-REF-4** While a change is unfinished, only the run that finishes it
   or an allowed `--rollback` may go on.
 - **R-REF-5** No downgrade but by `--rollback BACKUP`.

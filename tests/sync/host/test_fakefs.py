@@ -498,3 +498,117 @@ def test_a_lock_file_with_two_names_is_refused():
     with pytest.raises(OSError) as raised:
         lock_file(fs)
     assert raised.value.errno == durable.HARD_LINKED
+
+
+# Listing a directory and lstat, for R-DUR-26's sweep.
+
+
+def test_a_listing_is_what_the_running_system_sees():
+    fs = fresh()
+    made(fs, D / "a", sync=False)
+    fs.plant(D / "b")
+    fs.plant_dir(D / "c")
+    assert sorted(fs.fs_list(D)) == ["a", "b", "c"]
+    assert fs.operations[-1] == ("fs_list", D)
+
+
+@pytest.mark.parametrize(
+    ("plant", "number"),
+    [
+        (lambda fs: fs.plant_link(D / "x", E), errno.ELOOP),
+        (lambda fs: fs.plant(D / "x"), errno.ENOTDIR),
+        (lambda fs: fs.plant_fifo(D / "x"), errno.ENOTDIR),
+        (lambda fs: None, errno.ENOENT),
+    ],
+)
+def test_a_listing_follows_no_link_and_lists_only_a_directory(plant, number):
+    fs = fresh()
+    plant(fs)
+    with pytest.raises(OSError) as raised:
+        fs.fs_list(D / "x")
+    assert raised.value.errno == number
+
+
+def test_lstat_describes_each_kind_its_owner_and_its_names():
+    fs = fresh()
+    fs.plant(D / "f", b"four", mode=0o640, uid=3, gid=5)
+    fs.fs_link(D / "f", D / "g")
+    fs.plant_link(D / "l", "/target")
+    fs.plant_fifo(D / "p", mode=0o600)
+    found = fs.fs_lstat(D / "f")
+    assert (found.st_mode, found.st_uid, found.st_gid) == (0o100640, 3, 5)
+    assert (found.st_nlink, found.st_size) == (2, 4)
+    assert fs.fs_lstat(D / "l").st_mode == 0o120777
+    assert fs.fs_lstat(D / "l").st_size == len("/target")
+    assert fs.fs_lstat(D / "p").st_mode == 0o010600
+    assert fs.fs_lstat(D).st_mode == 0o040755
+    with pytest.raises(FileNotFoundError):
+        fs.fs_lstat(D / "missing")
+    assert fs.operation_names()[-5:] == ["fs_lstat"] * 5
+
+
+def test_a_fifo_is_kept_by_a_reboot_and_never_appended_to():
+    fs = fresh()
+    fs.plant_fifo(D / "p", mode=0o640)
+    assert [r.stat(D / "p") for r in fs.reboots()] == [("fifo", 0o640, 0, 0)]
+    # As Linux, with no one reading it: the non-blocking open fails.
+    with pytest.raises(OSError) as raised:
+        fs.fs_append(D / "p", 0o600, 0, 0)
+    assert raised.value.errno == errno.ENXIO
+    fs.fs_unlink(D / "p")
+    assert fs.names(D) == []
+
+
+@pytest.mark.parametrize(
+    ("call", "number"),
+    [
+        (lambda fs, p: fs.fs_open_lock(p, 0o600, 0, 0), durable.NOT_REGULAR),
+        (lambda fs, p: fs.fs_flush(p), errno.EINVAL),
+        (lambda fs, p: fs.fs_open_read(p), durable.NOT_REGULAR),
+    ],
+)
+def test_a_fifo_is_refused_as_the_real_primitives_refuse_it(call, number):
+    # Disk opens a FIFO read-write or read-only (non-blocking) and then
+    # refuses it after fstat, or fsync fails on it with EINVAL.
+    fs = fresh()
+    fs.plant_fifo(D / "p")
+    with pytest.raises(OSError) as raised:
+        call(fs, D / "p")
+    assert raised.value.errno == number
+    assert fs.stat(D / "p") == ("fifo", 0o600, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [lambda fs, p: fs.fs_lstat(p), lambda fs, p: fs.fs_list(p)],
+)
+def test_a_path_through_a_file_is_not_a_directory_never_missing(call):
+    fs = fresh()
+    fs.plant(D / "f")
+    with pytest.raises(OSError) as raised:
+        call(fs, D / "f" / "x")
+    assert raised.value.errno == errno.ENOTDIR
+    with pytest.raises(FileNotFoundError):
+        call(fs, D / "missing" / "x")
+
+
+def test_each_node_has_its_own_inode_a_reboot_keeps():
+    fs = fresh()
+    fs.plant(D / "a")
+    fs.plant(D / "b")
+    fs.fs_link(D / "a", D / "c")
+    fs.fs_flush(D)
+    found = {name: fs.fs_lstat(D / name).st_ino for name in "abc"}
+    assert found["a"] == found["c"] != found["b"]
+    assert len({found["a"], found["b"], fs.fs_lstat(D).st_ino}) == 3
+    (rebooted,) = fs.reboots()
+    assert {name: rebooted.fs_lstat(D / name).st_ino for name in "abc"} == found
+
+
+def test_a_reboot_is_a_fake_of_the_same_kind():
+    class Kind(FakeFilesystem):
+        pass
+
+    fs = Kind()
+    fs.plant_dir(D)
+    assert {type(r) for r in fs.reboots()} == {Kind}
