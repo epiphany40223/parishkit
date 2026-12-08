@@ -15,16 +15,11 @@ import pytest
 from parishkit.stewardship import (
     admin_changes,
     admin_cli,
-    admin_delivery_control,
     admin_followup,
-    admin_go_live,
     admin_history,
     admin_pledges,
-    admin_report_emails,
     admin_roster_tick,
-    admin_tests,
     admin_worklists,
-    mail_halt_clear,
 )
 from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts.policy import Capability
@@ -32,38 +27,15 @@ from parishkit.stewardship.accounts.policy import Capability
 # Each prompting command whose handler checks the role itself, and the
 # capability it checks (None: ``CONFIGURE``, an Administrator's).
 ROLE_FIRST = {
-    # Clear the halt's confirmation (ADM-13 PR 4a): before the token is read.
-    "system mail-clear": None,
     "config request cancel": None,
-    "test sample": None,
-    "test families": None,
     "portal maintenance set": None,
-    "delivery resend": Capability.BACKGROUND_WORK,
-    "delivery refusal-clear": Capability.BACKGROUND_WORK,
-    "delivery bounce-report": Capability.BACKGROUND_WORK,
     "export archive": None,
     "export financial": Capability.FINANCIAL_DETAIL,
     "export directory": Capability.FAMILY_CODES,
     "export postal": Capability.FAMILY_CODES,
     "export family-timeline": Capability.CAMPAIGN_REPORT,
-    # Report emails' Send now (#1786): Send now is a background action.
-    "report-email send-now": Capability.BACKGROUND_WORK,
-    # Its confirm asks about a send after the campaign ends (#1786).
-    "report-email confirm": None,
     "census resolve": Capability.VIEW_CENSUS,
     "history remove": None,
-    # Pause and resume mail's Confirm (PR 7b, #463).
-    "send confirm": None,
-    # The Mail queue's Stop this send Confirm (#531).
-    "send stop-confirm": None,
-    # The Mail queue's Send to the rest confirm (#2546).
-    "send rest-confirm": None,
-    # The Go live page's prompting actions (PR 12, #1809).
-    "go-live start": None,
-    "go-live refresh-again": None,
-    "go-live stop": None,
-    "go-live confirm": None,
-    "go-live cancel": None,
     # Update ParishSoft's Update and Run again (#1755): an Administrator's,
     # before the request key is made or the page's checks run.
     "census update-confirm": Capability.PUBLISH_CENSUS,
@@ -111,21 +83,7 @@ LATER = (
     (admin_cli, "_input"),
     (admin_cli, "_request_key"),
     (admin_cli, "confirm"),
-    (mail_halt_clear, "clear_prompt_lines"),
-    (admin_tests, "unknown_outcome"),
-    (admin_tests, "families_count"),
-    (admin_report_emails, "send_now_lines"),
     (family_maintenance, "clean_message"),
-    (admin_delivery_control, "confirm_prompt_lines"),
-    (admin_delivery_control, "confirm_control"),
-    (admin_go_live, "start_prompt_lines"),
-    (admin_go_live, "start"),
-    (admin_go_live, "prepare_control"),
-    (admin_go_live, "apply_prepare"),
-    (admin_go_live, "confirm_prompt_lines"),
-    (admin_go_live, "confirm"),
-    (admin_go_live, "cancel_prompt_lines"),
-    (admin_go_live, "cancel"),
 )
 
 

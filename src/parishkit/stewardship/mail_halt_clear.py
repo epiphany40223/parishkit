@@ -1,8 +1,8 @@
 """Clear a halted mail sender: the Administrator's side (ADM-13 PR 4a, #530).
 
-The service functions System health's **Clear the halt** (PR 4b) and the
-``system mail-clear-preview`` and ``system mail-clear`` commands share
-(admin-portal spec, "Clear a halted mail sender"):
+The service functions behind System health's **Clear the halt** (PR 4b;
+admin-portal spec, "Clear a halted mail sender"), which ``pk-admin post
+system_health`` runs too:
 
 - ``preview_clear`` reads the current halt, the waiting and unsettled
   emails, whether delivery is paused and the newest mailbox check, and asks
@@ -17,15 +17,13 @@ Every check here runs again in the clear signal's SQL guard (frozen
 migration 0115), in the signal's own transaction under its advisory lock;
 this module's checks only give the reader the reason in words first. No
 recent sign-in is required (#1547): an enabled Administrator with a live
-session may clear a halt, from the page or the command line.
+session may clear a halt.
 """
 
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-
-from .admin_reads import ReadModel, plain
 
 # How long a mailbox check is live (waiting or running) before it counts as
 # unanswered, and how long a passed one allows a clear: the guards' windows.
@@ -61,7 +59,7 @@ HALT_ENTRIES_LIMIT = 500
 LIFT_WINDOW = timedelta(minutes=2)
 
 # Why Clear the halt cannot be used now, in the order they are checked, and
-# their words for the page and the command line.
+# their words for the page.
 REASONS = {
     "not_halted": "No mail sender is halted, or its halt is not recorded yet.",
     "checking": "The mailbox check is still running.",
@@ -245,8 +243,8 @@ class ClearPreview:
     ``token`` is the signed binding the confirmation takes: it names the
     halt and the banner entries the preview saw (``entries``), and is made
     even while ``reason`` says why the halt cannot be cleared yet, so the
-    page's Confirm can become usable in place once the mailbox check passes
-    (the command line prints it only once it can be used). ``waiting``
+    page's Confirm can become usable in place once the mailbox check
+    passes. ``waiting``
     counts the emails waiting to be sent, ``unsettled`` the ones in
     delivery_unknown (``unsettled_ids`` lists the first of them), and
     ``paused`` says whether delivery is also paused.
@@ -393,8 +391,7 @@ def _sign(actor, key, halt_id, entries=()):
     the banner ``entries`` the preview saw."""
     from django.core import signing
 
-    # Compressed: up to 500 entry ids ride in each hidden input and in the
-    # command line's --token.
+    # Compressed: up to 500 entry ids ride in each hidden input.
     return signing.dumps(
         {
             "key": str(key),
@@ -525,7 +522,7 @@ def _acknowledge(store, actor, row, entries):
         emit_failure(error, level=logging.WARNING, name_class=True)
 
 
-def clear_halt(caller, store, *, token, command=False):
+def clear_halt(caller, store, *, token):
     """Record the clear signal for the reviewed halt; return ``(row, created)``.
 
     ``token`` is the preview's binding: its key becomes the signal's
@@ -533,8 +530,7 @@ def clear_halt(caller, store, *, token, command=False):
     (``created`` false). The halt must still be the current one and every
     check must still hold (``reason``); otherwise ``StaleRecordError``
     with the reason in words. The guard repeats each check under its lock.
-    Records ``mail_halt_cleared`` with the signal as subject, and from the
-    command line (``command``) ``admin_cmd_system_mail_clear`` too, in the
+    Records ``mail_halt_cleared`` with the signal as subject, in the
     signal's transaction, which also acknowledges the halt's banner entries
     the preview saw (``_acknowledge``).
     """
@@ -591,14 +587,6 @@ def clear_halt(caller, store, *, token, command=False):
                 subject_id=row.pk,
                 context={"outcome": Outcome.SUCCEEDED},
             )
-            if command:
-                record_action(
-                    Action.ADMIN_CMD_SYSTEM_MAIL_CLEAR,
-                    actor_kind=ActorKind.PORTAL_USER,
-                    actor_id=actor.identity,
-                    subject_id=caller.automation_session_id,
-                    context={"outcome": Outcome.SUCCEEDED},
-                )
             _acknowledge(store, actor, row, entries)
             return row, True
     except IntegrityError as error:
@@ -618,145 +606,3 @@ def clear_halt(caller, store, *, token, command=False):
         raise ClearRefused(
             "The server refused this action; the System logs say why."
         ) from error
-
-
-# --------------------------------------------------------------- commands
-
-
-def _halt_document(halt):
-    """The halt's identity, kind and start, as the documents print them."""
-    return {
-        "halt_id": halt.halt_id,
-        "kind": halt.kind,
-        "began_at": plain(halt.began_at),
-    }
-
-
-def _check_document(check):
-    """The mailbox check's identity, status and times, or None."""
-    if check is None:
-        return None
-    return {
-        "check_id": check.check_id,
-        "status": check.status,
-        "created_at": plain(check.created_at),
-        "finished_at": plain(check.finished_at),
-    }
-
-
-@dataclass(frozen=True)
-class MailClearPreview(ReadModel):
-    """``system mail-clear-preview``: Clear the halt's preview.
-
-    ``halt`` is the current halt (``halt_id``, ``kind``, ``began_at``);
-    ``mailbox_check`` the newest check (``status`` one of waiting, running,
-    passed, refused, unavailable or unanswered); ``waiting`` and
-    ``unsettled`` count emails, and ``unsettled_ids`` lists the first
-    unsettled message ids; ``reason`` says why the halt cannot be cleared
-    now (null when it can), and ``preview.token`` is the signed binding
-    ``system mail-clear --token`` takes (null with a reason), valid for 15
-    minutes and for this Administrator only.
-    """
-
-    halt: dict
-    mailbox_check: dict | None
-    waiting: int
-    unsettled: int
-    unsettled_ids: list
-    delivery_paused: bool
-    reason: str | None
-    preview: dict
-
-
-# How often the command reads the mailbox check again while it waits.
-POLL_SECONDS = 2
-
-
-def mail_clear_preview(caller, service, *, wait=True, sleep=None, clock=None):
-    """``system mail-clear-preview``: the preview, after the mailbox check.
-
-    Asks for a check as the page's preview does (``preview_clear``) and,
-    with ``wait``, reads the preview again every ``POLL_SECONDS`` until the
-    check is no longer live (at most ``LIVE_CHECK``, after which it counts
-    as unanswered). Refused (``stale_version``) while no halt is current.
-    """
-    import time
-
-    sleep = sleep or time.sleep
-    clock = clock or time.monotonic
-    actor, preview = preview_clear(caller, service.store)
-    deadline = clock() + LIVE_CHECK.total_seconds() + POLL_SECONDS
-    while wait and preview.check is not None and preview.check.live:
-        if clock() >= deadline:
-            break
-        sleep(POLL_SECONDS)
-        preview = read_preview(service.store, actor)
-    return MailClearPreview(
-        halt=_halt_document(preview.halt),
-        mailbox_check=_check_document(preview.check),
-        waiting=preview.waiting,
-        unsettled=preview.unsettled,
-        unsettled_ids=list(preview.unsettled_ids),
-        delivery_paused=preview.paused,
-        reason=preview.reason,
-        # Printed only once it can be used; the page holds it from the start.
-        preview={"token": preview.token if preview.reason is None else None},
-    )
-
-
-def clear_prompt_lines(service, token, caller):
-    """What ``system mail-clear`` asks the Administrator to confirm. Checks
-    the token first, so a bad one is refused before the prompt."""
-    from .accounts.sessions import authenticated_admin
-
-    actor = authenticated_admin(caller, store=service.store, read_only=True)
-    _, halt_id, _ = _unsign(actor, token)
-    return (
-        f"Clear the mail sender's halt {halt_id}.",
-        "Both mail senders start again with one email as a probe. If the fault "
-        "is still there, the probe meets it and sending halts again.",
-        "Nothing is resent: failed emails stay failed until they are retried on "
-        "Sent mail.",
-    )
-
-
-@dataclass(frozen=True)
-class MailClear(ReadModel):
-    """``system mail-clear``'s result: the clear signal it recorded (or the
-    one an earlier run with the same token recorded).
-
-    ``created`` is false for a repeat. The mail senders act on the signal
-    within about 30 seconds; ``system health`` shows them running again.
-    """
-
-    clear_id: object
-    halt_id: object
-    created: bool
-    created_at: str
-
-
-def mail_clear(caller, service, *, token, context):
-    """``system mail-clear``: Clear the halt, as the page's confirmation
-    (``clear_halt``), with ``admin_cmd_system_mail_clear``.
-
-    ``context["committed"]`` is set once the signal may have committed
-    (exit 6 then): as soon as ``clear_halt`` returns, or on a database
-    failure that may have been the commit itself.
-    """
-    from django.db import DatabaseError
-
-    from .observability import _guard_refusal
-
-    try:
-        row, created = clear_halt(caller, service.store, token=token, command=True)
-    except DatabaseError as error:
-        if not _guard_refusal(error):
-            context["committed"] = True
-        raise
-    context["committed"] = True
-    return MailClear(
-        clear_id=row.pk,
-        halt_id=row.halt_id,
-        created=created,
-        created_at=plain(row.created_at),
-    )

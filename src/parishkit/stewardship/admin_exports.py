@@ -270,6 +270,29 @@ def _same(current, actor):
         raise PermissionError("The command's Administrator changed.")
 
 
+# The constraint refusals the pages answer with 409 (stale): a check
+# (23514) or a uniqueness conflict (23505) a concurrent change caused.
+STALE_STATES = frozenset({"23514", "23505"})
+
+
+def _raise_stale_on_conflict(error):
+    """Report a check or uniqueness refusal as the page does: ``stale_version``.
+
+    The export pages answer these with 409 (read again); other database
+    errors keep their own classification. Moved here from the retired
+    ``admin_operations`` (#2780), whose last other users were the
+    ``report-email`` commands.
+    """
+    from django.db import IntegrityError
+
+    from .storage import StaleRecordError
+
+    if isinstance(error, IntegrityError) and (
+        getattr(error.__cause__, "sqlstate", None) in STALE_STATES
+    ):
+        raise StaleRecordError("The record changed; read it again.") from None
+
+
 def _change(caller, service, actor, step, *, context, conflicts=True):
     """Run a state-changing step and classify what its failure means.
 
@@ -291,8 +314,6 @@ def _change(caller, service, actor, step, *, context, conflicts=True):
         """One attempt; one repeated after an activating change starts over."""
         written.clear()
         return step(written)
-
-    from .admin_operations import _raise_stale_on_conflict
 
     try:
         model = _held(attempt)

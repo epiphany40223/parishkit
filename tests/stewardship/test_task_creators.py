@@ -89,19 +89,18 @@ SITES = {
         {"accounts/go_live_views.py"},
     ),
     "accounts/campaign_family_test.py::_enqueue": site(
-        # Called by request_tests (the Family test page and admin_tests).
+        # Called by request_tests (the Family test page).
         "family_mail_test",
         WEB,
     ),
     # Called by request_sample and by the scheduled email's test of an unsaved
     # edit (#446), which share the limits and the task.
     "accounts/campaign_mail.py::_queue": site("campaign_mail_test", WEB),
-    # Production activation's Retry, and pk-admin go-live retry (#1809),
-    # which runs as the web login.
+    # Production activation's Retry.
     "accounts/confirmation_progress.py::retry": site(
         "activation_catchup",
         WEB,
-        {"accounts/confirmation_views.py", "admin_go_live.py"},
+        {"accounts/confirmation_views.py"},
     ),
     "accounts/setup_mail.py::request_sample": site(
         "setup_mail_test",
@@ -139,7 +138,7 @@ SITES = {
     "jobs/delivery_resolution.py::resolve_delivery": site(
         "outbox_delivery",
         WEB,
-        {"admin_operations.py", "jobs/delivery_bulk.py", "jobs/delivery_views.py"},
+        {"jobs/delivery_bulk.py", "jobs/delivery_views.py"},
     ),
     "jobs/family_mail_tasks.py::retry_preparation": site(
         "family_mail_prepare", WEB, {"jobs/task_retries.py"}
@@ -204,11 +203,6 @@ SITES = {
             "reports/past_campaign_views.py",
         },
     ),
-    "reports/family_test_names.py::create_family_test_names_export": site(
-        "report_export",
-        WEB,
-        {"admin_tests.py"},
-    ),
     "reports/financial_exports.py::create_financial_export": site(
         "report_export",
         WEB,
@@ -240,15 +234,14 @@ SITES = {
             "reports/timeline_views.py",
         },
     ),
-    # A report email's Send now (#1786): Report emails' row action and
-    # ``report-email send-now``.
+    # A report email's Send now (#1786): Report emails' row action.
     "reports/report_email_manual.py::request_send_now": site(
         "report_email_prepare",
         WEB,
-        {"reports/report_email_views.py", "admin_report_emails.py"},
+        {"reports/report_email_views.py"},
     ),
-    # Send a test to me (#2036): Report emails' row action, the editor's
-    # button and ``report-email send-test``, through request_test.
+    # Send a test to me (#2036): Report emails' row action and the editor's
+    # button, through request_test.
     "reports/report_email_test.py::_queue": site("report_email_test", WEB),
     # Finishing setup's Load again (#2506): a retry of the failed final load,
     # which SQL admits from web only as that retry (frozen file 0205).
@@ -279,7 +272,7 @@ SITES = {
         {"accounts/activation_progress.py"},
     ),
     "source/requests.py::request_refresh": site(
-        # The refresh page and command line (web), the refresh and go-live
+        # The refresh page (web), the refresh and go-live
         # producers (scheduler), the source handler's full fallback for a
         # delta left from before #1147 and an update run's final refresh
         # (#1688, worker).

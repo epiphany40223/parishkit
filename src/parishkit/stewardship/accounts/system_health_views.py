@@ -372,8 +372,7 @@ def _step(action, request, service):
 
 def _clear_step(action, request, service):
     """One of Clear the halt's steps (ADM-13 PR 4b), through the service
-    functions ``pk-admin system mail-clear-preview`` and ``system
-    mail-clear`` share (``mail_halt_clear``). None needs a recent sign-in
+    functions of ``mail_halt_clear``. None needs a recent sign-in
     (#1547). The preview asks mail dispatch for a mailbox check when it
     needs one; Check again asks for a new one; Confirm records the clear
     signal for the halt the preview's binding names."""

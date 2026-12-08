@@ -2618,8 +2618,8 @@ def schedule_suggested(request, campaign_id):
     (``schedule_suggestions.entries``), so the change is exactly what the
     page listed for that version. The suggested report emails the page
     offers beside them (#2038, ``suggested_reports``) post their ticks and
-    times: each ticked report becomes a ``report-email preview`` ``create``
-    entry, checked as New report email checks one
+    times: each ticked report becomes a ``create`` entry of
+    ``report_email_changes``, checked as New report email checks one
     (``report_email_changes.change_rows``), and its row joins the same
     change, so the Family schedules and the reports apply in one
     configuration version or not at all. A ticked report without a readable

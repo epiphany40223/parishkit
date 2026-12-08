@@ -3620,7 +3620,7 @@ redacted:
 Identifier values (`route`, `method`, `form`, `fields`, `codes`, `reason`,
 `exception_class`) match `^[a-z][a-z0-9_:-]{0,63}$`; `method` is stored in
 lowercase. `command` is a catalog name, at most 64 characters matching
-`^[a-z][a-z-]*( [a-z][a-z-]*){0,3}$` (such as `refresh start`), the same
+`^[a-z][a-z-]*( [a-z][a-z-]*){0,3}$` (such as `login wait`), the same
 shape `admin_command_failed` accepts. Python holds the closed sets, as it
 does for `failure_kind`, so a new reason code needs no migration. The
 entry's correlation is the request's. Its actor is the signed-in user's

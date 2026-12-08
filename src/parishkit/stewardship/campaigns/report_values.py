@@ -305,8 +305,8 @@ def refused_parts(values):
 
     Empty when the values are valid. A document whose form is wrong (a key
     missing or extra) is ``["form"]`` alone, since the other parts cannot
-    be read then. ``report-email preview`` names the field and problem of
-    each refused part from these (``report_email_editor.value_problems``).
+    be read then. ``report_email_editor.value_problems`` names the field
+    and problem of each refused part from these.
     """
     found = []
     for part, check in PARTS:

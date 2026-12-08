@@ -361,6 +361,9 @@ class Action(StrEnum):
     ADMIN_CMD_USERS_EMAIL_LEADERS = "admin_cmd_users_email_leaders"
     # The operator's cancellation of a stuck live end-date change (#944).
     ADMIN_CMD_CONFIG_REQUEST_CANCEL = "admin_cmd_config_request_cancel"
+    # task retry and the delivery, send and system mail-clear commands below
+    # are no longer recorded: #2780 retired the commands; earlier events
+    # still name them.
     ADMIN_CMD_TASK_RETRY = "admin_cmd_task_retry"
     ADMIN_CMD_REFRESH_START = "admin_cmd_refresh_start"
     ADMIN_CMD_TEST_SAMPLE = "admin_cmd_test_sample"
@@ -404,7 +407,8 @@ class Action(StrEnum):
     ADMIN_CMD_SEND_REST_CONFIRM = "admin_cmd_send_rest_confirm"
     # The Go live page's actions (ADM-11 PR 12, #1809): Start go-live, a
     # step's Retry, Refresh and check again, Stop go-live, Confirm
-    # Production and Cancel go-live.
+    # Production and Cancel go-live. No longer recorded: #2780 retired the
+    # commands; earlier events still name them.
     ADMIN_CMD_GO_LIVE_START = "admin_cmd_go_live_start"
     ADMIN_CMD_GO_LIVE_RETRY = "admin_cmd_go_live_retry"
     ADMIN_CMD_GO_LIVE_REFRESH_AGAIN = "admin_cmd_go_live_refresh_again"

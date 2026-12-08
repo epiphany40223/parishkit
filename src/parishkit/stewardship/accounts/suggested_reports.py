@@ -7,7 +7,7 @@ report), each with a checkbox ticked when drawn and a time field, "Not saved
 yet" (report-emails spec, "Suggested report emails"). **Add these schedules
 and continue** posts the ticks and times with the page's version, and
 ``schedule_entry_views.schedule_suggested`` adds each ticked report, as a
-``report-email preview`` ``create`` entry (``entries``), in the one change
+``create`` entry of ``report_email_changes`` (``entries``), in the one change
 that adds the Family schedules.
 
 A starting point whose name a report of the campaign already has is not
@@ -134,7 +134,7 @@ class SuggestedReports(AdminForm):
         return data
 
     def entries(self):
-        """The ticked reports as ``report-email preview`` ``create`` entries."""
+        """The ticked reports as ``report_email_changes`` ``create`` entries."""
         return list(self._entries)
 
 

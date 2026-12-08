@@ -1083,8 +1083,10 @@ web's rings, refuses a retry's or resend's sealing inside the
 transaction, which rolls back: exit 3 (`unavailable`). It never loads the
 private token ring, which the web never holds. The files are already
 readable by this process (the web's user and mounts), so this adds no
-access. The deprecated per-page commands load these rings only for their
-Family retries, resends and exports, until #2780 removes them.
+access. Of the deprecated per-page commands, only `export directory` and
+`export postal` load a ring (`family_code_mac`), until #2780 removes them;
+`delivery resolve`, which loaded them for a Family email's retry, is
+retired.
 
 It holds at most one database connection and closes it between `--watch`
 polls.
@@ -1999,8 +2001,8 @@ form needs `--yes` when it:
   the Users page's) carries the same mark;
 - sends email to people outside the Admin portal, which cannot be
   recalled, from a review or dialog that asks nothing more: Email Ministry
-  leaders' Apply and Report emails' Send now (`destructive`; the dialog's
-  `confirm_kind` marks a plain dialog's form).
+  leaders' Apply and Report emails' Send now (`destructive`; each report's
+  own Send now form carries the mark, as its dialog's accept is plain).
 
 The page document marks each such form (`confirm`: `privileged`,
 `irreversible`, `typed`, `acknowledgement` or `destructive`), from the
@@ -2029,7 +2031,8 @@ the terminal (HUP), which the wrapper handles.
 
 `--yes` states intent; it never fills in a value. The typed value or
 acknowledgement is an ordinary field the caller gives (for example
-`confirmation=Production`), and the view checks it exactly as for a person.
+Confirm Production's `typed=Production`), and the view checks it exactly as
+for a person.
 A reason is input, not confirmation. The structured log records
 `confirmation` as `yes` on the invocation's `task_started` line for a form
 that needed it; the audit trail does not record it.
@@ -2094,8 +2097,8 @@ new context keys:
   incident are recorded in the cleanup's own transaction by
   `start_cleanup` itself whenever the caller is an automation session (a
   `post` of Start go-live's Apply, #2779), once a new request has begun
-  (never for a replay); the deprecated `go-live start` command's `record`
-  hook (PR 12) then finds that notice and records no second one.
+  (never for a replay). The retired `go-live start` command's `record`
+  hook (PR 12) found that notice and recorded no second one.
 - **Reads** (`get`) record exactly the view events the page records (for
   example `delivery_viewed`, `system_logs_viewed`), because the view
   records them, and no others.
@@ -2278,14 +2281,14 @@ what it needs to run an Admin view without HTTP:
   - a `confirm` form: `data-pk-confirm`, which a review answer's Apply
     form (the `reviewapply` tag: `privileged` for an integration, backup
     key, System health or Update ParishSoft change, `irreversible` for
-    Start go-live, Confirm Production and Cancel go-live,
-    `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
+    Start go-live, Confirm Production and Cancel go-live, `destructive`
+    for Stop go-live, `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
     replacement of an import and a report email that sends after the
     campaign ends, `destructive` for Email Ministry leaders' Apply), the
-    chosen-Family test's Send (`privileged`) and a table row's own Delete
-    form (`destructive`) carry, and the shared confirmation dialog gives
-    the form it names in `data-confirm-form` (`destructive`, unless its
-    accept is plain; its `confirm_kind`, Report emails' Send now's, wins);
+    chosen-Family test's Send (`privileged`), a table row's own Delete
+    form (`destructive`) and each report's Send now form (`destructive`)
+    carry, and the shared confirmation dialog gives the form it names in
+    `data-confirm-form` (`destructive`, unless its accept is plain);
     the adapter lists the forms that carry none yet
     ([command-line confirmation](#command-line-confirmation));
   - a filter form's Clear filters: `data-clear-filters`, with

@@ -8,10 +8,13 @@ send's day in this browser's zone); a past sends list opens in place; Staff
 see no actions.
 """
 
+import json
+from uuid import UUID
+
 import pytest
 
 from .keyboard import tab_to_next, tab_to_previous
-from .report_emails_components import PAGE, STAFF
+from .report_emails_components import DAILY, PAGE, STAFF, WEEKLY
 from .test_components import axe_violations
 from .waits import focused, has_text, hidden, visible
 
@@ -228,6 +231,81 @@ def test_each_dialog_names_its_report(page, component_origin):
     text = dialog.inner_text()
     # The instant is written as this browser's day, never as UTC text.
     assert "Its next send is then on" in text and "T11:00" not in text
+
+
+REFUSED = json.dumps(
+    {
+        "errors": [{"code": "stale", "field_id": None, "message": "Stale."}],
+        "refusal": {"message": "Read the page again.", "fix": None, "link": None},
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "dialog", "fields"),
+    [
+        (
+            "Pause Weekly report",
+            "report-pause-dialog",
+            {"base_digest": "0" * 64, "operation": "pause", "report": str(WEEKLY)},
+        ),
+        (
+            "Resume Daily report",
+            "report-resume-dialog",
+            {"base_digest": "0" * 64, "operation": "resume", "report": str(DAILY)},
+        ),
+        (
+            "Delete Daily report",
+            "report-delete-dialog",
+            {"base_digest": "0" * 64, "operation": "delete", "report": str(DAILY)},
+        ),
+        (
+            "Send Weekly report now",
+            "report-send-now-dialog",
+            {
+                "command_id": str(UUID(int=9)),
+                "configuration_id": str(UUID(int=8)),
+                "revision": str(UUID(int=7)),
+                "report": str(WEEKLY),
+            },
+        ),
+    ],
+)
+def test_each_dialog_posts_its_rows_form_once(
+    page, component_origin, name, dialog, fields
+):
+    """A row's action, now a real submitter of its form (#2779), still only
+    opens its dialog: nothing is submitted until it is confirmed, the page
+    never loads again, and the confirmation posts the form the row's button
+    names with its report's id, each field once (Send now: the report's own
+    form, with the revision the page drew)."""
+    from urllib.parse import parse_qs
+
+    from playwright.sync_api import expect
+
+    posted = []
+
+    def answer(request_route):
+        """Keep what was posted, then refuse it, as a stale page would be."""
+        posted.append(request_route.request.post_data or "")
+        request_route.fulfill(status=409, body=REFUSED, content_type="application/json")
+
+    page.route(component_origin + "/admin/mail/report-emails/**", answer)
+    page.goto(component_origin + PAGE)
+    page.evaluate("window.parishNoReload = true")
+    page.get_by_role("button", name=name, exact=True).click()
+    opened = page.locator(f"#{dialog}")
+    visible(opened.get_by_role("heading"))
+    assert posted == []
+    opened.locator("[data-confirm-accept]").click()
+    expect(opened.locator("[data-confirm-error]")).to_contain_text(
+        "Read the page again."
+    )
+    assert len(posted) == 1
+    sent = parse_qs(posted[0])
+    sent.pop("csrfmiddlewaretoken", None)
+    assert sent == {key: [value] for key, value in fields.items()}
+    assert page.evaluate("window.parishNoReload") is True
 
 
 def test_past_sends_open_in_place(page, component_origin):

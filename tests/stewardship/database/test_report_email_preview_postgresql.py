@@ -1,8 +1,9 @@
 """Preview of a report email, on the restricted web login (#1786, #2035).
 
 The report-emails spec's "Preview": a saved report's row action
-(``report_email_render``), the editor's Preview of the unsaved form and
-``report-email render`` draw the report from current data with the one
+(``report_email_render``, which ``pk-admin post`` reaches too) and the
+editor's Preview of the unsaved form draw the report from current data with
+the one
 compiler a send uses, in the review dialog, and record only
 ``report_email_previewed``: no occurrence, preparation, outbox row,
 snapshot, task, fact generation or fact pin. A Daily-shaped report
@@ -52,7 +53,6 @@ from parishkit.stewardship.reports.report_email_preview import (
 )
 from parishkit.stewardship.source.snapshot_models import SourceSnapshotPin
 
-from .admin_cli_helpers.report import cli  # noqa: F401
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .report_builders import (
@@ -366,41 +366,3 @@ def test_only_administrators_preview(live_response_service, google):
         staff, _ = signed_in()
         assert render_row(staff, identifier).status_code == 403
         assert events() == seen
-
-
-def test_render_prints_the_preview(
-    live_response_service,
-    google,
-    cli,  # noqa: F811
-):
-    """``report-email render`` is the row's Preview: subject, text and
-    recipients, never the HTML; an unknown report is not_available, not
-    recorded."""
-    harness = live_response_service
-    with campaign_clock(WEEKLY_INSTANT):
-        started(harness)
-        identifier = add_digest(harness.service.store, harness.campaign, weekly=True)
-        run = cli()
-        seen, before = events(), written()
-        code, document = run("report-email", "render", str(identifier))
-        assert code == 0, document
-        result = document["result"]
-        assert result["id"] == str(identifier)
-        assert result["name"] == "Weekly report"
-        assert "Open additional information requests" in result["text"]
-        # The same live links the dialog draws, never a send that is not.
-        assert "/sends/" not in result["text"]
-        assert re.search(
-            r"Open protected report \(staff login required\): "
-            r"\S+/admin/mail/report-emails/$",
-            result["text"],
-            re.M,
-        ), result["text"]
-        assert result["as_of"] == "send_time" and result["updating"] is False
-        assert result["recipients"]["groups"][0]["name"] == "All Administrators"
-        assert "html" not in result
-        assert events() == seen + 1
-        assert written() == before
-        code, document = run("report-email", "render", str(uuid4()))
-        assert code == 1 and document["error"]["code"] == "not_available", document
-        assert events() == seen + 1

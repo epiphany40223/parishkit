@@ -1,8 +1,8 @@
 """Preview of a report email: drawn from current data, never sent (#1786, #2035).
 
-The report-emails spec's "Preview": the Report emails row action, the
-editor's Preview of the unsaved form and ``pk-admin report-email render``
-compile the report with the one compiler a send uses
+The report-emails spec's "Preview": the Report emails row action (in a
+browser or through ``pk-admin post``) and the editor's Preview of the
+unsaved form compile the report with the one compiler a send uses
 (``report_email_capture.compile_report_email``), from what a send would
 read now:
 

@@ -1,15 +1,15 @@
 """The read models of ``pk-stewardship admin`` and their documents (ADM-11 PR 3).
 
-Pure tests: a golden document for each of the eight read models, built through
-the same projection functions the commands use; an exact allowlist of every
-member name each document may carry, at any depth, with a personal-data
-pattern no member may match; the JSON conversion of instants and
-identifiers; and when a ``--watch`` stops. The commands against a real
+Pure tests: a golden document for each read model left after #2780 retired
+the others, built through the same projection functions the commands use;
+an exact allowlist of every member name each document may carry, at any
+depth, with a personal-data pattern no member may match; and the JSON
+conversion of instants and identifiers. The commands against a real
 database are in database/test_admin_status_cli_postgresql.py.
 """
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID
@@ -17,9 +17,6 @@ from uuid import UUID
 import pytest
 
 from parishkit.stewardship import admin_cli, admin_reads
-from parishkit.stewardship.jobs.send_history import ListedSend, SendKey, SendRow
-from parishkit.stewardship.jobs.send_progress import SendCounts, progress
-from parishkit.stewardship.jobs.task_reads import task_metadata
 
 from .admin_cli_helpers.reads import (
     FORBIDDEN,
@@ -40,11 +37,6 @@ SCHEDULE = "00000000-0000-4000-8000-000000000003"
 TEMPLATE = "00000000-0000-4000-8000-000000000004"
 DEFINITION = UUID("00000000-0000-4000-8000-000000000005")
 REVISION = UUID("00000000-0000-4000-8000-000000000006")
-SNAPSHOT = UUID("00000000-0000-4000-8000-000000000007")
-FULL = UUID("00000000-0000-4000-8000-000000000008")
-MAIL_TEST = UUID("00000000-0000-4000-8000-000000000009")
-CLEANUP = UUID("00000000-0000-4000-8000-00000000000a")
-CONFIRMATION = UUID("00000000-0000-4000-8000-00000000000b")
 
 
 def iso(value):
@@ -52,168 +44,7 @@ def iso(value):
     return value.astimezone(UTC).isoformat()
 
 
-def counts(**values):
-    """A send's counts with fixed instants (finished unless overridden)."""
-    base = dict(
-        kind="initial",
-        sent=8,
-        failed=1,
-        prepare_failed=0,
-        uncertain=1,
-        remaining=0,
-        waiting=0,
-        unreachable=2,
-        not_needed=3,
-        started_at=NOW - timedelta(minutes=30),
-        last_settled_at=NOW - timedelta(minutes=10),
-        recent=0,
-        since=NOW - timedelta(minutes=15),
-        now=NOW,
-    )
-    return SendCounts(**(base | values))
-
-
 # The finished send above, as every send document shows it.
-FINISHED_SEND = {
-    "kind": "initial",
-    "active": False,
-    "paused": False,
-    "stalled": False,
-    "held": False,
-    "total": 10,
-    "done": 10,
-    "percent": 100,
-    "sent": 8,
-    "failed": 1,
-    "uncertain": 1,
-    "remaining": 0,
-    "unprepared": 0,
-    "unplanned": 0,
-    "waiting": 0,
-    "unreachable": 2,
-    "not_needed": 3,
-    "workgroup_skipped": 0,
-    "stopped": 0,
-    "stopped_at": None,
-    "rate_per_minute": 0.5,
-    "started_at": iso(NOW - timedelta(minutes=30)),
-    "last_settled_at": iso(NOW - timedelta(minutes=10)),
-    "finished_at": iso(NOW - timedelta(minutes=10)),
-    "finish_at": None,
-    "minutes_left": None,
-}
-
-
-def task_row(state="queued"):
-    """A task run's columns, as task_reads reads them."""
-    return SimpleNamespace(
-        pk=TASK,
-        root_id=TASK,
-        parent_id=None,
-        retry_sequence=0,
-        task_type="source_refresh",
-        state=state,
-        action="created",
-        version=1,
-        attempt=0,
-        initiated_by_id=None,
-        phase="queued",
-        progress_current=0,
-        progress_total=4,
-        created_at=NOW,
-        updated_at=NOW,
-        not_before=NOW,
-        heartbeat_at=None,
-        # Only a running task holds a lease.
-        lease_expires_at=NOW + timedelta(minutes=1) if state == "running" else None,
-    )
-
-
-TASK_DOCUMENT = {
-    "id": str(TASK),
-    "root_id": str(TASK),
-    "parent_id": None,
-    "retry_sequence": 0,
-    "type": "source_refresh",
-    "state": "queued",
-    "action": "created",
-    "version": 1,
-    "attempt": 0,
-    "initiator_id": None,
-    "progress": {"phase": "queued", "current": 0, "total": 4, "percent": 0.0},
-    "created_at": iso(NOW),
-    "updated_at": iso(NOW),
-    "not_before": iso(NOW),
-    "heartbeat_at": None,
-    "lease_expires_at": None,
-    "active": False,
-}
-
-
-def task_list():
-    """One page of one queued task."""
-    return admin_reads.TaskList(
-        as_of=NOW,
-        counts={
-            "active": 0,
-            "queued": 1,
-            "running": 0,
-            "retry_wait": 0,
-            "abandoned": 0,
-        },
-        state="nonterminal",
-        task_type=None,
-        page=1,
-        size=50,
-        sort="-created",
-        has_next=False,
-        matching=1,
-        matching_capped=False,
-        tasks=[task_metadata(task_row(), NOW)],
-    )
-
-
-def task_show(state="queued"):
-    """One task in ``state`` with one history event."""
-    return admin_reads.TaskShow(
-        as_of=NOW,
-        task=task_metadata(task_row(state), NOW),
-        latest_run_id=str(TASK),
-        page=1,
-        size=20,
-        sort="-version",
-        has_next=False,
-        matching=1,
-        matching_capped=False,
-        events=[
-            {
-                "version": 1,
-                "at": NOW,
-                "action": "created",
-                "state": "queued",
-                "attempt": 0,
-                "progress": {"phase": "queued", "current": 0, "total": 4},
-            }
-        ],
-    )
-
-
-def send_history():
-    """One page holding one finished invitation."""
-    row = SendRow(
-        listed=ListedSend(
-            key=SendKey(DEFINITION, REVISION, "production", 1),
-            kind="initial",
-            scheduled=NOW - timedelta(hours=1),
-            number=None,
-            replaced=False,
-        ),
-        current=True,
-        earlier=False,
-        send=progress(counts()),
-        emails={"cancelled": 2},
-    )
-    return admin_reads.SendHistory(CAMPAIGN, 1, 1, 1, 25, [admin_reads.send_row(row)])
 
 
 SERIES_CONFIGURATION = SimpleNamespace(
@@ -264,228 +95,7 @@ def schedule_show():
     )
 
 
-def go_live_readiness():
-    """A ready Testing draft with a Testing inventory and one cancelled cleanup.
-
-    The Admin report recipient is in the inputs, as on the page's inputs;
-    the document must not show it.
-    """
-    from parishkit.stewardship.accounts.go_live_configuration import (
-        ConfigurationReadiness,
-    )
-    from parishkit.stewardship.accounts.go_live_inputs import GoLiveInputs
-    from parishkit.stewardship.campaigns.cleanup_preview import CleanupPreview
-    from parishkit.stewardship.campaigns.production_storage import CleanupInventory
-    from parishkit.stewardship.campaigns.readiness_digests import DigestImpact
-    from parishkit.stewardship.campaigns.readiness_families import (
-        FamilyImpactEvidence,
-    )
-    from parishkit.stewardship.campaigns.readiness_impact import FamilyImpact
-    from parishkit.stewardship.source.readiness import SourceReadiness
-
-    inputs = GoLiveInputs(
-        campaign=SimpleNamespace(pk=CAMPAIGN),
-        observed_at=NOW,
-        target_state="scheduled",
-        configuration=ConfigurationReadiness(
-            problems=(),
-            family_templates=(TEMPLATE,),
-            admin_recipients=("reports@example.org",),
-        ),
-        source=SourceReadiness(
-            "ready",
-            current_id=SNAPSHOT,
-            full_id=FULL,
-            observed_at=NOW - timedelta(hours=1),
-            expires_at=NOW + timedelta(hours=23),
-        ),
-        families=FamilyImpactEvidence(
-            FamilyImpact(
-                families=12,
-                active=10,
-                email_eligible=8,
-                no_eligible_email=2,
-                deliverable=8,
-                messages=0,
-                coalesced_slots=0,
-                skipped_slots=0,
-                blocked_families=0,
-            ),
-            "e" * 64,
-        ),
-        digests=DigestImpact(0, 0, 0, 0, 0, "d" * 64),
-        cleanup=CleanupPreview(
-            CleanupInventory("c" * 64, {"outbox_message": 3, "family_submission": 2}),
-            submissions=2,
-            families=2,
-            message_states=(("delivered", 2), ("uncertain", 1)),
-        ),
-        mail_test_id=MAIL_TEST,
-        problems=("testing_delivery_unresolved",),
-        digest="a" * 64,
-    )
-    requests = [
-        SimpleNamespace(pk=CLEANUP, state="cancelled", created_at=NOW - timedelta(1))
-    ]
-    return admin_reads.GoLiveReadiness.build(inputs, requests)
-
-
-def go_live_progress(task_state="running", *, complete=False, control=None):
-    """An active campaign's initial mail preparation, part way through.
-
-    The rows carry the page's translated labels; the document keeps keys.
-    """
-    return admin_reads.GoLiveProgress.build(
-        {
-            "campaign": SimpleNamespace(pk=CAMPAIGN, state="active"),
-            "receipt": SimpleNamespace(
-                pk=CONFIRMATION, created_at=NOW - timedelta(hours=1)
-            ),
-            "demand": SimpleNamespace(
-                phase="families",
-                items_completed=40,
-                groups_completed=2,
-                failure_code="" if control is None else "group_failed",
-            ),
-            "task": SimpleNamespace(
-                pk=TASK, state=task_state, updated_at=NOW - timedelta(minutes=1)
-            ),
-            "complete": complete,
-            "control": control,
-            "outcomes": [
-                {
-                    "key": "family_messages",
-                    "label": "Family message candidates",
-                    "preview": 10,
-                    "actual": 4,
-                    "difference": -6,
-                    "complete": complete,
-                },
-                {
-                    "key": "daily_messages",
-                    "label": "Daily Admin messages created",
-                    "preview": 1,
-                    "actual": 0,
-                    "difference": -1,
-                    "complete": False,
-                },
-            ],
-            "withdrawal_available": False,
-        }
-    )
-
-
 GOLDEN = {
-    "task list": (
-        task_list,
-        {
-            "as_of": iso(NOW),
-            "counts": {
-                "active": 0,
-                "queued": 1,
-                "running": 0,
-                "retry_wait": 0,
-                "abandoned": 0,
-            },
-            "state": "nonterminal",
-            "task_type": None,
-            "page": 1,
-            "size": 50,
-            "sort": "-created",
-            "has_next": False,
-            "matching": 1,
-            "matching_capped": False,
-            "tasks": [TASK_DOCUMENT],
-        },
-    ),
-    "task show": (
-        task_show,
-        {
-            "as_of": iso(NOW),
-            "task": TASK_DOCUMENT,
-            "latest_run_id": str(TASK),
-            "page": 1,
-            "size": 20,
-            "sort": "-version",
-            "has_next": False,
-            "matching": 1,
-            "matching_capped": False,
-            "events": [
-                {
-                    "version": 1,
-                    "at": iso(NOW),
-                    "action": "created",
-                    "state": "queued",
-                    "attempt": 0,
-                    "progress": {"phase": "queued", "current": 0, "total": 4},
-                }
-            ],
-        },
-    ),
-    "mail queue": (
-        lambda: admin_reads.MailQueueRead(
-            CAMPAIGN,
-            "production",
-            False,
-            dict.fromkeys(("queued", "sending", "retry_wait", "paused"), 0),
-            0,
-            [
-                {
-                    "purpose": "initial",
-                    "queued": 0,
-                    "sending": 0,
-                    "retry_wait": 0,
-                    "paused": 0,
-                }
-            ],
-            False,
-            admin_reads._send_counts(progress(counts())),
-        ),
-        {
-            "campaign_id": str(CAMPAIGN),
-            "mode": "production",
-            "paused": False,
-            "counts": {"queued": 0, "sending": 0, "retry_wait": 0, "paused": 0},
-            "other_mode_queued": 0,
-            "kinds": [
-                {
-                    "purpose": "initial",
-                    "queued": 0,
-                    "sending": 0,
-                    "retry_wait": 0,
-                    "paused": 0,
-                }
-            ],
-            "upcoming": False,
-            "send": FINISHED_SEND,
-        },
-    ),
-    "send history": (
-        send_history,
-        {
-            "campaign_id": str(CAMPAIGN),
-            "page": 1,
-            "pages": 1,
-            "count": 1,
-            "size": 25,
-            "sends": [
-                {
-                    "send": f"{DEFINITION}:{REVISION}:production:1",
-                    "number": None,
-                    "mode": "production",
-                    "cycle": 1,
-                    "scheduled_at": iso(NOW - timedelta(hours=1)),
-                    "replaced": False,
-                    "current": True,
-                    "earlier": False,
-                    "live": False,
-                    "cancelled": 2,
-                    "minutes": 20,
-                    **FINISHED_SEND,
-                }
-            ],
-        },
-    ),
     "schedule show": (
         schedule_show,
         {
@@ -520,180 +130,13 @@ GOLDEN = {
             "series": [{"id": SERIES, "rule": SERIES_RULE, "schedules": [SCHEDULE]}],
         },
     ),
-    "go-live readiness": (
-        go_live_readiness,
-        {
-            "campaign_id": str(CAMPAIGN),
-            "observed_at": iso(NOW),
-            "target_state": "scheduled",
-            "checks_passed": False,
-            "problems": ["testing_delivery_unresolved"],
-            "family_templates": [TEMPLATE],
-            "source": {
-                "state": "ready",
-                "current_id": str(SNAPSHOT),
-                "full_id": str(FULL),
-                "observed_at": iso(NOW - timedelta(hours=1)),
-                "expires_at": iso(NOW + timedelta(hours=23)),
-            },
-            "families": {
-                "families": 12,
-                "active": 10,
-                "eligible": 8,
-                "not_eligible": 2,
-                "deliverable": 8,
-                "messages": 0,
-                "coalesced_slots": 0,
-                "skipped_slots": 0,
-                "blocked_families": 0,
-            },
-            "admin_reports": {
-                "daily_messages": 0,
-                "weekly_messages": 0,
-                "coalesced_slots": 0,
-                "empty_weekly_reports": 0,
-                "blocked_groups": 0,
-            },
-            "cleanup": {
-                "submissions": 2,
-                "families": 2,
-                "messages": 3,
-                "unresolved": 1,
-                "total": 5,
-                "inventory": [
-                    {"category": "family_submission", "count": 2},
-                    {"category": "outbox_message", "count": 3},
-                ],
-                "message_states": [
-                    {"state": "delivered", "count": 2},
-                    {"state": "uncertain", "count": 1},
-                ],
-            },
-            "mail_test_id": str(MAIL_TEST),
-            "cleanup_requests": [
-                {
-                    "id": str(CLEANUP),
-                    "state": "cancelled",
-                    "created_at": iso(NOW - timedelta(days=1)),
-                }
-            ],
-            "version": "a" * 64,
-        },
-    ),
-    "go-live progress": (
-        go_live_progress,
-        {
-            "campaign_id": str(CAMPAIGN),
-            "campaign_state": "active",
-            "confirmation_id": str(CONFIRMATION),
-            "confirmed_at": iso(NOW - timedelta(hours=1)),
-            "withdrawal_available": False,
-            "preparation": {
-                "complete": False,
-                "task_id": str(TASK),
-                "task_state": "running",
-                "updated_at": iso(NOW - timedelta(minutes=1)),
-                "phase": "families",
-                "items_completed": 40,
-                "groups_completed": 2,
-                "failure": None,
-                "retry_available": False,
-            },
-            "outcomes": [
-                {
-                    "key": "family_messages",
-                    "preview": 10,
-                    "actual": 4,
-                    "difference": -6,
-                    "complete": False,
-                },
-                {
-                    "key": "daily_messages",
-                    "preview": 1,
-                    "actual": 0,
-                    "difference": -1,
-                    "complete": False,
-                },
-            ],
-        },
-    ),
 }
 
 
 # Every member name each document may carry, at any depth: the allowlist.
 # A new member must be added here deliberately, after checking it carries
 # no personal data.
-SEND_MEMBERS = set(FINISHED_SEND)
-TASK_MEMBERS = set(TASK_DOCUMENT) | {"phase", "current", "total", "percent"}
 ALLOWED = {
-    "task list": {
-        "as_of",
-        "counts",
-        "active",
-        "queued",
-        "running",
-        "retry_wait",
-        "abandoned",
-        "state",
-        "task_type",
-        "page",
-        "size",
-        "sort",
-        "has_next",
-        "matching",
-        "matching_capped",
-        "tasks",
-        *TASK_MEMBERS,
-    },
-    "task show": {
-        "as_of",
-        "task",
-        "latest_run_id",
-        "page",
-        "size",
-        "sort",
-        "has_next",
-        "matching",
-        "matching_capped",
-        "events",
-        "at",
-        *TASK_MEMBERS,
-    },
-    "mail queue": {
-        "campaign_id",
-        "mode",
-        "paused",
-        "counts",
-        "queued",
-        "sending",
-        "retry_wait",
-        "other_mode_queued",
-        "kinds",
-        "purpose",
-        "upcoming",
-        "send",
-    }
-    | SEND_MEMBERS,
-    "send history": {
-        "campaign_id",
-        "page",
-        "pages",
-        "count",
-        "size",
-        "sends",
-        "send",
-        "number",
-        "mode",
-        "cycle",
-        "scheduled_at",
-        "replaced",
-        "current",
-        "earlier",
-        "live",
-        "cancelled",
-        "minutes",
-    }
-    | SEND_MEMBERS,
     "schedule show": {
         "campaign_id",
         "version",
@@ -723,68 +166,6 @@ ALLOWED = {
         "start",
         "end",
         "weekdays",
-    },
-    "go-live readiness": {
-        "campaign_id",
-        "observed_at",
-        "target_state",
-        "checks_passed",
-        "problems",
-        "family_templates",
-        "source",
-        "state",
-        "current_id",
-        "full_id",
-        "expires_at",
-        "families",
-        "active",
-        "eligible",
-        "not_eligible",
-        "deliverable",
-        "messages",
-        "coalesced_slots",
-        "skipped_slots",
-        "blocked_families",
-        "admin_reports",
-        "daily_messages",
-        "weekly_messages",
-        "empty_weekly_reports",
-        "blocked_groups",
-        "cleanup",
-        "submissions",
-        "unresolved",
-        "total",
-        "inventory",
-        "category",
-        "count",
-        "message_states",
-        "mail_test_id",
-        "cleanup_requests",
-        "id",
-        "created_at",
-        "version",
-    },
-    "go-live progress": {
-        "campaign_id",
-        "campaign_state",
-        "confirmation_id",
-        "confirmed_at",
-        "withdrawal_available",
-        "preparation",
-        "complete",
-        "task_id",
-        "task_state",
-        "updated_at",
-        "phase",
-        "items_completed",
-        "groups_completed",
-        "failure",
-        "retry_available",
-        "outcomes",
-        "key",
-        "preview",
-        "actual",
-        "difference",
     },
 }
 
@@ -820,9 +201,9 @@ def test_every_command_has_a_golden_document_and_an_allowlist():
 
     ``status`` and ``system health`` are retired (``pk-admin get index`` and
     ``get system_health``, #2780). A preview (any command whose result has
-    ``preview``, such as ``system mail-clear-preview``) has no golden read
-    document: it prints a signed binding (``preview.token``), which this
-    allowlist's personal-data pattern refuses.
+    ``preview``) would have no golden read document: it prints a signed
+    binding (``preview.token``), which this allowlist's personal-data
+    pattern refuses.
     """
     reads = {
         spec.name
@@ -832,67 +213,6 @@ def test_every_command_has_a_golden_document_and_an_allowlist():
         and "preview" not in spec.result_fields
     }
     assert reads == set(GOLDEN) == set(ALLOWED)
-
-
-def queue_read(send=None, *, upcoming=False, queued=0):
-    """A ``mail queue`` document with ``queued`` emails waiting, else empty."""
-    tally = {"queued": queued, "sending": 0, "retry_wait": 0, "paused": 0}
-    return admin_reads.MailQueueRead(
-        CAMPAIGN, "production", False, tally, 0, [], upcoming, send
-    )
-
-
-def test_when_a_mail_queue_watch_stops():
-    """A running send or a queued email keeps a watch going; nothing stops it."""
-    running = progress(counts(remaining=5, recent=5, last_settled_at=None))
-    model = queue_read(admin_reads._send_counts(running))
-    assert model.to_document()["send"]["rate_per_minute"] == float(Decimal("0.3"))
-    assert not model.terminal
-    finished = GOLDEN["mail queue"][0]()
-    assert finished.terminal
-    assert queue_read().terminal
-    # A Production send about to start keeps the watch going, and so does a
-    # queued email of any kind (#1562).
-    assert not queue_read(upcoming=True).terminal
-    assert not queue_read(queued=1).terminal
-
-
-def test_task_show_stops_once_the_task_is_terminal():
-    """Queued, running and waiting tasks are followed; finished ones are not."""
-    assert not task_show("running").terminal and not task_show("retry_wait").terminal
-    assert task_show("succeeded").terminal and task_show("failed").terminal
-    assert admin_reads.TaskList.terminal
-
-
-def test_when_a_go_live_progress_watch_stops():
-    """Preparation running or waiting to retry is followed; anything else stops.
-
-    A failed task changes nothing on its own (the page offers its retry),
-    so it stops the watch too, and says the retry is there.
-    """
-    assert not go_live_progress("running").terminal
-    assert not go_live_progress("retry_wait").terminal
-    assert not go_live_progress("queued").terminal
-    assert go_live_progress("running", complete=True).terminal
-    failed = go_live_progress("failed", control="signed-control")
-    assert failed.terminal
-    document = failed.to_document()
-    assert document["preparation"]["retry_available"] is True
-    assert document["preparation"]["failure"] == "group_failed"
-    assert "signed-control" not in json.dumps(document)
-    # Confirmed before its start: no initial mail to prepare, nothing to follow.
-    scheduled = admin_reads.GoLiveProgress(
-        CAMPAIGN, "scheduled", CONFIRMATION, NOW, True, None, []
-    )
-    assert scheduled.terminal
-    assert scheduled.to_document()["preparation"] is None
-    assert admin_reads.GoLiveReadiness.terminal
-
-
-def test_readiness_never_shows_the_admin_report_recipients():
-    """The inputs hold the recipients' addresses; the document holds none."""
-    text = json.dumps(go_live_readiness().to_document())
-    assert "reports@example.org" not in text and "@" not in text
 
 
 def test_catalog_result_fields_are_each_models_fields():

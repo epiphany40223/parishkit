@@ -557,7 +557,7 @@ Report sends use the shared machinery unchanged:
   report emails due at once" (`daily_messages`), one as of when it is made
   under "Weekly report emails due at once" (`weekly_messages`); the keys keep
   the names of the digests these reports replaced, since the confirmation's
-  recorded outcomes and the `go-live` command's output name them. The
+  recorded outcomes name them. The
   overdue sends folded into one are `coalesced_slots`, a report whose send
   would be skipped as empty counts once in `empty_weekly_reports`, and a
   report with a send already under way or of unknown outcome counts in
@@ -1040,7 +1040,8 @@ empty list, an unknown or repeated value, or one out of that order, and a
 new or changed choice of `pledges` in a campaign without financial
 stewardship ("Effective annual pledges needs financial stewardship, which
 this campaign does not have."); an unchanged saved choice stays. The
-editor and `report-email preview` store a choice the same way: every chart
+editor and the campaign wizard's suggested reports store a choice the same
+way: every chart
 the campaign offers is stored as no `charts` value (the default, all, which
 then follows the campaign, so a report gains the pledges chart if financial
 stewardship is turned on later), and only a strict subset as its list; an
@@ -1270,7 +1271,8 @@ names and request text." Each chosen entry is a removable chip naming what
 it is ("All Staff (group)", "Pat Doe — Staff", "council@example.org —
 outside address"). The field rejects a duplicate entry and an invalid
 address at the field. The server makes the same check for the page and
-`report-email preview` alike: a user must be a current Administrator or
+any other change it builds (the campaign wizard's suggested reports): a
+user must be a current Administrator or
 Staff user, and an outside address that is a portal user's own address
 (compared without regard to letter case) is stored as that user's entry, so
 the user's role and removal still apply to it. A Ministry leader's address
@@ -1891,8 +1893,8 @@ refused at its own time field, with nothing saved. **Add these schedules
 and continue** builds one change: the suggested Family schedules, worked
 out again on the server as before, and one `create` entry per ticked
 report, each the starting point with its time, checked by the
-[New report email checks](#new-and-edit-report-email) (as
-`report-email preview` checks a `create`). It is signed, recorded and
+[New report email checks](#new-and-edit-report-email), as New's own
+`create` is. It is signed, recorded and
 audited as one configuration change, so Family schedules and reports are
 applied in one configuration version or not at all. With nothing ticked
 it adds the Family schedules alone. **Continue without schedules for now**
@@ -1906,12 +1908,34 @@ The Report emails pages are reached from the host command line through the
 Admin automation interface's
 [generic interface](../admin-automation/spec.md#generic-interface), under
 the same authorization, checks, signed previews, confirmation and audit as
-the pages: the review's confirm form, including the after-campaign
-confirmation, and Send now need `--yes`
+the pages: the list, a report's Edit page, a send's saved copy, the row's
+Preview and every row action, and New and Edit report email, are read and
+posted there. A review's confirm form with the after-campaign confirmation
+and the row's Send now and Delete need `--yes`
 ([command-line confirmation](../admin-automation/spec.md#command-line-confirmation)).
-The deprecated `pk-admin report-email` commands, which replaced the digest
-commands with no aliases, go with
-[#2780](https://github.com/epiphany40223/parishkit/issues/2780).
+So that `post` submits what a person confirms (#2779 slice 2g):
+
+- each available row action (Send a test to me, Send now, Pause, Resume and
+  Delete) is a real submitter of its form, `name="report"` with the
+  report's id drawn on the server, and the row's dialog confirms the form
+  its button names; Send now has one form per report
+  (`report-send-now-REPORT`), holding the revision the page drew, since a
+  changed report is refused;
+- New and Edit report email draw the recipients, blocks and time zone as
+  hidden fields on the server: Edit's from the saved report, New's from the
+  starting point its address names (`?start=daily` or `?start=weekly`,
+  checked in Start from), and the zone as the campaign's, in which the
+  server draws the times; the page script replaces the zone with the
+  browser's, as before. The editor's review button is named
+  (`review=yes`) beside Preview and Send a test to me;
+- Send a test to me posted as a page (a form post, not the script's fetch)
+  answers as pages do: a queued test redirects, the row's to Report emails
+  and the editor's to the editor, and a refused editor field is drawn at
+  its field.
+
+A recipient or block other than those drawn is chosen on the page.
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780) retired
+every deprecated `pk-admin report-email` command.
 
 ## Migration of the Daily and Weekly digests
 

@@ -3,9 +3,8 @@
 A Background work task page offers **Retry** for a failed Family mail
 preparation, report email work (#1786), or export file cleanup, once its
 cause is fixed. The pages (``delivery_views.preparation_retry`` and
-``export_views.retry_cleanup_command``) and the Admin automation command line
-(``task retry``, ADM-11 PR 9a) run these same functions, so they admit, scope
-and select a retry identically. Nothing here takes a request: the admission
+``export_views.retry_cleanup_command``, which ``pk-admin post`` reaches
+too) run these functions. Nothing here takes a request: the admission
 and command scope take an ``AdminCaller`` (a page may still pass its request,
 which ``authenticated_admin`` converts), and the retries take the admitted
 principal.
@@ -70,24 +69,6 @@ def command_scope(caller, service, actor, *, admit=background_principal):
         # effect committed and current session authority could not be established.
         admit(caller, service.store)
         raise
-
-
-def retry_kind(task_type):
-    """Which retry a task page offers for a task of ``task_type``, or None."""
-    from parishkit.stewardship.reports.export_cleanup import (
-        TASK_TYPE as CLEANUP_TASK_TYPE,
-    )
-    from parishkit.stewardship.reports.report_email_retry import TASK_TYPES
-
-    from .family_mail_tasks import TASK_TYPE
-
-    if task_type == TASK_TYPE:
-        return FAMILY_PREPARATION
-    if task_type == CLEANUP_TASK_TYPE:
-        return EXPORT_CLEANUP
-    if task_type in TASK_TYPES:
-        return REPORT_EMAIL
-    return None
 
 
 def retry_preparation_task(store, actor, task_id, *, command_id, kind):

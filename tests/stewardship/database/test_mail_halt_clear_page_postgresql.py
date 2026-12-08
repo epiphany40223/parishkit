@@ -165,6 +165,51 @@ def test_preview_check_and_confirm_clear_the_halt(auth_service, google):
     assert "clear_preview" not in region(get(browser))
 
 
+def test_pk_admin_post_clears_the_halt_as_the_page_does(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """Through ``pk-admin`` (#2780): the preview asks for one mailbox check
+    and holds Confirm; once the check passed, the preview again offers
+    Confirm, which records the clear signal and its event once."""
+    from .automation_builders import paired
+    from .test_admin_generic_postgresql import form, page_out, runner
+    from .test_admin_generic_test_sends_postgresql import rings
+
+    halt = halted()
+    run = runner(auth_service, monkeypatch, tmp_path, rings())
+    _, secret, row = paired(auth_service)
+    code, health, summary = page_out(run, "get", "system_health", secret=secret)
+    assert code == 0, summary
+    saved = run.save(health, "health")
+    argv = ("post", "--from", saved, "--form", "clear_preview")
+    code, review, summary = page_out(run, *argv, secret=secret)
+    assert code == 0, summary
+    assert not form(review, "clear-halt-confirm-form")["available"]
+    [check] = MailboxCheck.objects.all()
+    assert check.state == "waiting"
+    dispatch_settle(check, "passed")
+    code, review, summary = page_out(run, *argv, secret=secret)
+    assert code == 0, summary
+    assert MailboxCheck.objects.count() == 1
+    confirm = form(review, "clear-halt-confirm-form")
+    assert confirm["available"]
+    saved = run.save(review, "review")
+    for _ in range(2):
+        code, _, summary = page_out(
+            run,
+            "post",
+            "--from",
+            saved,
+            "--form",
+            "clear-halt-confirm-form",
+            secret=secret,
+        )
+        assert code == 0, summary
+    [signal] = MailHaltClear.objects.all()
+    assert signal.halt_id == halt.pk and signal.actor_id == row.principal_id
+    assert count("mail_halt_cleared") == 1
+
+
 def test_check_again_asks_for_a_new_check(auth_service, google):
     """Once a check refused, Check again asks for another; while one runs,
     it asks for none."""

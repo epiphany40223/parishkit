@@ -1,7 +1,8 @@
 """Helpers shared from ``test_admin_task_retry_cli_postgresql.py`` (#2780).
 
-Moved unchanged so other test files no longer import from an Admin
-command line test file that the command line retirement deletes.
+Moved so other test files no longer import from an Admin command line
+test file that the command line retirement deleted; the runner's Family
+keyring stand-in went with ``delivery resolve``, its only user.
 """
 
 import contextlib
@@ -18,13 +19,12 @@ from ..test_background_grants_postgresql import task_login
 from .status import without_web_runtimes
 
 
-def runner(service, monkeypatch, family_keys=None):
+def runner(service, monkeypatch):
     """Run admin commands in this process over ``service``.
 
     ``run(*argv, secret)`` returns ``(exit code, document, standard error)``
-    for a command that prints exactly one document. ``family_keys`` stands
-    in for ``admin_cli.load_keyrings`` of ``FAMILY_KEYRINGS``, the only
-    keyrings a delivery retry loads (None: this process has none).
+    for a command that prints exactly one document. This process loads no
+    keyrings.
     """
     monkeypatch.setattr(
         "parishkit.stewardship.observability.configure_logging", lambda: None
@@ -43,13 +43,7 @@ def runner(service, monkeypatch, family_keys=None):
             ),
             public_origin="https://campaign.example.org",
             setup_complete=service.setup_complete,
-            keyrings=None if family_keys is None else keyrings,
         )
-
-    def keyrings(names):
-        """The Family retry's keyrings, and only those."""
-        assert tuple(names) == admin_cli.FAMILY_KEYRINGS, names
-        return family_keys()
 
     monkeypatch.setattr(admin_cli, "ADMISSION", admitted)
 

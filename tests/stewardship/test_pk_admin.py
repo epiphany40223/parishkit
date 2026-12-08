@@ -670,10 +670,10 @@ def test_an_interrupted_login_start_leaves_no_session_file(host):
 @pytest.mark.parametrize(
     "arguments,watch",
     [
-        (("task", "show", "t-1", "--watch", "5"), True),
-        (("task", "show", "t-1", "--watch=5"), True),
-        (("task", "show", "t-1", "--watch", "+5"), True),
-        (("task", "show", "t-1", "--watch=+5"), True),
+        (("get", "background_task_page", "task_id=t-1", "--watch", "5"), True),
+        (("get", "background_task_page", "task_id=t-1", "--watch=5"), True),
+        (("get", "background_task_page", "task_id=t-1", "--watch", "+5"), True),
+        (("get", "background_task_page", "task_id=t-1", "--watch=+5"), True),
         (("whoami",), False),
         # An option's value, or anything after `--`, is not a watch.
         (("notes", "add", "--text", "--watch"), False),
@@ -709,7 +709,7 @@ def test_a_setsid_without_wait_is_not_used(host):
     fake.chmod(0o755)
     host.answer({"ok": True})
     host.session()
-    result = host.run("task", "show", "t-1", "--watch", "5")
+    result = host.run("get", "background_task_page", "task_id=t-1", "--watch", "5")
     assert result.returncode == 0, result.stderr
     assert "PK_ADMIN_RUN" in " ".join(host.calls())
 
@@ -746,13 +746,13 @@ with open(os.environ["FAKE_INNER_PID"], "w") as pid:
 def stop(number, frame):
     with open(os.environ["FAKE_MARKER"], "w") as marker:
         marker.write(signal.Signals(number).name)
-    document = {"command": "task show", "final": True, "ok": False,
+    document = {"page": {"name": "task"}, "final": True, "ok": False,
                 "error": {"code": "watch_interrupted", "message": "text"}}
     print(json.dumps(document, sort_keys=True), flush=True)
     sys.exit(7)
 for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     signal.signal(number, stop)
-print(json.dumps({"command": "task show", "final": False}), flush=True)
+print(json.dumps({"page": {"name": "task"}, "final": False}), flush=True)
 time.sleep(30)
 sys.exit(0)
 """
@@ -921,7 +921,9 @@ def test_an_interrupted_watch_is_stopped_inside_the_container(
     to the whole group has already ended what relays it.
     """
     needs_linux_signals()
-    process = container.start("task", "show", "t-1", "--watch", "5")
+    process = container.start(
+        "get", "background_task_page", "task_id=t-1", "--watch", "5"
+    )
     out, err, seconds = container.end(process, name, group)
     assert process.returncode == status, err
     assert seconds < 4, err
@@ -941,7 +943,12 @@ def test_a_second_ctrl_c_does_not_cut_the_stop_off(container):
     and its last document still shown."""
     needs_linux_signals()
     process = container.start(
-        "task", "show", "t-1", "--watch", "5", FAKE_STOP_DELAY="1"
+        "get",
+        "background_task_page",
+        "task_id=t-1",
+        "--watch",
+        "5",
+        FAKE_STOP_DELAY="1",
     )
     out, err, seconds = container.end(process, "SIGINT", True, again=0.3)
     assert process.returncode == 130, err
@@ -957,7 +964,9 @@ def test_a_closed_standard_error_pipe_does_not_end_the_wrapper(container):
     the handler's writes fail instead of killing it with SIGPIPE, so it
     still stops the watch and exits 130 after its own cleanup."""
     needs_linux_signals()
-    process = container.start("task", "show", "t-1", "--watch", "5")
+    process = container.start(
+        "get", "background_task_page", "task_id=t-1", "--watch", "5"
+    )
     process.stderr.close()
     process.stderr = None
     _, _, seconds = container.end(process, "SIGINT", True)
@@ -1000,7 +1009,12 @@ def test_a_closed_terminal_still_stops_the_watch(container):
     controller, terminal = pty.openpty()
     try:
         process = container.start(
-            "task", "show", "t-1", "--watch", "5", stderr=terminal
+            "get",
+            "background_task_page",
+            "task_id=t-1",
+            "--watch",
+            "5",
+            stderr=terminal,
         )
     finally:
         os.close(terminal)
@@ -1015,7 +1029,12 @@ def test_a_failed_stop_is_reported(container):
     """A stop command that fails is reported with its output, at once."""
     needs_linux_signals()
     process = container.start(
-        "task", "show", "t-1", "--watch", "5", FAKE_STOP_FAILS="1"
+        "get",
+        "background_task_page",
+        "task_id=t-1",
+        "--watch",
+        "5",
+        FAKE_STOP_FAILS="1",
     )
     _, err, seconds = container.end(process, "SIGINT", True)
     assert process.returncode == 130
@@ -1289,9 +1308,6 @@ def test_the_prompting_list_names_every_prompting_command():
         if spec.prompts and spec.name not in YES_ONLY
     }
     assert set(listed.split()) == prompting
-    assert {"test_sample", "test_families"} <= prompting
-    assert prompting >= {"delivery_resend", "delivery_refusal-clear"}
-    assert "delivery_bounce-report" in prompting
     assert "portal_maintenance_set" in prompting
     # Retired in favour of pk-admin post (#2780): never listed again.
     assert "files_delete" not in prompting and "system_backup-now" not in prompting

@@ -7,9 +7,8 @@ names the halt each consumer lifts it, removes the marker only while it
 still names that halt, and admits one probe. The three guards of frozen
 migration 0115 are the boundary on their own: who may write each record,
 the one live mailbox check, and every check the clear repeats under its
-lock. ``system mail-clear-preview`` and ``system mail-clear`` run the
-shared service functions on the restricted web login, with no recent
-sign-in (#1547).
+lock. ``pk-admin post system_health`` runs System health's Clear the halt
+on the restricted web login, with no recent sign-in (#1547).
 """
 
 import re
@@ -40,7 +39,6 @@ from parishkit.stewardship.jobs.mail_halt_models import (
 from parishkit.stewardship.jobs.service_status_models import ServiceStatus
 from parishkit.stewardship.service_status import ServiceStatusReporter
 
-from .admin_cli_helpers.sample import runner
 from .auth_builders import signed_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
@@ -428,15 +426,43 @@ def as_dispatch(function, *args, **kwargs):
 
 
 @pytest.fixture
-def admin(auth_service, google, monkeypatch):
-    """Commands over the authentication service the page runs on."""
-    return runner(auth_service, monkeypatch)
+def admin(auth_service, google, monkeypatch, tmp_path):
+    """``pk-admin`` over the authentication service the page runs on."""
+    from .test_admin_generic_postgresql import runner
+    from .test_admin_generic_test_sends_postgresql import rings
+
+    run = runner(auth_service, monkeypatch, tmp_path, rings())
+    run.service = auth_service
+    return run
+
+
+def clear_preview(admin, secret):
+    """System health's Clear the halt preview through ``pk-admin post``:
+    the answer's document (System health shows personal data: ``--out``)."""
+    from .test_admin_generic_postgresql import page_out
+
+    code, health, summary = page_out(admin, "get", "system_health", secret=secret)
+    assert code == 0, summary
+    code, review, summary = page_out(
+        admin,
+        "post",
+        "--from",
+        admin.save(health, "health"),
+        "--form",
+        "clear_preview",
+        secret=secret,
+    )
+    assert code == 0, summary
+    return review
 
 
 def test_the_consumers_share_record_and_lift_one_halt(admin, tmp_path, monkeypatch):
     """The handshake end to end: one identity in the marker, one halt row,
-    the mailbox check through the helper, the commands' preview and clear,
-    and both consumers lifting it with one probe each."""
+    the mailbox check through the helper, System health's preview and clear
+    through ``pk-admin post``, and both consumers lifting it with one probe
+    each."""
+    from .test_admin_generic_postgresql import form, page_out
+
     marker, (first, second) = circuits(tmp_path)
     assert first.observe(ProviderHealth.SYSTEMIC, uncertain=True) is True
     assert second.blocks_new_send() is True
@@ -466,19 +492,12 @@ def test_the_consumers_share_record_and_lift_one_halt(admin, tmp_path, monkeypat
         PortalSession.objects.filter(principal_id=session_row.principal_id).update(
             authenticated_at=older
         )
-    code, document, _ = admin(
-        "system", "mail-clear-preview", "--no-wait", secret=secret
-    )
-    assert code == 0, document
-    result = document["result"]
-    assert result["halt"]["halt_id"] == str(halt_id)
-    assert result["halt"]["kind"] == "after_data"
-    assert result["mailbox_check"]["status"] == "waiting"
-    assert result["reason"] == "checking" and result["preview"]["token"] is None
+    review = clear_preview(admin, secret)
+    assert not form(review, "clear-halt-confirm-form")["available"]
+    assert MailboxCheck.objects.get().state == "waiting"
     # Opening it again while the check is live asks for no second one.
-    admin("system", "mail-clear-preview", "--no-wait", secret=secret)
+    clear_preview(admin, secret)
     assert MailboxCheck.objects.count() == 1
-    assert not AuditEvent.objects.filter(event_type__startswith="admin_cmd_system_mail")
     # Mail dispatch's main process runs it through the helper.
     calls = []
 
@@ -536,36 +555,20 @@ def test_the_consumers_share_record_and_lift_one_halt(admin, tmp_path, monkeypat
         )
         is None
     )
-    code, document, _ = admin(
-        "system", "mail-clear-preview", "--no-wait", secret=secret
-    )
-    result = document["result"]
-    assert result["mailbox_check"]["status"] == "passed" and result["reason"] is None
-    token = result["preview"]["token"]
-    # The confirmation always asks first.
-    code, refusal, errors = admin(
-        "system", "mail-clear", "--token", token, secret=secret
-    )
-    assert code == 4 and refusal["error"]["code"] == "confirmation_required"
-    assert "Clear the mail sender's halt" in errors
-    assert not MailHaltClear.objects.exists()
-    code, document, _ = admin(
-        "system", "mail-clear", "--token", token, secret=secret, answer=b"yes\n"
-    )
-    assert code == 0, document
-    assert document["result"]["halt_id"] == str(halt_id)
-    assert document["result"]["created"] is True
+    review = clear_preview(admin, secret)
+    assert form(review, "clear-halt-confirm-form")["available"]
+    argv = ("post", "--from", admin.save(review, "review"))
+    argv += ("--form", "clear-halt-confirm-form")
+    code, _, summary = page_out(admin, *argv, secret=secret)
+    assert code == 0, summary
     [signal] = MailHaltClear.objects.all()
+    assert signal.halt_id == halt_id
     [cleared] = AuditEvent.objects.filter(event_type="mail_halt_cleared")
     assert cleared.subject_id == signal.pk
     assert cleared.actor_id == session_row.principal_id
-    [command] = AuditEvent.objects.filter(event_type="admin_cmd_system_mail_clear")
-    assert command.subject_id == session_row.pk
     # A repeat returns the first signal and records nothing new.
-    code, again, _ = admin(
-        "system", "mail-clear", "--token", token, "--yes", secret=secret
-    )
-    assert code == 0 and again["result"]["created"] is False
+    code, _, summary = page_out(admin, *argv, secret=secret)
+    assert code == 0, summary
     assert AuditEvent.objects.filter(event_type="mail_halt_cleared").count() == 1
     # The first consumer lifts it and removes the marker; one probe is let
     # through, and an outage result then pauses at once.
@@ -632,20 +635,6 @@ def test_a_second_consumer_halted_without_a_marker_still_gets_its_check(
     assert run() == "passed"
     check.refresh_from_db()
     assert check.state == "passed" and check.claimed_at is not None
-
-
-def test_a_preview_without_a_halt_is_stale(admin):
-    """Nothing halted: the preview and the confirmation are refused."""
-    _, secret, _ = paired(admin.service)
-    code, document, _ = admin(
-        "system", "mail-clear-preview", "--no-wait", secret=secret
-    )
-    assert code == 1 and document["error"]["code"] == "stale_version"
-    code, document, _ = admin(
-        "system", "mail-clear", "--token", "not-a-token", "--yes", secret=secret
-    )
-    assert code == 1 and document["error"]["code"] == "invalid"
-    assert not MailboxCheck.objects.exists() and not MailHaltClear.objects.exists()
 
 
 def test_a_marker_from_before_the_upgrade_still_halts(tmp_path):

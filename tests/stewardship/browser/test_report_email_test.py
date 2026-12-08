@@ -146,3 +146,21 @@ def test_the_editor_tests_the_form_as_it_is(page, component_origin, axe_source, 
     expect(status).to_have_class("reserve-lines-wrap report-test-status is-error")
     assert button.bounding_box() == box
     assert axe_violations(page, axe_source) == []
+
+
+def test_a_rows_test_on_its_way_is_never_submitted_again(page, component_origin):
+    """The row's envelope is a submitter of the page's report-test form
+    (#2779): while a test is on its way (aria-disabled), another click or
+    Enter posts nothing and never submits the form natively."""
+    posted = []
+    route(page, component_origin + TEST, [(200, QUEUED)], posted)
+    page.goto(component_origin + PAGE)
+    page.evaluate("window.parishNoReload = true")
+    button = page.get_by_role("button", name="Send a test of Weekly report to me")
+    visible(button)
+    button.evaluate("node => node.setAttribute('aria-disabled', 'true')")
+    button.click(force=True)
+    button.focus()
+    page.keyboard.press("Enter")
+    assert posted == []
+    assert page.evaluate("window.parishNoReload") is True

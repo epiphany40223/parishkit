@@ -32,6 +32,7 @@ from .report_email_editor_components import (
     EDIT_CHARTS,
     EDIT_SKIPPED,
     NEW,
+    NEW_DAILY,
     NEW_GROUPS_REFUSED,
     NEW_REFUSED,
     USERS,
@@ -63,7 +64,7 @@ def send_time(page, key):
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 1280])
 @pytest.mark.parametrize(
-    "path", [NEW, EDIT, EDIT_SKIPPED, NEW_REFUSED, NEW_GROUPS_REFUSED]
+    "path", [NEW, NEW_DAILY, EDIT, EDIT_SKIPPED, NEW_REFUSED, NEW_GROUPS_REFUSED]
 )
 def test_the_editor_fits_and_passes_axe(
     page, component_origin, axe_source, width, scheme, path
@@ -125,6 +126,15 @@ def test_blocks_are_added_moved_and_removed_in_place(page, component_origin):
     )
     if first.count():
         assert first.get_attribute("aria-disabled") == "true"
+    # A saved block removed can be added again: every block has its row to
+    # copy, the saved ones too (#2779).
+    page.get_by_label("Add a block").select_option("response_funnel")
+    page.get_by_role("button", name="Add", exact=True).last.click()
+    assert posted(page, "block") == [
+        "additional_information",
+        "campaign_totals",
+        "response_funnel",
+    ]
 
 
 def test_binary_choices_are_segmented_pairs(page, component_origin):
@@ -914,6 +924,39 @@ def test_start_from_asks_before_replacing_typing(page, component_origin, axe_sou
     visible(page.get_by_label("Day", exact=True))
     assert posted(page, "weekdays") == ["0"]
     assert posted(page, "editor_mode") == ["basic"]
+
+
+FORM_VALUES = """() => [...new FormData(document.getElementById('report-email-form'))]
+    .filter(([name]) => name !== 'csrfmiddlewaretoken')
+    .map(([name, value]) => `${name}=${value}`)"""
+
+
+def test_new_drawn_from_a_starting_point_is_what_start_from_fills(
+    page, component_origin
+):
+    """New drawn from Daily report on the server (?start=daily, #2779), its
+    recipients and blocks drawn as hidden fields for pk-admin post, is the
+    form Start from fills in the browser, with Daily report checked; the
+    browser's zone replaces the campaign's zone the server drew, and Weekly
+    report then fills at once, since nothing was typed."""
+    page.goto(component_origin + NEW)
+    start_from(page, "Daily report").check()
+    filled = page.evaluate(FORM_VALUES)
+    page.goto(component_origin + NEW_DAILY)
+    assert start_from(page, "Daily report").is_checked()
+    assert page.evaluate(FORM_VALUES) == filled
+    assert posted(page, "recipient") == ["group:administrators"]
+    assert posted(page, "zone") == [
+        page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
+    ]
+    html = page.request.get(component_origin + NEW_DAILY).text()
+    assert 'name="zone" value="America/New_York" data-browser-zone' in html
+    page.evaluate("window.parishNoReload = true")
+    start_from(page, "Weekly report").check()
+    assert page.get_by_role("dialog").count() == 0
+    assert page.get_by_label("Report name").input_value() == "Weekly report"
+    assert posted(page, "block") == ["additional_information", "response_funnel"]
+    assert page.evaluate("window.parishNoReload") is True
 
 
 def test_a_refused_add_asks_before_start_from(page, component_origin):

@@ -1,8 +1,8 @@
 """Send now of a report email, from Report emails' row action (#1786).
 
 An explicit, separately audited, idempotent Administrator request: the
-page's Send now (``report_email_views.report_email_send_now``) and
-``report-email send-now`` call ``report_email_manual.request_send_now``,
+page's Send now (``report_email_views.report_email_send_now``, also as
+``pk-admin post`` submits it) calls ``report_email_manual.request_send_now``,
 whose database guard checks the report's current revision and that no
 other send of it is still being prepared or delivered.
 """
@@ -234,9 +234,10 @@ def test_the_rows_send_now_requires_csrf_and_the_reviewed_revision(
             page = browser.get(reverse("admin:report_emails"))
             assert page.status_code == 200
             assert b'data-confirm-open="report-send-now-dialog"' in page.content
+            # The report's own Send now form holds the drawn revision.
             assert (
-                f'data-confirm-with="revision={definition.current_revision_id}"'.encode()
-                in (page.content)
+                f'name="revision" value="{definition.current_revision_id}"'.encode()
+                in page.content
             )
             assert browser.post(path, values).status_code == 403
             assert (
@@ -315,9 +316,9 @@ def test_send_now_keeps_every_reports_past_sends_page(response_service, google):
             page = browser.get(f"{reverse('admin:report_emails')}?{paging}")
             assert page.status_code == 200
             ordered = f"{prefix}page=2&amp;{prefix}size=50&amp;{other}page=3"
-            assert f'action="{path}?{ordered}" id="report-send-now"' in (
-                page.content.decode()
-            )
+            # The report's own Send now form (#2779 slice 2g).
+            own = f'id="report-send-now-{definition.pk}"'
+            assert f'action="{path}?{ordered}" {own}' in page.content.decode()
             assert browser.post(f"{path}?extra=1", values, **token).status_code == 400
             response = browser.post(f"{path}?{paging}", values, **token)
             assert response.status_code == 302

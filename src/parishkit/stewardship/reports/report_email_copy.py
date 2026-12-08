@@ -8,8 +8,7 @@ page says what the email said however much later it is opened.
 
 ``copy_facts`` gathers what the page states about the send besides its
 blocks (its title, "All data is as of" moment, how it was sent and its
-recipients by kind); the command line's ``report-email copy`` prints the
-same facts, so the two agree. ``copy_blocks`` draws the blocks.
+recipients by kind). ``copy_blocks`` draws the blocks.
 """
 
 from dataclasses import dataclass

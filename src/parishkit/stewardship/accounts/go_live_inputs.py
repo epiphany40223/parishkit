@@ -20,9 +20,6 @@ from parishkit.stewardship.campaigns.cleanup_preview import (
 )
 from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.models import Campaign, CampaignWorkGate
-from parishkit.stewardship.campaigns.production_models import (
-    ProductionTransitionRequest,
-)
 from parishkit.stewardship.campaigns.readiness_digests import (
     DigestImpact,
     digest_impact,
@@ -85,10 +82,9 @@ def collect_inputs(caller, service, campaign_id):
     and expiry for callers that start no refresh (``start_cleanup`` without
     an attempt, the local seeding tool).
 
-    ``caller`` is an ``AdminCaller``: the Go live page's Check step and the
-    ``go-live readiness`` command (ADM-11) read through this one function.
-    The page's views still pass ``go_live_commands`` their request, which
-    ``principal`` converts; ``pk-admin`` passes its caller (#1809).
+    ``caller`` is an ``AdminCaller``: the Go live page's Check step reads
+    through this one function. The page's views still pass
+    ``go_live_commands`` their request, which ``principal`` converts.
     """
     with work_transaction():
         principal(caller, service, passive=True)
@@ -204,19 +200,6 @@ def collect_inputs(caller, service, campaign_id):
             digest,
             tuple(resave_recommended(configuration, campaign)),
         )
-
-
-def recent_cleanup_requests(campaign_id):
-    """The campaign's ten most recent cleanup requests, newest first.
-
-    ``go-live readiness`` lists them (identifier, state and creation
-    instant only); the Go live page's Check step shows the latest instead.
-    """
-    return list(
-        ProductionTransitionRequest.objects.filter(campaign_id=campaign_id)
-        .order_by("-created_at", "-id")
-        .only("id", "state", "created_at")[:10]
-    )
 
 
 def _bound_source(source):

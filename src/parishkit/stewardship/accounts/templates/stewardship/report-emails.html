@@ -8,7 +8,15 @@ page and size are in the address) and the deleted reports,
 so the hidden re-read link (every 30 seconds) and every row action redraw it in
 place. Row actions are icon buttons that open the row actions' confirmation
 dialog; an action the row cannot take now stays in place, unavailable, with its
-reason in its tooltip. Preview (#2035) posts the report to the
+reason in its tooltip. Each available row action is a real submitter of
+its form (form="…", name="report", the row's id as its value, drawn here),
+so pk-admin post submits the same form a dialog confirms (#2779 slice 2g):
+Pause, Resume and Delete share one form each; Send now has one form per
+report (report-send-now-ID), which holds the revision the page drew and
+its own command id, and needs --yes (data-pk-confirm), since its email
+cannot be recalled; Delete needs it too, marked by its destructive
+confirmation dialog (components/confirm-dialog.html); the dialog confirms
+the form its opener names. Preview (#2035) posts the report to the
 report-preview form, whose answer fills the "Preview — not sent" review
 dialog, which has no Apply. Send a test to me (#2036) posts the report
 through the report-test form from the page script, in place, and writes
@@ -37,7 +45,7 @@ stops sending.
 <form method="post" action="{{ change_url }}" id="report-delete">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="operation" value="delete"></form>
 <form method="post" action="{{ render_url }}" id="report-preview" data-review-open="report-preview-dialog">{% csrf_token %}</form>
 <form method="post" action="{{ test_url }}" id="report-test" data-report-test-form data-report-test-outcome="report-emails-outcome">{% csrf_token %}</form>
-<form method="post" action="{{ send_now_url }}" id="report-send-now">{% csrf_token %}<input type="hidden" name="command_id" value="{{ command_id }}"><input type="hidden" name="configuration_id" value="{{ configuration_id }}"></form>
+{% for row in rows %}{% if "send_now" in row.actions %}<form method="post" action="{{ send_now_url }}" id="report-send-now-{{ row.id }}" data-pk-confirm="destructive">{% csrf_token %}<input type="hidden" name="command_id" value="{{ row.command_id }}"><input type="hidden" name="configuration_id" value="{{ configuration_id }}">{% if row.revision %}<input type="hidden" name="revision" value="{{ row.revision }}">{% endif %}</form>{% endif %}{% endfor %}
 {% endif %}
 {% if rows %}<div class="table-scroll" tabindex="0" role="region" aria-labelledby="report-emails-caption">
 <table class="data-table report-email-table">
@@ -80,7 +88,7 @@ stops sending.
 {% translate "Delete {name}?" as title %}{% translate "Deleting stops this report email's sends that are still to come. Sends already made are not recalled, and its past sends and their saved copies stay listed under Deleted report emails." as body %}
 {% include "stewardship/components/confirm-dialog.html" with dialog_id="report-delete-dialog" form_id="report-delete" fallback="report-emails-title" title_one=title title_many=title body=body accept=_("Delete") done_one=_("Deleted {name}.") done_many=_("Deleted {name}.") %}
 {% translate "Send {name} now?" as title %}{% translate "It is sent to its recipients now, outside its schedule, and recorded as a Send now, not a scheduled send. Its schedule is unchanged." as body %}
-{% include "stewardship/components/confirm-dialog.html" with dialog_id="report-send-now-dialog" form_id="report-send-now" fallback="report-emails-title" title_one=title title_many=title body=body accept=_("Send now") plain_accept=True confirm_kind="destructive" answer_page=True done_one=_("Send now of {name} requested.") done_many=_("Send now of {name} requested.") %}
+{% include "stewardship/components/confirm-dialog.html" with dialog_id="report-send-now-dialog" form_id="" fallback="report-emails-title" title_one=title title_many=title body=body accept=_("Send now") plain_accept=True answer_page=True done_one=_("Send now of {name} requested.") done_many=_("Send now of {name} requested.") %}
 {% endif %}
 {# The page updates itself (#1586): every 30 seconds ui-v1.js re-reads this page quietly in place through this hidden link; an opened past sends list stays open (data-keep-open). #}
 <a hidden data-in-place data-in-place-quiet data-reread-every="30000" href="{{ refresh_url }}#report-emails-table">{% translate "Check for updates" %}</a>

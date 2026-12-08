@@ -366,56 +366,25 @@ REQUIRED = {
 }
 
 
-# The value of a ``create`` or ``edit`` document each editor field reads
-# into, for the command line's field problems (``values.<name>``).
-DOCUMENT_FIELDS = {
-    "recipient": "recipients",
-    "block": "blocks",
-    "days_shown": "blocks",
-    "charts": "blocks",
-    "sends": "schedule",
-    "once_date": "schedule",
-    "time": "schedule",
-    "html": "intro_html",
-}
-
-
 def _refused(problems):
-    """The refusal naming each ``(field, label, code, message)`` problem.
+    """The refusal naming each ``(label, message)`` problem.
 
     A ``UserFacingError`` whose message leads each problem with the field's
-    label on the page ("Recipients: ..."), and whose ``fields`` the command
-    line's error document lists, one ``{"field", "code", "message"}`` each
-    (``values.recipients``), as the schedule commands list theirs.
+    label on the page ("Recipients: ..."). The retired ``report-email
+    preview`` also listed each problem by its document field (#2780); no
+    caller reads that now.
     """
-    from parishkit.stewardship.admin_changes import FieldProblem
-
-    texts = [
-        f"{label}: {message}" if label else message
-        for _f, label, _c, message in problems
-    ]
-    error = UserFacingError(" ".join(texts), fix=_("Nothing was changed."))
-    error.fields = [
-        FieldProblem(
-            {
-                "field": f"values.{field}" if field else "values",
-                "code": code,
-                "message": text,
-            },
-            logged=f"report-{field}" if field else "report",
-        )
-        for (field, _label, code, _message), text in zip(problems, texts, strict=True)
-    ]
-    return error
+    texts = [f"{label}: {message}" if label else message for label, message in problems]
+    return UserFacingError(" ".join(texts), fix=_("Nothing was changed."))
 
 
 def _checked(values, *, saved, others, users, campaign, now, sent):
     """Refuse values the editor would refuse, naming every problem.
 
     The page's own checks (``report_email_editor.value_problems``), each
-    problem named by its field (``_refused``), since the command line has no
-    fields to show it at. A current user's address becomes that user's
-    entry in ``values``.
+    problem led by its field's label (``_refused``), for a change built
+    without the editor's fields (the campaign wizard's suggested reports).
+    A current user's address becomes that user's entry in ``values``.
     """
     from .report_email_editor import EditorForm, value_problems
 
@@ -423,12 +392,7 @@ def _checked(values, *, saved, others, users, campaign, now, sent):
     if missing:
         raise _refused(
             [
-                (
-                    name,
-                    str(REQUIRED[name]),
-                    "required",
-                    str(_("This value is required.")),
-                )
+                (str(REQUIRED[name]), str(_("This value is required.")))
                 for name in missing
             ]
         )
@@ -446,11 +410,9 @@ def _checked(values, *, saved, others, users, campaign, now, sent):
         raise _refused(
             [
                 (
-                    DOCUMENT_FIELDS.get(field, field),
                     str(labels[field].label)
                     if field in labels and labels[field].label
                     else "",
-                    "invalid",
                     str(error.messages[0]),
                 )
                 for field, error in problems
@@ -654,7 +616,7 @@ def build_review(service, actor, state, campaign, entries, *, base_digest):
     signed change, None while anything blocks it, and ``after_campaign``
     whether a report would send after the campaign's last day, which Apply
     then needs confirmed (decision 9); the signed change records that, so
-    the page and ``report-email confirm`` ask the same question.
+    Apply asks for it (its tick) on the page and through ``pk-admin post``.
     """
     from .report_email_editor import portal_users
 

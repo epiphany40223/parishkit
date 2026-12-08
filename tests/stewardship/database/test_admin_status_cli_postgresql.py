@@ -3,21 +3,19 @@
 Process admission is replaced by the test's own Django assembly, as in
 test_admin_cli_postgresql.py; everything after it is the real command line
 on the restricted web login: the session's admission, each read through the
-function its page uses, the recheck, the page's own view event, ``--watch``
-with its heartbeat, timeout and session ending, and parity with the pages'
-own answers.
+function its page uses, the recheck, and parity with the page's own
+answer. #2780 retired ``status``, ``task list``,
+``task show``, ``mail queue`` and ``send history``, and with them this
+file's ``--watch`` cases, so ``schedule show`` is the read left here;
+test_admin_generic_postgresql.py and test_admin_generic_mail_postgresql.py
+read their pages.
 """
 
-import json
 import secrets
-import time
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 
-from parishkit.logging import STRUCTURED_EXTRA_FIELD
-from parishkit.stewardship import admin_cli
 from parishkit.stewardship.accounts import automation_sessions as automation
 from parishkit.stewardship.accounts.automation_models import (
     AutomationLogin,
@@ -25,25 +23,21 @@ from parishkit.stewardship.accounts.automation_models import (
 )
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.policy import current_principal
-from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import ScheduleDefinition
-from parishkit.stewardship.deployment import ServiceRole
 
 from .admin_cli_helpers.status import admin, one, runner, session, views  # noqa: F401
-from .automation_builders import paired
-from .campaign_builders import add_draft, campaign_clock
-from .test_background_grants_postgresql import task_login
+from .campaign_builders import add_draft
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_send_progress_postgresql import prepared
-from .test_taskrun_postgresql import act, new
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def test_a_read_never_records_activity_on_its_command_session(admin, google):  # noqa: F811
     """Passive admission: a read-only session reads, and nothing is renewed."""
+    store = admin.service.store
+    add_draft(store, store.active(), uuid4())
     secret = session(admin, scope="read-only")
-    code, _ = one(admin, "task", "list", secret=secret)
+    code, _ = one(admin, "schedule", "show", secret=secret)
     assert code == 0
     command = PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
@@ -53,201 +47,18 @@ def test_a_read_never_records_activity_on_its_command_session(admin, google):  #
     assert command.revoked_at is not None and command.version == 2
 
 
-def test_task_list_matches_the_background_work_page(admin, google):  # noqa: F811
-    """The page's polling API and the command list the same tasks and counts."""
-    for _ in range(3):
-        new()
-    browser, secret, _ = paired(admin.service)
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        page = browser.get("/admin/background/tasks?size=20&sort=task").json()
-    code, document = one(
-        admin, "task", "list", "--size", "20", "--sort", "task", secret=secret
-    )
-    assert code == 0, document
-    result = document["result"]
-    assert [row["id"] for row in result["tasks"]] == [
-        row["id"] for row in page["tasks"]
-    ]
-    assert result["counts"] == page["counts"]
-    assert result["matching"] == page["matching"] == 3
-
-
-def test_task_list_and_show_match_background_work(admin, google):  # noqa: F811
-    """The same rows, metadata and filters as the page, and its view event."""
-    task = new()
-    secret = session(admin)
-    before = views("background_viewed")
-    code, document = one(admin, "task", "list", secret=secret)
-    assert code == 0, document
-    listed = document["result"]
-    assert listed["state"] == "nonterminal" and listed["counts"]["queued"] == 1
-    [row] = listed["tasks"]
-    assert row["id"] == str(task.run_id) and row["state"] == "queued"
-    assert row["created_at"].endswith("+00:00")
-    code, document = one(
-        admin, "task", "list", "--state", "succeeded", "--size", "20", secret=secret
-    )
-    assert code == 0 and document["result"]["tasks"] == []
-    code, document = one(admin, "task", "show", str(task.run_id), secret=secret)
-    assert code == 0, document
-    shown = document["result"]
-    assert shown["task"]["id"] == str(task.run_id)
-    assert shown["latest_run_id"] == str(task.run_id)
-    assert [event["action"] for event in shown["events"]] == ["created"]
-    assert views("background_viewed") == before + 3
-    # task show's view names the task, as the task page's does.
-    assert (
-        AuditEvent.objects.filter(
-            event_type="background_viewed", subject_id=task.run_id
-        ).count()
-        == 1
-    )
-
-
-def test_a_missing_task_is_not_available_and_bad_input_is_refused(admin, google):  # noqa: F811
-    """An unknown task is exit 1; a filter the page refuses is invalid."""
-    secret = session(admin)
-    code, document = one(admin, "task", "show", str(uuid4()), secret=secret)
-    assert code == 1 and document["error"]["code"] == "not_available"
-    code, document = one(admin, "task", "list", "--sort", "nonsense", secret=secret)
-    assert code == 1 and document["error"]["code"] == "invalid"
-    code, document = one(admin, "send", "history", "--size", "7", secret=secret)
-    assert code == 1 and document["error"]["code"] == "invalid"
-
-
-def test_a_terminal_task_watch_prints_one_final_document(admin, google):  # noqa: F811
-    """A finished task stops the watch at once, with exit 0."""
-    task = act(new(), "safe_cancel", actor_id=uuid4())
-    assert task.state == "cancelled"
-    secret = session(admin)
-    code, documents = admin(
-        "task", "show", str(task.run_id), "--watch", "2", secret=secret
-    )
-    assert code == 0 and len(documents) == 1 and documents[0]["final"] is True
-
-
-def test_a_watch_times_out_with_the_last_state_and_audits_once(
-    admin,  # noqa: F811
-    google,
-    monkeypatch,
-    caplog,
-):
-    """A task that stays queued: non-final documents, then exit 7."""
-    task = new()
-    secret = session(admin)
-    # The command line's own clock advances five seconds per reading and
-    # never sleeps; nothing else in the process sees this clock.
-    clock = iter(range(0, 10_000, 5))
-    monkeypatch.setattr(
-        admin_cli,
-        "time",
-        SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda seconds: None),
-    )
-    beats = []
-    real = automation.heartbeat
-    monkeypatch.setattr(
-        automation, "heartbeat", lambda row: beats.append(real(row)) or beats[-1]
-    )
-    monkeypatch.setattr(admin_cli, "HEARTBEAT_SECONDS", 5)
-    before = views("background_viewed")
-    code, documents = admin(
-        "task",
-        "show",
-        str(task.run_id),
-        "--watch",
-        "2",
-        "--timeout",
-        "12",
-        secret=secret,
-    )
-    assert code == 7, documents
-    *polls, last = documents
-    assert polls and all(not item["final"] and item["ok"] for item in polls)
-    assert last["final"] and not last["ok"]
-    assert last["error"]["code"] == "watch_timeout"
-    assert last["result"]["task"]["state"] == "queued"
-    # Only the first read is the page view; the polls are passive.
-    assert views("background_viewed") == before + 1
-    # The command session was kept alive while the watch ran.
-    assert beats and all(beats)
-    # The timeout logged what was waited for, the limit and the time taken.
-    [logged] = [
-        getattr(record, STRUCTURED_EXTRA_FIELD)
-        for record in caplog.records
-        if getattr(record, STRUCTURED_EXTRA_FIELD, {}).get("timeout")
-        == "automation_watch"
-    ]
-    assert logged["limit_seconds"] == 12 and logged["elapsed_seconds"] >= 12
-    # ... and which command and record it was following (#807).
-    assert logged["watched_command"] == "task show"
-    assert logged["subject_id"] == task.run_id
-
-
-def test_a_session_revoked_during_a_watch_stops_it_with_exit_5(
-    admin,  # noqa: F811
-    google,
-    monkeypatch,
-):
-    """Each poll admits again: a revocation between polls ends the watch."""
-    task = new()
-    secret = session(admin)
-    row = AutomationSession.objects.get()
-
-    def revoke(seconds):
-        """The Administrator revokes the session in the portal meanwhile."""
-        if AutomationSession.objects.get(pk=row.pk).revoked_at is None:
-            actor = current_principal(admin.service.store, row.principal_id)
-            automation.revoke(row.pk, actor, reason="revoked_by_owner")
-
-    monkeypatch.setattr(
-        admin_cli, "time", SimpleNamespace(monotonic=time.monotonic, sleep=revoke)
-    )
-    code, documents = admin(
-        "task", "show", str(task.run_id), "--watch", "2", secret=secret
-    )
-    assert code == 5, documents
-    assert documents[0]["final"] is False and documents[0]["ok"]
-    assert documents[-1]["error"]["code"] == "session_ended"
-
-
 def test_heartbeat_never_revives_an_ended_command_session(admin, google):  # noqa: F811
     """A command session already revoked is not renewed."""
+    store = admin.service.store
+    add_draft(store, store.active(), uuid4())
     secret = session(admin)
-    code, _ = one(admin, "task", "list", secret=secret)
+    code, _ = one(admin, "schedule", "show", secret=secret)
     assert code == 0
     command = PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
     )
     assert command.revoked_at is not None
     assert automation.heartbeat(command) is False
-
-
-def test_mail_queue_and_history_without_a_send(admin, google):  # noqa: F811
-    """Nothing queued and no send yet: the watch stops at once (#1562)."""
-    from parishkit.stewardship.jobs.mail_queue import QUEUE_PURPOSES
-
-    store = admin.service.store
-    _, row, _ = add_draft(store, store.active(), uuid4())
-    secret = session(admin, scope="read-only")
-    before = views("delivery_viewed")
-    code, documents = admin("mail", "queue", "--watch", "2", secret=secret)
-    assert code == 0 and len(documents) == 1, documents
-    result = documents[0]["result"]
-    empty = {"queued": 0, "sending": 0, "retry_wait": 0, "paused": 0}
-    assert result == {
-        "campaign_id": row["id"],
-        "mode": "testing",
-        "paused": False,
-        "counts": empty,
-        "other_mode_queued": 0,
-        "kinds": [{"purpose": purpose} | empty for purpose in QUEUE_PURPOSES],
-        "upcoming": False,
-        "send": None,
-    }
-    code, document = one(admin, "send", "history", secret=secret)
-    assert code == 0 and document["result"]["sends"] == []
-    assert document["result"]["campaign_id"] == row["id"]
-    assert views("delivery_viewed") == before + 2
 
 
 def test_schedule_show_reads_the_applied_schedules(admin, google):  # noqa: F811
@@ -282,68 +93,16 @@ def test_an_ended_session_is_exit_5_for_every_read(admin, google):  # noqa: F811
     row = AutomationSession.objects.get()
     actor = current_principal(admin.service.store, row.principal_id)
     automation.revoke(row.pk, actor, reason="revoked_by_owner")
-    for argv in (("task", "list"), ("mail", "queue")):
+    for argv in (("schedule", "show"),):
         code, document = one(admin, *argv, secret=secret)
         assert code == 5 and document["error"]["code"] == "session_ended", argv
 
 
 def test_an_unknown_secret_reads_nothing(admin, google):  # noqa: F811
-    """No session, no read and no view event."""
-    before = views("background_viewed")
-    code, document = one(admin, "task", "list", secret=secrets.token_urlsafe(32))
+    """No session, no read."""
+    code, document = one(admin, "schedule", "show", secret=secrets.token_urlsafe(32))
     assert code == 5 and document["error"]["code"] == "session_missing"
-    assert views("background_viewed") == before
     assert UUID(document["correlation_id"])
-
-
-def test_a_real_send_in_progress_is_followed_and_listed(
-    family_mail,  # noqa: F811
-    google,
-    monkeypatch,
-):
-    """A prepared invitation: in progress for the watch, live in the history."""
-    from parishkit.stewardship.accounts.authentication import runtime
-
-    message = prepared(family_mail)
-    command = runner(runtime(), monkeypatch)
-    _, secret, _ = paired(command.service)
-    clock = iter(range(0, 10_000, 5))
-    monkeypatch.setattr(
-        admin_cli,
-        "time",
-        SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda seconds: None),
-    )
-
-    def run(*argv):
-        """One command under the paired session."""
-        return command(*argv, secret=secret)
-
-    # Read on the campaign clock at the invitation's due time, as the
-    # fixture prepared it: the fixture campaign falls due decades after the
-    # real clock, and a send whose occurrences are not yet due is upcoming,
-    # not in progress (BG-12 prepares reminders ahead of their due time).
-    due = ScheduleDefinition.objects.get().current_revision.due_at
-    with campaign_clock(due):
-        code, documents = run("mail", "queue", "--watch", "2", "--timeout", "6")
-        assert code == 7, documents
-        # The prepared invitation is queued, and the Family send follows it.
-        result = documents[0]["result"]
-        assert result["counts"]["queued"] == 1
-        assert {"purpose": "initial", "queued": 1} | {
-            "sending": 0,
-            "retry_wait": 0,
-            "paused": 0,
-        } in result["kinds"]
-        send = result["send"]
-        assert send["active"] and send["kind"] == "initial"
-        assert send["remaining"] == 1 and send["total"] == 1 and send["done"] == 0
-        assert documents[-1]["error"]["code"] == "watch_timeout"
-        code, documents = run("send", "history")
-    assert code == 0, documents
-    [listed] = documents[0]["result"]["sends"]
-    assert listed["live"] and listed["current"] and listed["remaining"] == 1
-    text = json.dumps(documents)
-    assert family_mail.code not in text and message.sealed_substitutions not in text
 
 
 def test_schedule_show_during_a_restore_review_is_unavailable(admin, google):  # noqa: F811
@@ -357,7 +116,7 @@ def test_schedule_show_during_a_restore_review_is_unavailable(admin, google):  #
     secret = session(admin)
     with unguarded():
         SystemConfiguration.objects.update(restore_review_required=True)
-    for argv in (("schedule", "show"), ("task", "list")):
+    for argv in (("schedule", "show"),):
         code, document = one(admin, *argv, secret=secret)
         assert code == 3 and document["error"]["code"] == "unavailable", argv
 
@@ -367,46 +126,3 @@ def test_schedule_show_without_a_campaign_is_not_available(admin, google):  # no
     secret = session(admin)
     code, document = one(admin, "schedule", "show", secret=secret)
     assert code == 1 and document["error"]["code"] == "not_available"
-
-
-def test_a_missing_task_is_reported_only_after_the_recheck(admin, google, monkeypatch):  # noqa: F811
-    """A session ended while the read ran is exit 5, not "no such task"."""
-    from parishkit.stewardship.jobs import task_reads
-
-    secret = session(admin)
-    row = AutomationSession.objects.get()
-
-    def ended(*args):
-        """The session is revoked while the task is looked up."""
-        actor = current_principal(admin.service.store, row.principal_id)
-        automation.revoke(row.pk, actor, reason="revoked_by_owner")
-        return None, 0
-
-    monkeypatch.setattr(task_reads, "detail", ended)
-    code, document = one(admin, "task", "show", str(uuid4()), secret=secret)
-    assert code == 5 and document["error"]["code"] == "session_ended"
-
-
-def test_ctrl_c_ends_a_watch_with_the_last_state(admin, google, monkeypatch):  # noqa: F811
-    """No traceback: a final document, exit 7, and the command session closed."""
-    task = new()
-    secret = session(admin)
-
-    def interrupted(seconds):
-        """The operator presses Ctrl-C while the watch waits."""
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(
-        admin_cli, "time", SimpleNamespace(monotonic=time.monotonic, sleep=interrupted)
-    )
-    code, documents = admin(
-        "task", "show", str(task.run_id), "--watch", "2", secret=secret
-    )
-    assert code == 7, documents
-    last = documents[-1]
-    assert last["final"] and last["error"]["code"] == "watch_interrupted"
-    assert last["result"]["task"]["state"] == "queued"
-    command = PortalSession.objects.get(
-        pk__in=AutomationLogin.objects.values("portal_session_id")
-    )
-    assert command.revoked_at is not None

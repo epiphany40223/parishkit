@@ -35,7 +35,7 @@ The change document (default, pending Administrator confirmation) is JSON::
 
 A saved schedule named by ``id`` keeps every field the document leaves out;
 ``delete`` removes it; an entry without ``id`` adds a schedule. Report
-emails are not schedules here: ``report-email preview`` changes them, and
+emails are not schedules here: their own pages change them, and
 a digest's ``comparison`` and ``skip`` members are gone with the digests
 (#1786). Saved
 schedules the document does not name stay as they are: as on the page,

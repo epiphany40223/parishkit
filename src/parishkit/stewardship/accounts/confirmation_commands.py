@@ -18,6 +18,7 @@ from parishkit.stewardship.web.refusals import (
 )
 
 from . import go_live_commands
+from .admin_caller import AUTOMATION, as_caller
 from .admin_editing import editable_configuration, principal
 from .confirmation_preview import collect_preview
 from .confirmation_readiness import collect_readiness
@@ -129,7 +130,6 @@ def confirm(
     *,
     token,
     typed,
-    record=None,
 ):
     """Atomically consume one exact preview under installation/work/lifecycle order.
 
@@ -142,10 +142,6 @@ def confirm(
     readiness. The SQL login identifies the web service, not a browser user;
     its guard independently enforces durable scope/session/version invariants,
     but is not a second verifier of Django signatures or external DNS evidence.
-
-    ``record(actor, confirmation)`` runs after a new confirmation is
-    created (never for a replay), in this transaction: ``pk-admin go-live
-    confirm`` records its own event there (#1809).
     """
     if type(typed) is not str or typed.strip() != "Production":
         raise ValueError("Type Production to confirm this transition.")
@@ -205,6 +201,11 @@ def confirm(
             or state.target_state != binding["target"]
         ):
             raise StaleRecordError("Review a fresh Production confirmation preview.")
+        # An automation session's irreversible notice names the campaign, as
+        # the retired go-live confirm command's did (#2780).
+        caller = as_caller(request)
+        if caller.channel == AUTOMATION:
+            caller.campaign_id = campaign_id
         authenticated = sign_in_instant(request, irreversible=True)
         # Cleanup must be complete, as the SQL guard also requires; a sign-in
         # of any age, before or after it, confirms (#1547).
@@ -238,6 +239,4 @@ def confirm(
             actor_id=actor.identity,
             correlation_id=current_correlation(),
         )
-        if record is not None:
-            record(actor, created)
         return created

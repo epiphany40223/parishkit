@@ -37,23 +37,20 @@ signal, so the watch in the container runs on (#598).
 
 The session commands (``login start``, ``login wait``, ``logout``,
 ``whoami``, ``sessions`` and ``commands``) came first (PR 2); the read-only
-status commands (``task list``, ``task show``, ``send
-progress``, ``send history``, ``schedule show``, ``go-live readiness`` and
-``go-live progress``) follow (PR 3), built on the read models of
-``admin_reads``; ``mail queue`` replaced ``send progress`` (#1562).
-``task show``, ``mail queue`` and ``go-live progress`` take ``--watch``.
+status command (``schedule show``) follows (PR 3), built on the read
+models of ``admin_reads``. The Home, go-live, Testing send, refresh,
+Background work, mail queue, mail control, Sent mail, mail halt and
+Report emails commands were retired by #2780 in favour of ``pk-admin
+get``/``post`` on their pages.
 The schedule change commands (``schedule preview`` and
 ``schedule confirm``, in ``admin_changes``) and ``config request show``
-(with ``--watch``) follow (PR 4), then ``task retry`` and the delivery
-commands (PR 9, in ``admin_operations``), ``logs list`` and ``logs
+(with ``--watch``) follow (PR 4), then ``logs list`` and ``logs
 export`` (PR 8a, in ``admin_reports``), the export lifecycle (PR 8b, in
 ``admin_exports``), the aggregate report reads (PR 8c, in
-``admin_report_reads``), the digests (PR 8d, in ``admin_digests``), the
-Family-level exports (PR 8e, in ``admin_family_exports``), the Family
-portal maintenance switch (PR 7a, in ``admin_portal``), ``send
-controls`` (PR 7b, in ``admin_delivery_control``), ``report
-source-form`` (in ``admin_source_form``), ``report data-to-fix`` (in
-``admin_data_to_fix``),
+``admin_report_reads``), the Family-level exports (PR 8e, in
+``admin_family_exports``), the Family portal maintenance switch (PR 7a,
+in ``admin_portal``), ``report source-form`` (in ``admin_source_form``),
+``report data-to-fix`` (in ``admin_data_to_fix``),
 ``content list``, ``content show``, ``content history``, ``content preview``
 and ``content confirm`` (PR 10, in
 ``admin_content``; their ``--edit`` mode, #1873, is the content editor's
@@ -279,7 +276,8 @@ class AdminRuntime:
     # uses the default lifetime.
     read_limits: object = None
     # ``keyrings(names)`` loads the named web keyrings (``load_keyrings``):
-    # for the one per-page command that needs them, and for every generic
+    # for the per-page Family exports that need the code MAC ring
+    # (``export directory`` and ``export postal``), and for every generic
     # ``get`` and ``post``, whose views read the web's Family runtime; None
     # in a process that loads none.
     keyrings: object = None
@@ -365,18 +363,12 @@ def configure_admin_process(configuration):
     return credential_receipt(loaded, "django_signing")
 
 
-# The keyrings a Family email's preparation seals with, as the web's
-# ``delivery_views._retry_inputs`` passes them (``delivery resolve`` loads
-# them only to retry a Family email, #682): never the code MAC ring, which
-# preparation does not use, nor the private token ring the web never holds.
-FAMILY_KEYRINGS = ("general_encryption", "token_public")
-
-
 def load_keyrings(configuration, receipts, names):
     """Read the named web keyrings for a command that needs them.
 
-    Of the per-page commands, only the one that uses a keyring loads it,
-    and only once it knows the request is new, so no other holds this key
+    Of the per-page commands, only the Family exports that use the code
+    MAC ring (``export directory`` and ``export postal``) load it, and only
+    once they know the request is new, so no other holds this key
     material; the generic ``get`` and ``post`` load the web's Family
     keyrings at admission, since the views they run read them. Each
     file is read once and its credential receipt must equal the one the
@@ -765,337 +757,11 @@ def commands(args, preamble, runtime, context):
     return {"commands": catalog()}
 
 
-def task_list(args, preamble, runtime, context):
-    """One page of Background work, filtered and sorted as the page."""
-    from .admin_reads import query, read_task_list
-
-    parameters = query(
-        state=args.state,
-        task_type=args.type,
-        page=args.page,
-        size=args.size,
-        sort=args.sort,
-    )
-    return read_task_list(
-        context["caller"], runtime, parameters, audit=context["audit"]
-    )
-
-
-def task_show(args, preamble, runtime, context):
-    """One task and a page of its history."""
-    from .admin_reads import query, read_task
-
-    parameters = query(page=args.page, size=args.size, sort=args.sort)
-    return read_task(
-        context["caller"], runtime, args.task_id, parameters, audit=context["audit"]
-    )
-
-
-def mail_queue(args, preamble, runtime, context):
-    """Every email waiting to go out, and the Family send in progress (#1562)."""
-    from .admin_reads import read_mail_queue
-
-    return read_mail_queue(context["caller"], runtime, audit=context["audit"])
-
-
-def send_controls(args, preamble, runtime, context):
-    """The Pause and resume mail page's status of the current campaign (PR 7b)."""
-    from .admin_delivery_control import read_controls
-
-    return read_controls(context["caller"], runtime)
-
-
-# --- Pause and resume mail's controls (PR 7b, #463) ---------------------------
-
-
-def _send_reason(args, context):
-    """The ``--reason`` text, or for ``-`` standard input (bounded in bytes)."""
-    from .accounts.delivery_control_commands import REASON_LIMIT
-
-    # Up to four UTF-8 bytes a character; the page counts characters.
-    return _input(args.reason, context, REASON_LIMIT * 4)
-
-
-def send_pause_preview(args, preamble, runtime, context):
-    """Review pausing live Family email, as the page's Preview pause."""
-    from .admin_delivery_control import preview_control
-
-    return preview_control(
-        context["caller"], runtime, "pause", reason=_send_reason(args, context)
-    )
-
-
-def send_resume_preview(args, preamble, runtime, context):
-    """Review resuming live Family email, as the page's Preview resume."""
-    from .admin_delivery_control import preview_control
-
-    return preview_control(
-        context["caller"], runtime, "resume", reason=_send_reason(args, context)
-    )
-
-
-def send_resolve_preview(args, preamble, runtime, context):
-    """Review resolving a closed campaign's held messages, as the page's form.
-
-    As the form: Release and Cancel take at least one message type, Clear
-    takes none. The page's own preview checks the rest.
-    """
-    from .admin_delivery_control import preview_control
-
-    types = sorted(set(args.type or ()))
-    if (args.decision == "clear") == bool(types):
-        raise UsageError("--type goes with release or cancel, and only with them.")
-    return preview_control(
-        context["caller"],
-        runtime,
-        "resolve",
-        reason=_send_reason(args, context),
-        decision=args.decision,
-        types=types,
-    )
-
-
-def send_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed pause, resume or resolution, as the page's Confirm.
-
-    The confirmation is privileged, so this always prompts (``--yes``
-    answers it) with the preview's action, reason, counts and caution,
-    after checking the Administrator role and then the token's signature,
-    and before any transaction.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_delivery_control import confirm_control, confirm_prompt_lines
-
-    # The role first (#1339): Staff is denied before any read or prompt.
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(context, confirm_prompt_lines(token))
-    return confirm_control(context["caller"], runtime, token=token, context=context)
-
-
-def send_stop_preview(args, preamble, runtime, context):
-    """Review stopping the Family send in progress, as the Mail queue's Stop
-    this send (#531)."""
-    from .admin_delivery_control import preview_stop
-
-    return preview_stop(context["caller"], runtime)
-
-
-def send_stop_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed stop, as the Mail queue's Stop this send (#531).
-
-    The confirmation is privileged, so this always prompts (``--yes``
-    answers it) with the send, its counts and the page's caution, after
-    checking the Administrator role and then the token's signature, and
-    before any transaction.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_delivery_control import confirm_stop, stop_prompt_lines
-
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(context, stop_prompt_lines(token))
-    return confirm_stop(context["caller"], runtime, token=token, context=context)
-
-
-def send_rest_preview(args, preamble, runtime, context):
-    """Review sending a stopped Family send to the Families it skipped, as
-    the Mail queue's Send to the rest (#2546)."""
-    from .admin_delivery_control import preview_rest
-
-    return preview_rest(context["caller"], runtime)
-
-
-def send_rest_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed Send to the rest, as the Mail queue's (#2546).
-
-    The confirmation is privileged, so this always prompts (``--yes``
-    answers it) with the send, its new send time and the Families who get
-    it, after checking the Administrator role and then the token's
-    signature, and before any transaction.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_delivery_control import confirm_rest, rest_prompt_lines
-
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(context, rest_prompt_lines(token))
-    return confirm_rest(context["caller"], runtime, token=token, context=context)
-
-
-# --- end of Pause and resume mail's controls ----------------------------------
-
-
-def send_history(args, preamble, runtime, context):
-    """One page of the current campaign's Family email history."""
-    from .admin_reads import query, read_send_history
-
-    parameters = query(page=args.page, size=args.size)
-    return read_send_history(
-        context["caller"], runtime, parameters, audit=context["audit"]
-    )
-
-
 def schedule_show(args, preamble, runtime, context):
     """The campaign's dates and mail schedules."""
     from .admin_reads import read_schedule
 
     return read_schedule(context["caller"], runtime, args.campaign)
-
-
-def go_live_readiness(args, preamble, runtime, context):
-    """Whether the current Testing draft is ready to go live."""
-    from .admin_reads import read_go_live_readiness
-
-    return read_go_live_readiness(context["caller"], runtime, args.campaign)
-
-
-def go_live_progress(args, preamble, runtime, context):
-    """The Production activation progress of the current campaign."""
-    from .admin_reads import read_go_live_progress
-
-    return read_go_live_progress(context["caller"], runtime, args.campaign)
-
-
-# --- The Go live page's actions (PR 12, #1809, in ``admin_go_live``) ----------
-
-
-def go_live_preview(args, preamble, runtime, context):
-    """Check readiness and public web address: the start token, if startable."""
-    from .admin_go_live import preview_start
-
-    return preview_start(context["caller"], runtime)
-
-
-def go_live_start(args, preamble, runtime, context):
-    """Start go-live from a ``go-live preview`` token, as the dialog's Apply.
-
-    The role first, then the token and readiness are checked and the
-    prompt (the acknowledgement that Testing cleanup cannot be undone) is
-    asked, before any transaction. The same token again starts nothing
-    more, so it is not asked about.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_go_live import start, start_prompt_lines
-
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    lines = start_prompt_lines(context["caller"], runtime, token)
-    if lines is not None:
-        confirm(context, lines)
-    return start(
-        context["caller"],
-        runtime,
-        token=token,
-        context=context,
-        asked=lines is not None,
-    )
-
-
-def go_live_status(args, preamble, runtime, context):
-    """The Go live page's Prepare step, with Check's stop."""
-    from .admin_go_live import read_status
-
-    return read_status(context["caller"], runtime)
-
-
-def go_live_retry(args, preamble, runtime, context):
-    """The one Retry the current go-live step offers."""
-    from .admin_go_live import retry
-
-    return retry(context["caller"], runtime, context=context)
-
-
-def _go_live_prepare_control(action, context, runtime, lines):
-    """Refresh and check again or Stop go-live: read, prompt, then act.
-
-    The role first, then the step's control is read and the page's words
-    asked at the prompt, before any transaction.
-    """
-    from .admin_go_live import apply_prepare, prepare_control
-
-    _role_first(context, runtime)
-    token, shown = prepare_control(context["caller"], runtime, action)
-    confirm(context, lines(shown))
-    return apply_prepare(
-        context["caller"], runtime, action, token=token, context=context
-    )
-
-
-def go_live_refresh_again(args, preamble, runtime, context):
-    """Refresh and check again: begin the next go-live attempt."""
-    from .admin_go_live import again_prompt_lines
-
-    return _go_live_prepare_control("again", context, runtime, again_prompt_lines)
-
-
-def go_live_stop(args, preamble, runtime, context):
-    """Stop go-live: stop Testing cleanup; every Family link stays (#205)."""
-    from .admin_go_live import stop_prompt_lines
-
-    return _go_live_prepare_control("stop", context, runtime, stop_prompt_lines)
-
-
-def go_live_confirm_preview(args, preamble, runtime, context):
-    """The Confirm Production dialog's Review."""
-    from .admin_go_live import preview_confirm
-
-    return preview_confirm(context["caller"], runtime)
-
-
-def go_live_confirm(args, preamble, runtime, context):
-    """Confirm Production from a ``go-live confirm-preview`` token.
-
-    The role first, then the token's signature; the prompt asks for the
-    typed word ``Production``, as the dialog does, before any transaction.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_go_live import confirm as confirm_production
-    from .admin_go_live import confirm_prompt_lines
-
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(
-        context,
-        confirm_prompt_lines(context["caller"], runtime, token),
-        typed="Production",
-    )
-    return confirm_production(context["caller"], runtime, token=token, context=context)
-
-
-def go_live_cancel_preview(args, preamble, runtime, context):
-    """The Cancel go-live dialog's Review, with the reason."""
-    from .admin_go_live import preview_cancel
-
-    # Up to four UTF-8 bytes a character; the dialog counts characters.
-    reason = _input(args.reason, context, 2000 * 4)
-    return preview_cancel(context["caller"], runtime, reason=reason)
-
-
-def go_live_cancel(args, preamble, runtime, context):
-    """Cancel go-live from a ``go-live cancel-preview`` token.
-
-    The role first, then the token's signature; the prompt is the
-    acknowledgement that deleted Testing data is not restored, before any
-    transaction.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_go_live import cancel, cancel_prompt_lines
-
-    _role_first(context, runtime)
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(context, cancel_prompt_lines(context["caller"], runtime, token))
-    return cancel(context["caller"], runtime, token=token, context=context)
-
-
-def go_live_families(args, preamble, runtime, context):
-    """The Testing responses list, streamed as CSV."""
-    from .admin_go_live import export_families
-
-    return export_families(context["caller"], runtime, context=context)
-
-
-# --- end of the Go live page's actions ----------------------------------------
 
 
 # The answer read at a prompt: one line of at most this many bytes.
@@ -1236,23 +902,6 @@ def config_request_cancel(args, preamble, runtime, context):
     )
 
 
-def task_retry(args, preamble, runtime, context):
-    """Retry a failed background task as its page's Retry button does (PR 9).
-
-    Without ``--request-key`` a new key is made and written to standard error
-    before anything is done, so a run that crashes can be repeated with it.
-    """
-    from .admin_operations import retry_task
-
-    return retry_task(
-        context["caller"],
-        runtime,
-        args.task_id,
-        request_key=_request_key(args, context),
-        context=context,
-    )
-
-
 def _request_key(args, context):
     """``--request-key``, or a new key written to standard error before acting.
 
@@ -1270,222 +919,6 @@ def _request_key(args, context):
             flush=True,
         )
     return key
-
-
-def delivery_list(args, preamble, runtime, context):
-    """One page of Sent mail, filtered and sorted as the page (PR 9, #1562)."""
-    from .admin_operations import read_deliveries
-    from .admin_reads import query
-    from .web.dates import parish_zone
-
-    parameters = query(
-        state=args.state,
-        send=args.send,
-        recipient=args.recipient,
-        purpose=args.purpose,
-        mode=args.mode,
-        start=args.start,
-        end=args.end,
-        # The days are in --zone, else the parish's zone: a host command has
-        # no browser (#1562). Sent only with a day, as the page's form.
-        zone=(args.zone or parish_zone()) if args.start or args.end else None,
-        page=args.page,
-        size=args.size,
-        sort=args.sort,
-    )
-    return read_deliveries(context["caller"], runtime, parameters)
-
-
-def delivery_show(args, preamble, runtime, context):
-    """One delivery, its history, notes and the resolutions offered (PR 9)."""
-    from .admin_operations import read_delivery
-    from .admin_reads import query
-
-    parameters = query(page=args.page, size=args.size)
-    return read_delivery(context["caller"], runtime, args.message_id, parameters)
-
-
-def delivery_refusals(args, preamble, runtime, context):
-    """One page of unresolved refused addresses (PR 9)."""
-    from .admin_operations import read_refusal_list
-    from .admin_reads import query
-
-    parameters = query(duid=args.duid, page=args.page, size=args.size, sort=args.sort)
-    return read_refusal_list(context["caller"], runtime, parameters)
-
-
-def delivery_refusal_show(args, preamble, runtime, context):
-    """One refused address's record and the source version to verify (PR 9)."""
-    from .admin_operations import read_refusal_detail
-
-    return read_refusal_detail(context["caller"], runtime, args.refusal_id)
-
-
-def delivery_resolve(args, preamble, runtime, context):
-    """Resolve one delivery as its page's form does (PR 9)."""
-    from .admin_operations import NOTE_LIMIT, resolve_delivery_command
-
-    key = _request_key(args, context)
-    return resolve_delivery_command(
-        context["caller"],
-        runtime,
-        args.message_id,
-        action=args.action,
-        expected_version=args.expected_version,
-        note=_input(args.note, context, NOTE_LIMIT * 4),
-        request_key=key,
-        context=context,
-    )
-
-
-def refresh_status(args, preamble, runtime, context):
-    """The Refresh from ParishSoft page's read (PR 6a).
-
-    Pending work and the latest refresh.
-    """
-    from .admin_refresh import read_refresh_status
-
-    return read_refresh_status(context["caller"], runtime)
-
-
-def refresh_start(args, preamble, runtime, context):
-    """Ask for a full refresh as the Refresh from ParishSoft page does (PR 6a).
-
-    Without ``--request-key`` a new key is made and written to standard error
-    before anything is done, so a run that crashes can be repeated with it.
-    """
-    from uuid import uuid4
-
-    from .admin_refresh import start_refresh
-
-    key = args.request_key
-    if key is None:
-        key = uuid4()
-        print(
-            f"pk-admin: request key {key}; repeat with --request-key {key} "
-            "to request safely.",
-            file=context["stderr"],
-            flush=True,
-        )
-    return start_refresh(context["caller"], runtime, request_key=key, context=context)
-
-
-def sample_preview(args, preamble, runtime, context):
-    """Review a sample test email, as its page does (PR 6b)."""
-    from uuid import uuid4
-
-    from .admin_tests import preview_sample
-
-    return preview_sample(
-        context["caller"],
-        runtime,
-        args.revision_id,
-        request_key=args.request_key or uuid4(),
-    )
-
-
-def sample_test(args, preamble, runtime, context):
-    """Send a reviewed sample test email, as its page's button does (PR 6b).
-
-    The page's acknowledgement is asked only while an earlier test's outcome
-    is unknown, as the page shows its checkbox only then, and before any
-    transaction opens.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_tests import UNKNOWN_ACKNOWLEDGEMENT, send_sample, unknown_outcome
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    token = _input(args.token, context, TOKEN_LIMIT)
-    unknown = unknown_outcome(context["caller"], runtime)
-    if unknown:
-        confirm(
-            context,
-            (
-                "An earlier test email's outcome is unknown.",
-                UNKNOWN_ACKNOWLEDGEMENT,
-            ),
-        )
-    return send_sample(
-        context["caller"],
-        runtime,
-        token=token,
-        acknowledge_unknown=unknown,
-        context=context,
-    )
-
-
-def families_preview(args, preamble, runtime, context):
-    """Review a chosen-Family test, as its page does (PR 6c).
-
-    With ``--names`` (and optionally ``--format`` and ``--timezone``) it
-    also requests the export of the names the page shows beside the DUIDs
-    (#817), as CSV, XLSX or PDF (#966). That changes state, so without
-    ``--request-key`` the new key is written to standard error first, so a
-    run that crashes can be repeated with it. The file has no times in its
-    rows, so no zone is needed (#1127): without ``--timezone`` its frame
-    times use the parish's time zone, as a host command has no browser.
-    """
-    from uuid import uuid4
-
-    from .admin_tests import preview_families, preview_families_with_names
-
-    if args.timezone is not None and not args.names:
-        raise UsageError("--timezone goes with --names.")
-    if args.format is not None and not args.names:
-        raise UsageError("--format goes with --names.")
-    if args.names:
-        return preview_families_with_names(
-            context["caller"],
-            runtime,
-            args.revision_id,
-            args.family,
-            request_key=_request_key(args, context),
-            zone=args.timezone,
-            format=args.format or DEFAULT_EXPORT_FORMAT,
-            context=context,
-        )
-    return preview_families(
-        context["caller"],
-        runtime,
-        args.revision_id,
-        args.family,
-        request_key=args.request_key or uuid4(),
-    )
-
-
-def families_test(args, preamble, runtime, context):
-    """Send a reviewed chosen-Family test, as its page's confirmation does (PR 6c).
-
-    The page always asks for its acknowledgement, so this always prompts,
-    before any transaction opens.
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_tests import FAMILIES_ACKNOWLEDGEMENT, families_count, send_families
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    token = _input(args.token, context, TOKEN_LIMIT)
-    count = families_count(token)
-    confirm(
-        context,
-        (
-            "Send a chosen-Family test of "
-            + ("the reviewed Families" if count is None else f"{count} Families")
-            + " to the Testing recipient.",
-            FAMILIES_ACKNOWLEDGEMENT,
-        ),
-    )
-    return send_families(context["caller"], runtime, token=token, context=context)
-
-
-def families_status(args, preamble, runtime, context):
-    """The page's Recent Family tests, without DUIDs (PR 6c)."""
-    from .admin_tests import read_families_status
-
-    return read_families_status(context["caller"], runtime)
 
 
 def portal_maintenance_show(args, preamble, runtime, context):
@@ -1802,43 +1235,6 @@ def history_remove(args, preamble, runtime, context):
         expected_version=args.expected_version,
         context=context,
     )
-
-
-def system_mail_clear_preview(args, preamble, runtime, context):
-    """Review clearing the halted mail sender, as System health's Clear the
-    halt preview (ADM-13 PR 4a).
-
-    Asks mail dispatch for a mailbox check when none is live and none passed
-    recently, as opening the page's preview does, and waits for it (at most
-    two minutes, or not at all with ``--no-wait``). Prints the halt, the
-    waiting and unsettled emails, the check and ``preview.token``, the
-    signed binding ``system mail-clear`` takes, while the halt can be
-    cleared. Records no audit event, as the page's preview records none.
-    """
-    from .mail_halt_clear import mail_clear_preview
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-    return mail_clear_preview(context["caller"], runtime, wait=not args.no_wait)
-
-
-def system_mail_clear(args, preamble, runtime, context):
-    """Clear the halted mail sender, as System health's Clear the halt
-    confirmation does (ADM-13 PR 4a).
-
-    It always prompts with what clearing does before any transaction, after
-    checking the token. The token's key names the clear signal, so a
-    repeat returns the first. No recent sign-in is needed (#1547).
-    """
-    from .admin_changes import TOKEN_LIMIT
-    from .mail_halt_clear import clear_prompt_lines, mail_clear
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    token = _input(args.token, context, TOKEN_LIMIT)
-    confirm(context, clear_prompt_lines(runtime, token, context["caller"]))
-    return mail_clear(context["caller"], runtime, token=token, context=context)
 
 
 def portal_maintenance_set(args, preamble, runtime, context):
@@ -2558,242 +1954,6 @@ def report_data_to_fix(args, preamble, runtime, context):
     return read_data_to_fix(context["caller"], runtime)
 
 
-def report_email_list(args, preamble, runtime, context):
-    """The Report emails table (#1786, delivery plan item 5)."""
-    from .admin_report_emails import read_list
-
-    return read_list(context["caller"], runtime, campaign_id=args.campaign)
-
-
-def report_email_show(args, preamble, runtime, context):
-    """One report email's values and next sends (#1786)."""
-    from .admin_report_emails import read_show
-
-    return read_show(
-        context["caller"], runtime, args.report_id, campaign_id=args.campaign
-    )
-
-
-def report_email_sends(args, preamble, runtime, context):
-    """One report email's past sends, ids and dates only (#1786)."""
-    from .admin_report_emails import read_sends
-
-    return read_sends(
-        context["caller"], runtime, args.report_id, campaign_id=args.campaign
-    )
-
-
-def report_email_copy(args, preamble, runtime, context):
-    """A saved copy's figures, never a Family's text (#1786)."""
-    from .admin_report_emails import read_copy
-
-    return read_copy(context["caller"], runtime, args.send_id, page=args.page)
-
-
-def report_email_render(args, preamble, runtime, context):
-    """One report email drawn from current data, as its Preview shows it (#2035)."""
-    from .admin_report_emails import read_render
-
-    return read_render(
-        context["caller"], runtime, args.report_id, campaign_id=args.campaign
-    )
-
-
-def report_email_send_test(args, preamble, runtime, context):
-    """Send a test of one report email to the caller, as its row does (#2036)."""
-    from .accounts.policy import Capability
-    from .admin_report_emails import send_test
-
-    # The role first (#1341): denied before any input or lookup.
-    _role_first(context, runtime, Capability.CONFIGURE)
-    return send_test(
-        context["caller"],
-        runtime,
-        args.report_id,
-        campaign_id=args.campaign,
-        request_key=_request_key(args, context),
-        context=context,
-    )
-
-
-def report_email_send_now(args, preamble, runtime, context):
-    """Send one report email now, as its row's Send now does (#1786).
-
-    The prompt repeats the row's dialog (its recipient count and, with the
-    open requests block, that it repeats requests earlier sends listed),
-    or ``--yes`` takes it, before a request key is made.
-    """
-    from .accounts.policy import Capability
-    from .admin_report_emails import send_now, send_now_lines
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime, Capability.BACKGROUND_WORK)
-    lines, revision = send_now_lines(
-        context["caller"], runtime, args.report_id, campaign_id=args.campaign
-    )
-    confirm(context, lines)
-    return send_now(
-        context["caller"],
-        runtime,
-        args.report_id,
-        campaign_id=args.campaign,
-        request_key=_request_key(args, context),
-        context=context,
-        revision=revision,
-    )
-
-
-def report_email_preview(args, preamble, runtime, context):
-    """Review a Pause, Resume, Delete or Skip of report emails (#1786)."""
-    from .admin_report_emails import CHANGES_LIMIT, preview
-
-    return preview(
-        context["caller"],
-        runtime,
-        args.campaign,
-        expected_version=args.expected_version,
-        changes=_input(args.changes, context, CHANGES_LIMIT),
-    )
-
-
-def report_email_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed report email change (#1786)."""
-    from .admin_report_emails import TOKEN_LIMIT
-    from .admin_report_emails import confirm as confirm_change
-
-    # The role first (#1341): denied before the token is read or anything
-    # is asked.
-    _role_first(context, runtime)
-    return confirm_change(
-        context["caller"],
-        runtime,
-        args.campaign,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-        # A send after the campaign's end is asked at the prompt, as the
-        # page's tick asks (decision 9); --yes answers it.
-        ask=lambda lines: confirm(context, lines),
-    )
-
-
-# The page's acknowledgements, asked at the prompt (PR 9c): the same words
-# the person ticks on the delivery and refused address pages.
-RESEND_ACKNOWLEDGEMENT = (
-    "It may already have arrived. I accept that the recipient could get a second copy."
-)
-CLEAR_ACKNOWLEDGEMENT = (
-    "I verified this address for this Family and authorize removing this refusal."
-)
-BOUNCE_ACKNOWLEDGEMENT = "I saw a bounce message for this address from this email."
-# The page's only-address notice, without the address (#1211).
-BOUNCE_LAST_ADDRESS = (
-    "This is the Family's only address left: the Family will get no campaign "
-    "email until it is cleared or ParishSoft is corrected."
-)
-
-
-def delivery_resend(args, preamble, runtime, context):
-    """Resend one uncertain delivery, as its page's **Resend** does (PR 9c).
-
-    The note is read and the request key made first, so a refused prompt
-    has nothing left to read and the key is already on standard error; the
-    prompt comes before any transaction opens.
-    """
-    from .accounts.policy import Capability
-    from .admin_operations import NOTE_LIMIT, resend_delivery_command
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime, Capability.BACKGROUND_WORK)
-
-    key = _request_key(args, context)
-    note = _input(args.note, context, NOTE_LIMIT * 4)
-    confirm(
-        context,
-        (
-            f"Resend delivery {args.message_id} (version {args.expected_version}).",
-            RESEND_ACKNOWLEDGEMENT,
-        ),
-    )
-    return resend_delivery_command(
-        context["caller"],
-        runtime,
-        args.message_id,
-        expected_version=args.expected_version,
-        note=note,
-        request_key=key,
-        context=context,
-    )
-
-
-def delivery_refusal_clear(args, preamble, runtime, context):
-    """Clear one verified refused address, as its page's form does (PR 9c)."""
-    from .accounts.policy import Capability
-    from .admin_operations import NOTE_LIMIT, clear_refusal_command
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime, Capability.BACKGROUND_WORK)
-
-    key = _request_key(args, context)
-    note = _input(args.note, context, NOTE_LIMIT * 4)
-    confirm(
-        context,
-        (f"Clear refused address {args.refusal_id}.", CLEAR_ACKNOWLEDGEMENT),
-    )
-    return clear_refusal_command(
-        context["caller"],
-        runtime,
-        args.refusal_id,
-        source_snapshot_id=args.source_snapshot_id,
-        source_generation=args.source_generation,
-        note=note,
-        request_key=key,
-        context=context,
-    )
-
-
-def delivery_bounce_report(args, preamble, runtime, context):
-    """Report a bounced address, as the Mail message page's form does (#1211).
-
-    The address is trimmed and lower-cased, the form the page offers and the
-    service requires, so one copied from a bounce message is accepted. It
-    asks for the page's tick at the prompt (or takes ``--yes``), as
-    ``delivery refusal-clear`` does, before any transaction opens; the
-    summary names the email, never the address or the note, and warns, as
-    the page's notice does, when the address is the Family's only one left.
-    """
-    from .accounts.policy import Capability
-    from .admin_operations import NOTE_LIMIT, report_bounce_command
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime, Capability.BACKGROUND_WORK)
-
-    key = _request_key(args, context)
-    note = _input(args.note, context, NOTE_LIMIT * 4)
-
-    def ask(last):
-        """The page's tick, with its only-address notice when it applies."""
-        confirm(
-            context,
-            (
-                f"Report that delivery {args.message_id} bounced at the given "
-                "address, setting it aside for the Family until it is cleared.",
-                *((BOUNCE_LAST_ADDRESS,) if last else ()),
-                BOUNCE_ACKNOWLEDGEMENT,
-            ),
-        )
-
-    return report_bounce_command(
-        context["caller"],
-        runtime,
-        args.message_id,
-        address=args.address.strip().lower(),
-        note=note,
-        request_key=key,
-        context=context,
-        ask=ask,
-    )
-
-
 def _uuid(value):
     """A canonical UUID option value; anything else is a usage error."""
     from uuid import UUID
@@ -2805,14 +1965,6 @@ def _uuid(value):
     if str(parsed) != value:
         raise argparse.ArgumentTypeError("not a canonical UUID")
     return parsed
-
-
-def _page_options(parser, *, sort=True):
-    """The page's table window: page number, page size and, if any, sort."""
-    parser.add_argument("--page", type=int, help="page number (default 1)")
-    parser.add_argument("--size", type=int, help="rows per page, as the page offers")
-    if sort:
-        parser.add_argument("--sort", help="a column token as the page uses")
 
 
 def _watch_options(parser):
@@ -2830,43 +1982,8 @@ def _watch_options(parser):
     )
 
 
-# Background work's state filter: the page's two groupings and every task
-# state. Spelled out because the parser is built before Django is set up,
-# when ``jobs.models`` cannot be imported; a test keeps it equal to
-# ``jobs.models.TASK_STATES``.
-TASK_STATE_FILTERS = (
-    "nonterminal",
-    "all",
-    "queued",
-    "running",
-    "retry_wait",
-    "abandoned",
-    "succeeded",
-    "failed",
-    "cancelled",
-)
-
-
-def _task_list_options(parser):
-    """Options of ``task list``: the Background work page's filters."""
-    parser.add_argument(
-        "--state",
-        choices=TASK_STATE_FILTERS,
-        help="tasks in this state (default nonterminal)",
-    )
-    parser.add_argument("--type", help="tasks of this internal type")
-    _page_options(parser)
-
-
-def _task_show_options(parser):
-    """Options of ``task show``: the task and its history window."""
-    parser.add_argument("task_id", type=_uuid, metavar="TASK_ID")
-    _page_options(parser)
-    _watch_options(parser)
-
-
 def _schedule_options(parser):
-    """Options of ``schedule show``, ``go-live readiness`` and ``campaign shares``."""
+    """Options of ``schedule show`` and ``campaign shares``."""
     parser.add_argument(
         "--campaign", type=_uuid, help="the campaign (default: the current one)"
     )
@@ -2923,59 +2040,6 @@ def _config_cancel_options(parser):
     )
 
 
-def _task_retry_options(parser):
-    """Options of ``task retry``: the failed task, and the request key."""
-    parser.add_argument("task_id", type=_uuid, metavar="TASK_ID")
-    _request_key_option(parser)
-
-
-# Sent mail's state filter. Spelled out because the parser is built
-# before Django is set up, when ``jobs.delivery_metadata`` cannot be
-# imported; a test keeps it equal to ``delivery_metadata.STATES``.
-DELIVERY_STATES = (
-    "all",
-    "needs_attention",
-    "needs_review",
-    "not_delivered",
-    "still_sending",
-    "delivery_unknown",
-    "permanent_failure",
-    "pending",
-    "retry_wait",
-    "submitting",
-    "delivered",
-    "cancelled",
-)
-# Sent mail's Purpose filter, spelled out for the same reason; a test keeps
-# it equal to ``delivery_metadata.PURPOSE_CHOICES``.
-DELIVERY_PURPOSES = (
-    "all",
-    "family",
-    "initial",
-    "reminder",
-    "receipt",
-    "family_test",
-    "daily_digest",
-    "weekly_digest",
-    "admin_report",
-    "admin_report_test",
-    "operational",
-    "security_event",
-    "leader_email",
-)
-# The resolutions ``delivery resolve`` offers (``admin_operations``); a test
-# keeps them equal.
-RESOLVE_ACTIONS = (
-    "note",
-    "accept",
-    "confirm_unsent",
-    "retry_failed",
-    "retry_unsent",
-    "count_delivered",
-    "count_unsent",
-)
-
-
 def _request_key_option(parser):
     """``--request-key``: a UUID that makes a repeat safe."""
     parser.add_argument(
@@ -2994,104 +2058,6 @@ def _uuid4(value):
     return parsed
 
 
-def _mail_clear_preview_options(parser):
-    """Options of ``system mail-clear-preview``: whether to wait for the
-    mailbox check."""
-    parser.add_argument(
-        "--no-wait",
-        action="store_true",
-        help="print the preview at once, without waiting for the mailbox check",
-    )
-
-
-def _mail_clear_options(parser):
-    """Options of ``system mail-clear``: the preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from system mail-clear-preview, or - for "
-        "standard input (then answer the prompt with --yes)",
-    )
-
-
-def _refresh_start_options(parser):
-    """Options of ``refresh start``: the request key, a version 4 UUID."""
-    parser.add_argument(
-        "--request-key",
-        type=_uuid4,
-        help="a UUID that makes a repeat safe (default: a new one, "
-        "written to standard error)",
-    )
-
-
-def _sample_preview_options(parser):
-    """Options of ``test sample-preview``: the email revision and the key."""
-    parser.add_argument("revision_id", type=_uuid, metavar="REVISION_ID")
-    parser.add_argument(
-        "--request-key",
-        type=_uuid4,
-        help="a version 4 UUID the token binds, so a send is safe to repeat "
-        "(default: a new one)",
-    )
-
-
-def _duid(value):
-    """A Family DUID option value, as the page accepts one."""
-    from .jobs.delivery_metadata import family_duid
-
-    try:
-        return family_duid(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError("not a Family DUID") from None
-
-
-def _families_preview_options(parser):
-    """Options of ``test families-preview``: the email, the Families, the key
-    and, for the names export (#817), ``--names`` with its optional time zone
-    and file format (#966)."""
-    parser.add_argument("revision_id", type=_uuid, metavar="REVISION_ID")
-    parser.add_argument(
-        "--family",
-        required=True,
-        action="append",
-        type=_duid,
-        metavar="DUID",
-        help="a ParishSoft Family DUID; repeat for up to ten Families",
-    )
-    parser.add_argument(
-        "--request-key",
-        type=_uuid4,
-        help="a version 4 UUID the token binds, so a send is safe to repeat "
-        "(default: a new one)",
-    )
-    parser.add_argument(
-        "--names",
-        action="store_true",
-        help="also request an export of the Families' names, which the "
-        "page shows, for export fetch",
-    )
-    parser.add_argument(
-        "--timezone",
-        help="with --names: the time zone of the file's capture and request "
-        "times, for example America/New_York (default: the parish's)",
-    )
-    parser.add_argument(
-        "--format",
-        choices=("csv", "xlsx", "pdf"),
-        help=f"with --names: the file format (default {DEFAULT_EXPORT_FORMAT})",
-    )
-
-
-def _sample_test_options(parser):
-    """Options of ``test sample``: the reviewed token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from test sample-preview, or - to read it from "
-        "standard input (needs --yes)",
-    )
-
-
 def _portal_maintenance_set_options(parser):
     """Options of ``portal maintenance set``: the state and the optional note."""
     parser.add_argument("--state", required=True, choices=("closed", "open"))
@@ -3101,66 +2067,6 @@ def _portal_maintenance_set_options(parser):
         "characters, no email address), or - to read it from standard input "
         "(needs --yes)",
     )
-
-
-# --- Options of Pause and resume mail's controls (PR 7b, #463) ----------------
-
-
-def _send_reason_options(parser):
-    """The page's reason, which every pause, resume and resolution asks for."""
-    parser.add_argument(
-        "--reason",
-        required=True,
-        help="why (at most 1,024 characters; the page shows it), or - to read "
-        "it from standard input",
-    )
-
-
-def _send_resolve_options(parser):
-    """Options of ``send resolve-preview``: the decision and message types."""
-    from .admin_delivery_control import RESOLVE_DECISIONS, RESOLVE_TYPES
-
-    parser.add_argument("--decision", required=True, choices=RESOLVE_DECISIONS)
-    parser.add_argument(
-        "--type",
-        action="append",
-        choices=RESOLVE_TYPES,
-        help="a held message type to release or cancel (repeatable); none "
-        "with --decision clear",
-    )
-
-
-def _send_confirm_options(parser):
-    """Options of ``send confirm``: the reviewed preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from send pause-preview, resume-preview or "
-        "resolve-preview, or - for standard input (needs --yes)",
-    )
-
-
-def _send_stop_confirm_options(parser):
-    """Options of ``send stop-confirm``: the reviewed preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from send stop-preview, or - for standard input "
-        "(needs --yes)",
-    )
-
-
-def _send_rest_confirm_options(parser):
-    """Options of ``send rest-confirm``: the reviewed preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from send rest-preview, or - for standard input "
-        "(needs --yes)",
-    )
-
-
-# --- end of the options of Pause and resume mail's controls -------------------
 
 
 def _history_year(value):
@@ -3313,81 +2219,11 @@ def _artwork_remove_options(parser):
     )
 
 
-def _delivery_list_options(parser):
-    """Options of ``delivery list``: Sent mail's filters (#1562)."""
-    parser.add_argument("--state", choices=DELIVERY_STATES, help="default all")
-    parser.add_argument("--purpose", choices=DELIVERY_PURPOSES, help="default all")
-    parser.add_argument(
-        "--mode", choices=("production", "testing"), help="default both modes"
-    )
-    parser.add_argument(
-        "--from",
-        dest="start",
-        metavar="YYYY-MM-DD",
-        help="the first day listed (by when each email last changed)",
-    )
-    parser.add_argument(
-        "--to",
-        dest="end",
-        metavar="YYYY-MM-DD",
-        help="the last day listed, whole",
-    )
-    parser.add_argument(
-        "--zone", help="the time zone of --from and --to; default the parish's"
-    )
-    parser.add_argument(
-        "--send", help="one Family email send (send history's send value)"
-    )
-    parser.add_argument(
-        "--recipient",
-        help=(
-            "a Family DUID, an email address, a delivery ID or part of a "
-            "name, as the page's"
-        ),
-    )
-    _page_options(parser)
-
-
-def _delivery_show_options(parser):
-    """Options of ``delivery show``: the delivery and its history window."""
-    parser.add_argument("message_id", type=_uuid, metavar="MESSAGE_ID")
-    _page_options(parser, sort=False)
-
-
-def _refusal_list_options(parser):
-    """Options of ``delivery refusals``: one Family's DUID, and the window."""
-    parser.add_argument("--duid", help="an exact Family DUID")
-    _page_options(parser)
-
-
-def _refusal_show_options(parser):
-    """Options of ``delivery refusal-show``: the refusal."""
-    parser.add_argument("refusal_id", type=_uuid, metavar="REFUSAL_ID")
-
-
 def _version(value):
-    """A record version (``delivery show``'s ``version``): a positive integer."""
+    """A record version: a positive integer."""
     if not value.isdecimal() or not 1 <= int(value) <= 2**63 - 1:
         raise argparse.ArgumentTypeError("not a version")
     return int(value)
-
-
-def _delivery_resolve_options(parser):
-    """Options of ``delivery resolve``: the page's resolution form."""
-    parser.add_argument("message_id", type=_uuid, metavar="MESSAGE_ID")
-    parser.add_argument("--action", required=True, choices=RESOLVE_ACTIONS)
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_version,
-        help="the delivery's version from delivery show",
-    )
-    parser.add_argument(
-        "--note",
-        required=True,
-        help="the evidence note, or - to read it from standard input",
-    )
-    _request_key_option(parser)
 
 
 # The System logs page's six kinds of entry (``audit.log_rows``): the five
@@ -4005,154 +2841,6 @@ def _census_edit_options(parser):
     )
 
 
-def _report_email_options(parser):
-    """Options of ``report-email show`` and ``sends``: the campaign and report."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "report_id",
-        type=_uuid,
-        metavar="REPORT",
-        help="the report email's id, as report-email list prints it",
-    )
-
-
-def _report_email_preview_options(parser):
-    """Options of ``report-email preview``: the campaign, version and change."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version report-email list or report-email show printed",
-    )
-    parser.add_argument(
-        "--changes",
-        required=True,
-        help=(
-            'the change document as JSON, {"changes": [ENTRY, ...]}: '
-            '{"operation": "create", "values": VALUES}, {"operation": "edit", '
-            '"id": REPORT, "values": VALUES}, or {"operation": '
-            '"pause|resume|delete|skip|unskip", "id": REPORT} (a skip or '
-            'unskip adds "sends": [SLOT, ...], the slot keys report-email '
-            "show lists, each once); VALUES holds the stored values it sets "
-            "(name, subject, intro_html, intro_text, recipients, schedule, "
-            "as_of, blocks, content_required). Or - to read it from standard "
-            "input"
-        ),
-    )
-
-
-def _report_email_confirm_options(parser):
-    """Options of ``report-email confirm``: the campaign and the preview's token."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from report-email preview, or - for standard input",
-    )
-
-
-def _report_email_copy_options(parser):
-    """Options of ``report-email copy``: the send, and a weekly report's page."""
-    parser.add_argument(
-        "send_id",
-        type=_uuid,
-        metavar="SEND",
-        help="a past send's id, as report-email sends prints it",
-    )
-    parser.add_argument("--page", help="a weekly report's page of items (default 1)")
-
-
-def _report_email_send_now_options(parser):
-    """Options of ``report-email send-now`` and ``send-test``: report and key."""
-    _report_email_options(parser)
-    _request_key_option(parser)
-
-
-def _delivery_resend_options(parser):
-    """Options of ``delivery resend``: the page's Resend form."""
-    parser.add_argument("message_id", type=_uuid, metavar="MESSAGE_ID")
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_version,
-        help="the delivery's version from delivery show",
-    )
-    parser.add_argument(
-        "--note",
-        required=True,
-        help="the evidence note, or - to read it from standard input (needs --yes)",
-    )
-    _request_key_option(parser)
-
-
-def _refusal_clear_options(parser):
-    """Options of ``delivery refusal-clear``: the page's clearance form."""
-    parser.add_argument("refusal_id", type=_uuid, metavar="REFUSAL_ID")
-    parser.add_argument(
-        "--source-snapshot-id",
-        required=True,
-        type=_uuid,
-        help="source snapshot_id from delivery refusal-show",
-    )
-    parser.add_argument(
-        "--source-generation",
-        required=True,
-        type=_version,
-        help="source generation from delivery refusal-show",
-    )
-    parser.add_argument(
-        "--note",
-        required=True,
-        help="how you verified the address, or - to read it from standard "
-        "input (needs --yes)",
-    )
-    _request_key_option(parser)
-
-
-def _bounce_report_options(parser):
-    """Options of ``delivery bounce-report``: the Mail message page's form."""
-    parser.add_argument("message_id", type=_uuid, metavar="MESSAGE_ID")
-    parser.add_argument(
-        "--address",
-        required=True,
-        help="the address the bounce message names (one the email was sent to)",
-    )
-    parser.add_argument(
-        "--note",
-        required=True,
-        help="what the bounce message said, or - to read it from standard "
-        "input (needs --yes)",
-    )
-    _request_key_option(parser)
-
-
-def _go_live_progress_options(parser):
-    """Options of ``go-live progress``: the campaign, and --watch."""
-    _schedule_options(parser)
-    _watch_options(parser)
-
-
-def _go_live_token_options(parser):
-    """--token: a go-live preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from the matching go-live preview command, or - "
-        "for standard input (needs --yes)",
-    )
-
-
-def _go_live_cancel_preview_options(parser):
-    """--reason: why go-live is cancelled, as the dialog asks."""
-    parser.add_argument(
-        "--reason",
-        required=True,
-        help="why (at most 2,000 characters; kept with the cancellation), or - "
-        "to read it from standard input",
-    )
-
-
 def _pairing_options(parser):
     """Options of ``login start``; the wrapper passes the same ones."""
     parser.add_argument("--name", required=True, help="the session file's name")
@@ -4340,65 +3028,9 @@ COMMANDS = (
 
 def _read_specs():
     """The read-only status commands (PR 3a and 3b): any scope, no state change."""
-    from .admin_reads import (
-        GoLiveProgress,
-        GoLiveReadiness,
-        MailQueueRead,
-        ScheduleShow,
-        SendHistory,
-        TaskList,
-        TaskShow,
-    )
-    from .mail_halt_clear import MailClear, MailClearPreview
+    from .admin_reads import ScheduleShow
 
     return (
-        CommandSpec(
-            "task list",
-            "List Background work tasks.",
-            task_list,
-            "read_only",
-            False,
-            TaskList.field_names(),
-            3,
-            options=(_task_list_options,),
-            audit_event="background_viewed",
-        ),
-        CommandSpec(
-            "task show",
-            "Show one background task and its history.",
-            task_show,
-            "read_only",
-            False,
-            TaskShow.field_names(),
-            3,
-            options=(_task_show_options,),
-            audit_event="background_viewed",
-            watch=True,
-            watch_subject="task_id",
-        ),
-        CommandSpec(
-            "mail queue",
-            "Show every email waiting to go out, and the Family send in progress.",
-            mail_queue,
-            "read_only",
-            False,
-            MailQueueRead.field_names(),
-            3,
-            options=(_watch_options,),
-            audit_event="delivery_viewed",
-            watch=True,
-        ),
-        CommandSpec(
-            "send history",
-            "List the current campaign's Family email history.",
-            send_history,
-            "read_only",
-            False,
-            SendHistory.field_names(),
-            3,
-            options=(lambda parser: _page_options(parser, sort=False),),
-            audit_event="delivery_viewed",
-        ),
         CommandSpec(
             "schedule show",
             "Show the campaign's dates and mail schedules.",
@@ -4409,203 +3041,6 @@ def _read_specs():
             3,
             options=(_schedule_options,),
             audit_event=None,
-        ),
-        # The go-live reads (PR 3b) matter again for the next campaign.
-        CommandSpec(
-            "go-live readiness",
-            "Show whether the Testing draft is ready to go live.",
-            go_live_readiness,
-            "read_only",
-            False,
-            GoLiveReadiness.field_names(),
-            3,
-            options=(_schedule_options,),
-            audit_event=None,
-        ),
-        # Clear the halt (ADM-13 PR 4a): the page's preview, which asks
-        # for a mailbox check and records no audit event, then its
-        # confirmation with the preview's token, prompting. Neither needs a
-        # recent sign-in (#1547), so neither is fresh-gated.
-        CommandSpec(
-            "system mail-clear-preview",
-            "Review clearing a halted mail sender, after a mailbox check, as "
-            "System health does.",
-            system_mail_clear_preview,
-            "full",
-            False,
-            MailClearPreview.field_names(),
-            3,
-            options=(_mail_clear_preview_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "system mail-clear",
-            "Clear a reviewed halted mail sender, as System health does.",
-            system_mail_clear,
-            "full",
-            True,
-            MailClear.field_names(),
-            3,
-            options=(_mail_clear_options,),
-            prompts=True,
-        ),
-        CommandSpec(
-            "go-live progress",
-            "Show the Production activation page.",
-            go_live_progress,
-            "read_only",
-            False,
-            GoLiveProgress.field_names(),
-            3,
-            options=(_go_live_progress_options,),
-            audit_event=None,
-            watch=True,
-        ),
-    )
-
-
-def _go_live_specs():
-    """The Go live page's actions (PR 12, #1809, in ``admin_go_live``).
-
-    Every action needs a full-scope session, as the page's posts record
-    activity; ``go-live status`` and ``go-live families`` are passive reads
-    any session may run. Start, confirm and cancel are privileged
-    (fresh-gated) and irreversible; they, refresh-again and stop prompt.
-    The previews record no event; ``go-live families`` streams its file.
-    """
-    from .admin_go_live import (
-        CancelPreview,
-        CancelResult,
-        ConfirmPreview,
-        ConfirmResult,
-        FamiliesExport,
-        GoLiveStatus,
-        PrepareResult,
-        RetryResult,
-        StartPreview,
-        StartResult,
-    )
-
-    token = (_go_live_token_options,)
-    return (
-        CommandSpec(
-            "go-live preview",
-            "Check readiness and the public web address; print the start token.",
-            go_live_preview,
-            "full",
-            False,
-            StartPreview.field_names(),
-            12,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "go-live start",
-            "Start go-live: delete Testing data and check the Family links.",
-            go_live_start,
-            "full",
-            True,
-            StartResult.field_names(),
-            12,
-            options=token,
-            fresh_gated=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "go-live status",
-            "Show the Go live page's Prepare step.",
-            go_live_status,
-            "read_only",
-            False,
-            GoLiveStatus.field_names(),
-            12,
-            options=(_watch_options,),
-            audit_event=None,
-            watch=True,
-        ),
-        CommandSpec(
-            "go-live retry",
-            "Retry the failed part the current go-live step offers a Retry for.",
-            go_live_retry,
-            "full",
-            True,
-            RetryResult.field_names(),
-            12,
-        ),
-        CommandSpec(
-            "go-live refresh-again",
-            "Refresh ParishSoft data and check the Family links again.",
-            go_live_refresh_again,
-            "full",
-            True,
-            PrepareResult.field_names(),
-            12,
-            prompts=True,
-        ),
-        CommandSpec(
-            "go-live stop",
-            "Stop go-live; the campaign stays a Testing draft.",
-            go_live_stop,
-            "full",
-            True,
-            PrepareResult.field_names(),
-            12,
-            prompts=True,
-        ),
-        CommandSpec(
-            "go-live confirm-preview",
-            "Review confirming Production; print its token.",
-            go_live_confirm_preview,
-            "full",
-            False,
-            ConfirmPreview.field_names(),
-            12,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "go-live confirm",
-            "Confirm Production from a reviewed token.",
-            go_live_confirm,
-            "full",
-            True,
-            ConfirmResult.field_names(),
-            12,
-            options=token,
-            fresh_gated=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "go-live cancel-preview",
-            "Review cancelling go-live before the campaign starts.",
-            go_live_cancel_preview,
-            "full",
-            False,
-            CancelPreview.field_names(),
-            12,
-            options=(_go_live_cancel_preview_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "go-live cancel",
-            "Cancel go-live from a reviewed token.",
-            go_live_cancel,
-            "full",
-            True,
-            CancelResult.field_names(),
-            12,
-            options=token,
-            fresh_gated=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "go-live families",
-            "Write the Testing responses list (CSV) to standard output.",
-            go_live_families,
-            "read_only",
-            False,
-            FamiliesExport.field_names(),
-            12,
-            audit_event=None,
-            streams=True,
         ),
     )
 
@@ -4670,242 +3105,8 @@ def _change_specs():
     )
 
 
-def _operation_specs():
-    """The operations commands (PR 9): task retry and the deliveries."""
-    from .admin_operations import (
-        BounceReport,
-        DeliveryList,
-        DeliveryResolve,
-        DeliveryShow,
-        RefusalClear,
-        RefusalList,
-        RefusalShow,
-        TaskRetry,
-    )
-
-    return (
-        CommandSpec(
-            "task retry",
-            "Retry a failed background task, as its page's Retry does.",
-            task_retry,
-            "full",
-            True,
-            TaskRetry.field_names(),
-            9,
-            options=(_task_retry_options,),
-            request_key=True,
-        ),
-        CommandSpec(
-            "delivery list",
-            "List Sent mail, without recipients.",
-            delivery_list,
-            "read_only",
-            False,
-            DeliveryList.field_names(),
-            9,
-            options=(_delivery_list_options,),
-            audit_event="delivery_viewed",
-        ),
-        CommandSpec(
-            "delivery show",
-            "Show one delivery, its history and the resolutions offered.",
-            delivery_show,
-            "read_only",
-            False,
-            DeliveryShow.field_names(),
-            9,
-            options=(_delivery_show_options,),
-            audit_event="delivery_viewed",
-        ),
-        CommandSpec(
-            "delivery resolve",
-            "Resolve one delivery, as its page's form does.",
-            delivery_resolve,
-            "full",
-            True,
-            DeliveryResolve.field_names(),
-            9,
-            options=(_delivery_resolve_options,),
-            request_key=True,
-            expected_version=True,
-        ),
-        CommandSpec(
-            "delivery resend",
-            "Resend one uncertain delivery, accepting the duplicate risk.",
-            delivery_resend,
-            "full",
-            True,
-            DeliveryResolve.field_names(),
-            9,
-            options=(_delivery_resend_options,),
-            prompts=True,
-            request_key=True,
-            expected_version=True,
-        ),
-        CommandSpec(
-            "delivery refusals",
-            "List unresolved refused addresses, without the addresses.",
-            delivery_refusals,
-            "read_only",
-            False,
-            RefusalList.field_names(),
-            9,
-            options=(_refusal_list_options,),
-            audit_event="delivery_viewed",
-        ),
-        CommandSpec(
-            "delivery refusal-show",
-            "Show one refused address's record and the source to verify.",
-            delivery_refusal_show,
-            "read_only",
-            False,
-            RefusalShow.field_names(),
-            9,
-            options=(_refusal_show_options,),
-            audit_event="delivery_viewed",
-        ),
-        CommandSpec(
-            "delivery refusal-clear",
-            "Clear a refused address you verified, as its page does.",
-            delivery_refusal_clear,
-            "full",
-            True,
-            RefusalClear.field_names(),
-            9,
-            options=(_refusal_clear_options,),
-            prompts=True,
-            request_key=True,
-        ),
-        # The Mail message page's "Report a bounced address" (#806, #1211):
-        # asks for the page's tick, as refusal-clear does; clearing undoes it.
-        CommandSpec(
-            "delivery bounce-report",
-            "Report that a delivered email bounced at one address, as its page does.",
-            delivery_bounce_report,
-            "full",
-            True,
-            BounceReport.field_names(),
-            9,
-            options=(_bounce_report_options,),
-            prompts=True,
-            request_key=True,
-        ),
-    )
-
-
-def _refresh_specs():
-    """The manual ParishSoft refresh commands (PR 6a)."""
-    from .admin_refresh import RefreshStart, RefreshStatus
-
-    return (
-        CommandSpec(
-            "refresh start",
-            "Ask for a full ParishSoft refresh now, as the Refresh from ParishSoft "
-            "page does.",
-            refresh_start,
-            "full",
-            True,
-            RefreshStart.field_names(),
-            6,
-            options=(_refresh_start_options,),
-            request_key=True,
-        ),
-        CommandSpec(
-            "refresh status",
-            "Show whether a refresh is running or waiting, and the latest ones.",
-            refresh_status,
-            "read_only",
-            False,
-            RefreshStatus.field_names(),
-            6,
-            audit_event=None,
-        ),
-    )
-
-
-def _test_specs():
-    """The Testing send commands: sample (PR 6b) and chosen-Family (PR 6c)."""
-    from .admin_tests import (
-        FamiliesPreview,
-        FamiliesStatus,
-        FamiliesTest,
-        SamplePreview,
-        SampleTest,
-    )
-
-    return (
-        CommandSpec(
-            "test sample-preview",
-            "Review a sample test email for one email revision.",
-            sample_preview,
-            "full",
-            False,
-            SamplePreview.field_names(),
-            6,
-            options=(_sample_preview_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "test sample",
-            "Send a reviewed sample test email to the Testing recipient.",
-            sample_test,
-            "full",
-            True,
-            SampleTest.field_names(),
-            6,
-            options=(_sample_test_options,),
-            prompts=True,
-        ),
-        CommandSpec(
-            "test families-preview",
-            "Review a test of one email for up to ten chosen Families.",
-            families_preview,
-            "full",
-            False,
-            FamiliesPreview.field_names(),
-            6,
-            options=(_families_preview_options,),
-            # The review itself changes nothing; --names requests an export
-            # and records this event (#817). The catalog has no per-option
-            # state, so changes_state stays False for the plain review and
-            # the named audit event marks the --names exception (see the
-            # spec's "Discovering commands").
-            audit_event="admin_cmd_export_family_test_names",
-        ),
-        CommandSpec(
-            "test families",
-            "Send a reviewed chosen-Family test to the Testing recipient.",
-            families_test,
-            "full",
-            True,
-            FamiliesTest.field_names(),
-            6,
-            options=(_sample_test_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "test status",
-            "Show the recent chosen-Family tests, without DUIDs.",
-            families_status,
-            "read_only",
-            False,
-            FamiliesStatus.field_names(),
-            6,
-            audit_event=None,
-        ),
-    )
-
-
 def _portal_specs():
-    """The Family portal maintenance switch (PR 7a, ``admin_portal``).
-
-    With the Pause and resume mail page's read (PR 7b,
-    ``admin_delivery_control``): like ``portal maintenance show``, any
-    session runs it and it records nothing, as the page's GET records
-    nothing. The pause, resume and resolution commands come later in PR 7b.
-    """
-    from .admin_delivery_control import DeliveryControls
+    """The Family portal maintenance switch (PR 7a, ``admin_portal``)."""
     from .admin_portal import MaintenanceStatus
 
     return (
@@ -4931,135 +3132,7 @@ def _portal_specs():
             fresh_gated=True,
             prompts=True,
         ),
-        CommandSpec(
-            "send controls",
-            "Show whether live mail is paused, and what is queued or held.",
-            send_controls,
-            "read_only",
-            False,
-            DeliveryControls.field_names(),
-            7,
-            audit_event=None,
-        ),
-        # --- Pause and resume mail's controls (PR 7b, #463) ---
-        *_send_control_specs(),
     )
-
-
-def _send_control_specs():
-    """Pause and resume mail's previews and confirmation (PR 7b, #463).
-
-    The previews record activity as the page's preview posts do, so they
-    need a full-scope session, and record no event. ``send confirm`` is
-    privileged, so it always prompts.
-    """
-    from .admin_delivery_control import (
-        ControlConfirm,
-        ControlPreview,
-        SendRestConfirm,
-        SendRestPreview,
-        SendStopConfirm,
-        SendStopPreview,
-    )
-
-    preview = ControlPreview.field_names()
-    return (
-        CommandSpec(
-            "send pause-preview",
-            "Review pausing live Family email.",
-            send_pause_preview,
-            "full",
-            False,
-            preview,
-            7,
-            options=(_send_reason_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "send resume-preview",
-            "Review resuming live Family email.",
-            send_resume_preview,
-            "full",
-            False,
-            preview,
-            7,
-            options=(_send_reason_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "send resolve-preview",
-            "Review resolving a closed campaign's held messages.",
-            send_resolve_preview,
-            "full",
-            False,
-            preview,
-            7,
-            options=(_send_resolve_options, _send_reason_options),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "send confirm",
-            "Confirm a reviewed pause, resume or held-message resolution.",
-            send_confirm,
-            "full",
-            True,
-            ControlConfirm.field_names(),
-            7,
-            options=(_send_confirm_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-        # The Mail queue's Stop this send (#531).
-        CommandSpec(
-            "send stop-preview",
-            "Review stopping the Family email send in progress.",
-            send_stop_preview,
-            "full",
-            False,
-            SendStopPreview.field_names(),
-            7,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "send stop-confirm",
-            "Confirm a reviewed stop of a Family email send.",
-            send_stop_confirm,
-            "full",
-            True,
-            SendStopConfirm.field_names(),
-            7,
-            options=(_send_stop_confirm_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-        # The Mail queue's Send to the rest (#2546).
-        CommandSpec(
-            "send rest-preview",
-            "Review sending a stopped Family email send to the Families it skipped.",
-            send_rest_preview,
-            "full",
-            False,
-            SendRestPreview.field_names(),
-            7,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "send rest-confirm",
-            "Confirm a reviewed send of a stopped Family email send to the "
-            "Families it skipped.",
-            send_rest_confirm,
-            "full",
-            True,
-            SendRestConfirm.field_names(),
-            7,
-            options=(_send_rest_confirm_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-    )
-
-
-# --- end of Pause and resume mail's controls ----------------------------------
 
 
 def _file_specs():
@@ -5409,9 +3482,9 @@ def _report_specs():
     """The report, export, digest and log commands (PR 8; 8a: the logs).
 
     PR 8b adds the export lifecycle (``admin_exports``), PR 8c the
-    aggregate report reads (``admin_report_reads``), PR 8d the digests
-    (``admin_digests``) and PR 8e the Family-level exports
-    (``admin_family_exports``).
+    aggregate report reads (``admin_report_reads``) and PR 8e the
+    Family-level exports (``admin_family_exports``); PR 8d's digest reads
+    are retired (#2780).
     """
     from .admin_census import CensusEdit, CensusReport, CensusResolve, CensusReview
     from .admin_census_export import CensusExport
@@ -5419,17 +3492,6 @@ def _report_specs():
     from .admin_exact_exports import ExactChange, ExactStatus
     from .admin_exports import ExportChange, ExportDownload, ExportStatus
     from .admin_limitations_export import LimitationsExport
-    from .admin_report_emails import (
-        ReportEmailConfirm,
-        ReportEmailCopy,
-        ReportEmailList,
-        ReportEmailPreview,
-        ReportEmailRender,
-        ReportEmailSendNow,
-        ReportEmailSends,
-        ReportEmailSendTest,
-        ReportEmailShow,
-    )
     from .admin_report_reads import (
         ComparisonReport,
         FinancialReport,
@@ -5674,115 +3736,6 @@ def _report_specs():
             options=(_export_family_timeline_options,),
             request_key=True,
             fresh_gated=True,
-            prompts=True,
-        ),
-        # Report emails (#1786, delivery plan item 5, ``admin_report_emails``):
-        # the Report emails page's table, a report's values and past sends,
-        # a saved copy (and the digests saved before the conversion), Send
-        # now and the row actions' review and Apply. They replaced the
-        # digest commands of PR 8d.
-        CommandSpec(
-            "report-email list",
-            "List the report emails, as Report emails does.",
-            report_email_list,
-            "read_only",
-            False,
-            ReportEmailList.field_names(),
-            8,
-            options=(_schedule_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "report-email show",
-            "Show one report email's values and next sends.",
-            report_email_show,
-            "read_only",
-            False,
-            ReportEmailShow.field_names(),
-            8,
-            options=(_report_email_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "report-email sends",
-            "List one report email's past sends.",
-            report_email_sends,
-            "read_only",
-            False,
-            ReportEmailSends.field_names(),
-            8,
-            options=(_report_email_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "report-email copy",
-            "Show a saved copy's figures, without Family text.",
-            report_email_copy,
-            "read_only",
-            False,
-            ReportEmailCopy.field_names(),
-            8,
-            options=(_report_email_copy_options,),
-            audit_event="report_email_viewed",
-        ),
-        CommandSpec(
-            "report-email render",
-            "Preview one report email: drawn from current data, never sent.",
-            report_email_render,
-            "read_only",
-            False,
-            ReportEmailRender.field_names(),
-            8,
-            options=(_report_email_options,),
-            audit_event="report_email_previewed",
-        ),
-        CommandSpec(
-            "report-email send-test",
-            "Send yourself a test of one report email, as its Send a test to me does.",
-            report_email_send_test,
-            "full",
-            True,
-            ReportEmailSendTest.field_names(),
-            8,
-            options=(_report_email_send_now_options,),
-            request_key=True,
-            audit_event="report_email_test_sent",
-        ),
-        CommandSpec(
-            "report-email send-now",
-            "Send one report email now, as its Send now does.",
-            report_email_send_now,
-            "full",
-            True,
-            ReportEmailSendNow.field_names(),
-            8,
-            options=(_report_email_send_now_options,),
-            request_key=True,
-            prompts=True,
-        ),
-        CommandSpec(
-            "report-email preview",
-            "Review a new report email, an edit, a pause, resume, deletion or "
-            "skipped send of report emails.",
-            report_email_preview,
-            "full",
-            False,
-            ReportEmailPreview.field_names(),
-            8,
-            options=(_report_email_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "report-email confirm",
-            "Confirm a reviewed report email change. A change that makes a "
-            "report send after the campaign ends asks first; --yes answers it.",
-            report_email_confirm,
-            "full",
-            True,
-            ReportEmailConfirm.field_names(),
-            8,
-            options=(_report_email_confirm_options,),
             prompts=True,
         ),
         # The aggregate report reads (PR 8c, ``admin_report_reads``).
@@ -7390,8 +5343,8 @@ def _census_update_specs():
     ``census update-check`` is keyed and full scope, and asks nothing, as
     on the page. ``census update-confirm`` is privileged (fresh-gated) and
     asks, and ``census update-rerun`` asks; both are keyed and full scope.
-    None takes ``--watch``: each write prints its task, which ``task show
-    --watch`` follows.
+    None takes ``--watch``: each write prints its task, which ``pk-admin get
+    background_task_page task_id=ID`` reads.
     """
     from .admin_census_update import UpdateCheck, UpdateConfirm, UpdatePlan, UpdateRerun
 
@@ -7453,15 +5406,12 @@ COMMANDS = (
     COMMANDS
     + _read_specs()
     + _change_specs()
-    + _refresh_specs()
-    + _test_specs()
     + _portal_specs()
     + _file_specs()
     + _settings_specs()
     + _workgroup_specs()
     + _campaign_specs()
     + _share_specs()
-    + _operation_specs()
     + _report_specs()
     + _followup_specs()
     + _history_specs()
@@ -7470,7 +5420,6 @@ COMMANDS = (
     + _followup_export_specs()
     + _worklist_specs()
     + _pledge_specs()
-    + _go_live_specs()
     + _census_update_specs()
 )
 BY_NAME = {spec.name: spec for spec in COMMANDS}
@@ -8079,7 +6028,7 @@ def run(args, *, stdin, stdout, stderr):
             if code == "outcome_unknown" and context.get("request_id"):
                 # The request the command may have recorded, fixed before it
                 # acted, so the operator can read it (config request show) or
-                # repeat with it (task retry --request-key).
+                # repeat with it (--request-key).
                 output["error"]["request_id"] = context["request_id"]
             if isinstance(error, WatchTimeout) and error.model is not None:
                 # The last state read, as the specification asks.

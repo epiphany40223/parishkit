@@ -14,8 +14,7 @@ exception is a list block's count ("12 open requests"), read from the
 snapshot's block data, which the saved copy page reads anyway.
 
 Nothing here takes a request or checks authority; ``report_email_views``
-and ``admin_report_emails`` admit first and call ``listing`` inside their
-own read snapshot.
+admits first and calls ``listing`` inside its own read snapshot.
 """
 
 import re
@@ -237,23 +236,6 @@ def _join(names):
     if len(names) < 3:
         return " and ".join(names)
     return ", ".join(names[:-1]) + ", and " + names[-1]
-
-
-def schedule_text(segments):
-    """The schedule's words as one line of text, for the command line.
-
-    Times are given as UTC instants and dates as ISO dates, since a
-    command has no browser zone to convert them to.
-    """
-    parts = []
-    for kind, value in segments:
-        if kind == "text":
-            parts.append(str(value))
-        elif kind == "date":
-            parts.append(value.isoformat())
-        else:
-            parts.append(value.astimezone(UTC).isoformat())
-    return "".join(parts)
 
 
 def entry_label(entry, names):
@@ -688,8 +670,9 @@ def actions(row_status, *, archived, editable):
 def _dialog_text(values, revision, recipients, resumes):
     """What a row's Send now and Resume dialogs say and post.
 
-    Send now posts the revision the page drew (``send_with``; a changed
-    report is refused as stale) and names how many emails it makes and,
+    Send now posts the revision the page drew (``revision``, a hidden field
+    of the report's own Send now form; a changed report is refused as
+    stale) and names how many emails it makes and,
     with the open requests block, that it lists requests earlier sends
     listed (spec, "Send now"). Resume names the day of the send it makes
     next: the instant in ``resume_body`` is written as this browser's day
@@ -715,7 +698,7 @@ def _dialog_text(values, revision, recipients, resumes):
             )
         )
     text = {
-        "send_with": f"revision={revision}" if revision else None,
+        "revision": revision,
         "send_body": body,
         "resume_body": None,
         "resume_day": None,

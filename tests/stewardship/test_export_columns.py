@@ -371,7 +371,7 @@ def case_financial(monkeypatch):
 
 
 def case_family_test_names(monkeypatch):
-    """The chosen-Family test names (``pk-admin test families-preview``)."""
+    """The chosen-Family test names (retained exports, #817)."""
     monkeypatch.setattr(family_test_names, "campaign_name", lambda request: "C")
     document = family_test_names.names_document(names_request([(12, "A")]))
     return shared_case(monkeypatch, document)

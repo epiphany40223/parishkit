@@ -12,8 +12,8 @@ and records no audited read, so it re-reads itself every 30 seconds
 Its row actions act in place through the row actions' confirmation dialog:
 
 - **Pause**, **Resume** and **Delete** post here (``changes/``): the change
-  is built and signed as ``pk-admin report-email preview`` builds it
-  (``report_email_changes``), then recorded at once under the work lock
+  is built and signed as its review would be (``report_email_changes``),
+  then recorded at once under the work lock
   (``confirm_intent``), and the dialog follows the change's status until it
   is applied, then redraws the table.
 - **Send now** posts to ``manual-sends/``: one Send now request, keyed by
@@ -167,6 +167,12 @@ def _context(system, *, administrator, requested, paging):
             requested["name"] = names.get(requested["report"], "")
     from parishkit.stewardship.campaigns.report_values import REPORT_LIMIT
 
+    # A fresh key per report per drawing, in the report's own Send now form:
+    # a replayed Send now returns the same send, and a Send now of another
+    # report from the same drawing is a request of its own (a key names one
+    # report and revision).
+    for row in view["rows"]:
+        row["command_id"] = uuid4()
     return (
         context
         | view
@@ -176,8 +182,6 @@ def _context(system, *, administrator, requested, paging):
             "requested": requested,
             "base_digest": system.active_configuration.digest,
             "configuration_id": system.active_configuration_id,
-            # A fresh key per drawing: a replayed Send now returns the same send.
-            "command_id": uuid4(),
             "change_url": reverse("admin:report_email_changes"),
             # Send now's answer redraws the page (``answer_page``), so its
             # address carries the navigators' choices into the redirect.

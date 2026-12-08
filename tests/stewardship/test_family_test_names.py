@@ -3,9 +3,9 @@
 Pure tests: the CSV the worker writes from a retained capture (every
 reviewed DUID in order and a name that looks like a spreadsheet formula
 kept as text), the report information the XLSX and PDF state, and that
-only the page's configure capability may read the export. The command
-and the SQL guards against a real database are in
-database/test_admin_test_families_cli_postgresql.py.
+only the page's configure capability may read the export. A retained
+export's render and download and the SQL guards against a real database
+are in database/test_family_test_names_postgresql.py.
 """
 
 import csv
