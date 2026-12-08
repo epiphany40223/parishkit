@@ -157,9 +157,12 @@ def test_component_draws_apply_then_clear_with_its_tip():
         '<button type="submit" aria-describedby="log-filter-hint" '
         'class="btn btn-primary">Apply filters</button>'
     )
+    # Named only for pk-admin's --submit filters=clear (#2779); the script
+    # never sends the name.
     assert clear == (
-        '<button type="submit" class="button-secondary btn" formnovalidate'
-        " data-clear-filters data-menu-tip>Clear filters</button>"
+        '<button type="submit" class="button-secondary btn" name="filters"'
+        ' value="clear" formnovalidate data-clear-filters data-menu-tip>'
+        "Clear filters</button>"
     )
     assert (
         '<span class="admin-tip" id="table-filters-clear-tip" role="tooltip">'

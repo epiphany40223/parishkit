@@ -13,23 +13,18 @@ from argparse import Namespace
 import pytest
 
 from parishkit.stewardship import (
-    admin_backup_key,
     admin_changes,
     admin_cli,
     admin_delivery_control,
     admin_followup,
     admin_go_live,
     admin_history,
-    admin_hosted_files,
-    admin_integration_changes,
-    admin_integration_keys,
     admin_pledges,
     admin_report_emails,
     admin_roster_tick,
     admin_tests,
     admin_worklists,
     mail_halt_clear,
-    system_health,
 )
 from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts.policy import Capability
@@ -37,10 +32,6 @@ from parishkit.stewardship.accounts.policy import Capability
 # Each prompting command whose handler checks the role itself, and the
 # capability it checks (None: ``CONFIGURE``, an Administrator's).
 ROLE_FIRST = {
-    "system backup-now": None,
-    "system debug-off": None,
-    "system refresh-accept": None,
-    "system debug-allow": None,
     # Clear the halt's confirmation (ADM-13 PR 4a): before the token is read.
     "system mail-clear": None,
     "config request cancel": None,
@@ -61,20 +52,12 @@ ROLE_FIRST = {
     "report-email confirm": None,
     "census resolve": Capability.VIEW_CENSUS,
     "history remove": None,
-    "integration confirm": None,
-    "integration key finish-switching": None,
-    # A settings page's Save with a new key: before the key line is read.
-    "integration key replace": None,
-    # The Backup encryption key page's Confirm.
-    "integration backup-key confirm": None,
     # Pause and resume mail's Confirm (PR 7b, #463).
     "send confirm": None,
     # The Mail queue's Stop this send Confirm (#531).
     "send stop-confirm": None,
     # The Mail queue's Send to the rest confirm (#2546).
     "send rest-confirm": None,
-    # The Email Ministry leaders Apply (#1622); its --confirm path.
-    "users email-leaders": Capability.MANAGE_USERS,
     # The Go live page's prompting actions (PR 12, #1809).
     "go-live start": None,
     "go-live refresh-again": None,
@@ -99,7 +82,6 @@ STAFF_MAY = {
 # Prompting commands whose first step is their page's own admitting read
 # (it checks the role before it reads anything), with that read.
 ADMITTING_READ = {
-    "files delete": (admin_hosted_files, "preview_deletion", {"file_id": ["a"]}),
     "history confirm": (admin_history, "pending_replacement", {"token": "-"}),
     # The page's own admission, which admits a leader of any Ministry.
     "followup bulk": (admin_followup, "admit_followup", {}),
@@ -129,21 +111,11 @@ LATER = (
     (admin_cli, "_input"),
     (admin_cli, "_request_key"),
     (admin_cli, "confirm"),
-    (system_health, "backup_preview_lines"),
-    (system_health, "debug_off_preview_lines"),
-    (system_health, "debug_allow_preview_lines"),
-    (system_health, "accept_prompt_lines"),
     (mail_halt_clear, "clear_prompt_lines"),
     (admin_tests, "unknown_outcome"),
     (admin_tests, "families_count"),
     (admin_report_emails, "send_now_lines"),
     (family_maintenance, "clean_message"),
-    (admin_integration_changes, "applied_settings"),
-    (admin_integration_changes, "prompt_lines"),
-    (admin_integration_keys, "finish_prompt_lines"),
-    (admin_cli, "read_secret"),
-    (admin_integration_keys, "review_replacement"),
-    (admin_backup_key, "prompt_lines"),
     (admin_delivery_control, "confirm_prompt_lines"),
     (admin_delivery_control, "confirm_control"),
     (admin_go_live, "start_prompt_lines"),
@@ -201,9 +173,8 @@ def test_the_role_is_checked_before_any_input_lookup_or_prompt(name, monkeypatch
     for module, attribute in LATER:
         monkeypatch.setattr(module, attribute, unexpected)
     with pytest.raises(PermissionError):
-        # A command whose preview prompts for nothing (``users email-leaders``)
-        # prompts only with ``--confirm --token``; the other options are the
-        # usage check's, which runs before the role check.
+        # The options a prompting command's usage check reads (``--confirm
+        # --token``), which runs before the role check.
         arguments = Namespace(confirm=True, token="-", all=False, email=[])
         handler(name)(arguments, None, Untouchable(), {"caller": None})
     assert calls == [(True, ROLE_FIRST[name])]

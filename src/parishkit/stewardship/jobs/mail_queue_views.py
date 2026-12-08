@@ -97,6 +97,21 @@ def _tiles(queue, paused):
     )
 
 
+def _running(queue, send, upcoming):
+    """Whether the Mail queue's sending is still under way (#2830).
+
+    Email of the operating mode queued, being sent or waiting to retry, a
+    Family send in progress and not paused, or a Production send about to
+    start. Paused email waits for the Administrator, so it alone is not
+    running. The page draws ``data-live-running`` from it, which ``pk-admin
+    get mail_queue --watch`` follows; the page's own polling (``follow``)
+    goes on regardless, so a browser still shows the next emails.
+    """
+    waiting = sum(queue.column(name) for name in ("queued", "sending", "retry_wait"))
+    sending = send is not None and send.active and not send.paused
+    return bool(waiting or sending or upcoming)
+
+
 def _load():
     """Read the queue and the current send (``send_reads.read_mail_queue``).
 
@@ -116,6 +131,7 @@ def _load():
         "tiles": _tiles(queue, data["paused"]),
         "other_mode": other_mode(queue.mode),
         "follow": True,
+        "running": _running(queue, data["send"], data.get("upcoming")),
         "announcement": _announcement(data["send"]),
         "poll_interval": POLL_MILLISECONDS,
         "give_up": GIVE_UP_MILLISECONDS,

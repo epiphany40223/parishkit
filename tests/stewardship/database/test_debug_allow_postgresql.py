@@ -1,5 +1,4 @@
-"""Allow debug logging again on System health, and ``pk-admin system
-debug-allow`` (ADM-13 PR 6c, #1207).
+"""Allow debug logging again on System health (ADM-13 PR 6c, #1207).
 
 In Testing, while the debug-off switch is set, an Administrator previews and
 confirms clearing it in the shared review dialog (#1356): the preview is a
@@ -9,9 +8,9 @@ stale sign-in gets
 the "Confirm with Google" step-up; a repeated confirmation returns the
 switch; the audit event names the switch. In Production the page greys the
 button, the server refuses the step, and the switch's guard (frozen
-migration 0088) refuses the web login's clear on its own. The command shows
-the page's preview at the prompt and clears the switch through the page's
-own ``allow_debug`` on the restricted web login.
+migration 0088) refuses the web login's clear on its own. ``pk-admin post
+system_health`` runs the same preview and Apply on the restricted web login
+(#2780).
 """
 
 import re
@@ -23,14 +22,13 @@ from uuid import uuid4
 import pytest
 from django.db import DatabaseError, connection, transaction
 
-from parishkit.stewardship.accounts.automation_models import AutomationSession
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.debug_switch_models import DebugOffSwitch
 
 from ..policy_factory import address
-from .admin_cli_helpers.sample import runner
+from .admin_cli_helpers.generic import form, generic, out, with_action
 from .auth_builders import signed_in, stale_sign_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import change
@@ -289,56 +287,65 @@ def test_the_guard_admits_only_a_live_administrators_clear_in_testing(
         web_clear(other, actor)
 
 
-@pytest.fixture
-def admin(auth_service, google, monkeypatch):
-    """Commands over the authentication service the page runs on."""
-    return runner(auth_service, monkeypatch)
-
-
-def debug_allow(admin, secret, *options, answer=b""):
-    """``system debug-allow`` with ``options``, ``answer`` typed at the prompt."""
-    return admin("system", "debug-allow", *options, secret=secret, answer=answer)
-
-
-def test_debug_logging_is_allowed_again_from_the_command_line(admin):
-    """The prompt shows the preview; the clear, its events and a safe repeat."""
-    _, secret, row = paired(admin.service)
-    # Nothing set: refused before the prompt.
-    code, refused_document, _ = debug_allow(admin, secret, "--yes")
-    assert code == 1 and refused_document["error"]["code"] == "stale_version"
+def test_debug_logging_is_allowed_again_through_get_and_post(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """``pk-admin post system_health``: the preview needs no --yes; its
+    review offers the Apply, marked privileged, which clears the switch only
+    with --yes and reads as saved; the same Apply again returns it; in
+    Production the page offers no step (#2780)."""
     switch = set_switch()
-    # The session's sign-in is ten minutes old: a live session's sign-in may
-    # be of any age (#1547).
-    older = row.authenticated_at - timedelta(minutes=10)
-    with unguarded():
-        AutomationSession.objects.filter(pk=row.pk).update(authenticated_at=older)
-        PortalSession.objects.filter(principal_id=row.principal_id).update(
-            authenticated_at=older
-        )
-    for answer in (b"", b"no\n"):
-        code, refusal, errors = debug_allow(admin, secret, answer=answer)
-        assert code == 4 and refusal["error"]["code"] == "confirmation_required"
-        assert "Clear the debug-off switch set at" in errors
-    code, document, _ = debug_allow(admin, secret, answer=b"yes\n")
-    assert code == 0, document
-    result = document["result"]
-    assert result["switch_id"] == str(switch.pk) and result["created"] is True
-    assert result["cleared_at"]
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _, secret, row = paired(auth_service)
+    code, page, summary = out(run, "get", "system_health", secret=secret)
+    assert code == 0, summary
+    offer = with_action(page, "debug_allow_preview")
+    assert offer["available"] and offer["confirm"] is None
+    code, review, summary = out(
+        run,
+        "post",
+        "--from",
+        run.save(page, "health"),
+        "--form",
+        offer["id"],
+        secret=secret,
+    )
+    assert code == 0, summary
+    assert review["outcome"]["result"] == "none"
+    apply = form(review, "debug-allow-review-apply")
+    assert apply["confirm"] == "privileged"
+    saved = run.save(review, "debug-allow-review")
+    code, _, summary = out(
+        run, "post", "--from", saved, "--form", apply["id"], secret=secret
+    )
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
+    switch.refresh_from_db()
+    assert switch.cleared_at is None
+    code, _, summary = out(
+        run, "post", "--from", saved, "--form", apply["id"], "--yes", secret=secret
+    )
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
     switch.refresh_from_db()
     assert switch.cleared_by == "administrator"
     assert switch.cleared_actor_id == row.principal_id
-    assert count("debug_logging_allowed") == count("admin_cmd_system_debug_allow") == 1
-    [event] = AuditEvent.objects.filter(event_type="admin_cmd_system_debug_allow")
-    assert event.actor_id == row.principal_id and event.subject_id == row.pk
-    # Naming the same switch again returns it and records nothing new.
-    code, document, _ = debug_allow(admin, secret, "--switch", str(switch.pk), "--yes")
-    assert code == 0 and document["result"]["created"] is False
     assert count("debug_logging_allowed") == 1
-    # In Production it is refused before the prompt.
+    # The same Apply again returns the switch and records nothing new.
+    code, _, summary = out(
+        run, "post", "--from", saved, "--form", apply["id"], "--yes", secret=secret
+    )
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
+    assert count("debug_logging_allowed") == 1
+    # In Production the page offers no Allow debug logging again.
     set_switch()
     force_mode("production")
-    code, refusal, _ = debug_allow(admin, secret, "--yes")
-    assert code == 1 and refusal["error"]["code"] == "denied"
+    code, page, summary = out(run, "get", "system_health", secret=secret)
+    assert code == 0, summary
+    assert not [
+        item
+        for item in page["forms"]
+        if (item.get("hidden") or {}).get("action") == "debug_allow_preview"
+        and item["available"]
+    ]
     assert DebugOffSwitch.objects.filter(cleared_at__isnull=True).count() == 1
 
 

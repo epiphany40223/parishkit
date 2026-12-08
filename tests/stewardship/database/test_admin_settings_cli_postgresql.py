@@ -1,21 +1,19 @@
-"""``parish show``, ``ministries list``, ``branding show``, ``campaign shares``.
+"""``campaign shares``: Share options' read.
 
 Process admission is replaced by the test's own Django assembly; everything
-after it is the real command line on the restricted web login. The commands
-read Parish settings, Ministries, Parish logos and Share options through the
-pages' own pieces, so their values match the pages'.
+after it is the real command line on the restricted web login. The command
+reads Share options through the page's own pieces, so its values match the
+page's. Parish settings, Ministries and Parish logos are read with
+``pk-admin get`` (#2780; test_admin_generic_settings_postgresql.py).
 """
 
 from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship.accounts.admin_editing import editable_configuration
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.lifecycle import Action
-from parishkit.stewardship.campaigns.models import Campaign
 
-from ..campaign_factory import campaign
 from ..test_source_corpus import source
 from .admin_cli_helpers.content import as_staff
 from .admin_cli_helpers.report_email import revoke
@@ -23,20 +21,13 @@ from .admin_cli_helpers.sample import runner
 from .admin_cli_helpers.settings import shares_draft
 from .automation_builders import paired
 from .campaign_builders import add_draft, command
-from .test_branding_postgresql import asset, bundle
-from .test_ministry_views_postgresql import two_ministries
 from .test_source_families_postgresql import (
     publish,
     source_singletons,  # noqa: F401
 )
 
 pytestmark = pytest.mark.django_db(transaction=True)
-READS = [
-    ("parish", "show"),
-    ("ministries", "list"),
-    ("branding", "show"),
-    ("campaign", "shares"),
-]
+READS = [("campaign", "shares")]
 
 
 @pytest.fixture
@@ -50,100 +41,6 @@ def read(admin, secret, *argv):
     code, document, _ = admin(*argv, secret=secret)
     assert code == 0, document
     return document["result"]
-
-
-def test_parish_show_is_the_editors_profile(admin):
-    """A read-only session reads the applied profile; nothing is recorded."""
-    store = admin.service.store
-    _, reader, _ = paired(admin.service, scope="read-only")
-    events = AuditEvent.objects.count()
-    result = read(admin, reader, "parish", "show")
-    parish = editable_configuration(admin.service).active_configuration.parish
-    assert result["version"] == store.active().digest
-    assert set(result["parish"]) == {
-        "name",
-        "website",
-        "timezone",
-        "phone",
-        "online_giving_url",
-        "date_format",
-    }
-    for key in ("name", "website", "timezone", "phone"):
-        assert result["parish"][key] == getattr(parish, key)
-    assert AuditEvent.objects.count() == events
-
-
-def test_ministries_list_is_the_pages_catalog(admin):
-    """Every catalog row, by name, with campaign inclusion and no activity."""
-    publish(two_ministries())
-    store = admin.service.store
-    _, reader, _ = paired(admin.service, scope="read-only")
-    events = AuditEvent.objects.count()
-    result = read(admin, reader, "ministries", "list")
-    assert result["version"] == store.active().digest
-    assert result["campaign_id"] is None and result["snapshot_id"]
-    names = [row["name"] for row in result["ministries"]]
-    assert "Lectors" in names and names == sorted(names, key=str.casefold)
-    lectors = next(row for row in result["ministries"] if row["name"] == "Lectors")
-    assert lectors == {"duid": 5, "name": "Lectors", "included": False}
-    assert AuditEvent.objects.count() == events
-
-
-def test_ministries_list_marks_the_current_drafts_ministries(admin):
-    """A Ministry the current draft asks about is ``included``; others not."""
-    publish(two_ministries())
-    store = admin.service.store
-    result, _, _ = add_draft(
-        store,
-        store.active(),
-        uuid4(),
-        campaign(modules=["census", "ministry"], ministry_duids=[5]),
-    )
-    assert result.state == "applied"
-    _, secret, _ = paired(admin.service)
-    listed = read(admin, secret, "ministries", "list")
-    assert listed["campaign_id"] == str(Campaign.objects.get().pk)
-    included = {row["duid"]: row["included"] for row in listed["ministries"]}
-    assert included[5] is True
-    assert not any(value for duid, value in included.items() if duid != 5)
-
-
-def test_ministries_list_without_a_catalog_is_unavailable(admin):
-    """No promoted ParishSoft catalog: the page answers 503, so exit 3."""
-    _, secret, _ = paired(admin.service)
-    code, document, _ = admin("ministries", "list", secret=secret)
-    assert code == 3 and document["error"]["code"] == "unavailable", document
-    assert "result" not in document
-
-
-def test_branding_show_lists_the_current_logos(admin):
-    """The logos the page draws, in slot order (smallest first), each with
-    its stored facts; a slot whose asset row is missing is left out, as on
-    the page."""
-    store = admin.service.store
-    parish = editable_configuration(admin.service).active_configuration.parish
-    row = bundle(store.active(), uuid4())
-    # Created out of slot order, and without the menu logo's row.
-    large = asset(row, "large", id=parish.large_logo_id, width=512, height=256)
-    favicon = asset(row, "favicon", id=parish.favicon_id, width=32, height=32)
-    _, reader, _ = paired(admin.service, scope="read-only")
-    events = AuditEvent.objects.count()
-    result = read(admin, reader, "branding", "show")
-    assert result == {
-        "version": store.active().digest,
-        "logos": [
-            {
-                "slot": slot,
-                "id": str(item.pk),
-                "width": item.width,
-                "height": item.height,
-                "size": item.size,
-                "sha256": item.sha256,
-            }
-            for slot, item in (("favicon", favicon), ("large", large))
-        ],
-    }
-    assert AuditEvent.objects.count() == events
 
 
 def test_campaign_shares_of_a_draft_then_a_live_campaign(admin):

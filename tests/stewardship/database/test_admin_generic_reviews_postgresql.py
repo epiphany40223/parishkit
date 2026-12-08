@@ -201,6 +201,9 @@ def test_settings_and_backup_key_reviews_apply_through_post(
     assert applied["outcome"]["result"] == "saved"
     assert ConfigurationChangeRequest.objects.count() == before + 1
     assert events("automation_fresh_gate") == 1 and notices("fresh_gated") == 1
+    # Replacing the backup key is a policy change: the page's own path
+    # records the automation notice (#2779); Parish settings recorded none.
+    assert notices("policy_change") == 1
     for output in run.outputs:
         assert proof not in output and secret not in output
 
@@ -299,6 +302,11 @@ def test_start_go_live_reviews_and_applies_and_records_the_irreversible_step(
 
     code, page, _ = run("get", "go_live", secret=secret)
     assert code == 0, page
+    # The Check step waits for the Administrator, so a watch of it ends
+    # after one read (#2830).
+    code, watched, err = run.raw("get", "go_live", "--watch", "2", secret=secret)
+    [once] = [json.loads(line) for line in watched.decode().splitlines()]
+    assert code == 0 and once["final"] and once["live"] is False, err
     code, checked, _ = run("post", "go_live", "--form", "verify", secret=secret)
     assert code == 0, checked
     assert checked["outcome"]["result"] == "saved"
@@ -363,6 +371,14 @@ def test_start_go_live_reviews_and_applies_and_records_the_irreversible_step(
     assert code == 0 and again["outcome"]["result"] == "saved", again
     assert ProductionTransitionRequest.objects.count() == 1
     assert notices("fresh_gated") == 1 and notices("irreversible") == 1
+    # Prepare's work runs by itself (#2830): a watch keeps reading it, here
+    # to its timeout.
+    code, watched, err = run.raw(
+        "get", "go_live_prepare", "--watch", "2", "--timeout", "3", secret=secret
+    )
+    lines = [json.loads(line) for line in watched.decode().splitlines()]
+    assert code == 7 and lines[-1]["error"]["code"] == "watch_timeout", err
+    assert lines[0]["live"] is True
 
 
 def test_update_parishsoft_checks_reviews_and_confirms_through_post(

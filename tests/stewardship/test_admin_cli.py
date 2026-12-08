@@ -45,7 +45,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert set(entries) == {spec.name for spec in admin_cli.COMMANDS}
     session = {"login start", "login wait", "logout", "whoami", "sessions", "commands"}
     reads = {
-        "status",
         "task list",
         "task show",
         "mail queue",
@@ -53,17 +52,10 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "schedule show",
         "go-live readiness",
         "go-live progress",
-        "system health",
     }
-    # Take a backup now (ADM-13 PR 3b), Accept this change once (PR 5b),
-    # Turn off debug logging (PR 6b) and Allow debug logging again (PR 6c),
-    # catalogued with System health.
+    # Clear the halt (ADM-13 PR 4a), catalogued with System health; its
+    # other actions are pk-admin post system_health (#2780).
     health = {
-        "system backup-now",
-        "system refresh-accept-preview",
-        "system refresh-accept",
-        "system debug-off",
-        "system debug-allow",
         "system mail-clear-preview",
         "system mail-clear",
     }
@@ -89,44 +81,15 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "send rest-confirm",
     }
     configuration = {
-        "files list",
-        "files delete",
-        "files rename",
         "content list",
         "content show",
         "content history",
         "content preview",
         "content confirm",
-        "parish show",
-        "parish preview",
-        "parish confirm",
-        "ministries list",
-        "ministries leaders",
-        "branding show",
         "campaign shares",
         "artwork show",
         "artwork remove-preview",
         "artwork remove",
-        "branding preview",
-        "branding confirm",
-        "integration list",
-        "integration show",
-        "integration status",
-        "integration schedule-preview",
-        "integration preview",
-        "integration confirm",
-        "integration backup-probe",
-        "integration dismiss",
-        "integration key status",
-        "integration key finish-switching-preview",
-        "integration key finish-switching",
-        "integration key replace",
-        "integration backup-key challenge",
-        "integration backup-key preview",
-        "integration backup-key confirm",
-        # The key page's "I opened the newest backup with the kept private
-        # key" (#2637).
-        "integration backup-key confirm-opened",
         "workgroup show",
         "workgroup preview",
         "workgroup confirm",
@@ -229,19 +192,9 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "export pledges",
         "pledges decide",
     }
-    # The users commands (#952), in the users group (PR 11): the reads of
-    # slice 2, the changes of slice 5 and the leaders import of slice 6.
+    # The commands of PR 11's group: the Ministry follow-up queue and its
+    # neighbours (the users commands it began with are retired, #2779).
     users = {
-        "users list",
-        "users timeline",
-        "users preview-upgrade",
-        "users preview",
-        "users confirm",
-        "users import-leaders",
-        "users email-leaders",
-        # Home's acknowledgements, with the users and follow-up of PR 11.
-        "events list",
-        "events acknowledge",
         # The Ministry follow-up queue (PR 11a).
         "followup list",
         "followup show",
@@ -314,27 +267,18 @@ def test_the_catalog_lists_every_command_with_its_flags():
             if name in go_live
             else 3
         )
-        # Only the chosen-Family send, the code and financial exports and an
-        # integration settings change need a recent
-        # sign-in on their pages.
+        # Only the chosen-Family send, the code and financial exports and
+        # the other privileged actions need a recent sign-in on their pages.
         assert entry["fresh_gated"] == (
             name
             in {
                 "test families",
                 "portal maintenance set",
-                "system backup-now",
-                "system debug-off",
-                "system refresh-accept",
-                "system debug-allow",
                 "export financial",
                 "export directory",
                 "export postal",
                 "export family-timeline",
                 "export archive",
-                "integration confirm",
-                "integration key finish-switching",
-                "integration key replace",
-                "integration backup-key confirm",
                 "send confirm",
                 # The Mail queue's Stop this send (#531).
                 "send stop-confirm",
@@ -384,28 +328,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert chosen["prompts"] and chosen["changes_state"] and chosen["fresh_gated"]
     assert chosen["audit_event"] == "admin_cmd_test_families"
     assert chosen["result_fields"] == ["created", "request_key", "tickets"]
-    # Email Ministry leaders (#1622): one command for the review and its
-    # Apply, as users import-leaders; full scope and not fresh-gated, as the
-    # page's review dialog asks for no recent sign-in, but --confirm prompts
-    # (--yes answers it), as every other command that sends mail does.
-    emails = entries["users email-leaders"]
-    assert emails["scope"] == "full" and emails["changes_state"]
-    assert emails["prompts"] and not emails["fresh_gated"]
-    assert emails["audit_event"] == "admin_cmd_users_email_leaders"
-    assert emails["result_fields"] == [
-        "mode",
-        "note",
-        "emailed",
-        "skipped",
-        "remaining",
-        "preview",
-        "created",
-        "request_id",
-        "recipient_count",
-    ]
-    assert {"--preview", "--confirm", "--all", "--email", "--token"} <= {
-        option["name"] for option in emails["options"]
-    }
     # The review changes nothing; its --names export records this (#817).
     assert not review["prompts"] and not review["changes_state"]
     assert review["audit_event"] == "admin_cmd_export_family_test_names"
@@ -455,64 +377,13 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert listed["result_fields"] == ["campaign_id", "version", "reports", "deleted"]
     options = {option["name"]: option for option in listed["options"]}
     assert not options["--campaign"]["required"]
-    # The hosted file library (PR 10): any session, and no event, as the
-    # page's GET.
-    library = entries["files list"]
-    assert library["scope"] == "read_only" and not library["changes_state"]
-    assert library["audit_event"] is None and not library["prompts"]
-    assert library["result_fields"] == [
-        "count",
-        "total_bytes",
-        "max_files",
-        "max_bytes",
-        "files",
-    ]
-    # The page's row actions (PR 10): full scope, as the page's POST; no
-    # recent sign-in on the page, so not fresh-gated; only a deletion asks.
-    removal = entries["files delete"]
-    assert removal["scope"] == "full" and removal["changes_state"]
-    assert removal["prompts"] and not removal["fresh_gated"]
-    assert not removal["request_key"] and not removal["expected_version"]
-    assert removal["audit_event"] == "admin_cmd_files_delete"
-    assert removal["arguments"] == ["FILE_ID"]
-    assert removal["result_fields"] == ["deleted", "already_deleted"]
-    renaming = entries["files rename"]
-    assert renaming["scope"] == "full" and renaming["changes_state"]
-    assert not renaming["prompts"] and not renaming["fresh_gated"]
-    assert renaming["audit_event"] == "admin_cmd_files_rename"
-    assert renaming["arguments"] == ["FILE_ID"]
-    options = {option["name"]: option for option in renaming["options"]}
-    assert options["--slug"]["required"]
-    assert renaming["result_fields"] == ["changed", "file"]
     for name in reads:
         # Read-only status: any session, no state change, the page's event.
         assert entries[name]["scope"] == "read_only", name
         assert not entries[name]["changes_state"], name
         assert entries[name]["watch"] == (
-            name in {"task show", "mail queue", "go-live progress", "system health"}
+            name in {"task show", "mail queue", "go-live progress"}
         )
-    assert entries["status"]["audit_event"] == "dashboard_viewed"
-    for name in ("users list", "users preview-upgrade"):
-        # Passive reads any session may run, recording the page's view.
-        entry = entries[name]
-        assert entry["scope"] == "read_only" and not entry["changes_state"], name
-        assert entry["audit_event"] == "portal_users_viewed", name
-        assert not entry["watch"] and not entry["prompts"], name
-    # The Users page's changes (#952 slice 5): a full-scope preview that
-    # changes nothing, and a confirm that records its own event.
-    preview, confirmed = entries["users preview"], entries["users confirm"]
-    assert preview["scope"] == confirmed["scope"] == "full"
-    assert not preview["changes_state"] and preview["audit_event"] is None
-    assert confirmed["changes_state"]
-    assert confirmed["audit_event"] == "admin_cmd_users_confirm"
-    assert preview["result_fields"][-1] == "preview"
-    assert entries["users list"]["result_fields"] == [
-        "form",
-        "version",
-        "sort",
-        "users",
-    ]
-    assert entries["users preview-upgrade"]["result_fields"][0] == "administrators"
     assert entries["task list"]["audit_event"] == "background_viewed"
     assert entries["send history"]["audit_event"] == "delivery_viewed"
     # The pages record no view event, so neither do these reads.
@@ -521,55 +392,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         campaign = {option["name"] for option in entries[name]["options"]}
         assert "--campaign" in campaign, name
     assert entries["task show"]["arguments"] == ["TASK_ID"]
-    assert entries["system health"]["audit_event"] == "system_health_viewed"
-    # Take a backup now: full scope, keyed, fresh-gated, always asks.
-    backup = entries["system backup-now"]
-    assert backup["scope"] == "full" and backup["changes_state"]
-    assert backup["fresh_gated"] and backup["prompts"] and backup["request_key"]
-    assert backup["audit_event"] == "admin_cmd_system_backup_now"
-    assert backup["result_fields"] == ["request_id", "created", "status", "created_at"]
-    # Turn off debug logging: the same shape, with the switch it set.
-    debug = entries["system debug-off"]
-    assert debug["scope"] == "full" and debug["changes_state"]
-    assert debug["fresh_gated"] and debug["prompts"] and debug["request_key"]
-    assert debug["audit_event"] == "admin_cmd_system_debug_off"
-    assert debug["result_fields"] == ["switch_id", "created", "set_at", "active"]
-    # Accept this change once: a preview that changes and records nothing,
-    # then its token's confirmation, fresh-gated and always asking.
-    review = entries["system refresh-accept-preview"]
-    assert review["scope"] == "full" and not review["changes_state"]
-    assert review["audit_event"] is None and not review["prompts"]
-    assert review["result_fields"] == [
-        "attempt_id",
-        "refused_at",
-        "counts",
-        "examples",
-        "preview",
-    ]
-    accept = entries["system refresh-accept"]
-    assert accept["scope"] == "full" and accept["changes_state"]
-    assert accept["fresh_gated"] and accept["prompts"]
-    assert not accept["request_key"]
-    assert accept["audit_event"] == "admin_cmd_system_refresh_accept"
-    assert {option["name"]: option for option in accept["options"]}["--token"][
-        "required"
-    ]
-    assert accept["result_fields"] == [
-        "acceptance_id",
-        "created",
-        "created_at",
-        "expires_at",
-        "live",
-        "task_root_id",
-    ]
-    # Allow debug logging again: keyed by the switch it clears (--switch),
-    # not a request key.
-    allow = entries["system debug-allow"]
-    assert allow["scope"] == "full" and allow["changes_state"]
-    assert allow["fresh_gated"] and allow["prompts"] and not allow["request_key"]
-    assert allow["audit_event"] == "admin_cmd_system_debug_allow"
-    assert allow["result_fields"] == ["switch_id", "created", "cleared_at"]
-    assert {option["name"] for option in allow["options"]} >= {"--switch"}
     # Clear the halt (ADM-13 PR 4a): a preview that asks for a mailbox check
     # and records no audit event, then its token's confirmation, which
     # always asks. Neither needs a recent sign-in (#1547).
@@ -596,7 +418,7 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "required"
     ]
     assert clear["result_fields"] == ["clear_id", "halt_id", "created", "created_at"]
-    for name in ("mail queue", "go-live progress", "system health"):
+    for name in ("mail queue", "go-live progress"):
         watch = {option["name"] for option in entries[name]["options"]}
         assert {"--watch", "--timeout"} <= watch, name
     states = {option["name"]: option for option in entries["task list"]["options"]}
@@ -1021,10 +843,6 @@ def test_every_state_change_has_a_registered_described_event():
         if (entry["audit_event"] or "").startswith("admin_cmd_")
     ]
     assert events == [
-        "admin_cmd_system_backup_now",
-        "admin_cmd_system_debug_off",
-        "admin_cmd_system_refresh_accept",
-        "admin_cmd_system_debug_allow",
         "admin_cmd_system_mail_clear",
         "admin_cmd_schedule_confirm",
         "admin_cmd_config_request_cancel",
@@ -1041,9 +859,6 @@ def test_every_state_change_has_a_registered_described_event():
         # send rest-confirm: the Mail queue's Send to the rest (#2546).
         "admin_cmd_send_rest_confirm",
         "admin_cmd_content_confirm",
-        "admin_cmd_files_delete",
-        "admin_cmd_files_rename",
-        "admin_cmd_parish_confirm",
         "admin_cmd_workgroup_confirm",
         "admin_cmd_campaign_confirm",
         # campaign create: Create the campaign's Apply (#1899).
@@ -1081,10 +896,6 @@ def test_every_state_change_has_a_registered_described_event():
         # the Family's value anyway (#1434).
         "admin_cmd_census_edit",
         "admin_cmd_census_resolve_conflict",
-        "admin_cmd_users_confirm",
-        "admin_cmd_users_import_leaders",
-        "admin_cmd_users_email_leaders",
-        "admin_cmd_events_acknowledge",
         # The Ministry follow-up queue's Save and bulk outcome (PR 11a).
         "admin_cmd_followup_update",
         "admin_cmd_followup_bulk",
@@ -1092,17 +903,6 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_history_confirm",
         "admin_cmd_history_remove",
         "admin_cmd_artwork_remove",
-        # Parish logos' upload review and Apply (#1865).
-        "admin_cmd_branding_preview",
-        "admin_cmd_branding_confirm",
-        "admin_cmd_integration_confirm",
-        "admin_cmd_integration_backup_probe",
-        "admin_cmd_integration_dismiss",
-        "admin_cmd_integration_key_finish_switching",
-        "admin_cmd_integration_key_replace",
-        "admin_cmd_integration_backup_key_confirm",
-        # integration backup-key confirm-opened (#2637).
-        "admin_cmd_integration_backup_key_confirm_opened",
         # The roster tick and information follow-up (PR 11b).
         "admin_cmd_followup_roster_entered",
         "admin_cmd_followup_roster_bulk",
@@ -1180,7 +980,6 @@ def test_commands_needs_no_database_and_prints_one_document():
             "x",
             "--session-stdin",
         ],
-        ["status", "--watch", "2", "--config", "x", "--session-stdin"],
         # --timeout belongs to --watch; alone it is refused, not ignored.
         ["send", "progress", "--timeout", "60", "--config", "x", "--session-stdin"],
         ["task", "list", "--state", "done", "--config", "x", "--session-stdin"],
@@ -1225,17 +1024,6 @@ def test_commands_needs_no_database_and_prints_one_document():
         ["config", "request", "--config", "x", "--session-stdin"],
         ["config", "request", "show", "601", "--config", "x", "--session-stdin"],
         ["config", "request", "show", "--config", "x", "--session-stdin"],
-        # users email-leaders needs --preview or --confirm, not both (#1622).
-        ["users", "email-leaders", "--config", "x", "--session-stdin"],
-        [
-            "users",
-            "email-leaders",
-            "--preview",
-            "--confirm",
-            "--config",
-            "x",
-            "--session-stdin",
-        ],
         # Renamed ``report limitations`` with no alias (#970).
         ["report", "talents", "--config", "x", "--session-stdin"],
     ],

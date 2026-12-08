@@ -160,8 +160,12 @@ def sealed_secret_request(
     ).first()
     if session is None:
         raise PermissionError("Access is unavailable.")
+    # The page's own Save with a key posted through ``pk-admin post`` arrives
+    # as the dispatcher's request, which carries its automation caller: the
+    # caller, not the request, says which channel it came through (#2779).
+    caller = as_caller(request)
     automation_session_id = (
-        request.automation_session_id if is_automation(request) else None
+        caller.automation_session_id if is_automation(caller) else None
     )
 
     def admit():

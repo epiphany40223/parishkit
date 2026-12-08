@@ -350,10 +350,15 @@ PERSONAL_DATA = {
 # "Command-line confirmation"), by page and form id, for those whose markup
 # does not mark them yet. A review dialog's Apply form ({% reviewapply %})
 # and the chosen-Family test's Send carry the mark (``data-pk-confirm``)
-# themselves. The seam still refuses any privileged action without --yes
-# (``sign_in_instant``).
+# themselves; a destructive confirmation dialog marks the form it confirms
+# (components/confirm-dialog.html, ``confirm_form_attribute``), and a
+# table row's own Delete form is marked by table_actions. The seam still
+# refuses any privileged action without --yes (``sign_in_instant``).
 CONFIRM = {
     ("delivery_control", "confirm"): "privileged",
+    # Accept this change once's confirmation, answered in place: privileged
+    # (fresh-gated), with the page's tick box.
+    ("system_health", "accept_confirm"): "privileged",
 }
 
 MARKUP = Markup(
@@ -362,9 +367,12 @@ MARKUP = Markup(
     unavailable_class="disabled-control",
     prerequisite_attributes=frozenset({"data-missing-hint"}),
     show_when_attribute="data-show-when",
-    live_attributes=frozenset(
-        {"data-live-url", "data-refresh-url", "data-reread-every"}
-    ),
+    # Server-side work running (#2830): a status region draws
+    # data-live-running only while a task, export, change, key change, send
+    # or go-live step moves by itself, never while it waits for the
+    # Administrator or a page merely re-reads itself on a timer, so a
+    # --watch ends as soon as nothing runs.
+    live_attributes=frozenset({"data-live-running"}),
     # The spec's "Markers": the existing notice classes give the levels
     # (besides role="alert" and role="status", which the extractor reads
     # anyway), and base.html draws components/errors.html's summary with
@@ -377,6 +385,13 @@ MARKUP = Markup(
         "notice": "warning",
     },
     error_summary_attribute="data-error-summary",
+    # A filter form's Clear filters (components/filter-actions.html) sends
+    # only the kept fields, as ui-v1.js's clearedFields does: hidden fields
+    # not marked data-filter and controls marked data-view (#2779).
+    confirm_form_attribute="data-confirm-form",
+    clear_attribute="data-clear-filters",
+    filter_attribute="data-filter",
+    view_attribute="data-view",
     # An Apply answered in place with 200 after its change committed (Update
     # ParishSoft's run queued, System health's actions, Sent mail's bulk
     # actions, Email Ministry leaders) marks a line of its answer, so its
@@ -885,7 +900,7 @@ class StewardshipAdapter(SessionAdapter):
         a textarea for Google Workspace's service-account JSON, so it is
         declared here rather than read from its type), and the Backup
         encryption key change's public key and proof code. The host
-        wrapper's ``secret_row`` names the same tags and limits (a test
+        wrapper's ``secret_field_row`` names the same tags and limits (a test
         keeps them equal).
         """
         from .accounts import backup_key, key_files

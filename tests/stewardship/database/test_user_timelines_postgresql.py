@@ -5,11 +5,10 @@ accounts of the address and their audit records (through
 ``audit_event_actor_time``, frozen migration 0152), and the emails meant for
 the address through Sent mail's Administrator-only read (0116). These tests
 check what the page shows, who may open it, its audit, its filters and
-paging, the Users page's links, ``pk-admin users timeline``, the index the
-actor read uses and the frozen file's closing check.
+paging, the Users page's links, the index the actor read uses and the
+frozen file's closing check.
 """
 
-import re
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -17,10 +16,8 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 from django.test.utils import CaptureQueriesContext
 
-from parishkit.stewardship import admin_cli
 from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts.policy_models import PortalUser
-from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.accounts.user_timelines import (
     audit_records,
     timeline_sentence,
@@ -30,7 +27,6 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from ..policy_factory import user
 from .admin_cli_helpers.status import admin, one, views  # noqa: F401
 from .auth_builders import signed_in
-from .automation_builders import paired
 from .campaign_builders import change
 from .response_builders import activate_response_service
 from .test_sent_mail_postgresql import family_message
@@ -300,78 +296,3 @@ def test_the_file_runs_again_harmlessly():
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(FROZEN)
         transaction.set_rollback(True)
-
-
-def test_users_timeline_prints_the_page(admin, google):  # noqa: F811
-    """The page's summary and lines; filters as the page's; audited by id."""
-    store = admin.service.store
-    convert(store)
-    add_rules(store, user(SECOND, role="ministry_leader", name="Second, Sam"))
-    record = user_id(store, SECOND)
-    update(store, record, {"role": "staff"})
-    # A page view by the user's account, listed only under views (#2006).
-    portal = PortalUser.objects.create(
-        email=SECOND, google_subject="synthetic-cli", verified_at=database_now()
-    )
-    AuditEvent.objects.create(event_type="dashboard_viewed", actor_id=portal.pk)
-    opened = timeline_sentence("dashboard_viewed")
-    _, secret, _ = paired(admin.service, scope="read-only")
-    before = views("user_timeline_viewed")
-    code, document = one(admin, "users", "timeline", "--user", record, secret=secret)
-    assert code == 0 and document["ok"], document
-    result = document["result"]
-    assert set(result) == set(admin_cli.BY_NAME["users timeline"].result_fields)
-    assert result["user"]["email"] == SECOND and result["user"]["role"] == "staff"
-    assert result["kind"] == "all"
-    assert [line["what"] for line in result["lines"]] == [
-        "Role changed",
-        "Became a user",
-    ]
-    assert result["summary"]["last_sign_in"] is None
-    assert views("user_timeline_viewed") == before + 1
-    code, document = one(
-        admin,
-        "users",
-        "timeline",
-        "--user",
-        record,
-        "--kind",
-        "sessions",
-        secret=secret,
-    )
-    assert code == 0 and document["result"]["lines"] == [], document
-    assert opened not in [line["what"] for line in result["lines"]]
-    # Pages viewed, as on the page (#2006).
-    code, document = one(
-        admin, "users", "timeline", "--user", record, "--kind", "views", secret=secret
-    )
-    assert code == 0 and document["result"]["kind"] == "views", document
-    assert [line["what"] for line in document["result"]["lines"]] == [opened]
-    # --from and --to narrow a chosen kind too.
-    for options in (("--from", "2099-01-01"), ("--to", "2000-01-01")):
-        code, document = one(
-            admin,
-            "users",
-            "timeline",
-            "--user",
-            record,
-            "--kind",
-            "views",
-            *options,
-            "--zone",
-            "UTC",
-            secret=secret,
-        )
-        assert code == 0 and document["result"]["lines"] == [], document
-    # An unknown kind, or a day without a zone, is refused before reading.
-    for options in (("--kind", "pages"), ("--from", "2026-10-01")):
-        code, document = one(
-            admin, "users", "timeline", "--user", record, *options, secret=secret
-        )
-        assert code == 1 and document["error"]["code"] == "invalid", document
-    code, document = one(
-        admin, "users", "timeline", "--user", str(uuid4()), secret=secret
-    )
-    assert code == 1 and document["error"]["code"] == "not_available", document
-    assert views("user_timeline_viewed") == before + 5
-    assert re.fullmatch(r"[0-9a-f-]{36}", record)

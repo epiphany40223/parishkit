@@ -677,9 +677,7 @@ def review_change(service, configuration, actor, text):
     ``before`` is the fingerprint of the key in use (None when it is not
     known yet), ``after`` the proved key's and ``token`` the signed preview
     the confirmation takes. The resulting configuration is built first, so
-    a change the configuration refuses is refused here. The page's review
-    and ``pk-admin integration backup-key preview`` both call this, so they
-    cannot drift.
+    a change the configuration refuses is refused here.
     """
     record = configured_key(configuration)
     patch = _patch(configuration, record, text)
@@ -772,6 +770,9 @@ def backup_key_page(request, service, actor):
             salt=SALT,
             current_scope=lambda service: (editable_configuration(service), None),
             privileged=True,
+            # Replacing the backup key is a policy change (admin-automation
+            # spec, "Notifications").
+            policy_change=True,
         )
     if action == "challenge":
         allowed = {"action", "csrfmiddlewaretoken", "public_key"}

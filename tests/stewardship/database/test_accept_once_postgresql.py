@@ -1,5 +1,4 @@
-"""Accept this change once on System health, and ``pk-admin system
-refresh-accept-preview`` with ``system refresh-accept`` (ADM-13 PR 5b, #530).
+"""Accept this change once on System health (ADM-13 PR 5b, #530).
 
 The control appears while the ParishSoft refresh panel shows a refused large
 change. Preview (every recorded count, counts only), then the tick box and
@@ -9,8 +8,8 @@ a refusal that changed since the preview ("no longer the newest") is
 answered as "This changed since you looked"; an empty load and a lapsed
 acceptance grey the button with their reasons. Confirming records
 ``source_drop_accepted`` naming the acceptance and asks for a full refresh.
-The commands do the same on the restricted web login, bound to the
-automation command session.
+``pk-admin post system_health`` does the same on the restricted web login
+(#2780).
 
 The refusal itself is seeded as the schema owner with the guards off
 (``unguarded``): the worker's side of recording one is 5a's
@@ -19,7 +18,7 @@ The refusal itself is seeded as the schema owner with the guards off
 
 import re
 from datetime import timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from django.db import connection, transaction
@@ -49,7 +48,7 @@ from parishkit.stewardship.source.refresh_models import (
 from ..log_samples import sample as log_sample
 from ..policy_factory import address
 from ..test_source_corpus import source
-from .admin_cli_helpers.sample import runner
+from .admin_cli_helpers.generic import generic, out, with_action
 from .auth_builders import signed_in, stale_sign_in, unguarded
 from .automation_builders import paired
 from .campaign_builders import change
@@ -566,109 +565,72 @@ def test_a_lapsed_acceptance_offers_refresh_now(parish, google):
     assert post(browser, action="accept_preview").status_code == 409
 
 
-@pytest.fixture
-def admin(parish, google, monkeypatch):
-    """Commands over the authentication service the page runs on."""
-    return runner(parish, monkeypatch)
-
-
-def test_a_change_is_accepted_from_the_command_line(admin):
-    """The preview prints counts and the binding; the confirmation prompts
-    with the page's tick box, records both events and asks for a refresh."""
+def test_a_change_is_accepted_through_get_and_post(
+    parish, google, monkeypatch, tmp_path
+):
+    """``pk-admin post system_health``: the preview needs no --yes and its
+    in-place answer offers the confirmation with the binding; posting it
+    with the tick box records the acceptance, its events and a refresh, and
+    acknowledges the refusal's critical problem; the same confirmation
+    again returns the first acceptance (#2780)."""
     attempt = refusal()
     entry = raised(attempt)
-    _, secret, row = paired(admin.service)
-    code, document, _ = admin("system", "refresh-accept-preview", secret=secret)
-    assert code == 0, document
-    result = document["result"]
-    assert result["attempt_id"] == str(attempt.pk)
-    assert {count["measure"] for count in result["counts"]} == {
-        "family",
-        "member",
-        "email_eligible_families",
-    }
-    token = result["preview"]["token"]
-    assert not count("admin_cmd_system_refresh_accept")
-
-    # Without a "yes", nothing is accepted; the prompt shows the tick box.
-    code, refused, errors = admin(
-        "system", "refresh-accept", "--token", token, secret=secret, answer=b"no\n"
+    run = generic(parish, monkeypatch, tmp_path)
+    _, secret, row = paired(parish)
+    code, page, summary = out(run, "get", "system_health", secret=secret)
+    assert code == 0, summary
+    offer = with_action(page, "accept_preview")
+    assert offer["available"] and offer["confirm"] is None
+    code, review, summary = out(
+        run,
+        "post",
+        "--from",
+        run.save(page, "health"),
+        "--form",
+        offer["id"],
+        secret=secret,
     )
-    assert code == 4 and refused["error"]["code"] == "confirmation_required"
-    assert "I checked this in ParishSoft, and the change is real." in errors
-    assert "family: 1084 before, 612 after" in errors
+    assert code == 0, summary
+    assert review["outcome"]["result"] == "none"
     assert not SourceDropAcceptance.objects.exists()
-
-    code, document, _ = admin(
-        "system", "refresh-accept", "--token", token, secret=secret, answer=b"yes\n"
-    )
-    assert code == 0, document
-    result = document["result"]
+    accept = with_action(review, "accept_confirm")
+    assert accept["hidden"]["token"]
+    assert [field["name"] for field in accept["fields"]] == ["checked"]
+    saved = run.save(review, "accept-review")
+    argv = ("post", "--from", saved, "--form", accept["id"], "checked=yes")
+    # Privileged: without --yes nothing is sent (exit 4).
+    assert accept["confirm"] == "privileged"
+    code, _, summary = out(run, *argv, secret=secret)
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
+    assert not SourceDropAcceptance.objects.exists()
+    code, _, summary = out(run, *argv, "--yes", secret=secret)
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
     acceptance = SourceDropAcceptance.objects.get()
-    assert result["acceptance_id"] == str(acceptance.pk)
-    assert result["created"] is True and result["live"] is True
-    assert UUID(result["task_root_id"])
+    assert acceptance.attempt_id == attempt.pk
     assert acceptance.actor_id == row.principal_id
-    assert (
-        count("source_drop_accepted") == count("admin_cmd_system_refresh_accept") == 1
-    )
-    [event] = AuditEvent.objects.filter(event_type="admin_cmd_system_refresh_accept")
-    assert event.actor_id == row.principal_id and event.subject_id == row.pk
+    assert count("source_drop_accepted") == 1
+    command = SourceRefreshCommand.objects.get(pk=acceptance.pk)
+    assert (command.cause, command.kind) == ("manual", "full")
     # The refusal's critical problem is acknowledged, as the page does.
     assert acknowledged() == {entry.pk}
     [event] = AuditEvent.objects.filter(event_type="critical_events_acknowledged")
     assert event.actor_id == row.principal_id and event.subject_id == acceptance.pk
-
-    # The same token again returns the first acceptance.
-    code, document, _ = admin(
-        "system", "refresh-accept", "--token", token, "--yes", secret=secret
-    )
-    assert code == 0 and document["result"]["created"] is False
+    # The same confirmation again returns the first acceptance.
+    code, _, summary = out(run, *argv, "--yes", secret=secret)
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
     assert SourceDropAcceptance.objects.count() == 1
-    # A preview now is refused: this refusal is accepted already.
-    code, refused, _ = admin("system", "refresh-accept-preview", secret=secret)
-    assert code == 1 and refused["error"]["code"] == "stale_version"
+    assert count("source_drop_accepted") == 1
+    # A read-only session may not post it.
+    _, reader, _ = paired(parish, scope="read-only")
+    code, _, summary = out(run, *argv, "--yes", secret=reader)
+    assert code == 1 and summary["error"]["code"] == "denied"
 
 
-def test_a_command_line_refresh_failure_still_reports_the_acceptance(
-    admin, monkeypatch
-):
-    """Exit 0 with the acceptance and a null refresh, not an error."""
-    from parishkit.stewardship.accounts import refresh_views
-
-    def broken(*args, **values):
-        """The refresh request fails after the acceptance committed."""
-        raise RuntimeError("PRIVATE")
-
-    monkeypatch.setattr(refresh_views, "request_manual_refresh", broken)
-    refusal()
-    _, secret, _ = paired(admin.service)
-    _, document, _ = admin("system", "refresh-accept-preview", secret=secret)
-    token = document["result"]["preview"]["token"]
-    code, document, _ = admin(
-        "system", "refresh-accept", "--token", token, "--yes", secret=secret
-    )
-    assert code == 0, document
-    assert document["result"]["created"] is True
-    assert document["result"]["task_root_id"] is None
-    assert SourceDropAcceptance.objects.count() == 1
-
-
-def test_a_read_only_session_cannot_accept(admin):
-    """Accepting needs a full-scope session, as every change does."""
-    refusal()
-    _, reader, _ = paired(admin.service, scope="read-only")
-    code, refused, _ = admin("system", "refresh-accept-preview", secret=reader)
-    assert code != 0 and refused["error"]["code"] in {"denied", "scope_required"}
-    assert not SourceDropAcceptance.objects.exists()
-
-
-def test_the_preview_lists_example_families_and_the_command_only_their_duids(
-    admin,
+def test_the_preview_lists_example_families_until_the_change_is_accepted(
+    parish, google
 ):
     """PR 5c: the page's preview names the examples under the failing count;
-    the command prints their DUIDs without names; once the change is
-    accepted, neither shows them any more."""
+    once the change is accepted, it no longer shows them."""
     attempt = refusal()
     with_examples(attempt)
     browser, _ = signed_in()
@@ -678,19 +640,10 @@ def test_the_preview_lists_example_families_and_the_command_only_their_duids(
     assert '<td>Synthetic, Ann &amp; Bob</td><td class="numeric">4101</td>' in region
     assert '<td>Sample, Carol</td><td class="numeric">4102</td>' in region
     assert "No example Families are available for this count." in body
-
-    _, secret, _ = paired(admin.service)
-    code, document, errors = admin("system", "refresh-accept-preview", secret=secret)
-    assert code == 0, document
-    assert document["result"]["examples"] == {"family": [4101, 4102]}
-    for name in ("Synthetic", "Sample"):
-        assert name not in str(document) and name not in errors
-    token = document["result"]["preview"]["token"]
-    code, document, errors = admin(
-        "system", "refresh-accept", "--token", token, secret=secret, answer=b"yes\n"
+    confirmed = post(
+        browser, action="accept_confirm", token=token_of(body), checked="yes"
     )
-    assert code == 0, document
-    assert "Synthetic" not in str(document) and "Synthetic" not in errors
+    assert confirmed.status_code == 200, confirmed.content.decode()
     # Decided: the examples are no longer shown, and housekeeping may go.
     from parishkit.stewardship.source.drop_examples import shown_examples
 

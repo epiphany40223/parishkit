@@ -621,8 +621,8 @@ The session file lives on the host, never in a container:
   wrapper lists them, until #2780; the generic verbs never prompt, see
   [command-line confirmation](#command-line-confirmation)); otherwise it
   closes input after the preamble, so an interactive run never waits on a
-  terminal nobody is typing into. A secret given with `--secret`,
-  `--secret-file` or `--secret-stdin`, and a file given with `FIELD=@PATH`,
+  terminal nobody is typing into. A secret given with `--secret`, and a
+  file given with `FIELD=@PATH`,
   travel each as one tagged base64 line right after the preamble (see
   [secret replacement](#secret-replacement) and
   [uploads and downloads](#uploads-and-downloads)). For the generic verbs
@@ -1019,10 +1019,15 @@ Confirm Production and Cancel go-live (the pre-start withdrawal) record the
 Portal users' high-impact changes, Integration settings' Slack changes and
 removals, Finish switching to the new key, a key replacement and the backup
 key change record the `policy_change` notice and observe
-`automation_policy_change`. Where a per-page command recorded them in its
-own code rather than through the page's service (a `record` hook the page
-does not pass), #2779 moves the recording into the page's path for an
-automation caller before #2780 removes the command.
+`automation_policy_change`. The page's path records them for an automation
+caller whatever the channel that sends it (#2779): `confirm_intent`'s
+`policy_change` (the Users page and a row's Delete, for a change that
+grants, demotes or deletes an Administrator, read from the recorded
+request's base and patch; an integration settings page's Apply, for
+Slack; Finish switching; the backup key change) and `save_credential`,
+for every key replacement, each call `sessions.record_policy_change` in
+the change's own transaction, once per invocation. No option of the
+command line can leave it out, and a web caller records nothing.
 
 ### High-impact changes
 
@@ -1198,9 +1203,25 @@ unchanged, until #2780. In Stewardship:
   change's challenge, by the name `challenge`.
 - A `<time>` element gives its `datetime` (UTC ISO 8601), never the
   browser-local text the page's script would show.
-- `live` is true while a live status region has not settled or the page
-  re-reads itself on a timer
-  ([pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves)).
+- `live` is true while server-side work the page follows is running: a
+  status region marks itself `data-live-running` only while a task, export,
+  configuration change, key change, off-site check, send, campaign load or
+  hold, figures being prepared, setup's last steps or a go-live step moves
+  by itself, and System health while a Take a backup now request is
+  waiting, held or running or a full refresh runs (#2830). A page that
+  waits for the Administrator (a go-live step's failure, a step ready to
+  confirm, a Production activation scheduled for its time) or only
+  re-reads itself ([pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves):
+  a list's timed re-read, a table region's redraw) is not live, though its
+  page keeps updating itself in a browser.
+- A filter form's Clear filters (the shared `filter-actions.html`) is
+  named `filters=clear` and marked as clearing (`data-clear-filters`), so
+  its form lists `kept` (its hidden fields not marked `data-filter` and
+  its fields marked `data-view`, what `ui-v1.js` sends for Clear) and the
+  submitter says `clears`. `get --from FILE --form table-filters --submit
+  filters=clear` sends only those fields, as the page's script does;
+  without `--submit`, Apply filters, the one submitter that sends the
+  form's values, is the default.
 - A form's `id` is the form's own `id`, else its hidden `action` value
   (as on Pause and resume mail); #2779 adds an `id` wherever neither is
   stable, and the guard test refuses a page with two forms of one id.
@@ -1343,7 +1364,9 @@ not and never extends the sign-in. The interval's maximum keeps every read
 well inside the command session's 60-minute idle limit. A watch stops
 when:
 
-- the page no longer updates itself (`live` false; exit 0);
+- no work the page follows is running any more (`live` false; exit 0),
+  which a page waiting for the Administrator, or one that only re-reads
+  itself, shows at its first read;
 - `--timeout` passes (default and maximum three hours, matching the
   progress pages' give-up limit; exit 7, `watch_timeout`, with the last
   document). The process log's `task_timed_out` WARNING
@@ -1750,10 +1773,11 @@ command line (decision 15) through the same views, validation, sealing,
 confirmation and audit as the portal, and the same
 [credential installer protocol](../../../guides/stewardship-credential-installers.md),
 unchanged. The database and `sign_in_instant` side below is built (PR 5a),
-and so are the deprecated `integration key replace` and backup key
-commands and the wrapper's secret input
-([#463](https://github.com/epiphany40223/parishkit/issues/463)), which keep
-working until #2780.
+and so is the wrapper's secret input
+([#463](https://github.com/epiphany40223/parishkit/issues/463)), which
+`post --secret` uses; the per-page commands that first used it
+(`integration key replace` and the `integration backup-key` steps) are
+retired (#2779).
 
 - **Through `post`.** A field whose value the wrapper must read itself (the
   integration key on Integration settings, and the public key and proof
@@ -1763,11 +1787,10 @@ working until #2780.
   2, and refuses `--secret` for any other field. The wrapper reads the
   value exactly as the bullets below say (the path and descriptor checks,
   the terminal handling, the limits, the tagged line and the public key's
-  `PRIVATE KEY` refusal), with its `secret_field_row` table keyed by field
-  instead of by command (#2779). There is no prompt, so a piped value
-  needs no `--yes` of its own; the form's own `--yes` rule applies. The
-  bullets name the deprecated commands' options; each rule applies to
-  `--secret` the same way.
+  `PRIVATE KEY` refusal), with its `secret_field_row` table keyed by field.
+  There is no prompt, so a piped value needs no `--yes` of its own; the
+  form's own `--yes` rule applies. Below, "a key file" is `--secret
+  FIELD=PATH` and "standard input" is `--secret FIELD=-`.
 - **The fields.** All three are on `integration_settings`: `candidate`
   (the integration key; `pk-admin-secret/1`, 128 KiB; a password input for
   most targets but a textarea for Google Workspace's JSON), `public_key`
@@ -1780,27 +1803,20 @@ working until #2780.
   test keeps the two tables equal). A value may be one byte over its limit,
   so the page refuses a longer one in its own words; a value that is not
   UTF-8 is `invalid` (exit 1), never quoted.
-- **Which commands.** The wrapper's `secret_row` table names, for each
-  command that takes a value it reads itself, the file option, the
-  standard input option, the line's tag and the page's limit:
-  `integration key replace` (`--secret-file`, `--secret-stdin`,
-  `pk-admin-secret/1`, 128 KiB), `integration backup-key challenge`
-  (`--public-key-file` only, `pk-admin-public-key/1`,
-  `backup_key.MAX_KEY_TEXT`, 16,384 bytes, #2548: not the 4,096-character
-  key limit itself, so a private key, even as bare base64, arrives whole
-  and the command's parser names it first, in the order of the operations
-  specification's
-  [admitted public keys](../operations/spec.md#admitted-public-keys)) and
-  `integration backup-key preview` (`--code-file`, `--code-stdin`,
-  `pk-admin-proof/1`, 200 bytes; the page's field limit,
-  `backup_key.MAX_FIELD`). It accepts each option only for its command,
-  only once, and never with a `-` input: standard input then carries the
-  value. In the command line the container sees, `--X-file PATH` becomes
-  `--X-stdin`, so the path never reaches it either; `--public-key-stdin` is
-  the container's alone and refused from the operator. The rest of this
-  section says "key" for any of the three values; a piped value needs
-  `--yes` only for a command that prompts.
-- **Reading a secret file.** `--secret-file PATH` first refuses a path that
+- **One value, once.** The wrapper takes one `--secret` per invocation,
+  only with `post`, and never with a `-` input of another field: standard
+  input then carries the value. The public key is read from a file only
+  (at most `backup_key.MAX_KEY_TEXT`, 16,384 bytes, #2548: not the
+  4,096-character key limit itself, so a private key, even as bare
+  base64, arrives whole and the command's parser names it first, in the
+  order of the operations specification's
+  [admitted public keys](../operations/spec.md#admitted-public-keys)).
+  The retired commands' `--secret-file`, `--secret-stdin`,
+  `--public-key-file`, `--code-file` and `--code-stdin` are refused (exit
+  2) with a pointer to `post --secret`, and the container's own
+  `--public-key-stdin` is refused from the operator. The rest of this
+  section says "key" for any of the three values.
+- **Reading a secret file.** A key file (`--secret FIELD=PATH`) first refuses a path that
   is a symbolic link or not a regular file (`test -L`, `test -f` and not
   `test -p`), so opening a FIFO cannot block, then opens the file once
   (`command exec 3<"$path"`, so a failed open is a refusal), checks the open
@@ -1816,11 +1832,11 @@ working until #2780.
   keep private. The wrapper reads GNU `stat` on
   the host and BSD `stat` on developers' machines, as it does for the
   session directory.
-- **Reading standard input.** `--secret-stdin` from a terminal turns echo off
+- **Reading standard input.** `--secret FIELD=-` from a terminal turns echo off
   (refusing with exit 2 if it cannot; restored by the `EXIT` trap on every
   exit path, an interruption's included) and reads until Ctrl-D, so a
   multi-line Google Workspace service-account JSON can be pasted; echo comes
-  back on for the prompt's one answer line. At a terminal the wrapper never
+  back on afterwards. At a terminal the wrapper never
   returns before the key is read to its end: if the command ends first (a
   refusal such as Staff's `denied`, an ended session, the web container or
   docker missing), the operator may still be pasting, and a returned shell
@@ -1842,10 +1858,8 @@ working until #2780.
   never goes into a variable or a file, while the pipes cannot hold a
   key of the page's limit. Canonical-mode terminals bound one input line
   (1024 bytes on macOS, 4096 on Linux), so a Google Workspace JSON key,
-  whose `private_key` line is longer, is given with `--secret-file` on
-  macOS. Piped `--secret-stdin` requires
-  `--yes`, checked before anything is read, because the same input cannot
-  also answer the prompt. The operator guide warns against `echo <key> |`
+  whose `private_key` line is longer, is given as a key file on macOS.
+  The operator guide warns against `echo <key> |`
   and other forms that leave the value in shell history or the process list.
 - **Passing it in.** The wrapper sends the value as one line after the
   preamble, `pk-admin-secret/1 <base64>`, by piping descriptor 3 through
@@ -1880,18 +1894,18 @@ working until #2780.
   page with `--watch` follows staged, testing, installing and acknowledged
   progress, and the page's **Finish switching to the new key** review
   dialog (#1568) is a form like any other. A failed or expired change
-  leaves the old key installed, as on the page. The deprecated `integration
-  key replace`, `integration key status`, `integration key
-  finish-switching-preview`, `integration key finish-switching` and
-  `integration dismiss` commands do the same until #2780.
+  leaves the old key installed, as on the page. Each records the
+  `policy_change` notice ([notifications](#notifications)). The
+  `integration key replace`, `integration key finish-switching-preview`
+  and `integration key finish-switching` commands are retired (#2779).
 - **Backup key.** Three steps, as on the page, each a `post` of the form
   the previous step's response offers: the challenge step takes the PEM
   public key `openssl` wrote and returns the proof-of-possession challenge
   with the page's fixed `openssl` commands; the preview step submits the
   proof; and the confirm step, with `--yes`, makes the same configuration
   request and `backup_key_replaced` security event as the page (the
-  deprecated `integration backup-key challenge`, `preview` and `confirm`
-  until #2780).
+  retired `integration backup-key challenge`, `preview` and `confirm`
+  did the same).
   The paths are host paths the container cannot read: the wrapper reads the
   public key file and the proof code (file or terminal) exactly as it reads a
   secret, and sends each after the preamble on its own tagged base64 line,
@@ -1978,7 +1992,15 @@ form needs `--yes` when it:
 - confirms a destructive action the page asks about in its confirmation
   dialog first
   ([row actions and confirmation](../ui-conventions/spec.md#row-actions-and-confirmation)),
-  such as deleting a hosted file.
+  such as deleting a hosted file: the shared confirmation dialog
+  (`components/confirm-dialog.html`) marks the form it names
+  `destructive` unless its accept is plain (a dialog that removes
+  nothing), and a table row's own Delete form (`table_actions`' `post`,
+  the Users page's) carries the same mark;
+- sends email to people outside the Admin portal, which cannot be
+  recalled, from a review or dialog that asks nothing more: Email Ministry
+  leaders' Apply and Report emails' Send now (`destructive`; the dialog's
+  `confirm_kind` marks a plain dialog's form).
 
 The page document marks each such form (`confirm`: `privileged`,
 `irreversible`, `typed`, `acknowledgement` or `destructive`), from the
@@ -2250,18 +2272,25 @@ what it needs to run an Admin view without HTTP:
     reason);
   - a client prerequisite: `data-missing-hint`;
   - a conditional field: `data-show-when`, on the field or an ancestor;
-  - a page or region that updates itself: `data-live-url`,
-    `data-refresh-url` or `data-reread-every`;
+  - a page or region whose server-side work is running:
+    `data-live-running` (#2830; see `live` under
+    [output documents](#output-documents));
   - a `confirm` form: `data-pk-confirm`, which a review answer's Apply
     form (the `reviewapply` tag: `privileged` for an integration, backup
     key, System health or Update ParishSoft change, `irreversible` for
     Start go-live, Confirm Production and Cancel go-live,
     `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
     replacement of an import and a report email that sends after the
-    campaign ends) and the
-    chosen-Family test's Send (`privileged`) carry; the adapter lists the
-    forms that do not carry it yet
+    campaign ends, `destructive` for Email Ministry leaders' Apply), the
+    chosen-Family test's Send (`privileged`) and a table row's own Delete
+    form (`destructive`) carry, and the shared confirmation dialog gives
+    the form it names in `data-confirm-form` (`destructive`, unless its
+    accept is plain; its `confirm_kind`, Report emails' Send now's, wins);
+    the adapter lists the forms that carry none yet
     ([command-line confirmation](#command-line-confirmation));
+  - a filter form's Clear filters: `data-clear-filters`, with
+    `data-filter` on a hidden field that carries a filter and `data-view`
+    on a field that is a view choice;
   - a POST's outcome on the page it answers with: `data-pk-outcome`
     (`saved`), on an Apply that answers in place with 200 once its change
     committed, where the convention below would read `none`: Update
@@ -2675,8 +2704,8 @@ MUST prove:
   records `yes`;
 - **secret replacement:** the wrapper refuses a secret argument, a file with
   group or other permissions or another owner (checked on the open
-  descriptor, so a file swapped after opening is not read), piped
-  `--secret-stdin` without `--yes` (for the deprecated commands), a secret
+  descriptor, so a file swapped after opening is not read), the retired
+  commands' key options, a secret
   field given as `FIELD=VALUE` or `FIELD=@PATH`, and an oversize value, and the command
   refuses an oversize decoded value; terminal input restores echo on every
   exit path (QUIT included, exit 131) and accepts multi-line JSON ending

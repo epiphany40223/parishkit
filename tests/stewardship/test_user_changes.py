@@ -1,6 +1,6 @@
 """The Users page's change builder (#952 slice 5), decided by pure code.
 
-``plan_changes`` turns the page's (and ``users preview``'s) entries into one
+``plan_changes`` turns the page's entries into one
 ``login_rules`` patch with each user's Name and role before and after, or
 refuses with a field and a plain message: a valid, new address, a usable
 Name, one of the three roles, a real change and the last-Administrator
@@ -12,6 +12,7 @@ import pytest
 from parishkit.stewardship.accounts.user_changes import (
     DEFAULT_ROLE,
     UserRefused,
+    high_impact,
     only_administrator,
     plan_changes,
     refuse_own_demotion,
@@ -192,8 +193,51 @@ def test_a_recorded_request_repeats_the_own_administrator_guard():
     refuse_own_demotion(records, allowed, None)
 
 
+def test_high_impact_changes_are_read_from_a_recorded_patch():
+    """Granting, demoting or deleting an Administrator is high impact; a
+    Name change, a lower role change or a new Ministry leader is not, and
+    agrees with ``plan_changes``' own reading."""
+
+    def recorded(entries):
+        """The patch plan_changes records, read back by high_impact."""
+        changes, patch = plan_changes(RECORDS, entries)
+        expected = any(
+            change.grants_administrator or change.removes_administrator
+            for change in changes
+        )
+        assert high_impact(RECORDS, patch) is expected
+        return expected
+
+    assert recorded([{"id": STAFF["id"], "role": "administrator"}])
+    assert recorded(
+        [{"email": "new@example.org", "name": "New, Nell", "role": "administrator"}]
+    )
+    assert not recorded([{"id": STAFF["id"], "name": "Other, Sam"}])
+    assert not recorded([{"id": STAFF["id"], "role": "ministry_leader"}])
+    assert not recorded([{"email": "new@example.org", "name": "New, Nell"}])
+    assert not recorded([{"id": STAFF["id"], "delete": True}])
+    records = [*RECORDS, user("second@example.org", "administrator", "Two, Tia")]
+    second = records[-1]["id"]
+    for patch in (
+        [{"operation": "remove", "section": "login_rules", "id": second}],
+        [
+            {
+                "operation": "update",
+                "section": "login_rules",
+                "id": second,
+                "values": {"role": "staff"},
+            }
+        ],
+    ):
+        assert high_impact(records, patch)
+    # Another section's operation is not a user change.
+    assert not high_impact(
+        records, [{"operation": "remove", "section": "parish", "id": second}]
+    )
+
+
 def test_a_default_name_is_used_only_when_none_is_given():
-    """``users preview`` names a new user from ParishSoft; a given Name wins."""
+    """A new user is named from ParishSoft by default; a given Name wins."""
     asked = []
 
     def default(email):

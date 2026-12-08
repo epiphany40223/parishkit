@@ -897,8 +897,9 @@ TABLE_ACTION_VERBS = {
 }
 
 
-@register.inclusion_tag("stewardship/components/table-actions.html")
+@register.inclusion_tag("stewardship/components/table-actions.html", takes_context=True)
 def table_actions(
+    context,
     name,
     edit=None,
     delete=None,
@@ -907,6 +908,8 @@ def table_actions(
     verb="delete",
     confirm_name=None,
     caution=False,
+    post=None,
+    version=None,
 ):
     """One row's Actions cell in an action table (#879).
 
@@ -924,6 +927,13 @@ def table_actions(
     ``caution`` marks the row's action ``data-confirm-caution``, for a
     dialog whose caution is said only for marked rows (confirm-dialog.html
     caution_marked; a scheduled email that has sent, R40b).
+    ``post``, the address the dialog's Confirm posts to, gives the row's
+    destructive action a real server-rendered form of its own (Users,
+    #2779): its CSRF token, the table form's applied version (``version``,
+    posted as ``base_digest``) and the row's ``field``, so ``pk-admin
+    post`` can submit the one row's action, marked ``destructive`` (it
+    needs ``--yes``). The form has no submit button, so a browser never
+    submits it: the row's button still only opens the dialog.
     Leave out an action the row does not offer; a row with none gets an
     empty cell.
     """
@@ -941,6 +951,9 @@ def table_actions(
         "icon": TABLE_ACTION_VERBS[verb],
         "confirm_name": confirm_name or name,
         "caution": bool(caution),
+        "post": post,
+        "version": version,
+        "csrf_token": context.get("csrf_token"),
     }
 
 
@@ -1139,9 +1152,10 @@ def reviewapply(parser, token):
     dialog's own Apply form id, which a field the answer draws for Apply to
     post names in its ``form`` attribute (Confirm Production's typed word).
     ``confirm`` marks an Apply that needs ``--yes`` on the command line
-    (``data-pk-confirm``: ``privileged``, ``irreversible`` or
-    ``acknowledgement``; the
-    admin-automation spec's "Command-line confirmation"). Only hidden
+    (``data-pk-confirm``: ``privileged``, ``irreversible``,
+    ``acknowledgement`` or ``destructive``, as Email Ministry leaders'
+    Apply, whose email cannot be recalled; the admin-automation spec's
+    "Command-line confirmation"). Only hidden
     fields go between the tags: the script moves them, and anything else
     would be lost from the dialog's body.
     """

@@ -55,7 +55,23 @@ from .configuration_requests import record_request
 from .policy import Capability, allows
 from .request_models import ConfigurationChangeRequest
 from .role_refusal import role_denied, signed_out
-from .sessions import authenticated_admin, sign_in_instant
+from .sessions import authenticated_admin, record_policy_change, sign_in_instant
+
+
+def _read_only_read(caller):
+    """Whether ``caller`` is a read-only automation session's GET of a page.
+
+    The admin-automation spec's Scopes give such a session ``get`` of every
+    page that shows no personal data; it never renews activity, which the
+    seam refuses for it. Only a GET or HEAD qualifies, so a state-changing
+    view still asks to renew and the seam still refuses a read-only POST,
+    besides the dispatcher's own refusal.
+    """
+    from .admin_caller import as_caller
+
+    if getattr(caller, "method", None) not in {"GET", "HEAD"}:
+        return False
+    return as_caller(caller).read_only
 
 
 def principal(
@@ -71,7 +87,7 @@ def principal(
     value = authenticated_admin(
         caller,
         store=service.store,
-        activity=not passive and not read_only,
+        activity=not passive and not read_only and not _read_only_read(caller),
         read_only=read_only,
     )
     if value is None:
@@ -212,16 +228,18 @@ def confirm(
     privileged=False,
     region=None,
     first_campaign=False,
+    policy_change=None,
 ):
     """Admit one exact intent from the page; redirect to its request status.
 
     The page's form carries the signed preview; ``confirm_intent`` does the
     rest. The status page leads back to this editor (#196). ``privileged``
     marks an integration change, which an automation session must make with
-    a live full-scope session, reported once (``sign_in_instant``). An editor
-    that names its ``region`` (Create the campaign's, which its review dialog
-    follows) is answered with itself instead, naming the request at that
-    region.
+    a live full-scope session, reported once (``sign_in_instant``);
+    ``policy_change`` marks a high-impact one (``confirm_intent``). An
+    editor that names its ``region`` (Create the campaign's, which its
+    review dialog follows) is answered with itself instead, naming the
+    request at that region.
     """
     receipt = confirm_intent(
         request,
@@ -236,6 +254,7 @@ def confirm(
         attach=attach,
         privileged=privileged,
         first_campaign=first_campaign,
+        policy_change=policy_change,
     )
     admin_navigation.remember_origin(request, receipt.request_id)
     if region:
@@ -324,6 +343,7 @@ def confirm_intent(
     privileged=False,
     first_campaign=False,
     direct=False,
+    policy_change=None,
 ):
     """Admit one exact intent; identical retries return the original receipt.
 
@@ -347,7 +367,13 @@ def confirm_intent(
     campaign wizard step's direct save (#1404 PR 4,
     ``campaign_wizard.save_step``): its preview was signed by the same
     request, never shown, so a version that moved since the page was drawn
-    is the stale page's refusal rather than "review again". Returns the
+    is the stale page's refusal rather than "review again".
+    ``policy_change`` marks a high-impact change (user access, keys,
+    notification settings): True, or a test of the recorded request. When
+    it holds, an automation caller records the ``policy_change`` notice and
+    incident in the request's own transaction (``record_policy_change``),
+    as the per-page commands did; a web caller records nothing, and a
+    retry, which records no request, records nothing either. Returns the
     request's ``RequestStatus``.
     """
     if len(token) > 256_000:
@@ -393,15 +419,21 @@ def confirm_intent(
             return True
 
     def attach_all(created):
-        """Bind a live end-date edit, then record the editor's companion rows.
+        """Bind a live end-date edit, record the companion rows and any notice.
 
         A change to a live campaign's end date (#912) crosses the structural
         lock only with its exceptional intent, bound here in the request's
         own transaction so the installer never sees the request without it.
+        An automation session's high-impact change records its notice here
+        too, after the editor's own rows (``policy_change``).
         """
         bind_reviewed_end_edit(created)
         if attach is not None:
             attach(created, intent.get("extra"))
+        if policy_change is True or (
+            callable(policy_change) and policy_change(created)
+        ):
+            record_policy_change(caller, actor.identity)
 
     return record_request(
         base_digest=intent["base"],

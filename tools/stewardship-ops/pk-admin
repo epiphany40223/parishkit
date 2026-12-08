@@ -36,8 +36,7 @@
 #       the preamble, so no path reaches the container: --from FILE (a saved
 #       page document), FIELD=@PATH (an upload: a regular file, at most 32
 #       MiB) and --secret FIELD=PATH|- (the integration key `candidate`, the
-#       backup key change's `public_key` and `code`, read as a key file or
-#       standard input is below). --out FILE writes the page document, the
+#       backup key change's `public_key` and `code`, read as below). --out FILE writes the page document, the
 #       rendered page or a download (a page of kind `file`) to an owner-only
 #       file that is never overwritten: a relative FILE is placed in the
 #       export directory. The file is checked against the size and SHA-256
@@ -62,25 +61,18 @@
 #   pk-admin exports clean
 #       Delete every fetched export file (and any interrupted fetch or
 #       --out run's temporary file). Delete --out files yourself once used.
-#   pk-admin [--session NAME] integration key replace TARGET \
-#            --expected-version V (--secret-file PATH | --secret-stdin) [--yes]
-#       Send a new integration key to the command after the preamble, never
-#       as an argument. --secret-file reads a regular file owned by you
-#       with no group or other permissions; --secret-stdin reads standard
-#       input to its end (Ctrl-D at the start of a line), with echo off at
-#       a terminal, and needs --yes when piped. At most 128 KiB. At a
-#       terminal the wrapper never returns before the key is read to its
-#       end: if the command ends first, what is still pasted is discarded.
-#   pk-admin [--session NAME] integration backup-key challenge \
-#            --public-key-file PATH
-#   pk-admin [--session NAME] integration backup-key preview --intent TOKEN \
-#            (--code-file PATH | --code-stdin)
-#       Send the new backup public key (the file stewardship-backup.pub
-#       that openssl wrote; at most 16384 bytes of it are sent), or the
-#       16-character code the openssl command printed (at most 200 bytes),
-#       after the preamble in the same way. A file that holds a PRIVATE KEY
-#       is refused before anything is sent, whatever its size. A piped
-#       --code-stdin needs no --yes, as the preview does not prompt.
+#
+# A --secret value is sent to the command after the preamble, never as an
+# argument. FIELD=PATH reads a regular file owned by you with no group or
+# other permissions; FIELD=- reads standard input to its end (Ctrl-D at the
+# start of a line), with echo off at a terminal. At a terminal the wrapper
+# never returns before the value is read to its end: if the command ends
+# first, what is still pasted is discarded. The integration key is at most
+# 128 KiB; the new backup public key (the file stewardship-backup.pub that
+# openssl wrote) is read from its file only, and at most 16384 bytes of it
+# are sent; the 16-character code the openssl command printed is at most
+# 200 bytes. A file that holds a PRIVATE KEY is refused before anything is
+# sent, whatever its size.
 #
 # Session files live in ${PARISHKIT_ROOT:-/opt/parishkit}/run/admin-automation
 # (or --session-dir), a directory owned by you with mode 0700; each file is
@@ -146,7 +138,7 @@ TAG="pk-admin-session/1"
 # character admitted-key limit, so a private key, even as bare base64,
 # reaches the command's parser whole and is named as one) and on its code
 # field (accounts.backup_key.MAX_FIELD); a test keeps each equal. The tags
-# of the lines that carry them are in secret_row below.
+# of the lines that carry them are in secret_field_row below.
 KEY_LIMIT=131072
 PUBLIC_KEY_LIMIT=16384
 FIELD_LIMIT=200
@@ -1022,12 +1014,12 @@ from_file=""
 secret_field=""
 generic_forward=no
 key_source=""
-key_option=""
 key_file=""
 : >"$work/uploads"
-# The secret fields --secret fills, and how each is read (as secret_row
-# below does for the deprecated commands): its line's tag, the page's limit
-# in bytes and its name in messages. The container checks the page too
+# The secret fields --secret fills, and how each is read: its line's tag,
+# the page's limit in bytes and its name in messages. Its bytes pass only
+# through pipes (`head -c`, `base64`, `tr`) into the input FIFO, never
+# through a shell variable, an argument, the environment or a file. The container checks the page too
 # (StewardshipAdapter.secret_fields, whose tags and limits a test keeps
 # equal to these).
 secret_field_row() {
@@ -1087,7 +1079,6 @@ if [ "$generic" = yes ]; then
                 valid_field "$secret_field" || refuse "--secret is FIELD=PATH or FIELD=-"
                 [ -n "$(secret_field_row "$secret_field")" ] \
                     || refuse "$secret_field takes no --secret"
-                key_option=--secret
                 if [ "${argument#*=}" = - ]; then
                     key_source=stdin
                 else
@@ -1222,71 +1213,17 @@ fi
 # Every catalog command with `prompts` is listed, except one that accepts
 # only `--yes` (YES_ONLY in tests/stewardship/test_pk_admin.py, which checks
 # this list).
-PROMPTING="integration_backup-key_confirm integration_key_replace test_sample test_families report-email_confirm report-email_send-now export_financial export_directory export_postal export_archive delivery_resend delivery_refusal-clear delivery_bounce-report portal_maintenance_set files_delete history_confirm history_remove system_backup-now system_debug-off system_debug-allow system_refresh-accept system_mail-clear export_family-timeline integration_confirm integration_key_finish-switching send_confirm send_stop-confirm send_rest-confirm followup_bulk followup_roster-bulk users_email-leaders go-live_start go-live_refresh-again go-live_stop go-live_confirm go-live_cancel census_update-confirm census_update-rerun"
+PROMPTING="test_sample test_families report-email_confirm report-email_send-now export_financial export_directory export_postal export_archive delivery_resend delivery_refusal-clear delivery_bounce-report portal_maintenance_set history_confirm history_remove system_mail-clear export_family-timeline send_confirm send_stop-confirm send_rest-confirm followup_bulk followup_roster-bulk go-live_start go-live_refresh-again go-live_stop go-live_confirm go-live_cancel census_update-confirm census_update-rerun"
 
-# Commands that take a value the wrapper reads itself: an integration key,
-# a new backup public key or a backup key proof code. The value is never an
-# argument: `--X-file PATH` (replaced by `--X-stdin` in the command line the
-# container sees) or `--X-stdin` makes the wrapper send it after the
-# preamble as one line, `<tag> <base64>`. Its bytes pass only through pipes
-# (`head -c`, `base64`, `tr`) into the input FIFO, never through a shell
-# variable, an argument, the environment or a file. secret_row prints, for a
-# command's full name joined by `_`, its file option, its standard input
-# option (`-` when there is none: a public key is read from a file only, and
-# `--public-key-stdin` is the container's alone), the line's tag, the page's
-# limit in bytes and the value's name in messages (the rest of the line);
-# nothing for any other command.
-secret_row() {
-    case $1 in
-        integration_key_replace)
-            echo "--secret-file --secret-stdin pk-admin-secret/1 $KEY_LIMIT key" ;;
-        integration_backup-key_challenge)
-            echo "--public-key-file - pk-admin-public-key/1 $PUBLIC_KEY_LIMIT public key" ;;
-        integration_backup-key_preview)
-            echo "--code-file --code-stdin pk-admin-proof/1 $FIELD_LIMIT code" ;;
-    esac
-}
-# The deprecated commands' key options (the generic interface's --secret was
-# read above).
-taking=no
-first=yes
-if [ "$generic" = yes ]; then
-    first=skip
-fi
+# The retired per-page commands' key options (#2779): only the generic
+# interface's --secret takes a key now (read above).
 for argument in "$@"; do
-    [ "$first" != skip ] || break
-    if [ "$first" = yes ]; then
-        set --
-        first=no
-    fi
-    if [ "$taking" = yes ]; then
-        key_file=$argument
-        taking=no
-        continue
-    fi
     case $argument in
-        --public-key-stdin)
-            refuse "write --public-key-file PATH"
-            ;;
-        --secret-file | --secret-stdin | --public-key-file | --code-file | --code-stdin)
-            [ -z "$key_source" ] || refuse "give the value once: one --...-file PATH or --...-stdin"
-            key_option=$argument
-            case $argument in
-                *-file)
-                    key_source="file"
-                    taking=yes
-                    argument=${argument%-file}-stdin
-                    ;;
-                *) key_source=stdin ;;
-            esac
-            ;;
-        --secret-file=* | --secret-stdin=* | --public-key-file=* | --code-file=* | --code-stdin=*)
-            refuse "write ${argument%%=*} with no ="
+        --secret-file | --secret-stdin | --public-key-file | --public-key-stdin | --code-file | --code-stdin | --secret-file=* | --secret-stdin=* | --public-key-file=* | --code-file=* | --code-stdin=*)
+            refuse "give a key, public key or code as post --secret FIELD=PATH or FIELD=-"
             ;;
     esac
-    set -- "$@" "$argument"
 done
-[ "$taking" = no ] || refuse "$key_option needs a path"
 if [ -n "$key_source" ]; then
     # No core dump of this run or its children (`head`, `base64`) can hold
     # key bytes, whatever the account's default. POSIX leaves `ulimit -c`
@@ -1294,12 +1231,6 @@ if [ -n "$key_source" ]; then
     # shellcheck disable=SC3045
     ulimit -c 0 2>/dev/null || :
 fi
-yes_given=no
-for argument in "$@"; do
-    case $argument in
-        --yes) yes_given=yes ;;
-    esac
-done
 # Whether the command prompts: its first two or three words, joined by `_`,
 # are in PROMPTING.
 prompts() {
@@ -1313,7 +1244,7 @@ prompts() {
 key_tag=""
 key_limit=""
 key_noun=""
-if [ -n "$key_source" ] && [ "$generic" = yes ]; then
+if [ -n "$key_source" ]; then
     # The last name takes the rest of the line (a name of two words).
     read -r key_tag key_limit key_noun <<EOF
 $(secret_field_row "$secret_field")
@@ -1326,26 +1257,6 @@ EOF
     if [ "$key_source" = stdin ] && [ "$generic_forward" = yes ]; then
         refuse "standard input carries the $key_noun; give no - input"
     fi
-elif [ -n "$key_source" ]; then
-    row=$(secret_row "$1${2:+_$2}${3:+_$3}")
-    row_file=""
-    row_stdin=""
-    if [ -n "$row" ]; then
-        # The last name takes the rest of the line (a name of two words).
-        read -r row_file row_stdin key_tag key_limit key_noun <<EOF
-$row
-EOF
-    fi
-    if [ -z "$row" ] || { [ "$key_option" != "$row_file" ] && [ "$key_option" != "$row_stdin" ]; }; then
-        refuse "this command takes no $key_option"
-    fi
-    for argument in "$@"; do
-        [ "$argument" != - ] || refuse "standard input carries the $key_noun; give no - input"
-    done
-fi
-if [ "$key_source" = stdin ] && [ ! -t 0 ] && [ "$yes_given" = no ] && prompts "$@"; then
-    # Checked before anything is read: the same input cannot also answer.
-    refuse "a piped $key_option needs --yes"
 fi
 if [ "$key_source" = file ]; then
     # Refuse anything but a regular file before opening it, so opening a

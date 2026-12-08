@@ -370,3 +370,50 @@ def test_temporary_unavailability_exits_3():
     with pytest.raises(errors.Unavailable) as refused:
         submission(make_form(available=False, temporary=True, reason="Updating."), {})
     assert refused.value.exit == 3 and refused.value.code == "unavailable"
+
+
+def test_a_clearing_submitter_sends_only_the_kept_fields():
+    """A filter form's Clear (the adapter's clear marker) sends its hidden
+    fields not marked as filters and its view fields, never its own name
+    or the other fields; Apply, the one submitter that sends values, is
+    the default, so no --submit is needed for it (#2779)."""
+    from parishkit.automation.extract import Markup, extract
+
+    markup = Markup(
+        clear_attribute="data-clear",
+        filter_attribute="data-filter",
+        view_attribute="data-view",
+    )
+    document = extract(
+        """<main><form id="table-filters" method="get" action="/logs/">
+<input type="hidden" name="zone" value="America/New_York">
+<input type="hidden" name="sort" value="-at">
+<input type="hidden" name="subject" value="abc" data-filter>
+<label for="mode">Mode</label><select id="mode" name="mode" data-view>
+<option value="live" selected>Live</option><option value="test">Test</option></select>
+<label for="kind">Kind</label><input id="kind" name="kind" value="sign_in">
+<button type="submit">Apply filters</button>
+<button type="submit" name="filters" value="clear" data-clear>Clear filters</button>
+</form></main>""",
+        markup=markup,
+        resolve_link=lambda href: {"url": href},
+    )
+    [form] = document["forms"]
+    assert form["kept"] == ["zone", "sort", "mode"]
+    assert [item.get("clears", False) for item in form["submitters"]] == [False, True]
+    applied = submission(form, {"kind": ["refused"]})
+    assert applied == {
+        "zone": ["America/New_York"],
+        "sort": ["-at"],
+        "subject": ["abc"],
+        "mode": ["live"],
+        "kind": ["refused"],
+    }
+    cleared = submission(form, {}, submitter="filters=clear")
+    assert cleared == {
+        "zone": ["America/New_York"],
+        "sort": ["-at"],
+        "mode": ["live"],
+    }
+    with pytest.raises(errors.UsageError):
+        submission(form, {"kind": ["refused"]}, submitter="filters=clear")

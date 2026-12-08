@@ -19,4 +19,11 @@
   which admin-menu-v1.js (data-menu-tip) shows on hover, focus or tap. The
   tip floats, so it never moves anything (no layout shift). A page has one
   filter form, so the tip's id is fixed.
-{% endcomment %}<div class="filter-actions">{% button type="submit" aria-describedby=apply_hint %}{% translate "Apply filters" %}{% endbutton %}<span class="filter-clear">{% button type="submit" variant="secondary" formnovalidate data-clear-filters data-menu-tip %}{% translate "Clear filters" %}{% endbutton %}<span class="admin-tip" id="table-filters-clear-tip" role="tooltip">{% translate "Every filter already shows its default." %}</span></span></div>
+
+  Clear filters is named (filters=clear) only so pk-admin's `get --from
+  … --form table-filters --submit filters=clear` can pick it (#2779): the
+  script never sends its name (it sends the form's kept fields alone), and
+  pk-admin, reading data-clear-filters, sends the same kept fields. Apply
+  filters stays unnamed, so the browser's request is unchanged, and is the
+  form's default submitter for pk-admin.
+{% endcomment %}<div class="filter-actions">{% button type="submit" aria-describedby=apply_hint %}{% translate "Apply filters" %}{% endbutton %}<span class="filter-clear">{% button type="submit" variant="secondary" name="filters" value="clear" formnovalidate data-clear-filters data-menu-tip %}{% translate "Clear filters" %}{% endbutton %}<span class="admin-tip" id="table-filters-clear-tip" role="tooltip">{% translate "Every filter already shows its default." %}</span></span></div>

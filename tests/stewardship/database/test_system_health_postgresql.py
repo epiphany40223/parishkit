@@ -24,8 +24,9 @@ from parishkit.stewardship.source.failures import settle_failed_read
 from parishkit.stewardship.source.loading import CountCheck, DestructiveSourceChange
 
 from ..policy_factory import address
-from .admin_cli_helpers.status import admin, one, session  # noqa: F401
+from .admin_cli_helpers.generic import generic, out
 from .auth_builders import signed_in
+from .automation_builders import paired
 from .campaign_builders import change
 from .test_background_grants_postgresql import task_login
 from .test_system_health_records_postgresql import (
@@ -354,35 +355,56 @@ def test_home_counts_problems_in_one_line_linking_the_page(auth_service, google)
     assert 'href="/admin/system/health/">See System health</a>' in line
 
 
-def test_the_command_reads_the_page_and_watches_until_healthy(admin, google):  # noqa: F811
-    """``system health``: the page's read, audited once, never a sentence."""
+def test_get_reads_the_page_and_a_watch_follows_running_work(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """``pk-admin get system_health``: the page's document, audited once per
+    read, only to --out and only from a full-scope session (it shows
+    personal data). A watch follows only work running on the server
+    (#2830): with nothing running it ends after one read, though the page
+    keeps checking itself; with a Take a backup now request waiting it runs
+    to its timeout (exit 7) with the last document, each read audited."""
     running_services()
     insert_row("mail-dispatch", sender="halted")
-    secret = session(admin, scope="read-only")
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _, secret, _ = paired(auth_service)
+    _, reader, _ = paired(auth_service, scope="read-only")
     before = len(views())
-    code, document = one(admin, "system", "health", secret=secret)
-    assert code == 0 and document["ok"] and document["final"], document
-    result = document["result"]
-    assert [problem["kind"] for problem in result["problems"]] == ["sender_halted"]
-    assert result["schema_current"] is True
-    assert "has stopped" not in json.dumps(document)
+    code, document, summary = out(run, "get", "system_health", secret=secret)
+    assert code == 0, summary
+    assert document["page"]["name"] == "system_health"
+    assert document["live"] is False
+    assert "has stopped all Family email" in json.dumps(document)
     assert len(views()) == before + 1
-    # With problems, a watch runs to its timeout (exit 7) with the last state,
-    # still audited once.
-    code, documents = admin(
-        "system", "health", "--watch", "2", "--timeout", "3", secret=secret
+    code, document, summary = out(run, "get", "system_health", secret=reader)
+    assert code == 1 and document is None
+    assert summary["error"]["code"] == "denied"
+    code, payload, err = run.raw(
+        "get", "system_health", "--watch", "2", "--out", "-", secret=secret
     )
-    assert code == 7 and documents[-1]["error"]["code"] == "watch_timeout"
+    assert code == 0, err
+    [settled] = [json.loads(line) for line in payload.decode().splitlines()]
+    assert settled["final"] is True and settled["live"] is False
     assert len(views()) == before + 2
-
-
-def test_a_watch_of_a_healthy_system_stops_at_once(admin, google):  # noqa: F811
-    """Nothing needs attention: one final document, exit 0."""
-    running_services()
-    secret = session(admin, scope="read-only")
-    code, documents = admin("system", "health", "--watch", "2", secret=secret)
-    assert code == 0 and len(documents) == 1 and documents[0]["final"]
-    assert documents[0]["result"]["problems"] == []
+    waiting_request()
+    code, payload, err = run.raw(
+        "get",
+        "system_health",
+        "--watch",
+        "2",
+        "--timeout",
+        "3",
+        "--out",
+        "-",
+        secret=secret,
+    )
+    assert code == 7, err
+    assert json.loads(err.splitlines()[-1])["error"]["code"] == "watch_timeout"
+    assert json.loads(payload.decode().splitlines()[-1])["page"]["name"] == (
+        "system_health"
+    )
+    assert json.loads(payload.decode().splitlines()[0])["live"] is True
+    assert len(views()) >= before + 4
 
 
 def test_home_problem_lines_cost_no_query_whatever_is_open(
@@ -527,6 +549,16 @@ def unpicked_request():
         "INSERT INTO stewardship_backup_request (id,created_at,actor_id,"
         "session_id,authenticated_at,state) VALUES (%s,now()-interval '1 hour',"
         "%s,%s,now()-interval '1 hour','waiting')",
+        [uuid4(), uuid4(), uuid4()],
+    )
+
+
+def waiting_request():
+    """A Take a backup now request made a moment ago, not yet claimed."""
+    raw(
+        "INSERT INTO stewardship_backup_request (id,created_at,actor_id,"
+        "session_id,authenticated_at,state) VALUES (%s,now(),%s,%s,now(),"
+        "'waiting')",
         [uuid4(), uuid4(), uuid4()],
     )
 

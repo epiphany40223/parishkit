@@ -889,7 +889,7 @@ today, to change to the choice above or to the
 | Reachable-organizations line (`parishsoft-organizations.html`) | "Only the configured organization's data is loaded" | "Only the data of Name (1234) is loaded" (still counts only for the others) |
 | System health problem title (`system_health.py`) | "ParishSoft organization does not match" | "The ParishSoft key does not reach Name (1234)"; the critical-problems banner keeps the old words, which name no organization (see [Banner events and problems](#system-health)) |
 | System health problem text (`system-health-problem.html`) | "The ParishSoft key reaches a different organization than before" | "The ParishSoft key no longer reaches Name (1234)" |
-| Admin automation (`admin_integration_keys.py`, `pk-admin integration`) | `ORGANIZATION_LOCKED`: "This key was saved with a different ParishSoft organization ID…" at `organization_id` | the settings it prints add `organization_name` beside `organization_id` (both read-only); a posted different `organization_id` is refused as "The ParishSoft organization is Name (1234) and can't change after setup." |
+| Admin automation (`admin_integration_keys.py`, `pk-admin integration`) | `ORGANIZATION_LOCKED`: "This key was saved with a different ParishSoft organization ID…" at `organization_id` | the settings page (read with `pk-admin get integration_settings target=parishsoft`, #2780) shows `organization_name` beside `organization_id` (both read-only); a posted different `organization_id` is refused as "The ParishSoft organization is Name (1234) and can't change after setup." |
 | Page script (`ui-v1.js`) | the rule that requires the key again once the organization ID differs from the saved one | removed with the field |
 | Specs and guides | this spec's setup and Integrations text; [UX conventions](../ui-conventions/spec.md#conditional-fields) (the locked organization ID as a precedent); the credential installers, Admin automation and launch runbooks guides, where they say the organization ID is entered or cannot change | reworded to the choice and the name rule; the guides change in the implementation PR, with the code (Administrator decision of 2026-10-24) |
 
@@ -11458,9 +11458,9 @@ Work package
 delivers it. Status: the read-only page has landed (PR 1 and PR 2a–2c of the
 [ADM-13 checklist](../../../tasks/stewardship/admin-portal.md#adm-13-system-health-page)):
 the problems list, the six panels, the status fragment, Home's problem lines,
-Families the form cannot open, the daily limit's 24-hour count and resume
-time, and the
-`system health` command. Three of the four actions have landed: **Take a
+Families the form cannot open, and the daily limit's 24-hour count and
+resume time (the `system health` command that read it is retired: `pk-admin
+get system_health`, #2780). Three of the four actions have landed: **Take a
 backup now** (PR 3), **Accept this change once** (PR 5a to 5c, with its
 example Families) and **Turn off debug logging** (PR 6a
 and 6b, with Testing's **Allow debug logging again** in PR 6c). **Clear

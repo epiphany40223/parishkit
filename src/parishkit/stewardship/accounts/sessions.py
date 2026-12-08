@@ -653,6 +653,50 @@ def _record_automation_notice(caller, *, irreversible):
         observe(IncidentKind.AUTOMATION_IRREVERSIBLE)
 
 
+def record_policy_change(caller, actor_id):
+    """Tell Administrators an automation session made a high-impact change.
+
+    The page's own path calls this inside the change's durable transaction
+    (the configuration request it records) for a change to user access,
+    integration keys or notification settings: a user change that grants,
+    demotes or deletes an Administrator, a Slack settings change or
+    removal, a key replacement, Finish switching to the new key and the
+    backup key change (admin-automation spec, "Notifications" and "Audit
+    attribution"; #2779). A web caller records nothing. An automation
+    caller records one ``policy_change`` notice naming the session and the
+    acting Administrator (never a value of the change) and observes the
+    ``automation_policy_change`` incident, so it commits or rolls back
+    with the change. The page decides it, from what the change does, so
+    no option of the command line can leave it out. Once per invocation:
+    a notice of this kind already recorded for the session and correlation
+    suppresses a second.
+    """
+    from parishkit.stewardship.jobs.operational_content import IncidentKind
+
+    from .automation_models import AutomationNotice
+    from .automation_sessions import notify, observe
+
+    caller = as_caller(caller)
+    if caller.channel != AUTOMATION:
+        return
+    if (
+        caller.correlation_id is not None
+        and AutomationNotice.objects.filter(
+            automation_session_id=caller.automation_session_id,
+            correlation_id=caller.correlation_id,
+            kind="policy_change",
+        ).exists()
+    ):
+        return
+    notify(
+        "policy_change",
+        caller.automation_session,
+        command_type=caller.command_type,
+        actor_id=actor_id,
+    )
+    observe(IncidentKind.AUTOMATION_POLICY_CHANGE)
+
+
 def cleanup_admin_sessions(*, batch_size=500):
     """Delete protected metadata before parents, retaining opaque audit attribution.
 

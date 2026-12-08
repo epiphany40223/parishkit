@@ -111,7 +111,8 @@ def test_rows_are_one_line_with_ellipsis_and_tooltips(page, component_origin):
     assert (
         page.locator("table.users-table").get_by_text("Sign-in activity").count() == 0
     )
-    assert page.locator("table.users-table form").count() == 0
+    # Its only forms are the deletable rows' own Delete forms (#2779).
+    assert page.locator("table.users-table form:not([id^='user-delete-'])").count() == 0
     visible(page.get_by_role("link", name="See sign-in activity in System logs"))
     # Never signed in.
     assert "Never" in rows(page).nth(3).inner_text()
@@ -164,6 +165,14 @@ def test_delete_asks_names_the_user_and_redraws_in_place(
     failures = watch(page)
     delete = page.get_by_role("button", name="Delete leader@example.org")
     identifier = delete.get_attribute("value")
+    # The row's own form, which only pk-admin post submits (#2779): the
+    # button inside it is no submitter, so only the dialog acts here.
+    own = page.locator(f"form#user-delete-{identifier}")
+    assert own.locator("input[type=hidden]").evaluate_all(
+        "inputs => inputs.map(input => input.name).sort()"
+    ) == ["base_digest", "csrfmiddlewaretoken", "user_id"]
+    assert own.get_attribute("data-pk-confirm") == "destructive"
+    assert own.locator("[type=submit]").count() == 0
     delete.click()
     dialog = page.locator("dialog[data-confirm-dialog]")
     visible(dialog)

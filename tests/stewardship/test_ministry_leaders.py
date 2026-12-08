@@ -20,7 +20,6 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 from openpyxl import load_workbook
 
-from parishkit.stewardship import admin_cli, admin_ministry_leaders
 from parishkit.stewardship.accounts import (
     admin_navigation,
     ministry_leader_exports,
@@ -1033,43 +1032,3 @@ def test_each_tab_offers_its_export_only_with_rows():
         by_ministry([], []),
     ):
         assert "export-actions" not in empty
-
-
-def test_the_command_prints_the_tabs_rows():
-    """``ministries leaders``: the same rows as the files, one tab at a time,
-    no Ministry DUID; a read any session may run, audited by the definer."""
-    campaign = uuid4()
-    document = admin_ministry_leaders.leaders_model(
-        "v", campaign, rows_of("leaders"), by_ministry=False
-    ).to_document()
-    assert document["campaign_id"] == str(campaign) and document["ministries"] is None
-    lines = csv_rows("leaders", rows_of("leaders"))[1:]
-    assert [row["name"] for row in document["leaders"]] == [line[0] for line in lines]
-    assert document["leaders"][0] == {
-        "name": "Brown, Bo",
-        "member_duid": 901,
-        "email": "bo@example.org",
-        "role": "ministry_leader",
-        "last_login": document["leaders"][0]["last_login"],
-        "status": "user, signed in",
-        "ministries": ["Choir"],
-    }
-    assert document["leaders"][0]["last_login"].startswith("2026-11-30T15:00:00")
-    document = admin_ministry_leaders.leaders_model(
-        "v", campaign, rows_of("by-ministry"), by_ministry=True
-    ).to_document()
-    assert "@" not in str(document)
-    assert document["leaders"] is None
-    assert document["ministries"][0] == {
-        "name": "altar servers",
-        "leaders": [
-            {"name": "Garcia, Ana", "status": "not a user"},
-        ],
-        "note": "No leader is a user",
-    }
-    (entry,) = [
-        row for row in admin_cli.catalog() if row["name"] == "ministries leaders"
-    ]
-    assert entry["scope"] == "read_only" and not entry["changes_state"]
-    assert entry["audit_event"] == "ministry_leaders_listed"
-    assert {"--by-ministry"} <= {option["name"] for option in entry["options"]}

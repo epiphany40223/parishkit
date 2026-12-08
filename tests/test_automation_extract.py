@@ -381,3 +381,22 @@ def test_outputs_are_values_to_read_never_fields_and_listed_once():
     assert "echo" not in proof["hidden"]
     # A page that shows none has no outputs member.
     assert "outputs" not in page()
+
+
+def test_a_confirmation_dialog_marks_the_form_it_confirms():
+    """A dialog naming a form (the adapter's confirm-form marker) gives it
+    the dialog's confirm kind; a form's own mark wins, and a dialog with no
+    kind (one that removes nothing) marks nothing (#2779)."""
+    markup = Markup(confirm_form_attribute="data-for")
+    document = extract(
+        """<main><form id="rows" method="post" action="/rows/delete/"></form>
+<form id="own" method="post" action="/own/" data-pk-confirm="privileged"></form>
+<form id="plain" method="post" action="/plain/"></form>
+<dialog data-for="rows" data-pk-confirm="destructive"></dialog>
+<dialog data-for="own" data-pk-confirm="destructive"></dialog>
+<dialog data-for="plain"></dialog></main>""",
+        markup=markup,
+        resolve_link=lambda href: {"url": href},
+    )
+    marks = {form["id"]: form["confirm"] for form in document["forms"]}
+    assert marks == {"rows": "destructive", "own": "privileged", "plain": None}

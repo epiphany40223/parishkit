@@ -181,6 +181,10 @@ def _context(shown):
         else None,
         "cancel_unavailable": None,
         "live_pending": state in {"preparing", "retrying", "failed", "scheduled"},
+        # Preparing or retrying runs by itself; a failure waits for the
+        # Administrator and a schedule for its time, so pk-admin's --watch
+        # follows only the first two (#2830).
+        "live_running": state in {"preparing", "retrying"},
         "live_interval": _IDLE_INTERVAL_MS
         if state in {"failed", "scheduled"}
         else None,

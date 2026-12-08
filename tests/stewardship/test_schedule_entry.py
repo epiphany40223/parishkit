@@ -672,6 +672,33 @@ def test_table_actions_draw_named_icon_buttons_only_for_given_actions():
         render_actions('{% table_actions name="x" delete="abc" %}')
 
 
+def test_table_actions_post_gives_the_row_a_form_of_its_own():
+    """With ``post`` the row's Delete sits in a form that posts that one row
+    (CSRF token, version and the row's field), marked destructive for
+    ``pk-admin post``; the form has no submit button, so only the dialog
+    acts in a browser (#2779). Without it there is no form."""
+    html = render_actions(
+        '{% table_actions name="ann@example.org" delete="abc" confirm="user-delete" '
+        'field="user_id" post="/admin/users/delete/" version=digest %}',
+        digest="d" * 64,
+        csrf_token="token-value",
+    )
+    assert (
+        '<form method="post" action="/admin/users/delete/" id="user-delete-abc" '
+        'data-pk-confirm="destructive">'
+    ) in html
+    assert 'name="csrfmiddlewaretoken" value="token-value"' in html
+    assert f'name="base_digest" value="{"d" * 64}"' in html
+    assert '<input type="hidden" name="user_id" value="abc">' in html
+    assert 'type="submit"' not in html and 'type="button"' in html
+    assert html.index("<form") < html.index("<button") < html.index("</form>")
+    plain = render_actions(
+        '{% table_actions name="x" delete="abc" confirm="user-delete" '
+        'field="user_id" %}'
+    )
+    assert "<form" not in plain and "data-pk-confirm" not in plain
+
+
 def test_table_actions_revoke_has_its_own_words_and_icon():
     """verb="revoke" names the action Revoke and draws a different icon (#879)."""
     revoke = render_actions(
