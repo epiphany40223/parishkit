@@ -671,8 +671,9 @@ def actions(row_status, *, archived, editable):
 def _dialog_text(values, revision, recipients, resumes):
     """What a row's Send now and Resume dialogs say and post.
 
-    Send now posts the revision the page drew (``send_with``; a changed
-    report is refused as stale) and names how many emails it makes and,
+    Send now posts the revision the page drew (``revision``, a hidden field
+    of the report's own Send now form; a changed report is refused as
+    stale) and names how many emails it makes and,
     with the open requests block, that it lists requests earlier sends
     listed (spec, "Send now"). Resume names the day of the send it makes
     next: the instant in ``resume_body`` is written as this browser's day
@@ -698,7 +699,7 @@ def _dialog_text(values, revision, recipients, resumes):
             )
         )
     text = {
-        "send_with": f"revision={revision}" if revision else None,
+        "revision": revision,
         "send_body": body,
         "resume_body": None,
         "resume_day": None,

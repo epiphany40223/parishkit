@@ -276,10 +276,10 @@ def send_now_lines(caller, service, report_id, *, campaign_id):
         if row is None:
             raise NotAvailable("No such report email.")
         _recheck(caller, service.store, actor)
-        if not row["send_with"]:
+        if not row["revision"]:
             # A report with no current revision has nothing to send.
             raise NotAvailable("No such report email.")
-        revision = UUID(row["send_with"].removeprefix("revision="))
+        revision = row["revision"]
         return (f"Send {row['name']} now.", row["send_body"]), revision
 
     return _held(step)

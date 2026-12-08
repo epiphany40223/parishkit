@@ -167,6 +167,12 @@ def _context(system, *, administrator, requested, paging):
             requested["name"] = names.get(requested["report"], "")
     from parishkit.stewardship.campaigns.report_values import REPORT_LIMIT
 
+    # A fresh key per report per drawing, in the report's own Send now form:
+    # a replayed Send now returns the same send, and a Send now of another
+    # report from the same drawing is a request of its own (a key names one
+    # report and revision).
+    for row in view["rows"]:
+        row["command_id"] = uuid4()
     return (
         context
         | view
@@ -176,8 +182,6 @@ def _context(system, *, administrator, requested, paging):
             "requested": requested,
             "base_digest": system.active_configuration.digest,
             "configuration_id": system.active_configuration_id,
-            # A fresh key per drawing: a replayed Send now returns the same send.
-            "command_id": uuid4(),
             "change_url": reverse("admin:report_email_changes"),
             # Send now's answer redraws the page (``answer_page``), so its
             # address carries the navigators' choices into the redirect.

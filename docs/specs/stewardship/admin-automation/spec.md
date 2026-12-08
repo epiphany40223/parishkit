@@ -2001,8 +2001,8 @@ form needs `--yes` when it:
   the Users page's) carries the same mark;
 - sends email to people outside the Admin portal, which cannot be
   recalled, from a review or dialog that asks nothing more: Email Ministry
-  leaders' Apply and Report emails' Send now (`destructive`; the dialog's
-  `confirm_kind` marks a plain dialog's form).
+  leaders' Apply and Report emails' Send now (`destructive`; each report's
+  own Send now form carries the mark, as its dialog's accept is plain).
 
 The page document marks each such form (`confirm`: `privileged`,
 `irreversible`, `typed`, `acknowledgement` or `destructive`), from the
@@ -2285,10 +2285,10 @@ what it needs to run an Admin view without HTTP:
     for Stop go-live, `acknowledgement` for Sent mail's Record as not sent, Past campaigns'
     replacement of an import and a report email that sends after the
     campaign ends, `destructive` for Email Ministry leaders' Apply), the
-    chosen-Family test's Send (`privileged`) and a table row's own Delete
-    form (`destructive`) carry, and the shared confirmation dialog gives
-    the form it names in `data-confirm-form` (`destructive`, unless its
-    accept is plain; its `confirm_kind`, Report emails' Send now's, wins);
+    chosen-Family test's Send (`privileged`), a table row's own Delete
+    form (`destructive`) and each report's Send now form (`destructive`)
+    carry, and the shared confirmation dialog gives the form it names in
+    `data-confirm-form` (`destructive`, unless its accept is plain);
     the adapter lists the forms that carry none yet
     ([command-line confirmation](#command-line-confirmation));
   - a filter form's Clear filters: `data-clear-filters`, with

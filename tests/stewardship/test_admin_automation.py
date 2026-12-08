@@ -427,3 +427,81 @@ def test_marked_forms_and_page_downloads_reach_the_page_document():
         assert kinds[name] == "file", name
     update = (templates / "update-parishsoft.html").read_text()
     assert '<form id="publication-check-form" method="post"' in update
+
+
+def test_report_emails_row_actions_are_submitters_of_their_forms():
+    """Each available row action on Report emails is a real submitter of its
+    form, its report's id drawn on the server, so ``pk-admin post`` submits
+    what the row's dialog confirms (#2779 slice 2g): Pause, Resume, Delete
+    and Send a test to me share one form each; Send now has one form per
+    report, holding the revision the page drew and marked to need --yes, and
+    a busy report's Send now form reads as unavailable with the row's
+    reason. Unavailable rows offer no submitter."""
+    from datetime import UTC, datetime
+
+    from parishkit.automation import forms
+    from parishkit.automation.extract import extract
+
+    from .browser import report_emails_components as listing
+
+    now = datetime(2054, 10, 20, 12, tzinfo=UTC)
+    admin = {
+        "admin": True,
+        "parish_name": "Sample Parish",
+        "home_url": "/home",
+        "home_current": False,
+        "sections": [],
+        "breadcrumbs": [],
+        "testing": False,
+        "background": {"total": 0, "running": 0},
+        "server_now": now,
+        "idle_deadline": now,
+        "absolute_deadline": now,
+    }
+    context = {"server_now": now, "csrf_token": "a" * 64}
+    html = listing.components(context, admin)[listing.PAGE][1]
+    document = extract(
+        html,
+        markup=admin_automation.MARKUP,
+        resolve_link=lambda href: {"url": href},
+    )
+    found = {form["id"]: form for form in document["forms"]}
+    weekly, daily, busy = (
+        str(key) for key in (listing.WEEKLY, listing.DAILY, listing.BUSY)
+    )
+
+    def offered(form_id):
+        """The report ids the form's submitters post."""
+        return [(item["name"], item["value"]) for item in found[form_id]["submitters"]]
+
+    assert offered("report-pause") == [("report", weekly)]
+    assert offered("report-resume") == [("report", daily)]
+    assert offered("report-delete") == [("report", weekly), ("report", daily)]
+    assert found["report-delete"]["confirm"] == "destructive"
+    assert found["report-pause"]["confirm"] is None
+    assert offered("report-test") == [
+        ("report", weekly),
+        ("report", busy),
+        ("report", daily),
+    ]
+    pause = forms.submission(found["report-pause"], {}, submitter=f"report={weekly}")
+    assert pause == {
+        "base_digest": ["0" * 64],
+        "operation": ["pause"],
+        "report": [weekly],
+    }
+    send = found[f"report-send-now-{weekly}"]
+    assert send["confirm"] == "destructive" and offered(send["id"]) == [
+        ("report", weekly)
+    ]
+    assert forms.submission(send, {}, yes=True) == {
+        "command_id": [str(listing.UUID(int=9))],
+        "configuration_id": [str(listing.UUID(int=8))],
+        "revision": [str(listing.UUID(int=7))],
+        "report": [weekly],
+    }
+    held = found[f"report-send-now-{busy}"]
+    assert not held["available"]
+    assert held["reason"] == listing.IN_PROGRESS_REASON
+    # Two forms of one id would make a form ambiguous (AUTO-R-008).
+    assert len(found) == len(document["forms"])

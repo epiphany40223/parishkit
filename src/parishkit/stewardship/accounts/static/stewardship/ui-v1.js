@@ -6166,8 +6166,13 @@
   // text too, and post more of its row's fields than its own name and
   // value: data-confirm-with, a query string (Census changes' decision,
   // version and request key, #879), so one dialog serves every row.
+  // A row's control that names its own form in its form attribute confirms
+  // that form, not the dialog's (Report emails' Send now: one form per
+  // report, holding the revision the page drew, so the command line's post
+  // submits the same form as drawn; #2779).
   const openConfirm = (dialog, opener) => {
-    const form = document.getElementById(dialog.dataset.confirmForm || "");
+    const form = (opener.hasAttribute("form") && opener.form)
+      || document.getElementById(dialog.dataset.confirmForm || "");
     if (!(form instanceof HTMLFormElement)) return;
     const bulk = opener.hasAttribute("data-bulk-action");
     // form.elements, not the form's descendants: a table whose headings are
@@ -10020,8 +10025,11 @@
     const form = document.querySelector("form[data-report-test-form]");
     const line = form && document.getElementById(form.dataset.reportTestOutcome);
     const csrf = form?.querySelector('input[name="csrfmiddlewaretoken"]');
-    if (!button || !form || !line || !csrf || button.getAttribute("aria-disabled") === "true") return;
+    if (!button || !form || !line || !csrf) return;
+    // The button is a submitter of the report-test form (#2779): its click
+    // never submits natively, even while a test is on its way.
     event.preventDefault();
+    if (button.getAttribute("aria-disabled") === "true") return;
     const name = button.dataset.reportName || "";
     reportTest(button, form.action, new URLSearchParams({report: button.dataset.reportTest}),
       csrf.value, line, (time) => (time

@@ -22,9 +22,9 @@
     accept is destructive (not plain_accept) marks that form
     data-pk-confirm="destructive" from here, so pk-admin's post of it needs
     --yes (admin-automation spec, "Command-line confirmation"; #2779): no
-    page marks a dialog-confirmed form itself. confirm_kind names the kind
-    for a plain dialog whose action still cannot be undone (Report emails'
-    Send now, which sends email that cannot be recalled).
+    page marks a dialog-confirmed form itself. A plain dialog's action that
+    still cannot be undone marks its own form instead (Report emails' Send
+    now, one form per report).
   - The status line ("Working…") is reserved under the buttons, and a
     refusal is shown below that, so neither ever moves a button. The dialog
     is anchored to the top of the window (ui-v1.css), so a growing dialog
@@ -149,7 +149,7 @@
 <div class="dialog-actions">{% button type="button" data-confirm-accept %}{% translate "Apply" %}{% endbutton %}{% button type="button" variant="secondary" data-confirm-cancel %}{% if cancel %}{{ cancel }}{% else %}{% translate "Cancel" %}{% endif %}{% endbutton %}</div>
 <p id="{{ dialog_id }}-status" class="dialog-status" role="status" data-confirm-status></p>
 <div class="notice notice-error" role="alert" data-confirm-error hidden></div>
-</dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}"{% if form_id and confirm_kind %} data-pk-confirm="{{ confirm_kind }}"{% elif form_id and not plain_accept %} data-pk-confirm="destructive"{% endif %} data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
+</dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}"{% if form_id and not plain_accept %} data-pk-confirm="destructive"{% endif %} data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
 <h2 id="{{ dialog_id }}-title" data-confirm-title>{{ title_many }}</h2>
 <p id="{{ dialog_id }}-body" data-confirm-body>{{ body }}</p>
 {% if warning %}<p id="{{ dialog_id }}-warning" class="notice notice-error" data-confirm-warning hidden></p>{% endif %}
