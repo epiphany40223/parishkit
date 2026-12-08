@@ -313,7 +313,8 @@ The processes share what must be shared and keep the rest per process:
   exists, so both processes share one halt. From its idle loop (about every
   30 seconds, never during a send) each process records the halt in the
   database and looks for an Administrator's clear signal for it
-  (`pk-admin system mail-clear`, and System health's **Clear the halt**;
+  (System health's **Clear the halt**, or
+  [its forms through `pk-admin`](stewardship-admin-automation.md#clearing-a-halted-mail-sender);
   see [clear a halted mail sender](../specs/stewardship/admin-portal/spec.md#clear-a-halted-mail-sender)).
   A process that finds one lifts its own halt only, removes the marker only
   while it still names that halt (renaming it aside first, so it never

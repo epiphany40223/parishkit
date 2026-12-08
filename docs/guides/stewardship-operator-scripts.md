@@ -242,9 +242,16 @@ minutes), so allow for them in the maintenance window.
 - [`tools/stewardship-ops/pk-admin`](../../tools/stewardship-ops/pk-admin)
   runs on the deployment host itself, not over ssh: the Admin automation
   command line's wrapper, which keeps each session secret in an owner-only
-  file and runs `pk-stewardship admin` in the web container. Unlike the
-  scripts above it is POSIX `sh` and needs nothing on the host beyond
-  Docker, `openssl` and the standard tools. See the
+  file and runs `pk-stewardship admin` in the web container: the session
+  commands (`login start`, `login wait`, `logout`, `whoami`) and the
+  generic `pages`, `get`, `post` and `help`, which read any Admin page
+  automation does not exclude or submit a form it offers. It sends every
+  host file a command names (`--from`, uploads, `--secret`) itself and
+  writes `--out` files owner-only. The per-page commands it still runs
+  are deprecated and go with
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780).
+  Unlike the scripts above it is POSIX `sh` and needs nothing on the host
+  beyond Docker, `openssl` and the standard tools. See the
   [Admin automation guide](stewardship-admin-automation.md).
 
 ## Database inspection

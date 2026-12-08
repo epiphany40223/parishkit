@@ -343,13 +343,16 @@ openssl base64 -d -A -in challenge.txt | openssl pkeyutl -decap -inkey stewardsh
 
 #### With pk-admin
 
-`pk-admin integration backup-key challenge --public-key-file
-stewardship-backup.pub` prints the same challenge and the same four
-commands, and `integration backup-key preview` and `confirm` take the code
-([Admin automation guide](stewardship-admin-automation.md)). Run
-`chmod 600 stewardship-backup.pub` on the copy first: `openssl` writes the
-file readable by everyone (mode 644), and `pk-admin` reads it as it reads a
-secret, refusing a file that a group or other users can read or write.
+The page's three steps are its own forms, posted with `pk-admin post`
+from a full-scope session: the public key file through `--secret
+public_key=PATH` gives the same challenge (in the step's `outputs`) and the
+same four commands, the code goes through `--secret code=-`, and the
+review's Apply needs `--yes`
+([Admin automation guide](stewardship-admin-automation.md#replacing-the-backup-encryption-key)).
+Run `chmod 600 stewardship-backup.pub` on the copy first: `openssl` writes
+the file readable by everyone (mode 644), and `pk-admin` reads it as it
+reads a secret, refusing a file that a group or other users can read or
+write.
 
 #### After the change
 
@@ -370,8 +373,10 @@ and find out who made it. Open that backup with the
 new private key, as in [Checking the kept keys](#checking-the-kept-keys).
 Once every kept copy has opened it, an Administrator selects **I opened the
 newest backup with the kept private key** on the **Backup encryption key**
-page (or runs `pk-admin integration backup-key confirm-opened --fingerprint
-FP` with the key's fingerprint), and the incident ends at the next check,
+page (or, from a full-scope session, runs `pk-admin post
+integration_settings --arg target=backup_key --form backup-key-opened`,
+the same button, and checks that its status notice starts "Recorded:"),
+and the incident ends at the next check,
 within a few minutes. That covers every key change up to the newest backup,
 including an unplanned key replaced since, because the key in use now opens
 with the kept key. A later change to any key opens it again.
