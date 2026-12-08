@@ -57,7 +57,9 @@
 #       Run `export status`, then `export download --stream` straight into
 #       an owner-only file in the export directory; check its size and
 #       SHA-256 against the status, name it EXPORT_ID-FILE_NAME (never
-#       overwriting) and print only its path, size and sha256.
+#       overwriting) and print only its path, size and sha256. Deprecated
+#       with `export download` (#2780): use
+#       `get report_export_download request_id=ID --out FILE`.
 #   pk-admin exports clean
 #       Delete every fetched export file (and any interrupted fetch or
 #       --out run's temporary file). Delete --out files yourself once used.
@@ -94,8 +96,8 @@
 # Environment:
 #   PARISHKIT_ROOT          the deployment root (default /opt/parishkit)
 #   PK_ADMIN_SESSION        the session to use when --session is not given
-#   PK_ADMIN_EXPORT_DIR     where `export fetch` writes (default
-#                           SESSION_DIR/exports)
+#   PK_ADMIN_EXPORT_DIR     where a relative --out FILE and `export fetch`
+#                           write (default SESSION_DIR/exports)
 #   PK_ADMIN_LOG_FILE       the wrapper's own log (default
 #                           SESSION_DIR/pk-admin.log)
 #   PK_ADMIN_COMPOSE_FILE   the rendered Compose file
