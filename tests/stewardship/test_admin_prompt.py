@@ -46,7 +46,7 @@ def _reason(parser):
 @pytest.fixture
 def prompting(monkeypatch):
     """Two prompting stand-ins in the catalog, and admission replaced."""
-    base = admin_cli.BY_NAME["schedule confirm"]
+    base = admin_cli.BY_NAME["export cancel"]
     specs = (
         replace(
             base,

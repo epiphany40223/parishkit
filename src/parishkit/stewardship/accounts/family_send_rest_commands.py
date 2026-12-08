@@ -411,7 +411,6 @@ def preview(caller, service):
             "window": {},
             "schedules": [{"id": str(offer.definition_id), "date": day, "time": clock}],
             "series": [],
-            "edits": [],
         }
         context, problems = None, ()
         try:

@@ -5,8 +5,8 @@ A live campaign's settings are locked, but its end date may still move
 its one Review changes (#1119) reviews it in the shared review dialog. The
 review is the Dates and mail schedules review of the same change
 (``schedule_changes.build_preview``), built from the campaign's saved
-schedules left as they are, so both pages (and ``pk-admin schedule
-preview``) validate the same candidate and sign the same preview. A Ministry
+schedules left as they are, so both pages validate the same candidate and
+sign the same preview. A Ministry
 leader role change made in the same Review joins that campaign update
 (``extra``). When the new date would leave an invitation or Reminder outside
 the campaign, the review is refused, naming that page's combined date-change

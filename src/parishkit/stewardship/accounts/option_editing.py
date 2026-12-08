@@ -291,8 +291,8 @@ def _preview(request, editor, service, actor, state, campaign, formset, salt, ke
 def review_options(editor, service, actor, state, campaign, formset, salt, key=None):
     """The page's review of a valid formset, without the request (#463).
 
-    Shared by the page's Review and ``pk-admin campaign shares-preview``, so
-    the two cannot drift. ``state`` is ``campaign_views._state``'s, read in
+    Used by the page's Review (``pk-admin campaign shares-preview`` shared
+    it until #2780 retired it). ``state`` is ``campaign_views._state``'s, read in
     the caller's work transaction, and ``formset`` is the page's own
     ``ShareOptions``, already valid. Refuses no change (``UserFacingError``,
     the unchanged safeguard) and a base that moved (``stale_page``); a

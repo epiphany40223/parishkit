@@ -2,10 +2,10 @@
 
 A signed schedule review lives up to 15 minutes, so a send time that was
 ahead at Review can pass before Apply; that reminder would then send at
-once. Through real Admin sessions, the command line and the configuration
-installer: Apply on Dates and mail schedules (an ordinary Edit, and a series
-edit's three scopes) and ``schedule confirm`` refuse once a reviewed time
-has passed, changing nothing, and admit while it is still ahead. A time
+once. Through real Admin sessions and the configuration installer: Apply
+on Dates and mail schedules (an ordinary Edit, and a series edit's three
+scopes) refuses once a reviewed time has passed, changing nothing, and
+admits while it is still ahead. A time
 already past at Review is not re-checked. The database clock the review and
 confirmation read (``admin_editing.database_now``) is pinned and advanced
 here, as the page's clock is (``schedule_entry_views.timezone``); one test
@@ -25,15 +25,7 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.accounts.schedule_changes import preview_salt
 from parishkit.stewardship.audit.models import OperationalLog
 
-from .admin_cli_helpers.schedule import (  # noqa: F401
-    admin,
-    confirm,
-    events,
-    later,
-    preview,
-)
 from .auth_builders import signed_in
-from .automation_builders import paired
 from .test_campaign_series_postgresql import FIRST, LAST, reminder, series_deployment
 from .test_campaign_views_postgresql import apply, post
 from .test_parish_views_postgresql import token
@@ -210,35 +202,6 @@ def test_a_series_edit_whose_reviewed_time_passed_is_refused(
     refused_apply(browser, review)
     assert values_of(store, reminder(store, FIRST))["time"] == "09:00:00"
     assert values_of(store, reminder(store, LAST))["time"] == "09:00:00"
-
-
-def test_schedule_confirm_refuses_a_passed_time_as_stale(admin, google, clock):  # noqa: F811
-    """The command line's parity: a previewed 10:30 AM that has passed is
-    ``stale_version`` and records nothing; one still ahead confirms."""
-    store = admin.service.store
-    campaign, _ = campaign_with_reminder(store)
-    _, secret, _ = paired(admin.service)
-    clock.at(datetime(2054, 10, 25, 14, tzinfo=UTC))  # 10:00 AM in New York
-    code, document = preview(admin, secret, later(store, campaign))
-    assert code == 0, document
-    stale = document["result"]["preview"]["token"]
-    before = ConfigurationChangeRequest.objects.count()
-    clock.at(datetime(2054, 10, 25, 14, 30, tzinfo=UTC))
-    code, document = confirm(admin, secret, stale)
-    assert code == 1 and document["error"]["code"] == "stale_version", document
-    assert ConfigurationChangeRequest.objects.count() == before and not events()
-    # The command line's own refusal entry names the reason.
-    refusal = OperationalLog.objects.filter(event="admin_input_refused").latest(
-        "created_at"
-    )
-    assert refusal.context["reason"] == "send_time_passed"
-    assert refusal.context["codes"] == ["stale_version"]
-    assert refusal.context["command"] == "schedule confirm"
-    clock.at(datetime(2054, 10, 25, 14, 10, tzinfo=UTC))
-    code, document = preview(admin, secret, later(store, campaign))
-    code, document = confirm(admin, secret, document["result"]["preview"]["token"])
-    assert code == 0, document
-    assert document["result"]["created"] is True
 
 
 def test_a_draft_time_zone_change_whose_moved_time_passed_is_refused(

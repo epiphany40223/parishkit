@@ -1206,14 +1206,14 @@ if [ "$documents" = errors ]; then
 fi
 
 # Commands that prompt for a confirmation, each its full name with the words
-# joined by `_` (for example "portal_maintenance_set"), separated by spaces.
+# joined by `_` (for example "history_confirm"), separated by spaces.
 # They read their answer from a terminal after the preamble. The wrapper
 # matches a command's first two or three words, so a read command sharing a
-# prompting one's first two words (`portal maintenance show`) never matches.
+# prompting one's first word only (`history list`) never matches.
 # Every catalog command with `prompts` is listed, except one that accepts
 # only `--yes` (YES_ONLY in tests/stewardship/test_pk_admin.py, which checks
 # this list).
-PROMPTING="export_financial export_directory export_postal export_archive portal_maintenance_set history_confirm history_remove export_family-timeline followup_bulk followup_roster-bulk census_update-confirm census_update-rerun"
+PROMPTING="export_financial export_directory export_postal export_archive history_confirm history_remove export_family-timeline followup_bulk followup_roster-bulk census_update-confirm census_update-rerun"
 
 # The retired per-page commands' key options (#2779): only the generic
 # interface's --secret takes a key now (read above).

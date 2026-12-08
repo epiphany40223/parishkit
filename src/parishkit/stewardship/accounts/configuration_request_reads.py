@@ -1,10 +1,10 @@
 """The configuration request status read, moved out of its page's view.
 
 Change status (``ministry_views.configuration_request``) reads
-an Administrator's own request through ``receipt``, and so does the Admin
-automation command line (``config request show``, ADM-11), so both report
-the same checkpoint. It takes no request: ``caller`` is the page's request or
-an ``AdminCaller``.
+an Administrator's own request through ``receipt``, which the retired
+``config request show`` command shared (#2780); ``pk-admin get
+configuration_request`` reads the page itself. It takes no request:
+``caller`` is the page's request or an ``AdminCaller``.
 """
 
 from dataclasses import replace

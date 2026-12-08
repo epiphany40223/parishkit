@@ -5,10 +5,10 @@ test_admin_cli_postgresql.py; everything after it is the real command line
 on the restricted web login: the session's admission, each read through the
 function its page uses, the recheck, and parity with the page's own
 answer. #2780 retired ``status``, ``task list``,
-``task show``, ``mail queue`` and ``send history``, and with them this
-file's ``--watch`` cases, so ``schedule show`` is the read left here;
-test_admin_generic_postgresql.py and test_admin_generic_mail_postgresql.py
-read their pages.
+``task show``, ``mail queue``, ``send history`` and ``schedule show``, and
+with them this file's ``--watch`` cases, so ``report list`` is the read
+these admission cases run; test_admin_generic_postgresql.py and
+test_admin_generic_mail_postgresql.py read the retired reads' pages.
 """
 
 import secrets
@@ -23,7 +23,6 @@ from parishkit.stewardship.accounts.automation_models import (
 )
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.policy import current_principal
-from parishkit.stewardship.campaigns.models import ScheduleDefinition
 
 from .admin_cli_helpers.status import admin, one, runner, session, views  # noqa: F401
 from .campaign_builders import add_draft
@@ -37,7 +36,7 @@ def test_a_read_never_records_activity_on_its_command_session(admin, google):  #
     store = admin.service.store
     add_draft(store, store.active(), uuid4())
     secret = session(admin, scope="read-only")
-    code, _ = one(admin, "schedule", "show", secret=secret)
+    code, _ = one(admin, "report", "list", secret=secret)
     assert code == 0
     command = PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
@@ -52,7 +51,7 @@ def test_heartbeat_never_revives_an_ended_command_session(admin, google):  # noq
     store = admin.service.store
     add_draft(store, store.active(), uuid4())
     secret = session(admin)
-    code, _ = one(admin, "schedule", "show", secret=secret)
+    code, _ = one(admin, "report", "list", secret=secret)
     assert code == 0
     command = PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
@@ -61,51 +60,25 @@ def test_heartbeat_never_revives_an_ended_command_session(admin, google):  # noq
     assert automation.heartbeat(command) is False
 
 
-def test_schedule_show_reads_the_applied_schedules(admin, google):  # noqa: F811
-    """The campaign's window, editability, version and resolved schedules."""
-    store = admin.service.store
-    _, row, _ = add_draft(store, store.active(), uuid4())
-    secret = session(admin, scope="read-only")
-    code, document = one(admin, "schedule", "show", secret=secret)
-    assert code == 0, document
-    result = document["result"]
-    assert result["campaign_id"] == row["id"]
-    assert result["version"] == store.active().digest
-    assert result["editable"] is True
-    assert result["window"]["timezone"]
-    definition = ScheduleDefinition.objects.get()
-    [schedule] = result["schedules"]
-    assert schedule["id"] == str(definition.pk)
-    assert schedule["kind"] == "initial"
-    assert schedule["resolved"][0]["due_at"].endswith("+00:00")
-    # The explicit campaign gives the same answer; an unknown one does not.
-    code, again = one(admin, "schedule", "show", "--campaign", row["id"], secret=secret)
-    assert code == 0 and again["result"] == result
-    code, document = one(
-        admin, "schedule", "show", "--campaign", str(uuid4()), secret=secret
-    )
-    assert code == 1 and document["error"]["code"] == "not_available"
-
-
 def test_an_ended_session_is_exit_5_for_every_read(admin, google):  # noqa: F811
     """Revoked between commands: each read refuses before reading."""
     secret = session(admin)
     row = AutomationSession.objects.get()
     actor = current_principal(admin.service.store, row.principal_id)
     automation.revoke(row.pk, actor, reason="revoked_by_owner")
-    for argv in (("schedule", "show"),):
+    for argv in (("report", "list"),):
         code, document = one(admin, *argv, secret=secret)
         assert code == 5 and document["error"]["code"] == "session_ended", argv
 
 
 def test_an_unknown_secret_reads_nothing(admin, google):  # noqa: F811
     """No session, no read."""
-    code, document = one(admin, "schedule", "show", secret=secrets.token_urlsafe(32))
+    code, document = one(admin, "report", "list", secret=secrets.token_urlsafe(32))
     assert code == 5 and document["error"]["code"] == "session_missing"
     assert UUID(document["correlation_id"])
 
 
-def test_schedule_show_during_a_restore_review_is_unavailable(admin, google):  # noqa: F811
+def test_a_read_during_a_restore_review_is_unavailable(admin, google):  # noqa: F811
     """A restore under review withholds the read: exit 3, retry later."""
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 
@@ -116,13 +89,6 @@ def test_schedule_show_during_a_restore_review_is_unavailable(admin, google):  #
     secret = session(admin)
     with unguarded():
         SystemConfiguration.objects.update(restore_review_required=True)
-    for argv in (("schedule", "show"),):
+    for argv in (("report", "list"),):
         code, document = one(admin, *argv, secret=secret)
         assert code == 3 and document["error"]["code"] == "unavailable", argv
-
-
-def test_schedule_show_without_a_campaign_is_not_available(admin, google):  # noqa: F811
-    """No current campaign: nothing to show, exit 1."""
-    secret = session(admin)
-    code, document = one(admin, "schedule", "show", secret=secret)
-    assert code == 1 and document["error"]["code"] == "not_available"

@@ -269,24 +269,6 @@ def unexpected(count, *codes):
     }
 
 
-def test_an_unknown_campaign_settings_key_is_counted_not_named(monkeypatch, written):
-    """``campaign.<key>`` for a key the page does not have is counted; a
-    known field's problem keeps its own name."""
-    from parishkit.stewardship import admin_campaign
-
-    _, booleans, _ = admin_campaign._fields()
-    known = sorted(booleans)[0]
-    error = raised(
-        lambda: admin_campaign.parse_settings(
-            json.dumps({"campaign": {SENT_KEY: 1, known: "x"}})
-        )
-    )
-    assert recorded_context(monkeypatch, written, error) == {
-        **unexpected(1),
-        "fields": [f"campaign-{known}"],
-    }
-
-
 def test_an_unknown_schedule_id_is_counted_not_named(monkeypatch, written):
     """``schedules.<id>`` for ids no saved schedule has, of either shape."""
     from parishkit.stewardship.admin_changes import form_data
@@ -378,7 +360,7 @@ def test_a_usage_error_has_its_line_only(caplog):
     out = io.StringIO()
     with caplog.at_level(logging.INFO):
         code = admin_cli.main(
-            ["config", "request", "show", PRIVATE, "--config", "x", "--session-stdin"],
+            ["export", "status", PRIVATE, "--config", "x", "--session-stdin"],
             stdin=io.BytesIO(PREAMBLE),
             stdout=out,
             stderr=out,

@@ -731,9 +731,9 @@ def test_global_change(old, new, reason):
 
 
 def test_real_admin_cli_specs_run_at_import():
-    """The checkout's admin_cli builds COMMANDS from _read_specs() at import."""
+    """The checkout's admin_cli builds COMMANDS from _file_specs() at import."""
     tree = ast.parse((ROOT / "src/parishkit/stewardship/admin_cli.py").read_text())
-    assert "_read_specs" in qs.import_time_functions(tree)
+    assert "_file_specs" in qs.import_time_functions(tree)
 
 
 def test_mapped_global_change_runs_the_whole_group():

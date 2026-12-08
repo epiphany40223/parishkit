@@ -1,4 +1,4 @@
-"""Changing a live campaign's end date (#912): pages, command line, installer.
+"""Changing a live campaign's end date (#912): pages and installer.
 
 The intent is bound with its request, the configuration installer applies it
 with its owning admission, the close boundary moves, every Family credential
@@ -9,7 +9,7 @@ import re
 from datetime import timedelta
 from html import unescape
 from urllib.parse import urlsplit
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -35,9 +35,7 @@ from parishkit.stewardship.campaigns.models import (
 from parishkit.stewardship.campaigns.work_locks import WORK_ORDER_LOCK
 
 from ..policy_factory import address
-from .admin_cli_helpers.schedule import admin, confirm, events, preview
 from .auth_builders import signed_in
-from .automation_builders import paired
 from .campaign_builders import campaign_clock, change, command
 from .response_builders import activate_response_service
 from .test_campaign_views_postgresql import post, requested
@@ -47,8 +45,6 @@ from .test_schedule_views_postgresql import fields
 from .test_schedule_views_postgresql import setup as campaign_with_reminder
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-__all__ = ["admin"]  # The command-line fixture, shared with its own tests.
 
 EVENT = "campaign_end_date_requested"
 
@@ -434,30 +430,6 @@ def test_a_draft_end_date_binds_no_exceptional_intent(auth_service):
     )
 
 
-def test_the_command_line_changes_a_live_end_date(admin, google):
-    """``schedule preview`` and ``schedule confirm`` mirror the page (#463)."""
-    store = admin.service.store
-    campaign = live(store)
-    _, secret, row = paired(admin.service)
-    code, document = preview(admin, secret, {"window": {"start_date": "2054-10-02"}})
-    assert code == 1 and document["error"]["code"] == "stale_version"
-    code, document = preview(admin, secret, {"window": {"end_date": "2054-11-15"}})
-    assert code == 0, document
-    result = document["result"]
-    assert result["window"]["changed"] == ["end_date"]
-    assert result["window"]["after"]["end_date"] == "2054-11-15"
-    code, confirmed = confirm(admin, secret, result["preview"]["token"])
-    assert code == 0, confirmed
-    request_id = UUID(confirmed["result"]["request"]["request_id"])
-    intent = CampaignConfigurationIntent.objects.get(request_id=request_id)
-    assert intent.actor_id == row.principal_id
-    assert len(events()) == 1
-    assert AuditEvent.objects.filter(event_type=EVENT, subject_id=request_id).exists()
-    assert installed(store, request_id).state == "applied"
-    campaign.refresh_from_db()
-    assert campaign.active_configuration.end_date.isoformat() == "2054-11-15"
-
-
 def test_the_installer_needs_the_owning_admission(auth_service, google):
     """Without the owner a bound request stays staged; with it, it applies."""
     from parishkit.stewardship.storage import StorageInvariantError
@@ -707,148 +679,6 @@ def test_change_status_shows_why_the_end_date_was_not_changed(auth_service, goog
         )
 
 
-def test_the_command_line_cancels_a_stuck_end_change(admin, google, monkeypatch):
-    """``config request cancel``: journaled, restored by the installer, audited.
-
-    The change is stuck before its YAML switch: its candidate is prepared,
-    but a failure that is not a refusal (here, a synthetic outage) stops
-    every installer pass, so the queue would wait on it forever. The
-    cancellation's journal is recovered before anything else is tried, so
-    the next pass ends it even while that failure persists.
-    """
-    from parishkit.stewardship.accounts.configuration_installation import (
-        DatabaseMaterializer,
-    )
-    from parishkit.stewardship.campaigns import admission
-    from parishkit.stewardship.campaigns.live_end_date import refusal_text
-    from parishkit.stewardship.runtime_process import next_configuration_request
-
-    from .admin_cli_helpers.schedule import one
-
-    store = admin.service.store
-    campaign = live(store)
-    before = store.active()
-    _, secret, row = paired(admin.service)
-    code, document = preview(admin, secret, {"window": {"end_date": "2054-11-15"}})
-    assert code == 0, document
-    code, confirmed = confirm(admin, secret, document["result"]["preview"]["token"])
-    request_id = UUID(confirmed["result"]["request"]["request_id"])
-    checkpoint = DatabaseMaterializer.checkpoint
-
-    def interrupted(materializer, state, **kwargs):
-        """The installer stops once the candidate is prepared, before its receipt."""
-        if state == "prepared":
-            raise RuntimeError("synthetic interruption")
-        return checkpoint(materializer, state, **kwargs)
-
-    def outage(*args, **kwargs):
-        """A failure that is not a refusal, on every pass."""
-        raise RuntimeError("synthetic outage")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(DatabaseMaterializer, "checkpoint", interrupted)
-        with pytest.raises(RuntimeError, match="synthetic interruption"):
-            installed(store, request_id)
-    monkeypatch.setattr(admission, "validate_installation", outage)
-    for _ in range(2):
-        with pytest.raises(RuntimeError, match="synthetic outage"):
-            drain(store)
-    assert next_configuration_request() == request_id
-    assert store.active() == before
-    argv = ("config", "request", "cancel", str(request_id), "--yes")
-    code, refused = one(admin, *argv, "--reason", " ", secret=secret)
-    assert code == 1 and refused["error"]["code"] == "invalid", refused
-    reason = "The parish decided to keep the date."
-    code, cancelled = one(admin, *argv, "--reason", reason, secret=secret)
-    assert code == 0, cancelled
-    assert cancelled["result"]["cancelled"] is True
-    assert cancelled["result"]["request"]["state"] == "validating"
-    assert journal_reason(request_id) == reason
-    assert AuditEvent.objects.filter(
-        event_type="admin_cmd_config_request_cancel"
-    ).values_list("actor_id", "subject_id").get() == (row.principal_id, row.pk)
-    # Repeating the same cancellation changes nothing and records nothing.
-    code, again = one(admin, *argv, "--reason", reason, secret=secret)
-    assert code == 0 and again["result"]["cancelled"] is False
-    assert (
-        AuditEvent.objects.filter(event_type="admin_cmd_config_request_cancel").count()
-        == 1
-    )
-    # Another reason, while the first is still being restored, is refused
-    # plainly: the journal is immutable, and it is not an internal error.
-    code, other = one(admin, *argv, "--reason", "Another reason", secret=secret)
-    assert code == 1 and other["error"]["code"] == "stale_version", other
-    assert journal_reason(request_id) == reason
-    assert (
-        AuditEvent.objects.filter(event_type="admin_cmd_config_request_cancel").count()
-        == 1
-    )
-    # The installer's next pass ends it first, though the outage persists.
-    settled = drain(store)
-    status = settled[request_id]
-    assert (status.state, status.failure_code) == ("failed", "invalid_candidate")
-    coherent(store)
-    assert store.active() == before
-    campaign.refresh_from_db()
-    assert campaign.active_configuration.end_date.isoformat() == "2054-10-31"
-    assert "An Administrator cancelled this change" in str(refusal_text(status))
-    # A settled change can no longer be cancelled.
-    code, late = one(admin, *argv, "--reason", "Another reason", secret=secret)
-    assert code == 1 and late["error"]["code"] == "stale_version", late
-
-
-def test_a_change_never_prepared_is_refused_with_a_reason(admin, google, monkeypatch):
-    """``config request cancel`` cannot rescue a change validating, unprepared.
-
-    Every installer pass fails before the candidate's snapshot is written,
-    so the abort journal (which needs a prepared candidate) cannot name it.
-    The command says so, as ``invalid`` with a message, and changes nothing;
-    once the failure is fixed, the installer's next pass applies the change.
-    """
-    from parishkit.stewardship.accounts import configuration_installation
-    from parishkit.stewardship.accounts.configuration_models import (
-        AppliedConfigurationVersion,
-    )
-    from parishkit.stewardship.accounts.configuration_requests import _status
-    from parishkit.stewardship.admin_changes import UNPREPARED
-    from parishkit.stewardship.campaigns.models import CampaignConfigurationAbort
-
-    from .admin_cli_helpers.schedule import one
-
-    store = admin.service.store
-    live(store)
-    _, secret, _ = paired(admin.service)
-    code, document = preview(admin, secret, {"window": {"end_date": "2054-11-15"}})
-    assert code == 0, document
-    code, confirmed = confirm(admin, secret, document["result"]["preview"]["token"])
-    request_id = UUID(confirmed["result"]["request"]["request_id"])
-    request = ConfigurationChangeRequest.objects.get(pk=request_id)
-
-    def outage(*args, **kwargs):
-        """A failure before the snapshot is written, on every pass."""
-        raise RuntimeError("synthetic outage")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(configuration_installation, "prepare_snapshot", outage)
-        with pytest.raises(RuntimeError, match="synthetic outage"):
-            installed(store, request_id)
-        assert _status(request).state == "validating"
-        assert not AppliedConfigurationVersion.objects.filter(
-            pk=request.candidate_version_id
-        ).exists()
-        argv = ("config", "request", "cancel", str(request_id), "--yes")
-        code, refused = one(admin, *argv, "--reason", "Keep the date.", secret=secret)
-        assert code == 1 and refused["error"]["code"] == "invalid", refused
-        assert refused["error"]["fields"] == [UNPREPARED]
-        assert not CampaignConfigurationAbort.objects.exists()
-        assert not AuditEvent.objects.filter(
-            event_type="admin_cmd_config_request_cancel"
-        ).exists()
-    # The failure fixed, the next pass applies it.
-    assert drain(store)[request_id].state == "applied"
-    coherent(store)
-
-
 def test_a_refusal_once_prepared_is_journaled_before_the_switch(tmp_path, monkeypatch):
     """The prepare-time (second) check refuses what changed after preflight.
 
@@ -1012,22 +842,6 @@ def test_an_open_campaign_changes_its_end_date_on_the_page(auth_service, google)
     assert campaign.state == "active"
     assert campaign.active_configuration.end_date.isoformat() == "2054-11-15"
     coherent(store)
-
-
-def test_an_open_campaign_changes_its_end_date_on_the_command_line(admin, google):
-    """``schedule preview`` and ``confirm`` move an open campaign's end date."""
-    store = admin.service.store
-    campaign = opened(store)
-    _, secret, _ = paired(admin.service)
-    code, document = preview(admin, secret, {"window": {"end_date": "2054-11-15"}})
-    assert code == 0, document
-    code, confirmed = confirm(admin, secret, document["result"]["preview"]["token"])
-    assert code == 0, confirmed
-    request_id = UUID(confirmed["result"]["request"]["request_id"])
-    assert installed(store, request_id).state == "applied"
-    campaign.refresh_from_db()
-    assert campaign.state == "active"
-    assert campaign.active_configuration.end_date.isoformat() == "2054-11-15"
 
 
 def test_held_work_notes_the_end_date_and_refuses_a_stale_review(auth_service, google):
