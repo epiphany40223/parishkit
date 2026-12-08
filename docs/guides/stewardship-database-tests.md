@@ -351,12 +351,31 @@ final form, and fails if their names or the settings' values differ from the
 build's. The patches and settings the build itself adds come from
 `lasting_patches`, which build and replay share. It then rebuilds the login from the build's Admin session, the
 service over the test's own `tmp_path`, and the build's campaign object.
-Wrapper fixtures such as `ready_links` and `scheduled` patch its inputs first,
-so they still build every time. Before converting it, an audit found no
+Before converting it, an audit found no
 absolute path in its rows or files and no Valkey key. Of the module-level
 caches in `src`, the ID-keyed ones are in `ID_CACHES`; the others are keyed by
 constants, file paths and bytes (reset for each test), source DUIDs, or hold
 registries and connections.
+
+A fixture that builds on a converted one can snapshot its own level on top
+of it. The confirmed-campaign fixtures form one such chain: `ready_cleanup`,
+then `ready_links`, then the confirmed campaign that `scheduled` and
+`confirmed(days=2)` share (`confirmed_campaign`). Each level above names
+itself in the test's `Chain` before it requests the level below, so the
+bottom level, which runs first, restores the highest snapshot that exists.
+The levels up to that one replay their Python objects from its recipe; the
+levels above it build on top and freeze their own. A key names the level,
+the start date that `dated_setup` staged (`dated_variant`; a new day gives
+new keys) and a digest of the definitions of the fixtures that the level and
+those below it use (`LEVEL_FIXTURES`). `ready_links` leaves one setting for
+its tests, from `lasting_links_patches`, which its build and replay share;
+the confirmed level leaves none. A level freezes only in a test's setup
+phase, so a chained fixture that a test body requests restores but never
+freezes, and only while the test's Valkey limiter namespace is empty,
+because a snapshot holds no Valkey state. Any other start offset,
+`delivery_scheduled`'s reminders and any other patched input build the
+whole chain normally. The same audit for these levels found no absolute
+path in their rows or files and no Valkey key.
 
 ## Foundation boundaries
 

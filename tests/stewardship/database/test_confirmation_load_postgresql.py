@@ -15,7 +15,6 @@ from django.test.utils import CaptureQueriesContext
 from parishkit.stewardship.accounts import confirmation_commands
 from parishkit.stewardship.accounts.confirmation_commands import confirm
 from parishkit.stewardship.accounts.family_authentication import FamilyRuntime
-from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.catchup_preparation import prepare_batch
 from parishkit.stewardship.campaigns.catchup_tasks import TASK_TYPE, catchup_handler
 from parishkit.stewardship.campaigns.confirmation_models import ActivationImpactRevision
@@ -37,6 +36,7 @@ from ..content_factory import content
 from . import test_go_live_cleanup_postgresql as cleanup_inputs
 from . import test_setup_preparation_postgresql as setup_inputs
 from . import test_setup_preview_postgresql as preview_inputs
+from .dated_setup import dated_setup
 from .plan_work import analyze_all
 from .test_background_grants_postgresql import task_login
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
@@ -160,29 +160,15 @@ def verify_nested_scan_detector():
 
 
 def reference_inputs(monkeypatch):
-    """Stage 5,000 provider-backed Families and 20 overdue logical schedules once."""
-    start = database_now().date() - timedelta(days=2)
-    original_campaign = setup_inputs.first_campaign
-    original_schedule = setup_inputs.schedule
+    """Stage 5,000 provider-backed Families and 20 overdue logical schedules once.
+
+    The campaign started two days ago, so actual domain time, source
+    freshness and Google time agree and the initial invitation is genuinely
+    overdue when activation commits.
+    """
+    start = dated_setup(monkeypatch, -2)
     original_pages = cleanup_inputs.pages
     original_schedules = preview_inputs.with_schedules
-
-    def dated_campaign(*args, **kwargs):
-        """Keep actual domain time, source freshness and Google time in agreement."""
-        return original_campaign(
-            *args,
-            **(
-                kwargs
-                | {
-                    "start_date": start.isoformat(),
-                    "end_date": (start + timedelta(days=30)).isoformat(),
-                }
-            ),
-        )
-
-    def dated_schedule(*args, **kwargs):
-        """The initial invitation is genuinely overdue when activation commits."""
-        return original_schedule(*args, **(kwargs | {"date": start.isoformat()}))
 
     def many_pages():
         """Use published pagination metadata; normalization and promotion stay real."""
@@ -243,8 +229,6 @@ def reference_inputs(monkeypatch):
             )
         return request, status, initial, row
 
-    monkeypatch.setattr(setup_inputs, "first_campaign", dated_campaign)
-    monkeypatch.setattr(setup_inputs, "schedule", dated_schedule)
     monkeypatch.setattr(cleanup_inputs, "pages", many_pages)
     monkeypatch.setattr(preview_inputs, "with_schedules", many_schedules)
 

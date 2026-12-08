@@ -77,7 +77,7 @@ import secrets
 import shutil
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import psycopg
@@ -381,6 +381,52 @@ def definition_key(base, request, names):
         found.append(f"{name}={where}")
     digest = hashlib.sha256("\n".join(found).encode()).hexdigest()[:12]
     return f"{base}@{digest}"
+
+
+# One test's ``Chain``, in its item's stash.
+CHAIN = pytest.StashKey()
+
+
+@dataclass
+class Chain:
+    """One test's progress through fixtures that snapshot on top of each other.
+
+    A chained fixture builds on the one below it (``ready_links`` on
+    ``ready_cleanup``, a confirmed campaign on ``ready_links``) and requests
+    it first, so the bottom one runs first. Each level above names itself
+    in ``wanted`` (outermost first) before requesting the one below, so the
+    bottom level can restore the highest snapshot that already exists; it
+    sets ``restored`` to that level, and the levels up to it replay their
+    Python state from its recipe instead of building.
+
+    ``ran`` says the bottom level has run for this test: a level that finds
+    it already true did not start the chain and must build without a
+    snapshot. ``usable`` says the bottom level ran with exactly the inputs
+    its key names, so the levels above may snapshot too; ``keys`` maps each
+    level to its snapshot key, which the bottom level works out for all of
+    them. ``recipe`` is the latest level's recipe, which the next level
+    extends; ``live`` holds objects whose state at a later freeze the next
+    recipe must record.
+    """
+
+    wanted: list = field(default_factory=list)
+    ran: bool = False
+    usable: bool = False
+    keys: dict = field(default_factory=dict)
+    restored: str | None = None
+    recipe: dict | None = None
+    live: dict = field(default_factory=dict)
+
+    def replays(self, level):
+        """Whether ``level`` replays from the restored recipe rather than building."""
+        return self.restored is not None and self.wanted.index(
+            self.restored
+        ) <= self.wanted.index(level)
+
+
+def chain(node):
+    """The ``Chain`` of the test ``node``, created on first use."""
+    return node.stash.setdefault(CHAIN, Chain())
 
 
 class LiveRoles:
@@ -998,6 +1044,15 @@ class Snapshots:
         self._record(key, built=False)
         self.say(f"snapshot {key}: restored in {self.clock() - started:.2f}s")
         return snapshot
+
+    def in_setup(self):
+        """Whether the running test is in its setup phase.
+
+        Chained fixtures freeze only there. A snapshot frozen in a test body
+        would credit that whole body's coverage to every test that restores
+        it (see ``SNAPSHOT_USE``), so a fixture a body requests only restores.
+        """
+        return current_context(self.environ).endswith("|setup")
 
     def prepare(self, key, build, *, pins=(), files=None):
         """Restore ``key``, or run ``build()`` and freeze its result.
