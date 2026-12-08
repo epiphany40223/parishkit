@@ -318,3 +318,34 @@ def test_run_again_reviews_and_retries_a_run_that_did_not_finish(
         event_type="census_publication_rerun_requested"
     )
     assert requested.count() == 1
+
+
+def test_the_download_is_the_list_the_filters_show(
+    response_service, google, monkeypatch, tmp_path
+):
+    """Census changes' export pane, posted as CSV with ``--out``, writes the
+    list the page's filters show, with the page's audit event (#2780 retired
+    ``export census`` and ``report census``, whose submitted-date filters
+    and JSON Lines no page offers)."""
+    _, _, _, rows = prepared(response_service)
+    signed_in()
+    run, secret = from_browser(monkeypatch, tmp_path)
+    document = page(run, secret, stage="all")
+    assert len(document["tables"][0]["rows"]) == len(rows)
+    code, body, err = run.raw(
+        "post",
+        "--from",
+        run.save(document, "census"),
+        "--form",
+        "table-export",
+        "--submit",
+        "format=csv",
+        "--out",
+        "-",
+        secret=secret,
+    )
+    assert code == 0, err
+    # A header line, then one line a change.
+    assert body.count(b"\r\n") == len(rows) + 1, body
+    assert b"Requested" in body
+    assert AuditEvent.objects.filter(event_type="census_changes_exported").exists()

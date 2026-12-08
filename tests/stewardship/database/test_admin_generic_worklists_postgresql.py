@@ -389,3 +389,39 @@ def test_an_edited_request_is_read_under_its_edit(
         )
     assert code == 1 and document is None, summary
     assert summary["error"]["code"] in {"denied", "not_available"}
+
+
+def test_additional_information_s_export_pane_requests_its_export(
+    live_response_service, google, monkeypatch, tmp_path
+):
+    """The worklist's export pane, posted with a format, requests the
+    Additional information export of the view the page shows, its Stage
+    as the stored follow-up choices (#1735), with the workflow history when
+    ticked (#2780 retired ``export information``, whose submitted-date
+    filters no page offers)."""
+    from parishkit.stewardship.reports.export_models import ExportRequest
+    from parishkit.stewardship.reports.information_worklist import WorklistQuery
+
+    requested(live_response_service)
+    signed_in()
+    run, secret = from_browser(monkeypatch, tmp_path)
+    code, page, summary = posted(
+        run,
+        secret,
+        read(run, secret, "information_queue"),
+        "table-filters",
+        "stage=to_handle",
+    )
+    assert code == 0, summary
+    code, landed, summary = posted(
+        run, secret, page, "table-export", "--submit", "format=csv", "history=yes"
+    )
+    assert code == 0 and landed["page"]["name"] == "report_export", summary
+    [export] = ExportRequest.objects.all()
+    assert (export.report, export.format) == ("additional_information", "csv")
+    # What the pane posts for To handle: follow-up needed, not done.
+    values = WorklistQuery.parse({"stage": "to_handle"}).export_values("")
+    filters = export.parameters["filters"]
+    for name in ("disposition", "needed", "completed"):
+        assert filters[name] == values[name], (name, filters)
+    assert export.parameters["history"] is True
