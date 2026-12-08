@@ -14,15 +14,16 @@ filters (``CensusQuery``, without the search, as ``report census``), its read
 
 ``jsonl`` is the command's own format, offered only on the command line:
 the page's columns with the same text under fixed keys, plus each row's
-``proposal_id`` and ``version`` (what ``census resolve``, ``census
-review``, ``census edit`` and ``census resolve-conflict`` take), the
-``actions`` this reader may record on it now, the ``reviews`` (decisions)
-it may give it now, and whether it may edit its value (``editable``) or
-resolve its conflict (``resolvable``) now. The page's three files leave
-those internal references out (UX conventions, "Downloaded files", #956,
-where this format is a recorded exception): they are not personal data,
-the page's row-action dialogs already carry them, and a script resolving
-a change needs them.
+``proposal_id`` and ``version``, the ``actions`` this reader may record on
+it now, the ``reviews`` (decisions) it may give it now, and whether it may
+edit its value (``editable``) or resolve its conflict (``resolvable``)
+now. The page's three files leave those internal references out (UX
+conventions, "Downloaded files", #956, where this format is a recorded
+exception): they are not personal data, and the page's rows' decision
+forms carry them too. The census decision commands that took them were
+retired by #2780 for ``pk-admin post`` on Census changes; this command
+stays for the submitted-date filters the page dropped (#1888), until the
+Administrator decides.
 
 The bytes go to ``context["stream"]``, which the command
 line writes alone to standard output, and the document describing them to
@@ -125,7 +126,7 @@ def reviews(row, actor, *, mutable=True):
 
     The row's Review choices (``census_changes.REVIEW_CHOICES``: an
     Automatic row still open, never queued or final, and never the decision
-    it has), as the decisions ``census review`` takes, for an Administrator
+    it has), in the review pipeline's words, for an Administrator
     only; none while other campaign work holds the campaign (``mutable``
     false), as the page then offers no Review.
     """
@@ -143,9 +144,9 @@ def reviews(row, actor, *, mutable=True):
 def offered(row, actor, key, *, mutable=True):
     """Whether ``actor`` may use the row's ``key`` control now (#1434).
 
-    ``edit`` is Edit value and Clear edit (``census edit``) and
-    ``resolve_conflict`` Use the Family's value anyway (``census
-    resolve-conflict``), as ``census_changes.shape`` offers them on the row.
+    ``edit`` is Edit value and Clear edit and ``resolve_conflict`` Use the
+    Family's value anyway, as ``census_changes.shape`` offers them on the
+    row.
     An Administrator's only, and neither while other campaign work holds
     the campaign, as the page then offers no Review.
     """

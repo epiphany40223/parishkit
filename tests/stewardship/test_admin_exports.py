@@ -119,21 +119,15 @@ def test_every_export_command_has_a_golden_document():
         "export information",
         "export ministry",
         "export exact create",
-        # The Census changes download (#463).
+        # The Census changes download (#463), kept for the submitted-date
+        # filters the page dropped; ``export pledges`` went with #2780.
         "export census",
-        # The Pledges download (#1733).
-        "export pledges",
     }
-    from parishkit.stewardship import (
-        admin_census_export,
-        admin_exact_exports,
-        admin_pledges,
-    )
+    from parishkit.stewardship import admin_census_export, admin_exact_exports
 
     models = {
         "export exact create": admin_exact_exports.ExactChange,
         "export census": admin_census_export.CensusExport,
-        "export pledges": admin_pledges.PledgeExport,
     }
     for name in exports:
         model = models.get(name, admin_exports.ExportChange)

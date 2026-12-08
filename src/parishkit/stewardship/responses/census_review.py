@@ -41,9 +41,10 @@ against its own current ParishSoft value, #1683)
 ParishSoft's current value as the base publication merges against, approves
 the change and moves it from conflict to pending
 (``schema/migrations/0108_conflict_resolution.sql``; ``accepted_base``).
-The Family's baseline is never changed. ``resolve_census_conflict``
-(``pk-admin census resolve-conflict``) is per change; the worklist's bulk
-Accept resolves each Conflict it covers at that row's own value.
+The Family's baseline is never changed. ``resolve_census_conflict`` (the
+retired ``pk-admin census resolve-conflict``'s, #2780) is per change; the
+worklist's Accept, single or bulk, resolves each Conflict it covers at
+that row's own value.
 """
 
 import json
@@ -513,7 +514,7 @@ def withdraw_open_additions(proposal, actor_id, request_key, parish):
 
     Called by ``_record`` in the same work transaction as the review that
     leaves ``proposal`` accepted (Accept, Edit, a bulk Accept or
-    ``pk-admin census review``), so one field never has two values waiting
+    ``review_census_change``), so one field never has two values waiting
     to be entered. Each open addition of the same Family, Member (or
     Family) and field gets its own ``withdrawn`` step under the reviewer's
     name, with ``WITHDRAWN_BY_ACCEPT`` as its note, and its own audit

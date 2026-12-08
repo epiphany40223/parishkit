@@ -351,7 +351,8 @@ def test_a_refused_reopen_says_what_to_do_over_http(response_service, google):
 
 
 def test_the_commands_reopen_of_a_covered_change_is_refused(response_service):
-    """``pk-admin census resolve``'s reopen (an Administrator's) is refused
+    """The resolution service's reopen (an Administrator's, the retired
+    ``pk-admin census resolve``'s) is refused
     while an open addition covers the ignored change, as the page's is."""
     from parishkit.stewardship.responses.census_resolution import ReopenCovered
 

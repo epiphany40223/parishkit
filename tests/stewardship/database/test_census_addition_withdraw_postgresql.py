@@ -123,7 +123,7 @@ def test_accept_edited_withdraws_the_addition(response_service):
 
 
 def test_the_services_approval_withdraws_it_too(response_service):
-    """``review_census_change`` (``pk-admin census review``'s service)
+    """``review_census_change`` (the retired ``pk-admin census review``'s)
     approving the Family's change withdraws the addition as the page does."""
     harness, staff, _, _, addition, asked = added_then_asked(response_service)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):

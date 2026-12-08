@@ -1,8 +1,8 @@
 """The deprecated commands' streamed files (ADM-11 PR 8a).
 
-A command that streams a file (``export census``, ``export pledges`` and
-``followup export``, until #2780 retires them) writes the file's bytes, and
-nothing else, to standard output and its document to standard error; a
+A command that streams a file (``export census``, the last one, until
+#2780's last part) writes the file's bytes, and nothing else, to standard
+output and its document to standard error; a
 usage error never lands in the operator's file. Moved from
 test_admin_reports.py when #2780 retired the System logs commands it was
 written for.

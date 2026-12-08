@@ -359,16 +359,6 @@ def _modules(campaign_id):
     return (campaign.active_configuration.values or {}).get("modules", ())
 
 
-def _require_module(campaign_id, module):
-    """Refuse a report whose module the campaign does not include.
-
-    The Admin menu greys the report out; the page refuses it. The command
-    says the report is ``not_available`` for this campaign.
-    """
-    if module not in _modules(campaign_id):
-        raise NotAvailable(f"This campaign does not include the {module} module.")
-
-
 # ------------------------------------------------------- participation
 
 

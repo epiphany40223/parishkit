@@ -7,10 +7,10 @@ hand. Staff and Admin record that here: each set or clear is one immutable
 Clearing a mark is Back to review of Entered by hand, with a required
 note (#1840): ``review.undo_entered`` and the worklist's undo record it,
 as a revision paired with the clearing row (migration 0148). Ministry
-requests' bulk Entered by hand marks several at once
-(``mark_many_entered``, #879), each exactly as a single tick is recorded.
-A request resolved because the ParishSoft roster already showed the
-change (it has a resolution source) needs no tick. SQL checks the actor,
+requests' worklist marks several at once through its own decisions
+(``review.MinistryDecisions``). A request resolved because the ParishSoft
+roster already showed the change (it has a resolution source) needs no
+tick. SQL checks the actor,
 the request, the sequence and the audit again
 (``schema/migrations/0061_roster_entries.sql``,
 ``0148_ministry_terminal_undo.sql``).
@@ -19,7 +19,7 @@ Ministry leaders see the tick but never set it: its readers here take no
 principal, and the views show it read-only to them.
 """
 
-from uuid import UUID, uuid5
+from uuid import UUID
 
 from django.db.models import OuterRef, Subquery
 
@@ -31,13 +31,10 @@ from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.export_services import admit_campaign
 from parishkit.stewardship.storage import StaleRecordError
-from parishkit.stewardship.web.tables import PAGE_SIZES
 
 from .models import MinistryRequest, MinistryRosterEntry
 
 ROSTER_OUTCOMES = frozenset({"joined", "leave_confirmed"})
-# The bulk bar acts on the ticked rows of one page at most.
-MAX_BULK = max(PAGE_SIZES)
 
 
 def eligible(request):
@@ -206,68 +203,3 @@ def set_roster_entered(store, actor_id, request_id, *, sequence, entered, reques
             request_key=request_key,
             system=_system(),
         )
-
-
-class RosterStale(StaleRecordError):
-    """One chosen tick changed after the list was shown; names its request."""
-
-    def __init__(self, request_id):
-        super().__init__("The roster tick changed.")
-        self.request_id = request_id
-
-
-def mark_many_entered(store, actor_id, sequences, *, bulk_key):
-    """Mark many requests Entered in ParishSoft at once, all or none.
-
-    A bulk Entered by hand (#879): ``sequences`` maps each
-    chosen request id to its tick's next sequence as the list showed it.
-    Each request gets its own entry and audit event, exactly as a single
-    tick does (``_record``), in one transaction under the shared work order,
-    with every request locked in primary-key order first, so two people
-    marking overlapping rows cannot deadlock. Each entry's request key comes
-    from ``bulk_key`` and its request (``uuid5``), so posting the same
-    choice again replays every entry instead of writing a second one. A
-    request that changed since the list was shown raises ``RosterStale``
-    naming it; one that does not take the tick, or is already marked, is a
-    ValueError. Nothing is saved then. Returns the entries, in id order.
-    """
-    if (
-        not _valid_keys(actor_id, bulk_key)
-        or not isinstance(sequences, dict)
-        or not 1 <= len(sequences) <= MAX_BULK
-        or any(
-            not isinstance(key, UUID) or not _valid_sequence(value)
-            for key, value in sequences.items()
-        )
-    ):
-        raise ValueError("Invalid roster entries.")
-    with work_transaction():
-        if not can_tick(current_principal(store, actor_id)):
-            raise PermissionError("The roster tick is unavailable.")
-        targets = list(
-            MinistryRequest.objects.select_for_update(of=("self",), no_key=True)
-            .select_related("submission")
-            .filter(pk__in=sequences, submission__mode="live")
-            .order_by("pk")
-        )
-        if len(targets) != len(sequences):
-            raise PermissionError("A Ministry request is unavailable.")
-        for campaign in {target.submission.campaign_id for target in targets}:
-            admit_campaign(campaign, mutating=True)
-        system = _system()
-        entries = []
-        for target in targets:
-            try:
-                entries.append(
-                    _record(
-                        actor_id,
-                        target,
-                        sequence=sequences[target.pk],
-                        entered=True,
-                        request_key=uuid5(bulk_key, str(target.pk)),
-                        system=system,
-                    )
-                )
-            except StaleRecordError:
-                raise RosterStale(target.pk) from None
-    return entries

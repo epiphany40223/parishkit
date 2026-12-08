@@ -398,8 +398,8 @@ def _choices(parameters):
     from the Staff-only Status choice that lists them (#1217).
     """
     # The page's form posts the worklist's view (#1684), with its Stage;
-    # ``pk-admin followup export`` still posts the queue's Status and
-    # Outcome filters, until #1688 renames the commands.
+    # a post of the queue's Status and Outcome filters (the retired
+    # ``pk-admin followup export``'s, #2780) is still read as before.
     worklist = "stage" in parameters or "members" in parameters
     kind = WorklistQuery if worklist else FollowupQuery
     values = filters(
@@ -468,8 +468,8 @@ def export_body(campaign_id, query, principal, fmt, zone, progress):
     and ``ministries`` (the Ministry DUIDs of the rows) as soon as the
     selection is read, so a file that fails afterwards, a PDF above the
     limit included, is still audited with what it reached. The page's
-    download and ``pk-admin followup export`` (#463) both render through
-    here, so their CSV, XLSX and PDF cannot drift.
+    download renders through here, which ``pk-admin post`` saves with
+    ``--out``.
     """
     # The queue's own selection with its default Member presence, so a
     # Member no longer in ParishSoft is left out of the file as from the
