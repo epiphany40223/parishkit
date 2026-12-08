@@ -4,13 +4,20 @@ The Admin automation command line lets an operator, a script or an AI
 assistant on the deployment host run Admin commands as a named
 Administrator, without clicking through pages. The
 [Admin automation specification](../specs/stewardship/admin-automation/spec.md)
-defines it; this guide says how to use it. It is delivered in steps
+defines it; this guide says how to use it
 ([ADM-11](../tasks/stewardship/admin-portal.md#adm-11-admin-automation-interface)).
-This version has the session commands (`login start`, `login wait`,
-`logout`, `whoami`, `sessions` and `commands`), the
-[status commands](#status-commands) and
-[schedule changes](#schedule-changes). The other areas follow in later
-releases, each listed in the command catalog.
+It has the session commands (`login start`, `login wait`, `logout` and
+`whoami`) and the generic interface,
+[`pages`, `get`, `post` and `help`](#pages-and-forms-pages-get-post-and-help),
+which reads every Admin page automation does not exclude and submits any
+form a page offers, review dialogs' Apply included. Use those in new
+scripts. Every other command (`sessions`, `commands` and each area's
+commands below) is deprecated:
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780) removes
+them area by area, and `pk-admin pages --search WORD` finds the page that
+replaces one. What a command offers that no page does (the
+specifications' "command only (#2780)" items) goes with it, by the
+Administrator's decision, without a replacement.
 
 Anyone who can run Docker on the host already controls the deployment; the
 command line adds no limits on top of that, only notices and audit (see the
@@ -59,7 +66,7 @@ The wrapper reads these settings (all optional):
 | `PK_ADMIN_PROJECT` | `stewardship` | The Compose project name |
 | `PK_ADMIN_WEB_CONFIG` | `ROOT/config/services/web.yaml` | The web configuration, as the web container sees it |
 | `PK_ADMIN_SESSION` | none | The session to use when `--session` is not given |
-| `PK_ADMIN_EXPORT_DIR` | `SESSION_DIR/exports` | Where `export fetch` saves files (see [report exports](#report-exports)) |
+| `PK_ADMIN_EXPORT_DIR` | `SESSION_DIR/exports` | Where a plain `--out` name and `export fetch` save files (see [Pages and forms](#pages-and-forms-pages-get-post-and-help) and [report exports](#report-exports)) |
 | `PK_ADMIN_MACHINE_ID` | `/etc/machine-id` | The machine identity file the host digest is computed from |
 | `PK_ADMIN_LOG_FILE` | `SESSION_DIR/pk-admin.log` | The wrapper's own log (`--log-file FILE` overrides it) |
 
@@ -104,19 +111,26 @@ written, the run is otherwise unchanged.
    out first; the wrapper deletes the file, so start again.
 
 Choose `read-only` for an assistant that only watches, and the shortest
-lifetime that fits the task (at most 30 days). A full-scope session will be
-able to run every Admin action the Administrator can, including the
-irreversible ones, without asking again, once those commands are released.
+lifetime that fits the task (at most 30 days). A full-scope session can run
+every Admin action the Administrator can, including the irreversible ones,
+without asking again.
 
 ## Running commands
 
 ```sh
 pk-admin whoami
-pk-admin sessions
-pk-admin commands
 pk-admin --session ops whoami
+pk-admin pages
 pk-admin get index
 ```
+
+The deprecated `pk-admin sessions` and `pk-admin commands` go with #2780:
+Automation access (`pk-admin get automation_access`) and `pk-admin pages`
+replace them. The documents, fields and streamed files described next are
+the deprecated commands' (`pk-admin/1`); the generic verbs' documents are
+in [Pages and forms](#pages-and-forms-pages-get-post-and-help). Choosing
+the session, forwarding standard input, deleting session files and exit
+127 apply to every command.
 
 The session is `--session NAME`, else `PK_ADMIN_SESSION`, else the only file
 in the directory; with several files and no choice the wrapper lists them
@@ -253,7 +267,8 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   them can be revoked there. Tick **Include ended sessions** to also see
   your own sessions that ended in the last 30 days, and choose a column
   heading to sort a table. Revocation takes effect at the next command.
-- `pk-admin sessions` lists your live sessions; add `--include-ended` for
+- `pk-admin get automation_access` reads the same page. The deprecated
+  `pk-admin sessions` lists your live sessions; add `--include-ended` for
   the ended ones and `--sort` to order them as the page does. Write a
   descending sort with `=`, as in `--sort=-ended`: a separate `-ended`
   would be read as an option.
