@@ -44,6 +44,15 @@ can make operation N fail with an ``OSError`` (``failures``) or cut the
 power there (``cut_at``): that operation and every later one raise
 ``PowerCut`` and change nothing. Everything is deterministic.
 
+Lock files (``fs_open_lock``, ``fs_flock``) are files like any other in
+the model; their locks are not on the disk, so no reboot keeps one. A
+lock belongs to the descriptor that took it, as ``flock``'s belongs to an
+open file: two descriptors conflict as two processes would, and a
+descriptor's lock goes when it is closed. A lock file's note is written
+in place, not appended, so its unflushed content has no outcomes: a
+reboot finds what was on the disk. The real ones are on ``/run``, a tmpfs
+a reboot empties, and nothing reads a note across a reboot.
+
 Tests set up a tree with ``plant``, ``plant_dir`` and ``plant_link``,
 which are not operations and are on the disk at once, and look at it with
 ``read``, ``names``, ``stat`` and ``snapshot``. Paths must be absolute.
@@ -97,6 +106,8 @@ class Node:
     disk: dict = field(default_factory=dict)
     pending: list = field(default_factory=list)
     target: str = ""
+    # Opened as a lock file: its note is written in place (see reboots).
+    lock: bool = False
 
     def meta(self):
         return (self.mode, self.uid, self.gid)
@@ -172,6 +183,8 @@ class FakeFilesystem(durable.Filesystem):
         self.short = None
         self._handles = {}
         self._next_fd = 3
+        # Each lock file's locks: {node: {fd: exclusive}}.
+        self.locks = {}
 
     # The primitives. Each is one operation.
 
@@ -198,13 +211,25 @@ class FakeFilesystem(durable.Filesystem):
     def fs_write(self, fd, data):
         """Write all of ``data``, as the real adapter does: a byte view
         of it, moved on by what each write took (``short`` bytes at most,
-        when a test sets it)."""
+        when a test sets it). A file opened for writing is written at its
+        end (durable only ever appends to one); a lock file at the
+        descriptor's position, over what is there."""
         view = memoryview(data).cast("B")
         self._operation("fs_write", fd, len(view))
-        node = self._handle(fd, "write")[0]
+        handle = self._handle(fd)
+        if handle[1] not in ("write", "lock"):
+            raise error(errno.EBADF, fd)
+        node = handle[0]
         while view:
             taken = bytes(view[: self.short])
-            node.content += taken
+            if handle[1] == "lock":
+                at = handle[2]
+                node.content = (
+                    node.content[:at] + taken + node.content[at + len(taken) :]
+                )
+                handle[2] += len(taken)
+            else:
+                node.content += taken
             view = view[len(taken) :]
 
     def fs_fsync(self, fd):
@@ -212,9 +237,11 @@ class FakeFilesystem(durable.Filesystem):
         self._sync(self._handle(fd)[0])
 
     def fs_close(self, fd):
+        """Close a descriptor; a lock it holds goes with it."""
         self._operation("fs_close", fd)
-        self._handle(fd)
+        node = self._handle(fd)[0]
         del self._handles[fd]
+        self.locks.get(node, {}).pop(fd, None)
 
     def fs_flush(self, path):
         """Flush a file's content, or a directory's namespace operations."""
@@ -306,10 +333,53 @@ class FakeFilesystem(durable.Filesystem):
     def fs_read(self, fd, size):
         """Read from a descriptor's position, moving it on."""
         self._operation("fs_read", fd, size)
-        handle = self._handle(fd, "read")
+        handle = self._handle(fd)
+        if handle[1] not in ("read", "lock"):
+            raise error(errno.EBADF, fd)
         data = handle[0].content[handle[2] : handle[2] + size]
         handle[2] += len(data)
         return data
+
+    def fs_open_lock(self, path, mode, uid, gid):
+        """Open a lock file, creating it if absent; check what is there."""
+        self._operation("fs_open_lock", path, mode, uid, gid)
+        parent, name = self._parent(path)
+        node = parent.entries.get(name)
+        if node is None:
+            node = self._new(path, Node("file"))
+            node.mode, node.uid, node.gid = mode, uid, gid
+        if node.kind == "link":
+            raise error(errno.ELOOP, path)
+        if node.kind == "dir":
+            raise error(errno.EISDIR, path)  # opened read-write
+        if self._link_count(node) != 1:
+            raise error(durable.HARD_LINKED, path)
+        if node.meta() == (0, uid, gid):
+            node.mode = mode  # another run's, half made: finished
+        if node.meta() != (mode, uid, gid):
+            raise error(durable.NOT_ITS_OWN, path)
+        node.lock = True
+        return self._open(node, "lock")
+
+    def fs_flock(self, fd, exclusive):
+        """Lock a lock file's descriptor, never waiting: ``EWOULDBLOCK`` if
+        another descriptor holds a lock that conflicts.
+
+        As Linux's ``flock``, a conversion (shared to exclusive, or back)
+        is not atomic: the descriptor's old lock goes first, so a
+        conversion that fails leaves it with no lock at all. (Asking again
+        for the lock it holds can't fail, so dropping that first changes
+        nothing.) ``locks`` never converts one: each take opens the file
+        anew.
+        """
+        self._operation("fs_flock", fd, exclusive)
+        node = self._handle(fd, "lock")[0]
+        held = self.locks.setdefault(node, {})
+        held.pop(fd, None)
+        others = list(held.values())
+        if others and (exclusive or any(others)):
+            raise error(errno.EWOULDBLOCK, fd)
+        held[fd] = exclusive
 
     # The power-cut model.
 
@@ -322,7 +392,11 @@ class FakeFilesystem(durable.Filesystem):
         """
         nodes = self._nodes()
         dirs = [node for node in nodes if node.kind == "dir" and node.pending]
-        files = [n for n in nodes if n.kind == "file" and n.content != n.synced]
+        files = [
+            n
+            for n in nodes
+            if n.kind == "file" and n.content != n.synced and not n.lock
+        ]
         metas = [node for node in nodes if node.meta() != node.synced_meta]
         found = {}
         for kept in itertools.product(*(range(len(d.pending) + 1) for d in dirs)):

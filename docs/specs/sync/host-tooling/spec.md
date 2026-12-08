@@ -272,14 +272,28 @@ start goes through them, and nothing else in the package may import
   or running for Sync's units, then refuses naming it (R-PROC-20).
 - **The lock holder:** a call that may still act after its tool is killed
   outright (a `systemctl` call, a `podman rm`, a one-off's Podman client)
-  runs under a holder: the same zipapp in holder mode. The tool spawns the
+  runs under a holder: the same zipapp in holder mode (its arguments
+  start with `hold`, then the call's name, limit, grace and program; each
+  entry point starts the holder for them, with Python isolated, `-I`, so
+  the program's environment, which is the holder's, never changes how the
+  holder starts). The tool spawns the
   holder like any call, in a group of its own that the holder leads, with
-  the deployment lock's descriptor as its only inherited descriptor. The
-  holder spawns the program into that same group (no `setpgroup`), without
-  the descriptor, so the program is a member of the holder's group and
-  never of a group of its own. Podman's own helpers (conmon,
-  aardvark-dns), which leave the client's group and outlive it, never
-  inherit a lock (R-LCK-11).
+  the deployment lock's descriptor as its only inherited descriptor
+  (descriptor 3), and a host command's holder with the host-command
+  lock's too (descriptors 3 and 4), so no second host command starts
+  while a killed one's call may still act (R-LCK-16). The holder also gets
+  the tool's own standard error, at descriptor 5, for its messages. The
+  spawn's file actions set them, copying each first to a descriptor above
+  all those named (before the call's output replaces standard error) and
+  then into place, so none is overwritten before it moves; every other
+  descriptor is non-inheritable. The holder spawns the program into that
+  same group (no `setpgroup`), with its own environment, which the tool
+  built for the program and the holder's entry point reads (`syscalls`
+  never reads the environment), and without those descriptors, so the
+  program is a member of the holder's group and never of a group of its
+  own.
+  Podman's own helpers (conmon, aardvark-dns), which leave the client's
+  group and outlive it, never inherit a lock (R-LCK-11).
   - The tool signals only the holder's group, as for any call: TERM at the
     call's limit reaches the holder and the program together; the tool
     enforces the grace, and its KILL to the same group then reaches both in
@@ -290,12 +304,50 @@ start goes through them, and nothing else in the package may import
     timeouts included, `supervise` sends KILL to the holder's group and
     never to the holder alone.
   - The holder only counts signals, as the tool does; it waits for the
-    program on the program's pidfd and exits with the program's status once
-    the program is reaped and no other member of its group runs.
+    program on the program's pidfd and exits with the program's status
+    (its exit code, or 128 plus the signal that ended it) once the
+    program is reaped and no other member of its group runs. A program
+    ended by `SIGINT` or `SIGHUP` ends the holder by the same signal, so
+    the tool reads a held terminal call's Ctrl-C or hang-up as an unheld
+    one's (R-PROC-2). An error of its own sends KILL to the program, and
+    the holder still ends only once nothing else in its group runs: a
+    program it cannot signal, or anything the program started, keeps the
+    lock until it ends. A failure to look at its group counts as something
+    still running, and what keeps the lock held is reported once. A look
+    at the group (from `/proc`) ends the wait only if it can tell: one
+    during which a process ended, or a member became a zombie, may have
+    missed a process that member had just started, so it is taken again
+    a poll later. A member whose main thread has ended shows as a zombie
+    while its other threads still run, so a zombie's threads are read
+    too: one still running makes the member a running one (here and for
+    R-PROC-6).
+  - The holder's own messages (what keeps the lock held, a limit it
+    enforces, an error) go to descriptor 5, the tool's standard error,
+    never to its own standard output or error: for a call that is not a
+    terminal's, those are the call's output file, which the tool reads as
+    the program's output. Each entry point's holder mode (tasks 6.1 and
+    7.1) writes them there; once the tool is gone they still reach where
+    its errors went (a terminal, the journal), and one that can't be
+    written is dropped, never ending the holder.
+  - Unlike an unheld call (R-PROC-6), a held call whose program ends
+    leaving members of its group running does not have the group stopped
+    at once: the holder never signals its group, and the tool sees the
+    holder still running, so it stops the group at the call's limit.
   - Killed outright, the tool leaves the holder to enforce the call's limit
     and grace itself (TERM to the program's pidfd, then KILL), so the lock
     is held until the program has ended and no later run acts while it may
     still act (R-LCK-9).
+  - Known and accepted: a KILL to the holder alone (the kernel's
+    out-of-memory killer, or an operator killing it by its PID) releases
+    the locks while its program may still run. Nothing a process does can
+    survive its own KILL; the tool never sends one to the holder alone.
+  - Known and accepted: a holder's message write can block, for example
+    when the tool's standard error is a terminal paused with Ctrl-S or a
+    stalled journal socket. The holder then stops enforcing the call's
+    limit until the write completes, though the locks stay held (the safe
+    direction). While the tool lives, its own limit still bounds the
+    call; the descriptor isn't made non-blocking, since that flag would
+    change the tool's own standard error too.
 - **A reader that has gone:** a closed standard output or error is not
   fatal; messages still reach the install log, and cleanup still runs
   (R-PROC-13).
@@ -314,7 +366,9 @@ before 5.3b merges. Nothing that relies on the lock holder lands before
 `durable` is pure logic over a small set of filesystem primitives of the
 host (`durable.Filesystem`): open for writing (a new file) or for
 appending, write, `fsync`, close, flush by name, `rename`, `link`,
-`unlink`, `mkdir`, open for reading, and read. Owner and mode are set
+`unlink`, `mkdir`, open for reading, read, open a lock file, and lock one
+with a single try that never waits (`flock` with `LOCK_NB`, for
+[Locks](#locks)). Owner and mode are set
 inside the primitives that create a file or directory, before anything
 else can use it, so there is no separate `chown` or `chmod`. Only the
 real host's adapter calls the operating system, and nothing else in the
@@ -394,13 +448,42 @@ tests could not do.
 
 `locks` takes the deployment lock (`/run/parishkit-sync-install.lock`),
 the intent lock (`/run/parishkit-sync-install.intent`) and the
-host-command lock with `fcntl.flock`. A lock file is opened without
-following links, created root's 0600, checked after opening and never
-deleted. A take's only answers are "taken" and "held by another";
-anything else means the lock's state is unknown, which is never taken for
-either (R-LCK-7). Waits are polled, bounded and interruptible. One host
-command runs at a time (R-LCK-16), so any one-off container found while
-none runs is a leftover of a killed one.
+host-command lock (`/run/parishkit-sync-command.lock`) with `fcntl.flock`,
+through `durable`. A lock file is opened without following links,
+created root's 0600, checked after opening (a regular file with one name,
+root's, mode 0600, or refused) and never deleted, not even one whose
+creation failed halfway, since another run may already hold it. One
+that is root's, with one name and no permissions at all is another run's,
+half made (killed, or still busy, between its create and its `chmod`):
+only root makes files in `/run`, so the run that meets it gives it its
+mode rather than refusing, and no half-made file blocks later runs. Lock
+files live on `/run`, a tmpfs a reboot empties: nothing in them is
+flushed, none is written atomically (only the host-command lock's file
+holds anything, a note written in place), so none is in `paths`' table
+of files written atomically. A take's only answers are "taken" and "held by
+another"; anything else, a failed open included, means the lock's state
+is unknown, which is never taken for either (R-LCK-7).
+
+The installer (and the updater) takes the intent lock first, then the
+deployment lock, both exclusively. It keeps trying the intent lock for a
+few seconds, since a host command's probe holds it for a moment; still
+held, another installer runs and it refuses, saying how to find it
+(`fuser -v` on the lock, R-LCK-2). While the deployment lock is held, a
+host command still runs (or a holder a killed run left is still ending):
+it waits a bounded time, then refuses with nothing changed (R-LCK-3).
+Waits are polled, bounded and interruptible: a signal ends one at once,
+as it stops a call. A host command never waits
+(R-LCK-5): it takes the host-command lock exclusively, probes the intent
+lock (shared, let go at once) and takes the deployment lock shared, and
+refuses at once if any is held. One host command runs at a time
+(R-LCK-16): each writes a short note (its name and process) into the
+host-command lock's file once it holds it, and a second names the first
+from it. A killed host command's held call keeps the host-command lock
+through its holder, as it keeps the deployment lock; so any one-off
+container found while none runs is a leftover of a killed one. `flock`
+converts a lock (shared to exclusive) by dropping it first, so a
+conversion that fails leaves none; `locks` never converts one, since
+each take opens the file anew.
 
 ## Testing
 
@@ -546,6 +629,13 @@ closed.
   writers, `sqlite3.connect`, …);
 - `durable` alone calls the filesystem primitives (`fs_…`) of the adapter
   it is given, so every write goes through it (R-DUR-2);
+- `locks` alone calls the lock holder's primitives of the `Syscalls` it
+  is given (starting a member of its own group, signalling one child,
+  looking at its own group, ending itself by a signal), so the tool
+  signals nothing but a child's group (R-LCK-8, R-PROC-4);
+- the host alone reads the environment (and each entry point, for its
+  holder mode's, from tasks 6.1 and 7.1); `syscalls` passes on the
+  environment it is given;
 - no module uses another object's private names (`._name` on anything but
   `self`, `cls` or a standard module), so none reaches into `durable`'s
   helpers (`disk._discard(path)`);

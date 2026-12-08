@@ -114,6 +114,13 @@ class Call:
     terminal as its standard input, output and error, and reads it as the
     foreground group (R-PROC-7); its output is not captured, so it has no
     ``output``.
+
+    ``locks`` are the descriptors of the lock files a lock holder keeps for
+    the call (``locks.Locks.held``, R-LCK-8), one or two: ``syscalls``
+    gives them to this child, in order, as descriptors ``HELD`` and
+    ``HELD + 1``, with the tool's standard error at ``REPORT`` for the
+    holder's own messages, and to no other, since every descriptor is
+    non-inheritable (R-LCK-11). Empty for every call but a holder's.
     """
 
     what: str
@@ -123,6 +130,7 @@ class Call:
     env: tuple = ()
     output: int | None = None
     terminal: bool = False
+    locks: tuple = ()
 
     def __post_init__(self):
         if not self.what:
@@ -153,10 +161,25 @@ class Call:
             and self.output >= 3
         ):
             raise ValueError(f"{self.what}: output must be a descriptor from 3 up")
+        if not (
+            isinstance(self.locks, tuple)
+            and len(self.locks) <= 2
+            and all(_descriptor(fd) and fd != self.output for fd in self.locks)
+            and len(set(self.locks)) == len(self.locks)
+        ):
+            raise ValueError(
+                f"{self.what}: locks must be at most two distinct descriptors "
+                "from 3 up, none the output"
+            )
         if not isinstance(self.terminal, bool):
             raise ValueError(f"{self.what}: terminal must be True or False")
         if self.terminal and self.output is not None:
             raise ValueError(f"{self.what}: a terminal call's output is the terminal")
+
+
+def _descriptor(fd):
+    """Whether ``fd`` is a descriptor a call may be given: 3 or more."""
+    return isinstance(fd, int) and not isinstance(fd, bool) and fd >= 3
 
 
 def _variable(pair):
@@ -269,6 +292,34 @@ class Syscalls:
 
     def now(self):
         """Return a monotonic clock's reading, in seconds."""
+        raise NotImplementedError
+
+    # For the lock holder (``locks.Holder``) only: ``Supervisor`` never
+    # calls these, so the tool signals nothing but a child's group.
+
+    def spawn_member(self, call, environment):
+        """Start ``call``'s program in this process's own group (no group of
+        its own), with ``environment`` (this process's own, which its entry
+        point read) and this process's standard descriptors and nothing
+        else, an empty signal mask and every catchable signal at its
+        default; return ``(pid, handle)``, the handle None if no pidfd
+        could be opened."""
+        raise NotImplementedError
+
+    def signal_child(self, child, signum):
+        """Send ``signum`` to one unreaped child through its pidfd; raise
+        ``Refused`` for a child without one, or reaped."""
+        raise NotImplementedError
+
+    def others_running(self):
+        """Whether anything in this process's group, but itself, runs:
+        True, False, or None when this look can't tell, so the caller
+        looks again a poll later (a process ended while it looked)."""
+        raise NotImplementedError
+
+    def end_by(self, signum):
+        """End this process by ``signum``, at its default action; returns
+        only if that did not end it."""
         raise NotImplementedError
 
 
@@ -393,6 +444,20 @@ class Supervisor:
             self._say(
                 f"the terminal could not be taken back after {child.call.what}: {error}"
             )
+
+    def pause(self, until):
+        """Wait until ``until``, or until a signal comes, interruptibly.
+
+        A lock's bounded wait polls with this (``locks``): a signal ends the
+        wait at once and raises ``Interrupted``, as it stops a call
+        (R-PROC-2), unless cleanup is running, where signals only count.
+        """
+        if not self._prepared:
+            raise RuntimeError("prepare() must come before a wait")
+        if not self._acts_on_interrupts():
+            self.syscalls.wait([], until)
+        if self._acts_on_interrupts():
+            raise Interrupted(self.interrupts.first)
 
     def _follow(self, child):
         """Wait for a child's end, stopping it at its limit or an interrupt."""

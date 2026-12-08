@@ -25,9 +25,14 @@ ROLLBACK_DIR = STATE_DIR / "rollback"
 LOG_DIR = PurePosixPath("/var/log/parishkit-sync")
 INSTALL_LOG = LOG_DIR / "install.log"
 
-# The deployment and intent locks (host-tooling spec, Locks).
+# The deployment, intent and host-command locks (host-tooling spec,
+# Locks). They live on /run, a tmpfs a reboot empties, and are opened in
+# place, never replaced; only the host-command lock's file holds anything,
+# a note its holder writes in place. So none is written atomically, and
+# none is in the table of files written atomically below.
 DEPLOYMENT_LOCK = PurePosixPath("/run/parishkit-sync-install.lock")
 INTENT_LOCK = PurePosixPath("/run/parishkit-sync-install.intent")
+COMMAND_LOCK = PurePosixPath("/run/parishkit-sync-command.lock")
 
 # What every program the tools start reads as standard input, and its
 # search path (each program is named by an absolute path all the same).

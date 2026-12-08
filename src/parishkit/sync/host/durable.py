@@ -35,6 +35,13 @@ through here (R-DUR-2). What it provides:
   clock against a limit after every read (``TimedOut`` says what, the
   limit and the time taken). A flush of a local file has no time limit: none can
   be enforced inside the process.
+- **Lock files** (R-LCK-6), for ``locks``: opened, created root's 0600 if
+  absent, no link followed, checked after opening, and locked with one
+  try that never waits. They live on ``/run``, a tmpfs a reboot empties,
+  so nothing in them is flushed, and none is ever removed. The host
+  command's holds a note of who holds it, written in place (not
+  atomically: only the lock's holder writes it), so a second host
+  command can name the first (R-LCK-16).
 """
 
 import contextlib
@@ -55,9 +62,15 @@ TOKEN_DIGITS = frozenset("0123456789abcdef")
 # name too (a hard link, which could be another file's).
 NOT_REGULAR = errno.EINVAL
 HARD_LINKED = errno.EMLINK
+# ... and for a lock file whose owner or mode is not the one asked for.
+NOT_ITS_OWN = errno.EPERM
 
 # The size of each read of a bounded copy or comparison.
 CHUNK = 1 << 20
+
+# A lock file's note is always this many bytes, padded with spaces, so a
+# note written over a longer one leaves nothing of it.
+NOTE_SIZE = 128
 
 # The owner and mode of what the tools write unless a caller says
 # otherwise: root's, readable by root alone.
@@ -102,7 +115,8 @@ class Filesystem:
         raise NotImplementedError
 
     def fs_write(self, fd, data):
-        """Write all of ``data`` to an open descriptor."""
+        """Write all of ``data`` to an open descriptor, at its position
+        (the end, for a file opened for appending)."""
         raise NotImplementedError
 
     def fs_fsync(self, fd):
@@ -147,6 +161,31 @@ class Filesystem:
 
     def fs_read(self, fd, size):
         """Read up to ``size`` bytes; empty at the end of the file."""
+        raise NotImplementedError
+
+    def fs_open_lock(self, path, mode, uid, gid):
+        """Open a lock file for reading and writing and return its
+        descriptor, creating it if absent.
+
+        A new one is created exclusively with no permissions, then given
+        ``uid``, ``gid`` and ``mode``. Then, new or not, it must be a regular
+        file with one name and exactly that owner and mode: a link raises
+        ``OSError`` (``ELOOP``), a directory ``EISDIR``, anything else that
+        is not a regular file ``NOT_REGULAR``, a second name
+        ``HARD_LINKED`` and another owner or mode ``NOT_ITS_OWN``, except
+        that one with that owner and no permissions at all (another run's,
+        half made) is given ``mode``. A lock file is never removed, not
+        even one this call made and failed to finish (R-LCK-6): another
+        process may have it open and locked already, and a new file at the
+        name would let two hold the same lock.
+        """
+        raise NotImplementedError
+
+    def fs_flock(self, fd, exclusive):
+        """Try once, without waiting, to lock an open lock file, exclusively
+        or shared (``flock``). Returns if the lock is taken; raises
+        ``OSError`` as the system does otherwise, ``EWOULDBLOCK`` when
+        another open file holds a lock that conflicts."""
         raise NotImplementedError
 
 
@@ -269,6 +308,32 @@ class Durable:
     def open_log(self, path):
         """Open the install log for appending: root's 0600, no link followed."""
         return Log(self.fs, self.fs.fs_append(path, PRIVATE, ROOT, ROOT))
+
+    def open_lock(self, path):
+        """Open a lock file, root's 0600, no link followed (R-LCK-6)."""
+        return self.fs.fs_open_lock(path, PRIVATE, ROOT, ROOT)
+
+    def lock(self, fd, exclusive):
+        """Try once to lock an open lock file, never waiting; raises
+        ``OSError`` as ``flock`` does if the lock is not taken."""
+        self.fs.fs_flock(fd, exclusive)
+
+    def write_note(self, fd, text):
+        """Write a held lock's note (who holds it) from the start of its
+        file, ``NOTE_SIZE`` bytes, cut or padded with spaces. Only the
+        lock's holder writes it, once, just after the take, through the
+        descriptor that took it, which is still at the file's start."""
+        data = text.encode("utf-8", "backslashreplace")[:NOTE_SIZE]
+        self.fs.fs_write(fd, data.ljust(NOTE_SIZE, b" "))
+
+    def read_note(self, fd):
+        """Read a lock's note through a descriptor just opened, as text."""
+        return self.fs.fs_read(fd, NOTE_SIZE).decode("utf-8", "replace").strip()
+
+    def release_lock(self, fd):
+        """Close a lock file's descriptor: this process's lock on it goes
+        (a holder's copy of it keeps it), and the file stays (R-LCK-6)."""
+        self.fs.fs_close(fd)
 
     def copy_bounded(self, source, target, limit, what, chunk=CHUNK):
         """Copy ``source`` into ``target``, a new file, within ``limit``.

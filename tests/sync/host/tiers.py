@@ -44,8 +44,8 @@ HERE = Path(__file__).parent
 # test files to the tier they are in.
 LOGIC = frozenset(
     words(
-        "test_build.py test_durable.py test_fakefs.py test_guard.py test_output.py "
-        "test_runtime.py test_supervise.py"
+        "test_build.py test_durable.py test_fakefs.py test_guard.py test_locks.py "
+        "test_output.py test_runtime.py test_supervise.py"
     )
 )
 STRUCTURAL = frozenset(words("test_imports.py test_structure.py test_tiers.py"))

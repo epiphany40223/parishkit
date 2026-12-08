@@ -4,7 +4,8 @@ The host-tooling spec's Testing (The host boundary) makes this module the
 boundary between the flows and the machine; the ``Host`` itself, real and
 fake, arrives with task 5.6. Only each tool's entry point imports this
 module (a structural rule), and only it names the calls that write,
-rename, link, remove, or change modes or owners (another).
+rename, link, remove, change modes or owners (another), or take locks
+(``fcntl.flock``, a third).
 
 Every descriptor opened here is non-inheritable (Python's default, made
 explicit with ``O_CLOEXEC``) and opened with ``O_NOFOLLOW``, so a link at
@@ -15,10 +16,11 @@ there from becoming the tool's controlling terminal.
 """
 
 import contextlib
+import fcntl
 import os
 import stat
 
-from .durable import HARD_LINKED, NOT_REGULAR, Filesystem
+from .durable import HARD_LINKED, NOT_ITS_OWN, NOT_REGULAR, Filesystem
 
 NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 APPEND = (
@@ -32,6 +34,10 @@ APPEND = (
 NEW_APPEND = APPEND | os.O_CREAT | os.O_EXCL
 READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+# A lock file is opened read-write: the host command's holds a note of who
+# holds it (``durable.Durable.write_note``).
+LOCK = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+NEW_LOCK = LOCK | os.O_CREAT | os.O_EXCL
 
 
 class Disk(Filesystem):
@@ -160,6 +166,52 @@ class Disk(Filesystem):
 
     def fs_read(self, fd, size):
         return os.read(fd, size)
+
+    def fs_open_lock(self, path, mode, uid, gid):
+        """Open a lock file, creating it if absent, then check it.
+
+        As ``fs_append``, it is created exclusively first, so the call knows
+        whether it made the file; a new one gets its owner, then its mode,
+        on the descriptor. Unlike the log, a file that fails any of this is
+        closed but never removed (see ``durable.Filesystem``): left with no
+        permissions, the next open finishes it, as below.
+
+        An existing regular file with one name, the right owner and no
+        permissions at all is another run's lock file, half made: killed,
+        or still making it, between its create and its ``fchmod``. Only
+        root can make a file in the lock files' directory, so nothing else
+        can be such a file; it is given its mode, so it neither blocks
+        every later run nor refuses the run that meets it mid-make.
+        """
+        try:
+            fd, made = os.open(path, NEW_LOCK, 0), True
+        except FileExistsError:
+            fd, made = os.open(path, LOCK), False
+        try:
+            if made:
+                os.fchown(fd, uid, gid)
+                os.fchmod(fd, mode)
+            found = os.fstat(fd)
+            if not stat.S_ISREG(found.st_mode):
+                raise refusal(NOT_REGULAR, path)
+            if found.st_nlink != 1:
+                raise refusal(HARD_LINKED, path)
+            meta = (stat.S_IMODE(found.st_mode), found.st_uid, found.st_gid)
+            if meta == (0, uid, gid):
+                os.fchmod(fd, mode)
+                meta = (mode, uid, gid)
+            if meta != (mode, uid, gid):
+                raise refusal(NOT_ITS_OWN, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            raise
+        return fd
+
+    def fs_flock(self, fd, exclusive):
+        """One ``flock`` that never waits (``LOCK_NB``)."""
+        kind = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        fcntl.flock(fd, kind | fcntl.LOCK_NB)
 
 
 def refusal(number, path):

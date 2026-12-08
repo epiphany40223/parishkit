@@ -12,7 +12,14 @@ structural rule holds every other module to that). What it does:
   names (an unlinked temporary file its caller opened) or ``/dev/null``,
   a process group of its own (``setpgroup=0``), an empty signal mask and
   every catchable signal at its default. ``subprocess`` is never used: it
-  reaps a child whenever it is signalled or waited for.
+  reaps a child whenever it is signalled or waited for. A lock holder's
+  call also gets its locks, from descriptor ``HELD`` up, and no other
+  call gets one (R-LCK-11).
+- **The lock holder's own calls** (R-LCK-8): its program is started in
+  the holder's group, not one of its own, and signalled only through its
+  pidfd; whether anything else in the holder's group runs is read from
+  ``/proc``; and the holder ends by its program's ``SIGINT`` or ``SIGHUP``
+  itself, at the signal's default action.
 - **The pidfd**, opened at once after the spawn: the child can't have been
   reaped meanwhile, since nothing reaps but this module and ``SIGCHLD``
   is at its default. If it can't be opened, the child is still recorded
@@ -73,6 +80,9 @@ class Syscalls(Decisions):
         self._previous_wakeup = -1
         # The terminal's modes as they were before each terminal call.
         self._modes = {}
+        # The zombies in this process's group at its last look (the lock
+        # holder's, ``others_running``).
+        self._zombies = frozenset()
 
     def prepare(self, handler):
         """Make the process ready to start children (R-PROC-14, R-PROC-18).
@@ -121,21 +131,11 @@ class Syscalls(Decisions):
         environment = environment_for(call)
         if call.terminal:
             check_foreground(call)
-            # Standard input, output and error stay the tool's terminal.
-            actions = []
-        else:
-            null = str(paths.DEV_NULL)
-            actions = [(os.POSIX_SPAWN_OPEN, 0, null, os.O_RDONLY, 0)]
-            if call.output is None:
-                actions.append((os.POSIX_SPAWN_OPEN, 1, null, os.O_WRONLY, 0))
-            else:
-                actions.append((os.POSIX_SPAWN_DUP2, call.output, 1))
-            actions.append((os.POSIX_SPAWN_DUP2, 1, 2))
         pid = os.posix_spawn(
             program,
             list(call.argv),
             environment,
-            file_actions=actions,
+            file_actions=file_actions(call),
             setpgroup=0,
             # Passed explicitly: left out, posix_spawn keeps the tool's mask.
             setsigmask=(),
@@ -147,6 +147,61 @@ class Syscalls(Decisions):
         except OSError:
             return pid, None
         return pid, pidfd
+
+    def spawn_member(self, call, environment):
+        """Start ``call``'s program in this process's own group: the lock
+        holder's, so the program is a member of the holder's group and
+        never leads one (R-LCK-8).
+
+        No file actions: the program gets the holder's standard input,
+        output and error, which the tool's spawn set, and nothing else,
+        since ``prepare`` made every other descriptor non-inheritable (the
+        locks' and ``REPORT`` included, R-LCK-11). ``environment`` is the
+        holder's own, which the tool built for the program (R-PROC-21):
+        the holder's entry point reads it and passes it here, so this
+        module never reads the environment itself.
+        """
+        program = call.argv[0]
+        if not posixpath.isabs(program):
+            raise ValueError(f"{call.what}: the program must be an absolute path")
+        pid = os.posix_spawn(
+            program,
+            list(call.argv),
+            environment,
+            setsigmask=(),
+            setsigdef=catchable_signals(),
+        )
+        self._unreaped.add(pid)
+        try:
+            pidfd = os.pidfd_open(pid)
+        except OSError:
+            return pid, None
+        return pid, pidfd
+
+    def signal_child(self, child, signum):
+        """Signal one child through its pidfd, only while it is unreaped
+        (R-PROC-4, R-PROC-5); never by its number."""
+        if child.pid not in self._unreaped or child.handle is None:
+            raise Refused(f"{child.call.what} has no pidfd to signal it through")
+        with contextlib.suppress(ProcessLookupError):  # it has ended
+            signal.pidfd_send_signal(child.handle, signum)
+
+    def others_running(self):
+        """Whether anything in this process's group but itself runs: True,
+        False, or None when this look can't tell (see ``look_at_group``)."""
+        answer, self._zombies = look_at_group(
+            group_scan(os.getpgrp()), os.getpid(), self._zombies
+        )
+        return answer
+
+    def end_by(self, signum):
+        """End this process by ``signum`` at its default action: the lock
+        holder ends so when its program did, so the tool sees a held
+        call's end as an unheld one's (R-PROC-2). ``prepare`` left the
+        signal unblocked; this returns only if the signal did not end the
+        process."""
+        signal.signal(signum, signal.SIG_DFL)
+        signal.raise_signal(signum)
 
     def hand_over(self, child):
         """Make a terminal call's group the terminal's foreground group."""
@@ -216,7 +271,7 @@ class Syscalls(Decisions):
 
     def running(self, child):
         """Whether anything in the child's group runs, read from /proc."""
-        return any(state not in ("Z", "X") for state in group_states(child.pid))
+        return any(state not in ENDED for state in group_states(child.pid))
 
     def reap(self, child):
         """Reap the leader, which must have ended; this never blocks.
@@ -304,6 +359,59 @@ def mark_inherited_non_inheritable():
 STANDARD = ((0, "standard input"), (1, "standard output"), (2, "standard error"))
 
 
+# The descriptor a lock holder finds its first lock at (R-LCK-8); a second
+# is at HELD + 1. A holder keeps at most two locks (the deployment lock
+# and a host command's own), so REPORT, just above, is always free.
+HELD = 3
+
+# The descriptor a lock holder writes its own messages to: the tool's
+# standard error, which the tool gives it there. Never the call's output
+# (the holder's own standard output and error, for a call that is not a
+# terminal's), which the tool reads: a message there would be read as the
+# program's.
+REPORT = HELD + 2
+
+
+def file_actions(call):
+    """Return the spawn's file actions for ``call``.
+
+    A terminal call keeps the tool's standard input, output and error;
+    any other gets ``/dev/null`` as input and its output file (or
+    ``/dev/null``) as output and error. A call with ``locks`` (a lock
+    holder's) also gets each, in order, at ``HELD`` and ``HELD + 1``, and
+    the tool's own standard error at ``REPORT`` for the holder's messages;
+    no other call gets any of these (R-LCK-11).
+
+    These go in two steps, so none is overwritten before it is moved (a
+    lock may already sit where another goes): each is first copied to a
+    parking descriptor above every descriptor named here, then from there
+    to its place, and the parking descriptors are closed. That also
+    clears close-on-exec on a lock already in its place, which ``dup2``
+    onto itself would not do under POSIX before 2024. They are parked
+    before the standard descriptors are set, so the tool's standard error
+    is parked before the call's output replaces it, and placed after, so
+    an output at a lock's place is already copied.
+    """
+    actions = []
+    if not call.terminal:
+        null = str(paths.DEV_NULL)
+        actions.append((os.POSIX_SPAWN_OPEN, 0, null, os.O_RDONLY, 0))
+        if call.output is None:
+            actions.append((os.POSIX_SPAWN_OPEN, 1, null, os.O_WRONLY, 0))
+        else:
+            actions.append((os.POSIX_SPAWN_DUP2, call.output, 1))
+        actions.append((os.POSIX_SPAWN_DUP2, 1, 2))
+    if not call.locks:
+        return actions
+    sources = (*call.locks, 2)
+    places = (*range(HELD, HELD + len(call.locks)), REPORT)
+    parked = max(*sources, *places, call.output or 0) + 1
+    parking = range(parked, parked + len(sources))
+    park = [(os.POSIX_SPAWN_DUP2, *pair) for pair in zip(sources, parking, strict=True)]
+    place = [(os.POSIX_SPAWN_DUP2, *pair) for pair in zip(parking, places, strict=True)]
+    return park + actions + place + [(os.POSIX_SPAWN_CLOSE, fd) for fd in parking]
+
+
 def check_foreground(call):
     """Refuse a terminal call unless the tool's standard input, output and
     error are terminals, and the foreground group of its standard input's
@@ -361,23 +469,96 @@ def status_of(result):
 
 
 def group_states(pgid):
-    """Return the state of each process in group ``pgid``, from /proc.
+    """Return the state of each process in group ``pgid``, from /proc."""
+    return [state for _, state in group_scan(pgid)[0]]
 
-    A process that ends while it is read is skipped. The command name in
-    ``stat`` may hold spaces and parentheses, so the fields are read after
-    its last ``)``.
+
+def stat_fields(name):
+    """The fields of ``/proc/NAME/stat`` after the command name, which may
+    hold spaces and parentheses, so they are read after its last ``)``."""
+    with open(posixpath.join("/proc", name, "stat"), "rb") as stat:
+        return stat.read().rsplit(b")", 1)[1].split()
+
+
+# The states of a process, or a thread, that has ended.
+ENDED = ("Z", "X")
+
+
+def group_scan(pgid, listdir=os.listdir, read=stat_fields):
+    """Return ``(members, complete)``: ``(pid, state)`` for each process in
+    group ``pgid``, from /proc, and whether no process ended while /proc
+    was read (one that did is skipped, its group unknown).
+
+    A process whose main thread has ended shows as a zombie while its
+    other threads still run, and act. So a member that shows as ended is
+    given the state of one of its threads that has not, if any has
+    (R-LCK-8, R-PROC-6). A thread that ends while its process's threads
+    are read counts as a process that ended while read: it may have made
+    a process after the listing, and that process's maker may now have
+    ended with it.
     """
-    states = []
-    for name in os.listdir("/proc"):
+    members, complete = [], True
+    for name in listdir("/proc"):
         if not name.isdigit():
             continue
         try:
-            with open(posixpath.join("/proc", name, "stat"), "rb") as stat:
-                fields = stat.read().rsplit(b")", 1)[1].split()
+            fields = read(name)
+            if int(fields[2]) != pgid:
+                continue
+            state = fields[0].decode("ascii")
+            if state in ENDED:
+                state = live_thread(name, listdir, read) or state
         except OSError as error:
             if error.errno in (errno.ENOENT, errno.ESRCH):
+                complete = False
                 continue
             raise
-        if int(fields[2]) == pgid:
-            states.append(fields[0].decode("ascii"))
-    return states
+        members.append((int(name), state))
+    return members, complete
+
+
+def live_thread(name, listdir, read):
+    """Return the state of a thread of process ``name`` that has not
+    ended, from ``/proc/NAME/task``, or None if every thread has."""
+    for task in listdir(posixpath.join("/proc", name, "task")):
+        state = read(posixpath.join(name, "task", task))[0].decode("ascii")
+        if state not in ENDED:
+            return state
+    return None
+
+
+def look_at_group(scan, me, zombies_before):
+    """Whether anything in a group but ``me`` runs, from ``group_scan``'s
+    ``scan``: True, False, or None when the scan can't tell; and the
+    group's zombies now, for the next look's ``zombies_before``.
+
+    A scan is not one moment: /proc is listed, then each process read. A
+    member listed alive can fork and then end before it is read, and its
+    child, made after the listing, is not in it. So a scan that finds
+    nothing running proves the group empty only if no such member can
+    hide in it. Any member that ended while the scan ran shows up in it:
+    as a process that ended while read (``complete`` is False: its group
+    is unknown, so any counts), or as a zombie not there at the look
+    before. Either makes the answer None, and the holder looks again a
+    poll later: a child made before that member ended is then listed,
+    alive, unless it does the same in turn, and is caught the same way.
+    A zombie already there at the look before had ended by the time that
+    look read it, so before this look began: anything it made is listed
+    in this one. (A member whose main thread has ended while others run
+    is not a zombie here: ``group_scan`` gives it a live thread's state.)
+    (The one way past
+    this is a member made during the listing whose PID wrapped below the
+    listing's place, whose maker then ended and was reaped before the
+    listing reached it: PIDs wrap after ``pid_max``, millions on Linux.)
+
+    A zombie that stays, such as a program its holder could not reap, so
+    holds the answer back for one look, not for ever.
+    """
+    members, complete = scan
+    others = [(pid, state) for pid, state in members if pid != me]
+    zombies = frozenset(pid for pid, state in others if state in ENDED)
+    if any(state not in ENDED for _, state in others):
+        return True, zombies
+    if not complete or not zombies <= zombies_before:
+        return None, zombies
+    return False, zombies
