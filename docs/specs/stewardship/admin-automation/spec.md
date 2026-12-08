@@ -2302,7 +2302,9 @@ what it needs to run an Admin view without HTTP:
     (a hidden line in the dialog's answer), Accept this change once and
     Clear the halt (their done line); Sent mail's bulk actions (the
     hidden line the dialog's status line reads, only when the Apply
-    resolved at least one email); and Email Ministry leaders' Apply.
+    resolved at least one email); Email Ministry leaders' Apply; and a
+    review worklist's decision (its notice line, when the decision
+    stands; issue 2780).
     Import Ministry leaders' Apply redirects, so it needs none. A repeated
     Apply that returns the first one's receipt is marked too, as a
     repeat returns the first receipt (`AUTO-R-011`): `saved` says the

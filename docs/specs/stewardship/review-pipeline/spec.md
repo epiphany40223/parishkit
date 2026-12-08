@@ -2136,6 +2136,18 @@ draws the same icons and dialogs on its changed rows, posting to the
 stream's page (#2064,
 [hub row actions](../admin-portal/spec.md#hub-row-actions)).
 
+A worklist's server-rendered page holds every decision as a complete form
+([AUTO-R-016](../../automation/spec.md#page-documents)), so
+[`pk-admin post`](../admin-automation/spec.md#generic-interface) submits it
+as drawn (#2780): each row's own hidden decision form, `PREFIX-decide-ID`,
+holds the row's item, version and request key and the optional note, with
+one submitter (`decide`) per decision the shared dialog would record for
+it; the row's Edit and Entered by hand forms, Add's form and the bulk
+bar's form hold their decision fields too (the bulk bar's as an empty
+`bulk` choice), which the dialogs' script also sends from the icon or
+button. A decision that stands marks the worklist's notice line
+`data-pk-outcome="saved"`, since it answers in place with 200.
+
 ### Selected-state icons
 
 A row's decision is shown on its action icons, not only in the Stage
@@ -3016,8 +3028,9 @@ and adds the confirmation and run that
 but not built: Update in the review dialog, the run's live status and
 per-Member outcomes, Run again and the final refresh. The machinery
 underneath is unchanged. The `pk-admin census update-*` commands and the
-`--decision accepted` rename (decision 7) are
-[#1755](https://github.com/epiphany40223/parishkit/issues/1755).
+`--decision accepted` rename (decision 7) were
+[#1755](https://github.com/epiphany40223/parishkit/issues/1755); #2780
+retired the commands for `pk-admin post` on the page.
 
 ### Manual handling reports
 

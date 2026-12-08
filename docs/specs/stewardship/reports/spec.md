@@ -1537,10 +1537,10 @@ leaders cannot open the page; if a leader view is ever added, a leader would see
 Ministries they lead, as Ministry requests scopes them, and never a census,
 financial, Limitations or Additional information line.
 
-A Back to review line made by the deprecated `followup
-information-update` command shows the item's Staff notes as that command
-saved them (the whole edited text), since that command stores the notes
-along with the revision.
+A Back to review line made by the retired `followup
+information-update` command (#2780) shows the item's Staff notes as that
+command saved them (the whole edited text), since that command stored the
+notes along with the revision.
 
 #### Timeline request lines
 
@@ -1899,7 +1899,7 @@ the newer data. Who sees the section is exactly who may
 open the page, Administrators and Staff (`ADDITIONAL_FOLLOWUP`), checked
 again by the contact read itself; Ministry leaders still cannot open the
 page. Only the request page reads the details, never the worklist, its
-exports, report emails or `followup information-show`, and the page's
+exports or report emails, and the page's
 `information_viewed` access audit covers them; the audit records no contact
 values. The section reads the snapshot's Family, head Member and contact
 rows directly, as the directory's Family head emails do, so it needed no
@@ -3137,8 +3137,8 @@ actor, the campaign, the proposal's version and its starting state again (a
 By hand change, pending and accepted since #1890; before it, pending or in
 conflict, not ignored). The page records
 Ignore and Back to review as reviews (below); the resolution row's
-*ignored* and *reopened* actions remain for the deprecated `census
-resolve` ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
+*ignored* and *reopened* actions were the retired `census resolve`'s
+(#2780), and nothing records them now.
 
 Since Family addresses are not yet written by publication (see the
 [data workflow](../data/spec.md#review-and-publication)), an address
@@ -3556,9 +3556,8 @@ before it finished. Run again, under the newest check, must finish it
 first."). A
 newer check would otherwise strand the stopped plan: its Run again would be
 refused as superseded, and the newer plan's confirmation refused while the
-stopped plan's writes may still be queued. These gates are the page's (and
-`census update-check`'s,
-[#1755](https://github.com/epiphany40223/parishkit/issues/1755)): the
+stopped plan's writes may still be queued. These gates are the page's, which `pk-admin post` reaches as drawn
+([#1755](https://github.com/epiphany40223/parishkit/issues/1755), #2780): the
 preflight service itself does not refuse a check during a run. It acts
 [in place](../ui-conventions/spec.md#in-place-controls), as Refresh now does
 on [Refresh from ParishSoft](../admin-portal/spec.md#manual-parishsoft-refresh):
