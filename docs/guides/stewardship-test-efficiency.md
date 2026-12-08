@@ -446,7 +446,7 @@ The selector computes two decisions from the same map and diff:
   coverage cannot see (templates, static files).
 
 The step logs a `CI_DATABASE_SHADOW subset: ...` or `CI_DATABASE_SHADOW
-all: reason` line and adds it to the job
+all: reason` line, which `tools/ci/pr-ready` prints, and adds it to the job
 summary. A subset line gives the refined selection's known tests, test
 files and estimated seconds (`quality_sharding.estimated_seconds`) against
 the whole map, a rough count of the shard jobs it would need at today's
@@ -905,7 +905,9 @@ report only: the aggregates, Stewardship's three and `sync` (#2814), judge
 their own jobs' skips, and a run without one of them (such as a run from
 before `sync` existed) is not ready; `sync-podman`, which no aggregate
 gates, may skip with Sync's jobs. It reports the browser engines and the
-`ci: all-engines` label without judging them.
+`ci: all-engines` label without judging them, and the
+[shadow database selection](#shadow-selection-on-pull-requests) line,
+which never changes the verdict while every database test still runs.
 Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
 dispatches, cancels or edits.
 

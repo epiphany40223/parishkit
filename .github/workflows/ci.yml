@@ -194,7 +194,7 @@ jobs:
       # newest full run's coverage map ties to the changed files. A ready
       # pull request computes the same selection in shadow mode (#2844):
       # SHADOW makes the selector only report, in its CI_DATABASE_SHADOW log
-      # line, the job summary and the
+      # line (which tools/ci/pr-ready prints), the job summary and the
       # stewardship-database-shadow artifact, what the refined rules would
       # run, so every database test still runs. To apply the selection to
       # pull requests, set SHADOW to false (and pass --refine for the
