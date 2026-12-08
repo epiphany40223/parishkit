@@ -36,20 +36,34 @@ Python change coverage cannot attribute to every test that depends on it
 a changed cached function, a changed ``ready()``, or a changed function
 the file's import-time code calls. Full runs and release
 evidence never use a selection; ``quality_ci.combine`` refuses one.
+
+A ready pull request runs the selector in shadow mode (#2844): it computes
+the selection under the rules above ("strict") and under the refined rules
+(``select``'s ``reach`` and ``mentions``: a changed test helper or
+non-database test module selects only the database test files importing it,
+and a changed
+file outside ``src/``, such as an ops script or test data, only the database
+test files that name it), reports what the refined
+selection would run against the whole group (``shadow_report``), and applies
+neither, so the shards still run every test. When a database test fails,
+``misses`` names any failure outside the shadow selection: a would-be miss
+to explain before pull requests apply a selection.
 """
 
 import argparse
 import ast
 import json
+import math
 import os
 import subprocess
 import sys
 import time
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from . import quality_process
 from .quality_paths import ALWAYS_RUN, _imported_names, _module_files, needs
+from .quality_sharding import carriers, estimated_seconds, job_count
 
 MAP_ARTIFACT = "stewardship-test-map"
 MAP_SCHEMA = 1
@@ -71,6 +85,10 @@ MAP_ATTEMPTS = 3
 # always logs its own kill (what, limit, elapsed) before GitHub kills it.
 TOOL_TIMEOUT_SECONDS = 60
 BUDGET_SECONDS = 6 * 60
+# A shadow run (#2844) applies nothing, yet it runs in validate before every
+# shard can start, so a stalled gh or git call may delay it only this long;
+# a spent budget logs "shadow skipped" and reports the whole group.
+SHADOW_BUDGET_SECONDS = 2 * 60
 # Each database run's record of prepared-snapshot use (#2742), beside its
 # tests.json: one JSON object per line with the snapshot's ``key``, the
 # coverage ``context`` (``<nodeid>|<phase>``) of the test phase that built or
@@ -106,6 +124,36 @@ SYNC_OWN = (
     "requirements/sync.txt",
     "requirements/sync-build.*",
 )
+# Test code: non-database test modules, factories and helpers, in the
+# database tree or outside it (Sync's own tests are already left out by
+# SYNC_OWN; database test files and the shared builders and conftests have
+# their own rules first). Under the refined rules (#2844) a change here
+# selects only the database test files importing it; the non-database
+# baseline runs every one of its own tests regardless. A module a conftest
+# or a shared builder imports still runs everything.
+TEST_CODE = ("tests/*.py",)
+# Where import_graph looks for imports between test modules, and where the
+# refined rules look for tests that name a data file: every test tree a
+# database test can reach, which is all of tests/ but Sync's own.
+GRAPH_ROOTS = ("tests/stewardship", "tests/shared_ui", "tests/*.py")
+# Inputs the refined rules never narrow, because they configure every test
+# run (pytest options and markers, installed packages, coverage scope)
+# rather than being read by a test.
+RUN_CONFIGURATION = (
+    "pyproject.toml",
+    "setup.cfg",
+    "pytest.ini",
+    "tox.ini",
+    ".python-version",
+    "coverage*.toml",
+    "requirements*",
+)
+# The log line tools/ci/pr_ready.py reads from validate's log, and the files
+# a shadow run writes into its report directory (kept as the
+# stewardship-database-shadow artifact).
+SHADOW_LINE = "CI_DATABASE_SHADOW"
+SHADOW_REPORT = "database-shadow.json"
+SHADOW_SELECTION = "database-shadow-selection.json"
 # Inputs that decide database grants and roles: a change here also runs the
 # sql_rules tests. (Schema and migrations already run everything.)
 SQL_RULE_INPUTS = ("src/*grants*.py", "src/*provisioning*.py")
@@ -326,7 +374,117 @@ def _no_global_change(path):
     return None
 
 
-def select(paths, test_map, importers=_no_importers, global_change=_no_global_change):
+def _database_conftest(path):
+    """Whether pytest loads a conftest for the database tests.
+
+    That is one in the database tree or in a directory above it
+    (``tests/conftest.py``, ``tests/stewardship/conftest.py``). Another
+    conftest, such as the browser tests', reaches database tests only if one
+    imports it, which the import graph shows.
+    """
+    if not path.endswith("conftest.py"):
+        return False
+    directory = path.rpartition("/")[0]
+    return path.startswith(DATABASE_TESTS) or DATABASE_TESTS.startswith(f"{directory}/")
+
+
+def _shared(path):
+    """Whether test code feeds database tests that coverage cannot name."""
+    return _database_conftest(path) or _matches(path, SHARED_TEST_CODE)
+
+
+def _test_code(path):
+    """Whether the refined rules may narrow a changed test-tree module.
+
+    Test-tree Python but a database test file or shared test code, which
+    ``select`` judges first.
+    """
+    return _matches(path, TEST_CODE) and not _shared(path)
+
+
+def _refined(path, reach):
+    """Return ``(database test files, None)`` or ``(None, reason)``.
+
+    ``reach(path)`` lists every test-tree module importing ``path``, even
+    transitively, or None when that cannot be traced. A conftest or a
+    shared database builder among them feeds tests coverage cannot name, so
+    it runs the whole group, as an untraceable module does (only a conftest
+    that loads for database tests counts, ``_database_conftest``).
+    """
+    found = reach(path)
+    if found is None:
+        return None, f"cannot trace which test modules import {path}"
+    shared = sorted(item for item in found if _shared(item))
+    if shared:
+        return None, f"{path} is imported by shared test code {shared[0]}"
+    return {item for item in found if _matches(item, DATABASE_TEST_FILES)}, None
+
+
+def _data_file(path):
+    """Whether the refined rules may narrow a changed file tests may read.
+
+    Any file outside ``src/`` but test-tree Python (which the import rule
+    takes) and the run configuration: ops scripts and SQL, tools, test
+    data, documentation a test reads. Everything under ``src/`` (templates,
+    static files, schema) is read by application code, not named by tests,
+    so it keeps running the whole group.
+    """
+    return not (
+        path.startswith("src/")
+        or (path.startswith("tests/") and path.endswith(".py"))
+        or _matches(path, RUN_CONFIGURATION)
+    )
+
+
+def _named(path, reach, mentions):
+    """Return ``(database test files, None)`` or ``(None, reason)``.
+
+    ``mentions(path)`` lists the test-tree modules whose source names the
+    file (``needles``), or None when the tree cannot be read. Each one that
+    is a database test file is selected, with every database test file
+    importing it; any other one selects its importers as a changed test
+    module would (``_refined``), so a conftest or a shared builder that names
+    the file runs the whole group.
+    """
+    found = mentions(path)
+    if found is None:
+        return None, f"cannot scan which tests read {path}"
+    selected = set()
+    for item in sorted(found):
+        if _shared(item):
+            return None, f"{path} is named by shared test code {item}"
+        dependents, reason = _refined(item, reach)
+        if dependents is None:
+            return None, reason
+        selected |= dependents
+        if _matches(item, DATABASE_TEST_FILES):
+            selected.add(item)
+    return selected, None
+
+
+def needles(path):
+    """The strings whose presence in a test's source may mean it reads ``path``.
+
+    The file's name; its directory's name, so a test that globs or builds
+    the path from parts (``ROOT / "tools" / "stewardship-ops"``) still
+    counts; and for Python, the module name, for a test that imports it by
+    name. Matching too much only selects more.
+    """
+    pure = PurePosixPath(path)
+    found = {pure.name, pure.parent.name}
+    if pure.suffix == ".py":
+        found.add(pure.stem)
+    return {needle for needle in found if needle and needle != "."}
+
+
+def select(
+    paths,
+    test_map,
+    importers=_no_importers,
+    global_change=_no_global_change,
+    reach=None,
+    mentions=None,
+):
     """Return ``(selection, reason)``; a None selection runs the whole group.
 
     The selection names the mapped tests to run, every database test the map
@@ -338,6 +496,13 @@ def select(paths, test_map, importers=_no_importers, global_change=_no_global_ch
     module, or None when they cannot be traced. ``global_change(path)``
     returns why a mapped file's change cannot be attributed to individual
     tests, or None. Either doubt runs the whole group.
+
+    ``reach`` and ``mentions`` turn on the refined rules (#2844,
+    shadow-measured before any run applies them): a changed test helper or
+    non-database test module selects the database test files importing it
+    (``_refined``), and a changed file outside ``src/`` selects the database
+    test files that name it (``_named``), instead of running the whole
+    group. Without them, such a path has no coverage record.
     """
     if not paths:
         return None, "the diff lists no paths"
@@ -357,6 +522,16 @@ def select(paths, test_map, importers=_no_importers, global_change=_no_global_ch
             if dependents is None:
                 return None, f"cannot trace which test modules import {path}"
             changed |= {path, *dependents}
+        elif reach is not None and _test_code(path):
+            dependents, reason = _refined(path, reach)
+            if dependents is None:
+                return None, reason
+            changed |= dependents
+        elif reach is not None and mentions is not None and _data_file(path):
+            dependents, reason = _named(path, reach, mentions)
+            if dependents is None:
+                return None, reason
+            changed |= dependents
         elif path.endswith(".py") and path in files:
             if reason := global_change(path):
                 return None, f"{path} {reason}"
@@ -411,8 +586,10 @@ def import_graph(root):
 
     The whole ``tests/stewardship`` tree is scanned, not only the database
     tests, so a chain through a shared helper such as
-    ``tests/stewardship/campaign_factory.py`` is followed too. Only direct
-    imports are recorded; ``importing_tests`` follows them. Any unreadable or
+    ``tests/stewardship/campaign_factory.py`` is followed too, and so are
+    the other ``GRAPH_ROOTS`` (the top-level test modules and conftest, and
+    the shared UI test helpers), so a chain through them is not lost. Only
+    direct imports are recorded; ``importing_tests`` follows them. Any unreadable or
     unparsable module returns None, which runs the whole group for a changed
     test module.
     """
@@ -421,7 +598,7 @@ def import_graph(root):
     # name's files are looked up once (17,000 lookups were 3,000 names).
     files = {}
     try:
-        for path in _python_files(root / "tests/stewardship"):
+        for path in _graph_files(root):
             source = path.relative_to(root).as_posix()
             for name in _imported_names(path, root):
                 if not name.startswith("tests."):
@@ -437,6 +614,17 @@ def import_graph(root):
     return imported_by
 
 
+def _graph_files(root):
+    """List the Python files of every ``GRAPH_ROOTS`` entry that exists."""
+    found = []
+    for entry in GRAPH_ROOTS:
+        if "*" in entry:
+            found.extend(sorted(path for path in root.glob(entry) if path.is_file()))
+        else:
+            found.extend(_python_files(root / entry))
+    return found
+
+
 def _python_files(directory):
     """List a tree's Python files, never descending into node_modules."""
     found = []
@@ -450,12 +638,10 @@ def _python_files(directory):
     return found
 
 
-def importing_tests(path, imported_by):
-    """Return the database test files importing ``path``, even transitively.
+def importers_of(path, imported_by):
+    """Return every scanned module importing ``path``, even transitively.
 
-    The walk passes through helper modules, so a test that imports a helper
-    that imports the changed module is included; only test files are
-    returned, because only they hold tests to select.
+    None when the graph could not be built (``import_graph``).
     """
     if imported_by is None:
         return None
@@ -465,6 +651,19 @@ def importing_tests(path, imported_by):
             if importer not in seen:
                 seen.add(importer)
                 pending.append(importer)
+    return seen
+
+
+def importing_tests(path, imported_by):
+    """Return the database test files importing ``path``, even transitively.
+
+    The walk passes through helper modules, so a test that imports a helper
+    that imports the changed module is included; only test files are
+    returned, because only they hold tests to select.
+    """
+    seen = importers_of(path, imported_by)
+    if seen is None:
+        return None
     return {item for item in seen if _matches(item, DATABASE_TEST_FILES)}
 
 
@@ -699,65 +898,318 @@ def find_map(root, directory, count, tool=run_tool):
     return None
 
 
-def decide(root, directory, count, tool=None):
-    """Return ``(selection, reason)`` for the checked-out branch head.
+def decide_both(root, directory, count, tool=None):
+    """Return ``(strict, refined, found)`` for the checked-out branch head.
 
-    All tool calls share ``BUDGET_SECONDS`` (see ``bounded``).
+    ``strict`` and ``refined`` are ``(selection, reason)`` pairs from
+    ``select`` without and with its refined rules; ``found`` describes the
+    map (``run``, ``commit``, ``age_hours``), or is None when no map was
+    usable. All tool calls share ``BUDGET_SECONDS`` (see ``bounded``), and
+    the two selections share every git call (``changed_globally`` is
+    memoized), so the refined pass costs little more than parsing the
+    import graph.
     """
     tool = tool or bounded(run_tool)
     found = find_map(root, directory, count, tool)
     if found is None:
-        return None, "no usable test map from a recent full run"
+        doubt = (None, "no usable test map from a recent full run")
+        return doubt, doubt, None
     test_map, commit, identifier = found
     paths = tool(root, "git", "diff", "--name-only", "--no-renames", commit, "HEAD")
     if paths is None:
-        return None, f"cannot diff against the map's commit {commit}"
+        doubt = (None, f"cannot diff against the map's commit {commit}")
+        return doubt, doubt, None
     graph = []  # Parsed once, and only when a test module changed.
+    verdicts = {}
+    sources = {}  # Read once, and only when a data file changed.
+
+    def imported_by():
+        """The test tree's import graph, parsed on first use."""
+        if not graph:
+            graph.append(import_graph(root))
+        return graph[0]
 
     def importers(path):
         """The database test files importing one changed test module."""
-        if not graph:
-            graph.append(import_graph(root))
-        return importing_tests(path, graph[0])
+        return importing_tests(path, imported_by())
+
+    def reach(path):
+        """Every test-tree module importing a changed one, for the refined rules.
+
+        A deleted module cannot be traced: a test that still imports it
+        would fail, and the checkout's graph has no edge to show which.
+        """
+        if not (root / path).is_file():
+            return None
+        return importers_of(path, imported_by())
+
+    def mentions(path):
+        """The test-tree modules whose source names a changed file."""
+        if not sources:
+            try:
+                sources.update(
+                    (item.relative_to(root).as_posix(), item.read_text("utf-8"))
+                    for item in _graph_files(root)
+                )
+            except (OSError, UnicodeDecodeError):
+                return None
+        wanted = needles(path)
+        return {
+            name
+            for name, text in sources.items()
+            if any(needle in text for needle in wanted)
+        }
 
     def changed_globally(path):
         """Compare the map's version of a mapped file with the checkout's."""
-        old = tool(root, "git", "show", f"{commit}:{path}")
-        try:
-            new = (root / path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            new = None
-        return global_change(None if old is None else "\n".join(old), new)
+        if path not in verdicts:
+            old = tool(root, "git", "show", f"{commit}:{path}")
+            try:
+                new = (root / path).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                new = None
+            verdicts[path] = global_change(None if old is None else "\n".join(old), new)
+        return verdicts[path]
 
-    selection, reason = select(
-        [path for path in paths if path], test_map, importers, changed_globally
+    paths = [path for path in paths if path]
+    prefix = f"map from run {identifier} ({commit[:12]}): "
+    strict = select(paths, test_map, importers, changed_globally)
+    refined = select(
+        paths, test_map, importers, changed_globally, reach=reach, mentions=mentions
     )
-    return selection, f"map from run {identifier} ({commit[:12]}): {reason}"
+    stamp = tool(root, "git", "log", "-1", "--format=%ct", commit)
+    try:
+        age = round((time.time() - int(stamp[0])) / 3600, 1)
+    except (TypeError, IndexError, ValueError):
+        age = None
+    return (
+        (strict[0], prefix + strict[1]),
+        (refined[0], prefix + refined[1]),
+        {"run": identifier, "commit": commit, "age_hours": age},
+    )
+
+
+def decide(root, directory, count, tool=None):
+    """Return the strict ``(selection, reason)`` for the checked-out head."""
+    return decide_both(root, directory, count, tool)[0]
+
+
+def known_selected(selection):
+    """The tests the map knew that a selection runs, as ``chosen`` decides.
+
+    Tests the map does not know (added since) run too but cannot be counted
+    here without collecting the suite.
+    """
+    tests, files = set(selection["tests"]), set(selection["files"])
+    return [
+        node
+        for node in selection["known"]
+        if node in tests or node.split("::", 1)[0] in files
+    ]
+
+
+def _size(nodes):
+    """Count tests, test files and estimated seconds of some test nodes."""
+    return {
+        "tests": len(nodes),
+        "files": len({node.split("::", 1)[0] for node in nodes}),
+        "seconds": round(sum(estimated_seconds(node) for node in nodes)),
+    }
+
+
+def shadow_report(strict, refined, count, elapsed, found):
+    """Describe what the refined selection would run against the whole group.
+
+    Sizes are the map's known tests by count, file and estimated seconds
+    (``quality_sharding.estimated_seconds``). ``would_jobs`` scales the
+    fixed shard matrix by the selected share of the estimated seconds, never
+    below the carrier jobs that run the non-database baseline: an estimate
+    of what #2844's later job scaling could run, not a plan.
+    """
+    selection = refined[0]
+    report = {
+        "schema": MAP_SCHEMA,
+        "decision": "all" if selection is None else "subset",
+        "reason": refined[1],
+        "strict": {
+            "decision": "all" if strict[0] is None else "subset",
+            "reason": strict[1],
+        },
+        "elapsed_seconds": round(elapsed, 1),
+        "map": found,
+        "jobs": job_count(count),
+    }
+    if selection is not None:
+        nodes = known_selected(selection)
+        whole, part = _size(selection["known"]), _size(nodes)
+        share = part["seconds"] / whole["seconds"] if whole["seconds"] else 1
+        report |= {
+            "whole": whole,
+            "selected": part,
+            "would_jobs": min(
+                report["jobs"],
+                max(carriers(count), math.ceil(report["jobs"] * share)),
+            ),
+            "selected_files": sorted({node.split("::", 1)[0] for node in nodes}),
+        }
+    return report
+
+
+def shadow_message(report):
+    """One ``CI_DATABASE_SHADOW`` line for the log, pr-ready and the summary."""
+    strict = report["strict"]["decision"]
+    timing = f"selector {report['elapsed_seconds']:.0f} s"
+    if report["map"] and report["map"]["age_hours"] is not None:
+        timing += f", map commit {report['map']['age_hours']:.0f} h old"
+    if report["decision"] == "all":
+        return f"{SHADOW_LINE} all: {report['reason']}; {timing}"
+    whole, part = report["whole"], report["selected"]
+    return (
+        f"{SHADOW_LINE} subset: {part['tests']:,} of {whole['tests']:,} known "
+        f"tests in {part['files']:,} of {whole['files']:,} files, about "
+        f"{part['seconds']:,} of {whole['seconds']:,} estimated seconds, about "
+        f"{report['would_jobs']} of {report['jobs']} jobs; strict rules: "
+        f"{strict}; {timing}"
+    )
+
+
+def write_shadow(directory, report, selection):
+    """Write the shadow report, and its selection when there is one."""
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / SHADOW_REPORT).write_text(json.dumps(report), encoding="utf-8")
+    if selection is not None:
+        (directory / SHADOW_SELECTION).write_text(
+            json.dumps(selection), encoding="utf-8"
+        )
+
+
+def failed_tests(directory):
+    """The database tests the partitions under ``directory`` recorded failing.
+
+    Each database run appends a failed phase's node ID to the sidecar beside
+    its receipt (``quality_pytest.failures_path``: ``tests.json.failed``) as
+    it happens, so a run stopped at its deadline still names its failures.
+    """
+    return sorted(
+        {
+            line.strip()
+            for path in sorted(Path(directory).glob("partition-*/tests.json.failed"))
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        }
+    )
+
+
+def misses(failed, selection):
+    """The failed tests a (shadow) selection would not have run.
+
+    A test the map did not know counts as selected, ``sql_rules`` or not:
+    good enough for a measurement, and it never invents a miss.
+    """
+    return [node for node in failed if not chosen(node, False, selection)]
+
+
+def report_misses(directory, path):
+    """Return the log and summary lines comparing failures with a selection."""
+    failed = failed_tests(directory)
+    if not failed:
+        return [f"{SHADOW_LINE} misses: no failed database test was recorded"]
+    try:
+        selection = load_selection(path)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return [f"{SHADOW_LINE} misses: no shadow selection to compare ({error})"]
+    missed = misses(failed, selection)
+    lines = [f"{SHADOW_LINE}_MISS {node}" for node in missed]
+    lines.append(
+        f"{SHADOW_LINE} misses: {len(missed):,} of {len(failed):,} failed "
+        "database tests fall outside the shadow selection"
+        + (" (would-be misses: explain each before enabling)" if missed else "")
+    )
+    return lines
+
+
+def _append(path, lines):
+    """Append lines to a GitHub output or summary file, when one is named."""
+    if path is not None and lines:
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write("".join(f"{line}\n" for line in lines))
 
 
 def main(argv=None):
-    """Write a selection file and ``database_selection=subset|all`` output."""
+    """Select database tests, report the shadow selection, or check misses.
+
+    Selecting writes the selection file and ``database_selection=subset|all``,
+    unless ``--shadow`` asks only to report. ``--report`` writes the shadow
+    report directory and ``database_shadow=subset|all``. ``--misses``
+    compares a shard's failed tests with ``--shadow-selection`` instead.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--count", type=int, required=True)
-    parser.add_argument("--map-directory", type=Path, required=True)
-    parser.add_argument("--selection", type=Path, required=True)
+    parser.add_argument("--count", type=int)
+    parser.add_argument("--map-directory", type=Path)
+    parser.add_argument("--selection", type=Path)
+    parser.add_argument("--report", type=Path)
+    parser.add_argument(
+        "--shadow",
+        action="store_true",
+        help="report the selection only; the whole group still runs (#2844)",
+    )
+    parser.add_argument(
+        "--refine",
+        action="store_true",
+        help="apply the refined rules rather than the strict ones",
+    )
+    parser.add_argument("--misses", type=Path, help="a shard's partitions")
+    parser.add_argument("--shadow-selection", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args(argv)
-    selection, reason = decide(Path.cwd(), args.map_directory, args.count)
-    if selection is not None:
-        args.selection.write_text(json.dumps(selection), encoding="utf-8")
-    line = f"database_selection={'all' if selection is None else 'subset'}"
-    message = (
-        f"Database tests: {'whole group' if selection is None else 'selected'}; "
-        f"{reason}"
+    if args.misses is not None:
+        if args.shadow_selection is None:
+            parser.error("--misses needs --shadow-selection")
+        lines = report_misses(args.misses, args.shadow_selection)
+        print("\n".join(lines))
+        _append(args.summary, lines[-1:])
+        return 0
+    if None in (args.count, args.map_directory) or (
+        args.selection is None and not args.shadow
+    ):
+        parser.error("selecting needs --count, --map-directory and --selection")
+    start = time.monotonic()
+    budget = SHADOW_BUDGET_SECONDS if args.shadow else BUDGET_SECONDS
+    strict, refined, found = decide_both(
+        Path.cwd(), args.map_directory, args.count, tool=bounded(run_tool, budget)
     )
-    print(line)
-    print(message)
-    for path, text in ((args.output, line), (args.summary, message)):
-        if path is not None:
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(f"{text}\n")
+    if args.shadow and refined[0] is None and time.monotonic() - start >= budget:
+        # Say plainly that the shadow gave up, not that the change needs
+        # every test; the real run is unaffected either way.
+        refined = (
+            None,
+            f"shadow skipped: its {budget} s budget was spent; {refined[1]}",
+        )
+    outputs, messages = [], []
+    if not args.shadow:
+        selection, reason = refined if args.refine else strict
+        if selection is not None:
+            args.selection.write_text(json.dumps(selection), encoding="utf-8")
+        outputs.append(f"database_selection={'all' if selection is None else 'subset'}")
+        messages.append(
+            f"Database tests: {'whole group' if selection is None else 'selected'}; "
+            f"{reason}"
+        )
+    if args.report is not None:
+        report = shadow_report(
+            strict, refined, args.count, time.monotonic() - start, found
+        )
+        write_shadow(args.report, report, refined[0])
+        outputs.append(f"database_shadow={report['decision']}")
+        messages.append(shadow_message(report))
+        if args.shadow:
+            messages.append(
+                "Database tests: shadow only (#2844); every database test still runs."
+            )
+    print("\n".join([*outputs, *messages]))
+    _append(args.output, outputs)
+    _append(args.summary, messages)
     return 0
 
 

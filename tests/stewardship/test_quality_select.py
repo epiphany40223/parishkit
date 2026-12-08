@@ -4,13 +4,16 @@ import ast
 import importlib.util
 import json
 import subprocess
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 from coverage import CoverageData
 
 from parishkit.stewardship import quality_select as qs
+from parishkit.stewardship.quality_pytest import Progress, failures_path
 
 ROOT = Path(__file__).resolve().parents[2]
 DB = "tests/stewardship/database"
@@ -444,6 +447,8 @@ class Tools:
         if command[:2] == ("git", "show"):
             text = self.old.get(command[2].split(":", 1)[1])
             return None if text is None else text.splitlines()
+        if command[:2] == ("git", "log"):
+            return [str(int(time.time()) - 7200)]
         raise AssertionError(command)
 
 
@@ -530,10 +535,11 @@ def test_decide_diffs_against_the_map_commit(tmp_path):
 def test_main_writes_outputs(tmp_path, monkeypatch, capsys, found):
     """The step output says subset only when a selection file was written."""
     selection = {"schema": 1, "tests": [], "known": [], "files": [], "sql_rules": False}
+    verdict = (selection, "why") if found else (None, "no")
     monkeypatch.setattr(
         qs,
-        "decide",
-        lambda root, directory, count: (selection, "why") if found else (None, "no"),
+        "decide_both",
+        lambda root, directory, count, tool=None: (verdict, verdict, None),
     )
     output, summary = tmp_path / "output", tmp_path / "summary"
     path = tmp_path / "selection.json"
@@ -574,13 +580,23 @@ def workflow():
 
 
 def test_workflow_selects_only_on_affected_dispatches():
-    """Only an "affected" dispatch selects or skips coverage; full runs map."""
+    """Only an "affected" dispatch applies a selection or skips coverage; a
+    ready pull request only reports one (#2844); full runs map."""
     jobs = workflow()
     validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
-    step = validate["Select database tests for an affected-jobs dispatch"]
-    assert "inputs.jobs == 'affected'" in step["if"]
-    assert "steps.paths.outputs.postgresql == 'true'" in step["if"]
+    step = validate["Select database tests"]
+    assert step["if"] == (
+        "${{ steps.paths.outputs.postgresql == 'true' && "
+        "((github.event_name == 'workflow_dispatch' && inputs.jobs == 'affected') "
+        "|| (github.event_name == 'pull_request' && "
+        "github.event.pull_request.draft == false)) }}"
+    )
     assert step["continue-on-error"] is True
+    # Shadow mode is one switch: a pull request reports, never applies.
+    assert step["env"]["SHADOW"] == "${{ github.event_name == 'pull_request' }}"
+    assert 'if test "$SHADOW" = true; then set -- --shadow; fi' in step["run"]
+    assert '--report "$RUNNER_TEMP/database-shadow"' in step["run"]
+    assert step["run"].rstrip().endswith('"$@"')
     # A map records its partition count; selecting with another count would
     # never find a usable map (quality_select.load_map).
     combine = next(
@@ -597,12 +613,16 @@ def test_workflow_selects_only_on_affected_dispatches():
     measure = shard["Measure isolated database partitions"]["run"]
     assert 'test "$JOBS" = affected; then set -- --no-coverage' in measure
     assert 'test "$SELECTION" = subset' in measure
+    # Any applied selection, a pull request's once SHADOW is off, skips
+    # the coverage evidence and the map like an affected dispatch.
     assert shard["Retain successful partition evidence"]["if"] == (
-        "${{ inputs.jobs != 'affected' }}"
+        "${{ inputs.jobs != 'affected' && "
+        "needs.validate.outputs.database_selection != 'subset' }}"
     )
     gate = jobs["stewardship-postgresql"]["steps"]
     for later in gate[1:]:
         assert "inputs.jobs != 'affected'" in later["if"], later
+        assert "database_selection != 'subset'" in later["if"], later
     combine = next(step for step in gate if "quality_ci combine" in step.get("run", ""))
     assert '--map "$RUNNER_TEMP/stewardship-test-map.json"' in combine["run"]
     upload = next(
@@ -792,3 +812,408 @@ def test_budget_fits_inside_the_workflow_step():
     step = next(item for item in validate["steps"] if item.get("id") == "select")
     assert step["timeout-minutes"] * 60 > qs.BUDGET_SECONDS + qs.TOOL_TIMEOUT_SECONDS
     assert validate["timeout-minutes"] >= 25 + step["timeout-minutes"]
+
+
+# Shadow mode and the refined rules (#2844).
+
+FACTORY = "tests/stewardship/campaign_factory.py"
+VIEWS_TEST = "tests/stewardship/test_admin_views.py"
+
+
+def test_refined_rules_narrow_non_database_test_code():
+    """A non-database test module selects only the database tests importing
+    it under the refined rules; the strict rules run the whole group."""
+    reach = {FACTORY: {f"{DB}/test_b.py", "tests/stewardship/helpers.py"}}.get
+    paths = ["src/parishkit/stewardship/forms.py", FACTORY]
+    assert qs.select(paths, MAP)[0] is None
+    selection, why = qs.select(paths, MAP, reach=reach)
+    assert selection["tests"] == [TESTS[0]]
+    assert selection["files"] == [f"{DB}/test_b.py"]
+    # A test module no database test imports needs nothing from the group.
+    selection, why = qs.select([VIEWS_TEST], MAP, reach=lambda path: set())
+    assert selection["tests"] == [] and selection["files"] == []
+    assert qs.known_selected(selection) == []
+    # A database-tree helper selects the database tests importing it.
+    helper = f"{DB}/admin_cli_helpers/go_live.py"
+    reach = {helper: {f"{DB}/test_a.py", f"{DB}/admin_cli_helpers/x.py"}}.get
+    selection, why = qs.select([helper], MAP, reach=reach)
+    assert selection["files"] == [f"{DB}/test_a.py"]
+    assert qs.select([helper], MAP)[0] is None
+
+
+@pytest.mark.parametrize(
+    "path,found,reason",
+    [
+        # A conftest is loaded for every test beneath it.
+        (f"{DB}/admin/conftest.py", set(), "shared database test code"),
+        ("tests/stewardship/conftest.py", set(), "always runs"),
+        # A module a conftest or a shared builder imports feeds every test.
+        (FACTORY, {"tests/stewardship/conftest.py"}, "shared test code"),
+        (FACTORY, {"tests/conftest.py"}, "shared test code"),
+        (FACTORY, {f"{DB}/campaign_builders.py"}, "shared test code"),
+        (FACTORY, None, "cannot trace"),
+        # The database tree's helpers follow their importers too.
+        (f"{DB}/role_grants.py", {f"{DB}/conftest.py"}, "shared test code"),
+        # Non-Python test data has no import to trace.
+        ("tests/stewardship/fixtures/families.json", set(), "no coverage record"),
+    ],
+)
+def test_refined_rules_keep_every_doubt(path, found, reason):
+    """The refined rules run the whole group for anything shared or untraced."""
+    selection, why = qs.select([path], MAP, reach=lambda changed: found)
+    assert selection is None
+    assert reason in why
+
+
+def test_refined_rules_judge_other_conftests_by_their_importers():
+    """A conftest pytest never loads for database tests is an ordinary module."""
+    path = "tests/stewardship/admin/conftest.py"
+    selection, why = qs.select([path], MAP, reach=lambda changed: set())
+    assert selection["files"] == []
+    reach = {path: {f"{DB}/test_b.py"}, FACTORY: {path}}.get
+    selection, why = qs.select([FACTORY], MAP, reach=reach)
+    assert selection is not None
+    assert qs._database_conftest("tests/conftest.py")
+    assert qs._database_conftest(f"{DB}/deep/conftest.py")
+    assert not qs._database_conftest("tests/stewardship/browser/conftest.py")
+
+
+OPS_SQL = "tools/stewardship-ops/report.sql"
+
+
+def named(table):
+    """A ``mentions`` callback answering from ``{path: naming modules}``."""
+    return lambda path: table.get(path, set())
+
+
+def test_refined_rules_select_the_tests_that_name_a_data_file():
+    """A file outside src/ selects the database tests naming it, and every
+    database test importing those."""
+    reach = {f"{DB}/test_ops.py": {f"{DB}/test_more.py"}}.get
+    mentions = named({OPS_SQL: {f"{DB}/test_ops.py"}})
+    assert qs.select([OPS_SQL], MAP)[0] is None
+    selection, why = qs.select([OPS_SQL], MAP, reach=reach, mentions=mentions)
+    assert selection["files"] == [f"{DB}/test_more.py", f"{DB}/test_ops.py"]
+    # Named by nothing, or only by a non-database test nobody imports.
+    for table in ({}, {OPS_SQL: {"tests/stewardship/test_ops_unit.py"}}):
+        selection, why = qs.select(
+            [OPS_SQL], MAP, reach=lambda p: set(), mentions=named(table)
+        )
+        assert selection["files"] == [] and selection["tests"] == []
+
+
+@pytest.mark.parametrize(
+    "path,table,reason",
+    [
+        (OPS_SQL, {OPS_SQL: {"tests/stewardship/conftest.py"}}, "named by shared"),
+        (OPS_SQL, {OPS_SQL: {f"{DB}/campaign_builders.py"}}, "named by shared"),
+        (OPS_SQL, None, "cannot scan"),
+        # Run configuration and application inputs are never narrowed.
+        ("pyproject.toml", {}, "no coverage record"),
+        ("requirements/stewardship.txt", {}, "no coverage record"),
+        ("requirements.txt", {}, "no coverage record"),
+        ("coverage-stewardship.toml", {}, "no coverage record"),
+        ("src/parishkit/stewardship/templates/family/page.html", {}, "no coverage"),
+    ],
+)
+def test_refined_data_rule_keeps_every_doubt(path, table, reason):
+    """Shared readers, an unreadable tree and configuration run everything."""
+    mentions = (lambda p: None) if table is None else named(table)
+    selection, why = qs.select([path], MAP, reach=lambda p: set(), mentions=mentions)
+    assert selection is None
+    assert reason in why
+
+
+def test_needles_name_the_file_its_directory_and_its_module():
+    """A test may build a path from parts or import a tool by module name."""
+    assert qs.needles(OPS_SQL) == {"report.sql", "stewardship-ops"}
+    assert qs.needles("tools/release_tags.py") == {
+        "release_tags.py",
+        "release_tags",
+        "tools",
+    }
+    assert qs.needles(".dockerignore") == {".dockerignore"}
+
+
+def test_import_graph_reads_the_top_level_conftest(tmp_path):
+    """A chain through tests/conftest.py is traced, so it runs everything."""
+    (tmp_path / "tests/stewardship").mkdir(parents=True)
+    (tmp_path / "tests/stewardship/factory.py").write_text("X = 1\n")
+    (tmp_path / "tests/conftest.py").write_text(
+        "from tests.stewardship.factory import X\n"
+    )
+    graph = qs.import_graph(tmp_path)
+    found = qs.importers_of("tests/stewardship/factory.py", graph)
+    assert found == {"tests/conftest.py"}
+    selection, why = qs.select([FACTORY], MAP, reach=lambda path: found)
+    assert selection is None and "tests/conftest.py" in why
+
+
+def checkout(tmp_path, files):
+    """A stand-in checkout holding ``files`` (path: text)."""
+    root = tmp_path / "checkout"
+    for path, text in files.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    return root
+
+
+def test_decide_both_shares_git_calls_and_traces_deletions(tmp_path):
+    """Both rule sets come from one diff; a deleted test module runs all."""
+    forms = "src/parishkit/stewardship/forms.py"
+    root = checkout(
+        tmp_path,
+        {
+            forms: "def f():\n    return 2\n",
+            FACTORY: "X = 1\n",
+            f"{DB}/test_b.py": "from tests.stewardship.campaign_factory import X\n",
+        },
+    )
+    old = {forms: "def f():\n    return 1\n"}
+    tools = Tools([run(7)], maps={"7": MAP}, diff=(forms, FACTORY), old=old)
+    strict, refined, found = qs.decide_both(root, tmp_path / "maps", 14, tools)
+    assert strict[0] is None and "no coverage record" in strict[1]
+    assert refined[0]["tests"] == [TESTS[0]]
+    assert refined[0]["files"] == [f"{DB}/test_b.py"]
+    assert found["run"] == "7" and found["age_hours"] == pytest.approx(2, abs=0.1)
+    shows = [call for call in tools.calls if call[:2] == ("git", "show")]
+    assert len(shows) == 1
+    tools = Tools([run(7)], maps={"7": MAP}, diff=(forms, VIEWS_TEST), old=old)
+    strict, refined, found = qs.decide_both(root, tmp_path / "deleted", 14, tools)
+    assert refined[0] is None
+    assert f"cannot trace which test modules import {VIEWS_TEST}" in refined[1]
+    # A data file selects the database tests whose source names it.
+    (root / OPS_SQL).parent.mkdir(parents=True)
+    (root / OPS_SQL).write_text("select 1;\n")
+    (root / f"{DB}/test_ops.py").write_text('SQL = "tools/stewardship-ops/x.sql"\n')
+    tools = Tools([run(7)], maps={"7": MAP}, diff=(OPS_SQL,))
+    strict, refined, found = qs.decide_both(root, tmp_path / "data", 14, tools)
+    assert strict[0] is None and refined[0]["files"] == [f"{DB}/test_ops.py"]
+    # No map: both rule sets run the whole group, and nothing is described.
+    doubt = qs.decide_both(root, tmp_path / "none", 14, Tools([]))
+    assert doubt[0] == doubt[1] and doubt[0][0] is None and doubt[2] is None
+
+
+def test_shadow_report_sizes_the_selection_against_the_whole_group():
+    """Counts, files, estimated seconds and a job estimate, never below the
+    carriers that run the non-database baseline."""
+    known = [f"{DB}/test_{n % 40}.py::test_{n}" for n in range(400)]
+    selection = {
+        "schema": 1,
+        "tests": known[:5],
+        "known": known,
+        "files": [f"{DB}/test_39.py"],
+        "sql_rules": False,
+    }
+    found = {"run": "7", "commit": "a" * 40, "age_hours": 5.0}
+    report = qs.shadow_report((None, "strict why"), (selection, "why"), 29, 12.3, found)
+    assert report["decision"] == "subset"
+    assert report["strict"] == {"decision": "all", "reason": "strict why"}
+    assert report["whole"]["tests"] == 400 and report["whole"]["files"] == 40
+    assert report["selected"]["tests"] == 15 and report["selected"]["files"] == 6
+    assert report["jobs"] == 11 and report["would_jobs"] == 2
+    assert f"{DB}/test_39.py" in report["selected_files"]
+    line = qs.shadow_message(report)
+    assert line.startswith("CI_DATABASE_SHADOW subset: 15 of 400 known tests")
+    assert "about 2 of 11 jobs; strict rules: all" in line
+    assert "selector 12 s, map commit 5 h old" in line
+    # Every known test selected scales to every job.
+    selection["files"] = sorted({node.split("::")[0] for node in known})
+    report = qs.shadow_report((None, "x"), (selection, "why"), 29, 1, found)
+    assert report["would_jobs"] == 11
+    report = qs.shadow_report((None, "x"), (None, "no map"), 29, 1, None)
+    assert report["decision"] == "all" and "whole" not in report
+    assert qs.shadow_message(report) == "CI_DATABASE_SHADOW all: no map; selector 1 s"
+
+
+def shadow_arguments(tmp_path, *extra):
+    """The workflow's selector arguments, pointed into ``tmp_path``."""
+    return [
+        "--count",
+        "29",
+        "--map-directory",
+        str(tmp_path / "maps"),
+        "--selection",
+        str(tmp_path / "selection.json"),
+        "--report",
+        str(tmp_path / "shadow"),
+        "--output",
+        str(tmp_path / "output"),
+        "--summary",
+        str(tmp_path / "summary"),
+        *extra,
+    ]
+
+
+SELECTION = {
+    "schema": 1,
+    "tests": [TESTS[0]],
+    "known": TESTS,
+    "files": [],
+    "sql_rules": False,
+}
+
+
+def test_shadow_main_reports_without_applying(tmp_path, monkeypatch):
+    """--shadow writes the report and database_shadow, never a selection."""
+    monkeypatch.setattr(
+        qs,
+        "decide_both",
+        lambda root, directory, count, tool=None: (
+            (None, "strict"),
+            (SELECTION, "why"),
+            None,
+        ),
+    )
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    assert (tmp_path / "output").read_text() == "database_shadow=subset\n"
+    assert not (tmp_path / "selection.json").exists()
+    report = json.loads((tmp_path / "shadow" / qs.SHADOW_REPORT).read_text())
+    assert report["decision"] == "subset" and report["strict"]["decision"] == "all"
+    assert json.loads((tmp_path / "shadow" / qs.SHADOW_SELECTION).read_text()) == (
+        SELECTION
+    )
+    summary = (tmp_path / "summary").read_text()
+    assert "CI_DATABASE_SHADOW subset: 1 of 3 known tests" in summary
+    assert "every database test still runs" in summary
+
+
+@pytest.mark.parametrize("refine,expected", [(False, "all"), (True, "subset")])
+def test_enabled_main_applies_strict_or_refined_rules(
+    tmp_path, monkeypatch, refine, expected
+):
+    """Without --shadow the strict rules apply, or the refined with --refine."""
+    monkeypatch.setattr(
+        qs,
+        "decide_both",
+        lambda root, directory, count, tool=None: (
+            (None, "strict"),
+            (SELECTION, "why"),
+            None,
+        ),
+    )
+    extra = ["--refine"] if refine else []
+    assert qs.main(shadow_arguments(tmp_path, *extra)) == 0
+    assert (tmp_path / "output").read_text() == (
+        f"database_selection={expected}\ndatabase_shadow=subset\n"
+    )
+    assert (tmp_path / "selection.json").exists() is refine
+
+
+@pytest.mark.parametrize("shadow", [True, False])
+def test_shadow_runs_get_a_short_budget(tmp_path, monkeypatch, shadow):
+    """A shadow run gives up after SHADOW_BUDGET_SECONDS and says so; an
+    applied selection keeps the full budget."""
+    budgets = []
+    monkeypatch.setattr(qs, "bounded", lambda tool, budget: budgets.append(budget))
+    monkeypatch.setattr(qs, "SHADOW_BUDGET_SECONDS", 0)
+    monkeypatch.setattr(
+        qs,
+        "decide_both",
+        lambda root, directory, count, tool=None: (
+            (None, "no map"),
+            (None, "no map"),
+            None,
+        ),
+    )
+    extra = ["--shadow"] if shadow else []
+    assert qs.main(shadow_arguments(tmp_path, *extra)) == 0
+    assert budgets == [0 if shadow else qs.BUDGET_SECONDS]
+    summary = (tmp_path / "summary").read_text()
+    skipped = "CI_DATABASE_SHADOW all: shadow skipped: its 0 s budget was spent"
+    assert (skipped in summary) is shadow
+
+
+def test_main_refuses_incomplete_arguments(capsys):
+    """Selecting needs its inputs; checking misses needs the selection."""
+    for arguments in (["--count", "29"], ["--misses", "x"]):
+        with pytest.raises(SystemExit):
+            qs.main(arguments)
+    assert "needs" in capsys.readouterr().err
+
+
+def write_failures(directory, index, nodes):
+    """Record failed nodes the way a database partition does."""
+    partition = directory / f"partition-{index}"
+    partition.mkdir(parents=True)
+    failures_path(partition / "tests.json").write_text(
+        "".join(f"{node}\n" for node in nodes)
+    )
+
+
+def test_misses_name_failures_outside_the_shadow_selection(tmp_path):
+    """A failed test the selection skips is a miss; a new test never is."""
+    partitions = tmp_path / "partitions"
+    new = f"{DB}/test_new.py::t"
+    write_failures(partitions, 1, [TESTS[0], TESTS[0]])
+    write_failures(partitions, 4, [TESTS[2], new])
+    assert qs.failed_tests(partitions) == sorted([TESTS[0], TESTS[2], new])
+    path = tmp_path / "selection.json"
+    path.write_text(json.dumps(SELECTION))
+    lines = qs.report_misses(partitions, path)
+    assert lines == [
+        f"CI_DATABASE_SHADOW_MISS {TESTS[2]}",
+        "CI_DATABASE_SHADOW misses: 1 of 3 failed database tests fall outside "
+        "the shadow selection (would-be misses: explain each before enabling)",
+    ]
+    summary = tmp_path / "summary"
+    arguments = ["--misses", str(partitions), "--shadow-selection", str(path)]
+    assert qs.main([*arguments, "--summary", str(summary)]) == 0
+    assert summary.read_text() == f"{lines[-1]}\n"
+    # No failure records, or no readable selection, is said and never fails.
+    assert "no failed database test" in qs.report_misses(tmp_path / "none", path)[0]
+    assert "no shadow selection" in qs.report_misses(partitions, tmp_path / "x")[0]
+
+
+def test_database_shards_record_failed_tests_beside_the_receipt(tmp_path):
+    """The database run's failure sidecar is what failed_tests reads."""
+    progress = object.__new__(Progress)
+    evidence = tmp_path / "partition-1" / "tests.json"
+    evidence.parent.mkdir()
+    progress.baseline, progress.evidence = False, evidence
+    progress.completed, progress.durations = [], {}
+    for outcome in (True, False):
+        progress.pytest_runtest_logreport(
+            SimpleNamespace(
+                when="call", failed=outcome, nodeid=TESTS[int(outcome)], duration=0.1
+            )
+        )
+    assert qs.failed_tests(tmp_path) == [TESTS[1]]
+    # A baseline part records nothing: its tests are not database tests.
+    progress.baseline, progress.evidence = True, tmp_path / "baseline.json"
+    progress.pytest_runtest_logreport(
+        SimpleNamespace(when="call", failed=True, nodeid=TESTS[2])
+    )
+    assert not failures_path(progress.evidence).exists()
+
+
+def test_workflow_keeps_the_shadow_report_and_checks_misses():
+    """validate keeps the report; a failing shard compares its failures."""
+    jobs = workflow()
+    validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
+    keep = validate["Retain the shadow database selection"]
+    assert keep["if"] == "${{ steps.select.outputs.database_shadow != '' }}"
+    assert keep["with"]["name"] == "stewardship-database-shadow"
+    assert keep["with"]["path"] == "${{ runner.temp }}/database-shadow/"
+    assert keep["continue-on-error"] is True
+    assert jobs["validate"]["outputs"]["database_shadow"] == (
+        "${{ steps.select.outputs.database_shadow }}"
+    )
+    shard = {
+        step.get("name"): step for step in jobs["stewardship-postgresql-shard"]["steps"]
+    }
+    names = list(shard)
+    measure = names.index("Measure isolated database partitions")
+    condition = "${{ failure() && needs.validate.outputs.database_shadow == 'subset' }}"
+    download = shard["Download the shadow database selection"]
+    compare = shard["Compare failures with the shadow selection"]
+    for step in (download, compare):
+        assert step["if"] == condition and step["continue-on-error"] is True
+    assert download["with"]["name"] == keep["with"]["name"]
+    assert (
+        measure
+        < names.index("Download the shadow database selection")
+        < names.index("Compare failures with the shadow selection")
+    )
+    assert '--misses "$RUNNER_TEMP/stewardship-partitions"' in compare["run"]
+    assert f"$RUNNER_TEMP/database-shadow/{qs.SHADOW_SELECTION}" in compare["run"]

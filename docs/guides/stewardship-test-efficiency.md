@@ -417,6 +417,67 @@ Sync's own paths (`SYNC_OWN`, the same set as `OWNED["sync"]` in
 decision) are skipped by the selection too, so a change that touches both
 products is not run in full just because of its Sync files.
 
+#### Shadow selection on pull requests
+
+A ready pull request whose `postgresql` group runs also computes the
+selection, in shadow mode
+([#2844](https://github.com/epiphany40223/parishkit/issues/2844)), without
+applying it: every database test still runs. The point is to measure how
+often a selection would narrow the group, by how much, and whether it would
+ever have skipped a failing test, before any pull request relies on one.
+
+The selector computes two decisions from the same map and diff:
+
+- the strict rules above, the ones an `affected` dispatch applies;
+- the refined rules, which also narrow two kinds of change the strict rules
+  run in full. A changed test helper (in the database tree or outside it,
+  but not a shared builder or a conftest pytest loads for the database
+  tests) or non-database test module selects only the database test files
+  that import it, directly or through
+  other test modules (the import graph covers every test tree but Sync's);
+  one no database test imports selects nothing, since the non-database
+  baseline runs its own tests anyway. A changed file outside `src/` (ops
+  scripts and SQL, tools, test data) selects the database test files whose
+  source names it: its file name, its directory's name, or for Python its
+  module name. A conftest that pytest loads for the database tests, or a
+  shared database builder, that imports such a module or names such a file
+  still runs the whole group, as does run configuration (`pyproject.toml`,
+  `requirements*`, the coverage scope) and anything under `src/` that
+  coverage cannot see (templates, static files).
+
+The step logs a `CI_DATABASE_SHADOW subset: ...` or `CI_DATABASE_SHADOW
+all: reason` line and adds it to the job
+summary. A subset line gives the refined selection's known tests, test
+files and estimated seconds (`quality_sharding.estimated_seconds`) against
+the whole map, a rough count of the shard jobs it would need at today's
+per-job load (never fewer than the two baseline carriers), the strict
+decision, the selector's own time and the age of the map's commit. The
+`stewardship-database-shadow` artifact (kept 14 days) holds the full report,
+`database-shadow.json`, and the refined selection itself,
+`database-shadow-selection.json`. Because the step runs in `validate`
+before any shard can start, a shadow run's gh and git calls share a
+two-minute budget (`SHADOW_BUDGET_SECONDS`) rather than six; a spent budget
+reports `all: shadow skipped: ...`, and a failed artifact upload never fails
+`validate`.
+
+Database shards record each failed test beside their receipt
+(`tests.json.failed`). When a shard fails and the shadow selection was a
+subset, the shard compares its failures with that selection and logs a
+`CI_DATABASE_SHADOW_MISS nodeid` line for each failure the selection would
+have skipped, plus a count in the job summary. Every such would-be miss
+needs an explanation (a flaky test, or a selector gap to fix with a rule
+and a regression test in `test_quality_select.py`) before pull requests
+apply a selection. A test the map did not know counts as selected.
+
+Applying the selection to pull requests is one switch in `ci.yml`: set the
+"Select database tests" step's `SHADOW` to `false` for the strict rules, and
+add `--refine` to apply the refined ones. The shards then partition only the
+selection, and, as for an `affected` dispatch, they keep no coverage
+evidence and the gate builds no coverage report or map. The merge
+checklist and `pr-ready` must say then that a narrowed database selection
+is enough. Release evidence never changes: dispatched full runs never
+select, and `quality_ci combine` refuses selected evidence.
+
 ### Release evidence
 
 A release needs a successful full run of its product (see the
@@ -985,7 +1046,7 @@ full run; sixteen on six jobs should stay near 150. Check a change to the
 packing or the count against a dispatched `CI (jobs: all)` run: the jobs'
 times and runner-minutes, each partition's and the baseline's margin to its
 deadline, and, for runner-minutes, a week of ordinary PR runs. To retune,
-change `PARTITIONS_PER_JOB`; `tests/stewardship/test_quality_ci.py` then names the job
+change `PARTITIONS_PER_JOB` (in `quality_sharding.py`); `tests/stewardship/test_quality_ci.py` then names the job
 matrix and the `valkey-N` services `ci.yml` must declare.
 
 Sixteen partitions then neared their deadline

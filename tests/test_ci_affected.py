@@ -1395,9 +1395,7 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     """
     steps = validate_steps()
     gated = {
-        "Select database tests for an affected-jobs dispatch": (
-            "steps.paths.outputs.postgresql == 'true'"
-        ),
+        "Select database tests": "steps.paths.outputs.postgresql == 'true'",
         "Fast application and CI contracts": (
             "steps.paths.outputs.stewardship != 'false'"
         ),
@@ -1415,9 +1413,7 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
             for word in ("pytest", "django", "quality_ci baseline ")
         )
     }
-    assert runners == set(gated) - {
-        "Select database tests for an affected-jobs dispatch"
-    }
+    assert runners == set(gated) - {"Select database tests"}
 
 
 # The sync aggregate's (#2814) result variables and the validate output

@@ -29,7 +29,10 @@ name: CI
 # can see, and docs no Sync test reads run no Sync job (#2665). A pull
 # request's Stewardship browser jobs test Chromium alone unless it carries
 # the "ci: all-engines" label; every dispatch tests every engine (#2788).
-# Sync's browser jobs test every engine whenever they run.
+# Sync's browser jobs test every engine whenever they run. A ready pull
+# request also computes the database test selection an "affected" dispatch
+# applies, in shadow mode: it reports what the selection would run, and every
+# database test still runs (#2844).
 
 # A dispatch names its product and job selection: "CI (jobs: all)" for every
 # product, as before products existed, and "CI (stewardship: all)" or
@@ -105,6 +108,9 @@ jobs:
       # "subset" only on an "affected" dispatch with a usable test map;
       # empty or "all" runs every database test (quality_select, #858).
       database_selection: ${{ steps.select.outputs.database_selection }}
+      # What the refined selection would run, reported but never applied
+      # (shadow mode, #2844): "subset", "all", or empty when not computed.
+      database_shadow: ${{ steps.select.outputs.database_shadow }}
       browser: ${{ steps.paths.outputs.browser }}
       # The JSON list of stewardship-browser-engine's jobs and the engines
       # they test (#2788): Chromium alone for a pull request, every engine
@@ -185,18 +191,31 @@ jobs:
         run: python -m parishkit.stewardship.quality_browser --plan "$EVENT" --all-engines "$ALL_ENGINES" --output "$GITHUB_OUTPUT"
 
       # An "affected" dispatch narrows the database group to the tests the
-      # newest full run's coverage map ties to the changed files. Any doubt,
-      # including this step failing, leaves the output empty, which runs the
-      # whole group.
-      - name: Select database tests for an affected-jobs dispatch
+      # newest full run's coverage map ties to the changed files. A ready
+      # pull request computes the same selection in shadow mode (#2844):
+      # SHADOW makes the selector only report, in its CI_DATABASE_SHADOW log
+      # line, the job summary and the
+      # stewardship-database-shadow artifact, what the refined rules would
+      # run, so every database test still runs. To apply the selection to
+      # pull requests, set SHADOW to false (and pass --refine for the
+      # refined rules rather than the strict ones): the shards and the gate
+      # already treat a pull request's selection like an affected
+      # dispatch's, skipping coverage and the map. Any
+      # doubt, including this step failing, leaves database_selection empty,
+      # which runs the whole group.
+      - name: Select database tests
         id: select
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs == 'affected' && steps.paths.outputs.postgresql == 'true' }}
+        if: ${{ steps.paths.outputs.postgresql == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.jobs == 'affected') || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
         continue-on-error: true
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python -m parishkit.stewardship.quality_select --count 29 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+          SHADOW: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set --
+          if test "$SHADOW" = true; then set -- --shadow; fi
+          python -m parishkit.stewardship.quality_select --count 29 --map-directory "$RUNNER_TEMP/test-maps" --selection "$RUNNER_TEMP/database-selection.json" --report "$RUNNER_TEMP/database-shadow" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY" "$@"
 
       - name: Retain the database test selection
         if: ${{ steps.select.outputs.database_selection == 'subset' }}
@@ -206,6 +225,21 @@ jobs:
           path: ${{ runner.temp }}/database-selection.json
           if-no-files-found: error
           retention-days: 7
+
+      # The shadow report (quality_select.shadow_report) and, when the
+      # refined rules narrowed, their selection: the measurements #2844
+      # needs before pull requests apply a selection, and what a failing
+      # shard compares its failures with.
+      - name: Retain the shadow database selection
+        if: ${{ steps.select.outputs.database_shadow != '' }}
+        # A report nothing applies must never turn validate red.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: stewardship-database-shadow
+          path: ${{ runner.temp }}/database-shadow/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Ruff check
         run: python -m ruff check .
@@ -1072,7 +1106,7 @@ jobs:
           fi
           test "$ENGINES" = 'chromium firefox webkit'
 
-  # Each job runs PARTITIONS_PER_JOB (quality_ci.py) of the 29 coverage
+  # Each job runs PARTITIONS_PER_JOB (quality_sharding.py) of the 29 coverage
   # partitions concurrently, each against its own Valkey service (valkey-N)
   # and its own PostgreSQL cluster, which quality_ci job starts itself from
   # one migrated template (quality_template, #2534). Slot N-1 uses the ports
@@ -1166,10 +1200,27 @@ jobs:
             set -- "$@" --select "$RUNNER_TEMP/database-selection/database-selection.json"
           fi
           python -m parishkit.stewardship.quality_ci job --index ${{ matrix.job }} --count 29 --output "$RUNNER_TEMP/stewardship-partitions" --baseline-split "$RUNNER_TEMP/baseline-split/baseline-split.json" "$@"
+      # Shadow mode (#2844): when a database test failed, say whether the
+      # pull request's shadow selection would have run it. A failure outside
+      # it is a would-be miss (CI_DATABASE_SHADOW_MISS in the log) to explain
+      # before pull requests apply a selection. Never fails the job.
+      - name: Download the shadow database selection
+        if: ${{ failure() && needs.validate.outputs.database_shadow == 'subset' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v5
+        with:
+          name: stewardship-database-shadow
+          path: ${{ runner.temp }}/database-shadow
+      - name: Compare failures with the shadow selection
+        if: ${{ failure() && needs.validate.outputs.database_shadow == 'subset' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --summary "$GITHUB_STEP_SUMMARY"
       # One artifact holds this job's partition-N directories; the gate
       # merges every job's artifact into one directory before combining.
+      # Selected partitions carry no coverage, so they are not kept.
       - name: Retain successful partition evidence
-        if: ${{ inputs.jobs != 'affected' }}
+        if: ${{ inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@v4
         with:
           name: stewardship-coverage-${{ matrix.job }}
@@ -1231,21 +1282,22 @@ jobs:
           fi
           test "$SHARD_RESULT" = success
       # Coverage, its combined report and the test map come only from runs
-      # that measured every test; an "affected" dispatch stops at the shards.
+      # that measured every test; an "affected" dispatch, or any run that
+      # applied a database test selection, stops at the shards.
       - uses: actions/checkout@v4
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
       - uses: actions/setup-python@v5
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
         with:
           python-version: "3.12"
           cache: pip
       - name: Install dependencies
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
       - name: Download this run's coverage evidence
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
         uses: actions/download-artifact@v5
         with:
           pattern: stewardship-coverage-*
@@ -1254,10 +1306,10 @@ jobs:
           # every partition directly under one directory for the combiner.
           merge-multiple: true
       - name: Scoped line and branch coverage
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
         run: python -m parishkit.stewardship.quality_ci combine --count 29 --input "$RUNNER_TEMP/stewardship-shards" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@v4
         with:
           name: stewardship-coverage-combined
@@ -1266,7 +1318,7 @@ jobs:
           retention-days: 7
       # Later "affected" dispatches select database tests from this map.
       - name: Retain the database test map
-        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' }}
+        if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.validate.outputs.database_selection != 'subset' }}
         uses: actions/upload-artifact@v4
         with:
           name: stewardship-test-map

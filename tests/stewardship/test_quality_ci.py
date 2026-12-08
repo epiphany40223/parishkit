@@ -2893,6 +2893,15 @@ def test_actual_plugin_execution_receipt(repository, tmp_path, monkeypatch, body
     assert "CI_PROGRESS" in result.stdout and "START" in result.stdout
     assert "END" in result.stdout and "elapsed=" in result.stdout
     assert evidence.exists() is (code == 0)
+    # Failed tests are named beside the receipt for the shadow selection
+    # check (#2844). A refused skip counts too: tests/conftest.py reports
+    # it as failed, so it fails the shard like any other failure.
+    failures = evidence.with_name("tests.json.failed")
+    assert failures.exists() is (code != 0)
+    if failures.exists():
+        failed = set(failures.read_text().split())
+        probe = "tests/stewardship/database/test_probe.py::"
+        assert failed and all(node.startswith(probe) for node in failed)
     if code == 0:
         data = json.loads(evidence.read_text())
         assert len(data["universe"]) == 20
