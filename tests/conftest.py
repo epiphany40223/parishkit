@@ -25,6 +25,10 @@ SYNC_SHARED_TESTS = (
     TESTS / "test_browser_pins.py",
     TESTS / "test_browser_floor.py",
     TESTS / "test_prototypes.py",
+    # These two read Sync's own source: the shell checks Sync's stylesheet
+    # and base template, and the ARIA check scans src/parishkit/sync (#2864).
+    TESTS / "test_ui_shell.py",
+    TESTS / "test_no_aria_element_reflection.py",
 )
 
 
