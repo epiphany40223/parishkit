@@ -287,8 +287,13 @@ def test_skipped_shards_are_replaced_by_the_non_database_suite():
         "${{ steps.paths.outputs.postgresql == 'false' && "
         "steps.paths.outputs.stewardship != 'false' }}"
     )
-    assert complete["run"].startswith("python -m pytest tests ")
-    assert "--ds=parishkit.stewardship.settings.test" in complete["run"]
+    # Every baseline part at once, from validate's split (#2860): the whole
+    # suite under the test settings (quality_ci.run_baseline).
+    assert complete["run"] == (
+        "python -m parishkit.stewardship.quality_ci baseline "
+        '--baseline-split "$RUNNER_TEMP/baseline-split.json" '
+        '--output "$RUNNER_TEMP/baseline"'
+    )
     assert names.index("Classify changed paths") < names.index(
         "Complete non-database suite"
     )

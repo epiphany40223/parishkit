@@ -1403,10 +1403,14 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     }
     for name, condition in gated.items():
         assert condition in steps[name]["if"], name
+    # The complete non-database suite runs pytest through quality_ci (#2860).
     runners = {
         name
         for name, step in steps.items()
-        if "pytest" in step.get("run", "") or "django" in step.get("run", "")
+        if any(
+            word in step.get("run", "")
+            for word in ("pytest", "django", "quality_ci baseline ")
+        )
     }
     assert runners == set(gated) - {
         "Select database tests for an affected-jobs dispatch"

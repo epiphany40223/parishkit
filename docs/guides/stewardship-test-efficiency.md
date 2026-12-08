@@ -129,9 +129,13 @@ are decided), and the database and browser tests and shared helpers that
 read files outside `src/` and `tests/`.
 
 Several non-database tests read documentation, workflows and deployment files,
-and shard one normally runs that complete non-database suite. When the
-`postgresql` group is skipped, `validate` runs it instead ("Complete
-non-database suite"), so the host always runs it. That step cannot use
+and shards one and two normally run that complete non-database suite, as six
+parts beside their database tests. When the `postgresql` group is skipped,
+`validate` runs it instead ("Complete non-database suite"), so the host always
+runs it: all six parts at once, from the split `validate` already collects,
+each with its own logged deadline (`quality_ci baseline`,
+`quality_ci.ALONE_TIMEOUT`). In one process the suite took over 30 minutes by
+December 2026, past `validate`'s 35-minute limit (#2860). That step cannot use
 `--require-no-skips`: on the host, the browser, container and other
 environment-gated tests skip by design.
 

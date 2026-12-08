@@ -132,22 +132,32 @@ def test_workflow_partition_count_matches_required_combiner():
 
 
 def test_workflow_hands_validates_baseline_split_to_the_shards():
-    """Whenever the database shards run, validate collects the baseline once
-    beside its contract tests and keeps the split; every shard job fetches
-    it before ``quality_ci job``, which hands it to the carriers (#2789)."""
+    """validate collects the baseline once beside its contract tests. When
+    the database shards run, it keeps the split, and every shard job
+    fetches it before ``quality_ci job``, which hands it to the carriers
+    (#2789); when they skip, validate runs every part itself from that
+    split (#2860)."""
     import yaml
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
     fast = validate["Fast application and CI contracts"]
-    assert fast["env"]["POSTGRESQL"] == "${{ steps.paths.outputs.postgresql }}"
-    assert (
-        "quality_ci baseline-split "
-        '--output "$RUNNER_TEMP/baseline-split.json" &' in fast["run"]
+    # Unconditional: both the carriers and validate's own parts need it.
+    assert "env" not in fast
+    assert fast["run"].startswith(
+        "python -m parishkit.stewardship.quality_ci baseline-split "
+        '--output "$RUNNER_TEMP/baseline-split.json" &\nsplit=$!\n'
     )
     assert 'wait "$split" || status=1' in fast["run"]
     # Without it the step would pass on the last command's status.
     assert fast["run"].rstrip().endswith('exit "$status"')
+    names = list(validate)
+    complete = "Complete non-database suite"
+    assert names.index("Fast application and CI contracts") < names.index(complete)
+    assert (
+        'quality_ci baseline --baseline-split "$RUNNER_TEMP/baseline-split.json" '
+        in validate[complete]["run"]
+    )
     keep = validate["Retain the baseline split"]
     assert "steps.paths.outputs.postgresql != 'false'" in keep["if"]
     assert keep["with"]["name"] == "stewardship-baseline-split"
@@ -2078,6 +2088,228 @@ def test_baseline_split_command(repository, tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "late.json").exists()
 
 
+# Every baseline part's run_child phase, as validate runs them all (#2860).
+ALL_PARTS = [ci.baseline_label(part) for part in range(1, ci.BASELINE_PARTS + 1)]
+
+
+def test_validate_runs_every_baseline_part_at_once(repository, tmp_path, monkeypatch):
+    """With the database group skipped, validate runs all six parts at once
+    (#2860), from its split, without coverage, each with its own deadline,
+    temporary root and relayed prefix, and passes only when their receipts
+    are the whole baseline."""
+    split = tmp_path / "split.json"
+    ci.write_baseline_split(repository, split)
+    output = tmp_path / "baseline"
+    # Run one after the other, the first part would wait here until it broke.
+    together = ci.threading.Barrier(ci.BASELINE_PARTS, timeout=30)
+
+    def execute(command, **kwargs):
+        """Every part passes; the first writes all the parts' receipts."""
+        together.wait()
+        if kwargs["phase"] == ALL_PARTS[0]:
+            write_baseline(output)
+        kwargs["timings"][kwargs["phase"]] = 60.0
+        return subprocess.CompletedProcess(command, 0)
+
+    run = Mock(side_effect=execute)
+    monkeypatch.setattr(ci, "run_child", run)
+    report = Mock()
+    monkeypatch.setattr(ci, "report_margins", report)
+    assert ci.run_baseline(repository, output, split=split) == 0
+    assert len(run.call_args_list) == ci.BASELINE_PARTS
+    locks = set()
+    for part, phase in enumerate(ALL_PARTS, start=1):
+        call = child_call(run, phase)
+        assert call.kwargs["timeout"] == ci.ALONE_TIMEOUT
+        assert call.kwargs["prefix"] == f"[{phase}] "
+        assert "COVERAGE_FILE" not in call.kwargs["env"]
+        locks.add(id(call.kwargs["lock"]))
+        command = call.args[0]
+        assert not [arg for arg in command if arg.startswith("--cov")]
+        # As the step it replaces ran: no cache, and skips allowed (the
+        # database, browser and container tests skip on validate's host).
+        assert command[3:5] == ["-p", "no:cacheprovider"]
+        assert not {"--require-no-skips", "--require-postgresql-tests"} & set(command)
+        assert f"--basetemp={output / f'basetemp-{part}'}" in command
+        assert command[-5:] == [
+            "--ds=parishkit.stewardship.settings.test",
+            f"--ci-baseline={part}/{ci.BASELINE_PARTS}",
+            f"--ci-baseline-split={split}",
+            f"--ci-evidence={ci.baseline_evidence(output, part)}",
+            "tests",
+        ]
+    # One lock: the parts' relayed lines never splice together.
+    assert len(locks) == 1
+    # Given validate's split, it collects nothing itself.
+    assert not (output / ci.BASELINE_SPLIT).exists()
+    # Each part's time is reported against its own deadline, as validate's.
+    records = json.loads((output / ci.TIMINGS_FILE).read_text())
+    assert [record["name"] for record in records] == ALL_PARTS
+    assert {record["limit"] for record in records} == {ci.ALONE_TIMEOUT}
+    report.assert_called_once_with("validate", [output])
+
+
+@pytest.mark.parametrize("problem", ["failed", "missing", "short"])
+def test_validates_baseline_needs_every_part_complete(
+    repository, tmp_path, monkeypatch, problem
+):
+    """A failed part fails the run with its status; a part without its
+    receipt, or receipts short of the whole baseline, raise (#2860)."""
+    output = tmp_path / "baseline"
+
+    def execute(command, **kwargs):
+        """Every part passes but one spoils the evidence as ``problem`` says."""
+        if kwargs["phase"] != ALL_PARTS[-1]:
+            return subprocess.CompletedProcess(command, 0)
+        write_baseline(output, parts=range(1, ci.BASELINE_PARTS))
+        last = ci.baseline_evidence(output, ci.BASELINE_PARTS)
+        if problem == "short":
+            share = baseline_partition(BASELINE, ci.BASELINE_PARTS, ci.BASELINE_PARTS)
+            last.write_text(
+                json.dumps(
+                    baseline_receipt(
+                        ci.BASELINE_PARTS,
+                        ci.BASELINE_PARTS,
+                        WHOLE,
+                        share[1:],
+                        share[1:],
+                    )
+                )
+            )
+        return subprocess.CompletedProcess(command, 3 if problem == "failed" else 0)
+
+    monkeypatch.setattr(ci, "run_child", Mock(side_effect=execute))
+    if problem == "failed":
+        assert ci.run_baseline(repository, output) == 3
+    else:
+        with pytest.raises((ValueError, OSError)):
+            ci.run_baseline(repository, output)
+    # Given no split, it collected the baseline once itself.
+    assert (output / ci.BASELINE_SPLIT).exists()
+
+
+def test_validates_baseline_timeout_waits_for_every_part(
+    repository, tmp_path, monkeypatch, capsys, stops
+):
+    """A late part, already logged by run_child, is raised once every other
+    part has finished on its own; nothing is killed, and a part that died of
+    a signal is still named, though it ends before the late one in order."""
+    child = StoppableChild()
+    late = ci.threading.Event()
+    finished = []
+
+    def execute(command, *, phase, on_start=None, **kwargs):
+        """The first part times out while the others still run; the last
+        dies of SIGSEGV."""
+        on_start(child)
+        if phase == ALL_PARTS[0]:
+            late.set()
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        assert late.wait(30)
+        finished.append(phase)
+        return subprocess.CompletedProcess(
+            command, -11 if phase == ALL_PARTS[-1] else 0
+        )
+
+    monkeypatch.setattr(ci, "run_child", Mock(side_effect=execute))
+    with pytest.raises(subprocess.TimeoutExpired):
+        ci.run_baseline(repository, tmp_path / "baseline")
+    assert sorted(finished) == ALL_PARTS[1:] and not child.killed.is_set()
+    assert "killed by SIGSEGV" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("problem", [KeyboardInterrupt, SystemExit])
+def test_an_interrupted_baseline_stops_every_part(
+    repository, tmp_path, monkeypatch, capsys, stops, problem
+):
+    """An interrupt or a TERM (SystemExit, from ``terminated``) while the
+    parts run names the parts still running, their time and limit, then
+    stops each part's group, TERM before KILL, and re-raises; a part that
+    starts only after the interrupt is stopped as it starts."""
+    children = {phase: ReapableChild() for phase in ALL_PARTS}
+    late = ALL_PARTS[-1]
+    running = ci.threading.Barrier(ci.BASELINE_PARTS, timeout=30)
+    interrupted = ci.threading.Event()
+
+    def execute(command, *, phase, on_start=None, **kwargs):
+        """Each part runs until killed; the last starts after the interrupt."""
+        if phase == late:
+            assert interrupted.wait(30)
+        else:
+            running.wait()
+        on_start(children[phase])
+        assert children[phase].killed.wait(30), "the part was never stopped"
+        return subprocess.CompletedProcess(command, -9)
+
+    def interrupt(futures):
+        """The interrupt arrives once every part but the last is running."""
+        running.wait()
+        interrupted.set()
+        raise problem()
+
+    monkeypatch.setattr(ci, "run_child", Mock(side_effect=execute))
+    monkeypatch.setattr(ci, "wait", interrupt)
+    with pytest.raises(problem):
+        ci.run_baseline(repository, tmp_path / "baseline")
+    for child in children.values():
+        assert child.signals[0] == (GROUP, ci.signal.SIGTERM)
+        assert (GROUP, ci.signal.SIGKILL) in child.signals
+    err = capsys.readouterr().err
+    assert "Stopping the baseline parts still running (" in err
+    assert f"(limit {ci.ALONE_TIMEOUT}s)" in err
+    assert ALL_PARTS[0] in err
+
+
+def test_baseline_command_options(repository, tmp_path, monkeypatch):
+    """``baseline`` takes --output and optionally --baseline-split, nothing
+    else, never writes into the checkout, and refuses a stale split."""
+    handlers = []
+
+    def run(*args, **kwargs):
+        """Record the TERM handler the run is given."""
+        handlers.append(ci.signal.getsignal(ci.signal.SIGTERM))
+        return 0
+
+    run = Mock(side_effect=run)
+    monkeypatch.setattr(ci, "run_baseline", run)
+    command = ["baseline", "--root", str(repository), "--output", str(tmp_path / "b")]
+    before = ci.signal.getsignal(ci.signal.SIGTERM)
+    assert ci.main(command) == 0
+    # A TERM becomes SystemExit while the parts run, so they are stopped.
+    assert handlers == [ci.terminated]
+    assert ci.signal.getsignal(ci.signal.SIGTERM) is before
+    assert ci.main([*command, "--baseline-split", str(tmp_path / "s.json")]) == 0
+    assert run.call_args_list[-1].kwargs == {"split": tmp_path / "s.json"}
+    for extra in (["--count", "29"], ["--index", "1"], ["--no-coverage"]):
+        with pytest.raises(SystemExit):
+            ci.main([*command, *extra])
+    with pytest.raises(SystemExit):
+        ci.main(["baseline", "--root", str(repository)])
+    monkeypatch.setattr(ci, "run_baseline", REAL_RUN_BASELINE)
+    child = Mock(side_effect=AssertionError("started a part"))
+    monkeypatch.setattr(ci, "run_child", child)
+    assert ci.main([*command[:3], "--output", str(repository / "b")]) == 2
+    stale = tmp_path / "stale.json"
+    ci.write_baseline_split(repository, stale)
+    (repository / "src/parishkit/shared.py").write_text("answer = 4\n")
+    assert (
+        ci.main(
+            [
+                *command[:3],
+                "--output",
+                str(tmp_path / "c"),
+                "--baseline-split",
+                str(stale),
+            ]
+        )
+        == 2
+    )
+    child.assert_not_called()
+
+
+REAL_RUN_BASELINE = ci.run_baseline
+
+
 def test_packed_job_gives_the_split_to_carriers_only(repository, tmp_path, monkeypatch):
     """Only a carrier runs baseline parts, so only it is given the split."""
     launched = []
@@ -2354,6 +2586,17 @@ class StoppableChild(FakeChild):
         super().deliver(kind, number)
         if (kind, number) == (GROUP, ci.signal.SIGKILL):
             self.killed.set()
+
+
+class ReapableChild(StoppableChild):
+    """A stand-in part ``quality_process.stop_groups`` can reap: it ignores
+    TERM, ends on KILL to its group, and is then waited for."""
+
+    def wait(self, timeout=None):
+        """Reap the stand-in once KILL ended it."""
+        assert self.killed.is_set(), "reaped before KILL"
+        self.returncode = -9
+        return -9
 
 
 @pytest.mark.parametrize("problem", [KeyboardInterrupt, OSError])
