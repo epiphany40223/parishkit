@@ -355,8 +355,8 @@ def export_state(store, user_id, request_id):
     """This authorized request's status and its publication (None before one).
 
     The status is what ``export_status`` returns. The publication carries
-    the stored file's size, SHA-256 and row count, which the command line's
-    ``export status`` prints so ``export fetch`` can check what it wrote.
+    the stored file's size, SHA-256 and row count, which a command's export
+    state document prints.
     """
     with transaction.atomic():
         request = ExportRequest.objects.get(pk=request_id)

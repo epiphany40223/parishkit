@@ -856,6 +856,7 @@ def export(request, campaign_id, family_id):
 
     from .export_services import ExportRequestBound
     from .export_ui import _redirect
+    from .privileged_exports import privileged_export
     from .timeline_exports import create_timeline_export
 
     try:
@@ -875,17 +876,22 @@ def export(request, campaign_id, family_id):
         ):
             return private_response("Invalid timeline export.\n", status=400)
         admit_report_read(campaign_id)
-        result = create_timeline_export(
-            service.store,
-            principal.identity,
-            campaign_id=campaign_id,
-            family_id=family_id,
-            mode="production",
-            format=parameters["format"],
-            browser_timezone=unasked_zone(parameters.get("browser_timezone"), None)
-            or parish_zone(),
-            request_key=UUID(parameters["request_key"]),
-        )
+        # The file can hold the Family's live code: a privileged action
+        # (#547), so an automation session's post needs --yes and records its
+        # fresh-gate event and notice here, rolled back with a refused export
+        # (#2780).
+        with privileged_export(request, campaign_id):
+            result = create_timeline_export(
+                service.store,
+                principal.identity,
+                campaign_id=campaign_id,
+                family_id=family_id,
+                mode="production",
+                format=parameters["format"],
+                browser_timezone=unasked_zone(parameters.get("browser_timezone"), None)
+                or parish_zone(),
+                request_key=UUID(parameters["request_key"]),
+            )
         return _redirect(result.pk)
     except ExportRequestBound:
         return private_response(

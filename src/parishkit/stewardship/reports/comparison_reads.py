@@ -1,7 +1,7 @@
 """Read the Campaign comparison report's figures (#1018, slice 3).
 
-The page and ``pk-admin report comparison`` call ``read_comparison`` inside
-the campaign read guard their response holds. It reads:
+The page calls ``read_comparison`` inside the campaign read guard its
+response holds. It reads:
 
 - the current campaign's ready historical fact set, through the
   Participation page's own selection (``guarded_participation``), so a
@@ -310,7 +310,7 @@ def read_comparison(guard, campaign_id, *, day=None):
     Raises ``DayOutOfRange`` for a ``day`` outside 1 to the comparison day,
     and ``StorageInvariantError`` when the live figures disagree with their
     facts. A database error is logged (``log_read_failure``) and raised; the
-    page and ``pk-admin report comparison`` answer it as unavailable.
+    page answers it as unavailable.
     """
     try:
         return _read_comparison(guard, campaign_id, day)

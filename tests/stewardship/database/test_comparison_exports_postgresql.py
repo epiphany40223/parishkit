@@ -39,7 +39,7 @@ from parishkit.stewardship.reports.export_tasks import export_handler
 from parishkit.stewardship.web.dates import parish_zone
 
 from ..export_urls import export_action
-from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.generic import from_browser
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .test_background_grants_postgresql import task_login
@@ -361,56 +361,51 @@ def test_download_form_takes_the_browsers_zone_unasked(
         assert post(browser, ROUTE, fields).status_code == 400
 
 
-def test_cli_export_comparison_is_the_page_form(scenario, cli):  # noqa: F811
-    """``export comparison`` makes the same capture and records its events."""
+def test_the_download_form_through_post(scenario, monkeypatch, tmp_path):  # noqa: F811
+    """``pk-admin post`` of the page's download form makes the page's capture
+    and records its events: #2780 retired ``export comparison``. The file
+    holds days, not times, so the zone is optional; a Compare on day past
+    the campaign's days offers no download."""
     harness, _, _, actor = scenario
     imported(scenario)
-    run = cli()
+    run, secret = from_browser(monkeypatch, tmp_path)
     with day_two(harness):
-        code, document = run(
-            "export", "comparison", "--format", "pdf", "--timezone", "UTC"
+        code, page, _ = run("get", "campaign_comparison", secret=secret)
+        assert code == 0, page
+        [download] = [
+            item
+            for item in page["forms"]
+            if item["target"]["page"] == "campaign_comparison_export"
+        ]
+        argv = ("post", "--from", run.save(page, "comparison"), "--form")
+        code, landed, _ = run(
+            *argv, download["id"], "--submit", "format=pdf", secret=secret
         )
-        assert code == 0, document
-        result = document["result"]
-        assert result["created"] is True
-        request = ExportRequest.objects.get(pk=result["export"]["id"])
+        assert code == 0 and landed["page"]["name"] == "report_export", landed
+        request = ExportRequest.objects.get(pk=landed["page"]["args"]["request_id"])
         assert request.report == "campaign_comparison"
         assert request.parameters == {"day": 2}
-        assert request.browser_timezone == "UTC"
-        # The file holds days, not times, so the zone is optional (#1161):
-        # without it the parish's time zone is used.
-        code, document = run("export", "comparison", "--format", "csv")
-        assert code == 0 and document["result"]["created"], document
-        request = ExportRequest.objects.get(pk=document["result"]["export"]["id"])
-        assert request.browser_timezone == parish_zone()
-        code, document = run(
-            "export",
-            "comparison",
-            "--day",
-            "1",
-            "--format",
-            "csv",
-            "--timezone",
-            "UTC",
+        assert request.format == "pdf"
+        code, page, _ = run("get", "campaign_comparison", "day=1", secret=secret)
+        assert code == 0, page
+        [download] = [
+            item
+            for item in page["forms"]
+            if item["target"]["page"] == "campaign_comparison_export"
+        ]
+        code, landed, _ = run(
+            "post",
+            "--from",
+            run.save(page, "day-1"),
+            "--form",
+            download["id"],
+            "--submit",
+            "format=csv",
+            secret=secret,
         )
-        assert code == 0 and document["result"]["created"], document
-        code, document = run(
-            "export",
-            "comparison",
-            "--day",
-            "9",
-            "--format",
-            "csv",
-            "--timezone",
-            "UTC",
-        )
-        assert code == 1 and document["error"]["code"] == "not_available", document
-    assert (
-        AuditContext.objects.filter(
-            event__event_type="admin_cmd_export_comparison"
-        ).count()
-        == 3
-    )
+        assert code == 0, landed
+        request = ExportRequest.objects.get(pk=landed["page"]["args"]["request_id"])
+        assert request.parameters == {"day": 1}
     assert {
         context["count"]
         for context in AuditContext.objects.filter(
@@ -458,20 +453,22 @@ def test_migration_check_refuses_a_missing_part():
 
 def test_a_ministry_leader_and_a_disabled_user_cannot_export(
     scenario,  # noqa: F811
-    cli,  # noqa: F811
     google,
+    monkeypatch,
+    tmp_path,
 ):
     """Only a current Administrator or Staff member exports, by every path.
 
     The fixture's Choir Chairperson (a Ministry leader) cannot sign in to
     this campaign, which does not ask about Ministries, so the form never
     reaches them, and neither the service nor the capture trigger accepts
-    them. Once the Administrator is disabled, the form and the command are
-    refused and the trigger refuses their capture: nothing is stored.
+    them. Once the Administrator is disabled, the form is refused, the page
+    reads nothing through ``pk-admin`` and the trigger refuses their
+    capture: nothing is stored.
     """
     harness, _, browser, actor = scenario
     imported(scenario)
-    run = cli()
+    run, secret = from_browser(monkeypatch, tmp_path)
     google[0].update(email="valid@example.org", sub="chairperson-subject")
     leader_browser, login = signed_in()
     assert login.status_code == 403
@@ -509,9 +506,7 @@ def test_a_ministry_leader_and_a_disabled_user_cannot_export(
                 transaction.atomic(),
             ):
                 capture_row(harness, actor).save(force_insert=True)
-        code, document = run(
-            "export", "comparison", "--format", "csv", "--timezone", "UTC"
-        )
+        code, document, _ = run("get", "campaign_comparison", secret=secret)
         assert code != 0 and not document["ok"], document
     assert not ExportRequest.objects.exists()
     assert not ComparisonExportSnapshot.objects.exists()

@@ -3223,7 +3223,7 @@ and are point-in-time already.
   cancellation and cleanup records stay, without the saved data, as
   operational and audit history. Every audit event whose subject is an
   export request carries the context keys `report` (the request's report
-  kind, as `export status` prints it; a latest-data export is
+  kind, as an export's state document prints it; a latest-data export is
   `participation`) and `format` (`csv`, `xlsx`, `pdf` or `png`):
   `export_requested`, `export_cancelled`, `export_downloaded`,
   `campaign_comparison_exported`, `campaign_archive_exported` and each

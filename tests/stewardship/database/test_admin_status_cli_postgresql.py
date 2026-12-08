@@ -6,9 +6,11 @@ on the restricted web login: the session's admission, each read through the
 function its page uses, the recheck, and parity with the page's own
 answer. #2780 retired ``status``, ``task list``,
 ``task show``, ``mail queue``, ``send history`` and ``schedule show``, and
-with them this file's ``--watch`` cases, so ``report list`` is the read
-these admission cases run; test_admin_generic_postgresql.py and
-test_admin_generic_mail_postgresql.py read the retired reads' pages.
+with them this file's ``--watch`` cases, and then ``report list``, so
+``history list`` is the read these admission cases run (``report
+participation`` the one a restore review withholds);
+test_admin_generic_postgresql.py and test_admin_generic_mail_postgresql.py
+read the retired reads' pages.
 """
 
 import secrets
@@ -36,7 +38,7 @@ def test_a_read_never_records_activity_on_its_command_session(admin, google):  #
     store = admin.service.store
     add_draft(store, store.active(), uuid4())
     secret = session(admin, scope="read-only")
-    code, _ = one(admin, "report", "list", secret=secret)
+    code, _ = one(admin, "history", "list", secret=secret)
     assert code == 0
     command = PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
@@ -51,7 +53,7 @@ def test_heartbeat_never_revives_an_ended_command_session(admin, google):  # noq
     store = admin.service.store
     add_draft(store, store.active(), uuid4())
     secret = session(admin)
-    code, _ = one(admin, "report", "list", secret=secret)
+    code, _ = one(admin, "history", "list", secret=secret)
     assert code == 0
     command = PortalSession.objects.get(
         pk__in=AutomationLogin.objects.values("portal_session_id")
@@ -66,14 +68,14 @@ def test_an_ended_session_is_exit_5_for_every_read(admin, google):  # noqa: F811
     row = AutomationSession.objects.get()
     actor = current_principal(admin.service.store, row.principal_id)
     automation.revoke(row.pk, actor, reason="revoked_by_owner")
-    for argv in (("report", "list"),):
+    for argv in (("history", "list"),):
         code, document = one(admin, *argv, secret=secret)
         assert code == 5 and document["error"]["code"] == "session_ended", argv
 
 
 def test_an_unknown_secret_reads_nothing(admin, google):  # noqa: F811
     """No session, no read."""
-    code, document = one(admin, "report", "list", secret=secrets.token_urlsafe(32))
+    code, document = one(admin, "history", "list", secret=secrets.token_urlsafe(32))
     assert code == 5 and document["error"]["code"] == "session_missing"
     assert UUID(document["correlation_id"])
 
@@ -89,6 +91,6 @@ def test_a_read_during_a_restore_review_is_unavailable(admin, google):  # noqa: 
     secret = session(admin)
     with unguarded():
         SystemConfiguration.objects.update(restore_review_required=True)
-    for argv in (("report", "list"),):
+    for argv in (("report", "participation"),):
         code, document = one(admin, *argv, secret=secret)
         assert code == 3 and document["error"]["code"] == "unavailable", argv

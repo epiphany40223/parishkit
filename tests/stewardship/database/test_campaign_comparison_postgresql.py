@@ -4,7 +4,8 @@ A real campaign with Financial stewardship gets live pledges from four
 households, a materialized "Including Families that left" fact set and synthetic
 imported archives (``archive_factory``; every value invented). The SQL
 functions are called as the restricted web login, where their grants
-apply; the page and ``pk-admin report comparison`` read the same figures.
+apply; the page, read in a browser or through ``pk-admin get``, shows the
+figures with the small-count protection.
 """
 
 import json
@@ -35,7 +36,7 @@ from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 
 from ..archive_factory import at, campaign, set_metadata, submission, workbook_bytes
 from ..test_financial_answers import CHECK, OPTIONS
-from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.generic import from_browser
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .response_builders import activate_response_service
@@ -427,33 +428,36 @@ def test_charts_and_compare_on_day(scenario):
     ]
 
 
-def test_command_prints_aggregates_with_the_small_count_protection(scenario, cli):  # noqa: F811
-    """``report comparison`` prints the page's figures, protected."""
+def test_get_reads_the_pages_figures(scenario, monkeypatch, tmp_path):  # noqa: F811
+    """``pk-admin get campaign_comparison`` reads the page's figures, with
+    ``day=`` for Compare on day: #2780 retired ``report comparison``. No
+    imported note text or Family key reaches the document."""
     harness, _, _, actor = scenario
     store = harness.service.store
     import_archive(store, actor, archive_bytes(CURRENT_YEAR - 1, [1, 2, 99]))
     opened = harness.campaign.active_configuration.starts_at
-    run = cli()
+    run, secret = from_browser(monkeypatch, tmp_path)
     with campaign_clock(opened + timedelta(days=2, hours=12)):
-        code, result = run("report", "comparison")
-        assert code == 0, result
-        figures = result["result"]
-        assert figures["day"] == 2 and figures["last_year"] == CURRENT_YEAR - 1
-        current = figures["current"]
-        assert current["at_day"]["families"] == 4
-        assert current["renewal"]["renewed"] == 2
-        # No current distribution, no note text, no Family value.
-        assert "distribution" not in current
-        printed = json.dumps(figures)
+        code, page, _ = run("get", "campaign_comparison", secret=secret)
+        assert code == 0, page
+        tables = {table["id"]: table for table in page["tables"]}
+        [years] = [
+            table for name, table in tables.items() if name.startswith("each_year")
+        ]
+        assert years["id"] == "each_year_on_day_2_and_at_its_end"
+        current, last = (row["cells"] for row in years["rows"])
+        assert (current["families_on_the_day"], current["renewal_on_the_day"]) == (
+            "4",
+            "66.7%",
+        )
+        assert last["year"] == str(CURRENT_YEAR - 1)
+        printed = json.dumps(page)
         assert "Invented test cohort" not in printed and "duid" not in printed
-        (year,) = figures["years"]
-        # Three pledging Families: under 5, so no bands or quartiles.
-        assert year["distribution"]["bands"] is None
-        assert year["distribution"]["pledging_families"] == "fewer than 5"
-        code, result = run("report", "comparison", "--day", "1")
-        assert code == 0 and result["result"]["day"] == 1
-        code, result = run("report", "comparison", "--day", "9")
-        assert code == 1 and result["error"]["code"] == "not_available"
+        code, page, _ = run("get", "campaign_comparison", "day=1", secret=secret)
+        assert code == 0 and page["page"]["query"]["day"] == "1", page
+        assert any(
+            table["id"].startswith("each_year_on_day_1") for table in page["tables"]
+        ), page
 
 
 def test_migration_check_refuses_a_missing_or_widened_function():

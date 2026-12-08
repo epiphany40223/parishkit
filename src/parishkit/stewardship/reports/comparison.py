@@ -15,9 +15,8 @@ campaign, last year and the average of every imported year:
 
 ``comparison_reads`` reads the stored and live values into the dataclasses
 here; this module averages, compares and formats them, and applies the
-small-count protection to what leaves the Admin portal
-(``outside_document``). Nothing here names or identifies a Family: every
-value is an aggregate.
+small-count protection to the downloads that leave the Admin portal. Nothing
+here names or identifies a Family: every value is an aggregate.
 """
 
 from dataclasses import dataclass, field
@@ -789,116 +788,3 @@ def average_withheld(metric, years, withheld):
     return metric.key == "average" and any(
         year.year in withheld and metric.value(year) is not None for year in years
     )
-
-
-def _day_document(day, *, withhold_average, financial=True):
-    """One year's figures at a day, as the command prints them.
-
-    Without Financial stewardship no pledge figure is printed; a year whose
-    pledge bands are withheld prints no pledging-Family count or average.
-    """
-    if day is None:
-        return None
-    if not financial:
-        day = Day(
-            day.day, day.local_date, day.families, day.active, None, None, day.carried
-        )
-    average_value = day.average
-    return {
-        "day": day.day,
-        "date": day.local_date.isoformat(),
-        "families": day.families,
-        "active_families": day.active,
-        "percent": None
-        if day.percent.value is None
-        else one_decimal(day.percent.value),
-        "annual_pledged": None if day.pledged is None else str(day.pledged),
-        "pledging_families": None if withhold_average else day.pledging,
-        "average_pledge": None
-        if withhold_average or average_value is None
-        else str(average_value.quantize(CENT, ROUND_HALF_UP)),
-        "final_carried": day.carried,
-    }
-
-
-def outside_document(comparison):
-    """The report as JSON-ready values for ``pk-admin report comparison``.
-
-    Aggregates only, with the small-count protection applied, since command
-    output leaves the Admin portal: no note text, no Family value, and no
-    distribution or quartile for the current campaign (they change day by
-    day, and two days' difference could expose one Family's pledge).
-    Distributions and quartiles appear only for final imported years.
-    """
-    withheld = withheld_years(comparison)
-    years = []
-    for year in comparison.imported:
-        distribution, _ = outside_distribution(comparison, year)
-        withhold = year.year in withheld
-        financial = comparison.financial
-        years.append(
-            {
-                "year": year.year,
-                "campaign": year.name,
-                "final": year.final,
-                "day_1": year.start_date.isoformat(),
-                "days": year.days,
-                "at_day": _day_document(
-                    year.at_day, withhold_average=withhold, financial=financial
-                ),
-                "final_figures": _day_document(
-                    year.end, withhold_average=withhold, financial=financial
-                ),
-                "renewal": _renewal_document(year.renewal),
-                "distribution": distribution,
-            }
-        )
-    current = comparison.current
-    averages = {}
-    for metric in METRICS:
-        if metric.financial and not comparison.financial:
-            continue
-        counted = list(comparison.imported)
-        if average_withheld(metric, counted, withheld):
-            averages[metric.key] = None
-            continue
-        mean = average(metric, counted)
-        places = CENT if metric.kind == "money" else TENTH
-        averages[metric.key] = (
-            None if mean is None else str(mean.quantize(places, ROUND_HALF_UP))
-        )
-    return {
-        "day": comparison.day,
-        "date": comparison.report_date.isoformat() if comparison.report_date else None,
-        "status": comparison.status,
-        "financial_enabled": comparison.financial,
-        "last_year": comparison.last_year.year if comparison.last_year else None,
-        "current": None
-        if current is None
-        else {
-            "campaign": current.name,
-            "day_1": current.start_date.isoformat(),
-            "days": current.days,
-            "at_day": _day_document(
-                current.at_day, withhold_average=False, financial=comparison.financial
-            ),
-            "so_far": _day_document(
-                current.end, withhold_average=False, financial=comparison.financial
-            ),
-            "renewal": _renewal_document(current.renewal),
-        },
-        "years": years,
-        "averages": averages,
-    }
-
-
-def _renewal_document(renewal):
-    """A renewal's counts, or the reason it is unknown."""
-    return {
-        "renewed": renewal.renewed,
-        "previous_families": renewal.base,
-        "percent": None
-        if renewal.percent is None or renewal.percent.value is None
-        else one_decimal(renewal.percent.value),
-        "reason": renewal.reason,
-    }

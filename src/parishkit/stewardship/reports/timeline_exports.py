@@ -38,7 +38,7 @@ from .export_services import (
 
 REPORT = "family_timeline"
 # Production only since #1570: the page no longer shows Testing records,
-# so neither its form nor ``export family-timeline`` exports them.
+# so its form does not export them.
 MODES = ("production",)
 
 

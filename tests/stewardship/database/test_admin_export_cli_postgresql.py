@@ -1,84 +1,76 @@
-"""The export lifecycle commands of ``pk-stewardship admin`` (ADM-11 PR 8b).
+"""``export create``: the participation export's request (ADM-11 PR 8b).
 
 Process admission is replaced by the test's own Django assembly (the runner
 of test_admin_task_retry_cli_postgresql.py); everything after it is the
-real command line on the restricted web login, requesting, following,
-cancelling, retrying and downloading real exports through the
-pages' own functions, with the real worker rendering the files. An export
-made on a page is followed and downloaded from the command line and the
-other way round; both record the same events with the same contexts, and
-both downloads are the same bytes.
+real command line on the restricted web login, requesting real exports
+through the page's own functions, with the real worker rendering the
+files. The command stays while its PNG chart is command only (#2780);
+``export status``, ``cancel``, ``retry`` and ``download`` were retired,
+since the export's own page does each (test_admin_generic_exports_postgresql.py),
+and its Download saves the file here too.
 """
 
-import hashlib
-import socket
 from uuid import UUID, uuid4
 
 import pytest
-from django.urls import reverse
 
-from parishkit.stewardship import admin_cli
 from parishkit.stewardship.accounts import automation_sessions as automation
 from parishkit.stewardship.accounts.automation_models import AutomationSession
 from parishkit.stewardship.accounts.policy import current_principal
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
-from parishkit.stewardship.campaigns.work_locks import work_transaction
-from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.reports.export_models import ExportRequest
 
-from .admin_cli_helpers.export import download, read_only_session
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.generic import generic
 from .admin_cli_helpers.task_retry import approved_by_browser, runner
-from .test_export_cleanup_postgresql import expire_publication
 from .test_export_jobs_postgresql import run_export, scenario  # noqa: F401
 from .test_export_views_postgresql import (  # noqa: F401
     create,
     http_scenario,
     post,
-    restricted_download_pool,
 )
-from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.fixture
-def cli(http_scenario, settings, monkeypatch):  # noqa: F811
+def cli(http_scenario, settings, monkeypatch, tmp_path):  # noqa: F811
     """The command line over the export scenario, with a full-scope session.
 
     Returns (run, secret): ``run(*argv, secret=...)`` gives (exit code,
     document); the session was approved from the scenario's signed-in
     browser, so the command line acts as the page's own Administrator.
+    ``run.download(export_id, secret)`` saves a ready export's file through
+    its page's Download (``pk-admin post --out -``): (exit code, bytes).
     """
-    admin = runner(settings.STEWARDSHIP_AUTH_RUNTIME, monkeypatch)
+    service = settings.STEWARDSHIP_AUTH_RUNTIME
+    admin = runner(service, monkeypatch)
 
     def run(*argv, secret):
         """One command that prints exactly one document."""
         code, document, _ = admin(*argv, secret=secret)
         return code, document
 
+    def download(export_id, secret):
+        """The export page's Download, posted through the generic verbs."""
+        code, payload, _ = generic(service, monkeypatch, tmp_path).raw(
+            "post",
+            "report_export",
+            "--arg",
+            f"request_id={export_id}",
+            "--form",
+            "export-download",
+            "--out",
+            "-",
+            secret=secret,
+        )
+        # The command runner's admission comes back for the next command.
+        runner(service, monkeypatch)
+        return code, payload
+
     run.service = admin.service
+    run.download = download
     return run, approved_by_browser(admin.service)
-
-
-def page_download(http_scenario, settings, request):  # noqa: F811
-    """The export page's download of ``request``: its streamed bytes.
-
-    The page's Download action issues and consumes its one-use grant in one
-    post, as ``export download`` does.
-    """
-    _, browser = http_scenario
-    download = reverse("admin:report_export_download", args=[request.pk])
-    server, peer = socket.socketpair()
-    try:
-        with restricted_download_pool(settings):
-            response = post(browser, download, **{"gunicorn.socket": server})
-            assert response.status_code == 200
-            body = b"".join(response.streaming_content)
-            response.close()
-        return body
-    finally:
-        server.close()
-        peer.close()
 
 
 def contexts(event_type):
@@ -105,49 +97,9 @@ def names_export(event, report="participation", format="csv"):
     return (context.get("report"), context.get("format")) == (report, format)
 
 
-@pytest.mark.parametrize("format", ["csv", "png", "pdf"])
-def test_the_command_downloads_the_pages_bytes_with_the_pages_events(
-    cli,
-    http_scenario,  # noqa: F811
-    settings,
-    format,
-):
-    """An export made on the page, downloaded both ways: same bytes, same events."""
-    run, secret = cli
-    setup, _ = http_scenario
-    request = create(http_scenario, format=format)
-    run_export(setup, request)
-    body = page_download(http_scenario, settings, request)
-    code, document = run("export", "status", str(request.pk), secret=secret)
-    assert code == 0, document
-    status = document["result"]
-    assert status["state"] == "ready" and not status["can_cancel"]
-    assert status["file_name"] == f"participation.{format}"
-    assert status["size"] == len(body)
-    assert status["sha256"] == hashlib.sha256(body).hexdigest()
-    code, streamed, document = download(request.pk, secret)
-    assert code == 0, document
-    assert streamed == body
-    result = document["result"]
-    assert result["size"] == len(body) and result["sha256"] == status["sha256"]
-    assert result["file_name"] == status["file_name"] and result["id"] == str(
-        request.pk
-    )
-    assert result["count"] == status["count"]
-    # The page's opening and closing events, twice: the page's, then the
-    # command's, attributed to the same Administrator with the same context.
-    events = contexts("export_downloaded")
-    assert [context["outcome"] for *_, context in events] == [
-        "started",
-        "succeeded",
-    ] * 2
-    assert events[:2] == events[2:]
-    # A download is an audited read: no admin_cmd_* event.
-    assert not AuditEvent.objects.filter(event_type__startswith="admin_cmd_").exists()
-
-
 def test_create_follows_the_pages_form_and_repeats_safely(cli, http_scenario):  # noqa: F811
-    """The page's request and its event; the same key returns the export."""
+    """The page's request and its event; the same key returns the export,
+    whose file the export page's Download saves (``pk-admin post --out``)."""
     run, secret = cli
     setup, _ = http_scenario
     facts = setup[2]
@@ -193,215 +145,68 @@ def test_create_follows_the_pages_form_and_repeats_safely(cli, http_scenario):  
     bound[bound.index("csv")] = "pdf"
     code, document = run(*bound, secret=secret)
     assert code == 1 and document["error"]["code"] == "invalid"
-    # The worker renders it; the command downloads it.
+    # The worker renders it; the export's page saves its file.
     run_export(setup, export)
-    code, body, document = download(export.pk, secret)
+    code, body = run.download(export.pk, secret)
     # The header block (R59 on #2324), then the table.
     assert code == 0 and body.startswith(b"Report,Family participation\r\n")
     assert b"\r\n\r\nSection,Group,Figure," in body
-    assert hashlib.sha256(body).hexdigest() == document["result"]["sha256"]
 
 
-def test_cancel_is_the_pages_and_a_published_export_is_stale(cli, http_scenario):  # noqa: F811
-    """One cancellation and one event; repeating it changes nothing."""
+def test_the_png_chart_only_the_command_requests(cli, http_scenario):  # noqa: F811
+    """``--format png``, which no page offers (command only until the
+    Administrator decides, #2780), is the chart alone, saved from the
+    export's page like any other file."""
     run, secret = cli
     setup, _ = http_scenario
-    request = create(http_scenario)
-    code, document = run("export", "cancel", str(request.pk), secret=secret)
-    assert code == 0, document
-    assert document["result"]["created"] and document["result"]["request_key"] is None
-    assert document["result"]["export"]["state"] == "cancelled"
-    code, document = run("export", "cancel", str(request.pk), secret=secret)
-    assert code == 0 and not document["result"]["created"]
-    assert [entry[3] for entry in contexts("export_cancelled")] == [
-        {"outcome": "cancelled", "report": "participation", "format": "csv"}
-    ]
-    [event] = commands("cancel")
-    assert names_export(event)
-    published = create(http_scenario)
-    run_export(setup, published)
-    code, document = run("export", "cancel", str(published.pk), secret=secret)
-    assert code == 1 and document["error"]["code"] == "stale_version"
-    assert len(commands("cancel")) == 1
-
-
-def test_retry_reruns_a_failed_export(cli, http_scenario):  # noqa: F811
-    """The page's retry of the latest failed run, keyed; a stale run is refused."""
-    run, secret = cli
-    setup, _ = http_scenario
-    request = create(http_scenario)
-    with work_transaction():
-        act(act(_status(request.task), "claim"), "permanent_failure")
-    code, document = run("export", "status", str(request.pk), secret=secret)
-    assert code == 0 and document["result"]["state"] == "failed"
-    key = uuid4()
-    argv = ("export", "retry", str(request.pk), "--request-key", str(key))
-    code, document = run(*argv, secret=secret)
-    assert code == 0, document
-    assert document["result"]["created"]
-    assert document["result"]["export"]["state"] == "queued"
-    assert request.task.chain_runs.filter(retry_command_id=key).count() == 1
-    code, again = run(*argv, secret=secret)
-    assert code == 0 and not again["result"]["created"]
-    [event] = commands("retry")
-    assert names_export(event)
-    # The queued retry is not a failed run: the page's conflict.
-    code, document = run("export", "retry", str(request.pk), secret=secret)
-    assert code == 1 and document["error"]["code"] == "stale_version"
-    assert len(commands("retry")) == 1
-
-
-def test_retry_ends_one_window_after_the_failure(
-    cli,
-    http_scenario,  # noqa: F811
-    monkeypatch,
-):
-    """``export status`` names when Retry ends; past it a new retry is
-    ``not_available``, and a recorded key still replays its result (#1398)."""
-    from datetime import timedelta
-
-    from parishkit.stewardship.reports import export_services
-
-    run, secret = cli
-    request = create(http_scenario)
-    with work_transaction():
-        act(act(_status(request.task), "claim"), "permanent_failure")
-    failed = request.task.chain_runs.order_by("-retry_sequence").first()
-    code, document = run("export", "status", str(request.pk), secret=secret)
-    assert code == 0 and document["result"]["state"] == "failed"
-    end = failed.updated_at + timedelta(minutes=60)
-    assert document["result"]["expires_at"] == end.isoformat()
-    key = uuid4()
-    argv = ("export", "retry", str(request.pk), "--request-key", str(key))
-    code, document = run(*argv, secret=secret)
-    assert code == 0 and document["result"]["created"], document
-    # The retry fails too; one window later a new Retry is refused.
-    retried = request.task.chain_runs.get(retry_command_id=key)
-    with work_transaction():
-        act(act(_status(retried), "claim"), "permanent_failure")
-    retried.refresh_from_db()
-    later = retried.updated_at + timedelta(minutes=61)
-    monkeypatch.setattr(export_services, "database_now", lambda: later)
-    code, document = run(
-        "export", "retry", str(request.pk), "--request-key", str(uuid4()), secret=secret
-    )
-    assert code == 1 and document["error"]["code"] == "not_available", document
-    code, again = run(*argv, secret=secret)
-    assert code == 0 and not again["result"]["created"], again
-    assert len(commands("retry")) == 1
-
-
-def test_an_expired_export_is_no_longer_available(cli, http_scenario):  # noqa: F811
-    """Exports are point-in-time (#1398): past its window the file is gone."""
-    run, secret = cli
-    setup, _ = http_scenario
-    request = create(http_scenario)
-    run_export(setup, request)
-    expire_publication(request)
-    code, body, document = download(request.pk, secret)
-    assert code == 1 and document["error"]["code"] == "not_available" and body == b""
-
-
-def test_watching_a_ready_export_stops_at_once(cli, http_scenario):  # noqa: F811
-    """``export status --watch`` ends with one final document once ready."""
-    run, secret = cli
-    setup, _ = http_scenario
-    request = create(http_scenario)
-    code, document = run("export", "status", str(request.pk), secret=secret)
-    assert code == 0 and document["result"]["state"] == "queued"
-    run_export(setup, request)
-    code, document = run(
-        "export", "status", str(request.pk), "--watch", "2", secret=secret
-    )
-    assert code == 0 and document["final"] and document["result"]["state"] == "ready"
-
-
-def test_refusals_change_nothing(cli, http_scenario):  # noqa: F811
-    """Read-only scope, unknown records, a restore review and an ended session."""
-    run, secret = cli
-    setup, _ = http_scenario
-    request = create(http_scenario)
-    run_export(setup, request)
-    # A read-only session may read the status, never change or download.
-    reader = read_only_session(run.service)
-    code, document = run("export", "status", str(request.pk), secret=reader)
-    assert code == 0 and document["result"]["state"] == "ready"
-    for argv in (
-        ("export", "cancel", str(request.pk)),
-        ("export", "retry", str(request.pk)),
-    ):
-        code, document = run(*argv, secret=reader)
-        assert code == 1 and document["error"]["code"] == "denied", argv
-    code, body, document = download(request.pk, reader)
-    assert code == 1 and document["error"]["code"] == "denied" and body == b""
-    # Unknown records: not available, nothing written.
-    unknown = str(uuid4())
-    for argv in (
-        ("export", "status", unknown),
-        ("export", "cancel", unknown),
-        ("export", "retry", unknown),
-        (
-            "export",
-            "create",
-            "--fact-set",
-            unknown,
-            "--format",
-            "csv",
-            "--timezone",
-            "UTC",
-        ),
-    ):
-        code, document = run(*argv, secret=secret)
-        assert code == 1 and document["error"]["code"] == "not_available", argv
-    code, body, document = download(unknown, secret)
-    assert code == 1 and document["error"]["code"] == "not_available" and body == b""
     code, document = run(
         "export",
         "create",
         "--fact-set",
         str(setup[2].pk),
         "--format",
-        "csv",
+        "png",
         "--timezone",
-        "Mars/Olympus",
+        "UTC",
         secret=secret,
     )
+    assert code == 0, document
+    export = ExportRequest.objects.get(pk=document["result"]["export"]["id"])
+    assert export.format == "png" and names_export(commands("create")[0], format="png")
+    run_export(setup, export)
+    code, body = run.download(export.pk, secret)
+    assert code == 0 and body.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_refusals_change_nothing(cli, http_scenario):  # noqa: F811
+    """Read-only scope, an unknown fact set, an unknown zone and an ended
+    session request nothing."""
+    run, secret = cli
+    setup, _ = http_scenario
+    argv = ("export", "create", "--fact-set", str(setup[2].pk), "--format", "csv")
+    reader = read_only_session(run.service)
+    code, document = run(*argv, "--timezone", "UTC", secret=reader)
+    assert code == 1 and document["error"]["code"] == "denied"
+    code, document = run(
+        "export",
+        "create",
+        "--fact-set",
+        str(uuid4()),
+        "--format",
+        "csv",
+        "--timezone",
+        "UTC",
+        secret=secret,
+    )
+    assert code == 1 and document["error"]["code"] == "not_available"
+    code, document = run(*argv, "--timezone", "Mars/Olympus", secret=secret)
     assert code == 1 and document["error"]["code"] == "invalid"
     assert not AuditEvent.objects.filter(event_type__startswith="admin_cmd_").exists()
-    assert not AuditEvent.objects.filter(event_type="export_downloaded").exists()
-    # An ended session: exit 5 for every command, nothing recorded.
+    assert not ExportRequest.objects.exists()
+    # An ended session: exit 5, nothing recorded.
     row = AutomationSession.objects.get(secret_digest=automation.secret_digest(secret))
     actor = current_principal(run.service.store, row.principal_id)
     automation.revoke(row.pk, actor, reason="revoked_by_owner")
-    code, document = run("export", "status", str(request.pk), secret=secret)
+    code, document = run(*argv, "--timezone", "UTC", secret=secret)
     assert code == 5 and document["error"]["code"] == "session_ended"
-    code, body, document = download(request.pk, secret)
-    assert code == 5 and body == b""
-    assert not AuditEvent.objects.filter(event_type="export_downloaded").exists()
-
-
-def test_a_download_that_breaks_off_records_its_failure(
-    cli,
-    http_scenario,  # noqa: F811
-    monkeypatch,
-):
-    """A write that fails mid-stream: the page's closing event says failed."""
-    run, secret = cli
-    setup, _ = http_scenario
-    request = create(http_scenario, format="png")
-    run_export(setup, request)
-    written = []
-
-    def broken(stdout, chunk):
-        """Accept nothing: the operator's disk is full."""
-        written.append(chunk)
-        raise OSError("No space left on device")
-
-    monkeypatch.setattr(admin_cli, "write_stream", broken)
-    code, _, document = download(request.pk, secret)
-    assert code == 3 and document["error"]["code"] == "internal"
-    assert written
-    assert [context["outcome"] for *_, context in contexts("export_downloaded")] == [
-        "started",
-        "failed",
-    ]
+    assert not ExportRequest.objects.exists()

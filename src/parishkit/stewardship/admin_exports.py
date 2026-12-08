@@ -1,25 +1,16 @@
-"""Export lifecycle commands of the Admin command line (ADM-11 PR 8b).
+"""The participation export's request command (ADM-11 PR 8b).
 
 A report export is requested on a page, rendered by the worker into a stored
-file, and downloaded from its status page. These commands do each step
-through the functions the pages use (``reports.export_services`` and
-``reports.export_views.prepare_download``), for any export the Administrator
-may see, so an export requested on a page can be followed and fetched from
-the command line and the other way round:
-
-- ``export create`` is the Response dashboard's export form
-  (``create_export``), for the generation its fact set names;
-- ``export status`` is the export status page's read (``export_state``),
-  admitted passively like the page, with no view event (the page records
-  none); ``--watch`` follows it until the export stops changing;
-- ``export cancel`` and ``export retry`` are the status page's buttons
-  (``cancel_export``, ``retry_export``);
-- ``export download --stream`` is the page's download: it issues and
-  consumes the same one-use grant, streams the stored file under the same
-  campaign read guard and fresh check, and records the same
-  ``export_downloaded`` events. Its bytes go to standard output as they are
-  read; the host wrapper's ``export fetch`` writes them to an owner-only
-  file and checks them against ``export status``.
+file, and downloaded from its status page. ``export create`` is the
+Response dashboard's export form (``create_export``), for the generation its
+fact set names; it stays because its PNG chart, which no page offers, is
+command only until the Administrator decides (#2780). The rest of the
+lifecycle (``export status``, ``cancel``, ``retry`` and ``download``, with
+the host wrapper's ``export fetch``) was retired by #2780: ``pk-admin
+get``/``post`` on the export's own page (``report_export``) follows,
+cancels, retries and saves any export. This module also holds the command
+scope the other export requests share (``admin_family_exports``,
+``admin_exact_exports``).
 
 The state-changing commands admit as the page's form post does (recording
 activity, so they need a full-scope session) and run inside a command scope
@@ -28,8 +19,7 @@ and after the effect. Each records the domain events the page's service
 records and, in the same transaction, one ``admin_cmd_export_<verb>`` event
 (subject: the automation session) only when it made the change: repeating
 a request key (or cancelling an export already cancelled) returns the
-original and records nothing new. A download records only the page's events,
-as ``logs export`` does.
+original and records nothing new.
 
 Documents carry identifiers, stored values, counts, sizes and digests only;
 an export's rows reach nothing but the file.
@@ -57,10 +47,10 @@ class ExportStatus(ReadModel):
     ``state`` is the page's: the latest run's task state, or ``ready``,
     ``expired`` or ``cancelled``. ``file_name``, ``content_type``, ``size``,
     ``sha256`` and ``count`` (rows in the file) are None until the file is
-    published (an expired export keeps them); ``export fetch`` checks what
-    it wrote against them. ``changes_available`` is the page's own test of
-    whether its Cancel and Retry buttons may act now: it is
-    false while other campaign work holds the campaign, which is temporary.
+    published (an expired export keeps them). ``changes_available`` is the
+    page's own test of whether its Cancel and Retry buttons may act now: it
+    is false while other campaign work holds the campaign, which is
+    temporary.
     ``can_cancel`` is whether the page offers Cancel now. A watch stops once
     the worker can no longer change the export.
     """
@@ -92,29 +82,12 @@ class ExportChange(ReadModel):
 
     ``created`` is false for a repeat (a request key used before, or an
     export already cancelled), which changed nothing. ``request_key`` is
-    the key used (None for ``cancel``). ``export`` is the ``export status``
-    document of the export afterwards.
+    the key used. ``export`` is the export's state document afterwards.
     """
 
     created: bool
     request_key: UUID | None
     export: dict
-
-
-@dataclass(frozen=True)
-class ExportDownload(ReadModel):
-    """The file ``export download --stream`` wrote to standard output.
-
-    ``size`` and ``sha256`` are the stored file's receipt, which the page's
-    download verifies before it sends a byte; ``count`` is its rows.
-    """
-
-    id: UUID
-    file_name: str
-    content_type: str
-    size: int
-    sha256: str
-    count: int
 
 
 def export_model(status, publication, *, mutable):
@@ -359,7 +332,7 @@ def _command_event(caller, actor, action, export=None):
 
 
 def _status_document(service, actor, export_id):
-    """The ``export status`` document of one export, read in the caller's scope."""
+    """One export's state document, read in the caller's scope."""
     from .reports.export_services import export_state
 
     status, publication = export_state(service.store, actor.identity, export_id)
@@ -368,31 +341,6 @@ def _status_document(service, actor, export_id):
 
 
 # ---------------------------------------------------------------- commands
-
-
-def read_export(caller, service, export_id):
-    """``export status``: the export status page's read.
-
-    Admits passively as the page does (any session), reads through
-    ``export_state`` and rechecks the session before reporting anything,
-    including a refusal. The page records no view event, so neither does
-    this. An unknown export is ``not_available``.
-    """
-
-    def step():
-        """Admit, read and recheck, as the page."""
-        from .reports.export_services import export_state
-
-        actor = _admit(caller, service, activity=False)
-        try:
-            status, publication = export_state(service.store, actor.identity, export_id)
-        except _refusals() as error:
-            _refusal(caller, service, actor, error)
-        mutable = campaign_mutable(UUID(status["campaign_id"]))
-        _recheck(caller, service.store, actor)
-        return export_model(status, publication, mutable=mutable)
-
-    return _held(step)
 
 
 def create_export_command(
@@ -446,202 +394,3 @@ def create_export_command(
         )
 
     return _change(caller, service, actor, step, context=context)
-
-
-def create_comparison_command(caller, service, *, day, fmt, zone, request_key, context):
-    """``export comparison``: the Campaign comparison page's download form.
-
-    The current campaign's comparison on ``day`` (``--day``, 1 to the
-    comparison day; the comparison day when omitted), read under the
-    campaign's read guard and captured with the small-count protection, as
-    the page's form does (``comparison_exports.read_capture``), then stored
-    and queued (``create_comparison_export``), which records
-    ``campaign_comparison_exported``. A day it has no figures for is
-    ``not_available``. Like the page, it is for Administrators and Staff;
-    the command line is the Administrator's. The file is fetched with
-    ``export fetch``. The file holds days, not action times, so the page
-    asks for no zone (#1161): without ``--timezone`` (``zone`` None) its
-    request time uses the parish's time zone, as a host command has no
-    browser; a zone given is checked as the service checks any.
-    """
-    from .admin_report_reads import _current
-    from .audit.schemas import Action
-    from .reports.comparison_exports import create_comparison_export, read_capture
-    from .reports.comparison_reads import DayOutOfRange
-    from .reports.export_models import ExportRequest
-    from .reports.read_admission import admit_report_read
-    from .web.dates import parish_zone
-
-    if day is not None and (type(day) is not int or day < 1):
-        raise ValueError("--day must be a whole number from 1.")
-    actor = _admit(caller, service, activity=True, ministry_jobs=False)
-    context["request_id"] = str(request_key)
-    try:
-        campaign_id = _current()
-    except (NotAvailable, Unavailable):
-        # As the page: the session is checked before the refusal is told.
-        _recheck(caller, service.store, actor)
-        raise
-    try:
-        admit_report_read(campaign_id)
-        shown, document = read_capture(
-            service.store, actor.identity, campaign_id, day=day
-        )
-    except DayOutOfRange:
-        _recheck(caller, service.store, actor)
-        raise NotAvailable("That day has no comparison figures yet.") from None
-    except _refusals() as error:
-        _refusal(caller, service, actor, error)
-
-    def step(written):
-        """Request the export inside the page's export lock."""
-        with _command_scope(caller, service, actor, campaign_id=campaign_id):
-            repeat = ExportRequest.objects.filter(
-                requester_id=actor.identity, request_key=request_key
-            ).exists()
-            job = create_comparison_export(
-                service.store,
-                actor.identity,
-                campaign_id=campaign_id,
-                day=shown,
-                format=fmt,
-                browser_timezone=zone or parish_zone(),
-                request_key=request_key,
-                document=document,
-            )
-            if not repeat:
-                _command_event(caller, actor, Action.ADMIN_CMD_EXPORT_COMPARISON, job)
-                written.append(True)
-            document_out = _status_document(service, actor, job.pk)
-        return ExportChange(
-            created=not repeat, request_key=request_key, export=document_out
-        )
-
-    return _change(caller, service, actor, step, context=context, conflicts=False)
-
-
-def cancel_export_command(caller, service, export_id, *, context):
-    """``export cancel``: the status page's Cancel.
-
-    Cancelling an export already cancelled returns it (``created`` false);
-    a published one is ``stale_version``, as the page's 409.
-    """
-    from .audit.schemas import Action
-    from .reports.export_models import ExportCancellation, ExportRequest
-    from .reports.export_services import cancel_export
-
-    actor = _admit(caller, service, activity=True)
-
-    def step(written):
-        """Cancel inside the work order, as the service does."""
-        with _command_scope(caller, service, actor):
-            repeat = ExportCancellation.objects.filter(request_id=export_id).exists()
-            cancel_export(service.store, actor.identity, export_id)
-            if not repeat:
-                _command_event(
-                    caller,
-                    actor,
-                    Action.ADMIN_CMD_EXPORT_CANCEL,
-                    ExportRequest.objects.only("report", "format").get(pk=export_id),
-                )
-                written.append(True)
-            document = _status_document(service, actor, export_id)
-        return ExportChange(created=not repeat, request_key=None, export=document)
-
-    return _change(caller, service, actor, step, context=context)
-
-
-def retry_export_command(caller, service, export_id, *, request_key, context):
-    """``export retry``: the status page's Retry for a failed export.
-
-    The key is the page's retry ``request_key``: repeating it returns the
-    original retry (``created`` false). A run that is not the latest failed
-    one is ``stale_version``.
-    """
-    from .audit.schemas import Action
-    from .reports.export_models import ExportRequest
-    from .reports.export_services import retry_export
-
-    actor = _admit(caller, service, activity=True)
-    context["request_id"] = str(request_key)
-
-    def step(written):
-        """Retry inside the work order, as the service does."""
-        with _command_scope(caller, service, actor):
-            job = ExportRequest.objects.select_related("task").get(pk=export_id)
-            repeat = job.task.chain_runs.filter(retry_command_id=request_key).exists()
-            retry_export(
-                service.store, actor.identity, export_id, request_key=request_key
-            )
-            if not repeat:
-                _command_event(caller, actor, Action.ADMIN_CMD_EXPORT_RETRY, job)
-                written.append(True)
-            document = _status_document(service, actor, export_id)
-        return ExportChange(
-            created=not repeat, request_key=request_key, export=document
-        )
-
-    return _change(caller, service, actor, step, context=context)
-
-
-def _no_abort():
-    """There is no HTTP transport to stop at the guard's deadline.
-
-    The guard cancels its SQL and closes its connection, so the next chunk's
-    check fails and the command stops; the guard logs what it stopped, the
-    limit and the elapsed time (``read_guards.CampaignReadGuard._expire``).
-    """
-
-
-def download_export(caller, service, export_id, *, write, limits):
-    """``export download --stream``: the status page's download.
-
-    Admits as the page's download post does (recording activity, so it
-    needs a full-scope session), issues and consumes the page's one-use
-    grant, which records the opening ``export_downloaded`` with the row
-    count, then reads the stored file under the page's campaign read guard
-    and fresh check (``prepare_download``), handing each chunk to ``write``
-    as it is read. The closing ``export_downloaded`` records ``succeeded``
-    once every byte was handed over, ``failed`` otherwise, as the page's
-    response does. The guard runs on this command's own connection with
-    ``limits`` (the deployment's download lifetime). An expired file is
-    ``not_available``.
-    """
-    from .campaigns.read_guards import CampaignReadGuard, GuardedResponse
-    from .reports.export_services import issue_download
-    from .reports.export_views import prepare_download
-
-    actor = _admit(caller, service, activity=True)
-    try:
-        grant = issue_download(service.store, actor.identity, export_id)
-        download = prepare_download(caller, service, actor, grant.pk)
-    except _refusals() as error:
-        _refusal(caller, service, actor, error)
-    completed = False
-    try:
-        guard = CampaignReadGuard(
-            [download.job.campaign_id],
-            authorize=download.authorize,
-            abort=_no_abort,
-            limits=limits,
-        )
-        response = GuardedResponse(guard, download.open_content)
-        try:
-            for chunk in response:
-                write(chunk)
-        finally:
-            response.close()
-        completed = True
-    except _refusals() as error:
-        _refusal(caller, service, actor, error)
-    finally:
-        download.finish(completed)
-    publication = download.publication
-    return ExportDownload(
-        id=download.job.pk,
-        file_name=download.file_name,
-        content_type=download.content_type,
-        size=publication.size,
-        sha256=publication.sha256,
-        count=publication.row_count,
-    )

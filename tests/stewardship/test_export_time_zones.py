@@ -10,6 +10,7 @@ one page with a zone choice) is guarded in test_export_actions.py.
 """
 
 import re
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
@@ -26,6 +27,7 @@ from parishkit.stewardship.reports import (
     financial_export_views,
     information_export_views,
     ministry_followup_exports,
+    privileged_exports,
     timeline_views,
 )
 from parishkit.stewardship.reports.directories import DirectoryQuery
@@ -78,12 +80,30 @@ def _post(values):
 _FORM = "application/x-www-form-urlencoded"
 
 
+def _unprivileged(monkeypatch, module):
+    """Stand in for the privileged step the code and giving exports take.
+
+    Its export lock needs PostgreSQL and its sign-in check a signed-in
+    session (``reports.privileged_exports``, #2780), so these zone tests
+    replace it with an empty context; the PostgreSQL suites prove it.
+    """
+
+    def stand_in(request, campaign_id):
+        """No lock and no sign-in check."""
+        return nullcontext()
+
+    monkeypatch.setattr(privileged_exports, "privileged_export", stand_in)
+    monkeypatch.setattr(module, "privileged_export", stand_in, raising=False)
+
+
 def _queued(monkeypatch, module, service):
     """Stand in for the runtime, principal, parish and ``service``; record calls.
 
-    The parish's time zone (``parish_zone``, a database read) is ``PARISH``.
+    The parish's time zone (``parish_zone``, a database read) is ``PARISH``,
+    and the privileged step, where the export takes one, does nothing.
     """
     calls = []
+    _unprivileged(monkeypatch, module)
     monkeypatch.setattr(module, "parish_zone", lambda: PARISH)
     monkeypatch.setattr(module, "runtime", Mock())
     monkeypatch.setattr(module, "_principal", Mock())
@@ -258,6 +278,7 @@ def test_the_timeline_export_needs_no_zone(monkeypatch, zone, expected):
     from parishkit.stewardship.reports import timeline_exports
 
     calls = []
+    _unprivileged(monkeypatch, timeline_views)
     monkeypatch.setattr(dates, "parish_zone", lambda: PARISH)
     monkeypatch.setattr(timeline_views, "runtime", Mock())
     monkeypatch.setattr(timeline_views, "_principal", Mock())

@@ -253,7 +253,7 @@ DIRECT = {"lib.sh": ["OPS_JOB"], "pk-restore": ["tee_pid"]}
 # Variables passed to stop_job, which signals only a running job of the shell:
 # also set only straight from $! (or emptied).
 JOBS = {
-    "pk-admin": ["download", "running", "writer", "stopper", "latest"],
+    "pk-admin": ["running", "writer", "stopper", "latest"],
     "pk-restore": ["job"],
 }
 # The host tools beside the directory, tools/stewardship-*.sh, held to the
@@ -1005,20 +1005,6 @@ def test_several_ignored_signals_are_all_named(tmp_path, shell):
 
 
 @pytest.mark.parametrize("shell", SH)
-def test_the_fetch_download_may_have_int_and_quit_ignored(tmp_path, shell):
-    """export fetch's own download is a background job, started with INT and
-    QUIT ignored; marked so, it accepts those two only."""
-    status = sigign("INT", "QUIT", "HUP")
-    marked = {"PK_ADMIN_FETCH_DOWNLOAD": "yes"}
-    assert check_ignored(tmp_path, shell, status, **marked) == (0, ["HUP"])
-    other = {"PK_ADMIN_FETCH_DOWNLOAD": "no"}
-    assert check_ignored(tmp_path, shell, status, **other) == (
-        0,
-        ["HUP", "INT", "QUIT"],
-    )
-
-
-@pytest.mark.parametrize("shell", SH)
 @pytest.mark.parametrize(
     "status",
     [None, "Name:\tsh\n", "SigIgn:\t0000000g00000002\n", "SigIgn:\t0002\n"],
@@ -1042,7 +1028,6 @@ def test_every_caller_names_a_source():
                     found.append(x)
     assert calls["stop_tree"] == [CHILD, CHILD]
     assert calls["stop_job"] == [
-        'stop_job "$download" "the download\'s own job"',
         'stop_job "$running" "the run\'s own job"',
         'stop_job "$writer" "the input writer\'s own job"',
         'stop_job "$stopper" "the watch stopper\'s own job"',

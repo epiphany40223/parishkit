@@ -376,6 +376,8 @@ class Action(StrEnum):
     ADMIN_CMD_TEST_FAMILIES = "admin_cmd_test_families"
     ADMIN_CMD_DELIVERY_RESOLVE = "admin_cmd_delivery_resolve"
     ADMIN_CMD_EXPORT_CREATE = "admin_cmd_export_create"
+    # export cancel and export retry, retired by #2780 for the export page's
+    # own Cancel and Retry; earlier events still name them.
     ADMIN_CMD_EXPORT_CANCEL = "admin_cmd_export_cancel"
     ADMIN_CMD_EXPORT_RETRY = "admin_cmd_export_retry"
     # No longer recorded: ``export regenerate`` was removed when exports
@@ -386,6 +388,8 @@ class Action(StrEnum):
     # A report email's Send now from the command line (#1786,
     # ``report-email send-now``).
     ADMIN_CMD_REPORT_EMAIL_SEND_NOW = "admin_cmd_report_email_send_now"
+    # export financial, retired by #2780 for its page's form; earlier
+    # events still name it.
     ADMIN_CMD_EXPORT_FINANCIAL = "admin_cmd_export_financial"
     ADMIN_CMD_EXPORT_INFORMATION = "admin_cmd_export_information"
     ADMIN_CMD_EXPORT_MINISTRY = "admin_cmd_export_ministry"
@@ -393,6 +397,9 @@ class Action(StrEnum):
     # Follow-up packet (#2394); it stays so any past row still validates
     # and reads.
     ADMIN_CMD_EXPORT_MINISTRY_PACKET = "admin_cmd_export_ministry_packet"
+    # export directory, export postal, export comparison and export
+    # archive, retired by #2780 for their pages' forms; earlier events still
+    # name them.
     ADMIN_CMD_EXPORT_DIRECTORY = "admin_cmd_export_directory"
     ADMIN_CMD_EXPORT_POSTAL = "admin_cmd_export_postal"
     ADMIN_CMD_EXPORT_COMPARISON = "admin_cmd_export_comparison"
@@ -436,6 +443,8 @@ class Action(StrEnum):
     ADMIN_CMD_FILES_DELETE = "admin_cmd_files_delete"
     ADMIN_CMD_FILES_RENAME = "admin_cmd_files_rename"
     ADMIN_CMD_EXPORT_EXACT_CREATE = "admin_cmd_export_exact_create"
+    # export exact cancel and retry, retired by #2780 for the export page's
+    # own Cancel and Retry; earlier events still name them.
     ADMIN_CMD_EXPORT_EXACT_CANCEL = "admin_cmd_export_exact_cancel"
     ADMIN_CMD_EXPORT_EXACT_RETRY = "admin_cmd_export_exact_retry"
     # Imported past-campaign archives (#1018): a Review's preview, an Apply
@@ -445,6 +454,9 @@ class Action(StrEnum):
     CAMPAIGN_ARCHIVE_IMPORTED = "campaign_archive_imported"
     CAMPAIGN_ARCHIVE_REPLACED = "campaign_archive_replaced"
     CAMPAIGN_ARCHIVE_REMOVED = "campaign_archive_removed"
+    # history preview, confirm and remove and export family-timeline,
+    # retired by #2780 for their pages' forms; earlier events still name
+    # them.
     ADMIN_CMD_HISTORY_PREVIEW = "admin_cmd_history_preview"
     ADMIN_CMD_HISTORY_CONFIRM = "admin_cmd_history_confirm"
     ADMIN_CMD_HISTORY_REMOVE = "admin_cmd_history_remove"

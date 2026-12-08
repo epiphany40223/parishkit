@@ -3,7 +3,8 @@
 The comparison scenario (``test_campaign_comparison_postgresql``: a real
 financial campaign with four households' invented live pledges on day 1 and
 a ready historical fact set) is exported through Past campaigns' Download
-campaign archive and ``pk-admin export archive``, rendered by the real
+campaign archive, in the browser and through ``pk-admin post`` (which needs
+``--yes``: the file holds each Family's giving, #547), rendered by the real
 export worker under the worker login and downloaded under the restricted
 download login. The written file is read back in this process, as the
 comparison tests do (the isolated helper runs the installed package, which a
@@ -11,7 +12,7 @@ local worktree may not be). The export kind's SQL guards, the worker's
 definer read and the frozen file's closing check are exercised directly.
 """
 
-# ruff: noqa: F811 -- the imported scenario and cli fixtures are injected by name.
+# ruff: noqa: F811 -- the imported scenario fixture is injected by name.
 
 import io
 import time
@@ -27,7 +28,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.archive import check
 from parishkit.stewardship.archive.workbook import read_archive
-from parishkit.stewardship.audit.models import AuditContext
+from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint
@@ -46,7 +47,7 @@ from parishkit.stewardship.reports.export_tasks import export_handler
 from parishkit.stewardship.reports.models import CampaignFactPin
 
 from ..export_urls import export_action
-from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.generic import form, from_browser
 from .campaign_builders import campaign_clock, close_campaign
 from .test_background_grants_postgresql import task_login
 from .test_campaign_comparison_postgresql import (  # noqa: F401
@@ -317,35 +318,53 @@ def test_an_old_sign_in_queues_the_export(scenario):
     assert ExportRequest.objects.count() == 1
 
 
-def test_cli_export_archive_is_the_page_form(scenario, cli):
-    """``export archive`` queues the same export and records its events."""
+def test_the_archive_is_requested_through_post_with_yes(
+    scenario, monkeypatch, tmp_path
+):
+    """Past campaigns' Download campaign archive, posted by ``pk-admin``, is
+    a privileged action: refused without --yes, it queues the page's export
+    with it and records the session's fresh-gate event once. Before day 1
+    has ended the form is unavailable and nothing is sent (#2780)."""
     harness, ready, _, _ = scenario
-    run = cli()
+    run, secret = from_browser(monkeypatch, tmp_path)
     with day_two(harness):
-        code, document = run("export", "archive", "--yes")
-        assert code == 0, document
-        result = document["result"]
-        assert result["created"] is True
-        request = ExportRequest.objects.get(pk=result["export"]["id"])
+        code, page, _ = run("get", "past_campaigns", secret=secret)
+        assert code == 0, page
+        assert form(page, "campaign-archive")["confirm"] == "privileged"
+        argv = ("post", "--from", run.save(page, "past"), "--form", "campaign-archive")
+        code, refused, _ = run(*argv, secret=secret)
+        assert code == 4 and refused["error"]["code"] == "confirmation_required"
+        assert not ExportRequest.objects.exists()
+        code, landed, _ = run(*argv, "--yes", secret=secret)
+        assert code == 0 and landed["page"]["name"] == "report_export", landed
+        request = ExportRequest.objects.get()
         assert (request.report, request.fact_set_id) == ("campaign_archive", ready.pk)
+    assert AuditEvent.objects.filter(event_type="automation_fresh_gate").count() == 1
     opened = harness.campaign.active_configuration.starts_at
     with campaign_clock(opened + timedelta(hours=6)):
-        code, document = run("export", "archive", "--yes")
-        assert code == 1 and document["error"]["code"] == "not_available", document
-    assert (
-        AuditContext.objects.filter(
-            event__event_type="admin_cmd_export_archive"
-        ).count()
-        == 1
-    )
+        code, page, _ = run("get", "past_campaigns", secret=secret)
+        assert code == 0 and not form(page, "campaign-archive")["available"]
+        code, refused, _ = run(
+            "post",
+            "--from",
+            run.save(page, "early"),
+            "--form",
+            "campaign-archive",
+            "--yes",
+            secret=secret,
+        )
+        assert code == 1, refused
+    assert ExportRequest.objects.count() == 1
 
 
-def test_only_a_current_administrator_may_export(scenario, cli, google):
+def test_only_a_current_administrator_may_export(
+    scenario, google, monkeypatch, tmp_path
+):
     """A Ministry leader and a disabled Administrator are refused by every path."""
     from .auth_builders import signed_in
 
     harness, _, browser, actor = scenario
-    run = cli()
+    run, secret = from_browser(monkeypatch, tmp_path)
     google[0].update(email="valid@example.org", sub="chairperson-subject")
     leader_browser, login = signed_in()
     assert login.status_code == 403
@@ -366,7 +385,14 @@ def test_only_a_current_administrator_may_export(scenario, cli, google):
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
             refused = post(browser, ROUTE, {"request_key": str(uuid4())})
             assert "/admin/reports/exports/" not in refused.get("Location", "")
-        code, document = run("export", "archive", "--yes")
+        code, document, _ = run(
+            "post",
+            "past_campaigns",
+            "--form",
+            "campaign-archive",
+            "--yes",
+            secret=secret,
+        )
         assert code != 0 and not document["ok"], document
     assert not ExportRequest.objects.exists()
 

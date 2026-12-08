@@ -1,7 +1,10 @@
 """The Family-level export commands' input rules (ADM-11 PR 8e).
 
 Pure tests: the ``--filter`` grammar (no search, each filter once), the
-options the parser refuses before anything runs, and the catalog entries.
+options the parser refuses before anything runs, the catalog entries and
+the keyring loader. #2780 retired ``export financial``, ``export
+directory``, ``export postal``, ``export archive`` and ``export
+family-timeline``, for their pages' forms.
 The commands against a real database are in
 database/test_admin_family_export_cli_postgresql.py.
 """
@@ -13,14 +16,9 @@ import pytest
 
 from parishkit.stewardship import admin_cli, admin_family_exports
 
-FAMILY_EXPORTS = (
-    "export financial",
-    "export information",
-    "export ministry",
-    "export directory",
-    "export postal",
-    "export family-timeline",
-)
+# The Family-level exports #2780 has not retired: each offers what no page
+# does until the Administrator decides.
+FAMILY_EXPORTS = ("export information", "export ministry")
 
 
 def test_filters_are_the_pages_fields_once_and_never_a_search():
@@ -46,8 +44,8 @@ def test_filters_are_the_pages_fields_once_and_never_a_search():
 @pytest.mark.parametrize(
     "argv",
     [
-        ["export", "financial", "--timezone", "UTC"],
-        ["export", "financial", "--format", "png", "--timezone", "UTC"],
+        ["export", "information", "--timezone", "UTC"],
+        ["export", "information", "--format", "png", "--timezone", "UTC"],
         ["export", "information", "--format", "csv"],
         ["export", "ministry", "--format", "csv", "--timezone", "UTC", "--search", "x"],
         [

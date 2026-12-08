@@ -7,10 +7,11 @@ Stage To enter by hand (admin-portal spec, "Roster entry on Ministry
 requests"): the Roster changes to enter page that once listed them (#1660,
 #1687) was folded into Ministry requests (R39 finding 2), and its address is
 gone with no redirect. What stays here is that list's selection and its
-file, which ``pk-admin report roster``, ``export roster`` and ``followup
-roster-bulk`` still read (until #1688 renames the commands), and the
-Family keys Ministry requests' roster rows and export borrow
-(``family_keys``).
+file, which ``pk-admin report roster`` and ``export roster`` read until
+#2780 retired them for Ministry requests' To enter by hand Stage and its
+export (``pk-admin get``/``post``), the page admission ``followup
+roster-entered`` uses, and the Family keys Ministry requests' roster rows
+and export borrow (``family_keys``).
 
 The rows come from the follow-up selection (``followup_page``, read whole)
 plus one query for the Member and Family keys, one for the Family names and
@@ -54,9 +55,9 @@ FORMATS = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pdf": "application/pdf",
 }
-# ``pk-admin report roster`` and ``export roster``'s ``--show`` (until #1688
-# renames the commands): "todo" is what staff still have to enter, "all"
-# adds the ones already marked.
+# The retired ``report roster`` and ``export roster``'s ``--show`` (#2780):
+# "todo" is what staff still have to enter, "all" adds the ones already
+# marked.
 SHOW = {"todo": "Not yet entered", "all": "All, including entered"}
 # The files' columns: the retired page's, without Actions, its cells split
 # into their parts (UX conventions, "Downloaded files"): the Member cell's
@@ -381,8 +382,8 @@ def export_choice(fmt, zone_name):
     """The download's format and display zone, as ``{"format", "zone"}``.
 
     UTC or one supported timezone name, and one of ``FORMATS``; anything
-    else is a ``ValueError`` (the command's ``invalid``).
-    ``pk-admin export roster`` checks through here.
+    else is a ``ValueError``. The retired ``export roster`` checked through
+    here (#2780).
     """
     if fmt not in FORMATS or (zone_name != "UTC" and zone_name not in timezone_names()):
         raise ValueError("Invalid roster export choice.")
@@ -397,8 +398,8 @@ def export_file_name(fmt, now):
 def export_body(campaign_id, rows, fmt, zone):
     """The shown rows as the chosen file's bytes, times in ``zone``.
 
-    ``pk-admin export roster`` (#463) renders through here, so its CSV,
-    XLSX and PDF cannot drift. Each row's Last
+    The retired ``export roster`` (#463, #2780) rendered through here, so
+    its CSV, XLSX and PDF could not drift. Each row's Last
     decision is read here (``with_decisions``). The PDF names the parish
     and campaign in its page header and dates itself in the parish's date
     format, lent explicitly, as the Census changes download does.

@@ -1,11 +1,13 @@
-"""The exact daily export commands of ``pk-stewardship admin`` (ADM-11 PR 8h).
+"""The latest-data export's request, ``export exact create`` (ADM-11 PR 8h).
 
 Process admission is replaced by the test's own Django assembly; everything
 after it is the real command line on the restricted web login, through the
 latest-data export's services, with the real workers calculating and
 rendering. Since #1537 no page offers the request, so the command is the
-only way to make one; its retry, cancel, handoff and file are the shared
-export page's.
+only way to make one (command only until the Administrator decides,
+#2780). Its retry, cancel, handoff and file are the shared export page's,
+read and posted here through ``pk-admin get``/``post``: #2780 retired
+``export exact status``, ``cancel`` and ``retry``.
 """
 
 import json
@@ -14,6 +16,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
+from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint
 from parishkit.stewardship.jobs.queues import WorkQueue
@@ -25,7 +28,8 @@ from parishkit.stewardship.reports.exact_models import (
 from parishkit.stewardship.reports.exact_tasks import exact_handler
 from parishkit.stewardship.reports.export_tasks import export_handler
 
-from .admin_cli_helpers.export import download, read_only_session
+from .admin_cli_helpers.export import read_only_session
+from .admin_cli_helpers.generic import form, generic
 from .admin_cli_helpers.report import cli  # noqa: F401
 from .test_background_grants_postgresql import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
@@ -40,9 +44,86 @@ def count(event_type):
     return AuditEvent.objects.filter(event_type=event_type).count()
 
 
+@pytest.fixture
+def pages(settings, monkeypatch, tmp_path):
+    """The generic verbs over the export page, with the session ``cli()`` made.
+
+    ``get(request_id, secret)`` reads an export's page through ``pk-admin
+    get`` and ``post(page, form_id, secret)`` posts one of its forms from
+    that document, each returning (exit code, document); ``download(export_id,
+    secret)`` saves a ready file with ``post --out -``: (exit, bytes). Each
+    call installs the generic runner's admission again, since ``cli()``
+    installs the command runner's.
+    """
+
+    files = tmp_path / "generic"
+    files.mkdir()
+
+    def runner():
+        """The generic runner, admitted with the test's Family keyrings."""
+        return generic(settings.STEWARDSHIP_AUTH_RUNTIME, monkeypatch, files)
+
+    class Pages:
+        """``get``, ``post`` and ``download`` on ``report_export``."""
+
+        # The command process's reports root, where a file must be rendered
+        # for its Download.
+        reports = files / "reports"
+
+        @staticmethod
+        def get(request_id, secret, *extra):
+            """``get report_export request_id=ID``."""
+            code, page, _ = runner()(
+                "get",
+                "report_export",
+                f"request_id={request_id}",
+                *extra,
+                secret=secret,
+            )
+            return code, page
+
+        @staticmethod
+        def post(page, form_id, secret):
+            """``post --from`` the saved page's form ``form_id``."""
+            run = runner()
+            code, landed, _ = run(
+                "post",
+                "--from",
+                run.save(page, "export"),
+                "--form",
+                form_id,
+                secret=secret,
+            )
+            return code, landed
+
+        @staticmethod
+        def download(export_id, secret):
+            """The ready export's Download, saved with ``--out -``."""
+            code, payload, _ = runner().raw(
+                "post",
+                "report_export",
+                "--arg",
+                f"request_id={export_id}",
+                "--form",
+                "export-download",
+                "--out",
+                "-",
+                secret=secret,
+            )
+            return code, payload
+
+    return Pages()
+
+
+def form_ids(page):
+    """The ids of a page document's forms."""
+    return {item["id"] for item in page["forms"]}
+
+
 def test_an_exact_export_from_request_to_file(
     http_scenario,  # noqa: F811
     cli,  # noqa: F811
+    pages,
     settings,
     tmp_path,
 ):
@@ -50,6 +131,7 @@ def test_an_exact_export_from_request_to_file(
     setup, browser = http_scenario
     store, _, facts, _ = setup
     run = cli()
+    page = pages
     key = uuid4()
     create = (
         "export",
@@ -92,20 +174,19 @@ def test_an_exact_export_from_request_to_file(
     )
     assert code == 1 and document["error"]["code"] == "invalid"
 
-    # The calculation fails; a retry by key, repeated, makes one retry.
+    # The calculation fails; the page's Retry export, posted twice from one
+    # page (its one request key), makes one retry.
     act(act(_status(job.task), "claim"), "permanent_failure")
-    code, document = run("export", "exact", "status", str(job.pk))
-    assert code == 0 and document["result"]["state"] == "failed"
-    retry_key = uuid4()
-    for created in (True, False):
-        code, document = run(
-            "export", "exact", "retry", str(job.pk), "--request-key", str(retry_key)
-        )
-        assert code == 0 and document["result"]["created"] is created, document
+    code, failed = page.get(job.pk, run.secret)
+    assert code == 0 and "export-retry" in form_ids(failed), failed
+    retry_key = form(failed, "export-retry")["hidden"]["request_key"]
+    for _ in range(2):
+        code, landed = page.post(failed, "export-retry", run.secret)
+        assert code == 0 and landed["outcome"]["result"] == "saved", landed
     retry = job.task.chain_runs.get(retry_command_id=retry_key)
-    assert count("admin_cmd_export_exact_retry") == 1
+    assert job.task.chain_runs.count() == 2
 
-    # The worker calculates and hands off; the status names the export.
+    # The worker calculates and hands off; the page links the export.
     with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
         assert execute_hint(
             retry.pk,
@@ -114,11 +195,16 @@ def test_an_exact_export_from_request_to_file(
             handlers={"report_exact_export": exact_handler(store=store)},
         )
     resolution = ExactExportResolution.objects.select_related("export").get(request=job)
-    code, document = run("export", "exact", "status", str(job.pk))
-    assert code == 0 and document["result"]["export_id"] == str(resolution.export_id)
-    root = tmp_path / "reports"
-    root.mkdir(mode=0o700)
+    code, handed = page.get(job.pk, run.secret)
+    assert code == 0, handed
+    assert {"page": "report_export", "request_id": str(resolution.export_id)} in [
+        {"page": link["page"], **link["args"]} for link in handed["links"]
+    ]
+    root = page.reports
+    root.mkdir(exist_ok=True)
+    root.chmod(0o700)
     settings.STEWARDSHIP_REPORTS_ROOT = root
+    settings.STEWARDSHIP_DOWNLOAD_POOL = DownloadPool(ReadLimits(process_pool_size=1))
     with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
         assert execute_hint(
             resolution.export.task_id,
@@ -126,20 +212,18 @@ def test_an_exact_export_from_request_to_file(
             worker_id=uuid4(),
             handlers={"report_export": export_handler(store=store, root=root)},
         )
-    # A read-only session follows it to the end and finds it ready.
+    # A read-only session follows the export to the end and finds it ready.
     reader = read_only_session(run.service)
-    code, document = run(
-        "export", "exact", "status", str(job.pk), "--watch", "2", secret=reader
-    )
-    assert code == 0 and document["final"]
-    assert document["result"]["state"] == "ready"
-    export_id = UUID(document["result"]["export_id"])
-    code, body, streamed = download(export_id, run.secret)
-    assert code == 0 and len(body) == streamed["result"]["size"] > 0
-    # A published export cannot be cancelled: the page's 409.
-    code, document = run("export", "exact", "cancel", str(job.pk))
-    assert code == 1 and document["error"]["code"] == "stale_version", document
-    # A read-only session cannot change one.
+    export_id = UUID(str(resolution.export_id))
+    code, document = page.get(export_id, reader, "--watch", "2")
+    assert code == 0 and document["final"] and not document["live"], document
+    assert form(document, "export-download")["available"]
+    code, body = page.download(export_id, run.secret)
+    assert code == 0 and body
+    # A published export offers no Cancel.
+    code, document = page.get(job.pk, run.secret)
+    assert code == 0 and "export-cancel" not in form_ids(document)
+    # A read-only session cannot request one.
     code, document = run(*create[:-1], str(uuid4()), secret=reader)
     assert code == 1 and document["error"]["code"] == "denied"
 
@@ -147,8 +231,9 @@ def test_an_exact_export_from_request_to_file(
 def test_cancelling_an_exact_export_before_handoff(
     http_scenario,  # noqa: F811
     cli,  # noqa: F811
+    pages,
 ):
-    """The page's Cancel once; a second cancel changes nothing."""
+    """The page's Cancel once; posted again it is refused, changing nothing."""
     run = cli()
     code, document = run(
         "export", "exact", "create", "--format", "png", "--timezone", "UTC"
@@ -156,23 +241,24 @@ def test_cancelling_an_exact_export_before_handoff(
     assert code == 0, document
     exact_id = document["result"]["exact"]["id"]
     assert document["result"]["exact"]["population_scope"] == "historical"
-    for created in (True, False):
-        code, document = run("export", "exact", "cancel", exact_id)
-        assert code == 0 and document["result"]["created"] is created, document
-        assert document["result"]["exact"]["state"] == "cancelled"
+    code, queued = pages.get(exact_id, run.secret)
+    assert code == 0 and queued["live"] and "export-cancel" in form_ids(queued)
+    code, landed = pages.post(queued, "export-cancel", run.secret)
+    assert code == 0 and landed["outcome"]["result"] == "saved", landed
+    code, refused = pages.post(queued, "export-cancel", run.secret)
+    assert code == 1, refused
     assert count("export_cancelled") == 1
-    assert count("admin_cmd_export_exact_cancel") == 1
-    # A cancelled request cannot be retried: stale_version.
-    code, document = run("export", "exact", "retry", exact_id)
-    assert code == 1 and document["error"]["code"] == "stale_version", document
-    # An unknown request is not_available.
-    code, document = run("export", "exact", "status", str(uuid4()))
-    assert code == 1 and document["error"]["code"] == "not_available"
+    # A cancelled request offers neither Retry nor Cancel.
+    assert not form_ids(landed) & {"export-retry", "export-cancel"}
+    # An unknown request is the page's refusal, which names nothing.
+    code, document = pages.get(uuid4(), run.secret)
+    assert code == 1 and document["error"]["code"] == "denied"
 
 
 def test_retry_and_cancel_after_the_handoff(
     http_scenario,  # noqa: F811
     cli,  # noqa: F811
+    pages,
 ):
     """After the handoff a retry and a cancel are the downstream export's."""
     setup, _browser = http_scenario
@@ -184,12 +270,14 @@ def test_retry_and_cancel_after_the_handoff(
     assert code == 0, document
     exact_id = document["result"]["exact"]["id"]
     job = ExactExportRequest.objects.get(pk=exact_id)
-    # The calculation fails once and is retried with key K, then hands off.
+    # The calculation fails once and is retried from its page, whose Retry
+    # carries key K, then hands off.
     act(act(_status(job.task), "claim"), "permanent_failure")
-    before = uuid4()
-    retry = ("export", "exact", "retry", exact_id, "--request-key")
-    code, document = run(*retry, str(before))
-    assert code == 0 and document["result"]["created"], document
+    code, failed = pages.get(exact_id, run.secret)
+    assert code == 0, failed
+    before = form(failed, "export-retry")["hidden"]["request_key"]
+    code, landed = pages.post(failed, "export-retry", run.secret)
+    assert code == 0 and landed["outcome"]["result"] == "saved", landed
     with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
         assert execute_hint(
             job.task.chain_runs.get(retry_command_id=before).pk,
@@ -201,47 +289,34 @@ def test_retry_and_cancel_after_the_handoff(
         request=job
     )
     downstream = resolution.export.task
-    assert count("admin_cmd_export_exact_retry") == 1
-    # K replayed across the handoff is a new downstream retry, which the
-    # queued export refuses (the page's 409); nothing is recorded.
-    code, document = run(*retry, str(before))
-    assert code == 1 and document["error"]["code"] == "stale_version", document
-    assert count("admin_cmd_export_exact_retry") == 1
+    # The page drawn before the handoff, posted again, replays K across it:
+    # a new downstream retry, which the queued export refuses (the page's
+    # 409); nothing changes.
+    code, refused = pages.post(failed, "export-retry", run.secret)
+    assert code == 1, refused
     assert not downstream.chain_runs.filter(retry_command_id=before).exists()
     # The render fails. K is a new retry of the export now, not a repeat of
-    # the calculation's: it retries the export once, recording the event.
+    # the calculation's: it retries the export once.
     act(act(_status(downstream), "claim"), "permanent_failure")
-    for created in (True, False):
-        code, document = run(*retry, str(before))
-        assert code == 0 and document["result"]["created"] is created, document
+    for _ in range(2):
+        code, landed = pages.post(failed, "export-retry", run.secret)
+        assert code == 0 and landed["outcome"]["result"] == "saved", landed
     assert downstream.chain_runs.filter(retry_command_id=before).count() == 1
-    assert count("admin_cmd_export_exact_retry") == 2
     # Cancelled after the handoff, before publication: the export's Cancel.
-    for created in (True, False):
-        code, document = run("export", "exact", "cancel", exact_id)
-        assert code == 0 and document["result"]["created"] is created, document
-        assert document["result"]["exact"]["state"] == "cancelled"
-    assert count("admin_cmd_export_exact_cancel") == 1
-    # The exact id is not an export id.
-    code, document = run("export", "status", exact_id)
-    assert code == 1 and document["error"]["code"] == "not_available"
+    code, queued = pages.get(exact_id, run.secret)
+    assert code == 0 and "export-cancel" in form_ids(queued), queued
+    code, landed = pages.post(queued, "export-cancel", run.secret)
+    assert code == 0 and landed["outcome"]["result"] == "saved", landed
+    assert count("export_cancelled") == 1
 
 
-def test_unknown_requests_and_missing_inputs_are_not_available(
+def test_missing_inputs_are_not_available(
     http_scenario,  # noqa: F811
     cli,  # noqa: F811
     monkeypatch,
 ):
-    """An unknown id, or no current inputs to freeze, is not_available."""
+    """No current inputs to freeze is not_available, and nothing is made."""
     run = cli()
-    unknown = str(uuid4())
-    for argv in (
-        ("export", "exact", "status", unknown),
-        ("export", "exact", "cancel", unknown),
-        ("export", "exact", "retry", unknown),
-    ):
-        code, document = run(*argv)
-        assert code == 1 and document["error"]["code"] == "not_available", argv
     monkeypatch.setattr(
         "parishkit.stewardship.reports.exact_services.current_inputs",
         lambda campaign_id, scope: (None, None),
@@ -254,16 +329,17 @@ def test_unknown_requests_and_missing_inputs_are_not_available(
     assert count("admin_cmd_export_exact_create") == 0
 
 
-def test_the_commands_need_a_live_administrator_session(
+def test_the_page_needs_a_live_administrator_session(
     http_scenario,  # noqa: F811
     cli,  # noqa: F811
+    pages,
 ):
     """A session whose user is now Staff, or a revoked one, is exit 5.
 
     Automation sessions are Administrator-only: a user who becomes Staff has
     the session ended (``role_lost``), as Staff may not act on another's
-    export on the page; a revoked session ends every command. Nothing is
-    cancelled, retried or recorded.
+    export on the page; a revoked session reads and posts nothing. Nothing
+    is cancelled, retried or recorded.
     """
     from django.db import connection
 
@@ -280,11 +356,8 @@ def test_the_commands_need_a_live_administrator_session(
     )
     assert code == 0, document
     exact_id = document["result"]["exact"]["id"]
-    commands = (
-        ("export", "exact", "status", exact_id),
-        ("export", "exact", "cancel", exact_id),
-        ("export", "exact", "retry", exact_id),
-    )
+    code, queued = pages.get(exact_id, run.secret)
+    assert code == 0, queued
     administrator = AutomationSession.objects.get(
         secret_digest=automation.secret_digest(run.secret)
     )
@@ -314,7 +387,7 @@ def test_the_commands_need_a_live_administrator_session(
             )
 
     set_roles("staff")
-    code, document = run(*commands[0])
+    code, document = pages.get(exact_id, run.secret)
     assert code == 5 and document["error"]["code"] == "session_ended", document
     administrator.refresh_from_db()
     assert administrator.end_reason == "role_lost"
@@ -325,9 +398,8 @@ def test_the_commands_need_a_live_administrator_session(
     )
     owner = current_principal(second.service.store, session.principal_id)
     automation.revoke(session.pk, owner, reason="revoked_by_owner")
-    for argv in commands:
-        code, document = second(*argv)
-        assert code == 5 and document["error"]["code"] == "session_ended", argv
-    assert count("admin_cmd_export_exact_cancel") == 0
-    assert count("admin_cmd_export_exact_retry") == 0
+    code, document = pages.get(exact_id, second.secret)
+    assert code == 5 and document["error"]["code"] == "session_ended", document
+    code, document = pages.post(queued, "export-cancel", second.secret)
+    assert code == 5 and document["error"]["code"] == "session_ended", document
     assert count("export_cancelled") == 0

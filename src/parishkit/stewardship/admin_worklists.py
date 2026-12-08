@@ -22,11 +22,12 @@ commands use the pages' own pieces, so the two cannot drift:
   the command's ``admin_cmd_<stream>_decide`` in the same transaction, once
   per request key.
 
-``report limitations --stage``, ``report information --stage``, ``export
-limitations --stage --format jsonl`` and ``export information --stage``
-extend the existing commands in their own modules. No command takes text
-that names a Family. The host-only command line adds no rate limit or hold
-beyond the pages'.
+``report information --stage`` and ``export information --stage`` extend
+the existing commands in their own modules; the Limitations page, which
+``pk-admin get`` reads, names each answer's ``item:version`` in its bulk
+form (#2780 retired ``report limitations`` and ``export limitations``). No
+command takes text that names a Family. The host-only command line adds no
+rate limit or hold beyond the pages'.
 """
 
 from dataclasses import dataclass

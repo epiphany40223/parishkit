@@ -1,7 +1,8 @@
 """Administrator-only combined operational and audit log screen and export.
 
-The reads themselves are request-free, in ``log_reads``, which the command
-line's ``logs list`` and ``logs export`` share (ADM-11 PR 8a).
+The reads themselves are request-free, in ``log_reads``; ``pk-admin
+get``/``post`` read and export the screen itself (#2780 retired ``logs
+list`` and ``logs export``).
 """
 
 from datetime import UTC, datetime

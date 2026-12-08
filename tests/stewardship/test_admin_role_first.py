@@ -16,7 +16,6 @@ from parishkit.stewardship import (
     admin_changes,
     admin_cli,
     admin_followup,
-    admin_history,
     admin_pledges,
     admin_roster_tick,
     admin_worklists,
@@ -25,14 +24,10 @@ from parishkit.stewardship.accounts.policy import Capability
 
 # Each prompting command whose handler checks the role itself, and the
 # capability it checks (None: ``CONFIGURE``, an Administrator's).
+# The code, financial, Timeline and archive exports and Past campaigns'
+# Remove went with #2780 (their pages' forms need --yes).
 ROLE_FIRST = {
-    "export archive": None,
-    "export financial": Capability.FINANCIAL_DETAIL,
-    "export directory": Capability.FAMILY_CODES,
-    "export postal": Capability.FAMILY_CODES,
-    "export family-timeline": Capability.CAMPAIGN_REPORT,
     "census resolve": Capability.VIEW_CENSUS,
-    "history remove": None,
     # Update ParishSoft's Update and Run again (#1755): an Administrator's,
     # before the request key is made or the page's checks run.
     "census update-confirm": Capability.PUBLISH_CENSUS,
@@ -40,18 +35,11 @@ ROLE_FIRST = {
 }
 
 # The prompting commands Staff may run, as on their pages.
-STAFF_MAY = {
-    "export financial",
-    "export directory",
-    "export postal",
-    "export family-timeline",
-    "census resolve",
-}
+STAFF_MAY = {"census resolve"}
 
 # Prompting commands whose first step is their page's own admitting read
 # (it checks the role before it reads anything), with that read.
 ADMITTING_READ = {
-    "history confirm": (admin_history, "pending_replacement", {"token": "-"}),
     # The page's own admission, which admits a leader of any Ministry.
     "followup bulk": (admin_followup, "admit_followup", {}),
     # The roster tick's admission: Administrators and Staff only.

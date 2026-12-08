@@ -1,9 +1,10 @@
-"""``export limitations``'s own pieces: its choices and options (#463).
+"""The Limitations download's own pieces: its choice check, file name and rows.
 
-The page's CSV, XLSX and PDF, the admission and the event are the page's
-own, proven against the page in
-``database/test_admin_limitations_export_cli_postgresql.py``; these tests
-cover the shared choice check and the command's parser.
+The page's CSV, XLSX and PDF, the admission and the event are proven
+through ``pk-admin post`` in
+``database/test_admin_generic_reports_postgresql.py``; these tests cover
+the download's choice check, its file name and its rows. #2780 retired
+``export limitations``, whose parser these tests also covered.
 """
 
 from datetime import UTC, datetime
@@ -12,46 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from parishkit.stewardship import admin_cli
-from parishkit.stewardship.admin_worklists import LIMITATION_STAGES
 from parishkit.stewardship.reports import limitation_views
-from parishkit.stewardship.reports.limitations import SHOW_WORDS
-
-
-def parse(*argv):
-    """``export limitations`` parsed by pk-admin's own parser."""
-    return admin_cli.build_parser().parse_args(
-        ["export", "limitations", *argv, "--config", "web.yaml", "--session-stdin"]
-    )
-
-
-def test_the_command_offers_exactly_the_pages_choices():
-    """The parser's formats and Show words are the page's own, so the two
-    cannot drift: the parser is built before Django, so it lists them."""
-    entry = {
-        spec.name: spec for spec in admin_cli.COMMANDS if spec.name.startswith("export")
-    }["export limitations"]
-    assert entry.streams
-    args = parse()
-    assert (args.show, args.format, args.timezone) == ("any", "xlsx", "UTC")
-    # The download's Stage is the page's, every stage by default (#1735).
-    assert args.stage == "all"
-    assert set(LIMITATION_STAGES) == limitation_views.FILE_STAGES
-    for stage in LIMITATION_STAGES:
-        assert parse("--stage", stage).stage == stage
-    # The page's formats, and the command's own JSON Lines (#1735).
-    for fmt in (*limitation_views.FORMATS, "jsonl"):
-        assert parse("--format", fmt).format == fmt
-    for word in SHOW_WORDS:
-        assert parse("--show", word).show == word
-    for refused in (
-        ("--format", "json"),
-        ("--show", "talents"),
-        ("--search", "x"),
-        ("--stage", "history"),
-    ):
-        with pytest.raises(admin_cli.UsageError):
-            parse(*refused)
 
 
 def test_the_choice_check_is_the_pages():

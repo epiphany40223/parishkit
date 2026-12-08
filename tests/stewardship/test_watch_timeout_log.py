@@ -39,14 +39,22 @@ def test_every_watch_declares_its_subject_or_none():
             option(parser)
         actions = {action.dest: action for action in parser._actions}
         assert actions[spec.watch_subject].type is admin_cli._uuid, spec.name
-    assert {spec.name: spec.watch_subject for spec in watching}["export status"] == (
-        "export_id"
-    )
+    # #2780 retired the last deprecated watch, ``export status``: the
+    # generic ``get --watch`` names its page instead (below).
+    assert not watching
     for spec in admin_cli.COMMANDS:
         assert spec.watch or spec.watch_subject is None, spec.name
 
 
-def test_the_timeout_line_carries_the_command_and_record(caplog):
+@pytest.fixture
+def watchable(monkeypatch):
+    """A watchable command name, as a deprecated watch's catalog entry was."""
+    monkeypatch.setattr(
+        observability, "watch_commands", lambda: frozenset({"export status"})
+    )
+
+
+def test_the_timeout_line_carries_the_command_and_record(caplog, watchable):
     """Both fields reach the formatted line with the limit and elapsed time."""
     caplog.set_level(logging.WARNING, logger="parishkit.stewardship")
     subject = uuid4()
@@ -78,7 +86,7 @@ def test_the_timeout_line_carries_the_command_and_record(caplog):
         {"subject_id": uuid4()},
     ],
 )
-def test_emit_refuses_anything_else(fields):
+def test_emit_refuses_anything_else(fields, watchable):
     """A non-watchable or unknown command, a non-UUID record, or either field
     without a watch's timeout is refused."""
     with pytest.raises(ValueError):

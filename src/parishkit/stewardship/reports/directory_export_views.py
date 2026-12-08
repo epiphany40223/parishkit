@@ -19,6 +19,7 @@ from .directory_views import _error, _principal, mailing_option
 from .export_services import ExportRequestBound
 from .export_ui import _redirect
 from .export_views import SAFE_FAILURES
+from .privileged_exports import privileged_export
 
 
 @require_POST
@@ -54,18 +55,22 @@ def create(request, campaign_id):
         # No file asks for a zone, the code list with response columns
         # included (#1679): the browser's, posted silently, else the parish's.
         zone = unasked_zone(zone, parish_zone())
-        result = create_directory_export(
-            service.store,
-            principal.identity,
-            campaign_id=campaign_id,
-            query=query,
-            postal=postal,
-            format=values["format"],
-            browser_timezone=zone,
-            request_key=UUID(values["request_key"]),
-            mac=family_runtime().mac,
-            rehearsal=rehearsal,
-        )
+        # A privileged action (#547): an automation session's post needs
+        # --yes and records its fresh-gate event and notice here, rolled back
+        # with a refused export (#2780).
+        with privileged_export(request, campaign_id):
+            result = create_directory_export(
+                service.store,
+                principal.identity,
+                campaign_id=campaign_id,
+                query=query,
+                postal=postal,
+                format=values["format"],
+                browser_timezone=zone,
+                request_key=UUID(values["request_key"]),
+                mac=family_runtime().mac,
+                rehearsal=rehearsal,
+            )
         return _redirect(result.pk)
     except (PermissionError, ObjectDoesNotExist):
         return denial()

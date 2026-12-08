@@ -149,12 +149,7 @@ SITES = {
         {"jobs/task_retries.py"},
     ),
     "reports/directory_exports.py::create_directory_export": site(
-        "report_export",
-        WEB,
-        {
-            "admin_family_exports.py",
-            "reports/directory_export_views.py",
-        },
+        "report_export", WEB, {"reports/directory_export_views.py"}
     ),
     # The Response dashboard requests no latest-data export (#1537): only
     # the command line does.
@@ -164,7 +159,7 @@ SITES = {
     "reports/exact_services.py::retry_exact_export": site(
         "report_exact_export",
         WEB,
-        {"admin_exact_exports.py", "reports/exact_ui.py"},
+        {"reports/exact_ui.py"},
     ),
     "reports/export_cleanup.py::retry_cleanup": site(
         "report_export_cleanup", WEB, {"jobs/task_retries.py"}
@@ -177,39 +172,24 @@ SITES = {
     "reports/export_services.py::retry_export": site(
         "report_export",
         WEB,
-        {
-            "admin_exports.py",
-            "reports/exact_services.py",
-            "reports/export_ui.py",
-        },
+        {"reports/exact_services.py", "reports/export_ui.py"},
     ),
     "reports/comparison_exports.py::create_comparison_export": site(
-        # The Campaign comparison's download form and
-        # ``export comparison`` (#1018, slice 6).
+        # The Campaign comparison's download form (#1018, slice 6).
         "report_export",
         WEB,
-        {
-            "admin_exports.py",
-            "reports/comparison_export_views.py",
-        },
+        {"reports/comparison_export_views.py"},
     ),
     "reports/archive_exports.py::create_archive_export": site(
-        # Download campaign archive and ``export archive``
-        # (#1018 part (a)).
+        # Download campaign archive (#1018 part (a)).
         "report_export",
         WEB,
-        {
-            "admin_family_exports.py",
-            "reports/past_campaign_views.py",
-        },
+        {"reports/past_campaign_views.py"},
     ),
     "reports/financial_exports.py::create_financial_export": site(
         "report_export",
         WEB,
-        {
-            "admin_family_exports.py",
-            "reports/financial_export_views.py",
-        },
+        {"reports/financial_export_views.py"},
     ),
     "reports/information_exports.py::create_information_export": site(
         "report_export",
@@ -225,14 +205,10 @@ SITES = {
         {"admin_family_exports.py"},
     ),
     "reports/timeline_exports.py::create_timeline_export": site(
-        # The Timeline page's export form and
-        # ``export family-timeline`` (ADM-11 PR 8g).
+        # The Timeline page's export form (ADM-11 PR 8g).
         "report_export",
         WEB,
-        {
-            "admin_family_exports.py",
-            "reports/timeline_views.py",
-        },
+        {"reports/timeline_views.py"},
     ),
     # A report email's Send now (#1786): Report emails' row action.
     "reports/report_email_manual.py::request_send_now": site(

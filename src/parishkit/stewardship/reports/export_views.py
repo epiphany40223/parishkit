@@ -178,8 +178,8 @@ def file_name(job):
 def prepare_download(subject, service, principal, grant_id):
     """Consume one download grant and return what its guarded read needs.
 
-    ``subject`` is the request (the pages) or an ``AdminCaller`` (the
-    command line's ``export download``); the fresh check admits it again
+    ``subject`` is the request (the pages, read through ``pk-admin`` too) or
+    an ``AdminCaller``; the fresh check admits it again
     inside the read guard. Consuming the grant records the opening
     ``export_downloaded``; the caller must call ``finish`` exactly as the
     page's response does, whether or not the bytes were all sent.

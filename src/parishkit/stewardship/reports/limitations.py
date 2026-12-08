@@ -138,8 +138,8 @@ def limitations_report(campaign_id, query, principal, *, contributions=True):
 
     ``contributions`` adds the Families that cannot contribute financially
     (``contributions``, R39 finding 11), as the page and its downloads list
-    them; a caller that prints only the summary (``report limitations``)
-    passes False and pays nothing for Pledges' read.
+    them; a caller that needs only the summary passes False and pays
+    nothing for Pledges' read.
     """
     if not allows(principal, Capability.CAMPAIGN_REPORT):
         raise PermissionError("The Limitations report is unavailable.")
@@ -168,7 +168,7 @@ def limitations_report(campaign_id, query, principal, *, contributions=True):
 def row_count(result):
     """How many rows a read holds: Members', Families' and Cannot contribute's.
 
-    The page's and ``export limitations``' audit count, so both count alike.
+    The page's and its download's audit count, so both count alike.
     """
     return (
         len(result["members"])

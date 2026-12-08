@@ -20,6 +20,7 @@ from .export_views import SAFE_FAILURES
 from .financial import DATES, FinancialQuery
 from .financial_exports import create_financial_export
 from .financial_views import _error, _principal
+from .privileged_exports import privileged_export
 from .read_admission import admit_report_read
 
 
@@ -53,15 +54,19 @@ def create(request, campaign_id):
         # refusal before the parish's zone is read.
         query = FinancialQuery.parse(parameters)
         zone = unasked_zone(browser, None) or parish_zone()
-        result = create_financial_export(
-            service.store,
-            principal.identity,
-            campaign_id=campaign_id,
-            query=query,
-            format=values["format"],
-            browser_timezone=zone,
-            request_key=UUID(values["request_key"]),
-        )
+        # A privileged action (#547): an automation session's post needs
+        # --yes and records its fresh-gate event and notice here, rolled back
+        # with a refused export (#2780).
+        with privileged_export(request, campaign_id):
+            result = create_financial_export(
+                service.store,
+                principal.identity,
+                campaign_id=campaign_id,
+                query=query,
+                format=values["format"],
+                browser_timezone=zone,
+                request_key=UUID(values["request_key"]),
+            )
         return _redirect(result.pk)
     except ExportRequestBound:
         return _error(campaign_id, status=409)

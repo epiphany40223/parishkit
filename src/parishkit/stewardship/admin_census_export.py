@@ -24,7 +24,7 @@ where this format is a recorded exception): they are not personal data,
 the page's row-action dialogs already carry them, and a script resolving
 a change needs them.
 
-As ``logs export``, the bytes go to ``context["stream"]``, which the command
+The bytes go to ``context["stream"]``, which the command
 line writes alone to standard output, and the document describing them to
 standard error.
 """

@@ -1,23 +1,22 @@
-"""The worklist commands' own pieces (#1735): vocabularies, JSON Lines, refusals.
+"""The worklist commands' own pieces (#1735): vocabularies and refusals.
 
 The pages' reads, files, admissions, services and events are the pages'
 own, proven against the pages and the SQL guard in
 ``database/test_admin_worklists_cli_postgresql.py``; these tests cover what
-only the commands add.
+only the commands add. ``export limitations`` and its JSON Lines went with
+#2780: the Limitations page's bulk form names each answer's
+``item:version``.
 """
 
 import io
 import json
-from datetime import UTC, datetime
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 import pytest
 
 from parishkit.stewardship import (
     admin_cli,
     admin_family_exports,
-    admin_limitations_export,
     admin_worklists,
 )
 from parishkit.stewardship.admin_followup import InvalidFollowup
@@ -29,9 +28,6 @@ from parishkit.stewardship.responses import information, limitation_review
 from parishkit.stewardship.responses.census_review import bulk_key_for
 
 from .admin_cli_helpers.cli import quiet  # noqa: F401
-
-ZONE = ZoneInfo("America/New_York")
-WHEN = datetime(2054, 10, 3, 14, 5, tzinfo=UTC)
 
 
 def test_the_command_line_vocabularies_are_the_pages():
@@ -46,102 +42,6 @@ def test_the_command_line_vocabularies_are_the_pages():
         assert set(admin_worklists.DECIDE_ACTIONS) == {
             action.value for action in decisions
         }
-    # Each key names its heading, in the files' order.
-    assert dict(
-        zip(
-            limitations.MEMBER_HEADINGS,
-            admin_limitations_export.MEMBER_KEYS,
-            strict=True,
-        )
-    ) == {
-        "Member": "member",
-        "Member DUID": "member_duid",
-        "Family": "family",
-        "ParishSoft status": "parishsoft_status",
-        "Family DUID": "family_duid",
-        "Cannot participate in Ministries": "cannot_participate",
-        "Submitted": "latest_response",
-        "Stage": "stage",
-    }
-    assert dict(
-        zip(
-            limitations.FAMILY_HEADINGS,
-            admin_limitations_export.FAMILY_KEYS,
-            strict=True,
-        )
-    ) == {
-        "Family": "family",
-        "ParishSoft status": "parishsoft_status",
-        "Family DUID": "family_duid",
-        "Limitation": "limitation",
-        "Submitted": "latest_response",
-        "Stage": "stage",
-    }
-
-
-def answer(kind, member_key, placement, *, version=0, member_duid=None):
-    """One Limitations row as the report shapes it."""
-    return {
-        "kind": kind,
-        "member_key": member_key,
-        "member_name": "Pat Example",
-        "member_duid": member_duid,
-        "proposed": kind == "proposed_member",
-        "family_name": "Example, Pat",
-        "family_duid": 41,
-        "submitted_at": WHEN,
-        "placement": placement,
-        "version": version,
-    }
-
-
-def test_each_record_is_the_csv_row_with_its_item_version_and_actions():
-    """The cells are the CSV's under fixed keys; the kind, item id, version
-    and the actions the row's stage offers are the row's."""
-    local = str(uuid4())
-    result = {
-        "members": [
-            answer("member", "3", Placement(Stage.TO_REVIEW), member_duid=3),
-            answer(
-                "proposed_member",
-                local,
-                Placement(Stage.TO_HANDLE, Decision.ACCEPTED),
-                version=1,
-            ),
-        ],
-        "families": [answer("family", "", Placement(Stage.IGNORED, Decision.IGNORED))],
-    }
-    body = admin_limitations_export.limitations_jsonl(result, ZONE)
-    assert body.endswith(b"\n")
-    found = [json.loads(line) for line in body.decode().splitlines()]
-    members, families = limitations.export_tables(result, ZONE)
-    for record, cells, keys in zip(
-        found,
-        [*members, *families],
-        [admin_limitations_export.MEMBER_KEYS] * 2
-        + [admin_limitations_export.FAMILY_KEYS],
-        strict=True,
-    ):
-        assert set(record) == {*keys, "kind", "item_id", "version", "actions"}
-        assert [record[key] for key in keys] == list(cells)
-    assert [record["item_id"] for record in found] == ["m41-3", f"p41-{local}", "f41"]
-    assert [record["kind"] for record in found] == [
-        "member",
-        "proposed_member",
-        "family",
-    ]
-    assert [record["version"] for record in found] == [0, 1, 0]
-    assert [record["actions"] for record in found] == [
-        ["accept", "ignore"],
-        ["back_to_review", "handled"],
-        ["back_to_review"],
-    ]
-    assert found[0]["latest_response"] == "2054-10-03T10:05:00-04:00"
-    # Nothing is offered while other campaign work holds the campaign.
-    held = admin_limitations_export.limitations_jsonl(result, ZONE, mutable=False)
-    assert all(not json.loads(line)["actions"] for line in held.decode().splitlines())
-    empty = {"members": [], "families": []}
-    assert admin_limitations_export.limitations_jsonl(empty, ZONE) == b""
 
 
 def test_handled_offers_back_to_review_and_history_offers_nothing():
@@ -215,7 +115,6 @@ def test_each_item_s_key_is_the_service_s():
         ["information", "list", "--stage", "conflict"],
         ["information", "list", "--search", "Private"],
         ["export", "information", "--stage", "updated"],
-        ["export", "limitations", "--format", "json"],
     ],
 )
 def test_options_outside_the_pages_vocabulary_are_usage_errors(argv):
@@ -250,42 +149,3 @@ def test_an_information_export_stage_is_the_export_pane_s_filters():
     for name in ("disposition", "needed", "completed"):
         with pytest.raises(ValueError):
             admin_family_exports.stage_filters([f"{name}=any"], "to_review")
-
-
-def test_a_cannot_contribute_record_names_its_pledge_and_offers_nothing(monkeypatch):
-    """A Family's Cannot contribute financially row (``contributions``, which
-    #1734's report adds, R39 finding 11) follows the Families' answers, with
-    its Pledges item id, its version and no action: it is decided on
-    Pledges. ``export_tables`` is pinned to its #1734 shape, the Families
-    cells followed by the contributions' cells."""
-    from parishkit.stewardship.reports import limitations
-
-    pledge = str(uuid4())
-    result = {
-        "members": [],
-        "families": [answer("family", "", Placement(Stage.TO_REVIEW))],
-        "contributions": [
-            answer("cannot_give", "", Placement(Stage.TO_ENTER_BY_HAND), version=2)
-            | {"pledge_item": pledge}
-        ],
-    }
-    row = ("Example, Pat", "", "41", "x", "2054-10-03T10:05:00-04:00", "To review")
-    monkeypatch.setattr(
-        limitations, "export_tables", lambda result, zone: ([], [row] * 2)
-    )
-    found = [
-        json.loads(line)
-        for line in admin_limitations_export.limitations_jsonl(result, ZONE)
-        .decode()
-        .splitlines()
-    ]
-    assert [record["kind"] for record in found] == ["family", "cannot_give"]
-    assert found[1]["item_id"] == f"pledge-{pledge}"
-    assert (found[1]["version"], found[1]["actions"]) == (2, [])
-    assert set(found[1]) == {
-        *admin_limitations_export.FAMILY_KEYS,
-        "kind",
-        "item_id",
-        "version",
-        "actions",
-    }

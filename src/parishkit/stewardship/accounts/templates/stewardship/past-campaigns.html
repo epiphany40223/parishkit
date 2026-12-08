@@ -12,9 +12,13 @@
 The imported years are an action table (ui-conventions, "Row actions and
 confirmation"): its region holds the Remove form, the table and the
 confirmation dialog, which posts here and then redraws every region from
-data-refresh-url (this page's address, with its sort).
+data-refresh-url (this page's address, with its sort). As on Users, the
+table's form holds no row: each row's Remove sits in a form of its own
+(table_actions' post), which posts that one year's archive=<year>:<version>,
+so pk-admin post can remove a year (#2780); the browser still posts the
+table's form from the dialog.
 {% endcomment %}<div id="{{ table.anchor }}" data-table-region data-refresh-url="{{ refresh_url }}">
-{% if table.rows %}<form method="post" action="{% url 'admin:past_campaign_removal' %}" id="past-campaign-actions" data-row-actions>{% csrf_token %}
+{% if table.rows %}{% url 'admin:past_campaign_removal' as removal_url %}<form method="post" action="{{ removal_url }}" id="past-campaign-actions" data-row-actions>{% csrf_token %}</form>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="past-campaigns-caption">
 <table class="data-table whole-words">
 <caption id="past-campaigns-caption">{% translate "Imported campaigns" %}</caption>
@@ -30,11 +34,10 @@ data-refresh-url (this page's address, with its sort).
 <td class="numeric nowrap">{{ row.active }} {% blocktranslate asvar tip with source=row.provenance %}Counted from: {{ source }}{% endblocktranslate %}{% include "stewardship/components/toggletip.html" with tip_id="provenance-"|add:row.label tip_text=tip %}</td>
 <td>{% if row.archive.family_rows_kept %}{% translate "Yes" %}{% else %}{% translate "No" %}{% endif %}</td>
 <td><time class="nowrap" datetime="{{ row.archive.imported_at|instant }}" data-local-instant data-compact>{{ row.archive.imported_at|instant }}</time>{% if row.imported_by %}<span class="cell-detail">{% translate "by" %} {% if row.imported_by.user_id %}{% actor_link row.imported_by %}{% else %}{{ row.imported_by.0 }}<wbr>{{ row.imported_by.1 }}{% endif %}</span>{% endif %}</td>
-{% table_actions name=row.label delete=row.remove_value confirm="past-campaign-remove" field="archive" verb="remove" %}
+{% table_actions name=row.label delete=row.remove_value confirm="past-campaign-remove" field="archive" verb="remove" post=removal_url %}
 </tr>{% endfor %}</tbody>
 </table>
 </div>
-</form>
 {% translate "Remove {name}?" as title_one %}{% translate "Remove {count} years?" as title_many %}{% translate "The year's figures and kept Family rows are deleted, and Campaign comparison stops showing the year. A record of the import (its year, file checksum, counts, and who removed it and when) is kept." as body %}{% translate "This cannot be undone, but the year's file can be imported again later." as caution %}{% translate "Remove" as accept %}
 {% include "stewardship/components/confirm-dialog.html" with dialog_id="past-campaign-remove" form_id="past-campaign-actions" fallback="past-campaigns-caption" title_one=title_one title_many=title_many body=body caution=caution accept=accept done_one=_("Removed {name}.") done_many=_("Removed {count} years.") %}
 {% else %}<p id="past-campaigns-caption" tabindex="-1">{% translate "No past campaigns are imported yet. Add a year's archive file below." %}</p>{% endif %}
@@ -48,7 +51,7 @@ download is unavailable now the button is too, with the reason beside it
 (ui-conventions, "Prerequisite gates").
 {% endcomment %}<section class="panel" aria-labelledby="campaign-archive-heading"><h2 id="campaign-archive-heading">{% translate "This campaign's archive" %}</h2>
 {% if archive.campaign_name %}<p>{% if archive.cutoff_date %}{% if archive.final %}{% if archive.cutoff_date == archive.end_date %}{% blocktranslate with campaign=archive.campaign_name day=archive.day|number date=archive.cutoff_date|parish_date %}A final archive of {{ campaign }}, through day {{ day }} ({{ date }}), its end date.{% endblocktranslate %}{% elif archive.cutoff_date > archive.end_date %}{# Responses entered after the close (#2298): the archive runs past the end date, to the newest one's day. #}{% blocktranslate with campaign=archive.campaign_name day=archive.day|number date=archive.cutoff_date|parish_date end=archive.end_date|parish_date %}A final archive of {{ campaign }}, through day {{ day }} ({{ date }}), the day of the newest response entered after the campaign closed on {{ end }}.{% endblocktranslate %}{% else %}{# Closed before its end date (Administrator decision, 2026-10-13, #1018): final at once, through the last full day. #}{% blocktranslate with campaign=archive.campaign_name day=archive.day|number date=archive.cutoff_date|parish_date end=archive.end_date|parish_date %}A final archive of {{ campaign }}, through day {{ day }} ({{ date }}), its last full day: the campaign was closed before its end date, {{ end }}.{% endblocktranslate %}{% endif %}{% else %}{% blocktranslate with campaign=archive.campaign_name day=archive.day|number date=archive.cutoff_date|parish_date %}A partial archive of {{ campaign }}, through day {{ day }} ({{ date }}), the last complete day; the campaign is still running.{% endblocktranslate %}{% endif %}{% if archive.file_name %} {% blocktranslate with name=archive.file_name %}The file is named {{ name }}.{% endblocktranslate %}{% endif %}{% else %}{{ archive.campaign_name }}{% endif %}</p>{% endif %}
-<form id="campaign-archive" method="post" action="{% url 'admin:past_campaign_archive' %}" data-export-in-place>{% csrf_token %}<input type="hidden" name="request_key" value="{{ request_key }}">
+<form id="campaign-archive" method="post" action="{% url 'admin:past_campaign_archive' %}" data-export-in-place data-pk-confirm="privileged">{% csrf_token %}<input type="hidden" name="request_key" value="{{ request_key }}">
 {% if archive.available %}{% button type="submit" %}{% translate "Download campaign archive" %}{% endbutton %}
 {% else %}{% button type="submit" enabled=False aria-describedby="campaign-archive-reason" %}{% translate "Download campaign archive" %}{% endbutton %}<p class="help" id="campaign-archive-reason">{% if archive.reason == "no_campaign" %}{% translate "Unavailable: there is no current campaign." %}{% elif archive.reason == "before_day_1" %}{% translate "Unavailable until the campaign's first day has ended." %}{% elif archive.reason == "closed_today" %}{% translate "Available tomorrow: the campaign closed today, and today's responses are not in a complete day yet." %}{% elif archive.reason == "late_today" %}{% translate "Available tomorrow: a response was entered today, after the campaign closed, and today's responses are not in a complete day yet." %}{% elif archive.reason == "no_response" %}{% translate "Unavailable: no Family has responded yet." %}{% elif archive.reason == "no_year" %}{% translate "Unavailable: this campaign's year can't be worked out." %} <a href="{% url 'admin:campaign_settings' %}">{% translate "Set the year label in Campaign settings" %}</a>{% else %}{% blocktranslate with day=archive.day|number %}Unavailable until the report's daily figures include every response through day {{ day }}. They are recalculated automatically after responses arrive.{% endblocktranslate %}{% endif %}</p>{% endif %}
 <p class="help reserve-lines-wrap export-status" id="campaign-archive-status" role="status" data-export-status></p></form></section>
