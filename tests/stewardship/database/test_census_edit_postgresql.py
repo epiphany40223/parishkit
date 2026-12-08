@@ -2,9 +2,11 @@
 
 Migration 0107 (``schema/migrations/0107_proposal_review_edit.sql``) widens
 0096's review guard so a review row may be an edited value or a cleared edit
-(ADM-09.04) instead of a decision. These tests run the service and the SQL
-guard as installed, the worklist's Edit value over HTTP, and the file's own
-DO block against 0096's guard body.
+(ADM-09.04) instead of a decision. These tests run the worklist's Edit
+(Accept with a value, #1683) through its service (``decide_census_changes``)
+and the SQL guard as installed, and the file's own DO block against 0096's
+guard body. The edit service the retired ``pk-admin census edit`` used,
+which kept the decision and could clear an edit alone, went with it (#2780).
 """
 
 import json
@@ -18,23 +20,17 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.census_review import (
+    BulkStale,
     InvalidEdit,
-    Unchanged,
-    edit_census_change,
+    decide_census_changes,
 )
 from parishkit.stewardship.responses.models import ProposalReview, ProposedChange
-from parishkit.stewardship.storage import StaleRecordError
 
 from .test_background_grants_postgresql import task_login
 from .test_census_resolution_postgresql import leader, prepared, resubmit
 from .test_census_review_postgresql import fresh, review
-from .test_publication_plans_postgresql import owner, ready  # noqa: F401
-from .test_publication_worker_postgresql import (  # noqa: F401 (fixture)
-    _replaced,
-    confirmed,
-    results,
-    run,
-)
+from .test_publication_plans_postgresql import owner
+from .test_publication_worker_postgresql import _replaced
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -44,26 +40,28 @@ ROUTE = "/admin/reports/census/"
 
 
 def edit(harness, actor, proposal, value, *, version=None, key=None, note=""):
-    """Edit (or, with ``value`` None, clear) through the service as web."""
+    """The worklist's Edit of one change with ``value``, through its service
+    on the web login. Returns the review row it recorded."""
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        return edit_census_change(
+        [recorded] = decide_census_changes(
             harness.service.store,
             actor,
-            proposal.pk,
-            expected_version=proposal.version if version is None else version,
+            "edit",
+            {proposal.pk: proposal.version if version is None else version},
+            note=note,
             request_key=key or uuid4(),
             value=value,
-            note=note,
         )
+        return recorded
 
 
-def test_an_edit_keeps_the_decision_and_the_familys_answer(response_service):
-    """Edit value records the value to publish, keeps the decision and the
-    Family's answer, advances the version and is audited; a repeated request
-    is one row, a rebound key is refused, and Clear edit removes it."""
+def test_an_edit_approves_and_keeps_the_familys_answer(response_service):
+    """Edit records the value to publish and approves, keeps the Family's
+    answer, advances the version and is audited; a repeated request is one
+    row and a rebound key is refused. A later decision keeps the edit, and
+    an Edit back to the Family's answer, compared as the census compares it
+    (its spacing aside), removes it."""
     harness, admin, _, _, name = prepared(response_service)
-    review(harness, admin, name, "approved")
-    name = fresh(name)
     key = uuid4()
     first = edit(harness, admin, name, "  Corrected ", key=key, note="Typo")
     again = edit(harness, admin, name, "  Corrected ", key=key, note="Typo")
@@ -83,34 +81,14 @@ def test_an_edit_keeps_the_decision_and_the_familys_answer(response_service):
     assert AuditEvent.objects.filter(
         event_type="census_change_updated", subject_id=first.pk
     ).exists()
-    cleared = edit(harness, admin, edited, None)
-    assert (cleared.admin_value_set, cleared.admin_value) == (False, None)
-    edited = fresh(name)
-    assert (edited.admin_value_set, edited.admin_value, edited.decision) == (
-        False,
-        None,
-        "approved",
-    )
     # A decision after an edit keeps the edit.
-    edit(harness, admin, edited, "Corrected")
-    review(harness, admin, fresh(name), "ignored")
+    review(harness, admin, edited, "ignored")
     assert (fresh(name).decision, fresh(name).admin_value) == ("ignored", "Corrected")
-
-
-def test_an_edit_equal_to_the_familys_answer_is_no_edit(response_service):
-    """The Family's own answer (compared as the census compares it) clears an
-    edit, and with no edit set it changes nothing."""
-    harness, admin, _, _, name = prepared(response_service)
-    with pytest.raises(Unchanged):
-        edit(harness, admin, name, " Requested ")
-    with pytest.raises(Unchanged):
-        edit(harness, admin, name, None)
-    edit(harness, admin, name, "Corrected")
-    with pytest.raises(Unchanged):
-        edit(harness, admin, fresh(name), "Corrected")
-    cleared = edit(harness, admin, fresh(name), "Requested")
-    assert cleared.admin_value_set is False
-    assert ProposalReview.objects.count() == 2
+    review(harness, admin, fresh(name), "unreviewed")
+    assert fresh(name).admin_value == "Corrected"
+    cleared = edit(harness, admin, fresh(name), " Requested ")
+    assert (cleared.admin_value_set, cleared.admin_value) == (False, None)
+    assert fresh(name).decision == "approved"
 
 
 @pytest.mark.parametrize(
@@ -128,48 +106,25 @@ def test_a_value_publication_would_refuse_is_refused(response_service, value):
 def test_leaders_stale_malformed_and_queued_edits_are_refused(response_service):
     """Staff edit as an Administrator does (#1683), a Ministry leader never;
     a stale version, an address given as one line and a queued change are
-    refused; a Conflict may be edited."""
+    refused. (Edit on a Conflict resolves it: test_census_conflict_postgresql.)"""
     harness, admin, staff, home, name = prepared(response_service)
     with pytest.raises(PermissionError):
         edit(harness, leader(harness, admin), name, "Corrected")
     edit(harness, staff, name, "Staff value")
     assert fresh(name).admin_value == "Staff value"
     name = fresh(name)
-    with pytest.raises(StaleRecordError):
+    with pytest.raises(BulkStale):
         edit(harness, admin, name, "Corrected", version=name.version + 1)
     with pytest.raises(ValueError):
         edit(harness, admin, home, "Corrected")
-    for execution, allowed in (("queued", False), ("conflict", True)):
-        owner(
-            "UPDATE stewardship_proposed_change SET execution=%s WHERE id=%s",
-            [execution, name.pk],
-        )
-        if allowed:
-            edit(harness, admin, fresh(name), "Corrected")
-            assert fresh(name).admin_value == "Corrected"
-        else:
-            with pytest.raises(ValueError):
-                edit(harness, admin, fresh(name), "Corrected")
-            with pytest.raises(
-                (IntegrityError, DatabaseError), match="current authority"
-            ):
-                forge(fresh(name), admin, '"Corrected"')
-
-
-def test_an_edit_after_confirmation_leaves_the_plan_stale(confirmed):  # noqa: F811
-    """An edit advances the version, so the confirmed plan no longer matches:
-    the worker writes nothing and the change stays approved and pending."""
-    state = confirmed
-    edit(state.harness, state.admin, state.first, "Edited")
-    assert run(state).invalidated == 1
-    assert state.gateway.writes == []
-    assert results(state.entity) == [("invalidated", "")]
-    first = fresh(state.first)
-    assert (first.execution, first.decision, first.admin_value) == (
-        "pending",
-        "approved",
-        "Edited",
+    owner(
+        "UPDATE stewardship_proposed_change SET execution='queued' WHERE id=%s",
+        [name.pk],
     )
+    with pytest.raises(ValueError):
+        edit(harness, admin, fresh(name), "Corrected")
+    with pytest.raises((IntegrityError, DatabaseError), match="current authority"):
+        forge(fresh(name), admin, '"Corrected"')
 
 
 def forge(proposal, actor, value, *, decision=None, value_set=True):

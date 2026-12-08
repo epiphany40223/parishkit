@@ -12,11 +12,16 @@ from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.pipeline import Action
 from parishkit.stewardship.reports.information import (
     InformationQuery,
     information_page,
 )
-from parishkit.stewardship.responses.information import update_information
+from parishkit.stewardship.responses.census_review import KeyRebound
+from parishkit.stewardship.responses.information import (
+    UndoNeedsNote,
+    decide_information,
+)
 from parishkit.stewardship.responses.models import (
     AdditionalInformationItem,
     AdditionalInformationRevision,
@@ -53,78 +58,49 @@ def search(browser, route, values, **extra):
 def test_followup_history_replay_confirmation_and_sql_pairing(
     live_response_service, google
 ):
-    """A shared live fixture proves durable editing and unchanged denial cases."""
+    """A shared live fixture proves durable decisions and unchanged denial
+    cases, through the worklist's decisions (``decide_information``)."""
     harness = live_response_service
     submission = respond(harness, "Please contact our household")
     browser, login = signed_in()
     assert login.status_code == 302
     actor = PortalUser.objects.get(email="admin@example.org").pk
     item = AdditionalInformationItem.objects.get(submission=submission)
-    intent = dict(
-        expected_version=item.version,
-        request_key=uuid4(),
-        follow_up_needed=True,
-        followed_up=True,
-        confirm_clear=False,
-        notes="Called the Family",
-    )
+
+    def decide(action, version, key, note=""):
+        """One worklist decision on the request at ``version``: its revision."""
+        [revision] = decide_information(
+            harness.service.store,
+            actor,
+            harness.campaign.pk,
+            action,
+            {item.pk: version},
+            note=note,
+            request_key=key,
+        )
+        return revision
+
+    key = uuid4()
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        first = update_information(harness.service.store, actor, item.pk, **intent)
-        assert (
-            update_information(harness.service.store, actor, item.pk, **intent).pk
-            == first.pk
-        )
+        first = decide(Action.ACCEPT, item.version, key, "Will call")
+        assert decide(Action.ACCEPT, item.version, key, "Will call").pk == first.pk
         item.refresh_from_db()
-        assert item.version == intent["expected_version"] + 1
-        assert item.follow_up_needed and item.followed_up_at == first.created_at
-        assert first.followed_up_by_id == actor
-        for changes, error in (
-            ({"notes": "Different replay"}, ValueError),
-            ({"request_key": uuid4()}, StaleRecordError),
-            (
-                {
-                    "expected_version": item.version,
-                    "request_key": uuid4(),
-                    "followed_up": False,
-                },
-                ValueError,
-            ),
-        ):
-            with pytest.raises(error):
-                update_information(
-                    harness.service.store, actor, item.pk, **(intent | changes)
-                )
-        second = update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            **(
-                intent
-                | {
-                    "expected_version": item.version,
-                    "request_key": uuid4(),
-                    "notes": "Added a note",
-                }
-            ),
-        )
-        assert (second.followed_up_at, second.followed_up_by_id) == (
-            first.followed_up_at,
-            actor,
-        )
+        assert item.version == first.expected_version + 1
+        assert item.follow_up_needed and item.followed_up_at is None
+        # A key bound to another decision, and a stale version, change nothing.
+        with pytest.raises(KeyRebound):
+            decide(Action.IGNORE, first.expected_version, key)
+        with pytest.raises(StaleRecordError):
+            decide(Action.HANDLED, first.expected_version, uuid4())
+        second = decide(Action.HANDLED, item.version, uuid4(), "Added a note")
+        assert second.followed_up_at is not None
+        assert second.followed_up_by_id == actor
         item.refresh_from_db()
-        final = update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            **(
-                intent
-                | {
-                    "expected_version": item.version,
-                    "request_key": uuid4(),
-                    "followed_up": False,
-                    "confirm_clear": True,
-                }
-            ),
+        # Undoing Handled needs a new note (#1840).
+        with pytest.raises(UndoNeedsNote):
+            decide(Action.BACK_TO_REVIEW, item.version, uuid4())
+        final = decide(
+            Action.BACK_TO_REVIEW, item.version, uuid4(), "Called the Family"
         )
         item.refresh_from_db()
         assert final.followed_up_at is None and final.followed_up_by_id is None
@@ -179,7 +155,7 @@ def test_followup_history_replay_confirmation_and_sql_pairing(
             )
     assert AdditionalInformationRevision.objects.count() == 3
     first.refresh_from_db()
-    assert first.notes == "Called the Family" and first.followed_up_at is not None
+    assert first.notes == "Will call" and first.followed_up_at is None
     events = AuditEvent.objects.filter(event_type="information_updated")
     assert events.count() == 3
     assert "Called the Family" not in str(
@@ -203,27 +179,28 @@ def test_competing_staff_edits_and_family_replacement(live_response_service, goo
     actor = PortalUser.objects.get(email="admin@example.org").pk
     item = AdditionalInformationItem.objects.get()
     start = Barrier(2)
-    intent = dict(
-        expected_version=item.version,
-        follow_up_needed=True,
-        followed_up=False,
-        confirm_clear=False,
-    )
+
+    def accept(note, version=item.version):
+        """The worklist's Accept with ``note``: the revision's id, or None
+        when another writer moved the request first."""
+        [revision] = decide_information(
+            harness.service.store,
+            actor,
+            harness.campaign.pk,
+            Action.ACCEPT,
+            {item.pk: version},
+            note=note,
+            request_key=uuid4(),
+        )
+        return revision.pk
 
     def edit(note):
-        """Each competing edit has its own actual web-role database connection."""
+        """Each competing Accept has its own actual web-role database connection."""
         try:
             connection.ensure_connection()
             start.wait(timeout=10)
             try:
-                return update_information(
-                    harness.service.store,
-                    actor,
-                    item.pk,
-                    request_key=uuid4(),
-                    notes=note,
-                    **intent,
-                ).pk
+                return accept(note)
             except StaleRecordError:
                 return None
         finally:
@@ -246,14 +223,7 @@ def test_competing_staff_edits_and_family_replacement(live_response_service, goo
     submit(harness, form, answers)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         with pytest.raises(StaleRecordError):
-            update_information(
-                harness.service.store,
-                actor,
-                item.pk,
-                **(intent | {"expected_version": stale_version}),
-                request_key=uuid4(),
-                notes="Stale form",
-            )
+            accept("Stale form", stale_version)
         current = information_page(harness.campaign.pk, InformationQuery())
         history = information_page(
             harness.campaign.pk, InformationQuery(disposition="all")

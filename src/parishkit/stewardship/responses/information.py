@@ -1,14 +1,11 @@
 """Authorized Staff follow-up changes, never edits to a Family's submitted text.
 
-Two writers share one revision history (``AdditionalInformationRevision``):
-
-- ``decide_information`` records the Additional information worklist's
-  decisions (#1685): Accept, Ignore, Back to review and Handled, on one
-  request or in bulk, all or none.
-- ``update_information`` was the retired ``pk-admin followup
-  information-update``'s Save of the follow-up flags and notes (#2780),
-  whose revision's review decision follows the flags (``flag_decision``);
-  tests still record revisions through it.
+``decide_information`` records the Additional information worklist's
+decisions (#1685) in the revision history (``AdditionalInformationRevision``):
+Accept, Ignore, Back to review and Handled, on one request or in bulk, all
+or none. The retired ``pk-admin followup information-update``'s Save of the
+follow-up flags and notes went with it (#2780); its revisions stay in that
+history.
 
 Every revision states its review decision; the stage is derived from it and
 the flags (``information_stage``), never stored. SQL checks the same
@@ -37,7 +34,6 @@ from parishkit.stewardship.pipeline import (
 from parishkit.stewardship.reports.export_services import admit_campaign
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.content import bounded_text
-from parishkit.stewardship.web.contracts import check_version
 
 from .census_review import KeyRebound, bulk_key_for
 from .models import AdditionalInformationItem, AdditionalInformationRevision
@@ -67,22 +63,11 @@ MAX_NOTE = 2000
 MAX_BULK = 100
 
 
-class ClearUnconfirmed(ValueError):
-    """Clearing a completed follow-up without ticking its confirmation.
-
-    The item page shows this refusal at the confirmation box (#1332); it
-    is a ``ValueError``, so any other caller still refuses it as before.
-    It is raised only after the version check, under the item's lock, so
-    the submitted version was current when it was refused.
-    """
-
-
 class UndoNeedsNote(NoteRequired):
     """A Handled request (or answer) left Handled with no note; nothing was saved.
 
     Undoing a terminal step needs a reason (review pipeline spec, "Undoing
-    a terminal stage", #1840), on the worklist and through
-    ``update_information`` alike; the revision guard refuses it too.
+    a terminal stage", #1840); the revision guard refuses it too.
     Reopening an Ignored item takes an optional note (#1889), so this is
     the only missing note refused.
     """
@@ -121,21 +106,6 @@ def information_stage(item, latest):
         followed_up=item.followed_up_at is not None,
         staff_ignored=staff_ignored(latest),
     )
-
-
-def flag_decision(item, latest, *, follow_up_needed, followed_up):
-    """The review decision a follow-up flags Save records (``update_information``).
-
-    Needed or completed is Accepted. Neither keeps a To review or Ignored
-    request as it was, so a notes-only Save never decides it; clearing a To
-    handle or Handled request sends it back to review, so the command line
-    never ignores a request on its own.
-    """
-    if follow_up_needed or followed_up:
-        return "accepted"
-    if item.follow_up_needed or item.followed_up_at is not None:
-        return "none"
-    return "ignored" if staff_ignored(latest) else "none"
 
 
 def new_note(notes, latest):
@@ -198,81 +168,6 @@ def authorize_information(store, actor_id):
     if not allows(principal, Capability.ADDITIONAL_FOLLOWUP):
         raise PermissionError("Additional-information access is unavailable.")
     return principal
-
-
-def update_information(
-    store,
-    actor_id,
-    item_id,
-    *,
-    expected_version,
-    request_key,
-    follow_up_needed,
-    followed_up,
-    confirm_clear,
-    notes,
-):
-    """Append one replay-safe revision and projection under the shared work order.
-
-    SQL independently checks ownership, replay uniqueness and the paired history/
-    projection/audit. It stamps completion time and retains its original actor
-    when a later Staff member only changes notes or the needed checkbox.
-    """
-    if (
-        any(not isinstance(value, UUID) for value in (actor_id, item_id, request_key))
-        or type(expected_version) is not int
-        or not 1 <= expected_version < 2**63 - 1
-        or any(
-            type(value) is not bool
-            for value in (follow_up_needed, followed_up, confirm_clear)
-        )
-        or not isinstance(notes, str)
-        or len(notes) > 5000
-    ):
-        raise ValueError("Invalid additional-information change.")
-    bounded_text(notes)
-    intent = dict(
-        item_id=item_id,
-        expected_version=expected_version,
-        follow_up_needed=follow_up_needed,
-        followed_up=followed_up,
-        confirm_clear=confirm_clear,
-        notes=notes,
-    )
-    with work_transaction():
-        authorize_information(store, actor_id)
-        item = (
-            AdditionalInformationItem.objects.select_for_update(of=("self",))
-            .select_related("submission")
-            .get(pk=item_id)
-        )
-        admit_campaign(item.submission.campaign_id, mutating=True)
-        previous = AdditionalInformationRevision.objects.filter(
-            actor_id=actor_id, request_key=request_key
-        ).first()
-        if previous is not None:
-            if any(
-                getattr(previous, field) != value for field, value in intent.items()
-            ):
-                raise ValueError("This request key is already bound.")
-            return previous
-        check_version(item, expected_version)
-        if item.followed_up_at is not None and not followed_up and not confirm_clear:
-            raise ClearUnconfirmed("Confirm clearing the completed follow-up.")
-        latest = latest_revision(item_id)
-        if (
-            item.followed_up_at is not None
-            and not followed_up
-            and not new_note(notes, latest)
-        ):
-            # Clearing a completed follow-up undoes Handled, which needs a
-            # reason however it is recorded (#1840).
-            raise UndoNeedsNote("Undoing a handled request needs a note.")
-        # An Ignored request leaves Ignored with an optional note (#1889).
-        decision = flag_decision(
-            item, latest, follow_up_needed=follow_up_needed, followed_up=followed_up
-        )
-        return _write(item, actor_id, request_key, intent, decision)
 
 
 def _write(item, actor_id, request_key, intent, decision):

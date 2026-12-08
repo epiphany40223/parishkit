@@ -32,13 +32,11 @@ from parishkit.stewardship.reports.ministry_followup import (
 )
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.workflows.followup import (
-    BulkStale,
     FollowupRefusal,
     MemberNotInSource,
     WorkflowChange,
     _system,
     _targets,
-    apply_bulk_outcome,
     outcomes_for,
     update_request,
 )
@@ -1390,109 +1388,57 @@ def test_users_read_through_the_actor_and_domain_rules_grant_nothing(
         )
 
 
-def bulk(harness, actor, versions, action, outcome, *, key=None, **contact):
-    """Apply one bulk outcome under the real web database role (#1131)."""
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        return apply_bulk_outcome(
-            harness.service.store,
-            actor,
-            versions,
-            action=action,
-            outcome=outcome,
-            bulk_key=key or uuid4(),
-            change=WorkflowChange(state="new", outcome=None, notes="", **contact),
-        )
-
-
-def test_bulk_outcome_is_all_or_none_with_one_revision_per_request(
+def test_a_bulk_decision_keeps_each_request_s_notes_and_marks_its_history(
     response_service, google
 ):
-    """A bulk outcome writes each request's own revision, projection and
-    audit event under one correlation id, plus one bulk event; a request of
-    the other kind, a stale version or another Ministry's request refuses
-    the whole batch and saves nothing (#1131)."""
+    """The worklist's bulk Ignore (the path that replaced the retired bulk
+    outcome, #2780) writes each request's own revision, with its earlier
+    notes carried forward, under one correlation id with one bulk event
+    counting them; another Ministry's leader is refused the whole batch,
+    which saves nothing; the request page marks the bulk revision."""
+    from .test_ministry_review_postgresql import decide
+
     harness = setup(response_service)
-    _, head, _, _ = leader(harness, google)
+    staff = actor(harness, {"staff"}, ())
+    pantry = actor(harness, {"ministry_leader"}, (9,))
     admin = user("admin@example.org").pk
     join, leave = requests()
-    # Notes recorded before carry forward on the bulk revision.
     edit(harness, admin, join, notes="PRIVATE-NOTE keep me")
     join.refresh_from_db()
-    assert (join.version, leave.version) == (2, 1)
-    both = {join.pk: 2, leave.pk: 1}
-    # Each bulk outcome is for one kind of request (Administrator,
-    # 2026-10-13), declined included: a batch mixing kinds is refused,
-    # naming the request of the other kind.
-    for action, outcome, wrong in (
-        ("join", "joined", leave),
-        ("join", "declined", leave),
-        ("leave", "leave_confirmed", join),
-        ("leave", "declined", join),
-    ):
-        with pytest.raises(FollowupRefusal) as refused:
-            bulk(harness, admin, both, action, outcome)
-        assert refused.value.code == "outcome_kind"
-        assert refused.value.details["request_id"] == wrong.pk
-        assert refused.value.details["kind"] == action
-    # A pairing that is not a bulk action is malformed.
-    with pytest.raises(ValueError):
-        bulk(harness, admin, {leave.pk: 1}, "leave", "joined")
-    # One stale version refuses the batch, naming that request.
-    with pytest.raises(BulkStale) as stale:
-        bulk(harness, admin, {join.pk: 1}, "join", "declined")
-    assert stale.value.request_id == join.pk
     # A leader of Ministry 9 cannot reach Ministry 4's request, even mixed
     # with one of their own.
     with pytest.raises(PermissionError):
-        bulk(harness, head, both, "join", "declined")
-    with pytest.raises(PermissionError):
-        bulk(harness, head, {join.pk: 2, uuid4(): 1}, "join", "declined")
+        decide(harness, pantry, "ignore", join, leave)
     assert MinistryWorkflowRevision.objects.count() == 1
     assert not AuditEvent.objects.filter(
         event_type="ministry_followup_bulk_applied"
     ).exists()
-    called, key = database_now() - timedelta(hours=1), uuid4()
-    contact = dict(contact_channel="phone", contact_at=called, contact_notes="Hi")
-    (declined,) = bulk(
-        harness, admin, {join.pk: 2}, "join", "declined", key=key, **contact
+    decide(harness, staff, "ignore", join, leave)
+    assert (
+        (join.state, join.outcome)
+        == (leave.state, leave.outcome)
+        == (
+            "resolved",
+            "declined",
+        )
     )
-    (stayed,) = bulk(harness, admin, {leave.pk: 1}, "leave", "declined", **contact)
-    join.refresh_from_db()
-    leave.refresh_from_db()
-    assert (join.state, join.outcome, join.version) == ("resolved", "declined", 3)
-    assert (leave.state, leave.outcome, leave.version) == ("resolved", "declined", 2)
-    assert join.resolved_at is not None and leave.resolved_at is not None
-    assert declined.notes == "PRIVATE-NOTE keep me"
-    assert stayed.notes == ""
-    for revision in (declined, stayed):
-        assert (revision.contact_channel, revision.contact_at) == ("phone", called)
-        assert revision.contact_notes == "Hi"
-    # Each action's revisions and events share that action's correlation id.
-    assert declined.correlation_id != stayed.correlation_id
+    declined = MinistryWorkflowRevision.objects.filter(request=join).latest(
+        "expected_version"
+    )
+    stayed = MinistryWorkflowRevision.objects.get(request=leave)
+    assert declined.notes == "PRIVATE-NOTE keep me" and stayed.notes == ""
+    assert declined.correlation_id == stayed.correlation_id
     events = AuditEvent.objects.filter(correlation_id=declined.correlation_id)
     assert sorted(events.values_list("event_type", flat=True)) == [
         "ministry_followup_bulk_applied",
         "ministry_request_updated",
+        "ministry_request_updated",
     ]
     summary = AuditContext.objects.get(
-        event__event_type="ministry_followup_bulk_applied",
-        event__correlation_id=declined.correlation_id,
+        event__event_type="ministry_followup_bulk_applied"
     )
-    assert summary.context == {"outcome": "changed", "count": 1, "matching_count": 1}
+    assert summary.context == {"outcome": "changed", "count": 2, "matching_count": 2}
     assert summary.event.subject_id == harness.campaign.pk
-    # Posting the same action again replays it: same revision, no new event.
-    (again,) = bulk(
-        harness, admin, {join.pk: 2}, "join", "declined", key=key, **contact
-    )
-    assert again.pk == declined.pk
-    assert MinistryWorkflowRevision.objects.count() == 3
-    assert (
-        AuditEvent.objects.filter(event_type="ministry_followup_bulk_applied").count()
-        == 2
-    )
-    # Closed requests take no further bulk outcome.
-    with pytest.raises(BulkStale):
-        bulk(harness, admin, {join.pk: 3}, "join", "declined")
     # The request page's history marks the bulk revision, not the single edit.
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         rows, _ = followup_history(join.pk, 1)
@@ -1609,9 +1555,13 @@ def test_requests_for_members_no_longer_in_parishsoft_leave_leaders_work(
         with pytest.raises(MemberNotInSource) as refused:
             edit(harness, actor_id, join)
         assert refused.value.request_id == join.pk
-    with pytest.raises(MemberNotInSource) as refused:
-        bulk(harness, admin, {join.pk: 1}, "join", "joined")
-    assert refused.value.request_id == join.pk
+    # The worklist's bulk Accept is refused as stale, saving nothing.
+    from parishkit.stewardship.web.review_worklist import StaleDecision
+
+    from .test_ministry_review_postgresql import decide
+
+    with pytest.raises(StaleDecision):
+        decide(harness, actor(harness, {"staff"}, ()), "accept", join, leave)
     # Nothing was deleted, cancelled, resolved or written.
     assert MinistryWorkflowRevision.objects.count() == 0
     assert sorted(

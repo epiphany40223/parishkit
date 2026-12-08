@@ -17,7 +17,10 @@ order, #1890: until then, on a To review one it accepted and marked in one
 step), and Back to review of a terminal step (``reopened``, #1840,
 below); its Ignore and other Back to review are reviews (``census_review``).
 The ``ignored`` action, and ``reopened`` of an Ignore, were the retired
-``pk-admin census resolve``'s (#2780), and stay only as its tests' setup.
+``pk-admin census resolve``'s and went with it (#2780); SQL still admits
+those rows, and older history holds them. ``allowed`` and ``capability``
+still word them for ``pk-admin export census``'s row actions until that
+command goes.
 
 A change a refresh found Entered incorrectly (#1689) may be marked
 ``entered`` again (#1737), Staff's as well as an Administrator's, while its
@@ -49,15 +52,11 @@ one gains one (``schema/migrations/0139_new_member_id_correction.sql``,
 provisional).
 """
 
-from uuid import UUID
-
 from django.db.models import F, Q
 
-from parishkit.stewardship.accounts.policy import Capability, allows, current_principal
-from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.accounts.policy import Capability
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
-from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.pipeline import (
     NoteRequired,
     Stage,
@@ -67,12 +66,9 @@ from parishkit.stewardship.pipeline import (
     undo_needs_note,
     undo_stage,
 )
-from parishkit.stewardship.reports.export_services import admit_campaign
-from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import check_version
 
 from .models import (
-    RESOLUTION_ACTIONS,
     ProposalResolution,
     ProposedChange,
     standing_additions,
@@ -331,18 +327,6 @@ def undo_decision(proposal):
     return "unreviewed" if stage is Stage.TO_REVIEW else "approved"
 
 
-def _valid(action, note):
-    """Whether ``action`` and ``note`` make a resolution.
-
-    The note is optional here: only undoing a terminal step needs one, which
-    ``record_resolution`` checks on the locked change; undoing an Ignore
-    takes an optional note (#1889), as SQL does.
-    """
-    return (
-        action in RESOLUTION_ACTIONS and isinstance(note, str) and len(note) <= MAX_NOTE
-    )
-
-
 def record_resolution(
     proposal,
     actor_id,
@@ -448,49 +432,3 @@ def record_resolution(
         },
     )
     return resolution
-
-
-def resolve_census_change(
-    store, actor_id, proposal_id, *, expected_version, request_key, action, note
-):
-    """Record one resolution and its result, replay-safe, under the work order.
-
-    See ``record_resolution`` for replays and stale versions.
-    """
-    if (
-        any(
-            not isinstance(value, UUID)
-            for value in (actor_id, proposal_id, request_key)
-        )
-        or type(expected_version) is not int
-        or not 1 <= expected_version < 2**63 - 1
-        or not _valid(action, note)
-    ):
-        raise ValueError("Invalid census change resolution.")
-    bounded_text(note)
-    with work_transaction():
-        principal = current_principal(store, actor_id)
-        if not allows(principal, capability(action)):
-            raise PermissionError("Census change resolution is unavailable.")
-        proposal = (
-            ProposedChange.objects.select_for_update(of=("self",))
-            .select_related("submission")
-            .get(pk=proposal_id, submission__mode="live")
-        )
-        # Reopening an Ignore is the Administrator's; undoing a terminal
-        # step is Staff's too (#1840), which the change's state decides.
-        if not allows(principal, capability(action, proposal)):
-            raise PermissionError("Census change resolution is unavailable.")
-        admit_campaign(proposal.submission.campaign_id, mutating=True)
-        system = SystemConfiguration.objects.select_related(
-            "active_configuration__parish"
-        ).get()
-        return record_resolution(
-            proposal,
-            actor_id,
-            expected_version,
-            request_key,
-            action,
-            note,
-            system.active_configuration.parish.pk,
-        )

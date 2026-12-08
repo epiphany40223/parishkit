@@ -386,21 +386,22 @@ def test_closed_receipt_and_report_skips_are_durable_not_provider_acceptance(
             ).values_list("slot", flat=True)
         )
         assert_current_resolution(resolved, current=True)
-        # Staff workflow edits must not resurrect a resolved report obligation.
-        from parishkit.stewardship.responses.information import update_information
+        # Staff workflow edits must not resurrect a resolved report obligation:
+        # the Family's current request (the later one, when it answered
+        # again) is accepted and handled on the worklist.
+        from .response_builders import follow_up
 
-        original_item.refresh_from_db()
+        current = AdditionalInformationItem.objects.exclude(
+            disposition="superseded"
+        ).get()
+        assert (current.pk == original_item.pk) is not later_response
         with web_login():
-            update_information(
+            follow_up(
                 item.arguments[1].store,
                 item.arguments[0].portal_session.principal_id,
-                original_item.pk,
-                expected_version=original_item.version,
-                request_key=uuid4(),
-                follow_up_needed=True,
-                followed_up=True,
-                confirm_clear=False,
-                notes="Staff completed the contact after the report was resolved.",
+                current,
+                done=True,
+                note="Staff completed the contact after the report was resolved.",
             )
         assert_current_resolution(resolved, current=True)
         # A new revision's sends never include the skipped slot again.

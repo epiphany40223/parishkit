@@ -32,11 +32,11 @@ from parishkit.stewardship.reports.information_documents import (
     information_document,
 )
 from parishkit.stewardship.reports.information_exports import create_information_export
-from parishkit.stewardship.responses.information import update_information
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
 from ..export_urls import export_action
 from .auth_builders import signed_in
+from .response_builders import follow_up
 from .test_background_grants_postgresql import task_login
 from .test_export_views_postgresql import post, restricted_download_pool
 from .test_information_followup_postgresql import search
@@ -120,16 +120,8 @@ def test_information_capture_freezes_full_text_and_history(live_response_service
         request_key=uuid4(),
     )
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        revision = update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            expected_version=item.version,
-            request_key=uuid4(),
-            follow_up_needed=True,
-            followed_up=False,
-            confirm_clear=False,
-            notes="First complete note",
+        revision = follow_up(
+            harness.service.store, actor, item, note="First complete note"
         )
         report = information_page(harness.campaign.pk, values["query"])
         request = create_information_export(harness.service.store, actor, **values)
@@ -152,16 +144,8 @@ def test_information_capture_freezes_full_text_and_history(live_response_service
             create_information_export(
                 harness.service.store, actor, **(values | {"history": False})
             )
-        update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            expected_version=revision.expected_version + 1,
-            request_key=uuid4(),
-            follow_up_needed=True,
-            followed_up=True,
-            confirm_clear=False,
-            notes="New note after capture",
+        follow_up(
+            harness.service.store, actor, item, done=True, note="New note after capture"
         )
         snapshot.refresh_from_db()
         assert snapshot.document["rows"][0] == row

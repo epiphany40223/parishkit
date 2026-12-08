@@ -2,8 +2,13 @@
 
 Migration 0060 (``schema/migrations/0060_census_resolution.sql``) adds the
 resolution history and lets the web login apply exactly what a resolution
-row records. These tests run the service and the SQL guards as installed,
-and check the file's own DO block against the guard's previous body.
+row records. These tests run the worklist's Entered by hand, Ignore and
+Back to review through its service (``decide_census_changes``) and the SQL
+guards as installed, and check the file's own DO block against the guard's
+previous body. The resolution service the retired ``pk-admin census
+resolve`` used, whose Ignore and reopening of an Ignore were resolutions
+rather than reviews, went with it (#2780); the guard still admits those
+rows, as the forged ones below show.
 """
 
 import re
@@ -16,10 +21,11 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.responses.census_resolution import resolve_census_change
-from parishkit.stewardship.responses.census_review import decide_census_changes
+from parishkit.stewardship.responses.census_review import (
+    BulkStale,
+    decide_census_changes,
+)
 from parishkit.stewardship.responses.models import ProposalResolution, ProposedChange
-from parishkit.stewardship.storage import StaleRecordError
 
 from ..policy_factory import address as rule
 from .campaign_builders import change
@@ -76,42 +82,47 @@ def leader(harness, admin):
     return user("leader@example.org").pk
 
 
+# The worklist action for each step these tests take.
+ACTIONS = {
+    "entered": "entered_by_hand",
+    "ignored": "ignore",
+    "reopened": "back_to_review",
+}
+
+
 def resolve(
     harness, actor, proposal, action, *, version=None, key=None, note="", accept=True
 ):
-    """Resolve through the service on the restricted web login.
+    """Take one worklist step on ``proposal`` through its service on the
+    restricted web login; returns the row it recorded.
 
     Entered by hand follows an Accept (strict phase order, #1890: the old
     one-step mark of a To review change is refused), so an ``entered`` with
-    no ``version`` first accepts a change still To review through the
-    review service, as Staff now do, unless ``accept`` is False. ``proposal``
-    is refreshed from the database then.
+    no ``version`` first accepts a change still To review, as Staff now do,
+    unless ``accept`` is False. ``proposal`` is refreshed from the database
+    then. Ignore and Back to review of an open change record reviews.
     """
     stored = ProposedChange.objects.get(pk=proposal.pk)
     waiting = (stored.decision, stored.execution) == ("unreviewed", "pending")
     if action == "entered" and version is None and accept and waiting:
-        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            decide_census_changes(
-                harness.service.store,
-                actor,
-                "accept",
-                {stored.pk: stored.version},
-                note="",
-                request_key=uuid4(),
-                bulk=False,
-                value=None,
-            )
+        decide_one(harness, actor, stored, "accept", stored.version, uuid4(), "")
         proposal.refresh_from_db()
+    expected = proposal.version if version is None else version
+    return decide_one(harness, actor, proposal, ACTIONS[action], expected, key, note)
+
+
+def decide_one(harness, actor, proposal, action, version, key, note):
+    """One worklist decision on one change through its service, as web."""
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        return resolve_census_change(
+        [recorded] = decide_census_changes(
             harness.service.store,
             actor,
-            proposal.pk,
-            expected_version=proposal.version if version is None else version,
-            request_key=key or uuid4(),
-            action=action,
+            action,
+            {proposal.pk: version},
             note=note,
+            request_key=key or uuid4(),
         )
+        return recorded
 
 
 def test_staff_enter_a_by_hand_change_with_history_and_audit(response_service):
@@ -143,30 +154,13 @@ def test_staff_enter_a_by_hand_change_with_history_and_audit(response_service):
             resolve(harness, staff, home, action)
 
 
-def test_ignore_and_an_administrators_reopen(response_service):
-    """Staff may ignore; only an Administrator reopens, back to unreviewed."""
-    harness, admin, staff, home, _ = prepared(response_service)
-    resolve(harness, staff, home, "ignored", note="Duplicate")
-    home.refresh_from_db()
-    assert home.decision == "ignored" and home.execution == "pending"
-    with pytest.raises(PermissionError):
-        resolve(harness, staff, home, "reopened", note="Staff cannot")
-    resolve(harness, admin, home, "reopened", note="Not a duplicate")
-    home.refresh_from_db()
-    assert home.decision == "unreviewed"
-    assert [row.action for row in home.resolutions.order_by("expected_version")] == [
-        "ignored",
-        "reopened",
-    ]
-
-
 def test_service_refuses_automatic_stale_and_rebound_requests(response_service):
     """An automatic change is the Administrator's to publish, a stale version
     is refused, and a request key cannot be reused for another intent."""
     harness, admin, staff, home, name = prepared(response_service)
     with pytest.raises(ValueError):
         resolve(harness, admin, name, "entered")
-    with pytest.raises(StaleRecordError):
+    with pytest.raises(BulkStale):
         resolve(harness, staff, home, "entered", version=home.version + 1)
     key = uuid4()
     resolve(harness, staff, home, "ignored", key=key)
@@ -241,7 +235,7 @@ def test_web_cannot_change_a_decision_without_a_resolution(response_service):
 def test_resolution_history_is_immutable(response_service):
     """A recorded resolution can never be changed or removed."""
     harness, _, staff, home, _ = prepared(response_service)
-    resolution = resolve(harness, staff, home, "ignored", note="Duplicate")
+    resolution = resolve(harness, staff, home, "entered", note="Typed it in")
     for statement in (
         "UPDATE stewardship_proposal_resolution SET note='rewritten' WHERE id=%s",
         "DELETE FROM stewardship_proposal_resolution WHERE id=%s",
@@ -461,8 +455,8 @@ def test_testing_responses_take_no_resolution(response_service):
 
 
 def test_reopen_takes_an_optional_note(response_service):
-    """Undoing an Ignore takes an optional note (#1889), in SQL and in the
-    service; a blank one is no note."""
+    """Undoing an Ignore takes an optional note (#1889), in SQL and on the
+    worklist (a review there); a blank one is no note."""
 
     class Admitted(Exception):
         """Rolls back a resolution the guard admitted."""

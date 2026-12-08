@@ -9,7 +9,6 @@ view the page always had.
 """
 
 from dataclasses import asdict
-from uuid import uuid4
 
 import pytest
 from django.db import connection, transaction
@@ -29,12 +28,11 @@ from parishkit.stewardship.reports.hub_streams import (
     read_hub_other,
     read_member_ministry,
 )
-from parishkit.stewardship.responses.information import update_information
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
 from ..test_financial_answers import CHECK, OPTIONS, OTHER
 from .auth_builders import signed_in
-from .response_builders import activate_response_service
+from .response_builders import activate_response_service, follow_up
 from .test_background_grants_postgresql import task_login
 from .test_financial_report_postgresql import pledge
 from .test_financial_source_postgresql import financial_source
@@ -282,24 +280,15 @@ def test_the_last_tab_follows_the_answers_and_the_follow_up(
         ("Cannot attend Mass or prayer services", "Yes", "To review"),
         ("Additional information", "Please call about the choir", "To review"),
     ]
-    # Staff mark follow-up needed, then completed, through the real service.
+    # Staff Accept the request, then mark it Handled, through the worklist's
+    # service.
     client, login = signed_in()
     assert login.status_code == 302
     actor = PortalUser.objects.get(email="admin@example.org").pk
     for needed, done, stage in ((True, False, "To handle"), (True, True, "Handled")):
         item.refresh_from_db()
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            update_information(
-                harness.service.store,
-                actor,
-                item.pk,
-                expected_version=item.version,
-                follow_up_needed=needed,
-                followed_up=done,
-                confirm_clear=False,
-                request_key=uuid4(),
-                notes="",
-            )
+            follow_up(harness.service.store, actor, item, needed=needed, done=done)
         tab, _ = as_web(*read, ministry=False, information=True)
         assert tab.subject.changed[-1].stage_label == stage
     # The Family answers again with no text: the item is withdrawn, so the

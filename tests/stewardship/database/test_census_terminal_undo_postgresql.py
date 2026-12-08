@@ -22,10 +22,7 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Decision, Stage
-from parishkit.stewardship.responses.census_resolution import (
-    NoteRequired,
-    resolve_census_change,
-)
+from parishkit.stewardship.responses.census_resolution import NoteRequired
 from parishkit.stewardship.responses.models import ProposalResolution, ProposedChange
 from parishkit.stewardship.responses.publication_models import PublicationField
 
@@ -310,19 +307,8 @@ def test_a_leader_a_stale_version_and_a_run_in_flight_are_refused(response_servi
     head = leader(harness, admin)
     mark(harness, staff, [rows["prefix"]])
     marked = fresh(rows["prefix"])
-    with (
-        pytest.raises(PermissionError),
-        task_login(ServiceRole.WEB, exact=True, reconnect=True),
-    ):
-        resolve_census_change(
-            harness.service.store,
-            head,
-            marked.pk,
-            expected_version=marked.version,
-            request_key=uuid4(),
-            action="reopened",
-            note="A leader",
-        )
+    with pytest.raises(PermissionError):
+        decide(harness, head, [marked], "back_to_review", note="A leader")
     with pytest.raises((IntegrityError, DatabaseError), match="lacks current"):
         forge(marked, head)
     with pytest.raises(BulkStale):

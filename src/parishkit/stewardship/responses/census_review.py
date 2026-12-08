@@ -6,11 +6,12 @@ plans only changes someone accepted (``responses/publication.py``); a By hand
 change, once accepted, is entered by hand (``census_resolution``). Since the
 review pipeline (#1683) Staff and Administrators review every census change
 the worklist lists, By hand ones too, and only an Administrator publishes.
-Here a reviewer records **Approve** (the worklist's Accept), **Ignore** or
-**Back to To review** on one change, with an optional note (sending an
-ignored change back to review included, #1889). Each is one immutable
-``ProposalReview`` row (who, when, the note and the resulting review state)
-plus the proposal's new decision, written under the shared work order. SQL
+Here a reviewer records the worklist's **Accept**, **Ignore** or **Back to
+review** on one change or several (``decide_census_changes``), with an
+optional note (sending an ignored change back to review included, #1889).
+Each is one immutable ``ProposalReview`` row (who, when, the note and the
+resulting review state) plus the proposal's new decision, written under
+the shared work order. SQL
 independently checks the actor, the campaign, the version, the starting
 state and the pairing with the proposal and the audit event
 (``schema/migrations/0096_proposal_review.sql``), so a forged or stale
@@ -20,31 +21,28 @@ Every review advances the proposal's version, so a publication plan that
 included the change no longer matches once it is reviewed again
 (``publication_plans.matches_confirmed`` and the confirmation guard).
 
-A reviewer may also give several changes one decision at once
-(``review_census_changes``): each is reviewed exactly as one is, all or
-none, under one work order.
+Several changes given one decision at once are each reviewed exactly as
+one is, all or none, under one work order.
 
-A reviewer may also edit the value carried forward for one change, or clear
-that edit (``edit_census_change``, ADM-09.04): the same kind of review row,
-which keeps the decision and changes only the edit fields
-(``schema/migrations/0107_proposal_review_edit.sql``). The worklist's Edit
-is Accept with a value: one review row that approves and edits together
-(``decide_census_changes``, ``schema/migrations/0128_census_pipeline_review.sql``).
-The Family's answer is never changed. An edit is per change only, never in
-bulk.
+The worklist's Edit records the value carried forward for one change
+(ADM-09.04): Accept with a value, one review row that approves and edits
+together (``schema/migrations/0107_proposal_review_edit.sql``,
+``schema/migrations/0128_census_pipeline_review.sql``). The Family's answer
+is never changed. An edit is per change only, never in bulk.
 
-On a Conflict (ParishSoft changed after the Family answered), a reviewer
-may choose "Use the Family's value anyway" (the worklist's Accept or Edit on
-a Conflict, one by one or, for Accept, in bulk: each row is resolved
-against its own current ParishSoft value, #1683)
-(``resolve_census_conflict``, ADM-09.03): a review row that accepts
-ParishSoft's current value as the base publication merges against, approves
-the change and moves it from conflict to pending
+On a Conflict (ParishSoft changed after the Family answered), the
+worklist's Accept or Edit is "Use the Family's value anyway" (ADM-09.03),
+one by one or, for Accept, in bulk, each row resolved against its own
+current ParishSoft value (#1683): a review row that accepts ParishSoft's
+current value as the base publication merges against, approves the change
+and moves it from conflict to pending
 (``schema/migrations/0108_conflict_resolution.sql``; ``accepted_base``).
-The Family's baseline is never changed. ``resolve_census_conflict`` (the
-retired ``pk-admin census resolve-conflict``'s, #2780) is per change; the
-worklist's Accept, single or bulk, resolves each Conflict it covers at
-that row's own value.
+The Family's baseline is never changed.
+
+The single review, edit, bulk review and conflict resolution services of
+the retired ``pk-admin census`` commands went with them (#2780); the edit
+alone, which kept the decision and could clear an edit, is still a review
+row the guard admits, so older history reads as before.
 """
 
 import json
@@ -347,10 +345,6 @@ def _same_as_family(proposal, value):
         return cursor.fetchone()[0]
 
 
-class Unchanged(ValueError):
-    """The edit would leave the change's value as it is; nothing was saved."""
-
-
 def one_campaign(proposals):
     """The one campaign every proposal of a bulk review belongs to.
 
@@ -388,9 +382,9 @@ def _record(
     admitted its campaign. ``decision`` is the decision recorded, or None
     to keep the change's; ``edit`` is the resulting ``(admin_value_set,
     admin_value)`` of an edit, or None to keep the edit fields. So a review
-    is a decision (the edit fields stay), an edit (Edit value or Clear
-    edit: the decision stays), or both when the decision is approved: the
-    worklist's Edit is Accept with a value (#1683). ``resolve`` records a
+    is a decision (the edit fields stay) or, when the decision is approved,
+    a decision with an edit: the worklist's Edit is Accept with a value
+    (#1683). ``resolve`` records a
     conflict resolution (ADM-09.03; the worklist's Accept on a Conflict),
     with an edit or without: the decision becomes approved, ParishSoft's
     current value and its source are recorded as the accepted base, and the
@@ -427,16 +421,12 @@ def _record(
         raise ValueError("This census change has no conflict to resolve now.")
     if not resolve and decision is not None and not reviewable(proposal, decision):
         raise ValueError("This census change cannot be reviewed that way now.")
-    if not resolve and decision is None and edit is None:
-        raise ValueError("A census change review records something.")
-    if edit is not None:
-        if not editable(proposal) or (decision not in (None, "approved")):
-            raise ValueError("This census change cannot be edited now.")
-        if decision is None and edit == (
-            proposal.admin_value_set,
-            proposal.admin_value,
-        ):
-            raise Unchanged("The edited value is unchanged.")
+    if not resolve and decision is None:
+        raise ValueError("A census change review records a decision.")
+    if edit is not None and (
+        not editable(proposal) or decision not in (None, "approved")
+    ):
+        raise ValueError("This census change cannot be edited now.")
     if (
         decision == "unreviewed"
         and proposal.decision == "ignored"
@@ -445,7 +435,7 @@ def _record(
         # A standing parish addition stands in for it (#1710, #2008).
         raise ReopenCovered("A change the parish added covers this census change.")
     # The row records the whole resulting review state: a decision keeps
-    # the edit fields as the proposal has them, an edit keeps the decision.
+    # the edit fields as the proposal has them unless it edits them.
     # A resolution accepts exactly the value and source the proposal holds
     # now, which the review guard checks against the locked row.
     state = {
@@ -513,16 +503,16 @@ def withdraw_open_additions(proposal, actor_id, request_key, parish):
     """Withdraw the open parish additions of an accepted change's field (#2041).
 
     Called by ``_record`` in the same work transaction as the review that
-    leaves ``proposal`` accepted (Accept, Edit, a bulk Accept or
-    ``review_census_change``), so one field never has two values waiting
-    to be entered. Each open addition of the same Family, Member (or
-    Family) and field gets its own ``withdrawn`` step under the reviewer's
-    name, with ``WITHDRAWN_BY_ACCEPT`` as its note, and its own audit
-    event; its request key is derived from the review's, so the step is
-    the review's alone (a replayed review returns before this). An Entered
-    by hand addition is left as it is: it waits for nothing, and the frozen
-    guard (0147) withdraws one only through a reopen, which it refuses
-    while the Family's change is open. Returns the steps recorded.
+    leaves ``proposal`` accepted (Accept, Edit or a bulk Accept), so one
+    field never has two values waiting to be entered. Each open addition of
+    the same Family, Member (or Family) and field gets its own ``withdrawn``
+    step under the reviewer's name, with ``WITHDRAWN_BY_ACCEPT`` as its
+    note, and its own audit event; its request key is derived from the
+    review's, so the step is the review's alone (a replayed review returns
+    before this). An Entered by hand addition is left as it is: it waits for
+    nothing, and the frozen guard (0147) withdraws one only through a
+    reopen, which it refuses while the Family's change is open. Returns the
+    steps recorded.
     """
     recorded = []
     for addition in (
@@ -600,131 +590,6 @@ def _edit_for(proposal, value, campaign):
     return (True, edited)
 
 
-def review_census_change(
-    store, actor_id, proposal_id, *, expected_version, request_key, decision, note
-):
-    """Record one review and its result, replay-safe, under the work order.
-
-    See ``_record`` for replays and stale versions.
-    """
-    if (
-        any(
-            not isinstance(value, UUID)
-            for value in (actor_id, proposal_id, request_key)
-        )
-        or type(expected_version) is not int
-        or not 1 <= expected_version < 2**63 - 1
-        or decision not in REVIEW_DECISIONS
-    ):
-        raise ValueError("Invalid census change review.")
-    _valid_note(note)
-    with work_transaction():
-        _authorize(store, actor_id)
-        proposal = (
-            ProposedChange.objects.select_for_update(of=("self",))
-            .select_related("submission")
-            .get(pk=proposal_id, submission__mode="live")
-        )
-        admit_campaign(proposal.submission.campaign_id, mutating=True)
-        return _record(
-            proposal,
-            actor_id,
-            expected_version,
-            request_key,
-            decision,
-            note,
-            _parish_id(),
-        )
-
-
-def edit_census_change(
-    store, actor_id, proposal_id, *, expected_version, request_key, value, note
-):
-    """Record a reviewer's edited value, or clear it (ADM-09.04).
-
-    ``value`` is the raw text the page sent, or None for Clear edit. The
-    edit keeps the change's decision, whoever made it, and advances its
-    version, so a confirmed publication plan that included the change no
-    longer matches and must be confirmed again with the edited value in
-    view. An edit equal to the Family's answer is Clear edit: Edited value
-    never shows a no-op. Raises ``InvalidEdit`` for a value the change
-    cannot take and ``Unchanged`` when nothing would change; see ``_record``
-    for replays and stale versions. Only one change at a time: Edit value
-    is never part of a bulk review.
-    """
-    if (
-        any(not isinstance(item, UUID) for item in (actor_id, proposal_id, request_key))
-        or type(expected_version) is not int
-        or not 1 <= expected_version < 2**63 - 1
-        or (value is not None and (type(value) is not str or len(value) > 1000))
-    ):
-        raise ValueError("Invalid census change edit.")
-    _valid_note(note)
-    with work_transaction():
-        _authorize(store, actor_id)
-        proposal = (
-            ProposedChange.objects.select_for_update(of=("self",))
-            .select_related("submission__campaign__active_configuration")
-            .get(pk=proposal_id, submission__mode="live")
-        )
-        campaign = proposal.submission.campaign
-        admit_campaign(campaign.pk, mutating=True)
-        edit = (False, None) if value is None else _edit_for(proposal, value, campaign)
-        return _record(
-            proposal,
-            actor_id,
-            expected_version,
-            request_key,
-            None,
-            note,
-            _parish_id(),
-            edit=edit,
-        )
-
-
-def resolve_census_conflict(
-    store, actor_id, proposal_id, *, expected_version, request_key, note
-):
-    """Use the Family's value anyway on one Conflict (#528, ADM-09.03).
-
-    Records a review that accepts ParishSoft's current value as the base
-    publication merges against and approves the change, which becomes
-    pending (To do). Publication then writes the Family's answer, or the
-    Administrator's edited value, while ParishSoft still holds the accepted
-    value, and blocks it as a conflict again if ParishSoft has changed
-    since; a refresh that brings a new ParishSoft value also sends the
-    approval back to To review (``reconciliation``). The version advances,
-    so a confirmed plan that included the change no longer matches. Per
-    change only, never in bulk; see ``_record`` for replays and stale
-    versions.
-    """
-    if (
-        any(not isinstance(item, UUID) for item in (actor_id, proposal_id, request_key))
-        or type(expected_version) is not int
-        or not 1 <= expected_version < 2**63 - 1
-    ):
-        raise ValueError("Invalid census conflict resolution.")
-    _valid_note(note)
-    with work_transaction():
-        _authorize(store, actor_id)
-        proposal = (
-            ProposedChange.objects.select_for_update(of=("self",))
-            .select_related("submission")
-            .get(pk=proposal_id, submission__mode="live")
-        )
-        admit_campaign(proposal.submission.campaign_id, mutating=True)
-        return _record(
-            proposal,
-            actor_id,
-            expected_version,
-            request_key,
-            None,
-            note,
-            _parish_id(),
-            resolve=True,
-        )
-
-
 class BulkStale(Exception):
     """A chosen change was updated since the page was drawn; nothing was saved."""
 
@@ -742,66 +607,6 @@ def bulk_key_for(bulk_key, proposal_id):
     follow-up queue's bulk outcomes do, #1131).
     """
     return uuid5(bulk_key, str(proposal_id))
-
-
-def review_census_changes(store, actor_id, versions, *, decision, note, bulk_key):
-    """Give several changes one decision, all or none (#528, ADM-09).
-
-    ``versions`` maps each proposal id to the version its row showed. Every
-    change is reviewed exactly as ``review_census_change`` reviews one (its
-    own review row, result and ``census_change_updated`` event, which 0096's
-    SQL checks one by one), in one work transaction with every proposal
-    locked in primary-key order first, so a bulk review never deadlocks
-    with another or with the publish worker, which locks in the same order.
-    The chosen changes must all belong to one campaign. One that changed
-    since the page was drawn raises ``BulkStale`` naming it; any other
-    refusal is a ValueError. Nothing is saved then. Returns the reviews in
-    primary-key order.
-    """
-    if (
-        not isinstance(actor_id, UUID)
-        or not isinstance(bulk_key, UUID)
-        or decision not in REVIEW_DECISIONS
-        or not isinstance(versions, dict)
-        or not 1 <= len(versions) <= MAX_BULK
-        or any(
-            not isinstance(key, UUID)
-            or type(value) is not int
-            or not 1 <= value < 2**63 - 1
-            for key, value in versions.items()
-        )
-    ):
-        raise ValueError("Invalid bulk census change review.")
-    _valid_note(note)
-    with work_transaction():
-        _authorize(store, actor_id)
-        proposals = list(
-            ProposedChange.objects.select_for_update(of=("self",))
-            .select_related("submission")
-            .filter(pk__in=list(versions), submission__mode="live")
-            .order_by("pk")
-        )
-        if len(proposals) != len(versions):
-            raise ProposedChange.DoesNotExist("A chosen census change is unavailable.")
-        admit_campaign(one_campaign(proposals), mutating=True)
-        parish = _parish_id()
-        reviews = []
-        for proposal in proposals:
-            try:
-                reviews.append(
-                    _record(
-                        proposal,
-                        actor_id,
-                        versions[proposal.pk],
-                        bulk_key_for(bulk_key, proposal.pk),
-                        decision,
-                        note,
-                        parish,
-                    )
-                )
-            except StaleRecordError:
-                raise BulkStale(proposal.pk) from None
-        return reviews
 
 
 # The review worklist's decisions on census changes (#1683): its action

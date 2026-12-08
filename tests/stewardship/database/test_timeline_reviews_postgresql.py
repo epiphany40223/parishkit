@@ -25,7 +25,6 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.reports.timeline_reviews import read_reviews
 from parishkit.stewardship.reports.timelines import scope_values
-from parishkit.stewardship.responses.information import update_information
 from parishkit.stewardship.responses.models import (
     AdditionalInformationItem,
     ProposedChange,
@@ -33,6 +32,7 @@ from parishkit.stewardship.responses.models import (
 
 from ..test_financial_answers import OTHER
 from .auth_builders import signed_in
+from .response_builders import follow_up as information_step
 from .test_background_grants_postgresql import task_login
 from .test_census_add_page_postgresql import worklist
 from .test_census_additions_postgresql import add, campaign_of, member_form
@@ -119,14 +119,16 @@ def spoken(body):
 
 
 def test_census_reviews_and_resolutions_reach_both_roles(response_service, google):
-    """Accept, Edit, Clear edit, Ignore, Back to review and Entered by hand
-    read in the pipeline's words for Administrators and Staff, naming the
-    field, the Member and who acted, never the value or the note."""
+    """Accept, Back to review, Edit, Ignore and Entered by hand read in the
+    pipeline's words for Administrators and Staff, naming the field, the
+    Member and who acted, never the value or the note. (An edit alone, which
+    only the retired census edit recorded, reads Edited or Edit cleared:
+    test_timeline_reviews.py.)"""
     harness, admin, staff, home, name = prepared(response_service)
     family_id = home.submission.family_id
     review(harness, admin, name, "approved", note="Private note")
+    review(harness, admin, fresh(name), "unreviewed")
     edit(harness, admin, fresh(name), "Corrected")
-    edit(harness, admin, fresh(name), None)
     review(harness, admin, fresh(name), "ignored")
     # Sending an ignored change back, with an optional note (#1889).
     review(harness, admin, fresh(name), "unreviewed", note="Asked again")
@@ -136,8 +138,8 @@ def test_census_reviews_and_resolutions_reach_both_roles(response_service, googl
     assert statements == 1
     assert [what for what, _detail in lines] == [
         "Accepted",
-        "Edited",
-        "Edit cleared",
+        "Back to review",
+        "Accepted (edited)",
         "Ignored",
         "Back to review",
         # The address is accepted before its mark (#1890).
@@ -166,8 +168,10 @@ def test_census_reviews_and_resolutions_reach_both_roles(response_service, googl
     assert '<option value="reviews">Reviews</option>' in body
     # The Kind filter narrows to the review lines alone.
     body, _ = page(client, path + "?kind=reviews")
-    assert [what for what, _detail in rows(body)] == [
-        what for what, _detail in reversed(lines)
+    # The page's Edited chip reads "Accepted, edited" to a screen reader.
+    assert [what for what, _detail in spoken(body)] == [
+        "Accepted, edited" if what == "Accepted (edited)" else what
+        for what, _detail in reversed(lines)
     ]
     # Another tab draws no timeline, so the review lines are not read.
     body, counted = page(client, path + "?tab=family")
@@ -264,16 +268,13 @@ def test_additional_information_follow_up(live_response_service, google):
     for needed, done in ((True, False), (True, True)):
         item.refresh_from_db()
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            update_information(
+            information_step(
                 harness.service.store,
                 actor,
-                item.pk,
-                expected_version=item.version,
-                follow_up_needed=needed,
-                followed_up=done,
-                confirm_clear=False,
-                request_key=uuid4(),
-                notes="Called them",
+                item,
+                needed=needed,
+                done=done,
+                note="Called them",
             )
     lines, _ = reviews(harness.campaign.pk, family_id)
     assert lines == [

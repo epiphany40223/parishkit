@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from parishkit.stewardship.responses.information import flag_decision, staff_ignored
+from parishkit.stewardship.responses.information import staff_ignored
 from parishkit.stewardship.responses.limitation_review import (
     Answer,
     answer_given,
@@ -32,38 +32,6 @@ def revision(decision):
 def test_staff_ignored_reads_old_revisions_by_their_flags(latest, ignored):
     """No revision is To review; a pre-0126 one left not needed is Ignored."""
     assert staff_ignored(latest) is ignored
-
-
-def item(needed=False, done=False):
-    """A request with its follow-up flags."""
-    return SimpleNamespace(
-        follow_up_needed=needed, followed_up_at=object() if done else None
-    )
-
-
-@pytest.mark.parametrize(
-    ("before", "latest", "flags", "decision"),
-    [
-        # Needed or completed is Accepted, whatever the request was.
-        (item(), None, (True, False), "accepted"),
-        (item(), revision("ignored"), (False, True), "accepted"),
-        # A notes-only Save keeps To review or Ignored as it was.
-        (item(), None, (False, False), "none"),
-        (item(), revision("none"), (False, False), "none"),
-        (item(), revision("ignored"), (False, False), "ignored"),
-        (item(), revision(None), (False, False), "ignored"),
-        # Clearing To handle or Handled sends it back to review.
-        (item(needed=True), revision("accepted"), (False, False), "none"),
-        (item(True, True), revision("accepted"), (False, False), "none"),
-    ],
-)
-def test_flag_decision_never_ignores_on_its_own(before, latest, flags, decision):
-    """pk-admin's follow-up flags map onto the review decision."""
-    needed, done = flags
-    assert (
-        flag_decision(before, latest, follow_up_needed=needed, followed_up=done)
-        == decision
-    )
 
 
 def test_answer_ids_round_trip_and_fit_the_worklist():

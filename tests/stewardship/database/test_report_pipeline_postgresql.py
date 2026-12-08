@@ -22,11 +22,11 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.report_email_capture import open_requests
 from parishkit.stewardship.reports.report_email_cohort import frozen_cohort
 from parishkit.stewardship.reports.report_email_inputs import recorded_inputs
-from parishkit.stewardship.responses.information import update_information
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
 from ..test_report_schedule import report
 from .auth_builders import signed_in
+from .response_builders import follow_up
 from .test_background_grants_postgresql import task_login
 from .test_leader_emails_postgresql import add_users
 from .test_weekly_observation_postgresql import respond
@@ -228,34 +228,14 @@ def test_open_requests_are_every_current_request_not_followed_up(
     actor = PortalUser.objects.get(email="admin@example.org").pk
     item = AdditionalInformationItem.objects.get(pk=first[0].item_id)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            expected_version=item.version,
-            request_key=uuid4(),
-            follow_up_needed=True,
-            followed_up=False,
-            confirm_clear=False,
-            notes="",
-        )
+        follow_up(harness.service.store, actor, item)
     later = submitted + timedelta(days=1)
     assert [item.text for item in open_requests(campaign, source, later)] == [
         "Please call us"
     ]
     item.refresh_from_db()
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            expected_version=item.version,
-            request_key=uuid4(),
-            follow_up_needed=True,
-            followed_up=True,
-            confirm_clear=False,
-            notes="Called",
-        )
+        follow_up(harness.service.store, actor, item, done=True, note="Called")
     # The worker, which captures sends and runs the snapshot guard, may
     # read the requests and their follow-up state.
     with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
