@@ -981,10 +981,10 @@ def _record_open_counts_failure(error):
 
     A WARNING process-log line naming only the failure's closed kind, under
     the reviewed ``report_shaping_failed`` event (a display-only step
-    failed), as the other report pages log a failed display step
-    (admin_report_reads). No durable System logs entry: the web login may
-    write only its reviewed operational entries (#389 L2), and a failed
-    count must never take the page down with it.
+    failed), as the other report pages log a failed display step. No
+    durable System logs entry: the web login may write only its reviewed
+    operational entries (#389 L2), and a failed count must never take the
+    page down with it.
     """
     emit_failure(
         error,

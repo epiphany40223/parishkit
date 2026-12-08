@@ -1,26 +1,24 @@
 """Staff and Admin resolution of By-hand census changes (#528, step 3).
 
 A census change that publication cannot carry into ParishSoft is entered by
-hand. Staff and Administrators record that here (**Entered in ParishSoft**),
-or that it will not be entered (**Ignore**), each with an optional note; an
-Administrator may reopen an ignored change. Each action is one immutable
-``ProposalResolution`` row (who, when, the note) plus the proposal's
-resulting state, written under the shared work order. SQL independently
+hand. Staff and Administrators record that here (**Entered by hand**), with
+an optional note, or undo a terminal step (below). Each action is one
+immutable ``ProposalResolution`` row (who, when, the note) plus the
+proposal's resulting state, written under the shared work order. SQL independently
 checks the actor, the campaign, the version, the starting state and the
 pairing with the proposal and the audit event
 (``schema/migrations/0060_census_resolution.sql``), so a forged or stale
 request is refused even if this code were bypassed.
 
 Since the review pipeline (#1683) the Census changes worklist records
-**Entered by hand** here, only on an accepted By hand change (strict phase
-order, #1890: until then, on a To review one it accepted and marked in one
-step), and Back to review of a terminal step (``reopened``, #1840,
-below); its Ignore and other Back to review are reviews (``census_review``).
-The ``ignored`` action, and ``reopened`` of an Ignore, were the retired
-``pk-admin census resolve``'s and went with it (#2780); SQL still admits
-those rows, and older history holds them. ``allowed`` and ``capability``
-still word them for ``pk-admin export census``'s row actions until that
-command goes.
+**Entered by hand** here (``census_review.decide_census_changes``), only on
+an accepted By hand change (strict phase order, #1890: until then, on a To
+review one it accepted and marked in one step), and Back to review of a
+terminal step (``reopened``, #1840, below); its Ignore and other Back to
+review are reviews (``census_review``). The ``ignored`` action, and
+``reopened`` of an Ignore, were the retired ``pk-admin census resolve``'s
+and went with it (#2780); SQL still admits those rows, and older history
+holds them.
 
 A change a refresh found Entered incorrectly (#1689) may be marked
 ``entered`` again (#1737), Staff's as well as an Administrator's, while its
@@ -38,8 +36,6 @@ before the step, and nothing is written to or read from ParishSoft. A
 change a later response of the Family replaced is history and takes no
 undo. SQL checks the same
 (``schema/migrations/0146_census_terminal_undo.sql``).
-Reopening an Ignore stays the Administrator's (``capability``), with an
-optional note (#1889, ``schema/migrations/0158_ignored_note_optional.sql``).
 
 Marking a New Member entered may name the **ParishSoft Member ID** of the
 Member Staff added (#1749, ``member_ids``), which the refresh confirms the
@@ -54,7 +50,6 @@ provisional).
 
 from django.db.models import F, Q
 
-from parishkit.stewardship.accounts.policy import Capability
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.pipeline import (
@@ -256,7 +251,8 @@ def allowed(proposal, action, *, incorrect=False, replaced=False):
     (``reopened``, #1840), which undoes its step (``undo_decision``).
     Entered by hand follows an Accept (#1890): only an approved, pending
     change is marked; a To review or Conflict one is accepted first, as the
-    resolution guard (migration 0159) also requires.
+    resolution guard (migration 0159) also requires. Nothing else starts
+    from an open change: its Ignore and Back to review are reviews.
     """
     if proposal.handling == "report-only":
         return False
@@ -266,31 +262,12 @@ def allowed(proposal, action, *, incorrect=False, replaced=False):
         return proposal.execution == "resolved_external" and action == "entered"
     if proposal.execution not in OPEN_EXECUTIONS:
         return False
-    if action == "reopened":
-        return proposal.decision == "ignored"
-    if action == "entered":
-        return (
-            by_hand(proposal)
-            and proposal.decision == "approved"
-            and proposal.execution == "pending"
-        )
-    return by_hand(proposal) and proposal.decision != "ignored"
-
-
-def capability(action, proposal=None):
-    """The capability ``action`` needs on ``proposal`` (None: before it is read).
-
-    Reopening an Ignore is the Administrator's; the tick, Ignore and the
-    undo of a terminal step (#1840) are Staff's too. Before the change is
-    read only the census capability every action needs is known.
-    """
-    if (
-        action == "reopened"
-        and proposal is not None
-        and proposal.execution not in TERMINAL_EXECUTIONS
-    ):
-        return Capability.PUBLISH_CENSUS
-    return Capability.MANUAL_CENSUS
+    return (
+        action == "entered"
+        and by_hand(proposal)
+        and proposal.decision == "approved"
+        and proposal.execution == "pending"
+    )
 
 
 def terminal_placement(proposal):
@@ -352,7 +329,8 @@ def record_resolution(
     New Member's ParishSoft Member ID (``member_id``), only with ``entered``;
     on a New Member already Entered by hand it corrects the ID its mark
     names (``member_correctable``, #1773), and the same ID again is refused
-    as ``InvalidMemberId``.
+    as ``InvalidMemberId``. ``action`` is ``entered`` or ``reopened`` (Back
+    to review of a terminal step).
     """
     intent = dict(
         proposal_id=proposal.pk,
@@ -406,14 +384,12 @@ def record_resolution(
     )
     if action == "entered":
         change = {"execution": "resolved_external"}
-    elif undo:
+    else:
         # Back to review of a terminal step (#1840): the change is open
         # again, for reconciliation and the next mark or update run, with
         # the decision behind the step kept. Its refresh checks stay as
         # history; the version moves on, so they no longer place it.
         change = {"decision": undo_decision(proposal), "execution": "pending"}
-    else:
-        change = {"decision": "ignored" if action == "ignored" else "unreviewed"}
     ProposedChange.objects.filter(pk=proposal.pk).update(
         version=F("version") + 1, **change
     )

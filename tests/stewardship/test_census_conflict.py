@@ -39,7 +39,7 @@ from .test_response_publication import outcomes, payload, proposal
         ({"execution": "failed"}, False),
         ({"execution": "queued", "decision": "approved"}, False),
         # A By hand Conflict is resolvable too since #1683 (the worklist's
-        # Accept); pk-admin's row offer stays an Automatic change's.
+        # Accept).
         ({"execution": "conflict", "handling": "manual", "field": "suffix"}, True),
         (
             {"execution": "conflict", "entity_kind": "family", "field": "home_address"},
@@ -51,7 +51,6 @@ def test_only_a_known_conflict_is_resolvable(values, expected):
     """The service's gate and the row's offer agree."""
     shown = shape(row(**values))
     assert shown["resolvable"] is expected
-    assert shown["resolve_conflict"] is (expected and shown["automatic"])
     assert resolvable(SimpleNamespace(**(row() | values))) is expected
 
 

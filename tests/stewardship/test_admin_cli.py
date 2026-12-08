@@ -11,7 +11,6 @@ import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
 
 import pytest
 from django.core.exceptions import ObjectDoesNotExist
@@ -44,39 +43,18 @@ def test_the_catalog_lists_every_command_with_its_flags():
     entries = {entry["name"]: entry for entry in admin_cli.catalog()}
     assert set(entries) == {spec.name for spec in admin_cli.COMMANDS}
     session = {"login start", "login wait", "logout", "whoami", "sessions", "commands"}
-    # The configuration commands (schedule, configuration request, Family
-    # portal, Campaign settings, Create the campaign, Share options, Pages and
-    # emails, No-reminders WorkGroup and Campaign images) are retired (#2780),
-    # as are the System logs, export lifecycle, Family-level export, census
-    # decisions, Update ParishSoft, follow-up, worklist and Pledges commands
-    # and the other report commands a page offers; those left offer what no
-    # page does, until the Administrator decides.
-    reports = {
-        "export create",
-        "report participation",
-        "report responses",
-        "report information",
-        "report ministry",
-        "report census",
-        "export census",
-        "export information",
-        "export ministry",
-        "export exact create",
-    }
-    # Past campaigns' import list (#1018), listed with the reports.
-    reports |= {"history list"}
-    assert set(entries) == session | reports
+    # Every per-page command is retired (#2780): those a page does through
+    # pk-admin get and post, and the last ones, which offered only what no
+    # page does, with no replacement (Administrator, 2026-12-07).
+    assert set(entries) == session
     for entry in entries.values():
         names = {option["name"] for option in entry["options"]}
         assert {"--config", "--session-stdin"} <= names
         name = entry["name"]
-        assert entry["pr"] == (2 if name in session else 8), name
-        # No command left is privileged or prompts (#2780): the pages'
-        # forms need --yes and the recent sign-in instead.
+        assert entry["pr"] == 2, name
+        # No command left is privileged, prompts or streams a file.
         assert not entry["fresh_gated"] and not entry["prompts"], name
-        assert "--yes" not in names, name
-        # Only the Census changes download streams a file to standard output.
-        assert entry["streams"] == (name == "export census"), name
+        assert "--yes" not in names and "streams" not in entry, name
     # Every read-only entry records no command event: changes_state and
     # audit_event agree (the --names exception went with its command, #2780).
     assert not {
@@ -93,68 +71,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert entries["commands"]["scope"] == "none"
     assert entries["logout"]["audit_event"] == "automation_session_ended"
     assert entries["whoami"]["result_fields"][:2] == ["id", "label"]
-    # The Census changes download (PR 8h): a full-scope session, as every
-    # export; the page's own event; report census's filters, no search; the
-    # page's formats and the command's JSON Lines.
-    census = entries["export census"]
-    assert census["scope"] == "full" and not census["changes_state"]
-    assert census["audit_event"] == "census_changes_exported"
-    assert not census["prompts"] and not census["fresh_gated"]
-    assert not census["request_key"] and not census["expected_version"]
-    options = {option["name"]: option for option in census["options"]}
-    assert options["--format"]["choices"] == ["csv", "xlsx", "pdf", "jsonl"]
-    assert {"--status", "--history", "--route", "--kind", "--timezone"} <= set(options)
-    assert "--search" not in options and "--campaign" not in options
-    assert census["result_fields"] == [
-        "campaign_id",
-        "file_name",
-        "content_type",
-        "format",
-        "timezone",
-        "size",
-        "sha256",
-        "count",
-    ]
-    # export create: a full-scope, keyed change recording its admin_cmd_*
-    # event (#2780 retired the rest of the export lifecycle).
-    entry = entries["export create"]
-    assert entry["scope"] == "full" and entry["changes_state"]
-    assert entry["audit_event"] == "admin_cmd_export_create"
-    assert entry["request_key"]
-    assert entry["result_fields"] == ["created", "request_key", "export"]
-    create = {option["name"]: option for option in entries["export create"]["options"]}
-    assert create["--format"]["choices"] == ["csv", "png", "pdf", "xlsx"]
-    assert create["--fact-set"]["required"] and create["--timezone"]["required"]
-    # The aggregate report reads: any session, no state change, the page's
-    # own view event, no campaign and no search.
-    events = {
-        "report participation": "participation_viewed",
-        "report responses": "response_dashboard_viewed",
-        "report information": "information_viewed",
-        "report ministry": "ministry_report_viewed",
-        "report census": "census_changes_viewed",
-    }
-    for name, event in events.items():
-        entry = entries[name]
-        assert entry["scope"] == "read_only" and not entry["changes_state"], name
-        assert entry["audit_event"] == event and not entry["watch"], name
-        names = {option["name"] for option in entry["options"]}
-        assert not names & {"--campaign", "--search"}, name
-    ministry = {
-        option["name"]: option for option in entries["report ministry"]["options"]
-    }
-    assert ministry["--requests"]["choices"] == ["join", "leave"]
-    assert "fact_set_id" in entries["report participation"]["result_fields"]
-    # The Family-level exports left: full-scope, keyed changes that create
-    # an export record (saved through its page), never a search option.
-    for name in ("export information", "export ministry"):
-        entry = entries[name]
-        assert entry["scope"] == "full" and entry["changes_state"], name
-        assert entry["request_key"] and not entry["streams"], name
-        assert entry["result_fields"] == ["created", "request_key", "export"]
-        options = {option["name"]: option for option in entry["options"]}
-        assert options["--format"]["choices"] == ["csv", "xlsx", "pdf"], name
-        assert options["--timezone"]["required"] and "--search" not in options
 
 
 def test_every_state_change_has_a_registered_described_event():
@@ -162,18 +78,15 @@ def test_every_state_change_has_a_registered_described_event():
     from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
     from parishkit.stewardship.audit.schemas import Action
 
+    # No command left records an admin_cmd_* event of its own: the session
+    # commands record the session events (#2780).
     events = [
         entry["audit_event"]
         for entry in admin_cli.catalog()
         if (entry["audit_event"] or "").startswith("admin_cmd_")
     ]
-    assert events == [
-        "admin_cmd_export_create",
-        "admin_cmd_export_information",
-        "admin_cmd_export_ministry",
-        "admin_cmd_export_exact_create",
-    ]
-    for event in events:
+    assert events == []
+    for event in ("automation_session_ended",):
         assert Action(event) and event in DESCRIPTIONS, event
 
 
@@ -251,6 +164,12 @@ RETIRED_EVENTS = (
     "admin_cmd_census_update_check",
     "admin_cmd_census_update_confirm",
     "admin_cmd_census_update_rerun",
+    # The last commands, which offered only what no page does, retired with
+    # no replacement (Administrator, 2026-12-07).
+    "admin_cmd_export_create",
+    "admin_cmd_export_information",
+    "admin_cmd_export_ministry",
+    "admin_cmd_export_exact_create",
 )
 
 
@@ -294,20 +213,10 @@ def test_commands_needs_no_database_and_prints_one_document():
         ["login", "start", "--config", "x", "--session-stdin"],
         ["login", "wait", "--config", "x", "--session-stdin", "--timeout", "601"],
         ["unknown", "--config", "x", "--session-stdin"],
-        # Canonical UUIDs only: no upper case, braces or missing hyphens.
-        [
-            "export",
-            "create",
-            "--fact-set",
-            "00000000-0000-4000-8000-00000000000A",
-            "--format",
-            "csv",
-            "--timezone",
-            "UTC",
-            "--config",
-            "x",
-            "--session-stdin",
-        ],
+        # Retired by #2780 with no replacement: an unknown command now.
+        ["export", "create", "--config", "x", "--session-stdin"],
+        ["report", "census", "--config", "x", "--session-stdin"],
+        ["history", "list", "--config", "x", "--session-stdin"],
         ["send", "progress", "--watch", "1", "--config", "x", "--session-stdin"],
         ["send", "progress", "--watch", "301", "--config", "x", "--session-stdin"],
         [
@@ -571,12 +480,6 @@ def test_the_runtime_is_configured_only_after_setup():
     runtime.setup_complete = lambda: "yes"
     with pytest.raises(ConfigError):
         runtime.configured()
-
-
-def test_canonical_uuids_are_accepted():
-    """The lower-case hyphenated form is the only accepted spelling."""
-    value = "00000000-0000-4000-8000-00000000000a"
-    assert str(admin_cli._uuid(value)) == value
 
 
 # Unexpected failures leave a trace (#612). The text every forced error
@@ -935,27 +838,6 @@ def fresh_environment():
         ("stub", PREAMBLE, ["login", "wait", "--name", "ops"], (2, "configuration")),
         # A change command and a report read, which parse and reach
         # admission the same way.
-        (
-            "stub",
-            PREAMBLE,
-            [
-                "export",
-                "create",
-                "--fact-set",
-                str(uuid4()),
-                "--format",
-                "csv",
-                "--timezone",
-                "UTC",
-            ],
-            (2, "configuration"),
-        ),
-        (
-            "stub",
-            PREAMBLE,
-            ["report", "participation", "--scope", "historical"],
-            (2, "configuration"),
-        ),
     ],
     ids=[
         "commands",
@@ -967,8 +849,6 @@ def fresh_environment():
         "admitted-sessions",
         "admitted-logout",
         "admitted-login-wait",
-        "admitted-export-create",
-        "admitted-report-participation",
     ],
 )
 def test_the_command_line_runs_before_django_is_set_up(
@@ -1117,8 +997,6 @@ def pre_setup_imports():
         "read_preamble",
         "catalog",
         "command_event_type",
-        # The command specifications are built when the module is imported.
-        "_report_specs",
     ):
         # Only the function's own direct imports: nested blocks run later.
         found |= imports(

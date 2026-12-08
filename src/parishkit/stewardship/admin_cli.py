@@ -3,9 +3,9 @@
 Since #2779, ``pages``, ``get``, ``post`` and ``help`` are the generic
 interface: ``main`` hands them to ``admin_automation``, Stewardship's
 session adapter for the shared ``parishkit.automation`` command line, which
-runs the Admin portal's own views in process. The per-page commands below
-are deprecated and removed by #2780; none gains an option and no new one is
-added.
+runs the Admin portal's own views in process. Only the session commands are
+left here; #2780 retired every per-page command, and ``sessions`` and
+``commands`` are deprecated. No new command is added.
 
 An operator, script or AI assistant on the deployment host runs Admin
 commands as the named Administrator who approved an automation session in the
@@ -36,27 +36,14 @@ host wrapper, Ctrl-C ends only the client: ``docker exec`` forwards no
 signal, so the watch in the container runs on (#598).
 
 The session commands (``login start``, ``login wait``, ``logout``,
-``whoami``, ``sessions`` and ``commands``) came first (PR 2). The Home,
-go-live, Testing send, refresh, Background work, mail queue, mail control,
-Sent mail, mail halt, Report emails, schedule, configuration request,
-Family portal maintenance, Campaign settings, Create the campaign, Share
-options, Pages and emails, No-reminders WorkGroup and Campaign images
-commands were retired by #2780 in favour of ``pk-admin get``/``post`` on
-their pages, as were the System logs, export lifecycle, Family-level
-export, roster, Limitations, Families the form cannot open, Data to fix
-and Past campaigns commands, the report reads that a page shows, and the
-Census changes decisions, Update ParishSoft, Ministry follow-up, roster
-tick, Additional information, Limitations and Pledges commands. Of PR 8,
-``export create``, ``export information``, ``export ministry`` and
-``export exact create`` (in ``admin_exports``, ``admin_family_exports``
-and ``admin_exact_exports``), ``report participation``, ``report
-responses``, ``report information`` and ``report ministry`` (in
-``admin_report_reads``), ``history list`` (in ``admin_history``), and
-``report census`` and ``export census`` (in ``admin_census`` and
-``admin_census_export``, for the submitted-date filters Census changes
-dropped) stay, each offering what no page does, until the Administrator
-decides (#2780). ``export census`` writes the file's bytes, and nothing
-else, to standard output, and its document to standard error.
+``whoami``, ``sessions`` and ``commands``) came first (PR 2). Every
+per-page command that followed was retired by #2780 in favour of ``pk-admin
+get``/``post`` on its page. The last of them (``export create``, ``export
+information``, ``export ministry``, ``export exact create``, ``export
+census``, the ``report`` reads and ``history list``) offered only what no
+page does, and went with no replacement by the Administrator's decision of
+2026-12-07; their ``admin_cmd_*`` event types stay registered, so older log
+rows still render.
 """
 
 import argparse
@@ -211,10 +198,6 @@ class CommandSpec:
     # UUID), logged with a watch timeout (#807); None when it follows no
     # single record.
     watch_subject: str | None = None
-    # Whether it streams a file: the handler leaves the bytes in
-    # context["stream"]; they alone go to standard output, and every
-    # document (success or failure) to standard error.
-    streams: bool = False
     # The audit event a state-changing command records: by default its own
     # admin_cmd_<area>_<verb> type; the session commands record the session
     # events instead, and pairing records none until approval.
@@ -233,10 +216,6 @@ class AdminRuntime:
     pairing: object
     public_origin: str
     setup_complete: object = None
-    # The read limits of a command's campaign read guard: the deployment's
-    # download lifetime (``read_guards.ReadLimits``); None uses the default
-    # lifetime.
-    read_limits: object = None
     # ``keyrings(names)`` loads the named web keyrings (``load_keyrings``)
     # for every generic ``get`` and ``post``, whose views read the web's
     # Family runtime; None in a process that loads none.
@@ -406,35 +385,12 @@ def admitted(configuration):
                 pairing=PairingStore(client),
                 public_origin=configuration.public_origin,
                 setup_complete=setup_is_complete,
-                read_limits=download_limits(configuration.runtime_budget),
                 keyrings=lambda names: load_keyrings(configuration, receipts, names),
             )
         finally:
             connections.close_all()
             if client is not None:
                 client.connection_pool.disconnect()
-
-
-def download_limits(budget=None):
-    """The read limits of a command's read guard: the web download's lifetime.
-
-    The page streams a file on the download pool with the deployment's
-    ``download_seconds``; the command has no download pool (it reads on its
-    own web connection, without claiming one of the web's download slots),
-    so its guard's lifetime is that same budget, within the guard's
-    600-second maximum for a read without a pool. ``budget`` is the
-    deployment's ``RuntimeBudget``; None uses the default one.
-    """
-    from .campaigns.read_guards import ReadLimits
-    from .runtime_budget import RuntimeBudget
-
-    budget = budget or RuntimeBudget()
-    return ReadLimits(
-        interactive_seconds=min(budget.download_seconds, 600),
-        download_seconds=budget.download_seconds,
-        download_idle_seconds=budget.download_idle_seconds,
-        drain_seconds=budget.drain_seconds,
-    )
 
 
 def session_block(row):
@@ -759,467 +715,6 @@ def confirm(context, summary, *, typed="yes"):
     emit(Event.TASK_STARTED, confirmation="prompt")
 
 
-def _request_key(args, context):
-    """``--request-key``, or a new key written to standard error before acting.
-
-    The key is written first so a run that crashes can be repeated with it.
-    """
-    from uuid import uuid4
-
-    key = args.request_key
-    if key is None:
-        key = uuid4()
-        print(
-            f"pk-admin: request key {key}; repeat with --request-key {key} "
-            "to retry safely.",
-            file=context["stderr"],
-            flush=True,
-        )
-    return key
-
-
-def history_list(args, preamble, runtime, context):
-    """The imported years and their tombstones (#1018)."""
-    from .admin_history import list_archives
-
-    return list_archives(context["caller"], runtime)
-
-
-def export_create(args, preamble, runtime, context):
-    """Request a participation export as the page's export form does (PR 8b)."""
-    from .admin_exports import create_export_command
-
-    return create_export_command(
-        context["caller"],
-        runtime,
-        fact_set_id=args.fact_set,
-        fmt=args.format,
-        zone=args.timezone,
-        request_key=_request_key(args, context),
-        context=context,
-    )
-
-
-def export_information(args, preamble, runtime, context):
-    """Request an additional information export, as its form does (PR 8e)."""
-    from .admin_family_exports import export_information as request
-
-    return request(
-        context["caller"],
-        runtime,
-        filters=args.filter,
-        history=args.history,
-        fmt=args.format,
-        zone=args.timezone,
-        request_key=_request_key(args, context),
-        context=context,
-        stage=args.stage,
-    )
-
-
-def export_ministry(args, preamble, runtime, context):
-    """Request a Ministry report export, as its export form does (PR 8e)."""
-    from .admin_family_exports import export_ministry as request
-
-    return request(
-        context["caller"],
-        runtime,
-        filters=args.filter,
-        ministry=args.ministry,
-        requests=args.requests,
-        fmt=args.format,
-        zone=args.timezone,
-        request_key=_request_key(args, context),
-        context=context,
-    )
-
-
-def export_exact_create(args, preamble, runtime, context):
-    """Request an exact daily export of the latest data (PR 8h)."""
-    from .admin_exact_exports import create_exact
-
-    return create_exact(
-        context["caller"],
-        runtime,
-        scope=args.scope,
-        fmt=args.format,
-        zone=args.timezone,
-        request_key=_request_key(args, context),
-        context=context,
-    )
-
-
-def report_participation(args, preamble, runtime, context):
-    """The Response dashboard's statistics and daily table (PR 8c)."""
-    from .admin_report_reads import read_participation
-
-    return read_participation(context["caller"], runtime, scope=args.scope)
-
-
-def report_responses(args, preamble, runtime, context):
-    """The response dashboard's funnel, counts only (PR 8c)."""
-    from .admin_report_reads import read_responses
-
-    return read_responses(context["caller"], runtime, mode=args.mode, grain=args.grain)
-
-
-def report_information(args, preamble, runtime, context):
-    """How many information queue items match the page's filters (PR 8c)."""
-    from .admin_report_reads import read_information
-
-    return read_information(
-        context["caller"],
-        runtime,
-        {
-            "disposition": args.disposition,
-            "needed": args.needed,
-            "completed": args.completed,
-            "start": args.start,
-            "end": args.end,
-            "zone": args.zone,
-        },
-        stage=args.stage,
-    )
-
-
-def report_ministry(args, preamble, runtime, context):
-    """The Ministry summary, or one Ministry's request count (PR 8c)."""
-    from .admin_report_reads import read_ministry
-
-    filters = {
-        "history": args.history,
-        "state": args.state,
-        "start": args.start,
-        "end": args.end,
-        "zone": args.zone,
-        "sort": args.sort,
-        "page": None if args.page is None else str(args.page),
-        "size": None if args.size is None else str(args.size),
-    }
-    return read_ministry(
-        context["caller"],
-        runtime,
-        filters,
-        ministry=args.ministry,
-        requests=args.requests,
-    )
-
-
-def _census_filters(args):
-    """The page's non-identifying filters, as ``report census`` takes them."""
-    return {
-        "status": args.status,
-        # The page's "Show history" box: "yes" when ticked.
-        "history": "yes" if args.history else None,
-        "route": args.route,
-        "kind": args.kind,
-        "start": args.start,
-        "end": args.end,
-        "zone": args.zone,
-    }
-
-
-def export_census(args, preamble, runtime, context):
-    """The Census changes download, streamed to standard output (#463)."""
-    from .admin_census_export import export_census as export
-
-    return export(
-        context["caller"],
-        runtime,
-        _census_filters(args),
-        fmt=args.format,
-        zone_name=args.timezone,
-        context=context,
-    )
-
-
-def report_census(args, preamble, runtime, context):
-    """The Census changes list, as counts only (#463)."""
-    from .admin_census import read_census
-
-    return read_census(context["caller"], runtime, _census_filters(args))
-
-
-def _uuid(value):
-    """A canonical UUID option value; anything else is a usage error."""
-    from uuid import UUID
-
-    try:
-        parsed = UUID(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError("not a UUID") from None
-    if str(parsed) != value:
-        raise argparse.ArgumentTypeError("not a canonical UUID")
-    return parsed
-
-
-def _digest(value):
-    """A configuration digest (a show command's ``version``): 64 hex digits."""
-    import re
-
-    if re.fullmatch(r"[0-9a-f]{64}", value) is None:
-        raise argparse.ArgumentTypeError("not a configuration version")
-    return value
-
-
-def _request_key_option(parser):
-    """``--request-key``: a UUID that makes a repeat safe."""
-    parser.add_argument(
-        "--request-key",
-        type=_uuid,
-        help="a UUID that makes a repeat safe (default: a new one, "
-        "written to standard error)",
-    )
-
-
-# The file format a command takes when --format is left out (#1190):
-# ``web.exports.DEFAULT_EXPORT_FORMAT``, the pages' preselected format.
-# Spelled out because the parser is built before Django is set up; a test
-# keeps the two equal.
-DEFAULT_EXPORT_FORMAT = "xlsx"
-
-# The participation export's formats (``export_services.create_export``).
-# Spelled out because the parser is built before Django is set up; a test
-# keeps it equal to the service's.
-EXPORT_FORMATS = ("csv", "png", "pdf", "xlsx")
-
-
-def _export_create_options(parser):
-    """Options of ``export create``: the generation, format, zone and key."""
-    parser.add_argument(
-        "--fact-set",
-        required=True,
-        type=_uuid,
-        help="the participation generation to export (its fact set id)",
-    )
-    parser.add_argument("--format", required=True, choices=EXPORT_FORMATS)
-    parser.add_argument(
-        "--timezone",
-        required=True,
-        help="the time zone of the file's dates, for example America/New_York",
-    )
-    _request_key_option(parser)
-
-
-# The Family-level exports' formats (the export services' own).
-FAMILY_EXPORT_FORMATS = ("csv", "xlsx", "pdf")
-
-
-def _family_export_options(parser, *, filters=True):
-    """The format, time zone and key every Family-level export takes."""
-    parser.add_argument("--format", required=True, choices=FAMILY_EXPORT_FORMATS)
-    parser.add_argument(
-        "--timezone",
-        required=True,
-        help="the time zone of the file's times, for example America/New_York",
-    )
-    if filters:
-        parser.add_argument(
-            "--filter",
-            action="append",
-            metavar="NAME=VALUE",
-            help="one of the page's filters, as its form names it; repeat for "
-            "more (no search or Family code: it would name a Family)",
-        )
-    _request_key_option(parser)
-
-
-def _export_information_options(parser):
-    """Options of ``export information``: filters and workflow history."""
-    _family_export_options(parser)
-    parser.add_argument(
-        "--history", action="store_true", help="include each item's workflow history"
-    )
-    _information_stage_option(
-        parser,
-        default=None,
-        help="the worklist's Stage, as its export pane posts it (instead of "
-        "the disposition, needed and completed filters)",
-    )
-
-
-def _information_stage_option(parser, *, default, help):
-    """``--stage``: the Additional information worklist's Stage choice."""
-    from .admin_worklists import INFORMATION_STAGES
-
-    parser.add_argument(
-        "--stage", choices=INFORMATION_STAGES, default=default, help=help
-    )
-
-
-def _export_ministry_options(parser):
-    """Options of ``export ministry``: one Ministry's join or leave list."""
-    _family_export_options(parser)
-    # Both are needed; a missing one is the page's "invalid" refusal, not a
-    # usage error, as for every other bad selection.
-    parser.add_argument("--ministry", type=_ministry_duid, help="the Ministry's DUID")
-    parser.add_argument(
-        "--requests",
-        choices=("join", "leave"),
-        help="export its join or leave requests",
-    )
-
-
-def _exact_create_options(parser):
-    """Options of ``export exact create``: population, format, zone and key."""
-    # The words come from their one place (#2324), untranslated, since the
-    # parser is built before Django's settings are configured.
-    from .reports.population_words import SCOPE_WORDS
-
-    historical, current = SCOPE_WORDS["historical"], SCOPE_WORDS["current"]
-    parser.add_argument(
-        "--scope",
-        choices=("historical", "current"),
-        default="historical",
-        # Historical, as the stored daily facts, the report emails and
-        # Campaign comparison count; unlike the Reports and queries pages,
-        # whose Families counted choice starts at "current" (#2324).
-        help=f'historical ("{historical}"; the default, unlike the pages\' '
-        f'default of "{current}") or current ("{current}")',
-    )
-    parser.add_argument("--format", required=True, choices=EXPORT_FORMATS)
-    parser.add_argument(
-        "--timezone",
-        required=True,
-        help="the time zone of the file's dates, for example America/New_York",
-    )
-    _request_key_option(parser)
-
-
-def _report_participation_options(parser):
-    """Options of ``report participation``: the page's scope."""
-    parser.add_argument(
-        "--scope",
-        help="current (default: today's population, as on the page) or "
-        "historical (each day's population as of that day)",
-    )
-
-
-def _report_responses_options(parser):
-    """Options of ``report responses``: the dashboard's mode and grain."""
-    parser.add_argument(
-        "--mode", help="production (default) or testing (Administrators only)"
-    )
-    parser.add_argument(
-        "--grain", help="the activity buckets: auto (default), hour or day"
-    )
-
-
-def _date_options(parser):
-    """--start, --end and --zone: submitted on or after, and on or before, a
-    day in a time zone. The review worklist pages no longer offer them
-    (#1888); these host-only commands keep them (#463)."""
-    parser.add_argument(
-        "--start", metavar="DATE", help="submitted on or after this day (YYYY-MM-DD)"
-    )
-    parser.add_argument(
-        "--end", metavar="DATE", help="submitted on or before this day (YYYY-MM-DD)"
-    )
-    parser.add_argument(
-        "--zone",
-        help="the time zone --start and --end days fall in (required with them), "
-        "for example America/New_York",
-    )
-
-
-def _report_information_options(parser):
-    """Options of ``report information``: the queue's non-identifying filters."""
-    parser.add_argument(
-        "--disposition",
-        help="current_actionable (default), superseded, withdrawn or all",
-    )
-    parser.add_argument("--needed", help="follow-up needed: any (default), yes or no")
-    parser.add_argument("--completed", help="followed up: any (default), yes or no")
-    _date_options(parser)
-    _information_stage_option(
-        parser,
-        default=None,
-        help="count the worklist by Stage instead of the follow-up filters",
-    )
-
-
-def _ministry_duid(value):
-    """A Ministry DUID option value: a canonical integer.
-
-    Its range (1 through 2**31 - 1) is the page's check, so a value outside
-    it is the page's refusal (``invalid``), not a usage error.
-    """
-    if not value.isascii() or not value.isdecimal() or str(int(value)) != value:
-        raise argparse.ArgumentTypeError("not a Ministry DUID")
-    return int(value)
-
-
-def _report_ministry_options(parser):
-    """Options of ``report ministry``: the summary, or one Ministry's list."""
-    parser.add_argument(
-        "--sort",
-        help="the summary's order: name (default), name_desc, duid or duid_desc "
-        "(by Ministry DUID)",
-    )
-    parser.add_argument("--page", type=int, help="summary page number (default 1)")
-    parser.add_argument("--size", type=int, help="rows per page: 25, 50, 100 or 250")
-    parser.add_argument(
-        "--ministry", type=_ministry_duid, help="one Ministry, by its DUID"
-    )
-    parser.add_argument(
-        "--requests",
-        choices=("join", "leave"),
-        help="with --ministry: count its join or leave requests",
-    )
-    parser.add_argument(
-        "--state", help="with --ministry: a request state (default any)"
-    )
-    parser.add_argument(
-        "--history",
-        help="with --ministry: current (default) or all request versions",
-    )
-    _date_options(parser)
-
-
-def _export_census_options(parser):
-    """Options of ``export census``: the page's filters, format and time zone."""
-    _report_census_options(
-        parser, history="include superseded and cancelled changes too"
-    )
-    parser.add_argument(
-        "--format",
-        choices=("csv", "xlsx", "pdf", "jsonl"),
-        default=DEFAULT_EXPORT_FORMAT,
-        help=f"default {DEFAULT_EXPORT_FORMAT}; jsonl adds each change's id, "
-        "version and actions",
-    )
-    parser.add_argument(
-        "--timezone",
-        default="UTC",
-        help="the time zone of the file's times (default UTC)",
-    )
-
-
-def _report_census_options(
-    parser, *, history="count superseded and cancelled changes too"
-):
-    """Options of ``report census``: the page's filters, without its search.
-
-    ``history`` is the ``--history`` help, which ``export census`` words for
-    its rows.
-    """
-    parser.add_argument(
-        "--status",
-        help="open (default: the work to do), to_review, to_do, conflict, "
-        "being_published, published, already, entered, ignored or all",
-    )
-    parser.add_argument(
-        "--history",
-        action="store_true",
-        help=history,
-    )
-    parser.add_argument("--route", help="any (default), automatic or by_hand")
-    parser.add_argument(
-        "--kind", help="any (default), contact, moved, deceased or new_member"
-    )
-    _date_options(parser)
-
-
 def _pairing_options(parser):
     """Options of ``login start``; the wrapper passes the same ones."""
     parser.add_argument("--name", required=True, help="the session file's name")
@@ -1328,185 +823,6 @@ COMMANDS = (
 )
 
 
-def _history_specs():
-    """Past campaigns (#1018): the imported years and their removals.
-
-    ``history list`` prints every import's file name and SHA-256, removed
-    ones included, which no page shows, so it stays until the Administrator
-    decides (#2780). Review, Apply and Remove were retired for ``pk-admin
-    post`` on Past campaigns.
-    """
-    from .admin_history import HistoryList
-
-    return (
-        CommandSpec(
-            "history list",
-            "List the imported past campaigns and their removals.",
-            history_list,
-            "read_only",
-            False,
-            HistoryList.field_names(),
-            8,
-            audit_event=None,
-        ),
-    )
-
-
-def _report_specs():
-    """The report and export commands (PR 8) that #2780 has not retired yet.
-
-    The commands kept from PR 8 offer what no page does, so each stays
-    until the Administrator decides whether a page gains it (admin-automation
-    spec, "Command-only reads and actions"): ``export create``'s PNG chart,
-    ``export information``'s and ``report information``'s submitted-date
-    filters, ``export ministry``'s and ``report ministry``'s one Ministry's
-    join or leave list, ``export exact create``'s latest-data request, and
-    ``report participation``'s and ``report responses``' email reach counts,
-    activity series and Production or Testing choice. The rest of PR 8 (the
-    logs, the export lifecycle, the other report reads and Family-level
-    exports, the roster, Limitations, Families the form cannot open and
-    Data to fix) was retired by #2780 for ``pk-admin get``/``post`` on the
-    pages; PR 8d's digest reads went before it. ``report census`` and
-    ``export census`` stay too, for the submitted-date filters (and the
-    JSON Lines download) Census changes no longer offers (#1888); the
-    census decisions were retired by #2780's PR4 for ``pk-admin post`` on
-    Census changes.
-    """
-    from .admin_census import CensusReport
-    from .admin_census_export import CensusExport
-    from .admin_exact_exports import ExactChange
-    from .admin_exports import ExportChange
-    from .admin_report_reads import (
-        InformationReport,
-        MinistryReport,
-        ParticipationReport,
-        ResponseReport,
-    )
-
-    return (
-        CommandSpec(
-            "export create",
-            "Request a participation export, as the page's export form does.",
-            export_create,
-            "full",
-            True,
-            ExportChange.field_names(),
-            8,
-            options=(_export_create_options,),
-            request_key=True,
-        ),
-        CommandSpec(
-            "export information",
-            "Request an additional information export, as its form does.",
-            export_information,
-            "full",
-            True,
-            ExportChange.field_names(),
-            8,
-            options=(_export_information_options,),
-            request_key=True,
-        ),
-        CommandSpec(
-            "export ministry",
-            "Request a Ministry report export, as its export form does.",
-            export_ministry,
-            "full",
-            True,
-            ExportChange.field_names(),
-            8,
-            options=(_export_ministry_options,),
-            request_key=True,
-        ),
-        # The latest-data export's request (PR 8h, ``admin_exact_exports``);
-        # its page is the shared export page.
-        CommandSpec(
-            "export exact create",
-            "Request an exact daily export of the latest data.",
-            export_exact_create,
-            "full",
-            True,
-            ExactChange.field_names(),
-            8,
-            options=(_exact_create_options,),
-            request_key=True,
-        ),
-        CommandSpec(
-            "report participation",
-            "Show the Response dashboard's statistics and daily counts.",
-            report_participation,
-            "read_only",
-            False,
-            ParticipationReport.field_names(),
-            8,
-            options=(_report_participation_options,),
-            audit_event="participation_viewed",
-        ),
-        CommandSpec(
-            "report responses",
-            "Show the response dashboard's counts.",
-            report_responses,
-            "read_only",
-            False,
-            ResponseReport.field_names(),
-            8,
-            options=(_report_responses_options,),
-            audit_event="response_dashboard_viewed",
-        ),
-        CommandSpec(
-            "report information",
-            "Count the information queue items that match the filters.",
-            report_information,
-            "read_only",
-            False,
-            InformationReport.field_names(),
-            8,
-            options=(_report_information_options,),
-            audit_event="information_viewed",
-        ),
-        CommandSpec(
-            "report ministry",
-            "Show the Ministry summary, or count one Ministry's requests.",
-            report_ministry,
-            "read_only",
-            False,
-            MinistryReport.field_names(),
-            8,
-            options=(_report_ministry_options,),
-            audit_event="ministry_report_viewed",
-        ),
-        # The Census changes download (PR 8h): the page's file, or JSON
-        # Lines with each change's id and version; kept for its
-        # submitted-date filters, which the page dropped (#1888, #2780).
-        CommandSpec(
-            "export census",
-            "Write the Census changes download to standard output.",
-            export_census,
-            "full",
-            False,
-            CensusExport.field_names(),
-            8,
-            options=(_export_census_options,),
-            audit_event="census_changes_exported",
-            streams=True,
-        ),
-        # Census changes (#528): counts only; its rows name Families and
-        # Members with their contact details, so they stay on the page and
-        # its downloads.
-        CommandSpec(
-            "report census",
-            "Count the census changes Families reported, by status.",
-            report_census,
-            "read_only",
-            False,
-            CensusReport.field_names(),
-            8,
-            options=(_report_census_options,),
-            audit_event="census_changes_viewed",
-        ),
-    )
-
-
-COMMANDS = COMMANDS + _report_specs() + _history_specs()
 BY_NAME = {spec.name: spec for spec in COMMANDS}
 
 
@@ -1616,7 +932,6 @@ def catalog():
                 "options": options,
                 "arguments": arguments,
                 "watch": spec.watch,
-                "streams": spec.streams,
                 "result_fields": list(spec.result_fields),
                 "pr": spec.pr,
             }
@@ -1984,8 +1299,6 @@ def run(args, *, stdin, stdout, stderr):
     from .observability import correlation
 
     spec = BY_NAME[args.command_name]
-    # A streaming command's standard output holds the file alone.
-    documents = stderr if spec.streams else stdout
     with correlation() as correlation_id:
 
         def emit(result, *, final):
@@ -2000,7 +1313,7 @@ def run(args, *, stdin, stdout, stderr):
                 session=session_block(context.get("session")),
                 result=result,
             )
-            print(json.dumps(output, sort_keys=True), file=documents, flush=True)
+            print(json.dumps(output, sort_keys=True), file=stdout, flush=True)
 
         # "audit": only the first read of a --watch records the page's view.
         context = {
@@ -2068,9 +1381,6 @@ def run(args, *, stdin, stdout, stderr):
                         committed=context.get("committed", False),
                     )
                     raise
-            # A streaming command leaves its file's bytes for here.
-            if spec.streams and "stream" in context:
-                write_stream(stdout, context["stream"])
             emit(result, final=context["final"])
             return 0
         except Exception as error:
@@ -2117,26 +1427,8 @@ def run(args, *, stdin, stdout, stderr):
             if isinstance(error, WatchTimeout) and error.model is not None:
                 # The last state read, as the specification asks.
                 output["result"] = error.model.to_document()
-            print(json.dumps(output, sort_keys=True), file=documents, flush=True)
+            print(json.dumps(output, sort_keys=True), file=stdout, flush=True)
             return EXIT_CODES[code]
-
-
-def write_stream(stdout, body):
-    """Write a streamed file's bytes, exactly, to standard output.
-
-    The bytes go to the binary buffer under a text stream, never through
-    its encoding. A text-only stream (a test's ``StringIO``) gets them
-    decoded as UTF-8, so only a text file can be written to one; a binary
-    export (PNG, PDF, XLSX) needs a stream with a buffer.
-    """
-    target = getattr(stdout, "buffer", None)
-    if target is None:
-        stdout.write(body.decode("utf-8"))
-        stdout.flush()
-        return
-    stdout.flush()
-    target.write(body)
-    target.flush()
 
 
 def watch(spec, args, preamble, runtime, context, emit):
@@ -2243,24 +1535,6 @@ def _limit_core_dumps():
         pass
 
 
-def streaming_command(argv):
-    """Whether the command line names a streaming command, parsed or not.
-
-    A usage error is found before any command is chosen, yet a streaming
-    command's standard output is the operator's file: its document goes to
-    standard error, as every other document of that command does.
-    """
-    words = list(argv)
-
-    def named(name):
-        """Whether ``name``'s words appear together, after any leading options
-        (``--config FILE export census --bad`` is still ``export census``)."""
-        size = len(name)
-        return any(words[i : i + size] == name for i in range(len(words)))
-
-    return any(spec.streams and named(spec.name.split()) for spec in COMMANDS)
-
-
 def main(argv=None, *, stdin=None, stdout=None, stderr=None):
     """Console entry for ``pk-stewardship admin``: parse, run, exit with its code."""
     from .observability import configure_logging
@@ -2324,12 +1598,7 @@ def main(argv=None, *, stdin=None, stdout=None, stderr=None):
             "session": None,
             "error": {"code": "usage", "message": MESSAGES["usage"]},
         }
-        documents = (
-            stderr
-            if streaming_command(sys.argv[1:] if argv is None else argv)
-            else stdout
-        )
-        print(json.dumps(output, sort_keys=True), file=documents, flush=True)
+        print(json.dumps(output, sort_keys=True), file=stdout, flush=True)
         return 2
     configure_logging()
     return run(args, stdin=stdin, stdout=stdout, stderr=stderr)

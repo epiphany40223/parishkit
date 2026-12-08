@@ -139,7 +139,7 @@ def test_only_web_writes_a_refusal_and_only_naming_its_actor():
             unexpected_count=4,
             mode="production",
         ),
-        RefusalRecord(reason="unclassified", command="export create", error=KeyError()),
+        RefusalRecord(reason="unclassified", command="login wait", error=KeyError()),
         RefusalRecord(reason="csrf_failed", route="admin:home", status=403),
     ],
 )

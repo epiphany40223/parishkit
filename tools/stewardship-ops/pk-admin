@@ -48,10 +48,6 @@
 #       Any other command, for example `whoami`, `sessions` or `commands`.
 #       The per-page commands are deprecated and removed by #2780; use the
 #       generic interface above.
-#   pk-admin [--session NAME] export census [OPTIONS] >FILE
-#       The last deprecated command that streams a file (`export census`)
-#       writes its bytes to standard output and its document to standard
-#       error; it is refused when standard output is a terminal.
 #   pk-admin exports clean
 #       Delete every file the retired `export fetch` left (and any
 #       interrupted fetch or --out run's temporary file). Delete --out files
@@ -1034,31 +1030,20 @@ if [ -n "$out_file" ]; then
     fi
 fi
 
-# Commands that stream a file to standard output, as AREA_VERB words
-# separated by spaces. Their bytes are never written to a terminal: redirect
-# standard output to a file.
-STREAMING="export_census"
-# The work file the command's document is read from (see `reports`).
+# The work file the command's document is read from (see `reports`). No
+# command streams a file to standard output any more: #2780 retired the
+# last, `export census`; a page's file is saved with --out.
 documents=output
-for command in $STREAMING; do
-    if [ "$command" = "$1${2:+_$2}" ]; then
-        [ ! -t 1 ] || refuse "$1 $2 writes a file; redirect standard output to a file"
-        documents=errors
-        # The command's standard output is this run's own.
-        exec 6>&1
-    fi
-done
 if [ -n "$out_file" ]; then
     # Descriptor 6 is the --out file's temporary name, opened just before
     # the run.
     documents=errors
 fi
 if [ "$documents" = errors ]; then
-    # For a streaming command, and for --out, `docker` below is this
-    # function. The command's standard output is descriptor 6 (this run's
-    # own, or the --out file), so the file's bytes go straight to the file,
-    # are never copied, and a failure to write them reaches the command,
-    # which reports it.
+    # For --out, `docker` below is this function. The command's standard
+    # output is descriptor 6 (the --out file), so the file's bytes go
+    # straight to the file, are never copied, and a failure to write them
+    # reaches the command, which reports it.
     # Its standard error, which carries its document last, is shown as it
     # comes and kept in the work directory for `reports`, so an interrupted
     # run has already shown what arrived. The pipeline's status is tee's,
@@ -1218,8 +1203,7 @@ done
 # if Ctrl-C reached the watch's client, its last document would be lost, and
 # a second Ctrl-C would end the stop command. The forwarded stop ends the
 # watch, and with it the client. Without `setsid -w` both run as usual
-# (`command docker`). A streaming command's `docker` is the function above,
-# which setsid cannot run; none of them watches. An isolated client no
+# (`command docker`). An isolated client no
 # longer gets the terminal's SIGINT, so if the stop fails only the
 # process-tree walk can end it (every run needs pgrep, checked above).
 isolate=""

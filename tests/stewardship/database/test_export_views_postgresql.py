@@ -25,7 +25,11 @@ from parishkit.stewardship.reports.export_models import ExportRequest
 from ..export_urls import export_action
 from .auth_builders import signed_in, valkey_client
 from .test_background_grants_postgresql import task_login
-from .test_export_jobs_postgresql import run_export, scenario  # noqa: F401
+from .test_export_jobs_postgresql import (  # noqa: F401
+    retained_png_request,
+    run_export,
+    scenario,
+)
 from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -172,13 +176,23 @@ def restricted_download_pool(settings):
             settings.STEWARDSHIP_DOWNLOAD_POOL = original_pool
 
 
-@pytest.mark.parametrize("format", ["csv", "png", "pdf"])
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@pytest.mark.parametrize("format", ["csv", "xlsx", "pdf", "png"])
 def test_complete_download_holds_guard_and_streams_with_private_headers(
     http_scenario, settings, format
 ):
-    """The requester streams the file in-app; files never use proxy redirects."""
+    """The requester streams the file in-app; files never use proxy redirects.
+
+    The PNG chart is a retained request's (#2780): the page no longer offers
+    it, but one requested before still downloads.
+    """
     setup, browser = http_scenario
-    request = create(http_scenario, format=format)
+    if format == "png":
+        request = retained_png_request(setup)
+    else:
+        request = create(http_scenario, format=format)
     run_export(setup, request)
     download = export_action(page(request), "download")
     server, peer = socket.socketpair()
@@ -190,16 +204,20 @@ def test_complete_download_holds_guard_and_streams_with_private_headers(
             assert response["Cache-Control"] == "no-store"
             assert (
                 response["Content-Type"]
-                == {"csv": "text/csv", "png": "image/png", "pdf": "application/pdf"}[
-                    format
-                ]
+                == {
+                    "csv": "text/csv",
+                    "xlsx": XLSX,
+                    "pdf": "application/pdf",
+                    "png": "image/png",
+                }[format]
             )
             assert "X-Accel-Redirect" not in response
             assert b"".join(response.streaming_content).startswith(
                 {
                     "csv": b"Report,Family participation\r\nFamilies counted,",
-                    "png": b"\x89PNG",
+                    "xlsx": b"PK\x03\x04",
                     "pdf": b"%PDF",
+                    "png": b"\x89PNG",
                 }[format]
             )
             response.close()

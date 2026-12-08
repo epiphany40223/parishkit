@@ -5,7 +5,8 @@ Administrator session with per-Ministry counts (leader addresses, users,
 users who signed in), never an address, and audits each read by count; the
 Ministry requests page shows it as By Ministry's Leaders column to Staff and
 Administrators, never to a Ministry leader, at the cost of one definer call
-per rendering; ``pk-admin report ministry`` prints the same status.
+per rendering. (``pk-admin report ministry``, which printed the same
+status, was retired by #2780; ``pk-admin get`` reads the page.)
 """
 
 import re
@@ -26,9 +27,7 @@ from parishkit.stewardship.reports.leader_coverage import (
 )
 
 from ..policy_factory import address
-from .admin_cli_helpers.status import admin, one  # noqa: F401
 from .auth_builders import signed_in
-from .automation_builders import paired
 from .test_background_grants_postgresql import task_login
 from .test_leader_import_postgresql import leaders_source, live_key
 from .test_report_workspace_postgresql import read
@@ -246,25 +245,3 @@ def test_a_ministry_leader_never_sees_the_column(deployment, google):
     assert 'id="by-ministry"' not in body and "leader-status" not in body
     assert "Leaders says whether" not in body
     assert viewed().count() == 0
-
-
-def test_report_ministry_prints_the_leaders_status(admin, google):  # noqa: F811
-    """``report ministry`` prints each Ministry's Leaders status to an
-    Administrator, read through the same audited definer."""
-    store = admin.service.store
-    add_rules(store, address("staff@example.org", ("staff",)))
-    convert(store)
-    leaders_source(store)
-    google[0].update(email="admin@example.org", sub="synthetic-google-subject")
-    _browser, secret, _ = paired(admin.service)
-    before = viewed().count()
-    code, document = one(admin, "report", "ministry", secret=secret)
-    assert code == 0 and document["ok"], document
-    assert {
-        row["ministry"]: row["leaders"] for row in document["result"]["summaries"]
-    } == {
-        4: {"state": "no_user", "signed_in": 0},
-        9: {"state": "not_signed_in", "signed_in": 0},
-    }
-    assert viewed().count() == before + 1
-    assert "@" not in str(document)

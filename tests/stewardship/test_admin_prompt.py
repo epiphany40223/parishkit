@@ -46,10 +46,13 @@ def _reason(parser):
 @pytest.fixture
 def prompting(monkeypatch):
     """Two prompting stand-ins in the catalog, and admission replaced."""
-    # A full-scope change command's specification, without its request key
-    # (``export cancel``, which had none, was retired by #2780).
+    # A full-scope change command's specification (#2780 retired every
+    # per-page one; ``logout``'s, made full-scope, stands in).
     base = replace(
-        admin_cli.BY_NAME["export create"], request_key=False, audit_event=None
+        admin_cli.BY_NAME["logout"],
+        scope="full",
+        request_key=False,
+        audit_event="default",
     )
     specs = (
         replace(

@@ -7,19 +7,18 @@ trimmed the digest (#969, #1016, #1532): it has no caption, leaves out the
 "Link followed" stage and every figure the dashboard reports beside the
 funnel ("Submitted more than once", "Invitations not sent (already
 responded)" and "Submitted without a delivered invitation"), which stay on
-the dashboard and in ``pk-admin report responses``, and names its first
-stage "Email invites sent". The funnel reads
-durable timestamps only, so counting it again later gives the same numbers:
-the compiling worker counts it for the email and the saved report page
-counts it again when it is opened, the way both read the ParishSoft data age
-(``data_age_at``), and the two agree without the counts being stored, unless
-the engagement record is backfilled later (its first instants can only move
-earlier) or a manual send's cutoff is its own observation, when rows still
-committing may be missed. A purged campaign's digest pages are not shown at
-all. A digest sent before the funnel existed (before this release) gains
-the funnel, or the Testing note, on its saved page although its email never
-had it; that was accepted rather than letting the web login read compiled
-mail prose to tell old pages from new.
+the dashboard, and names its first stage "Email invites sent". The funnel
+reads durable timestamps only, so counting it again later gives the same
+numbers: the compiling worker counts it for the email and the saved report
+page counts it again when it is opened, the way both read the ParishSoft
+data age (``data_age_at``), and the two agree without the counts being
+stored, unless the engagement record is backfilled later (its first
+instants can only move earlier) or a manual send's cutoff is its own
+observation, when rows still committing may be missed. A purged campaign's
+digest pages are not shown at all. A digest sent before the funnel existed
+(before this release) gains the funnel, or the Testing note, on its saved
+page although its email never had it; that was accepted rather than letting
+the web login read compiled mail prose to tell old pages from new.
 
 The weekly report (``weekly_digest``, slice 3a) shows the same section and
 saved-page panel, counted at its capture instant (``observed_at``) instead
@@ -78,7 +77,7 @@ def digest_funnel(campaign_id, mode, as_of):
 # The stages the digest shows, in funnel order. "Link followed" is left out
 # (#1016): a mail scanner's prefetch counts the same as a Family's click, so
 # the Administrator found it more confusing than useful. It stays on the
-# Response dashboard and in ``pk-admin report responses``.
+# Response dashboard.
 DIGEST_STAGES = ("invited", "form_opened", "progressed", "submitted")
 # The digest's own stage names where they differ from the dashboard's. The
 # Administrator renamed "Invited" (#1016) so it no longer reads as every

@@ -1,13 +1,13 @@
-"""The latest-data export's request, ``export exact create`` (ADM-11 PR 8h).
+"""A retained latest-data export's page through ``pk-admin get``/``post``.
 
-Process admission is replaced by the test's own Django assembly; everything
-after it is the real command line on the restricted web login, through the
-latest-data export's services, with the real workers calculating and
-rendering. Since #1537 no page offers the request, so the command is the
-only way to make one (command only until the Administrator decides,
-#2780). Its retry, cancel, handoff and file are the shared export page's,
-read and posted here through ``pk-admin get``/``post``: #2780 retired
-``export exact status``, ``cancel`` and ``retry``.
+No page has requested a latest-data export since #1537, and #2780 retired
+``export exact create``, the command that did, with no replacement
+(Administrator, 2026-12-07). A request made before then keeps its page,
+the shared export page: its retry, cancel, handoff and file are read and
+posted here through ``pk-admin get``/``post`` on the restricted web login,
+with the real workers calculating and rendering. Each request is made
+through the latest-data export's own service (``retained``), as the
+retired command made it.
 """
 
 import json
@@ -15,14 +15,15 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from parishkit.stewardship.audit.models import AuditContext, AuditEvent
+from parishkit.stewardship.accounts import automation_sessions as automation
+from parishkit.stewardship.accounts.automation_models import AutomationSession
+from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.read_guards import DownloadPool, ReadLimits
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.reports.exact_models import (
-    ExactExportRequest,
     ExactExportResolution,
 )
 from parishkit.stewardship.reports.exact_tasks import exact_handler
@@ -30,7 +31,7 @@ from parishkit.stewardship.reports.export_tasks import export_handler
 
 from .admin_cli_helpers.export import read_only_session
 from .admin_cli_helpers.generic import form, generic
-from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.task_retry import approved_by_browser
 from .test_background_grants_postgresql import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_report_workspace_postgresql import http_scenario  # noqa: F401
@@ -42,6 +43,44 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def count(event_type):
     """How many ``event_type`` events have been recorded."""
     return AuditEvent.objects.filter(event_type=event_type).count()
+
+
+@pytest.fixture
+def cli(settings):
+    """``cli()``: a full-scope session approved from the scenario's browser.
+
+    Returns its ``secret``, with ``service`` (the authentication runtime)
+    and ``actor`` (its Administrator's id) beside it on a small namespace.
+    """
+    from types import SimpleNamespace
+
+    def build():
+        """A new session of the browser's Administrator."""
+        service = settings.STEWARDSHIP_AUTH_RUNTIME
+        secret = approved_by_browser(service)
+        row = AutomationSession.objects.get(
+            secret_digest=automation.secret_digest(secret)
+        )
+        return SimpleNamespace(secret=secret, service=service, actor=row.principal_id)
+
+    return build
+
+
+def retained(session, campaign_id, *, scope="historical", format="csv"):
+    """A latest-data export request, made through its service on the web
+    login as the retired ``export exact create`` made one."""
+    from parishkit.stewardship.reports.exact_services import create_exact_export
+
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        return create_exact_export(
+            session.service.store,
+            session.actor,
+            campaign_id=campaign_id,
+            population_scope=scope,
+            format=format,
+            browser_timezone="UTC",
+            request_key=uuid4(),
+        )
 
 
 @pytest.fixture
@@ -127,52 +166,15 @@ def test_an_exact_export_from_request_to_file(
     settings,
     tmp_path,
 ):
-    """Create, repeat, retry, hand off, render and fetch, as the page does."""
+    """Retry, hand off, render and fetch, as the page does."""
     setup, browser = http_scenario
     store, _, facts, _ = setup
     run = cli()
     page = pages
-    key = uuid4()
-    create = (
-        "export",
-        "exact",
-        "create",
-        "--scope",
-        "current",
-        "--format",
-        "csv",
-        "--timezone",
-        "UTC",
-        "--request-key",
-        str(key),
-    )
-    code, document = run(*create)
-    assert code == 0, document
-    result = document["result"]
-    assert result["created"] and result["exact"]["state"] == "queued"
-    job = ExactExportRequest.objects.get(request_key=key)
-    assert result["exact"]["id"] == str(job.pk)
+    job = retained(run, facts.campaign_id, scope="current")
     assert job.campaign_id == facts.campaign_id
-    assert count("export_requested") == 1
-    assert count("admin_cmd_export_exact_create") == 1
-    # A latest-data export is a participation export (#1398).
-    context = AuditContext.objects.get(
-        event__event_type="admin_cmd_export_exact_create"
-    ).context
-    assert (context["report"], context["format"]) == ("participation", job.format)
-    # The same key again is the same request (the page's form is gone,
-    # #1537: the command is the only way to request one).
-    code, document = run(*create)
-    assert code == 0 and document["result"]["created"] is False
-    assert ExactExportRequest.objects.count() == 1
-    assert (
-        count("export_requested") == 1 and count("admin_cmd_export_exact_create") == 1
-    )
-    # Another selection with that key is the page's 409: invalid.
-    code, document = run(
-        *create[:-5], "pdf", "--timezone", "UTC", "--request-key", str(key)
-    )
-    assert code == 1 and document["error"]["code"] == "invalid"
+    code, queued = page.get(job.pk, run.secret)
+    assert code == 0 and queued["live"], queued
 
     # The calculation fails; the page's Retry export, posted twice from one
     # page (its one request key), makes one retry.
@@ -223,9 +225,6 @@ def test_an_exact_export_from_request_to_file(
     # A published export offers no Cancel.
     code, document = page.get(job.pk, run.secret)
     assert code == 0 and "export-cancel" not in form_ids(document)
-    # A read-only session cannot request one.
-    code, document = run(*create[:-1], str(uuid4()), secret=reader)
-    assert code == 1 and document["error"]["code"] == "denied"
 
 
 def test_cancelling_an_exact_export_before_handoff(
@@ -234,13 +233,9 @@ def test_cancelling_an_exact_export_before_handoff(
     pages,
 ):
     """The page's Cancel once; posted again it is refused, changing nothing."""
+    setup, _browser = http_scenario
     run = cli()
-    code, document = run(
-        "export", "exact", "create", "--format", "png", "--timezone", "UTC"
-    )
-    assert code == 0, document
-    exact_id = document["result"]["exact"]["id"]
-    assert document["result"]["exact"]["population_scope"] == "historical"
+    exact_id = retained(run, setup[2].campaign_id).pk
     code, queued = pages.get(exact_id, run.secret)
     assert code == 0 and queued["live"] and "export-cancel" in form_ids(queued)
     code, landed = pages.post(queued, "export-cancel", run.secret)
@@ -264,12 +259,8 @@ def test_retry_and_cancel_after_the_handoff(
     setup, _browser = http_scenario
     store = setup[0]
     run = cli()
-    code, document = run(
-        "export", "exact", "create", "--format", "csv", "--timezone", "UTC"
-    )
-    assert code == 0, document
-    exact_id = document["result"]["exact"]["id"]
-    job = ExactExportRequest.objects.get(pk=exact_id)
+    job = retained(run, setup[2].campaign_id)
+    exact_id = job.pk
     # The calculation fails once and is retried from its page, whose Retry
     # carries key K, then hands off.
     act(act(_status(job.task), "claim"), "permanent_failure")
@@ -310,25 +301,6 @@ def test_retry_and_cancel_after_the_handoff(
     assert count("export_cancelled") == 1
 
 
-def test_missing_inputs_are_not_available(
-    http_scenario,  # noqa: F811
-    cli,  # noqa: F811
-    monkeypatch,
-):
-    """No current inputs to freeze is not_available, and nothing is made."""
-    run = cli()
-    monkeypatch.setattr(
-        "parishkit.stewardship.reports.exact_services.current_inputs",
-        lambda campaign_id, scope: (None, None),
-    )
-    code, document = run(
-        "export", "exact", "create", "--format", "csv", "--timezone", "UTC"
-    )
-    assert code == 1 and document["error"]["code"] == "not_available", document
-    assert not ExactExportRequest.objects.exists()
-    assert count("admin_cmd_export_exact_create") == 0
-
-
 def test_the_page_needs_a_live_administrator_session(
     http_scenario,  # noqa: F811
     cli,  # noqa: F811
@@ -343,19 +315,14 @@ def test_the_page_needs_a_live_administrator_session(
     """
     from django.db import connection
 
-    from parishkit.stewardship.accounts import automation_sessions as automation
-    from parishkit.stewardship.accounts.automation_models import AutomationSession
     from parishkit.stewardship.accounts.policy import current_principal
     from parishkit.stewardship.accounts.policy_models import PortalUser
 
     from .auth_builders import unguarded
 
+    setup, _browser = http_scenario
     run = cli()
-    code, document = run(
-        "export", "exact", "create", "--format", "csv", "--timezone", "UTC"
-    )
-    assert code == 0, document
-    exact_id = document["result"]["exact"]["id"]
+    exact_id = retained(run, setup[2].campaign_id).pk
     code, queued = pages.get(exact_id, run.secret)
     assert code == 0, queued
     administrator = AutomationSession.objects.get(

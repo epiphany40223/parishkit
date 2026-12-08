@@ -73,9 +73,9 @@ def information_document(payload, parameters, *, parish_name, requested_at, time
         raise ValueError("Information export requires every matching row.")
     # The page has no submitted-date filter (#1888): a capture without
     # dates says nothing of a date range, neither its empty days and zone
-    # nor the zone undated filters never used. A ``pk-admin export
-    # information --start/--end`` capture, or an older one with dates,
-    # keeps both.
+    # nor the zone undated filters never used. A capture with dates (the
+    # command line's, before #2780 retired it, or an older page's) keeps
+    # both.
     filters = parameters["filters"]
     dated = bool(filters.get("start") or filters.get("end"))
     if not dated:

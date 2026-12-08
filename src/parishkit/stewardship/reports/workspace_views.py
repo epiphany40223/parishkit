@@ -489,8 +489,7 @@ def statistics_panel(statistics, scope):
     the two pledge totals (#728), so not a subtotal of these Families.
     Without an observation every tile reads "—" with the reason, never zero.
     The responded and email-reach counts are not shown (#1537): the
-    Families by stage row gives the responses, and ``report participation``
-    still reports all three.
+    Families by stage row gives the responses.
     """
     return {
         "tiles": tuple(

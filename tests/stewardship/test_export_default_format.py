@@ -1,4 +1,4 @@
-"""Every export defaults to XLSX (#1190): forms, page fallbacks and pk-admin."""
+"""Every export defaults to XLSX (#1190): forms and page fallbacks."""
 
 import re
 from pathlib import Path
@@ -6,7 +6,6 @@ from pathlib import Path
 from django.template import Context, Template
 
 import parishkit.stewardship.accounts as accounts
-from parishkit.stewardship import admin_cli
 from parishkit.stewardship.web.exports import DEFAULT_EXPORT_FORMAT
 
 TEMPLATES = Path(accounts.__file__).parent / "templates"
@@ -17,10 +16,9 @@ ROW = re.compile(r'{% export_actions [^%]*?name="([^"]+)"([^%]*)%}')
 OWN_DEFAULT = {"comparison"}
 
 
-def test_the_default_is_xlsx_and_pk_admin_spells_out_the_same():
-    """One rule, one value; the parser's copy cannot drift from the pages'."""
+def test_the_default_is_xlsx():
+    """One rule, one value (#1190)."""
     assert DEFAULT_EXPORT_FORMAT == "xlsx"
-    assert admin_cli.DEFAULT_EXPORT_FORMAT == DEFAULT_EXPORT_FORMAT
 
 
 def test_every_export_row_puts_the_default_first():
@@ -44,23 +42,6 @@ def test_the_row_puts_the_default_first():
         '{% load stewardship %}{% export_actions "csv" "xlsx" "jsonl" name="x" %}'
     ).render(Context())
     assert re.findall(r'value="(\w+)"', html) == ["xlsx", "csv", "jsonl"]
-
-
-def parse(*argv):
-    """``argv`` parsed by pk-admin's own parser, with the session options."""
-    return admin_cli.build_parser().parse_args(
-        [*argv, "--config", "web.yaml", "--session-stdin"]
-    )
-
-
-def test_pk_admin_file_commands_default_to_xlsx_and_still_take_csv():
-    """The file commands write XLSX unless told otherwise."""
-    # The System logs, Limitations, roster, Pledges and follow-up downloads'
-    # commands were retired by #2780; their pages' export rows are tested
-    # above.
-    for command in (("export", "census"),):
-        assert parse(*command).format == "xlsx"
-        assert parse(*command, "--format", "csv").format == "csv"
 
 
 def test_no_template_explains_how_formats_write_dates_or_money():
