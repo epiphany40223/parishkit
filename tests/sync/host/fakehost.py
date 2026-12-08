@@ -5,23 +5,31 @@ fake filesystem with its power-cut model (``fakefs``), so ``durable`` is
 given the host itself, as it is the real ``Host`` (which subclasses the
 real adapter), plus a fake of every other effect ``Host`` has, answering
 the same way and deterministically: a monotonic clock, a wall clock,
-counted tokens and a user ID. Fake programs arrive with the flows that
-first run them. A test checks that it has every public name ``Host`` has,
+counted tokens, a process and a user ID, and its programs. Fake programs
+arrive with the flows that first run them (Podman, ``fakepodman``, with
+the host command); a call of a program with no fake fails the test, so
+the fakes are the only programs a tier L test reaches. ``run`` checks
+each call as the real host does (``oneoff.check``) before answering it.
+A test checks that it has every public name ``Host`` has,
 and that it has no other but the harness's own (``HARNESS_ONLY``), so a
 flow cannot come to rely on one the real host lacks without a test
 failing.
 
-This module and ``fakefs`` are the fake host's harness: the structural
+This module, ``fakefs`` and ``fakepodman`` are the fake host's harness: the structural
 tests hold them to the package's rules (``structure.HARNESS``), so the
 fake reaches nothing of the real machine.
 """
 
+from parishkit.sync.host import oneoff, paths
 from parishkit.sync.host.durable import Durable
 
 from .fakefs import Clock, FakeFilesystem, Tokens
+from .fakepodman import Container, FakePodman
 
 # The wall clock's start: 2023-11-14T22:13:20Z, a fixed, plain moment.
 EPOCH = 1_700_000_000.0
+# The fake process's ID.
+PID = 4321
 
 # The fake host's public names that only tests use: how they set up a
 # tree, script the fake and look at it. ``Host`` has none of them, and no
@@ -32,6 +40,7 @@ HARNESS_ONLY = frozenset(
         *("read", "names", "stat", "snapshot", "reboots", "root"),
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
+        *("process", "podman", "programs", "calls"),
     }
 )
 
@@ -41,10 +50,18 @@ class FakeHost(FakeFilesystem):
 
     ``clock`` and ``token`` are a fake ``Clock`` and ``Tokens``, which tests
     may move on or script; ``wall`` is the wall clock, ``uid`` the
-    effective user ID ``euid`` answers. A reboot (``reboots``) gives new
-    FakeHosts with the same user ID and the wall clock's reading, as a
-    real host's wall clock does not go back across a reboot; the
-    monotonic clock and the tokens start again.
+    effective user ID ``euid`` answers, ``process`` the process ID
+    ``pid`` answers. ``programs`` maps each program's path to its fake
+    (``podman``, a ``FakePodman``), and ``calls`` lists every call ``run``
+    was given. A reboot (``reboots``) gives new FakeHosts with the same
+    user ID and the wall clock's reading, as a real host's wall clock does
+    not go back across a reboot; the monotonic clock, the tokens and the
+    programs start again. Podman's containers and images are kept, as a
+    real host keeps them in ``/var/lib/containers``: an image pulled stays
+    pulled, and a container stays, even one whose ``--rm`` never ran (its
+    client was killed), but none runs, as Podman marks each Exited at
+    boot. So a flow that must refuse a leftover one-off after a crash
+    still finds it.
     """
 
     def __init__(self, uid=0):
@@ -53,12 +70,22 @@ class FakeHost(FakeFilesystem):
         self.wall = Clock(EPOCH)
         self.token = Tokens()
         self.uid = uid
+        self.process = PID
+        self.podman = FakePodman()
+        self.programs = {str(paths.PODMAN): self.podman}
+        self.calls = []
 
     def _booted(self):
-        """A reboot's fresh fake host: the same user ID, and the wall clock
-        going on from where it was."""
+        """A reboot's fresh fake host: the same user ID, the wall clock
+        going on from where it was, and Podman's images and containers,
+        each a copy, none running."""
         rebooted = type(self)(uid=self.uid)
         rebooted.wall = Clock(self.wall.now, self.wall.step)
+        rebooted.podman.images = set(self.podman.images)
+        rebooted.podman.containers = {
+            name: Container(container.image, running=False)
+            for name, container in self.podman.containers.items()
+        }
         return rebooted
 
     def now(self):
@@ -68,6 +95,28 @@ class FakeHost(FakeFilesystem):
     def euid(self):
         """The fake effective user ID."""
         return self.uid
+
+    def pid(self):
+        """The fake process ID."""
+        return self.process
+
+    def run(self, call):
+        """Answer a call with its program's fake, after the real host's
+        check: a held call's program is the one after its holder's
+        arguments. A program with no fake fails the test, and so does a
+        held call whose lock descriptors are not open lock files: the real
+        spawn could not pass them to its holder (EBADF)."""
+        oneoff.check(call)
+        for fd in call.locks:
+            self._handle(fd, "lock")
+        self.calls.append(call)
+        argv = oneoff.program(call)
+        fake = self.programs.get(argv[0])
+        if fake is None:
+            raise AssertionError(
+                f"{argv[0]} has no fake: a tier L test runs no program"
+            )
+        return fake(argv, call)
 
     def durable(self):
         """``durable`` over this host, with its tokens and clock."""

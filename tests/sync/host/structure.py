@@ -63,7 +63,7 @@ PACKAGE_NAME = "parishkit.sync.host"
 # ``harness.NAME`` here.
 HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
-HARNESS_MODULES = ("fakefs", "fakehost")
+HARNESS_MODULES = ("fakefs", "fakehost", "fakepodman")
 
 # Standard modules of pure computation: names from them are not
 # sensitive, unless they lead to another module. typing and functools
@@ -101,7 +101,9 @@ PRIMITIVE = "fs_"
 # The Syscalls methods only the lock holder calls (supervise's Syscalls
 # says so): recorded wherever they are reached, so a rule can hold them to
 # ``locks``.
-HOLDER_PRIMITIVES = frozenset(words("end_by others_running signal_child spawn_member"))
+HOLDER_PRIMITIVES = frozenset(
+    words("end_by inherited_lock others_running signal_child spawn_member")
+)
 HOLDER_ONLY = tuple(f".{name}" for name in sorted(HOLDER_PRIMITIVES))
 # Attributes that reach a frame, and through it any module's globals.
 FRAMES = frozenset(
@@ -126,10 +128,23 @@ ALLOWED = {
     "output": set(
         words(
             "datetime.UTC datetime.datetime.fromtimestamp import:datetime "
-            "import:sys sys.stdout"
+            "import:sys sys.stderr sys.stdout"
         )
     ),
     "paths": set(words("path:/ pathlib.PurePosixPath")),
+    # One-off containers: pure logic over the run it is given; it reads a
+    # program's name from its path.
+    "oneoff": set(words("import:posixpath posixpath.basename")),
+    # The host command's entry point: the only module (with the
+    # installer's, 7.1) that builds the real machine; it reads its own
+    # arguments, and the environment for its holder mode only.
+    "command": set(
+        words(
+            "import:os import:parishkit.sync.host.host "
+            "import:parishkit.sync.host.syscalls import:posixpath import:sys "
+            "os.environ posixpath.realpath sys.argv"
+        )
+    ),
     # Pure logic over the injected filesystem: the only module that calls
     # its primitives (R-DUR-2).
     "durable": set(
@@ -154,7 +169,9 @@ ALLOWED = {
             "os.fchmod os.fchown os.fstat os.fsync os.link os.mkdir os.open "
             "os.read os.rename os.rmdir os.strerror os.unlink os.write stat.S_ISREG "
             "import:secrets import:time os.geteuid os.listdir os.lstat "
-            "secrets.token_hex stat.S_ISLNK time.monotonic time.time"
+            "secrets.token_hex stat.S_ISLNK time.monotonic time.time "
+            "open os.O_TMPFILE os.SEEK_SET os.dup2 os.getpid "
+            "os.lseek os.set_inheritable"
         )
     ),
     # The only module that spawns, signals, waits or reaps. It reads /proc
@@ -167,7 +184,7 @@ ALLOWED = {
             "os.O_RDONLY os.O_WRONLY os.POSIX_SPAWN_CLOSE os.POSIX_SPAWN_DUP2 "
             "os.POSIX_SPAWN_OPEN "
             "os.P_PID os.P_PIDFD os.WEXITED os.WNOHANG os.WNOWAIT os.close "
-            "os.getpgid os.getpgrp os.getpid os.isatty os.killpg os.listdir "
+            "os.fstat os.getpgid os.getpgrp os.getpid os.isatty os.killpg os.listdir "
             "os.pidfd_open os.pipe os.posix_spawn os.read os.set_blocking "
             "os.set_inheritable os.tcgetpgrp os.tcsetpgrp os.waitid path:/proc "
             "posixpath.isabs posixpath.join selectors.DefaultSelector "
@@ -193,12 +210,14 @@ ALLOWED = {
     ),
     # The locks and the holder: pure logic over durable, a Supervisor and
     # an injected Syscalls, whose holder-only methods only it calls; signal
-    # numbers only, as supervise.
+    # numbers only, as supervise; and an inherited lock file's type and
+    # mode, from the stat result it is given.
     "locks": set(
         words(
-            ".end_by .others_running .signal_child .spawn_member "
+            ".end_by .inherited_lock .others_running .signal_child .spawn_member "
             "contextlib.suppress import:contextlib import:signal signal.SIGCONT "
-            "signal.SIGHUP signal.SIGINT signal.SIGKILL signal.SIGTERM"
+            "signal.SIGHUP signal.SIGINT signal.SIGKILL signal.SIGTERM "
+            "import:stat stat.S_IMODE stat.S_ISREG"
         )
     ),
     # Sync's state files, through durable: it only looks at a file's type.
@@ -214,9 +233,12 @@ ALLOWED = {
     "harness.fakehost": set(
         words(
             "relative1:fakefs.Clock relative1:fakefs.FakeFilesystem "
-            "relative1:fakefs.Tokens"
+            "relative1:fakefs.Tokens relative1:fakepodman.Container "
+            "relative1:fakepodman.FakePodman"
         )
     ),
+    # The fake Podman: pure logic over its own state.
+    "harness.fakepodman": set(),
     # runtime runs before any module of the package may be imported, so it
     # reads the kernel's name itself and writes its own refusal.
     "runtime": set(
@@ -315,7 +337,9 @@ RULES = (
         ("sys.exit", "os._exit", "exit", "quit", "SystemExit"),
         {"runtime", "build"},
     ),
-    ("reading the environment", ENVIRONMENT, {"host", "build"}),
+    # Each entry point reads it for its holder mode only, as the program's
+    # environment (R-PROC-21).
+    ("reading the environment", ENVIRONMENT, {"host", "build", "command", "installer"}),
     ("taking locks", ("import:fcntl", "fcntl*"), {"host"}),
     # The tool signals nothing but a child's group: only the lock holder
     # starts a member of its own group, signals one child, looks at its own

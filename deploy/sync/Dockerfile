@@ -15,8 +15,8 @@
 # the image, and the smoke test (smoke.sh) runs it under Podman.
 
 # The builder turns the (Sync and shared) source into a wheel with the
-# hash-locked build backend. Nothing from this stage but the wheel reaches
-# the image.
+# hash-locked build backend. Nothing from this stage but the wheel and the
+# host command reaches the image.
 FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS build
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PIP_ROOT_USER_ACTION=ignore
 WORKDIR /build
@@ -28,6 +28,13 @@ ARG VERSION
 RUN found="$(python -c 'import runpy; print(runpy.run_path("src/parishkit/sync/version.py")["VERSION"])')" \
     && if [ "${VERSION}" != "${found}" ]; then echo "VERSION=${VERSION} but version.py says ${found}" >&2; exit 1; fi
 RUN python -m pip wheel --no-deps --no-build-isolation --wheel-dir /wheels .
+# The host command (#2225): the zipapp the installer installs as
+# /usr/local/sbin/parishkit-sync, built from the same source with this
+# image's version stamped in. Its timestamps are the build tool's fixed
+# earliest (SOURCE_DATE_EPOCH), so the same source and version give the
+# same bytes on any machine.
+RUN mkdir /host && SOURCE_DATE_EPOCH=315532800 PYTHONPATH=src \
+    python -m parishkit.sync.host.build parishkit-sync --release "${VERSION}" --out /host/parishkit-sync
 
 # The image: the slim base, Sync's hash-locked runtime dependencies and the
 # wheel, with no compiler, build backend or pip left behind, and no console
@@ -81,12 +88,14 @@ RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/sync.txt \
     && install -d -m 0755 /parishkit /parishkit/config /parishkit/credentials \
     && install -d -o 10001 -g 10001 -m 0755 /parishkit/sync /parishkit/sync/static \
     && install -d -o 10001 -g 10001 -m 0700 /parishkit/credentials/sync-keys
-# The host files (#2225): the Podman quadlets and the Caddyfile that the
-# installer and the updater copy out of this image once they have verified
-# it, so the units that run a release are signed with it. Root's, and
-# files 0644 and directories 0755 whatever the checkout's umask (COPY
-# --chmod would give the directory the files' mode too).
+# The host files (#2225): the Podman quadlets, the Caddyfile and the host
+# command that the installer and the updater copy out of this image once
+# they have verified it, so the units that run a release, and the command
+# beside it, are signed with it. Root's, and files 0644 and directories
+# 0755 whatever the checkout's umask (COPY --chmod would give the
+# directory the files' mode too).
 COPY deploy/sync/Caddyfile deploy/sync/host/ /usr/local/share/parishkit-sync/host/
+COPY --from=build /host/parishkit-sync /usr/local/share/parishkit-sync/host/parishkit-sync
 RUN chmod -R u=rwX,go=rX /usr/local/share/parishkit-sync
 USER 10001:10001
 EXPOSE 8000

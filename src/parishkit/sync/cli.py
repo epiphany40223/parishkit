@@ -13,7 +13,8 @@ credential master key into the keyring directory, without Django or the
 database. Any other command is a Django management command (``migrate``,
 ``check``, ``runserver``, ``recover``, ``setup``, and the host key commands
 ``rotate-key`` and ``delete-key``, spelled with hyphens like
-``create-key``). The options come before
+``create-key``), run with Sync's settings fixed: Django's ``--settings``
+and ``--pythonpath`` are refused (``run_command``). The options come before
 the command and override the bootstrap file (see
 ``parishkit.sync.runtime``).
 """
@@ -264,8 +265,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "migrate":
         # The only command that may create the database file.
         runtime.initialize_database(bootstrap.database)
-    from django.core.management import execute_from_command_line
-
     from parishkit.sync import logbook
 
     # Host key commands are spelled with hyphens, like create-key.
@@ -274,7 +273,60 @@ def main(argv: Sequence[str] | None = None) -> int:
     # (normally or not): the log writer is only a buffer.
     try:
         with logbook.context(source="host"):
-            execute_from_command_line(["parishkit-sync", command, *args])
+            return run_command(command, args)
     finally:
         logbook.flush()
+
+
+# Django's global options that name code to import: a settings module, and
+# a directory put first on sys.path. Every command's own parser accepts
+# them, so they are refused in every spelling it reads, abbreviations and
+# empty values included (the host-tooling spec's "The host command").
+CODE_OPTIONS = ("settings", "pythonpath")
+
+
+def run_command(command: str, args: Sequence[str]) -> int:
+    """Run the Django management command ``command`` with ``args``, with
+    the settings module ``main`` fixed; 2 if ``args`` give a ``CODE_OPTIONS``.
+
+    Not ``execute_from_command_line``: it reads ``--settings`` and
+    ``--pythonpath`` from the arguments, in any position, before anything
+    else, so a caller allowed only to run one command (through ``sudo``
+    and the host command, with the keyring writable) could import its own
+    code. Here no global option is parsed: Django is set up with the
+    settings ``main`` checked, the command found
+    (``ManagementUtility.fetch_command``, which says an unknown one and
+    exits 1), and ``args`` parsed by the command's own parser, the one
+    ``run_from_argv`` uses, so a ``CODE_OPTIONS`` is seen in exactly the
+    spellings that would apply it. Arguments that parser refuses are left
+    to ``run_from_argv``, whose same parse says so and exits before it
+    applies any option; ``--help`` and ``--version`` are answered by this
+    parse, as by that one. ``help`` alone lists the
+    commands, as Django's does (one command's help is ``COMMAND --help``);
+    with anything after it, it is an unknown command.
+    """
+    import django
+    from django.core.management import CommandError, ManagementUtility
+
+    django.setup()
+    argv = ["parishkit-sync", command, *args]
+    utility = ManagementUtility(argv)
+    if argv[1:] == ["help"]:
+        # The list of commands, which an unknown command's message points to.
+        print(utility.main_help_text())
+        return 0
+    found = utility.fetch_command(command)
+    try:
+        options = vars(found.create_parser(argv[0], command).parse_args(args))
+    except CommandError:
+        options = {}
+    given = [name for name in CODE_OPTIONS if options.get(name) is not None]
+    if given:
+        print(
+            f"parishkit-sync: --{given[0]} is not accepted; Sync's settings "
+            "and code are fixed",
+            file=sys.stderr,
+        )
+        return 2
+    found.run_from_argv(argv)
     return 0

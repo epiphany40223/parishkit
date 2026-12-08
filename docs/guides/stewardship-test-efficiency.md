@@ -189,12 +189,16 @@ rest:
   other path Sync's image ships, as its ignore file
   `deploy/sync/Dockerfile.dockerignore` admits it: shared Python outside
   Sync's closure changes the image but not Sync's tests (#2209), and
-  `README.md` is the package's long description. #2665 narrows #2209's
-  "anything the image ships" in one place: Sync's host Python ships in the
-  image, but it runs on the host as zipapps and nothing in the image runs
-  it, so a host-only change skips the image job. The nightly full run on
-  `main` still builds and smoke-tests the image (`security-scan.yml` scans
-  it). Stewardship's own paths skip it too.
+  `README.md` is the package's long description. Sync's host package
+  (`src/parishkit/sync/host/`) runs it too: the image's build stage runs
+  its `build.py`, which packs `runtime.py` and the package's other modules
+  into the host command's zipapp, and the image ships that zipapp (#2225
+  task 6.1); `tests/sync/test_ci_scope.py` ties the files the zipapp packs
+  to this rule. #2665 narrows #2209's "anything the image ships" in one
+  place: the host tooling's tests (`tests/sync/host/`) are not in the
+  image, so a change to them alone skips the image job. The nightly full
+  run on `main` still builds and smoke-tests the image
+  (`security-scan.yml` scans it). Stewardship's own paths skip it too.
 
 These narrowings live in `decide_paths` alone: the path kinds and
 `affects()`, which release evidence reads, are unchanged.

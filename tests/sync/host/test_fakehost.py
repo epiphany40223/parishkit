@@ -10,12 +10,13 @@ here only to check their forms.
 import os
 from pathlib import PurePosixPath
 
-from parishkit.sync.host import durable
+from parishkit.sync.host import durable, paths
 from parishkit.sync.host.host import Disk, Host
 
 from . import structure
 from .fakefs import FakeFilesystem, token
 from .fakehost import EPOCH, HARNESS_ONLY, FakeHost
+from .fakepodman import Container
 
 
 def public(kind):
@@ -79,6 +80,27 @@ def test_a_fake_host_reboots_into_fake_hosts():
     rebooted = host.reboots()
     assert {type(r) for r in rebooted} == {FakeHost}
     assert {r.euid() for r in rebooted} == {7}
+
+
+def test_podmans_images_and_containers_outlast_a_reboot_none_running():
+    # As in /var/lib/containers: a pulled image stays, and so does a
+    # one-off a killed host command left (its --rm never ran), Exited.
+    host = FakeHost()
+    host.plant_dir("/srv")
+    image = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "c" * 64
+    left = "parishkit-sync-run-77-00000000000000ff"
+    host.podman.images.add(image)
+    host.podman.containers[left] = Container(image)
+    rebooted = host.reboots()
+    assert rebooted
+    for after in rebooted:
+        assert after.podman.images == {image}
+        assert after.podman.containers == {left: Container(image, running=False)}
+        # Copies: the host before the reboot is as it was, and each
+        # rebooted host's Podman is its own.
+        assert after.podman.containers is not host.podman.containers
+        assert after.programs[str(paths.PODMAN)] is after.podman
+    assert host.podman.containers[left].running
 
 
 def test_the_wall_clock_does_not_go_back_across_a_reboot():

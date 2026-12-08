@@ -18,6 +18,7 @@ there from becoming the tool's controlling terminal.
 """
 
 import contextlib
+import dataclasses
 import errno
 import fcntl
 import os
@@ -25,6 +26,7 @@ import secrets
 import stat
 import time
 
+from . import oneoff, paths
 from .durable import (
     HARD_LINKED,
     NOT_ITS_OWN,
@@ -33,6 +35,7 @@ from .durable import (
     Durable,
     Filesystem,
 )
+from .supervise import OUTPUT_LIMIT, Result
 
 NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 APPEND = (
@@ -252,12 +255,44 @@ class Disk(Filesystem):
 class Host(Disk):
     """The real machine, as the flows reach it (the host-tooling spec's
     Testing, The host boundary): its filesystem primitives (inherited, so
-    ``durable`` is given the host itself), its clocks, randomness and user
-    ID. Each later task adds the effects its flow needs (programs, the
-    terminal, HTTPS, ...); ``FakeHost`` in the tests answers each the same
-    way. Only each tool's entry point builds one, rooted at ``/``, and it
-    has no test hook.
+    ``durable`` is given the host itself), its clocks, randomness, process
+    and user IDs, and its programs, run under ``supervisor`` (a
+    ``supervise.Supervisor`` over the real ``syscalls``). Each later task
+    adds the effects its flow needs (the terminal, HTTPS, ...);
+    ``FakeHost`` in the tests answers each the same way. Only each tool's
+    entry point builds one, rooted at ``/``, and it has no test hook.
     """
+
+    def __init__(self, supervisor=None):
+        self.supervisor = supervisor
+
+    def run(self, call):
+        """Run a program to its end under the supervisor; return its
+        ``Result``.
+
+        ``oneoff.check`` comes first, so a Podman call without the flags it
+        must have is refused before anything starts (R-OTH-2). A call that
+        is not a terminal's writes its output to an unlinked temporary
+        file (``O_TMPFILE``, so it has no name anyone could reach, and a
+        killed tool leaves no child writing to a pipe nobody reads), read
+        back once it has ended, bounded (``read_all``; the supervisor
+        stops a call that writes past the bound, R-PROC-22). Whatever
+        ``supervise`` raises (an interrupt, a call that could not be
+        watched) goes on, its output dropped.
+        """
+        oneoff.check(call)
+        if call.terminal:
+            return Result(self.supervisor.run(call), None)
+        fd = os.open(paths.OUTPUT_DIR, os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600)
+        try:
+            ended = self.supervisor.run(dataclasses.replace(call, output=fd))
+            return Result(ended, read_all(fd))
+        finally:
+            os.close(fd)
+
+    def pid(self):
+        """This process's ID."""
+        return os.getpid()
 
     def clock(self):
         """Monotonic seconds, for limits and deadlines."""
@@ -278,6 +313,58 @@ class Host(Disk):
     def durable(self):
         """``durable`` over this host, with its tokens and clock."""
         return Durable(self, self.token, self.clock)
+
+
+def read_all(fd, limit=OUTPUT_LIMIT):
+    """Read a call's output file from its start, through its descriptor:
+    at most ``limit`` bytes (``supervise.OUTPUT_LIMIT``, R-PROC-22), so a
+    call that wrote past it cannot exhaust the tool's memory. A file that
+    holds more is followed by a line saying how many bytes were cut."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    chunks, left = [], limit
+    while left > 0 and (chunk := os.read(fd, min(left, 1 << 16))):
+        chunks.append(chunk)
+        left -= len(chunk)
+    data = b"".join(chunks)
+    cut = os.fstat(fd).st_size - len(data)
+    if cut > 0:
+        data += f"\n[{cut} more bytes of its output were cut]\n".encode()
+    return data
+
+
+def standard_descriptors(descriptors=(0, 1, 2)):
+    """Make sure standard input, output and error are open, putting
+    ``/dev/null`` on any that is closed. Each tool's entry point calls this
+    before anything else: a closed one would be taken by the first file
+    the tool opens (its log, a lock), and a held call needs the tool's
+    standard error, which its holder writes to.
+
+    The descriptors are fixed in order, so all those below the one fixed
+    are open and ``os.open`` gives it itself; any other it gives is moved
+    there. Each is left inheritable, as a standard descriptor is.
+    """
+    for fd in descriptors:
+        try:
+            os.fstat(fd)
+            continue
+        except OSError as error:
+            if error.errno != errno.EBADF:
+                raise
+        null = os.open(paths.DEV_NULL, os.O_RDWR | os.O_NOCTTY)
+        if null != fd:
+            os.dup2(null, fd)
+            os.close(null)
+        os.set_inheritable(fd, True)
+
+
+def report_stream(fd):
+    """A text stream over descriptor ``fd``, which stays open after it: a
+    lock holder's messages go so to the tool's standard error
+    (``syscalls.REPORT``), never to its own output, which is the call's.
+    Anything the encoding lacks is written escaped."""
+    return open(  # noqa: SIM115 -- the holder writes to it until it exits
+        fd, "w", encoding="utf-8", errors="backslashreplace", closefd=False
+    )
 
 
 def refusal(number, path):

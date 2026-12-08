@@ -67,9 +67,19 @@ class Tool:
     published: bool = True
 
 
-# Each tool's pull request adds it here (the host command in 6.1, the
-# installer in phase 7, the end-to-end test in 8.1).
-TOOLS: dict[str, Tool] = {}
+# Each tool's pull request adds it here (the installer in phase 7, the
+# end-to-end test in 8.1). The host command is built into Sync's image
+# (deploy/sync/Dockerfile) and installed from it.
+TOOLS: dict[str, Tool] = {
+    "parishkit-sync": Tool(
+        "parishkit-sync",
+        (
+            *("command", "durable", "host", "locks", "oneoff", "output"),
+            *("paths", "state", "supervise", "syscalls"),
+        ),
+        "command",
+    ),
+}
 
 
 def check(tool, release):
@@ -152,7 +162,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     epoch = os.environ.get("SOURCE_DATE_EPOCH", "")
     if not DIGITS.fullmatch(epoch) or not ZIP_EPOCH <= int(epoch) <= ZIP_END:
-        parser.error("set SOURCE_DATE_EPOCH to the commit's time, in seconds")
+        # The image's build stage uses ZIP_EPOCH, a fixed time, not the
+        # commit's (deploy/sync/Dockerfile); any time a zip file can hold
+        # gives the same bytes from the same inputs.
+        parser.error(
+            f"set SOURCE_DATE_EPOCH to the zipapp's fixed time, in seconds from "
+            f"{ZIP_EPOCH} to {ZIP_END} (the image builds with {ZIP_EPOCH})"
+        )
     source = Path(__file__).resolve().parents[3]
     try:
         data = zipapp(TOOLS[args.tool], args.release, source, int(epoch))

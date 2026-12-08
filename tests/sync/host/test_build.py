@@ -190,8 +190,20 @@ def test_main_needs_the_source_date_in_ascii_digits(
         monkeypatch.setenv("SOURCE_DATE_EPOCH", epoch)
     with pytest.raises(SystemExit):
         build.main(["example", "--release", "1.2.3", "--out", str(tmp_path / "x")])
-    assert "SOURCE_DATE_EPOCH" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "SOURCE_DATE_EPOCH" in said
+    # The time the image's build stage gives (deploy/sync/Dockerfile), not
+    # the commit's: the message and the build agree.
+    assert "(the image builds with 315532800)" in said and "commit" not in said
     assert not (tmp_path / "x").exists()
+
+
+def test_the_images_build_uses_the_fixed_epoch_the_message_names():
+    # deploy/sync/Dockerfile builds the host command with ZIP_EPOCH, the
+    # time main's message names; a change to either must change both.
+    dockerfile = (SOURCE.parent / "deploy" / "sync" / "Dockerfile").read_text()
+    assert f"SOURCE_DATE_EPOCH={build.ZIP_EPOCH} " in dockerfile
+    assert dockerfile.count("SOURCE_DATE_EPOCH=") == 1
 
 
 def test_main_refuses_a_bad_release_as_a_usage_error(tmp_path, monkeypatch, capsys):

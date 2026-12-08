@@ -394,8 +394,14 @@ def test_the_image_ships_the_host_files():
         " /usr/local/share/parishkit-sync/host/"
     )
     assert copy in dockerfile
+    # The host command, built in the builder stage, joins them (#2225).
+    command = (
+        "COPY --from=build /host/parishkit-sync"
+        " /usr/local/share/parishkit-sync/host/parishkit-sync"
+    )
     modes = "RUN chmod -R u=rwX,go=rX /usr/local/share/parishkit-sync"
     assert dockerfile.index(copy) < dockerfile.index(modes)
+    assert dockerfile.index(command) < dockerfile.index(modes)
     assert dockerfile.index(modes) < dockerfile.index("USER 10001:10001")
     ignore = (DEPLOY / "Dockerfile.dockerignore").read_text().splitlines()
     # The shipped kinds only: a stray file in host/ never reaches a build.

@@ -20,7 +20,10 @@ parishkit-sync [--config FILE] [--data-dir DIR] [--database FILE]
   [host-side recovery](../../docs/specs/sync/core/spec.md#host-side-recovery)).
   Every use is audited and notified.
 - Any other command is a Django management command, such as `migrate` or
-  `check --deploy`.
+  `check --deploy`. Sync's settings are fixed: Django's `--settings` and
+  `--pythonpath` are refused (see
+  [the host command](../../docs/specs/sync/host-tooling/spec.md#the-host-command)).
+  `help` lists the commands.
 - `--version` prints the version without reading any configuration.
 
 The options come before the command. They override the bootstrap file, a

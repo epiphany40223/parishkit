@@ -11,7 +11,14 @@ others to that). The rules it keeps:
   is shown through ``shown``: control and other unprintable characters
   escaped, and cut to a bounded length;
 - a terminal that has gone away (its reader closed) is not fatal: the log
-  still gets the message, and the run goes on to its cleanup.
+  still gets the message, and the run goes on to its cleanup;
+- a program's own output (a host command's Sync command) is passed to the
+  terminal as it is (``relay``), never to the log: it may hold a setup
+  code (R-OTH-3);
+- a message the log failed to take never stops the run: once cleanup has
+  ended, the flow has ``repeat`` say it again on standard error, with a
+  line saying the log is incomplete (PS-R-014); a log that cannot be
+  closed is said there too (``unclosed``).
 
 ``runtime`` writes its own refusal, since it runs before this module may
 be imported; it is the one exception.
@@ -21,6 +28,8 @@ import datetime
 import errno
 import re
 import sys
+
+from . import paths
 
 # The longest untrusted value shown in full.
 SHOWN_LIMIT = 200
@@ -102,37 +111,87 @@ class Output:
     """Write messages to the terminal and, scrubbed, to the install log.
 
     ``clock`` returns the time in seconds since the epoch (the host's
-    clock, so tests can fix it). ``log`` takes one finished line at a
-    time; until the log is open (and in tools without one) it is None.
-    ``terminal`` is a text stream, standard output unless a test gives
-    another.
+    clock, so tests can fix it); it is read only for the log. ``log``
+    takes one finished line at a time; until the log is open (and in tools
+    without one) it is None. ``terminal`` is a text stream, standard
+    output unless a test gives another (a lock holder gives the tool's
+    standard error); ``errors`` is where ``repeat`` writes, standard error
+    unless a test gives another.
     """
 
-    def __init__(self, clock, log=None, terminal=None):
+    def __init__(self, clock, log=None, terminal=None, errors=None):
         self._clock = clock
         self._log = log
         self._terminal = sys.stdout if terminal is None else terminal
+        self._errors = sys.stderr if errors is None else errors
         self.scrub = Scrubber()
 
     def say(self, text):
         """Write a message: as it is to the terminal, scrubbed to the log."""
         if self._terminal is not None:
-            self._write(text)
+            self._write(text + "\n")
         if self._log is not None:
             stamp = timestamp(self._clock())
             for line in self.scrub(text).splitlines() or [""]:
                 self._log(f"{stamp} {line}\n")
 
+    def relay(self, data):
+        """Pass a program's output (bytes) to the terminal as it is, never
+        to the log: it may hold a setup code, which reaches the terminal
+        only (R-OTH-3)."""
+        if self._terminal is not None:
+            self._write(data.decode("utf-8", "replace"))
+
+    def repeat(self, failures):
+        """Say again on standard error the messages the install log failed
+        to take, each ``(text, error)``, and that the log is incomplete
+        (PS-R-014). The flow calls this once its cleanup has ended; it
+        changes nothing else, the exit status included. A standard error
+        that cannot be written is let go: nothing more can be said."""
+        if not failures:
+            return
+        for text, _ in failures:
+            self._error(text)
+        self._error(
+            f"The install log {paths.INSTALL_LOG} is incomplete: the "
+            f"{'message' if len(failures) == 1 else f'{len(failures)} messages'} "
+            f"above could not be written to it ({failures[-1][1]})."
+        )
+
+    def unclosed(self, error):
+        """Say on standard error that closing the install log failed, so
+        lines written to it may be lost (PS-R-014); the flow calls this
+        last, and it changes nothing else, the exit status included."""
+        self._error(
+            f"The install log {paths.INSTALL_LOG} may be incomplete: it "
+            f"could not be closed ({error})."
+        )
+
+    def error(self, text):
+        """Say a message on standard error only: a refusal made before
+        anything else may be written (a holder mode's, ``command.hold``)."""
+        self._error(text)
+
+    def _error(self, text):
+        """Write one line to standard error, as well as it can."""
+        try:
+            self._errors.write(text + "\n")
+            self._errors.flush()
+        except UnicodeEncodeError:
+            self._error(text.encode("ascii", "backslashreplace").decode("ascii"))
+        except (OSError, ValueError):
+            pass  # a reader that has gone: there is nowhere else to say it
+
     def _write(self, text):
-        """Write one message to the terminal, as well as it can.
+        """Write text to the terminal, as well as it can.
 
         A character the terminal's encoding lacks is written escaped. A
         reader that has gone (a broken pipe, a hung-up terminal, a closed
         stream) is let go for the rest of the run; any other failure loses
-        this message on the terminal only.
+        this text on the terminal only.
         """
         try:
-            self._terminal.write(text + "\n")
+            self._terminal.write(text)
             self._terminal.flush()
         except UnicodeEncodeError:
             # ASCII always encodes, so this cannot come back here; a reader

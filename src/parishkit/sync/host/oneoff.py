@@ -1,0 +1,361 @@
+"""One-off containers, for the host command and the installer alike.
+
+The host-tooling spec's Layout (``oneoff``) and these requirements:
+
+- **Naming** (R-OTH-1): each one-off is ``parishkit-sync-run-PID-RANDOM``,
+  the run's process ID and 64 random bits (a token of ``durable``'s one
+  form), so no other run's one-off, even one a killed run left under the
+  same process ID, has its name. A container that already has the name
+  is refused, never removed or run over; removal is by that exact name.
+- **Hardening** (R-OTH-2, R-OTH-4, R-OTH-7): ``--rm``, ``--pull=never`` (only
+  an image the installer verified and pulled runs), ``--log-driver none``
+  (nothing a command prints, a setup code say, reaches the journal),
+  exactly smoke.sh's ``HARDENED`` flags (a test keeps them the same), and
+  the image by digest, after every option: a digest reference starts
+  with a letter or digit, so it can never be read as an option.
+- **The run-time check** (R-OTH-2; the spec's Structural tests): each host's
+  ``run`` calls ``check`` before it starts anything, and refuses a ``podman
+  run`` or ``podman create`` that does not start with the flags above,
+  held under a lock holder or not. It fails closed: the flags must come
+  first, as ``run_call`` writes them, so no option's value can pass for
+  one, and ``podman container run``, or an option before Podman's
+  command, is refused outright. The options after them are read as
+  Podman's pflag reads them, by arity (``OPTIONS``): an option that takes
+  a value takes the next argument, whatever it looks like (``--name
+  --rm``, ``--volume --``), or its ``=value``; one that takes none takes
+  nothing. Any option the flows never write, in any form, is refused, so
+  nothing whose arity this table does not know can shift where the image
+  is. The image is then the first argument that is not an option, or the
+  one after a ``--`` that is not a value. Podman takes a repeated flag's
+  last value, so a later ``--rm``, ``--pull`` or ``--log-driver``, in
+  any spelling (``--pull always``, ``--log-driver=journald``), before
+  the image is refused too: the required flags are the ones Podman acts
+  on.
+- **Podman's answers** (R-REF-10): a lookup answers "absent" only by
+  Podman's documented status for it (``container exists``: 0 exists, 1
+  does not; ``rm``: 1, no such container); a timeout or any other status
+  refuses (``OneOffError``), saying what Podman said. A ``run`` that
+  Podman refuses because a container has its name already (``FAILED``,
+  in its words for that: ``name_taken``) made nothing of this run's.
+- **Leftovers** (R-LCK-12, R-LCK-16, R-PROC-10): ``listing`` finds every
+  one-off by its prefix, so a run refuses while one exists; one whose
+  client ended any way but cleanly is removed by its exact name
+  (``remove``), never by a pattern.
+
+Pure logic: each function takes ``run``, which runs one ``supervise.Call``
+and returns its ``supervise.Result`` (a host's ``run``, or one that holds
+the call under a lock holder), so all of it is tested against the fake
+Podman of the tests' harness.
+"""
+
+import posixpath
+import re
+
+from . import paths
+from .locks import HOLD
+from .output import shown
+from .state import by_digest
+from .supervise import Call
+
+# Every one-off's name starts so (the installer and the end-to-end test
+# look for it), then the run's process ID and 16 lowercase hexadecimal
+# characters.
+PREFIX = "parishkit-sync-run-"
+NAME = re.compile(r"parishkit-sync-run-[1-9][0-9]*-[0-9a-f]{16}")
+
+# Exactly smoke.sh's HARDENED and Sync's unit's hardening: no
+# capabilities, no privilege gain, a read-only root filesystem and a
+# private /tmp (tests/sync/host/test_oneoff.py keeps them the same).
+HARDENED = (
+    *("--cap-drop", "ALL"),
+    *("--security-opt", "no-new-privileges"),
+    "--read-only",
+    *("--tmpfs", str(paths.IMAGE_TMP)),
+)
+
+# What each Podman command that makes a container must start with; ``run``
+# writes them first, ``check`` refuses a call without them.
+REQUIRED = {
+    "run": ("--rm", "--pull=never", "--log-driver", "none"),
+    "create": ("--log-driver", "none"),
+}
+# The options none may give again after REQUIRED's, before the image:
+# pflag takes a repeated flag's last value, so a later ``--rm``,
+# ``--pull=always`` or ``--log-driver journald`` would undo the required
+# one, and ``--log-opt`` configures the log driver ``none`` turns off.
+# Podman has no short or abbreviated spelling of any of them.
+GUARDED = {
+    "run": ("--rm", "--pull", "--log-driver", "--log-opt"),
+    "create": ("--log-driver", "--log-opt"),
+}
+
+# Every option the flows write for ``podman run`` or ``create``, by its
+# arity as Podman's pflag reads it: True for one that takes a value
+# (``--name NAME`` or ``--name=NAME``), False for a flag, which takes none
+# and is written bare. ``check`` refuses any other option, and any other
+# form of these (``--rm=false``, a short ``-v``): it cannot know where an
+# unknown option's value ends, so where the image is. Each later task
+# that writes another option adds it here.
+OPTIONS = {
+    **dict.fromkeys(
+        ("--name", "--log-driver", "--pull", "--cap-drop", "--security-opt"), True
+    ),
+    **dict.fromkeys(("--tmpfs", "--network", "--volume"), True),
+    **dict.fromkeys(("--rm", "--read-only", "--interactive", "--tty"), False),
+}
+
+# Sync's network and volumes, as its units name them (deploy/sync/host).
+NETWORK = "parishkit-sync"
+DATA_VOLUME = "parishkit-sync-data"
+STATIC_VOLUME = "parishkit-sync-static"
+
+# Podman's documented statuses: ``container exists`` answers 0 or 1 and
+# ``rm`` 1 for a container that is not there (R-REF-10); 125 is Podman's
+# own failure, before the container's command ran.
+EXISTS = 0
+ABSENT = 1
+FAILED = 125
+
+# The limit of a lookup or a removal, and the grace of every Podman call,
+# in seconds.
+CALL_LIMIT = 60.0
+GRACE = 10.0
+
+
+class Unsafe(ValueError):
+    """A Podman call the run-time check refuses, before anything starts."""
+
+
+class OneOffError(Exception):
+    """Podman's answer was neither of the ones a lookup or removal expects
+    (R-REF-10): the run refuses, saying what Podman said."""
+
+
+def name(pid, token):
+    """Return this run's one-off name for its process ID and a token."""
+    made = f"{PREFIX}{pid}-{token}"
+    if not NAME.fullmatch(made):
+        raise ValueError(f"not a one-off's name: {made!r}")
+    return made
+
+
+def is_name(found):
+    """Whether ``found`` is shaped as a one-off's name (``NAME``)."""
+    return NAME.fullmatch(found) is not None
+
+
+def program(call):
+    """The program a call runs, as an argument list: its own, or for a lock
+    holder's call (one with ``locks``) the program after the holder's own
+    arguments (``locks.HOLD``, the call's name, limit and grace)."""
+    if not call.locks:
+        return call.argv
+    return call.argv[call.argv.index(HOLD) + 4 :]
+
+
+def check(call):
+    """Refuse a Podman call that would make a container without the flags
+    it must have (R-OTH-2): each host's ``run`` calls this before it
+    starts anything, whatever the flow built.
+
+    Podman is recognised by its program's name, wherever it is installed;
+    its command must come first (no global option before it), and a
+    ``run`` or ``create`` must start with ``REQUIRED``'s flags, in order;
+    the options after them are read by arity (``options``), and none may
+    be one of ``GUARDED``.
+    """
+    argv = program(call)
+    if posixpath.basename(argv[0]) != "podman":
+        return
+    rest = tuple(argv[1:])
+    if not rest or rest[0].startswith("-"):
+        raise Unsafe(f"{call.what}: Podman's command must come first")
+    if rest[0] == "container" and rest[1:2] in (("run",), ("create",)):
+        raise Unsafe(f"{call.what}: write podman {rest[1]}, not podman container")
+    if rest[0] not in REQUIRED:
+        return
+    required = REQUIRED[rest[0]]
+    if rest[1 : 1 + len(required)] != required:
+        raise Unsafe(
+            f"{call.what}: podman {rest[0]} must start with {' '.join(required)}"
+        )
+    for name, argument in options(call.what, rest[1 + len(required) :]):
+        if name in GUARDED[rest[0]]:
+            raise Unsafe(
+                f"{call.what}: podman {rest[0]} may not give {shown(argument)} "
+                f"again after {' '.join(required)}"
+            )
+
+
+def options(what, arguments):
+    """Read ``arguments`` (a ``run``'s or ``create``'s, after the required
+    flags) as Podman's pflag does, up to the image; return each option as
+    ``(name, how it was written)``.
+
+    A value option (``OPTIONS``) takes its ``=value`` or the next
+    argument, whatever that looks like, ``--`` included; a flag takes
+    nothing and is written bare. The options end at the first argument
+    that is not one (the image), or at a ``--`` read where an option
+    would be, the image then the argument after it. Anything else that
+    starts with ``-`` (an option the flows never write, a flag given a
+    value, a value option with none left) is refused (``Unsafe``), and so
+    is a call with no image.
+    """
+    found = []
+    at = 0
+    while at < len(arguments) and arguments[at] != "--":
+        argument = arguments[at]
+        if not argument.startswith("-"):
+            return found
+        name, equals, _ = argument.partition("=")
+        takes = OPTIONS.get(name)
+        if (takes is False and not equals) or (takes and equals):
+            # A bare flag, or a value option with its value after "=".
+            at += 1
+        elif takes and at + 1 < len(arguments):
+            argument = f"{argument} {arguments[at + 1]}"
+            at += 2
+        else:
+            raise Unsafe(f"{what}: podman may not be given {shown(argument)} here")
+        found.append((name, argument))
+    if at + 1 >= len(arguments):
+        raise Unsafe(f"{what}: podman is given no image")
+    return found
+
+
+def mounts(keyring_writable):
+    """Sync's volumes and bootstrap file, as its unit mounts them, and the
+    keyring at its host path (named to Sync with ``--keyring-dir``, so the
+    key commands print a path the administrator can use), read-write only
+    for the key commands (R-OTH-4)."""
+    keys = "rw" if keyring_writable else "ro"
+    return (
+        *("--volume", f"{DATA_VOLUME}:{paths.IMAGE_DATA}"),
+        *("--volume", f"{STATIC_VOLUME}:{paths.IMAGE_STATIC}"),
+        *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
+        *("--volume", f"{paths.KEYRING}:{paths.KEYRING}:{keys}"),
+    )
+
+
+def run_call(what, one_off, image, options, arguments, limit, terminal=False):
+    """The call that runs ``arguments`` in the one-off ``one_off`` of
+    ``image``: hardened, removed when it ends, never pulled, no log driver,
+    with ``options`` (its network and mounts) and the image by digest
+    after them all (R-OTH-1, 2, 4, 7)."""
+    if not NAME.fullmatch(one_off):
+        raise ValueError(f"{what}: not a one-off's name: {one_off!r}")
+    if not by_digest(image):
+        raise ValueError(f"{what}: the image must be named by its digest")
+    argv = (
+        str(paths.PODMAN),
+        "run",
+        *REQUIRED["run"],
+        *("--name", one_off),
+        *HARDENED,
+        *options,
+        image,
+        *arguments,
+    )
+    return Call(what, argv, limit, GRACE, terminal=terminal)
+
+
+def _podman(what, *arguments):
+    """A bounded call of Podman, for a lookup or a removal."""
+    return Call(what, (str(paths.PODMAN), *arguments), CALL_LIMIT, GRACE)
+
+
+def _status(result):
+    """A call's exit status, or None if it was stopped (at its limit, or
+    for writing too much, R-PROC-22): then it gave no answer."""
+    ended = result.ended
+    return None if ended.timed_out or ended.overflowed else ended.status
+
+
+def _said(result):
+    """What Podman's end said, for a refusal: a timeout, or its status and
+    its output, shown bounded."""
+    if result.ended.timed_out:
+        return "it did not finish within its limit"
+    if result.ended.overflowed:
+        return "it wrote more output than its limit, so it was stopped"
+    said = (result.output or b"").decode("utf-8", "replace").strip()
+    return f"podman exited with status {result.ended.status}" + (
+        f": {shown(said)}" if said else ""
+    )
+
+
+def name_taken(result, one_off):
+    """Whether Podman refused a ``run`` of the one-off ``one_off`` because
+    a container has that name already: its own failure (``FAILED``) and
+    its words for that (libpod's, for a name in use). That container is
+    not this run's, so it is never removed (R-OTH-1). A terminal call's
+    output went to the terminal, not to ``result``, so it never shows."""
+    said = f'the container name "{one_off}" is already in use'.encode()
+    return _status(result) == FAILED and said in (result.output or b"")
+
+
+def exists(run, one_off):
+    """Whether a container named ``one_off`` exists: Podman's 0 or 1 only
+    (R-REF-10); anything else raises ``OneOffError``."""
+    result = run(
+        _podman(
+            f"looking for a container named {one_off}", "container", "exists", one_off
+        )
+    )
+    status = _status(result)
+    if status == EXISTS:
+        return True
+    if status == ABSENT:
+        return False
+    raise OneOffError(
+        f"Could not tell whether a container named {one_off} exists "
+        f"({_said(result)}), so nothing was run."
+    )
+
+
+def listing(run):
+    """The names of every one-off there is, running or not (R-LCK-12), as
+    Podman lists them by the prefix. A failed listing, or one that lists
+    a name without the prefix, raises ``OneOffError``."""
+    result = run(
+        _podman(
+            "listing the one-off containers",
+            *("ps", "--all", "--filter", f"name=^{PREFIX}"),
+            *("--format", "{{.Names}}"),
+        )
+    )
+    if _status(result) != 0:
+        raise OneOffError(
+            f"Could not list the one-off containers ({_said(result)}), so "
+            "nothing was run."
+        )
+    names = (result.output or b"").decode("utf-8", "replace").split()
+    for found in names:
+        if not found.startswith(PREFIX):
+            raise OneOffError(
+                f"Listing the one-off containers gave {shown(found)}, which is "
+                "not one; nothing was run."
+            )
+    return sorted(names)
+
+
+def removal(one_off):
+    """The call that removes the one-off ``one_off`` by its exact name,
+    running or not (R-PROC-10); holder mode accepts this shape and no
+    other removal (``command.flow_holds``)."""
+    if not NAME.fullmatch(one_off):
+        raise ValueError(f"not a one-off's name: {one_off!r}")
+    return _podman(
+        f"removing the one-off container {one_off}", "rm", "--force", one_off
+    )
+
+
+def remove(run, one_off):
+    """Remove the one-off ``one_off`` (``removal``); one already gone is
+    Podman's 1, as removed. Anything else raises ``OneOffError``, naming
+    it."""
+    result = run(removal(one_off))
+    if _status(result) not in (0, ABSENT):
+        raise OneOffError(
+            f"Could not remove the one-off container {one_off} ({_said(result)})."
+        )

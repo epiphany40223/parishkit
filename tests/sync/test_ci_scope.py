@@ -6,7 +6,9 @@ what they can see. tests/test_ci_affected.py pins those rules, but it runs
 only in Stewardship's validate steps, which a Sync-only pull request skips.
 The checks here guard what a Sync change alone can break, so sync-tests
 runs them (#2665 review S1): a new docs read in Sync's run, and a Sync job
-whose own tests would not run it. They read the repository only.
+whose own tests would not run it, and a file the image's host command
+zipapp packs that would not run the image job (#2225 task 6.1). They read
+the repository only.
 """
 
 import ast
@@ -34,6 +36,20 @@ def load_affected():
 
 
 affected = load_affected()
+
+
+def load_build():
+    """The host tools' build module, loaded by path (it is standard-library
+    only): nothing outside tests/sync/host may import the host package
+    (tests/sync/host/test_imports.py)."""
+    path = ROOT / "src" / "parishkit" / "sync" / "host" / "build.py"
+    spec = importlib.util.spec_from_file_location("sync_ci_scope_build", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+build = load_build()
 # This private copy is called only on the checkout, so the parsed closures
 # and ignore rules are built once rather than per changed file (#2665
 # review S3: the job-target check took about 37 s, in every Sync run).
@@ -471,3 +487,64 @@ def test_the_sync_paths_test_ci_affected_names_exist():
     assert [
         path for path in paths if path not in invented and not (ROOT / path).exists()
     ] == []
+
+
+class Source:
+    """A source tree that records each file ``build`` reads from it, as a
+    repository path, and gives back empty bytes: ``build.entries`` over
+    it names exactly what the zipapp packs, ``runtime.py`` included."""
+
+    def __init__(self, parts=(), seen=None):
+        self.parts = parts
+        self.seen = set() if seen is None else seen
+
+    def __truediv__(self, name):
+        return Source((*self.parts, *name.split("/")), self.seen)
+
+    def read_bytes(self):
+        self.seen.add("/".join(("src", *self.parts)))
+        return b""
+
+
+def zipapp_inputs(tool):
+    """Every repository file the image's build stage reads to build
+    ``tool``'s zipapp: what ``build.entries`` reads, computed from the tool
+    itself (its modules, the package's parents, runtime.py), and
+    build.py, which it runs."""
+    source = Source()
+    build.entries(tool, "1.2.3", source)
+    module = Path(build.__file__).resolve().relative_to(ROOT).as_posix()
+    return {*source.seen, module}
+
+
+def test_what_the_host_command_zipapp_packs_runs_the_image_job():
+    """The image's build stage runs build.py, which packs the host
+    command's zipapp, and the image ships it (#2225 task 6.1): a change to
+    any file that goes into it must run sync-image, or a broken build or
+    zipapp merges unseen. The files come from build.TOOLS, not a copy."""
+    dockerfile = (ROOT / "deploy" / "sync" / "Dockerfile").read_text("utf-8")
+    assert "python -m parishkit.sync.host.build parishkit-sync " in dockerfile
+    inputs = zipapp_inputs(build.TOOLS["parishkit-sync"])
+    host = "src/parishkit/sync/host/"
+    assert {host + "build.py", host + "runtime.py", host + "command.py"} <= inputs
+    assert all((ROOT / path).is_file() for path in inputs)
+    missed = [
+        path
+        for path in sorted(inputs)
+        if not affected.decide_paths([path], ROOT, no_stewardship_groups)["sync_image"]
+    ]
+    assert missed == []
+
+
+def test_a_module_the_zipapp_comes_to_carry_runs_the_image_job_unchanged():
+    """The rule covers the package, not today's list: a module a tool
+    comes to carry is read by the build (so zipapp_inputs follows the tool
+    it is given), and runs sync-image with no change to affected.py."""
+    tool = build.Tool("x", ("command", "later"), "command")
+    new = "src/parishkit/sync/host/later.py"
+    assert new in zipapp_inputs(tool)
+    assert affected.sync_image_needs(new, affected.image_rules(ROOT))
+    # The host tooling's tests are not in the image: they run no image job.
+    assert not affected.sync_image_needs(
+        "tests/sync/host/test_command.py", affected.image_rules(ROOT)
+    )

@@ -267,12 +267,13 @@ def test_syncs_own_documentation_skips_stewardship():
         "docs/specs/sync/deployment/tasks.md",
         "docs/specs/sync/host-tooling/spec.md",
     ]
+    # The host package builds the image's host command (#2225 task 6.1).
     decision = affected.decide_paths(host, ROOT)
     assert decision == {
         **SKIP_STEWARDSHIP,
         "sync": True,
         "sync_browser": False,
-        "sync_image": False,
+        "sync_image": True,
     }
     docs = ["docs/specs/sync/spec.md", "docs/guides/sync-release.md"]
     assert affected.decide_paths(docs, ROOT) == {
@@ -520,14 +521,21 @@ SYNC_CLASSES = [
     ("docs/specs/sync/ui/prototypes/signin.html", True, False, False),
     # Any other file under docs/ errs toward running Sync's tests.
     ("docs/guides/diagram.png", True, False, False),
-    # Host tooling: Sync's tests only. Its Python ships in the image, but
-    # nothing there runs it, and nothing the browsers load imports it.
-    ("src/parishkit/sync/host/paths.py", True, False, False),
+    # Host tooling: nothing the browsers load imports it, but the image's
+    # build stage runs build.py and ships the host command's zipapp, which
+    # packs runtime.py and the package's other modules (#2225 task 6.1).
+    ("src/parishkit/sync/host/paths.py", True, False, True),
+    ("src/parishkit/sync/host/build.py", True, False, True),
+    ("src/parishkit/sync/host/runtime.py", True, False, True),
+    ("src/parishkit/sync/host/command.py", True, False, True),
+    ("src/parishkit/sync/host/__init__.py", True, False, True),
+    # Its tests: Sync's tests only; the image runs none of them.
     # A host module the checkout lacks (new or deleted) cannot be traced, so
     # it runs everything: the browser decision checks imports, not
     # directories (#2665 review S1).
     ("src/parishkit/sync/host/gone.py", True, True, True),
     ("tests/sync/host/guard.py", True, False, False),
+    ("tests/sync/host/test_command.py", True, False, False),
     ("tests/sync/host/fixtures/unit.json", True, False, False),
     # Tests the browser jobs do not load.
     ("tests/sync/test_identity.py", True, False, False),
@@ -605,11 +613,15 @@ def test_the_sync_classes_name_real_paths():
 
 
 def test_a_change_runs_each_sync_job_any_of_its_paths_needs():
-    """Outputs combine over a change's paths: host tooling with docs stays
-    tests-only, and adding a template runs the browsers and the image."""
-    tests_only = ["src/parishkit/sync/host/paths.py", "docs/specs/sync/spec.md"]
+    """Outputs combine over a change's paths: host tooling's tests with
+    docs stay tests-only, a host module adds the image, and adding a
+    template runs the browsers and the image."""
+    tests_only = ["tests/sync/host/guard.py", "docs/specs/sync/spec.md"]
     decision = affected.decide_paths(tests_only, ROOT, no_stewardship_groups)
     assert (decision["sync_browser"], decision["sync_image"]) == (False, False)
+    image = [*tests_only, "src/parishkit/sync/host/paths.py"]
+    decision = affected.decide_paths(image, ROOT, no_stewardship_groups)
+    assert (decision["sync_browser"], decision["sync_image"]) == (False, True)
     ui = [*tests_only, "src/parishkit/sync/core/templates/sync/base.html"]
     decision = affected.decide_paths(ui, ROOT, no_stewardship_groups)
     assert (decision["sync_browser"], decision["sync_image"]) == (True, True)

@@ -114,13 +114,13 @@ def test_host_commands_are_tagged_and_flushed_before_exit(tmp_path, monkeypatch)
     """``parishkit-sync <command>`` records say ``host`` and are written by
     the time it returns, even when the command fails."""
 
-    def command(argv):
+    def command(name, args):
         """A management command that logs, then fails."""
         LOGGER.info("rotated", extra={"fields": {"key_id": "k2"}})
         raise SystemExit(1)
 
     monkeypatch.setattr(runtime, "_current", None)
-    monkeypatch.setattr("django.core.management.execute_from_command_line", command)
+    monkeypatch.setattr(cli, "run_command", command)
     with pytest.raises(SystemExit):
         cli.main(["--data-dir", str(tmp_path), "check"])
     # Read without flushing: cli.main flushed.

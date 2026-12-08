@@ -45,6 +45,17 @@ The decisions:
   ``SIGINT`` counts as the run's INT, and one that ends by ``SIGHUP`` (the
   terminal hung up) as its HUP; one that ends by ``SIGQUIT`` is an
   ordinary failed call.
+- **Bounded output** (R-PROC-22): a call's output file is watched while
+  anything in its group runs, a poll apart (``POLL``), a stop's grace
+  included, and looked at once more when its leader has ended; once it
+  holds more than ``OUTPUT_LIMIT`` bytes the call is said, stopped with
+  no grace left before KILL (TERM, CONT and KILL at once, or KILL at
+  once mid-grace), and fails (``Ended.overflowed``), however it then
+  ends: a runaway writer fills the file every moment it is given, and
+  the file is in ``/run``, a small RAM tmpfs that systemd, Podman and the
+  tools' lock files share. So what it writes is bounded by the limit and
+  what it writes within one poll, and the outcome never hangs on when
+  the last poll fell.
 """
 
 import contextlib
@@ -62,6 +73,14 @@ POLL = 0.1
 # The exit status of a run that left a group it could not empty
 # (R-PROC-19).
 UNFINISHED_STATUS = 1
+
+# The most a call may write to its output file (R-PROC-22). Sync's
+# commands print a screen or so and Podman's lookups a line a container,
+# so 4 MiB is far past any real output, yet small beside /run, the RAM
+# tmpfs the file is in (often 10 to 20 percent of memory), which systemd,
+# Podman's runtime state and the tools' lock files share: a runaway call
+# must not fill it. It also bounds what the host reads back.
+OUTPUT_LIMIT = 4 * 1024 * 1024
 
 
 class Refused(Exception):
@@ -202,7 +221,8 @@ class Child:
     ``handle`` is ``syscalls``' own (its pidfd). ``state`` is "running"
     until the child is reaped ("reaped") or left unreaped because its
     group would not empty ("abandoned"); in either case it is never
-    signalled again.
+    signalled again. ``overflowed`` is set once its output file is seen
+    past ``OUTPUT_LIMIT`` (R-PROC-22), at whatever point of the call.
     """
 
     pid: int
@@ -210,16 +230,29 @@ class Child:
     call: Call
     started: float
     state: str = "running"
+    overflowed: bool = False
 
 
 @dataclass(frozen=True)
 class Ended:
     """How a call ended: its status as ``syscalls`` read it, the seconds it
-    took, and whether it was stopped at its limit."""
+    took, and whether it was stopped at its limit (``timed_out``) or for
+    writing more than ``OUTPUT_LIMIT`` (``overflowed``)."""
 
     status: object
     elapsed: float
     timed_out: bool = False
+    overflowed: bool = False
+
+
+@dataclass(frozen=True)
+class Result:
+    """What a host's ``run`` gives back: how the call ended, and what it
+    wrote to its output file (None for a terminal call, whose output went
+    to the terminal)."""
+
+    ended: Ended
+    output: bytes | None
 
 
 class Syscalls:
@@ -294,6 +327,11 @@ class Syscalls:
         """Return a monotonic clock's reading, in seconds."""
         raise NotImplementedError
 
+    def output_size(self, fd):
+        """Return the size, in bytes, of a call's output file, open at
+        descriptor ``fd``."""
+        raise NotImplementedError
+
     # For the lock holder (``locks.Holder``) only: ``Supervisor`` never
     # calls these, so the tool signals nothing but a child's group.
 
@@ -320,6 +358,15 @@ class Syscalls:
     def end_by(self, signum):
         """End this process by ``signum``, at its default action; returns
         only if that did not end it."""
+        raise NotImplementedError
+
+    def inherited_lock(self, fd):
+        """Return ``(found, kinds)`` for descriptor ``fd``, one a lock
+        holder inherited: ``found``, the file open there (its ``fstat``),
+        and ``kinds``, the ``flock`` locks that open file description
+        itself holds on it, as a frozenset of "exclusive" and "shared"
+        (empty if it holds none, whoever else does). Raises ``OSError``
+        for a descriptor that is not open."""
         raise NotImplementedError
 
 
@@ -460,24 +507,36 @@ class Supervisor:
             raise Interrupted(self.interrupts.first)
 
     def _follow(self, child):
-        """Wait for a child's end, stopping it at its limit or an interrupt."""
+        """Wait for a child's end, stopping it at its limit, an interrupt or
+        once its output file holds more than ``OUTPUT_LIMIT`` (R-PROC-22).
+        A call with an output file is looked at a ``POLL`` apart: nothing
+        wakes a wait when a file grows. Every way out carries
+        ``child.overflowed``, which a stop's grace may set too."""
         call = child.call
         deadline = child.started + call.limit
         while True:
             if self._acts_on_interrupts():
                 status = self._stop(child)
-                return Ended(status, self._elapsed(child))
+                return self._ended(child, status)
             if self.syscalls.ended(child) is not None:
-                if self.syscalls.running(child):
+                # One more look, now its leader has ended: what it wrote
+                # since the last poll counts as much as what it wrote
+                # before, so the outcome never hangs on when that poll fell.
+                running = self.syscalls.running(child)
+                overflowed = self._overflowed(child, stopping=running)
+                if running:
                     # Its leader ended, but something it started still runs
-                    # in its group: stopped now, not left to run to the limit.
-                    self._say(
-                        f"{call.what} ended, but left processes running; stopping them"
-                    )
+                    # in its group: stopped now, not left to run to the limit
+                    # (with no grace if it wrote past the limit already).
+                    if not overflowed:
+                        self._say(
+                            f"{call.what} ended, but left processes running; "
+                            "stopping them"
+                        )
                     status = self._stop(child)
                 else:
                     status = self._reap(child)
-                return Ended(status, self._elapsed(child))
+                return self._ended(child, status)
             if self.syscalls.now() >= deadline:
                 # Reported before the stop, so the record comes first
                 # (R-PROC-1; PS-R-014).
@@ -487,12 +546,55 @@ class Supervisor:
                     f"{_seconds(self._elapsed(child))}"
                 )
                 status = self._stop(child)
-                return Ended(status, self._elapsed(child), timed_out=True)
-            self.syscalls.wait([child], deadline)
+                return self._ended(child, status, timed_out=True)
+            if call.output is None:
+                self.syscalls.wait([child], deadline)
+                continue
+            if self._overflowed(child):
+                status = self._stop(child)
+                return self._ended(child, status)
+            self.syscalls.wait([child], min(deadline, self.syscalls.now() + POLL))
+
+    def _ended(self, child, status, timed_out=False):
+        """How a followed child ended, with whether it wrote past the limit."""
+        return Ended(
+            status,
+            self._elapsed(child),
+            timed_out=timed_out,
+            overflowed=child.overflowed,
+        )
+
+    def _overflowed(self, child, stopping=True):
+        """Look at a call's output file: whether it holds more than
+        ``OUTPUT_LIMIT`` (R-PROC-22). The first look that finds it so marks
+        the child and says it, before the stop that follows (``stopping``;
+        else the call has ended, and fails all the same); a call with no
+        output file never overflows."""
+        call = child.call
+        if child.overflowed:
+            return True
+        if call.output is None:
+            return False
+        if self.syscalls.output_size(call.output) <= OUTPUT_LIMIT:
+            return False
+        child.overflowed = True
+        said = "stopping it" if stopping else "it has ended, and fails"
+        self._say(
+            f"{call.what} wrote more than {OUTPUT_LIMIT // (1 << 20)} MiB "
+            f"of output; {said} after {_seconds(self._elapsed(child))}"
+        )
+        return True
 
     def _stop(self, child):
         """Stop a child's group: TERM, CONT, a grace while anything in it
         runs, KILL, then reap once nothing runs (R-PROC-3, R-PROC-6).
+
+        The grace before KILL is the call's own, and a call's output file
+        is watched through it, a ``POLL`` apart (``_wait_while_running``):
+        one that has written past ``OUTPUT_LIMIT``, before the stop or
+        during it, gets no grace, or no more of it, KILL at once
+        (R-PROC-22). The wait for KILL to empty the group is always the
+        call's grace.
 
         CONT right after TERM resumes a member that was stopped (Ctrl-Z at
         a terminal call, which the tool does not see), so it acts on TERM
@@ -502,36 +604,43 @@ class Supervisor:
         then reaches nothing), so no member that ignored TERM, and no
         program under a lock holder, outlives the stop.
         """
-        grace = child.call.grace
         try:
             self.signal_group(child, signal.SIGTERM)
             self.signal_group(child, signal.SIGCONT)
-            self._wait_while_running(child, self.syscalls.now() + grace)
+            grace_ends = self.syscalls.now() + child.call.grace
+            self._wait_while_running(child, grace_ends, watch=True)
             self.signal_group(child, signal.SIGKILL)
         except Refused as refusal:
             # Its group can no longer be proved its own: reported, never
             # signalled again (PS-R-008), and the run does not finish.
             self._abandon(child, f"it may not be signalled ({refusal})", refusal)
-        if not self._wait_while_running(child, self.syscalls.now() + grace):
+        if not self._wait_while_running(child, self.syscalls.now() + child.call.grace):
             self._abandon(child, "it did not end after KILL")
         return self._reap(child)
 
-    def _wait_while_running(self, child, end):
+    def _wait_while_running(self, child, end, watch=False):
         """Wait until nothing in the child's group runs or ``end`` comes.
 
         Returns whether the group emptied. Signals that wake the wait don't
-        end it early: the schedule keeps its grace (R-PROC-9).
+        end it early: the schedule keeps its grace (R-PROC-9). With
+        ``watch`` (a stop's grace before KILL), it looks a ``POLL`` apart
+        whether the call has written past the limit (``_overflowed``; one
+        without an output file never has), and ends at once, not emptied,
+        when it has, now or before the stop: a writer that ignores TERM
+        gets KILL then, not a grace later (R-PROC-22).
         """
         while self.syscalls.running(child):
             now = self.syscalls.now()
             if now >= end:
+                return False
+            if watch and self._overflowed(child):
                 return False
             if self.syscalls.ended(child) is not None:
                 # Its pidfd is readable for good: wait for a signal or the
                 # next look at the group only.
                 self.syscalls.wait([], min(end, now + POLL))
             else:
-                self.syscalls.wait([child], end)
+                self.syscalls.wait([child], min(end, now + POLL) if watch else end)
         return True
 
     def _abandon(self, child, why, cause=None):

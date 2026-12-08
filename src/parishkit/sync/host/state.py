@@ -184,6 +184,12 @@ def _mismatch(release, version):
     return release != REHEARSAL and release != f"sync-v{version}"
 
 
+def by_digest(image):
+    """Whether ``image`` names an image by its digest, in the form
+    ``state.json``'s images take (R-OTH-7)."""
+    return _matches(DIGEST_REF)(image)
+
+
 def state_problem(fields):
     """What is wrong with ``state.json``'s fields (R-REF-1), or None."""
     found = _problem(fields, STATE_FIELDS)

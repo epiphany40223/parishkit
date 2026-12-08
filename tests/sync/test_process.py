@@ -235,9 +235,7 @@ def test_parse_applies_path_overrides(tmp_path):
 def test_only_migrate_creates_the_database(tmp_path, monkeypatch):
     """migrate initializes the file first; other commands never create it."""
     monkeypatch.setattr(runtime, "_current", None)
-    monkeypatch.setattr(
-        "django.core.management.execute_from_command_line", lambda argv: None
-    )
+    monkeypatch.setattr(cli, "run_command", lambda command, args: 0)
     database = tmp_path / "sync.sqlite3"
     cli.main(["--data-dir", str(tmp_path), "check"])
     assert not database.exists()
@@ -260,11 +258,14 @@ def test_main_installs_then_runs_django(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(runtime, "_current", None)
     monkeypatch.setattr(
-        "django.core.management.execute_from_command_line",
-        lambda argv: seen.update(argv=argv, boot=runtime._current),
+        cli,
+        "run_command",
+        lambda command, args: (
+            seen.update(run=(command, args), boot=runtime._current) or 0
+        ),
     )
     assert cli.main(["--data-dir", str(tmp_path), "check", "--deploy"]) == 0
-    assert seen["argv"] == ["parishkit-sync", "check", "--deploy"]
+    assert seen["run"] == ("check", ["--deploy"])
     assert seen["boot"].data_dir == tmp_path
 
 
@@ -474,7 +475,7 @@ def test_foreign_settings_module_is_refused(tmp_path, monkeypatch, capsys):
     ran = []
     monkeypatch.setattr(runtime, "_current", None)
     monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "otherproject.settings")
-    monkeypatch.setattr("django.core.management.execute_from_command_line", ran.append)
+    monkeypatch.setattr(cli, "run_command", lambda *call: ran.append(call))
     assert cli.main(["--data-dir", str(tmp_path), "migrate"]) == 2
     assert ran == []
     assert runtime._current is None

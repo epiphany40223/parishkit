@@ -284,9 +284,13 @@ def test_the_final_stage_is_slim_locked_and_unprivileged():
     ]
     users = [line for line in final if line.startswith("USER ")]
     assert users == ["USER 10001:10001"]
-    # Only the wheel comes from the builder stage.
+    # Only the wheel and the host command come from the builder stage.
     froms = [line for line in final if "--from=" in line]
-    assert froms == ["COPY --from=build /wheels/ /tmp/wheels/"]
+    assert froms == [
+        "COPY --from=build /wheels/ /tmp/wheels/",
+        "COPY --from=build /host/parishkit-sync"
+        " /usr/local/share/parishkit-sync/host/parishkit-sync",
+    ]
 
 
 def test_the_build_refuses_a_version_other_than_syncs():

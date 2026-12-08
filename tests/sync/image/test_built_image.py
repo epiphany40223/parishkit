@@ -8,11 +8,13 @@ else podman, else docker, as for deploy/sync/smoke.sh. Each container runs
 with no network.
 """
 
+import hashlib
 import importlib.util
 import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -184,23 +186,55 @@ def test_built_image_names_its_caddy_pair_and_version(image):
 
 
 HOST_FILES = "/usr/local/share/parishkit-sync/host"
-# Lists each host file in the image: name, owner uid, mode and content.
+# Lists each host file in the image: name, owner uid, mode and the sha256
+# of its bytes (the host command is a zipapp, not text).
 HOST_PROBE = f"""
-import json, os
+import hashlib, json, os
 top = os.stat({HOST_FILES!r})
 out = {{".": [top.st_uid, top.st_mode & 0o777, ""]}}
 for name in sorted(os.listdir({HOST_FILES!r})):
     path = os.path.join({HOST_FILES!r}, name)
     info = os.stat(path)
-    out[name] = [info.st_uid, info.st_mode & 0o777, open(path).read()]
+    with open(path, "rb") as file:
+        digest = hashlib.sha256(file.read()).hexdigest()
+    out[name] = [info.st_uid, info.st_mode & 0o777, digest]
 print(json.dumps(out))
 """
+# The host package's build tool, named in parts: this directory's tests
+# may not import the host package, and a dotted name here reads as an
+# import to the CI scope's analysis.
+HOST_BUILD = ".".join(("parishkit", "sync", "host", "build"))
 
 
-def test_built_image_ships_the_host_files_as_roots(image):
+def sha256(data):
+    """The sha256 of ``data``, in hexadecimal."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def host_command(where):
+    """The host command's zipapp as the image's build stage builds it, from
+    this checkout, at the version it is tested as."""
+    out = where / "parishkit-sync"
+    subprocess.run(
+        [sys.executable, "-m", HOST_BUILD, "parishkit-sync", "--release", VERSION]
+        + ["--out", str(out)],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(ROOT / "src"),
+            "SOURCE_DATE_EPOCH": "315532800",
+        },
+        check=True,
+    )
+    return out.read_bytes()
+
+
+def test_built_image_ships_the_host_files_as_roots(image, tmp_path):
     """The quadlets and the Caddyfile the installer and updater copy out of
     the verified image (#2225) are exactly the checkout's tracked ones (a
-    stray local file in host/ fails here), owned by root, mode 0644."""
+    stray local file in host/ fails here), and the host command is the
+    zipapp this checkout builds, byte for byte: all owned by root, mode
+    0644."""
     shipped = json.loads(
         run(
             "run",
@@ -221,8 +255,11 @@ def test_built_image_ships_the_host_files_as_roots(image):
         text=True,
         check=True,
     ).stdout.split()
-    expected = {Path(path).name: (ROOT / path).read_text() for path in tracked}
-    expected["Caddyfile"] = (ROOT / "deploy" / "sync" / "Caddyfile").read_text()
+    expected = {Path(path).name: sha256((ROOT / path).read_bytes()) for path in tracked}
+    expected["Caddyfile"] = sha256(
+        (ROOT / "deploy" / "sync" / "Caddyfile").read_bytes()
+    )
+    expected["parishkit-sync"] = sha256(host_command(tmp_path))
     assert shipped.pop(".")[:2] == [0, 0o755]
     assert {name: content for name, (_, _, content) in shipped.items()} == expected
     for uid, mode, _ in shipped.values():
