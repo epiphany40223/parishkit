@@ -4455,11 +4455,18 @@ abort journal. It is offered only while all of these hold:
 - the reader is the Administrator who made it (Change status shows only a
   reader's own changes) and still holds the configuration capability.
 
+So Cancel this change acts only on the reader's own started change: another
+Administrator's stuck change is cancelled from that Administrator's own
+session (`pk-admin post` included). The retired `config request cancel`
+command could also cancel another Administrator's change; restoring that on
+this page is
+[#2874](https://github.com/epiphany40223/parishkit/issues/2874).
+
 A change that has not started is applied or refused within seconds, so it
-shows no Cancel, and a post naming one is refused as a stale page (the
-deprecated command keeps its own cancellation of one). Neither does a change still validating whose new settings
-were never prepared: it has written nothing to undo, and only fixing what
-stops the configuration installer moves it, as the installer's log says.
+shows no Cancel, and a post naming one is refused as a stale page. Neither
+does a change still validating whose new settings were never prepared: it
+has written nothing to undo, and only fixing what stops the configuration
+installer moves it, as the installer's log says.
 
 - **Where.** The button sits in the change's
   [live status](../ui-conventions/spec.md#pages-that-update-themselves),
