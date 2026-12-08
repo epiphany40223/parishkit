@@ -49,20 +49,15 @@
 #       The per-page commands are deprecated and removed by #2780; use the
 #       generic interface above.
 #   pk-admin [--session NAME] logs export [OPTIONS] >FILE
-#   pk-admin [--session NAME] export download EXPORT_ID --stream >FILE
 #       A command that streams a file writes its bytes to standard output
 #       and its document to standard error; it is refused when standard
 #       output is a terminal.
-#   pk-admin [--session NAME] export fetch EXPORT_ID
-#       Run `export status`, then `export download --stream` straight into
-#       an owner-only file in the export directory; check its size and
-#       SHA-256 against the status, name it EXPORT_ID-FILE_NAME (never
-#       overwriting) and print only its path, size and sha256. Deprecated
-#       with `export download` (#2780): use
-#       `get report_export_download request_id=ID --out FILE`.
 #   pk-admin exports clean
-#       Delete every fetched export file (and any interrupted fetch or
-#       --out run's temporary file). Delete --out files yourself once used.
+#       Delete every file the retired `export fetch` left (and any
+#       interrupted fetch or --out run's temporary file). Delete --out files
+#       yourself once used. An export's file is saved with
+#       `post report_export --arg request_id=ID --form export-download
+#       --out FILE` (#2780 retired `export fetch`).
 #
 # A --secret value is sent to the command after the preamble, never as an
 # argument. FIELD=PATH reads a regular file owned by you with no group or
@@ -82,9 +77,9 @@
 # else $PK_ADMIN_SESSION, else the only file in the directory. The secret is
 # never an argument of any program and never printed.
 #
-# Fetched exports go to the export directory: --export-dir, else
+# A relative --out FILE goes to the export directory: --export-dir, else
 # $PK_ADMIN_EXPORT_DIR, else the session directory's `exports`, which the
-# wrapper creates owned by you with mode 0700. Delete them once used.
+# wrapper creates owned by you with mode 0700. Delete the files once used.
 #
 # The wrapper's own log: --log-file, else $PK_ADMIN_LOG_FILE, else
 # SESSION_DIR/pk-admin.log, created owner-only and appended to. It keeps,
@@ -96,8 +91,8 @@
 # Environment:
 #   PARISHKIT_ROOT          the deployment root (default /opt/parishkit)
 #   PK_ADMIN_SESSION        the session to use when --session is not given
-#   PK_ADMIN_EXPORT_DIR     where a plain --out name and `export fetch`
-#                           write (default SESSION_DIR/exports)
+#   PK_ADMIN_EXPORT_DIR     where a plain --out name is written (default
+#                           SESSION_DIR/exports)
 #   PK_ADMIN_LOG_FILE       the wrapper's own log (default
 #                           SESSION_DIR/pk-admin.log)
 #   PK_ADMIN_COMPOSE_FILE   the rendered Compose file
@@ -110,9 +105,8 @@
 # Exit status: the command's own (0 done, 1 refused, 2 usage or admission,
 # 3 unavailable, 4 confirmation not given, 5 no usable session or pairing not
 # finished, 6 outcome unknown, 7 watch timed out); 2 for the wrapper's own
-# refusals, which happen before anything runs; 1 when `export fetch` names
-# an export that is not ready; 3 when a fetched or --out file does not match
-# its size and digest (it is deleted; fetch again); 127 when docker, or
+# refusals, which happen before anything runs; 3 when an --out file does
+# not match its size and digest (it is deleted; run it again); 127 when docker, or
 # pk-stewardship inside the web container, is not found (126 when it cannot
 # run), as the shell and docker report; 130, 131, 143 or 129 when interrupted
 # by INT (Ctrl-C), QUIT (Ctrl-\), TERM or HUP. An interrupted `--watch` is
@@ -465,7 +459,7 @@ valid_uuid() {
 # The export directory, created owner-only on first use; refused when it is
 # a link, not yours, or open to group or others.
 private_export_dir() {
-    # Checked first: fetch prints the path inside a JSON string, so it may
+    # Checked first: --out prints the path inside a JSON string, so it may
     # hold no quote, backslash or control character (a newline included).
     case $export_dir in
         *[\"\\]* | *[![:print:]]*)
@@ -483,8 +477,9 @@ private_export_dir() {
 }
 
 if [ "$1" = exports ] && [ "${2:-}" = clean ]; then
-    # Delete what `export fetch` left: EXPORT_ID-FILE_NAME files and the
-    # .EXPORT_ID.partial of an interrupted fetch; and the temporary file of
+    # Delete what the retired `export fetch` left (#2780): EXPORT_ID-FILE_NAME
+    # files and the .EXPORT_ID.partial of an interrupted fetch; and the
+    # temporary file of
     # an --out run that was killed before it could remove it. Nothing else:
     # a named --out file is the operator's to delete.
     [ "$#" -eq 2 ] || refuse "usage: pk-admin exports clean"
@@ -543,11 +538,7 @@ command -v pgrep >/dev/null 2>&1 || refuse "pgrep is not installed (procps); it 
 # SigIgn in /proc/$$/status (dash, the hosts' sh, has no `trap -p`); elsewhere
 # under bash (a Mac's sh), those whose no-op trap `trap -p` does not show
 # (bash 3.2 lists none for them, bash 5 an empty one). Any other shell cannot
-# tell, and returns 1. `export fetch` starts its download as a
-# background job, which a shell without job control starts with INT and QUIT
-# ignored, and marks it with PK_ADMIN_FETCH_DOWNLOAD=yes: that run accepts
-# those two, since the fetch stops it with TERM, then KILL (stop_job), never
-# INT. Sets `ignored` to the names of the ignored signals, each followed by a
+# tell, and returns 1. Sets `ignored` to the names of the ignored signals, each followed by a
 # space; the traps are reset after.
 ignored_at_start() {
     ignored=""
@@ -565,9 +556,6 @@ ignored_at_start() {
         return 1
     fi
     for signal in HUP:1 INT:2 QUIT:3 TERM:15 CHLD:17; do
-        case ${PK_ADMIN_FETCH_DOWNLOAD-}/${signal%:*} in
-            yes/INT | yes/QUIT) continue ;;
-        esac
         if [ -n "$mask" ]; then
             # The last eight hex digits hold signals 1 to 32, signal N at
             # bit N-1.
@@ -586,127 +574,6 @@ ignored_at_start() {
 }
 ignored_at_start || refuse "this shell cannot tell whether a signal was ignored when the wrapper started; run it with bash"
 [ -z "$ignored" ] || refuse "started with ${ignored}ignored (as under nohup, or as another script's background job); start it with HUP, INT, QUIT, TERM and CHLD at their defaults"
-
-if [ "$1" = export ] && [ "${2:-}" = fetch ]; then
-    # Fetch one export's file into the export directory. The wrapper runs
-    # itself for `export status` and `export download --stream`, so each
-    # run reads the session and handles its ending as any command does. The
-    # file's bytes go from the download's standard output straight into the
-    # partial file, created first with umask 077 and exclusive create;
-    # they are never copied anywhere else.
-    [ "$#" -eq 3 ] || refuse "usage: pk-admin export fetch EXPORT_ID"
-    id=$3
-    valid_uuid "$id" || refuse "EXPORT_ID must be an export's id (a lowercase UUID)"
-    private_export_dir
-    if [ -n "$session" ]; then
-        set -- --session-dir "$session_dir" --log-file "$log_file" --session "$session"
-    else
-        set -- --session-dir "$session_dir" --log-file "$log_file"
-    fi
-    status=0
-    document=$(sh "$0" "$@" export status "$id") || status=$?
-    if [ "$status" -ne 0 ]; then
-        printf '%s\n' "$document"
-        exit "$status"
-    fi
-    # The status document's own members; each name occurs once in it.
-    member() {
-        printf '%s\n' "$document" | sed -n "s/.*\"$1\": $2.*/\1/p"
-    }
-    state=$(member state '"\([a-z_]*\)"')
-    if [ "$state" != ready ]; then
-        case $state in
-            expired) hint="it is gone; make a new export from current data" ;;
-            failed) hint="fix the cause, then export retry" ;;
-            cancelled) hint="request a new one with export create" ;;
-            *) hint="follow it with export status --watch" ;;
-        esac
-        printf 'pk-admin: export %s is %s, not ready; %s\n' \
-            "$id" "${state:-unknown}" "$hint" >&2
-        exit 1
-    fi
-    file_name=$(member file_name '"\([a-z0-9_]*\.[a-z0-9]*\)"')
-    expected_size=$(member size '\([0-9][0-9]*\)[,}]')
-    expected_sha=$(member sha256 '"\([0-9a-f]\{64\}\)"')
-    if [ -z "$file_name" ] || [ -z "$expected_size" ] || [ "${#expected_sha}" -ne 64 ]; then
-        refuse "export status did not describe the file"
-    fi
-    target="$export_dir/$id-$file_name"
-    partial="$export_dir/.$id.partial"
-    if [ -e "$target" ] || [ -L "$target" ]; then
-        refuse "$target already exists; delete it first (pk-admin exports clean)"
-    fi
-    if [ -e "$partial" ] || [ -L "$partial" ]; then
-        refuse "$partial exists: another fetch is running or was interrupted (pk-admin exports clean)"
-    fi
-    # Ctrl-C, a closed terminal or SSH session, or TERM removes the partial
-    # file at once: the download runs in the background, so the trap runs
-    # without waiting for it to end, and the download (the nested wrapper
-    # and every process under it) is stopped first, only while it is still
-    # this shell's running job (stop_job).
-    fetching=no
-    download=""
-    # Called only from the traps below, so shellcheck sees it as unused
-    # (SC2329) or, before 0.10, unreachable (SC2317).
-    # shellcheck disable=SC2317,SC2329
-    stop_fetch() {
-        # The download is the only job: when the signal came just as it
-        # started, before its $! was recorded, it is the last one.
-        [ -n "$download" ] || download=${!-}
-        if [ -n "$download" ]; then
-            stop_job "$download" "the download's own job"
-        fi
-        if [ "$fetching" = yes ]; then
-            rm -f "$partial"
-        fi
-        exit "$1"
-    }
-    trap 'stop_fetch 129' HUP
-    trap 'stop_fetch 130' INT
-    trap 'stop_fetch 143' TERM
-    # Set first, so a signal that lands just after the create removes it.
-    fetching=yes
-    if ! (
-        umask 077
-        set -C
-        : >"$partial"
-    ) 2>/dev/null; then
-        fetching=no
-        refuse "$partial exists: another fetch is running or was interrupted (pk-admin exports clean)"
-    fi
-    # Exclusive create refuses only an existing regular file: refuse a
-    # planted link, device or FIFO too.
-    if ! { [ -f "$partial" ] && [ ! -L "$partial" ]; }; then
-        fetching=no
-        refuse "$partial is not a regular file"
-    fi
-    # A background job starts with INT and QUIT ignored; the mark lets the
-    # nested run accept that (ignored_at_start), as this fetch stops it.
-    PK_ADMIN_FETCH_DOWNLOAD=yes sh "$0" "$@" export download "$id" --stream >>"$partial" &
-    download=$!
-    wait "$download" || status=$?
-    download=""
-    if [ "$status" -ne 0 ]; then
-        rm -f "$partial"
-        exit "$status"
-    fi
-    size=$(wc -c <"$partial" | tr -d ' ')
-    sha=$(openssl dgst -sha256 <"$partial" | sed 's/^.*= *//')
-    if [ "$size" != "$expected_size" ] || [ "$sha" != "$expected_sha" ]; then
-        rm -f "$partial"
-        printf 'pk-admin: the fetched file did not match its size and SHA-256; it was deleted. Fetch it again.\n' >&2
-        exit 3
-    fi
-    # A hard link never replaces an existing name.
-    if ! ln "$partial" "$target" 2>/dev/null; then
-        rm -f "$partial"
-        refuse "$target already exists; delete it first (pk-admin exports clean)"
-    fi
-    rm -f "$partial"
-    fetching=no
-    printf '{"path": "%s", "sha256": "%s", "size": %s}\n' "$target" "$sha" "$size"
-    exit 0
-fi
 
 # The application-specific host digest: HMAC-SHA256 keyed with the machine
 # identity over fixed text, so the raw identity never leaves this host.
