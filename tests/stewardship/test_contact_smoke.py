@@ -180,7 +180,9 @@ def test_the_probe_reports_names_types_shapes_and_encodings_but_no_values():
         "sendable": True,
     }
     assert fields["language"]["encoder_matches_read"] is True
-    text = json.dumps(result)
+    # The version is the probe's own, not Member data, and 1.42.0 contains
+    # the synthetic Member id, so it is left out of the value scan.
+    text = json.dumps({k: v for k, v in result.items() if k != "parishkit_version"})
     for value in (v for v in SYNTHETIC.values() if v):
         assert value not in text
     assert "42" not in text and "Dear" not in text
