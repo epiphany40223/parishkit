@@ -1003,9 +1003,7 @@ bar, with no caption and no chart
 out the "Link followed" stage
 ([#1016](https://github.com/epiphany40223/parishkit/issues/1016)) and the
 three figures beside the funnel
-([#1532](https://github.com/epiphany40223/parishkit/issues/1532)), which the
-Response dashboard's command-only read still shows
-([command only (#2780)](../admin-automation/spec.md#generic-interface)). It is counted
+([#1532](https://github.com/epiphany40223/parishkit/issues/1532)). It is counted
 at the report's as-of moment: the end of the report day, or the capture
 instant. The [saved copy](#saved-copies) shows the stages the snapshot
 kept as a table, so the two always agree. A Testing send omits the funnel,

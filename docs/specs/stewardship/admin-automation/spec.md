@@ -1105,20 +1105,22 @@ Stewardship applies them.
   gives. The session commands `login start`, `login wait`, `logout` and
   `whoami` stay: they act on the automation session, not on a page.
 - **Deprecated commands.** Every other area and verb, the `commands`
-  catalog and `sessions` are deprecated (decision 21). They keep working,
-  unchanged, until
-  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) removes
-  them; none gains an option and no new one is added. The operator guide
-  marks them deprecated when #2779 lands. #2779 deleted the route-parity
+  catalog and `sessions` were deprecated (decision 21);
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) has
+  removed every per-page command, and `commands` and `sessions` keep
+  working, unchanged, until it removes them too; neither gains an option
+  and no new command is added. #2779 deleted the route-parity
   ledger (`admin_parity.LEDGER`) and its test, so a new `admin:` route
   needs no ledger entry and no command (`AUTO-R-001`).
-- **Command-only reads and actions.** A few deprecated commands offer
-  what no page does (for example the latest-data export's request, the
-  Response dashboard's activity series and email reach counts, and
-  `report responses --mode`). #2780's inventory lists each, and the
-  Administrator decides for each whether a page gains it or it goes; until
-  then the command stays. Feature specs mark these as "command only
-  (#2780)".
+- **Command-only reads and actions.** What a few retired commands offered
+  that no page does (the latest-data export's request, the participation
+  export's PNG chart, the Response dashboard's activity series, send
+  markers, lists' lengths, email reach counts and Production or Testing
+  choice, one Ministry's join or leave list, the submitted-date filters of
+  the Additional information and Census changes reads and exports, Census
+  changes' JSON Lines and Past campaigns' file names and checksums) went
+  with them, with no replacement page (Administrator, 2026-12-07, on
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 - **Namespace.** Only `admin:` routes resolve, named by their URL name
   without the namespace (`delivery_control`, not
   `admin:delivery_control`). Family portal, sign-in and other routes do

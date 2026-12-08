@@ -6404,16 +6404,10 @@ Recorded exceptions to the rule above:
   Family heads and head emails its CSV and XLSX carry. Labels are what the
   PDF is printed for; the CSV is the word processor's merge source
   (Administrator decision, 2026-10-11, on #966).
-- **Census changes JSON Lines (command line only):** the deprecated
-  `pk-admin export census --format jsonl`
-  ([#463](https://github.com/epiphany40223/parishkit/issues/463);
-  [command only (#2780)](../admin-automation/spec.md#generic-interface)) keeps
-  each change's `proposal_id` and `version`. They are not personal data;
-  Administrators and Staff already receive them in the page's hidden
-  row action fields, which each row's own decision form holds (#2780).
-  The format is offered only on the command line, not on
-  the page, whose CSV, XLSX and PDF follow the rule above. Pending
-  Administrator confirmation.
+- **Census changes:** CSV, XLSX and PDF, by the rule above. The JSON
+  Lines of the retired `pk-admin export census --format jsonl`
+  ([#463](https://github.com/epiphany40223/parishkit/issues/463)) are gone
+  with it (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 - **Ministries, Leaders and Leaders by Ministry:** CSV and XLSX, no PDF
   ([#2523](https://github.com/epiphany40223/parishkit/issues/2523)). The
@@ -6590,11 +6584,10 @@ and capability checks, limits, download windows and one-use download
 grants work as before.
 
 The export status address (`/admin/reports/exports/<request>/`) stays as
-the passive status read the button uses. It is also the page for the two
-exports only deprecated commands ask for
-([command only (#2780)](../admin-automation/spec.md#generic-interface)):
-the latest-data export (`export exact create`) and the chosen-Family test
-names file. No Admin
+the passive status read the button uses. It is also the page of the two
+exports that only retired commands asked for (`export exact create` and
+the chosen-Family test names file), so a retained one still downloads
+(Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)). No Admin
 page sends the reader there ([point-in-time downloads](#point-in-time-downloads)).
 **Why.** A separate page took the reader away from the report for a file
 that is usually ready in seconds, and the in-memory exports already

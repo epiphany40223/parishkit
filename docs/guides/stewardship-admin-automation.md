@@ -11,13 +11,11 @@ It has the session commands (`login start`, `login wait`, `logout` and
 [`pages`, `get`, `post` and `help`](#pages-and-forms-pages-get-post-and-help),
 which reads every Admin page automation does not exclude and submits any
 form a page offers, review dialogs' Apply included. Use those in new
-scripts. Every other command (`sessions`, `commands` and each area's
-commands below) is deprecated:
-[#2780](https://github.com/epiphany40223/parishkit/issues/2780) removes
-them area by area, and `pk-admin pages --search WORD` finds the page that
-replaces one. What a command offers that no page does (the
-specifications' "command only (#2780)" items) goes with it, by the
-Administrator's decision, without a replacement.
+scripts. `sessions` and `commands` are deprecated and go with
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780), which has
+removed every per-page command; `pk-admin pages --search WORD` finds the
+page that replaces one. What a retired command offered that no page does
+went with it, by the Administrator's decision, without a replacement.
 
 Anyone who can run Docker on the host already controls the deployment; the
 command line adds no limits on top of that, only notices and audit (see the
@@ -126,8 +124,8 @@ pk-admin get index
 
 The deprecated `pk-admin sessions` and `pk-admin commands` go with #2780:
 Automation access (`pk-admin get automation_access`) and `pk-admin pages`
-replace them. The documents, fields and streamed files described next are
-the deprecated commands' (`pk-admin/1`); the generic verbs' documents are
+replace them. The documents and fields described next are the session
+and deprecated commands' (`pk-admin/1`); the generic verbs' documents are
 in [Pages and forms](#pages-and-forms-pages-get-post-and-help). Choosing
 the session, forwarding standard input, deleting session files and exit
 127 apply to every command.
@@ -135,9 +133,7 @@ the session, forwarding standard input, deleting session files and exit
 The session is `--session NAME`, else `PK_ADMIN_SESSION`, else the only file
 in the directory; with several files and no choice the wrapper lists them
 and exits 2. Each command prints exactly one JSON document (schema
-`pk-admin/1`) on standard output, except `export census`, which writes a
-file there (see [Census changes download](#census-changes-download)) and
-its document to standard error; warnings, such as a session with less than
+`pk-admin/1`) on standard output; warnings, such as a session with less than
 72 hours left, and structured logs go to standard error. The document's
 fields, the exit codes and the error codes are in the specification's
 [running a command](../specs/stewardship/admin-automation/spec.md#running-a-command);
@@ -160,9 +156,8 @@ name may be wrong, or a database restore may be under way. Exit 127 means
 ## Pages and forms: `pages`, `get`, `post` and `help`
 
 The generic interface reaches every Admin page the way a person does, with
-no command per page; the per-page commands in the rest of this guide are
-deprecated and go with
-[#2780](https://github.com/epiphany40223/parishkit/issues/2780). The rules
+no command per page; the per-page commands it replaced are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). The rules
 are the [admin automation specification](../specs/automation/spec.md)'s;
 Stewardship's choices are in
 [its specification](../specs/stewardship/admin-automation/spec.md#generic-interface).
@@ -447,8 +442,7 @@ running ([pages and forms](#pages-and-forms-pages-get-post-and-help)),
 printing one document per poll, `final` false until the last. It stops with
 exit 0 once the work settles, with exit 7 and the last state after
 `--timeout` seconds (default and maximum three hours; `watch_timeout`), and
-with exit 5 if the session ends. No per-page command takes `--watch` since
-#2780 retired `export status` and `export exact status`.
+with exit 5 if the session ends.
 Ctrl-C (or TERM, or a closed terminal or SSH session) stops the watch inside
 the web container too: `pk-admin` sends it SIGINT there, waits up to 10
 seconds for that stop and reports it if it fails or finds no watch, shows
@@ -1104,7 +1098,6 @@ pk-admin post --from review.json --form archive-review-dialog-apply \
 pk-admin post --from review.json --form archive-review-dialog-apply \
     replace=yes --yes --out replaced.json
 pk-admin post --from past.json --row 0 --form past-campaign-remove-2025:2 --yes
-pk-admin history list
 ```
 
 - **Review.** `archive-upload` takes the workbook as `file=@PATH` (the
@@ -1129,12 +1122,9 @@ pk-admin history list
   row), a destructive confirmation, so it needs `--yes`; it keeps a
   tombstone, and the file can be imported again. A year changed since the
   page was read is the page's refusal: read it again.
-- `history list` (any session) lists each imported year and each removal's
-  tombstone, newest year first, with its `version`, `checksum` (SHA-256 of
-  the file), `state` (`active` or `removed`), Families responded, annual
-  pledges and whether Family rows were kept. It records nothing. No page
-  shows the file names and checksums, so it stays until the Administrator
-  decides (command only, #2780).
+- The page lists each imported year and each removal's tombstone. `history
+  list`, which also printed each import's file name and SHA-256 checksum,
+  is retired with no replacement (Administrator, 2026-12-07; #2780).
 
 System logs show `campaign_archive_previewed`, `campaign_archive_imported`,
 `campaign_archive_replaced` and `campaign_archive_removed` (year, checksum
@@ -1293,9 +1283,7 @@ with `day=N` for Compare on day), **Financial stewardship**
 requests** (`ministry_report`, whose Stage filter's To enter by hand is the
 roster changes to enter), **Families the form cannot open**
 (`source_form`) and **Data to fix in ParishSoft** (`parishsoft_fixes`).
-`report list`, `report comparison`, `report financial`, `report
-limitations`, `report roster`, `report source-form` and `report
-data-to-fix` are retired
+Every `report` command is retired
 ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)); the
 Admin menu that `get index` prints shows which reports the campaign offers
 (a greyed-out entry gives its reason). A page that shows Families or
@@ -1318,81 +1306,12 @@ pk-admin get source_form --out source-form.json
 pk-admin get parishsoft_fixes --text --out data-to-fix.txt
 ```
 
-The `report` commands below read what no page shows, so they stay until
-the Administrator decides whether a page gains it (admin automation spec,
-[command-only reads](../specs/stewardship/admin-automation/spec.md#generic-interface)):
-`report participation`'s email reach counts, `report responses`' activity
-series, lists' lengths and Production or Testing choice, `report
-information`'s submitted-date filters, and `report ministry`'s count of one
-Ministry's join or leave list, and `report census`'s submitted-date
-filters, which Census changes dropped. They never print a Family's or Member's name, DUID, contact
-details or answers. A session of any scope (read-only included) may run
-them, and each records the same "viewed" events in System logs as opening
-the page does. Each reads the current campaign, as the report pages do, and
-prints its `campaign_id`.
-
-```sh
-pk-admin report participation
-pk-admin report responses --mode testing --grain day
-pk-admin report census --status all --route by_hand
-pk-admin report information --disposition all --needed yes
-pk-admin report information --stage to_handle
-pk-admin report ministry
-pk-admin report ministry --ministry 9 --requests join --state unresolved
-```
-
-| Command | The page | What it prints |
-| --- | --- | --- |
-| `report participation` | Response dashboard (statistics and daily table) | `status` (`current`, `updating` or `unavailable`), `fact_set_id` (for `export create --fact-set`), the figures' source and dates, `statistics` (the active Families, Members, email, responses and, with Financial stewardship, pledge totals, including the comparison pledges of every Family, `comparison_pledge_all`) and `days`, the daily table |
-| `report responses` | Response dashboard (Families by stage) | `metrics`: the funnel `stages`, the three figures beside it, the `activity` buckets, the `sends` and each list's length (`lists`), which the page no longer shows; null in Testing without a rehearsal |
-| `report census` | Census changes | `matching`: how many changes the filters keep, split by `routes` (`automatic`, `by_hand`) and `kinds` (`contact`, `moved`, `deceased`, `new_member`), and `statuses`, every change of the campaign by status (the counts the Status filter's choices show); see below |
-| `report information` | Additional information | `matching`: how many items match the filters; with `--stage`, how many requests are at that stage, and `stages`, each stage's count (null without `--stage`) |
-| `report ministry` | Ministry report | `summaries`: each Ministry's DUID (`ministry`), name, state and request counts and, for Staff and Administrators, `leaders` (the Leaders column: `state` is `no_leader`, `no_user`, `not_signed_in` or `signed_in`, and `signed_in` the number of its leaders' users who have signed in; each read is recorded in System logs as `ministry_leader_coverage_viewed`); with `--ministry` and `--requests`, `matching` is that list's request count |
-
-The options are the pages' own, and a value the page would refuse is exit 1
-(`invalid`):
-
-- `report participation`: `--scope` (`current`, the page's default, or
-  `historical`), the page's Families counted.
-- `report responses`: `--mode` (`production`, the default, or `testing`)
-  and `--grain` (`auto`, `hour` or `day`).
-- `report census`: `--status` (`open`, the default: the work to do,
-  which for an Administrator includes the automatic changes to review;
-  `to_review`, `to_do`, `conflict`, `being_published`, `published`,
-  `already`, `entered`, `ignored` or `all`), `--history` (count superseded
-  and cancelled changes too), `--route` (`any`, `automatic` or `by_hand`),
-  `--kind` (`any`, `contact`, `moved`, `deceased` or `new_member`) and
-  `--start`, `--end` and `--zone`, as `report information` takes them.
-- `report information`: `--disposition` (`current_actionable`, the
-  default, `superseded`, `withdrawn` or `all`), `--needed` and
-  `--completed` (`any`, `yes` or `no`), and `--start` and `--end` (days
-  in the time zone `--zone` names, for example `America/New_York`, which
-  is required with them, as the page takes days in your browser's zone).
-  `--stage` (`to_review`, `to_handle`, `ignored`, `handled`, `history` or
-  `all`, Every stage, which leaves History out) counts the review worklist
-  instead, as its Stage filter does; it replaces `--disposition`, `--needed`
-  and `--completed`, so giving one of those with it is exit 1 (`invalid`).
-- `report ministry`: `--sort`, `--page` and `--size` for the summary; `--ministry DUID` with `--requests join` or `--requests leave`
-  counts one Ministry's list, and takes `--state`, `--history` (`current`
-  or `all`) and `--start`, `--end` and `--zone`, as `report information`
-  takes them.
-
-No command takes a search: searches match names. A report the campaign does
-not include (Financial or Ministry stewardship), or no current campaign, is
-exit 1 (`not_available`). In System logs, where the page's event counts
-the rows it showed, the command's counts 0: it shows none.
-
-`report census` counts **Census changes**, the census changes Families
-reported, which are carried into ParishSoft automatically or by hand. Like
-the page, Administrators and Staff may run it, from a session of any scope;
-a Ministry leader is refused (`denied`). It prints `filters` (the page's
-choices, as `status`, `history`, `route`, `kind`, `start`, `end` and
-`zone`), `matching`, `routes`, `kinds` and `statuses`: the counts the Status
-filter's choices show, every change of the campaign by status key whatever the other filters,
-including zeros, with `superseded` and `cancelled` only with `--history`.
-Each row names a Family and often a Member, with their contact details, so
-the rows stay on the page and its downloads. It records the page's
-"viewed" event with a count of 0.
+What only the retired commands offered went with them, with no
+replacement page (Administrator, 2026-12-07): `report participation`'s
+email reach counts, `report responses`' activity series, send markers,
+lists' lengths and Production or Testing choice, the submitted-date
+filters of `report information` and `report census`, and `report
+ministry`'s count of one Ministry's join or leave list.
 
 ### Review worklists
 
@@ -1463,9 +1382,7 @@ pk-admin post --from pledges.json --form table-export --submit format=csv \
 Each decision records the page's own events in System logs
 (`census_change_updated`, `pledge_review_updated`, `information_updated`,
 `limitation_reviewed`, `ministry_request_updated`), with the automation
-session named. `report census` and `export census` stay, for the
-submitted-date filters and JSON Lines that Census changes does not offer
-(see [Census changes download](#census-changes-download)).
+session named.
 
 ### Updating ParishSoft
 
@@ -1631,9 +1548,8 @@ latest-data, has one page, **Report export** (`report_export` with its
 `request_id`), which runs through `get` and `post`: `get` reads its state
 (`--watch` follows it while it is being made), and its forms are
 **Download export** (`export-download`), **Retry export**
-(`export-retry`) and **Cancel export** (`export-cancel`). `export status`,
-`export cancel`, `export retry`, `export download` and the wrapper's
-`export fetch` are retired
+(`export-retry`) and **Cancel export** (`export-cancel`). Every `export`
+command and the wrapper's `export fetch` are retired
 ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). An
 export page's address holds its id, `/admin/reports/exports/EXPORT_ID/`;
 posting a page's export form lands on it, so the landed document's
@@ -1665,23 +1581,9 @@ pk-admin post report_export --arg request_id=EXPORT_ID --form export-cancel
   request a new one from current data instead (see
   [point-in-time exports](../specs/stewardship/operations/spec.md#point-in-time-exports)).
 
-`export create` stays while its PNG chart (`--format png`), which no page
-offers, is command only (admin automation spec,
-[command-only reads](../specs/stewardship/admin-automation/spec.md#generic-interface)).
-It requests a participation export, as the Response dashboard's export
-form does: `--fact-set` names the participation figures to export (take
-their `fact_set_id` from `report participation`), `--format` is `csv`,
-`png`, `pdf` or `xlsx`, and `--timezone` is the time zone of the file's
-dates. It takes `--request-key`, as [task retries](#task-retries) do: pass
-your own UUID, or the command makes one and writes it to standard error
-before it acts; repeating it with the same key returns the same export
-(`created` false), and a key already used for a different export is exit 1
-(`invalid`). It prints `created`, `request_key` and `export`, the export's
-state (`id`, `campaign_id`, `report`, `format`, `state`, `created_at`,
-`expires_at`, `changes_available`, `can_cancel` and, once published, the
-file's `file_name`, `content_type`, `size`, `sha256` and `count`), and
-records `export_requested` plus `admin_cmd_export_create`. Follow and save
-the export through its page, as above.
+The Response dashboard's export form, `participation-download`, offers
+CSV, XLSX and PDF; `export create`, with the PNG chart no page offers, is
+retired with no replacement (Administrator, 2026-12-07).
 
 ### Family-level exports
 
@@ -1737,78 +1639,28 @@ pk-admin post past_campaigns --form campaign-archive --yes
   stage=to_enter_by_hand`, then `table-export`, which writes the file
   itself with `--out`); `report roster` and `export roster` are retired.
 
-`export information` and `export ministry` stay while their
-submitted-date filters and one Ministry's join or leave list are command
-only. Each needs a full-scope session, does what the page's export form
-does and records the same events, plus `admin_cmd_export_information` or
-`admin_cmd_export_ministry`, and prints `created`, `request_key` and
-`export` as `export create` does; the rows themselves are only in the file,
-which the export's page saves.
+Additional information's export is its worklist's `table-export` form,
+posted after its Stage filter (`table-filters stage=...`) with a format and,
+for each item's workflow history, `history=yes`; the request it makes lands
+on the export's page. `export information`, with its submitted-date
+filters, and `export ministry`, one Ministry's join or leave list, are
+retired with no replacement (Administrator, 2026-12-07).
 
 ```sh
-pk-admin export information --format xlsx --timezone America/New_York \
-  --history
-pk-admin export ministry --format pdf --timezone America/New_York \
-  --ministry 9 --requests join
+pk-admin post information_queue --form table-filters stage=to_handle \
+    --out information.json
+pk-admin post --from information.json --form table-export --submit format=xlsx \
+    history=yes --out landed.json
 ```
-
-- `export information` is the Additional information page's, with
-  `--history` for each item's workflow history and `--stage` for the
-  worklist's Stage (`to_review`, `to_handle`, `ignored`, `handled`,
-  `history` or `all`), which sets the follow-up filters as the page's
-  export pane does, ordered by name unless `--filter sort=` says otherwise
-  (To review and Ignored both export the requests whose follow-up is not
-  needed); `export ministry` is one Ministry's list
-  (`--ministry DUID --requests join|leave`, both required; the summary
-  export was removed, #1126). Ministry requests' Export these requests is
-  its page's `table-export` form (see [Ministry follow-up](#ministry-follow-up)).
-- `--format` is `csv`, `xlsx` or `pdf`; `--timezone` the time zone of the
-  file's times. Each takes `--request-key`, as `export create` does.
-- `--filter NAME=VALUE` (repeat for more) is one of the page's filters,
-  named as its form names it, for example `disposition=all` or
-  `needed=yes` for the information export and `activity=active` (or,
-  with `--ministry`, `state=unresolved`) for the Ministry export. Dates
-  (`start=` and `end=`) are days in a time zone, so `zone=` is required with
-  them, for example
-  `--filter start=2026-11-01 --filter zone=America/New_York`. A filter
-  the page would refuse is exit 1 (`invalid`), and so are `page` and
-  `size`, which the page's export form never sends. A search is refused.
-- A Ministry the campaign does not offer is exit 1 (`invalid`). When an
-  export cannot be requested right now (its inputs are being refreshed,
-  for example), the command exits 3 (`unavailable`): try again.
 
 #### Latest-data exports
 
 A latest-data export calculates today's figures first and then hands off
-to an ordinary export; the Response dashboard does not offer it, so `export
-exact create` stays (command only). Its page is the shared export page:
-while the figures are calculated it offers Retry export and Cancel export,
-and once handed off it links the export's own page, whose Download saves
-the file. `export exact status`, `cancel` and `retry` are retired.
-
-```sh
-pk-admin export exact create --scope current --format csv \
-  --timezone America/New_York
-pk-admin get report_export request_id=EXACT_ID --watch 10
-pk-admin post report_export --arg request_id=EXPORT_ID \
-    --form export-download --out participation.csv
-```
-
-- `export exact create` freezes the current campaign's figures. `--scope`
-  is `historical` ("Including Families that left") or `current` ("In this
-  campaign today"). Its default is `historical`, unlike the pages' default
-  of "In this campaign today": it counts as the stored daily facts, the
-  report emails and Campaign comparison do. Pass `--scope current` to match
-  a page's default figures. `--format` is `csv`, `png`, `pdf` or `xlsx`,
-  and `--timezone` is the time zone of the file's dates. It takes
-  `--request-key`. It needs a full-scope session.
-- `EXACT_ID` is the `exact.id` that `export exact create` prints. After the
-  handoff a retry is the export's, so the calculation's page posted again
-  after it is the export's retry, refused unless the export failed.
-
-It prints `created`, `request_key` and `exact`, the request's state, and
-records the page's events plus `admin_cmd_export_exact_create`. No figures
-to freeze is exit 1 (`not_available`).
+to an ordinary export. No page requests one any more: `export exact
+create` is retired with no replacement (Administrator, 2026-12-07). An
+existing request's page is the shared export page: while the figures are
+calculated it offers Retry export and Cancel export, and once handed off
+it links the export's own page, whose Download saves the file.
 
 ### Limitations download
 
@@ -1830,44 +1682,20 @@ pk-admin post --from limitations.json --form table-export --submit format=csv \
 
 ### Census changes download
 
-`export census` writes the page's download of **Census changes** to
-standard output, and its document (`campaign_id`, `file_name`,
-`content_type`, `format`, `timezone`, `size`, `sha256`, `count`) to
-standard error. It stays, with `report census`, for the submitted-date
-filters (`--start`, `--end` and `--zone`) and the JSON Lines that the page
-does not offer, until the Administrator decides
-([#2780](https://github.com/epiphany40223/parishkit/issues/2780)); the
-page's own download is its `table-export` form, posted with `--out`. It
-needs a full-scope session, as every export does; Administrators and Staff
-may run it, and a Ministry leader is refused (`denied`). It takes `report
-census`'s filters, without the page's search, `--format` (`xlsx`, the
-default, `csv`, `pdf` or `jsonl`) and `--timezone`, and records the page's
-"downloaded" event with the number of rows in the file. The two zones
-differ: `--zone` is the time zone the `--start` and `--end` days of the
-filter fall in (required with them), while `--timezone` (UTC, the default,
-or a time zone name) is the zone the file's times are written in.
+The **Census changes** page's download is its `table-export` form, posted
+with `--out` once its filters are applied, which writes the page's file
+(CSV, XLSX or PDF) itself and records the page's "downloaded" event.
+Administrators and Staff may download it from a full-scope session; a
+Ministry leader is refused (`denied`). The file names Families and Members
+with their contact details: keep it private and delete it once used.
+`export census` and `report census`, with their submitted-date filters and
+JSON Lines, are retired with no replacement (Administrator, 2026-12-07).
 
 ```sh
-(umask 077; pk-admin export census --status all --format jsonl > census.jsonl)
+pk-admin post census_changes --form table-filters stage=all --out census.json
+pk-admin post --from census.json --form table-export --submit format=csv \
+    --out census.csv
 ```
-
-CSV, XLSX and PDF are the page's own files, with the same columns. JSON
-Lines is for scripts: one object per change, the page's columns with the
-same text under the keys `family`, `parishsoft_status`, `family_duid`,
-`who`, `member_parishsoft_status`, `member_duid`, `what`, `parishsoft_now`,
-`family_answer`, `edited`, `route`, `status`, `submitted`, `recorded_by`,
-`recorded_at` and `note`, plus `proposal_id` and `version`, which the
-page's files leave out, and `actions` (the outcomes that row takes now:
-`entered`, `ignored` or `reopened`), `reviews` (the decisions an Automatic
-change still open takes now, for Administrators only), and `editable` and
-`resolvable` (whether its value may be edited and its conflict resolved
-now, for Administrators only). They are empty or false while other
-campaign work holds the campaign, as the page then offers no row actions.
-The row's own decision form on the page (see
-[Review worklists](#review-worklists)) records those decisions. The file
-names Families and Members with their contact details, so create it
-private, as above, and delete it once used; the wrapper refuses to write it
-to a terminal.
 
 ### Saving an export's file
 
@@ -2705,10 +2533,7 @@ automation session named.
   (`privileged`) and record the fresh-gate event, the export page's forms
   have stable ids (`export-download`, `export-retry`, `export-cancel`),
   and each Past campaigns row has its own Remove form, so `post` submits
-  them as drawn. `export create`, `export information`, `export ministry`,
-  `export exact create`, `report participation`, `responses`,
-  `information` and `ministry`, and `history list` stay, each offering
-  what no page does, until the Administrator decides. Use `get` and
+  them as drawn. Use `get` and
   `post` on the pages instead ([System logs](#system-logs),
   [Reports](#reports), [Report exports](#report-exports), [Saving an
   export's file](#saving-an-exports-file), [Past
@@ -2728,9 +2553,18 @@ automation session named.
   request's page has stable form ids (`followup-form`,
   `followup-roster-mark`, `followup-roster-clear`), Save follow-up's
   submitter is `then=save`, and its contact zone is drawn with the
-  campaign's. `report census` and `export census` stay, for the
-  submitted-date filters and JSON Lines the page does not offer, until the
-  Administrator decides. Use `get` and `post` on the pages instead
+  campaign's. Use `get` and `post` on the pages instead
   ([Review worklists](#review-worklists), [Updating
   ParishSoft](#updating-parishsoft), [Ministry
   follow-up](#ministry-follow-up)).
+- `pk-admin/1` (#2780): a removal, kept on version 1. By the
+  Administrator's decision of 2026-12-07, every command that offered what
+  no page does is gone with no replacement page: `export create` (and its
+  PNG chart), `export information`, `export ministry`, `export exact
+  create`, `export census`, `report participation`, `responses`,
+  `information`, `ministry` and `census`, and `history list` (an unknown
+  command, exit 2 `usage`); their `admin_cmd_*` events are no longer
+  recorded, and earlier events keep them. The session commands, `sessions`
+  and `commands` remain. Use `get` and `post` on the pages instead
+  ([Reports](#reports), [Report exports](#report-exports), [Census changes
+  download](#census-changes-download), [Past campaigns](#past-campaigns)).
