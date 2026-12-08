@@ -1,10 +1,12 @@
 """Change status's Cancel this change for a stuck live end-date change (#2808).
 
-The page and the deprecated ``config request cancel`` command share one
-cancellation (``live_end_date.cancel_end_edit``): the same checks, abort
-journal and page event. Each test makes a real live end-date change on
-Campaign settings and stops the configuration installer once its candidate
-is prepared, so the change is stuck as an operator would find it.
+The page runs the shared cancellation (``live_end_date.cancel_end_edit``):
+its checks, abort journal and page event; its form is posted through
+``pk-admin post`` in test_admin_generic_campaign_postgresql.py, the
+``config request cancel`` command having been retired (#2780). Each test
+makes a real live end-date change on Campaign settings and stops the
+configuration installer once its candidate is prepared, so the change is
+stuck as an operator would find it.
 """
 
 import json
@@ -23,7 +25,6 @@ from parishkit.stewardship.campaigns.models import CampaignConfigurationAbort
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
-from .test_admin_schedule_cli_postgresql import admin
 from .test_campaign_views_postgresql import post, requested
 from .test_live_end_date_postgresql import (
     coherent,
@@ -36,8 +37,6 @@ from .test_live_end_date_postgresql import (
 from .test_parish_views_postgresql import token
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-__all__ = ["admin"]  # The command-line fixture.
 
 EVENT = "campaign_end_date_cancelled"
 # A script's request, which refusals answer with JSON (the dialog's fetch).
@@ -266,42 +265,3 @@ def test_another_administrators_change_is_not_found(auth_service, google, monkey
     assert not CampaignConfigurationAbort.objects.exists()
     assert not AuditEvent.objects.filter(event_type=EVENT).exists()
     assert OFFER in status_page(browser, request_id)
-
-
-def test_the_command_records_the_page_event_too(admin, google, monkeypatch):
-    """``config request cancel`` goes through the same cancellation, so it
-    records the page's event with its own (#2808)."""
-    from uuid import UUID
-
-    from .automation_builders import paired
-    from .test_admin_schedule_cli_postgresql import confirm, one, preview
-
-    store = admin.service.store
-    live(store)
-    _, secret, row = paired(admin.service)
-    code, document = preview(admin, secret, {"window": {"end_date": "2054-11-15"}})
-    assert code == 0, document
-    code, confirmed = confirm(admin, secret, document["result"]["preview"]["token"])
-    request_id = UUID(confirmed["result"]["request"]["request_id"])
-    checkpoint = DatabaseMaterializer.checkpoint
-
-    def interrupted(materializer, state, **kwargs):
-        """The installer stops once the candidate is prepared."""
-        if state == "prepared":
-            raise RuntimeError("synthetic interruption")
-        return checkpoint(materializer, state, **kwargs)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(DatabaseMaterializer, "checkpoint", interrupted)
-        with pytest.raises(RuntimeError, match="synthetic interruption"):
-            installed(store, request_id)
-    argv = ("config", "request", "cancel", str(request_id), "--yes")
-    code, cancelled = one(admin, *argv, "--reason", "Keep it.", secret=secret)
-    assert code == 0 and cancelled["result"]["cancelled"] is True, cancelled
-    [page_event] = AuditEvent.objects.filter(event_type=EVENT)
-    [command_event] = AuditEvent.objects.filter(
-        event_type="admin_cmd_config_request_cancel"
-    )
-    assert page_event.subject_id == request_id
-    assert page_event.actor_id == command_event.actor_id == row.principal_id
-    assert page_event.correlation_id == command_event.correlation_id

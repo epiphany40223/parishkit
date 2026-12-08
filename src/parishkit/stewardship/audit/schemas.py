@@ -311,6 +311,7 @@ class Action(StrEnum):
     # Admin automation commands that change state (ADM-11): one event per
     # change, admin_cmd_<area>_<verb>, whose subject is the automation
     # session (see the specification's "Audit attribution").
+    # schedule confirm, retired by #2780; earlier events still name it.
     ADMIN_CMD_SCHEDULE_CONFIRM = "admin_cmd_schedule_confirm"
     # Report emails' Pause, Resume, Delete and Skip from the command line
     # (#1786, ``report-email confirm``).
@@ -350,16 +351,19 @@ class Action(StrEnum):
     )
     # workgroup confirm: the No-reminders WorkGroup page's Apply (ADM-11 PR 10).
     ADMIN_CMD_WORKGROUP_CONFIRM = "admin_cmd_workgroup_confirm"
-    # campaign confirm: Campaign settings' Apply (ADM-11 PR 10).
+    # campaign confirm: Campaign settings' Apply (ADM-11 PR 10); campaign
+    # create: Create the campaign's Apply (#1899); campaign shares-confirm:
+    # Share options' Apply (ADM-11 PR 10). Retired by #2780; earlier events
+    # still name them.
     ADMIN_CMD_CAMPAIGN_CONFIRM = "admin_cmd_campaign_confirm"
-    # campaign create: Create the campaign's Apply (#1899).
     ADMIN_CMD_CAMPAIGN_CREATE = "admin_cmd_campaign_create"
-    # campaign shares-confirm: Share options' Apply (ADM-11 PR 10).
     ADMIN_CMD_CAMPAIGN_SHARES_CONFIRM = "admin_cmd_campaign_shares_confirm"
     ADMIN_CMD_USERS_IMPORT_LEADERS = "admin_cmd_users_import_leaders"
     # users email-leaders --confirm: Email Ministry leaders' Apply (#1622).
     ADMIN_CMD_USERS_EMAIL_LEADERS = "admin_cmd_users_email_leaders"
-    # The operator's cancellation of a stuck live end-date change (#944).
+    # The operator's cancellation of a stuck live end-date change (#944),
+    # retired by #2780 (Change status' Cancel this change, #2808); earlier
+    # events still name it.
     ADMIN_CMD_CONFIG_REQUEST_CANCEL = "admin_cmd_config_request_cancel"
     # task retry and the delivery, send and system mail-clear commands below
     # are no longer recorded: #2780 retired the commands; earlier events
@@ -397,7 +401,8 @@ class Action(StrEnum):
     ADMIN_CMD_DELIVERY_REFUSAL_CLEAR = "admin_cmd_delivery_refusal_clear"
     # delivery bounce-report: the Mail message page's bounce report (#1211).
     ADMIN_CMD_DELIVERY_BOUNCE_REPORT = "admin_cmd_delivery_bounce_report"
-    # portal maintenance set: the Family portal switch (ADM-11 PR 7a).
+    # portal maintenance set: the Family portal switch (ADM-11 PR 7a),
+    # retired by #2780; earlier events still name it.
     ADMIN_CMD_PORTAL_MAINTENANCE_SET = "admin_cmd_portal_maintenance_set"
     # send confirm: Pause and resume mail's Confirm (ADM-11 PR 7b, #463).
     ADMIN_CMD_SEND_CONFIRM = "admin_cmd_send_confirm"

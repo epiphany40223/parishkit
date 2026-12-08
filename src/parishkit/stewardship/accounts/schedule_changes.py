@@ -1,13 +1,13 @@
 """The schedule preview and its confirmation scope, moved out of the view.
 
 Dates and mail schedules (``schedule_views``) builds its review of a schedule and
-campaign-date change through ``build_preview``, and so does the Admin
-automation command line (``schedule preview``, ADM-11), so both validate the
-same candidate and sign the same intent. ``confirm_scope`` is what the
-confirmation rechecks inside intake's work lock, for the page and for
-``schedule confirm`` alike. Nothing here takes a request or checks authority;
-the caller admits first and runs ``build_preview`` inside its own work
-transaction.
+campaign-date change through ``build_preview``, and so does Send to the rest
+(``admin_changes.review_change``), so both validate the same candidate and
+sign the same intent. ``confirm_scope`` is what the confirmation rechecks
+inside intake's work lock. The ``schedule preview`` and ``schedule
+confirm`` commands that shared them were retired by #2780. Nothing here
+takes a request or checks authority; the caller admits first and runs
+``build_preview`` inside its own work transaction.
 """
 
 from datetime import time
@@ -240,7 +240,7 @@ def describe(values, campaign, *, now, zone=None, paused=False):
 
     ``resolved_slots`` (at most five UTC instants, with ``more_slots`` when
     others follow) are the next sends after ``now`` (the database's clock),
-    as ``schedule show`` and ``schedule preview`` list them;
+    as the retired ``schedule show`` listed them;
     ``occurrences`` is the same sends as the shared schedule preview's
     context (``sends_preview``), shown in the browser's ``zone`` when one is
     given, and with the paused notice while the campaign's email is
@@ -341,8 +341,7 @@ def build_preview(
     # the ids the form set just minted only if every added form produced
     # exactly one "add": the form set skips an added form with no values
     # (the page's blank extra row too), which would shift every later
-    # position. The command line refuses such entries (parse_changes), and
-    # this check fails closed for any other caller.
+    # position. This check fails closed for any such caller.
     added = [row["id"] for row in patch if row["operation"] == "add"]
     added_forms = [
         form

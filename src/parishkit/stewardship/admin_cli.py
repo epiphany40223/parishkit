@@ -36,26 +36,23 @@ host wrapper, Ctrl-C ends only the client: ``docker exec`` forwards no
 signal, so the watch in the container runs on (#598).
 
 The session commands (``login start``, ``login wait``, ``logout``,
-``whoami``, ``sessions`` and ``commands``) came first (PR 2); the read-only
-status command (``schedule show``) follows (PR 3), built on the read
-models of ``admin_reads``. The Home, go-live, Testing send, refresh,
-Background work, mail queue, mail control, Sent mail, mail halt and
-Report emails commands were retired by #2780 in favour of ``pk-admin
+``whoami``, ``sessions`` and ``commands``) came first (PR 2). The Home,
+go-live, Testing send, refresh, Background work, mail queue, mail control,
+Sent mail, mail halt, Report emails, schedule, configuration request,
+Family portal maintenance, Campaign settings, Create the campaign and Share
+options commands were retired by #2780 in favour of ``pk-admin
 get``/``post`` on their pages.
-The schedule change commands (``schedule preview`` and
-``schedule confirm``, in ``admin_changes``) and ``config request show``
-(with ``--watch``) follow (PR 4), then ``logs list`` and ``logs
+``logs list`` and ``logs
 export`` (PR 8a, in ``admin_reports``), the export lifecycle (PR 8b, in
 ``admin_exports``), the aggregate report reads (PR 8c, in
 ``admin_report_reads``), the Family-level exports (PR 8e, in
-``admin_family_exports``), the Family portal maintenance switch (PR 7a,
-in ``admin_portal``), ``report source-form`` (in ``admin_source_form``),
+``admin_family_exports``), ``report source-form`` (in ``admin_source_form``),
 ``report data-to-fix`` (in ``admin_data_to_fix``),
 ``content list``, ``content show``, ``content history``, ``content preview``
 and ``content confirm`` (PR 10, in
 ``admin_content``; their ``--edit`` mode, #1873, is the content editor's
 Review and Apply, reading its fields from standard input after the
-preamble) and ``campaign shares`` (PR 10, in ``admin_settings``). A
+preamble) follow. A
 command that streams a file (``logs export``, ``export census``,
 ``export limitations``, ``export roster``, ``export pledges``, ``followup
 export`` and ``export download --stream``) writes the file's bytes, and nothing else,
@@ -72,12 +69,6 @@ is ``export roster`` (in ``admin_roster_export``), and ``report census`` (in
 ``admin_artwork``) read Campaign images and remove one of them.
 ``workgroup show``, ``workgroup preview`` and ``workgroup confirm`` (PR 10,
 in ``admin_workgroup``) read and change the No-reminders WorkGroup.
-``campaign show``, ``campaign preview`` and ``campaign confirm`` (PR 10, in
-``admin_campaign``) read and change Campaign settings.
-``campaign create-preview`` and ``campaign create`` (#1899, in
-``admin_campaign_create``) are Create the campaign's Review and Apply.
-``campaign shares-preview`` and ``campaign shares-confirm`` (PR 10, in
-``admin_shares``) change a campaign's Share options.
 ``followup list``, ``followup show``, ``followup update`` and ``followup
 bulk`` (PR 11a, in ``admin_followup``) read and record Ministry follow-up.
 ``followup roster-entered`` and ``followup roster-bulk`` (PR 11b, in
@@ -757,13 +748,6 @@ def commands(args, preamble, runtime, context):
     return {"commands": catalog()}
 
 
-def schedule_show(args, preamble, runtime, context):
-    """The campaign's dates and mail schedules."""
-    from .admin_reads import read_schedule
-
-    return read_schedule(context["caller"], runtime, args.campaign)
-
-
 # The answer read at a prompt: one line of at most this many bytes.
 ANSWER_LIMIT = 256
 
@@ -843,65 +827,6 @@ def _role_first(context, runtime, capability=None):
     _admit_change(context["caller"], runtime, read_only=True, capability=capability)
 
 
-def schedule_preview(args, preamble, runtime, context):
-    """Review a change to mail schedules or campaign dates (PR 4)."""
-    from .admin_changes import CHANGES_LIMIT, preview_schedule
-
-    return preview_schedule(
-        context["caller"],
-        runtime,
-        args.campaign,
-        expected_version=args.expected_version,
-        changes=_input(args.changes, context, CHANGES_LIMIT),
-    )
-
-
-def schedule_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed schedule change as a configuration request (PR 4)."""
-    from .admin_changes import TOKEN_LIMIT, confirm_schedule
-
-    return confirm_schedule(
-        context["caller"],
-        runtime,
-        args.campaign,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
-
-
-def config_request_show(args, preamble, runtime, context):
-    """The status of one of this Administrator's configuration requests (PR 4)."""
-    from .admin_reads import read_config_request
-
-    return read_config_request(context["caller"], runtime, args.request_id)
-
-
-def config_request_cancel(args, preamble, runtime, context):
-    """Cancel a live end-date change that has not applied (#944).
-
-    The reason is read first, so a refused prompt has nothing left to read;
-    the prompt comes before any transaction opens.
-    """
-    from .admin_changes import cancel_end_change
-    from .campaigns.live_end_date import REASON_LIMIT
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    reason = _input(args.reason, context, REASON_LIMIT * 4)
-    confirm(
-        context,
-        (
-            f"Cancel configuration request {args.request_id}, a live campaign's "
-            "end-date change that has not applied.",
-            "The previous end date stays; the change cannot be resumed.",
-        ),
-    )
-    return cancel_end_change(
-        context["caller"], runtime, args.request_id, reason=reason, context=context
-    )
-
-
 def _request_key(args, context):
     """``--request-key``, or a new key written to standard error before acting.
 
@@ -919,13 +844,6 @@ def _request_key(args, context):
             flush=True,
         )
     return key
-
-
-def portal_maintenance_show(args, preamble, runtime, context):
-    """Whether the Family portal is closed for maintenance, as its page (PR 7a)."""
-    from .admin_portal import read_maintenance
-
-    return read_maintenance(context["caller"], runtime)
 
 
 def content_list(args, preamble, runtime, context):
@@ -1057,79 +975,6 @@ def workgroup_confirm(args, preamble, runtime, context):
     )
 
 
-def campaign_show(args, preamble, runtime, context):
-    """Campaign settings: the current campaign's settings (PR 10)."""
-    from .admin_campaign import read_campaign
-
-    return read_campaign(context["caller"], runtime)
-
-
-def campaign_preview(args, preamble, runtime, context):
-    """Review a change to the current campaign's settings (PR 10)."""
-    from .admin_campaign import CHANGES_LIMIT, preview_campaign
-
-    # The role first (#1341): denied before any input is read.
-    _role_first(context, runtime)
-    return preview_campaign(
-        context["caller"],
-        runtime,
-        expected_version=args.expected_version,
-        changes=_input(args.changes, context, CHANGES_LIMIT),
-    )
-
-
-def campaign_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed Campaign settings change as a request (PR 10)."""
-    from .admin_campaign import confirm_campaign
-    from .admin_changes import TOKEN_LIMIT
-
-    # The role first (#1341): denied before any input is read.
-    _role_first(context, runtime)
-    return confirm_campaign(
-        context["caller"],
-        runtime,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
-
-
-def campaign_create_preview(args, preamble, runtime, context):
-    """Review the deployment's first campaign, as Create the campaign (#1899)."""
-    from .admin_campaign import CHANGES_LIMIT
-    from .admin_campaign_create import preview_create
-
-    # The role first (#1341): denied before any input is read.
-    _role_first(context, runtime)
-    return preview_create(
-        context["caller"],
-        runtime,
-        expected_version=args.expected_version,
-        changes=_input(args.changes, context, CHANGES_LIMIT),
-    )
-
-
-def campaign_create(args, preamble, runtime, context):
-    """Confirm a reviewed first campaign as a request (#1899)."""
-    from .admin_campaign_create import confirm_create
-    from .admin_changes import TOKEN_LIMIT
-
-    # The role first (#1341): denied before any input is read.
-    _role_first(context, runtime)
-    return confirm_create(
-        context["caller"],
-        runtime,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
-
-
-def campaign_shares(args, preamble, runtime, context):
-    """A campaign's Share options and whether the page edits them (PR 10)."""
-    from .admin_settings import read_shares
-
-    return read_shares(context["caller"], runtime, args.campaign)
-
-
 def artwork_show(args, preamble, runtime, context):
     """The current campaign's images, as Campaign images draws them (PR 10)."""
     from .admin_artwork import read_artwork
@@ -1234,42 +1079,6 @@ def history_remove(args, preamble, runtime, context):
         args.year,
         expected_version=args.expected_version,
         context=context,
-    )
-
-
-def portal_maintenance_set(args, preamble, runtime, context):
-    """Close or reopen the Family portal, as its page's buttons do (PR 7a).
-
-    The note is read and checked with the page's own rules first, so a bad
-    one is refused before the prompt. The change is privileged, so
-    this always prompts, with the page's notices, before any transaction.
-    """
-    from .accounts.family_maintenance import MESSAGE_LIMIT, clean_message
-    from .admin_portal import set_maintenance
-
-    # The role first (#1341): denied before any input, lookup or prompt.
-    _role_first(context, runtime)
-
-    closed = args.state == "closed"
-    if args.message is not None and not closed:
-        raise UsageError("--message goes with --state closed.")
-    message = ""
-    if closed:
-        # Up to four UTF-8 bytes a character; clean_message counts characters.
-        message = clean_message(_input(args.message, context, MESSAGE_LIMIT * 4))
-    confirm(
-        context,
-        (
-            "Close the Family portal for maintenance: Families see a "
-            "temporarily unavailable page and no Family answers are saved.",
-            "After closing, wait about 10 seconds before changing any data.",
-            "Closing does not stop email; pause Family email delivery for that.",
-        )
-        if closed
-        else ("Reopen the Family portal: Families can use the form again.",),
-    )
-    return set_maintenance(
-        context["caller"], runtime, closed=closed, message=message, context=context
     )
 
 
@@ -1982,62 +1791,13 @@ def _watch_options(parser):
     )
 
 
-def _schedule_options(parser):
-    """Options of ``schedule show`` and ``campaign shares``."""
-    parser.add_argument(
-        "--campaign", type=_uuid, help="the campaign (default: the current one)"
-    )
-
-
 def _digest(value):
-    """A configuration digest (``schedule show``'s ``version``): 64 hex digits."""
+    """A configuration digest (a show command's ``version``): 64 hex digits."""
     import re
 
     if re.fullmatch(r"[0-9a-f]{64}", value) is None:
         raise argparse.ArgumentTypeError("not a configuration version")
     return value
-
-
-def _schedule_preview_options(parser):
-    """Options of ``schedule preview``: the campaign, its version and the change."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version schedule show printed",
-    )
-    parser.add_argument(
-        "--changes",
-        required=True,
-        help="the change document as JSON, or - to read it from standard input",
-    )
-
-
-def _schedule_confirm_options(parser):
-    """Options of ``schedule confirm``: the campaign and the preview's token."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from schedule preview, or - for standard input",
-    )
-
-
-def _config_request_options(parser):
-    """Options of ``config request show``: the request, and --watch."""
-    parser.add_argument("request_id", type=_uuid, metavar="REQUEST_ID")
-    _watch_options(parser)
-
-
-def _config_cancel_options(parser):
-    """Options of ``config request cancel``: the request and the reason."""
-    parser.add_argument("request_id", type=_uuid, metavar="REQUEST_ID")
-    parser.add_argument(
-        "--reason",
-        required=True,
-        help="why it is cancelled, or - to read it from standard input (needs --yes)",
-    )
 
 
 def _request_key_option(parser):
@@ -2056,17 +1816,6 @@ def _uuid4(value):
     if parsed.version != 4:
         raise argparse.ArgumentTypeError("not a version 4 UUID")
     return parsed
-
-
-def _portal_maintenance_set_options(parser):
-    """Options of ``portal maintenance set``: the state and the optional note."""
-    parser.add_argument("--state", required=True, choices=("closed", "open"))
-    parser.add_argument(
-        "--message",
-        help="with --state closed: the note Families see (at most 500 "
-        "characters, no email address), or - to read it from standard input "
-        "(needs --yes)",
-    )
 
 
 def _history_year(value):
@@ -2894,55 +2643,6 @@ def _workgroup_confirm_options(parser):
     )
 
 
-def _campaign_preview_options(parser):
-    """Options of ``campaign preview``: the settings' version and the change."""
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version campaign show printed",
-    )
-    parser.add_argument(
-        "--changes",
-        required=True,
-        help="the change document as JSON, or - to read it from standard input",
-    )
-
-
-def _campaign_confirm_options(parser):
-    """Options of ``campaign confirm``: the preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from campaign preview, or - for standard input",
-    )
-
-
-def _campaign_create_preview_options(parser):
-    """Options of ``campaign create-preview``: the version and the new campaign."""
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version campaign create-preview is reviewed against "
-        "(the Parish settings page's base_digest)",
-    )
-    parser.add_argument(
-        "--changes",
-        required=True,
-        help="the new campaign as JSON, or - to read it from standard input",
-    )
-
-
-def _campaign_create_options(parser):
-    """Options of ``campaign create``: the preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from campaign create-preview, or - for standard input",
-    )
-
-
 def _wait_options(parser):
     """Options of ``login wait``."""
     parser.add_argument("--name", help="the session file's name (wrapper only)")
@@ -3026,115 +2726,6 @@ COMMANDS = (
 )
 
 
-def _read_specs():
-    """The read-only status commands (PR 3a and 3b): any scope, no state change."""
-    from .admin_reads import ScheduleShow
-
-    return (
-        CommandSpec(
-            "schedule show",
-            "Show the campaign's dates and mail schedules.",
-            schedule_show,
-            "read_only",
-            False,
-            ScheduleShow.field_names(),
-            3,
-            options=(_schedule_options,),
-            audit_event=None,
-        ),
-    )
-
-
-def _change_specs():
-    """The schedule change commands and configuration request status (PR 4).
-
-    ``config request cancel`` (#944) is the operator's way out of a live
-    end-date change stuck before it applied.
-    """
-    from .admin_changes import ConfigCancel, ScheduleConfirm, SchedulePreview
-    from .admin_reads import ConfigRequest
-
-    return (
-        CommandSpec(
-            "schedule preview",
-            "Review a change to mail schedules or campaign dates.",
-            schedule_preview,
-            "full",
-            False,
-            SchedulePreview.field_names(),
-            4,
-            options=(_schedule_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "schedule confirm",
-            "Confirm a reviewed schedule change.",
-            schedule_confirm,
-            "full",
-            True,
-            ScheduleConfirm.field_names(),
-            4,
-            options=(_schedule_confirm_options,),
-        ),
-        CommandSpec(
-            "config request show",
-            "Show the status of one of your configuration requests.",
-            config_request_show,
-            "read_only",
-            False,
-            ConfigRequest.field_names(),
-            4,
-            options=(_config_request_options,),
-            audit_event=None,
-            watch=True,
-            watch_subject="request_id",
-        ),
-        CommandSpec(
-            "config request cancel",
-            "Cancel a live end-date change that has not applied.",
-            config_request_cancel,
-            "full",
-            True,
-            ConfigCancel.field_names(),
-            # In the change commands' group (ADM-11 PR 4); added by #944.
-            4,
-            options=(_config_cancel_options,),
-            prompts=True,
-        ),
-    )
-
-
-def _portal_specs():
-    """The Family portal maintenance switch (PR 7a, ``admin_portal``)."""
-    from .admin_portal import MaintenanceStatus
-
-    return (
-        CommandSpec(
-            "portal maintenance show",
-            "Show whether the Family portal is closed for maintenance.",
-            portal_maintenance_show,
-            "read_only",
-            False,
-            MaintenanceStatus.field_names(),
-            7,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "portal maintenance set",
-            "Close the Family portal for maintenance, or reopen it.",
-            portal_maintenance_set,
-            "full",
-            True,
-            MaintenanceStatus.field_names(),
-            7,
-            options=(_portal_maintenance_set_options,),
-            fresh_gated=True,
-            prompts=True,
-        ),
-    )
-
-
 def _file_specs():
     """The content reads and changes (``admin_content``).
 
@@ -3184,8 +2775,7 @@ def _file_specs():
             audit_event=None,
         ),
         # The editor's Preview changes and its review's Apply (#1873) and
-        # the email tables' Delete, each split into a preview and a confirm
-        # as schedule preview / schedule confirm split a schedule's Delete,
+        # the email tables' Delete, each split into a preview and a confirm,
         # and the editors' plain-text preview. Full scope, as the Delete
         # post records activity; neither is privileged, and the reviewed
         # token stands in for the dialog, so neither prompts.
@@ -3211,39 +2801,6 @@ def _file_specs():
             ContentConfirm.field_names(),
             10,
             options=(_content_confirm_options,),
-        ),
-    )
-
-
-def _settings_specs():
-    """Share options' read (PR 10, ``admin_settings``).
-
-    Any session runs it and it records nothing, as the page's GET records
-    nothing.
-    """
-    from .admin_settings import CampaignShares
-
-    def read(name, summary, handler, model, options=()):
-        """One read's catalog entry: read-only, no state change, no event."""
-        return CommandSpec(
-            name,
-            summary,
-            handler,
-            "read_only",
-            False,
-            model.field_names(),
-            10,
-            options=options,
-            audit_event=None,
-        )
-
-    return (
-        read(
-            "campaign shares",
-            "Show a campaign's Share options.",
-            campaign_shares,
-            CampaignShares,
-            options=(_schedule_options,),
         ),
     )
 
@@ -3292,79 +2849,6 @@ def _workgroup_specs():
             WorkGroupConfirm.field_names(),
             10,
             options=(_workgroup_confirm_options,),
-        ),
-    )
-
-
-def _campaign_specs():
-    """Campaign settings (PR 10, ``admin_campaign``).
-
-    Like ``parish show``, any session runs ``campaign show`` and it records
-    nothing, as the page's GET records nothing. The page's Review and Apply
-    are ``campaign preview`` and ``campaign confirm``, as ``parish
-    preview`` and ``parish confirm``: full scope, as the page's posts record
-    activity; neither is privileged nor prompts, as its Apply is the
-    reviewed token. Create the campaign's Review and Apply (#1899,
-    ``admin_campaign_create``) follow the same rules for the first campaign.
-    """
-    from .admin_campaign import CampaignConfirm, CampaignPreview, CampaignShow
-    from .admin_campaign_create import CampaignCreate, CampaignCreatePreview
-
-    return (
-        CommandSpec(
-            "campaign show",
-            "Show the current campaign's settings.",
-            campaign_show,
-            "read_only",
-            False,
-            CampaignShow.field_names(),
-            10,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "campaign preview",
-            "Review a change to the current campaign's settings.",
-            campaign_preview,
-            "full",
-            False,
-            CampaignPreview.field_names(),
-            10,
-            options=(_campaign_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "campaign confirm",
-            "Confirm a reviewed change to the current campaign's settings.",
-            campaign_confirm,
-            "full",
-            True,
-            CampaignConfirm.field_names(),
-            10,
-            options=(_campaign_confirm_options,),
-        ),
-        # Create the campaign (#1899): the first campaign only.
-        CommandSpec(
-            "campaign create-preview",
-            "Review the deployment's first campaign.",
-            campaign_create_preview,
-            "full",
-            False,
-            CampaignCreatePreview.field_names(),
-            10,
-            options=(_campaign_create_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "campaign create",
-            "Create the reviewed first campaign.",
-            campaign_create,
-            "full",
-            True,
-            CampaignCreate.field_names(),
-            10,
-            options=(_campaign_create_options,),
         ),
     )
 
@@ -3564,6 +3048,8 @@ def _report_specs():
             8,
             options=(_export_status_options,),
             watch=True,
+            # A watch timeout names the export it followed (#807).
+            watch_subject="export_id",
             audit_event=None,
         ),
         CommandSpec(
@@ -3701,6 +3187,7 @@ def _report_specs():
             8,
             options=(_exact_status_options,),
             watch=True,
+            watch_subject="exact_id",
             audit_event=None,
         ),
         CommandSpec(
@@ -4329,108 +3816,6 @@ def _followup_specs():
 
 
 # ------------------------------------------ end of Ministry follow-up block
-
-
-# ---------------------------------------------------- Share options (PR 10)
-#
-# ``campaign shares-preview`` and ``campaign shares-confirm`` (#463, in
-# ``admin_shares``): Share options' Review and Apply. ``campaign shares``
-# (in ``_settings_specs``) is the page's read.
-
-
-def campaign_shares_preview(args, preamble, runtime, context):
-    """Review a change to a campaign's Share options (PR 10)."""
-    from .admin_shares import CHANGES_LIMIT, preview_shares
-
-    # The role first (#1341): denied before any input is read.
-    _role_first(context, runtime)
-    return preview_shares(
-        context["caller"],
-        runtime,
-        args.campaign,
-        expected_version=args.expected_version,
-        changes=_input(args.changes, context, CHANGES_LIMIT),
-    )
-
-
-def campaign_shares_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed Share options change as a request (PR 10)."""
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_shares import confirm_shares
-
-    # The role first (#1341): denied before any input is read.
-    _role_first(context, runtime)
-    return confirm_shares(
-        context["caller"],
-        runtime,
-        args.campaign,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
-
-
-def _shares_preview_options(parser):
-    """Options of ``campaign shares-preview``: the campaign, version and change."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version campaign shares printed",
-    )
-    parser.add_argument(
-        "--changes",
-        required=True,
-        help="the change document as JSON, or - to read it from standard input",
-    )
-
-
-def _shares_confirm_options(parser):
-    """Options of ``campaign shares-confirm``: the campaign and the token."""
-    _schedule_options(parser)
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from campaign shares-preview, or - for standard input",
-    )
-
-
-def _share_specs():
-    """Share options' Review and Apply (PR 10, ``admin_shares``).
-
-    As ``campaign preview`` and ``campaign confirm``: full scope, as the
-    page's posts record activity; neither is privileged nor prompts, as
-    its Apply is the reviewed token.
-    """
-    from .admin_shares import SharesConfirm, SharesPreview
-
-    return (
-        CommandSpec(
-            "campaign shares-preview",
-            "Review a change to a campaign's Share options.",
-            campaign_shares_preview,
-            "full",
-            False,
-            SharesPreview.field_names(),
-            10,
-            options=(_shares_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "campaign shares-confirm",
-            "Confirm a reviewed change to a campaign's Share options.",
-            campaign_shares_confirm,
-            "full",
-            True,
-            SharesConfirm.field_names(),
-            10,
-            options=(_shares_confirm_options,),
-        ),
-    )
-
-
-# ------------------------------------------------- end of Share options block
 
 
 # ------------------------ Roster tick and information follow-up (PR 11b)
@@ -5404,14 +4789,8 @@ def _census_update_specs():
 
 COMMANDS = (
     COMMANDS
-    + _read_specs()
-    + _change_specs()
-    + _portal_specs()
     + _file_specs()
-    + _settings_specs()
     + _workgroup_specs()
-    + _campaign_specs()
-    + _share_specs()
     + _report_specs()
     + _followup_specs()
     + _history_specs()
@@ -5445,7 +4824,7 @@ def build_parser():
         description="Admin commands acting as an approved Administrator.",
     )
     # Each group of words before a command's last (an area such as
-    # ``schedule``, or ``config request``) is a parser of its own, with its
+    # ``content``, or ``export exact``) is a parser of its own, with its
     # own subparsers, created the first time a command names it.
     groups = {(): parser.add_subparsers(dest="area", parser_class=_Parser)}
     for spec in COMMANDS:
@@ -6027,7 +5406,7 @@ def run(args, *, stdin, stdout, stderr):
                 output["error"]["message"] = str(error.command_message)
             if code == "outcome_unknown" and context.get("request_id"):
                 # The request the command may have recorded, fixed before it
-                # acted, so the operator can read it (config request show) or
+                # acted, so the operator can read it (its status page) or
                 # repeat with it (--request-key).
                 output["error"]["request_id"] = context["request_id"]
             if isinstance(error, WatchTimeout) and error.model is not None:

@@ -400,31 +400,29 @@ def cancel_reason(reason):
     return reason
 
 
-def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more=None):
+def cancel_end_edit(request_id, *, reason, actor_id, correlation_id):
     """Abort an unapplied live end-date change; return ``(created, status)``.
 
-    The one cancellation that Change status's Cancel this change (#2808)
-    and the deprecated ``config request cancel`` command (#944) call: the
-    operator's path out of a stuck change, which the data specification
+    The cancellation behind Change status's Cancel this change (#2808),
+    which the retired ``config request cancel`` command (#944, #2780)
+    shared: the operator's path out of a stuck change, which the data specification
     requires to go through the abort journal. In one durable transaction,
     in the installer's own lock order (the configuration lock, the runtime
     row, then the request), it records the immutable
     ``CampaignConfigurationAbort`` with ``reason`` (checked by
     ``cancel_reason``) for actor ``actor_id``, and the page's
     ``campaign_end_date_cancelled`` audit event (subject: the request).
-    ``record_more`` (a caller's own audit event, such as the command's) runs
-    in that transaction too, only when something was recorded. ``created``
+    ``created``
     is false for a repeat of the same cancellation, which changes nothing;
     ``status`` is the request's ``RequestStatus`` afterwards. The
     configuration installer then restores the previous
     YAML and records the request as failed, before any other request;
     nothing else is undone.
 
-    A change that has not started (``staged``) is only its own
-    Administrator's to cancel, which records its ``cancelled`` checkpoint
-    instead. The journal's own trigger refuses a change that applied, has
-    not started or whose base is no longer applied; so does this, more
-    plainly, as ``StaleRecordError``, also for a change already journaled
+    The journal's own trigger refuses a change that applied, has not
+    started (``staged``; the page refuses one before calling this) or whose
+    base is no longer applied; so does this, more plainly, as
+    ``StaleRecordError``, also for a change already journaled
     with another reason. A change still ``validating`` whose candidate was
     never prepared is ``Unprepared``: it has written nothing to undo, and
     only fixing what stops the installer moves it. Only a request with a
@@ -436,7 +434,6 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
         AppliedConfigurationVersion,
     )
     from parishkit.stewardship.accounts.configuration_requests import (
-        _checkpoint,
         _status,
     )
     from parishkit.stewardship.accounts.request_models import (
@@ -454,7 +451,7 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
     reason = cancel_reason(reason)
 
     def cancel():
-        """Journal the abort, or cancel an unstarted change.
+        """Journal the abort.
 
         Returns the change's campaign when something was recorded, else None.
         """
@@ -474,15 +471,6 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
         abort = CampaignConfigurationAbort.objects.filter(intent=intent).first()
         if abort is not None and abort.reason == reason:
             return None
-        if status.state == "staged" and request.actor_id == actor_id:
-            _checkpoint(
-                request,
-                sequence=status.sequence + 1,
-                state="cancelled",
-                actor_id=actor_id,
-                correlation_id=correlation_id,
-            )
-            return intent.campaign_id
         if status.state in {"staged", "applied", "failed", "cancelled"}:
             raise StaleRecordError("This change can no longer be cancelled here.")
         if abort is not None:
@@ -491,8 +479,7 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
             # journal is immutable, so say so rather than let journal_abort's
             # invariant surface as an internal error.
             raise StaleRecordError(
-                "This change is already being cancelled; config request show "
-                "follows it."
+                "This change is already being cancelled; Change status follows it."
             )
         if not _prepared(request, AppliedConfigurationVersion):
             # Stuck validating before its candidate was prepared: the journal
@@ -519,8 +506,6 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id, record_more
                     campaign_id=campaign_id,
                     current_parish=True,
                 )
-                if record_more is not None:
-                    record_more()
             status = _status(ConfigurationChangeRequest.objects.get(pk=request_id))
     except IntegrityError as error:
         if not _guard_refusal(error):

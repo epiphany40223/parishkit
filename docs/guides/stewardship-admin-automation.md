@@ -311,13 +311,15 @@ v1 [manual restore](../plans/stewardship/v1-launch.md#manual-restore-for-v1-repl
 
 ## Status commands
 
-`schedule show` reads what the matching Admin page shows, as counts,
-states, identifiers and UTC instants only: no Family names, email
-addresses, codes or other personal data. A read-only session can run it,
-and it records no view event, like its page.
+The status commands, `schedule show` the last, are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)): their
+pages are read with `get`
+([pages and forms](#pages-and-forms-pages-get-post-and-help)). Dates and
+mail schedules is `pk-admin get schedule_settings`; a read-only session
+reads it, and it records no view event, like the page.
 [Background work and the mail queue](#background-work-and-the-mail-queue)
-and [Going live](#going-live) are the exceptions: they run their pages
-through `get` and `post`, and some of those pages show personal data.
+and [Going live](#going-live) run their pages through `get` and `post`,
+and some of those pages show personal data.
 
 Home and System health are read as pages
 ([pages and forms](#pages-and-forms-pages-get-post-and-help)):
@@ -331,15 +333,6 @@ Accept this change once, Turn off debug logging and Allow debug logging
 again) are its forms, posted with `pk-admin post system_health`; each
 confirmation is privileged, so it needs `--yes`. The `status` and
 `system health` commands and those actions' commands are retired (#2780).
-
-```sh
-pk-admin schedule show
-```
-
-Each command's `result` member holds the fields below. Instants are UTC
-ISO 8601 strings, identifiers are UUID strings, and enumerations are the
-stored values (for example `queued`, `initial`, `production`). A section
-your roles would not show on the page is `null`.
 
 ### Background work and the mail queue
 
@@ -371,22 +364,6 @@ waiting to retry, or a send runs or is about to start, so `get --watch`
 follows them and ends once the task has finished or nothing is left to
 send, as `task show --watch` and `mail queue --watch` did
 ([#2830](https://github.com/epiphany40223/parishkit/issues/2830)).
-
-### `schedule show`
-
-| Field | What it holds |
-| --- | --- |
-| `campaign_id`, `editable` | The campaign, and whether its dates may still change |
-| `version` | What a schedule change is previewed against |
-| `window` | `start_date`, `end_date`, `timezone` |
-| `schedules` | Each schedule's `id`, `kind`, `date`, `time`, `weekday`, `subject`, `template_version`, `comparison` (always `false`: it said whether a daily digest included Compared with past campaigns, and report emails replaced the digests, [#1786](https://github.com/epiphany40223/parishkit/issues/1786)), its next five send times from now (`resolved`: `key`, `due_at`; a send that has passed is never listed) and `more` |
-| `series` | Each remembered reminder series (a repeat saved with `"remember": true`): its `id`, its repeat `rule` and the `schedules` (reminder ids) it holds |
-
-`schedule show` reads the current campaign unless `--campaign UUID` names
-another. An unknown campaign, or no current campaign, is exit 1
-(`not_available`). A campaign that is not the current one, or that
-background work holds while mail is being sent, is exit 1
-(`stale_version`), as on the Dates and mail schedules page.
 
 ### Going live
 
@@ -469,8 +446,8 @@ or full refresh runs).
 
 ### Watching and errors
 
-`--watch SECONDS` (2 to 300) on a command that takes it (`config request
-show`, `export status`) prints one document per poll, `final` false until
+`--watch SECONDS` (2 to 300) on a command that takes it (`export status`,
+`export exact status`) prints one document per poll, `final` false until
 the last. It stops with exit 0 at the state its section names, with exit 7
 and the last state after `--timeout` seconds (default and maximum three
 hours; `watch_timeout`), and with exit 5 if the session ends. The generic
@@ -499,153 +476,82 @@ applied, is exit 3 (`unavailable`), so try again shortly.
 
 ## Schedule changes
 
-`schedule preview` and `schedule confirm` change mail schedules and, while
-they may still change, the campaign dates (for a live campaign, its end date
-alone), through the same review and confirmation as the Dates and mail
-schedules page. Both need a full-scope session.
-Neither asks for a confirmation at the prompt, because the page asks for
-none. `config request show` follows the
-resulting change; any session may run it.
+Dates and mail schedules and its New, Edit and Delete run through `get`
+and `post`, as the pages run them; `schedule show`, `schedule preview`,
+`schedule confirm`, `config request show` and `config request cancel` are
+retired ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
+Any session reads the pages; posting their forms needs a full-scope
+session.
 
 ```sh
-pk-admin schedule show
-pk-admin schedule preview --expected-version VERSION --changes - < change.json
-pk-admin schedule confirm --token - < token.txt
-pk-admin config request show REQUEST_ID --watch 5
+pk-admin get schedule_settings > schedules.json
+pk-admin get schedule_edit schedule_id=SCHEDULE_ID > edit.json
+pk-admin post --from edit.json --form schedule-entry-form \
+    schedule-time=10:30 > review.json
+pk-admin post --from review.json --form schedule-review-apply
+pk-admin post --from schedules.json --form schedule-actions \
+    schedule_id=SCHEDULE_ID --yes
+pk-admin get schedule_settings end_date=2054-10-28 > dates.json
+pk-admin post --from dates.json --form schedule-dates-form > review.json
+pk-admin post --from review.json --form schedule-dates-review-apply
+pk-admin get configuration_request request_id=REQUEST_ID --watch 5
 ```
 
-Write a bare `-` as its own argument, as above. The wrapper forwards your
-standard input only for that exact argument, so `--changes=-` or
-`--token=-` reaches the command with no input. A value given inline,
-`--changes '{...}'`, needs no standard input.
+- **New and Edit scheduled email** (`schedule_new`, `schedule_edit`): the
+  form `schedule-entry-form` is the page's Review changes. Its answer is
+  the review, with the page's affected work, and its Apply form,
+  `schedule-review-apply` (for a new schedule that sends once, the page's
+  short confirmation with the same Apply). Inside the campaign wizard a
+  Testing draft's New and Edit save directly, as the page does, and the
+  form's answer is the saved change. Edit's Delete is
+  `schedule-delete-form`, whose review's Apply is
+  `schedule-delete-review-apply`.
+- **Delete** on the list (`schedule-actions`, with each chosen
+  `schedule_id`) is a destructive confirmation, so it needs `--yes`.
+- **Campaign dates** change on Campaign settings
+  ([Campaign settings](#campaign-settings)). A draft's date change that
+  moves its schedules is reviewed on Dates and mail schedules with the
+  proposed dates in its address (`start_date`, `end_date`, `timezone`), as
+  Campaign settings sends a person there; its form is
+  `schedule-dates-form` and its review's Apply
+  `schedule-dates-review-apply`.
+- **Times.** Send dates and times are read in the form's hidden `zone`,
+  which the page draws with the campaign's time zone (a browser fills in
+  its own), so give them in the campaign's zone, or give `zone=` with the
+  one you type them in.
 
-1. Read `version` from `schedule show` and pass it as `--expected-version`.
-   If the settings changed since then, the preview is exit 1
-   (`stale_version`); read again.
-2. Write the change document (below). It is a default, pending
-   Administrator confirmation.
-3. `schedule preview` prints the page's review (below). Problems the page's
-   form would show are exit 1 (`invalid`), with `error.fields` listing each.
-4. `schedule confirm --token` takes `preview.token` within fifteen minutes,
-   as the page does, with the same `--campaign` as the preview (or none
-   for both). A token from the page's review works here, and a token from
-   here works on the page. An expired token, or one the settings or the
-   campaign's sends have overtaken, or one whose previewed send time has
-   since passed (preview again with a later time), is exit 1
-   (`stale_version`): preview again. An altered token, or one for another campaign, is exit 1
-   (`invalid`); another Administrator's is exit 1 (`denied`).
-5. The configuration installer then applies the request; follow it with
-   `config request show`. Only your own requests are found; any other is
-   exit 1 (`not_available`).
+Apply follows the change to its **Change status** page
+(`configuration_request`), as the page does; read it again, or `--watch`
+it while the configuration installer applies or refuses the change. Only
+your own changes are found. A review lasts fifteen minutes; an expired
+one, one the settings or the campaign's sends have overtaken, or one whose
+reviewed send time has since passed is refused as on the page (exit 1,
+`stale_version`): review again. Posting the same saved Apply again returns
+the same change.
 
-### The change document
+Change status offers **Cancel this change** (`change-cancel`, with the
+required `reason`) for a live campaign's end-date change that is stuck
+before it applied, for example one the configuration installer keeps
+failing on. Its confirmation dialog asks about it first, so it needs
+`--yes`:
 
-The document is JSON with two optional members:
-
-```json
-{
-  "window": {"end_date": "2054-10-30"},
-  "schedules": [
-    {"id": "SAVED-ID", "time": "10:30:00"},
-    {"id": "OTHER-SAVED-ID", "delete": true},
-    {"kind": "reminder", "date": "2054-10-20", "time": "09:00:00",
-     "template_version": "EMAIL-ID"},
-    {"repeat": {"frequency": "weekly", "start": "2054-10-05",
-                "end": "2054-10-29", "weekdays": [0, 3]},
-     "time": "10:00", "template_version": "REMINDER-EMAIL-ID"}
-  ]
-}
+```sh
+pk-admin get configuration_request request_id=REQUEST_ID > status.json
+pk-admin post --from status.json --form change-cancel reason=- --yes \
+    < reason.txt
 ```
 
-| Member | What it holds |
-| --- | --- |
-| `window` | Any of `start_date`, `end_date` (`YYYY-MM-DD`) and `timezone`. Members you leave out keep their values. A campaign with a commitment period must end before it starts: a changed end date on or after its start is exit 1 (`invalid`) at `window.end_date`; an end date left as saved is not judged again, so a campaign saved with a confirmed overlap before [#2293](https://github.com/epiphany40223/parishkit/issues/2293) still takes schedule changes. The retired `overlap_confirmed` member may still be given (true, false or null) and is ignored; any other value is exit 1 (`invalid`). Changing the dates once they are locked is exit 1 (`stale_version`), as on the page, except that a live campaign (scheduled or open in Production, before it closes) may change `end_date` alone. Family codes and links keep working until the new end date. |
-| `schedules` | A list of entries, each one of the six below. Saved schedules you do not name stay as they are; leaving one out never removes it. |
+It records your reason and `campaign_end_date_cancelled`; the installer
+then restores the previous settings and the change ends Not applied, and
+the end date stays as it was. The
+[admin portal specification](../specs/stewardship/admin-portal/spec.md#cancelling-a-stuck-end-date-change)
+says which changes it accepts.
 
-| Entry | Members |
-| --- | --- |
-| Change a saved schedule | `id` (from `schedule show`) and any of `date` and `time` (in the campaign's time zone, as for adding one) and `template_version`. `weekday` may be given only as `null`: no schedule has a day of the week since the weekly digests were retired, so any other value is exit 1 (`invalid`) naming that schedule's `weekday` ([#2102](https://github.com/epiphany40223/parishkit/issues/2102)). Members you leave out keep their values. Its `kind` cannot change, so it may not be given. A report email's sends are skipped and changed on its Edit page instead ([Report emails](#report-emails), [#1786](https://github.com/epiphany40223/parishkit/issues/1786)). |
-| Remove a saved schedule | `id` and `"delete": true`, nothing else. |
-| Add a schedule | `kind` (`initial` or `reminder`; report emails replaced the digests, so no `daily_digest` or `weekly_digest` can be added, [#1786](https://github.com/epiphany40223/parishkit/issues/1786)) and the members its kind needs: `date`, and `time` (in the campaign's time zone, or in the new one when `window` changes `timezone` in the same document; the Admin portal takes times in your computer's zone instead) and `template_version`. A `time` may be written in any form the page accepts, such as `09:00:00`, `9:00`, `9am` or `21:00`, and is stored as `HH:MM:SS`. |
-| Add repeating reminders | `repeat` (the rule below), `time` and `template_version`, as for one reminder, and nothing else. It adds one ordinary reminder per date the rule gives, as if you listed each one. Every date must fit: unlike the page, which leaves out a date that does not fit, the command refuses the whole change. A problem with one date alone, such as a date after the campaign closes, names that date; a conflict between schedules, such as a date at the same moment as a saved reminder or not after the initial invitation, comes back as a plain `schedules` error, as for reminders listed one by one. A rule that gives no dates or more than 30, or skips a month, is exit 1 (`invalid`). The rule itself is not saved unless you add `"remember": true`, which also saves it as a reminder series holding exactly the reminders this repeat adds, so later changes can treat them as one. The reminders are the same either way, and they send as ordinary reminders. |
-| Change a remembered series | `series` (a series `id` from `schedule show`) and `scope`: `"following"` with `from` (one of its reminder ids) changes that reminder and the later ones ("this and following"); `"series"` changes the whole series from its first reminder that has not sent. Optionally a new `repeat` rule (checked as above), `time` and `template_version`. The rules for what stays, what is replaced and what is refused are in the [admin-automation spec](../specs/stewardship/admin-automation/spec.md#schedules-and-configuration) (a reminder whose time has passed without any work yet can start a whole-series edit and, if its time or email changes, may send right after confirm). |
-| Delete a remembered series | `series` and `"delete": true`, nothing else. Its reminders that have not sent are removed with it; ones that sent stay as ordinary reminders. |
-
-| `repeat` member | What it holds |
-| --- | --- |
-| `frequency` | `daily`, `weekly` or `monthly` |
-| `start`, `end` | The first and last dates (`YYYY-MM-DD`, at most a year apart), both included |
-| `weekdays` | For `weekly`: the days of the week, 0 (Monday) to 6 (Sunday), such as `[0, 3]` |
-| `monthly` | For `monthly`: `{"day": 5}` for the 5th of each month, or `{"ordinal": 2, "weekday": 6}` for the second Sunday (`ordinal` 1 to 4, or -1 for the last), never both. A range with a month that lacks the chosen day, such as the 31st with September, is refused, naming the months, rather than skipping them as the page does |
-
-`template_version` names a saved email of the schedule's kind: the
-`template_version` of a schedule in `schedule show`, or the email's id from
-the page and email templates (a command for those arrives later).
-
-### The review and the result
-
-| `schedule preview` field | What it holds |
-| --- | --- |
-| `campaign_id`, `version` | The campaign, and the configuration version the change was made against |
-| `window` | `before` and `after` (`start_date`, `end_date`, `timezone`), and the names of the campaign values that `changed` |
-| `changes` | Each change's `id`, `operation` (`add`, `update` or `remove`), `kind`, its values and next five send times from now `before` and `after` (as in `schedule show`; `null` when added or removed), and its `impact`: `delivered`, `cancellable`, `failed`, `blocking`, `occurrences` and `outboxes`, the page's counts |
-| `blocking` | Sends in progress or with an uncertain result. While it is above zero, `preview` is `null`, as the page offers no **Confirm** |
-| `preview` | `token`, which `schedule confirm` takes |
-| `series` | Each reminder series the change remembers (a repeat with `"remember": true`): its new `id`, its `rule` and its reminders' ids (`schedules`); empty otherwise. A series edit lists here the new series it starts |
-| `series_changes` | Each remembered series a `series` entry updates or removes: its `id`, `operation` (`update` or `remove`) and, for an update, its new `rule` and `schedules`; empty otherwise |
-
-Each `error.fields` entry has `field` (`window.<name>`,
-`schedules.<id>.<name>`, `schedules.new<n>.<name>` for the n-th added
-entry from 0, `schedules.new<n>.<YYYY-MM-DD>.<name>` for one date of a
-repeat, or `window` or `schedules` for a problem between fields),
-`code` (`required` or `invalid`) and `message`, the page's text.
-
-| `schedule confirm` field | What it holds |
-| --- | --- |
-| `created` | False when this token was confirmed before: the original request is returned and nothing changes |
-| `request` | The request, as `config request show` prints it |
-
-| `config request cancel` field | What it holds |
-| --- | --- |
-| `cancelled` | False when this same cancellation was recorded before; nothing changes |
-| `request` | The request, as `config request show` prints it, before the installer ends it |
-
-`config request cancel REQUEST_ID --reason TEXT` cancels a live campaign's
-end-date change that is stuck before it applied, for example one the
-configuration installer keeps failing on. Through `pk-admin` it needs
-`--yes`, since it cannot read a typed answer (its first words are
-`config request show`'s). It records your reason and the cancellation, and
-the installer then
-restores the previous settings and marks the change failed; the end date
-stays as it was. See the
-[specification](../specs/stewardship/admin-automation/spec.md#schedules-and-configuration)
-for which changes it accepts.
-
-| `config request show` field | What it holds |
-| --- | --- |
-| `request_id`, `sequence` | The request and its latest checkpoint |
-| `state` | `staged`, `validating`, `prepared`, `yaml_activated`, `applied`, `failed` or `cancelled`; `--watch` stops at the last three |
-| `failure` | The stored reason, only when it failed (`stale_base`, `invalid_candidate`, `actor_unauthorized`) |
-| `candidate_version_id`, `applied_version_id` | The configuration the request proposes, and the one applied (only once applied) |
-
-### When the outcome is unknown
-
-Exit 6 (`outcome_unknown`) from `schedule confirm` means the request may
-have been recorded: the database connection dropped once the request was
-written, or an error came after it committed. The error names the request
-in `error.request_id`, fixed before the command acted. Run
-`config request show` with it: `not_available` means nothing was recorded.
-Or repeat `schedule confirm` with the same token within its fifteen
-minutes: it returns the request if there is one and records it if not.
-After that, preview again. A session that ended is still exit 5, and a
-database error before the request was written is exit 3, with nothing
-changed.
-
-System logs show each confirmation as `admin_cmd_schedule_confirm`,
-attributed to the approving Administrator with the automation session as
-its subject. A schedule change creates no automation notice: notices are
-for approvals, refused use, access and key changes, fresh-gated and
-irreversible actions, and endings.
+System logs show each change as the page records it, with `admin_cmd_post`
+for each post, attributed to the approving Administrator with the
+automation session as its subject. A schedule change creates no
+automation notice: notices are for approvals, refused use, access and key
+changes, fresh-gated and irreversible actions, and endings.
 
 ## ParishSoft refresh
 
@@ -722,38 +628,30 @@ progress is refused (`stale_version`): check again.
 
 ## Family portal maintenance
 
-`portal maintenance show` and `portal maintenance set` are **Family portal
-availability**: whether Families can use the portal, and its Close and
-Reopen buttons. Any session may run `show`; `set` needs a full-scope
+**Family portal availability** (`family_portal`) runs through `get` and
+`post`; `portal maintenance show` and `portal maintenance set` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Any
+session reads the page; its Close and Reopen forms need a full-scope
 session.
 
 ```sh
-pk-admin portal maintenance show
-pk-admin portal maintenance set --state closed --message "We expect to be back by 3 PM."
-pk-admin portal maintenance set --state open
+pk-admin get family_portal > portal.json
+pk-admin post --from portal.json --form close \
+    "message=We expect to be back by 3 PM." --yes
+pk-admin post family_portal --form open --yes
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `closed` | Whether the Family portal is closed for maintenance |
-| `since` | When it was closed (null while open) |
-| `message` | The note Families see while it is closed (empty when there is none) |
-| `closed_by_id` | The id of the Administrator who closed it (null while open) |
-
-`--message` (or `-`, to read it from standard input, with `--yes`) goes
-only with `--state closed`. It follows the page's rules: at most 500
-characters and no email address; anything else is exit 1 (`invalid`)
-before any prompt. Leave out personal details: the note is also kept in
-System logs. `set` always shows what it is about to do, including the
-page's reminders (wait about 10 seconds after closing before changing
-data; closing does not stop email), and waits for `yes` (or takes
-`--yes`). It is a privileged action, so the dashboard shows an automation
-notice, and System logs show
-`automation_fresh_gate` and `admin_cmd_portal_maintenance_set` beside the
-page's own `family_maintenance_started` or `family_maintenance_ended`. The
-result is the new state, as `show` prints it. Asking for the state the
-portal is already in changes nothing and is exit 1 (`stale_version`): read
-it again with `show`.
+The page offers `close` (with the optional `message`) while the portal is
+open and `open` while it is closed. The message follows the page's rules:
+at most 500 characters and no email address; anything else is the page's
+refusal at the field (exit 1, `invalid`). Leave out personal details: the
+message is also kept in System logs. Wait about 10 seconds after closing
+before changing data, and remember that closing does not stop email, as
+the page says. Each switch is a privileged action, so it needs `--yes`:
+the dashboard shows an automation notice, and System logs show
+`automation_fresh_gate` beside the page's own `family_maintenance_started`
+or `family_maintenance_ended`. Asking for the state the portal is already
+in changes nothing and is the page's refusal: read the page again.
 
 ## Pause and resume mail
 
@@ -905,8 +803,7 @@ campaign did not retain, a purged campaign, or a campaign whose retained
 configuration is gone is exit 1 (`not_available`).
 
 `content preview --delete` and `content confirm` are the email tables'
-**Delete**, split in two as `schedule preview` and `schedule confirm` are
-for a schedule's Delete: the preview builds the deletion of one or more
+**Delete**, split in two: the preview builds the deletion of one or more
 unused emails and prints a token; nothing changes until `content
 confirm`. They need a full-scope session and an Administrator. Name each
 email by its `content list` `revisions[].id`, with one `--delete` per
@@ -925,7 +822,7 @@ pk-admin content preview --delete ID [--delete ID ...] \
 | `version`, `campaign_id` | The configuration version the deletion was built against, and the current campaign |
 | `deleting` | Each email being deleted: `id`, `slot` (its mail type) and `subject` |
 | `preview.token` | What `content confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`content confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`content confirm`) | `created` is false for a repeated confirm, which returns the original request; `request` is the change's status, followed with `pk-admin get configuration_request request_id=ID --watch 5` |
 
 An email a schedule still sends, the confirmation email, an id the
 campaign does not hold, or the same id twice is exit 1 (`invalid`), with
@@ -986,7 +883,7 @@ keep typed text). With `clear` true, give no `subject`, `html`,
 | `edit.before`, `edit.after` | The fictional sample of the current and the proposed content: `subject`, `html` and `text`, or null when empty |
 | `edit.schedules` | The schedules the new text switches at once, in sending order: `id`, `kind`, `name` (as Dates and mail schedules names it, such as Reminder 2), `subject`, `due_at` (its send time), `sent` (true when it already sent: it switches too, but Families who got it are not sent it again) and `stopped` (true when its send was stopped: it switches too but stays stopped; Send to the rest, `send rest-preview` and `send rest-confirm`, then sends the new text to the Families the stop skipped) |
 | `preview.token` | What `content confirm --edit --token` takes, valid for fifteen minutes |
-| `created`, `request` (`content confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`content confirm`) | `created` is false for a repeated confirm, which returns the original request; `request` is the change's status, followed with `pk-admin get configuration_request request_id=ID --watch 5` |
 
 A value the editor refuses (an unknown placeholder, a missing subject, a
 field the editor does not have, a wrong type) is exit 1 (`invalid`), with
@@ -1025,8 +922,7 @@ the wording is the page's and may change. With no current campaign,
 Uploading images stays on the page.
 
 `artwork remove-preview` and `artwork remove` are the page's **Remove
-this image** and its **Apply**, as `schedule preview` and `schedule
-confirm` are for schedules. They need a full-scope session and name the
+this image** and its **Apply**. They need a full-scope session and name the
 slot, as `artwork show` lists it. Nothing changes until `artwork remove`;
 the slot then shows no image until a new one is uploaded on the page.
 A slot whose upload is unavailable can still be removed.
@@ -1043,7 +939,7 @@ pk-admin artwork remove-preview banner --expected-version "$VERSION" |
 | `campaign_id`, `slot`, `name` | The current campaign, and the slot and its label on the page |
 | `image` | The image being removed, as `artwork show` prints it (null if its stored image is missing) |
 | `preview.token` | What `artwork remove --token` takes for the same slot, valid for fifteen minutes |
-| `created`, `request` (`artwork remove`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`artwork remove`) | `created` is false for a repeated confirm, which returns the original request; `request` is the change's status, followed with `pk-admin get configuration_request request_id=ID --watch 5` |
 
 A slot with no image, or no current campaign, is exit 1
 (`not_available`). A version that is no longer current, or an expired
@@ -1074,8 +970,7 @@ pk-admin workgroup show
 | `excluding_from` | The WorkGroup `excluding` was read from when it is not `name` (a rename waiting for a refresh); otherwise null, and always null for a set kept from a refresh that did not find its WorkGroup |
 
 `workgroup preview` and `workgroup confirm` are the page's **Review
-changes** and **Apply changes**, as `schedule preview` and `schedule
-confirm` are for schedules. They need a full-scope session.
+changes** and **Apply changes**. They need a full-scope session.
 Give the new name with `--name`, as ParishSoft shows it (capital letters
 and spaces at the ends do not matter), or `--clear` to name none, so
 every campaign Family that has not responded gets the Reminders. A blank
@@ -1102,7 +997,7 @@ pk-admin workgroup preview --name "Active: Stewardship 2027" \
 | `version`, `campaign_id` (`workgroup preview`) | The version the change was reviewed against, and the current campaign |
 | `before`, `after` | The WorkGroup now and the one proposed (null for none) |
 | `preview.token` | What `workgroup confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`workgroup confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
+| `created`, `request` (`workgroup confirm`) | `created` is false for a repeated confirm, which returns the original request; `request` is the change's status, followed with `pk-admin get configuration_request request_id=ID --watch 5` |
 
 The same name again, or a name the page refuses (too long), is exit 1
 (`invalid`). A version that is no longer current, or an expired token,
@@ -1114,124 +1009,55 @@ it with the same token returns the same request.
 
 ## Campaign settings
 
-`campaign show` reads the current campaign's **Campaign settings**: each
-setting the page's form has, and which of them can change now. It needs
-an Administrator; a session of any scope may run it, and it records
-nothing in System logs, as opening the page records nothing.
+**Campaign settings** (`campaign_settings`) runs through `get` and `post`;
+`campaign show`, `campaign preview` and `campaign confirm` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Any
+session reads the page; it needs an Administrator, and posting needs a
+full-scope session.
 
 ```sh
-pk-admin campaign show
+pk-admin get campaign_settings > settings.json
+pk-admin post --from settings.json --form settings-form \
+    ministry_leader_roles=Chairperson > review.json
+pk-admin post --from review.json --form campaign-review-apply
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `version` | The configuration version; `campaign preview --expected-version` takes it |
-| `campaign_id`, `state` | The current campaign and its state (`draft`, `scheduled`, `active`, ...) |
-| `editable` | Whether every setting can change: a Testing-mode draft that has never been live, with no background work running |
-| `open` | The settings that can change now. On a live campaign, the end date (while it may still move), the Ministry leader roles and the Ministries, while no background work holds them |
-| `settings` | Each setting by the page's form field name: `name`, `year_label`, `timezone`, `start_date`, `end_date`, the module boxes `census`, `ministry` and `financial_enabled`, `ministry_duids`, `ministry_leader_roles`, the commitment period (`financial_start`, `financial_end`, `fund_duids`, the Pledge funds; it must start after `end_date`) and the comparison period (`comparison_start`, `comparison_end`, `comparison_fund_duids`), and `additional_information` |
-
-`campaign preview` and `campaign confirm` are the page's **Review
-changes** and **Apply changes**, as `schedule preview` and `schedule
-confirm` are for schedules. They need a full-scope session.
-`--changes` is a JSON document shaped like `settings`, with only the
-settings to change; every other setting keeps its saved value. Check
-boxes are `true` or `false`, the Ministry, fund and leader role lists
-JSON arrays (Ministries by their ParishSoft DUID, funds by
-their ParishSoft DUID), dates `YYYY-MM-DD`, and `year_label` may be null. Nothing
-changes until `campaign confirm`. A commitment period start on or before
-`end_date` is exit 1 (`invalid`) at `campaign.financial_start`.
-`overlap_confirmed`, which `campaign show` printed until the commitment
-period had to start after the campaign
-([#2293](https://github.com/epiphany40223/parishkit/issues/2293)), may
-still be given (true, false or null) and is ignored, so a document built
-from older `show` output still works; any other value is exit 1
-(`invalid`).
-
-```sh
-VERSION=$(pk-admin campaign show | jq -r .result.version)
-pk-admin campaign preview --expected-version "$VERSION" \
-    --changes '{"campaign": {"ministry_leader_roles": ["Chairperson"]}}' |
-  jq -r .result.preview.token | pk-admin campaign confirm --token -
-```
-
-On a live campaign the page reviews a Ministries change on its own: give
-`ministry_duids` alone. A live end date is reviewed as Dates and mail
-schedules reviews it, so `schedule preview` can change it too. On a
-draft that has mail schedules, change its dates with `schedule preview`,
-which moves the mailings with them; `campaign preview` refuses a dates
-change there, as the page sends it to Dates and mail schedules.
-
-| Field | What it holds |
-| --- | --- |
-| `version`, `campaign_id` (`campaign preview`) | The version the change was reviewed against, and the current campaign |
-| `kind` | Which review it is: `settings`, `end_date` (a live campaign's end date) or `ministries` (a live campaign's Ministries) |
-| `changes` | Each stored setting that changes: `field`, `before` and `after`. These are the stored names, not the document's: the module boxes change `modules`, and the commitment and comparison periods change `financial` |
-| `replanned` | For an end date, the ids of the saved schedules it re-plans |
-| `ministries` | For Ministries, those to add and to remove (each with its `duid`, `name` and counts of what it touches) and `open_forms`, the Families with a form open now; otherwise null |
-| `notes` | The page's notes, such as what a later end date means for Families |
-| `preview.token` | What `campaign confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`campaign confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
-
-No change, a value the page refuses, or Ministries given with another
-change is exit 1 (`invalid`), naming the setting where the page does
-(`campaign.<field>`). A setting that cannot change now, a version that is
-no longer current, or an expired token is exit 1 (`stale_version`): read
-`campaign show` again. An altered token is exit 1 (`invalid`). With no
-current campaign, each command is exit 1 (`not_available`). `campaign
-confirm` records `admin_cmd_campaign_confirm` in System logs with the
-request, plus what the page records: `campaign_end_date_requested` for an
-end date, `campaign_ministries_requested` for Ministries. Repeating it
-with the same token returns the same request.
+`settings-form` is the page's form, each setting a field by its name, and
+only the settings the page leaves open now are offered (a live campaign's
+end date, Ministry leader roles and Ministries, for example). Its Save is
+the page's review, whose Apply form is `campaign-review-apply`; inside
+the campaign wizard a Testing draft's Save records the change directly,
+as the page does. A live campaign's end date is reviewed with the
+schedules it moves, and a stuck end-date change is cancelled on its Change
+status page ([Schedule changes](#schedule-changes)). System logs show what
+the page records: `campaign_end_date_requested` for an end date,
+`campaign_ministries_requested` for Ministries.
 
 ## Create the campaign
 
-`campaign create-preview` and `campaign create` are **Create the
-campaign**'s **Create the campaign and continue** review and the review
-dialog's **Apply**: they add the deployment's first campaign as a
-Testing-mode draft, with the default text for each of its pages and
-emails. They need an Administrator and a full-scope session. They work
-only while there is no campaign yet, the system is in Testing mode and
-ParishSoft data has been loaded, as the page does; after that, change the
-campaign with `campaign preview` ([Campaign settings](#campaign-settings)).
-
-`--changes` is a JSON document shaped like `campaign show`'s `settings`.
-A setting it leaves out takes the value the page's form starts with: the
-parish's time zone, Census and Additional information ticked, the default
-Ministry leader roles, and everything else blank, so give at least
-`name`, `start_date` and `end_date`. `--expected-version` is the
-configuration version, the Parish settings page's `base_digest`. Nothing
-changes until
-`campaign create`. The retired `overlap_confirmed` is accepted and
-ignored, as for `campaign preview`.
+**Create the campaign** (`campaign_create`) runs through `get` and `post`;
+`campaign create-preview` and `campaign create` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Its
+form, which the page offers only while there is no campaign yet, the
+system is in Testing mode and ParishSoft data has been loaded, adds the
+deployment's first campaign as a Testing-mode draft, with the default text
+for each of its pages and emails. It needs an Administrator and a
+full-scope session.
 
 ```sh
-VERSION=$(pk-admin get parish_settings |
-  jq -r '.forms[] | select(.id == "settings-form") | .hidden.base_digest')
-pk-admin campaign create-preview --expected-version "$VERSION" \
-    --changes '{"campaign": {"name": "Stewardship 2028",
-      "start_date": "2027-10-01", "end_date": "2027-11-30",
-      "ministry": false}}' |
-  jq -r .result.preview.token | pk-admin campaign create --token -
+pk-admin get campaign_create > create.json
+pk-admin post --from create.json --form FORM_ID "name=Stewardship 2028" \
+    start_date=2027-10-01 end_date=2027-11-30 > review.json
+pk-admin post --from review.json --form campaign-create-review-apply
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `version` (`campaign create-preview`) | The version the new campaign was reviewed against |
-| `settings` | Every setting as it was reviewed: the document over the form's starting values |
-| `content` | How many pages and emails the campaign starts with, in the default text |
-| `preview.token` | What `campaign create --token` takes, valid for fifteen minutes |
-| `created`, `request` (`campaign create`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
-
-Once the request is applied, load the campaign's Families with `refresh
-start`, as the page's status offers. A value the page refuses is exit 1
-(`invalid`), naming the setting (`campaign.<field>`). A version that is
-no longer current, or an expired token, is exit 1 (`stale_version`). Once
-a campaign exists, or before ParishSoft data is loaded, each command is
-exit 1 (`not_available`). `campaign create` records
-`admin_cmd_campaign_create` in System logs with the request; repeating it
-with the same token returns the same request, even after the campaign
-exists. Copying a campaign has no command: an installation runs one campaign
+The form's fields start with the page's values (the parish's time zone,
+Census and Additional information ticked, the default Ministry leader
+roles), so give at least `name`, `start_date` and `end_date`. Its answer
+is the page's confirmation, whose Apply records the change; follow it on
+Change status, then load the campaign's Families on Refresh from
+ParishSoft ([ParishSoft refresh](#parishsoft-refresh)). Copying a campaign
+has no page: an installation runs one campaign
 ([One campaign per installation](../specs/stewardship/spec.md#one-campaign-per-installation)).
 
 ## Share option settings
@@ -1246,83 +1072,25 @@ people, so only to a file and from a full-scope session) and
 the image as `logo=@PATH`, and its review's Apply). The `parish`,
 `ministries` and `branding` commands are retired (#2780).
 
-`campaign shares` is the read of **Share options**. Like the page, it
-needs an Administrator; a session of any scope may run it, and it records
-nothing in System logs, as opening the page records nothing. It prints
-`version`, the applied configuration's version.
+**Share options** (`share_settings`) runs the same way; `campaign shares`,
+`campaign shares-preview` and `campaign shares-confirm` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). The page
+opens only while it may edit the options (an unlocked current Testing
+draft with the financial module, or a locked campaign's short labels);
+otherwise reading it is the page's refusal.
 
 ```sh
-pk-admin campaign shares [--campaign ID]
+pk-admin get share_settings > shares.json
+pk-admin post --from shares.json --form FORM_ID \
+    "options-0-label=Weekly gift" > review.json
+pk-admin post --from review.json --form share-options-review-apply
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `campaign_id` | The campaign, the current one unless `--campaign` names another |
-| `editable` | Whether the page would edit the options now: an unlocked current Testing draft that no background work holds, with the financial module |
-| `short_names_editable` | Whether the short labels can change now: wherever `editable` is true, and on a locked campaign, where nothing else can |
-| `financial` | Whether the campaign has the financial module |
-| `options` | Its Share options in order: `id`, `name` (the option's label), `short_name` (its short label for Admin tables and charts, empty when unset) and `free_text` |
-
-Unlike the Share options page, which only edits and refuses a locked
-campaign, `campaign shares` reads a live or ended campaign's options too,
-with `editable` false. With no current campaign, or an unknown one,
-`campaign shares` is exit 1 (`not_available`).
-
-`campaign shares-preview` and `campaign shares-confirm` are the Share
-options page's **Review** and **Apply**. They need a full-scope session
-and, like the page, change the whole list only on an unlocked current
-Testing draft with the financial module (`campaign shares` prints
-`editable`), and a locked campaign's short labels only (below). `--changes` lists
-the whole new list in `options`, in order: a saved option by its `id` with
-its `name` (the label), `short_name` (the short label, at most 12
-characters; blank when left out) and `free_text` (`false` when left out),
-and a new option without an `id`. Each saved option the change removes goes in
-`delete`, as the page's Delete box. Every saved option must be in one of
-the two, so leaving one out by mistake is refused rather than deleting it.
-Both commands take `--campaign`, the current campaign unless it names
-another.
-
-On a locked campaign (a live one, or any campaign outside Testing mode;
-`campaign shares` prints `short_names_editable` true and `editable` false),
-only the short labels can change, as on the page:
-keep every saved option, in its order, with its `name` and `free_text`
-unchanged and no `delete`, and change only `short_name`. Anything else is
-exit 1 (`invalid`) at the field that changed. The change never alters what
-Families see.
-
-```sh
-pk-admin campaign shares > shares.json
-VERSION=$(jq -r .result.version shares.json)
-jq '{options: [.result.options[] | .name |= sub("check"; "cheque")]}' \
-    shares.json > change.json
-pk-admin campaign shares-preview --expected-version "$VERSION" \
-    --changes - < change.json |
-  jq -r .result.preview.token | pk-admin campaign shares-confirm --token -
-```
-
-| Field | What it holds |
-| --- | --- |
-| `version`, `campaign_id` (`campaign shares-preview`) | The version the change was reviewed against, and the campaign |
-| `changes` | The page's review, one line per change: `label` (such as `Added`, `Removed`, `Label` or `Position of …`), `before` (null for an added or removed option) and `after` |
-| `options` | The list the change saves, in order: `id`, `name`, `short_name` and `free_text`; a new option's `id` is the one it will have |
-| `preview.token` | What `campaign shares-confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`campaign shares-confirm`) | As `schedule confirm` prints them; follow the change with `config request show --watch` |
-
-A label the page refuses is exit 1 (`invalid`) at `options.<n>.name`, and
-a short label it refuses (too long, a placeholder, or the same as another
-option's) at `options.<n>.short_name`, `n` counting from 0 in your
-`options`. No change, an `id` the campaign does
-not have or gives twice, or a saved option in neither list is exit 1
-(`invalid`) at `options`. A campaign the page does not edit now
-(archived, held by background work or without the financial module), a
-version that is no longer
-current, or an expired token is exit 1 (`stale_version`): read `campaign
-shares` again. An altered token, or a token confirmed against another or
-an unknown campaign, is exit 1 (`invalid`). No current campaign, or an
-unknown one for `campaign shares-preview`, is exit 1 (`not_available`).
-`campaign shares-confirm` records `admin_cmd_campaign_shares_confirm` in System logs
-with the request; repeating it with the same token returns the same
-request.
+Its form lists every option as the page's rows (label, short label, free
+text and Delete); its Save is the review, whose Apply form is
+`share-options-review-apply`, and inside the campaign wizard a Testing
+draft's Save records the change directly. A label or short label the page
+refuses is the page's refusal at that field.
 
 ## Integrations
 
@@ -1381,7 +1149,7 @@ chosen once, in setup, and the page refuses another
 ([#1554](https://github.com/epiphany40223/parishkit/issues/1554)). Save's
 answer is the page's review (`--text` prints its words); its Apply records
 the configuration request, exactly as the page's Apply does. Follow it with
-`config request show REQUEST_ID --watch 5`; the change applies when the
+`pk-admin get configuration_request request_id=REQUEST_ID --watch 5`; the change applies when the
 request installs. Repeating the Apply returns the same request and records
 nothing new.
 
@@ -3770,3 +3538,19 @@ Each change is recorded in System logs as on the page
   New and Edit report email draw their recipients, blocks and time zone
   on the server (New from `start=daily` or `start=weekly`), so `post`
   submits them as drawn ([Report emails](#report-emails)).
+- `pk-admin/1` (#2780): a removal, kept on version 1. `schedule show`,
+  `schedule preview`, `schedule confirm`, `config request show`, `config
+  request cancel`, `portal maintenance show` and `set`, `campaign show`,
+  `preview`, `confirm`, `create-preview`, `create`, `shares`,
+  `shares-preview` and `shares-confirm` are gone (an unknown command, exit
+  2 `usage`), and their `admin_cmd_*` events are no longer recorded;
+  earlier events keep them. Family portal availability's Close and Reopen
+  now need `--yes` (`privileged`), and the schedule forms draw their
+  `zone` with the campaign's time zone, so `post` submits them as drawn.
+  `export status` and `export exact status` watch timeouts name their
+  record. Use `get` and `post` on the pages instead ([Schedule
+  changes](#schedule-changes), [Family portal
+  maintenance](#family-portal-maintenance), [Campaign
+  settings](#campaign-settings), [Create the
+  campaign](#create-the-campaign), [Share option
+  settings](#share-option-settings)).

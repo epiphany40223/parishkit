@@ -1975,6 +1975,11 @@ def _entry(request, campaign_id, schedule_id=None):
             # The review dialog's Apply confirms on the list, then returns.
             "apply_url": reverse("admin:schedule_settings"),
             "window_text": window_text(values),
+            # The zone field as the server draws it (#2780): the zone its
+            # values are in, the campaign's, or on a refused page the zone
+            # posted. The page script replaces it with the browser's.
+            "zone": (posted.get(ZONE) if posted is not None else None)
+            or values["timezone"],
             # New waits while a second Initial invitation is chosen (#2025).
             "initial_taken": initial_taken(saved, campaign) if new else "",
         } | entry_times(values, saved, schedule, now, bound=posted is not None)

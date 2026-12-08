@@ -1260,10 +1260,9 @@ def test_the_wrapper_never_waits_for_an_answer_no_longer_needed(host, tmp_path):
 
 
 # Prompting commands that accept only --yes, by catalog name, so the wrapper
-# never forwards a terminal's answer to them: ``config request cancel``
-# (#944), whose first two words are also ``config request show``'s, a watch
-# that must never wait on a terminal.
-YES_ONLY = frozenset({"config request cancel"})
+# never forwards a terminal's answer to them. The last, ``config request
+# cancel`` (#944), was retired in favour of pk-admin post (#2780).
+YES_ONLY = frozenset()
 
 
 def test_the_streaming_list_names_every_streaming_command():
@@ -1297,7 +1296,7 @@ def test_the_prompting_list_names_every_prompting_command():
     Each entry is the command's full name joined by ``_``; the wrapper matches
     the first two or three words, so a prompting command missing from the
     list could never be answered at a terminal, and a read command sharing
-    its first two words (``portal maintenance show``) is not mistaken for it.
+    only its first word (``history list``) is not mistaken for it.
     """
     from parishkit.stewardship import admin_cli
 
@@ -1308,9 +1307,10 @@ def test_the_prompting_list_names_every_prompting_command():
         if spec.prompts and spec.name not in YES_ONLY
     }
     assert set(listed.split()) == prompting
-    assert "portal_maintenance_set" in prompting
+    assert "history_confirm" in prompting
     # Retired in favour of pk-admin post (#2780): never listed again.
     assert "files_delete" not in prompting and "system_backup-now" not in prompting
+    assert "portal_maintenance_set" not in prompting
     # Every census outcome can be undone (#1840), so it asks nothing.
     assert "census_resolve" not in prompting
     assert "portal_maintenance" not in prompting

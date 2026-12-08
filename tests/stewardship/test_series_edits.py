@@ -1,8 +1,8 @@
 """Planning series edits: this and following, the whole series, delete (#469).
 
 Pure tests of ``accounts.series_edits.plan`` over applied records. The
-commands against a real database are in
-database/test_campaign_series_postgresql.py.
+page's series edits against a real database are in
+database/test_schedule_series_page_postgresql.py.
 """
 
 import pytest

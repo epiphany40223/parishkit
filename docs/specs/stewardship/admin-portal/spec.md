@@ -4455,11 +4455,18 @@ abort journal. It is offered only while all of these hold:
 - the reader is the Administrator who made it (Change status shows only a
   reader's own changes) and still holds the configuration capability.
 
+So Cancel this change acts only on the reader's own started change: another
+Administrator's stuck change is cancelled from that Administrator's own
+session (`pk-admin post` included). The retired `config request cancel`
+command could also cancel another Administrator's change; restoring that on
+this page is
+[#2874](https://github.com/epiphany40223/parishkit/issues/2874).
+
 A change that has not started is applied or refused within seconds, so it
-shows no Cancel, and a post naming one is refused as a stale page (the
-deprecated command keeps its own cancellation of one). Neither does a change still validating whose new settings
-were never prepared: it has written nothing to undo, and only fixing what
-stops the configuration installer moves it, as the installer's log says.
+shows no Cancel, and a post naming one is refused as a stale page. Neither
+does a change still validating whose new settings were never prepared: it
+has written nothing to undo, and only fixing what stops the configuration
+installer moves it, as the installer's log says.
 
 - **Where.** The button sits in the change's
   [live status](../ui-conventions/spec.md#pages-that-update-themselves),
@@ -4484,14 +4491,13 @@ stops the configuration installer moves it, as the installer's log says.
 - **What it does.** The dialog posts its own form (`change-cancel`, to
   `configuration_request_cancel` at `/admin/changes/<request>/cancellation/`
   with the change's own `request` id and the `reason`). The form runs the
-  same shared
-  cancellation as the deprecated `config request cancel` command, with the
-  same checks and lock order. In one durable transaction it records the
-  immutable abort journal with the reason and the page's
-  `campaign_end_date_cancelled` audit event (subject: the request). The
-  command records that event too, with its own
-  `admin_cmd_config_request_cancel`. Repeating the same reason records
-  nothing new. The configuration installer then restores the previous
+  shared cancellation, which the retired `config request cancel` command
+  ran too until #2780, with its checks and lock order. In one durable
+  transaction it records the immutable abort journal with the reason and
+  the page's `campaign_end_date_cancelled` audit event (subject: the
+  request). An automation session posts the same form
+  (`pk-admin post`, with `--yes`, as its dialog asks first). Repeating the
+  same reason records nothing new. The configuration installer then restores the previous
   settings and records the request as failed, before any other request.
 - **Refusals.** A refusal is said in the dialog under its buttons, in
   plain words, and nothing changes. A blank or too long reason is marked at

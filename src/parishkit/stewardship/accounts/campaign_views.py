@@ -491,8 +491,7 @@ def locked_refusal(name, reason, reasons):
 
     ``reason`` is the locked fields' ``_lock_reason`` and ``reasons`` the
     fields' own (``_openness``). ``_refuse_locked_changes`` raises it for
-    the page's Review, and ``pk-admin campaign preview`` for a document
-    naming a locked setting (#463).
+    the page's Review (#463).
     """
     from .campaign_end_date import END_LOCKED
 
@@ -677,8 +676,8 @@ def review_settings(
 ):
     """The page's Review of a bound settings form, without a request (#463).
 
-    Campaign settings' Review post and ``pk-admin campaign preview`` both
-    call this, so the two cannot drift. ``opened`` is ``_openness``'s
+    Campaign settings' Review post calls this (``pk-admin campaign
+    preview`` did too, until #2780 retired it). ``opened`` is ``_openness``'s
     ``(open_fields, live_at, reasons)`` and ``reason`` the locked fields'
     ``_lock_reason``. A change to a setting locked since the page loaded,
     or any change while nothing is open, is refused (``UserFacingStale``).
@@ -987,11 +986,11 @@ def _confirm(request, service, actor, campaign_id):
 def confirm_route(token, campaign_id):
     """How Apply confirms ``token``: ``confirm_intent``'s salt, scope, companion.
 
-    Campaign settings' Apply and ``pk-admin campaign confirm`` both route
-    through this (#463), so a token from either channel is confirmed the
-    same way. Only the salt is tried here; ``confirm_intent`` checks the
-    token in full. Returns ``salt``, ``current_scope`` and ``attach`` (the
-    Ministry change's audit companion, else None).
+    Campaign settings' Apply routes through this (#463), as ``pk-admin
+    campaign confirm`` did until #2780 retired it. Only the salt is tried
+    here; ``confirm_intent`` checks the token in full. Returns ``salt``,
+    ``current_scope`` and ``attach`` (the Ministry change's audit
+    companion, else None).
     """
     from . import campaign_ministry_changes
     from .campaign_end_date import signed_for

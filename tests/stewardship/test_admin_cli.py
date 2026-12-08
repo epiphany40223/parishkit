@@ -44,34 +44,20 @@ def test_the_catalog_lists_every_command_with_its_flags():
     entries = {entry["name"]: entry for entry in admin_cli.catalog()}
     assert set(entries) == {spec.name for spec in admin_cli.COMMANDS}
     session = {"login start", "login wait", "logout", "whoami", "sessions", "commands"}
-    reads = {"schedule show"}
-    changes = {
-        "schedule preview",
-        "schedule confirm",
-        "config request show",
-        "config request cancel",
-    }
-    portal = {"portal maintenance show", "portal maintenance set"}
+    # The schedule, configuration request, Family portal, Campaign settings,
+    # Create the campaign and Share options commands are retired (#2780).
     configuration = {
         "content list",
         "content show",
         "content history",
         "content preview",
         "content confirm",
-        "campaign shares",
         "artwork show",
         "artwork remove-preview",
         "artwork remove",
         "workgroup show",
         "workgroup preview",
         "workgroup confirm",
-        "campaign show",
-        "campaign preview",
-        "campaign confirm",
-        "campaign create-preview",
-        "campaign create",
-        "campaign shares-preview",
-        "campaign shares-confirm",
     }
     reports = {
         "logs list",
@@ -149,9 +135,7 @@ def test_the_catalog_lists_every_command_with_its_flags():
     }
     # Past campaigns' archive import (#1018), listed with the reports.
     reports |= {"history list", "history preview", "history confirm", "history remove"}
-    assert set(entries) == (
-        session | reads | changes | portal | configuration | reports | users
-    )
+    assert set(entries) == session | configuration | reports | users
     for entry in entries.values():
         names = {option["name"] for option in entry["options"]}
         assert {"--config", "--session-stdin"} <= names
@@ -159,24 +143,17 @@ def test_the_catalog_lists_every_command_with_its_flags():
         assert entry["pr"] == (
             2
             if name in session
-            else 4
-            if name in changes
-            else 7
-            if name in portal
             else 10
             if name in configuration
             else 8
             if name in reports
             else 11
-            if name in users
-            else 3
         )
         # Only the code and financial exports and the other privileged
         # actions below need a recent sign-in on their pages.
         assert entry["fresh_gated"] == (
             name
             in {
-                "portal maintenance set",
                 "export financial",
                 "export directory",
                 "export postal",
@@ -212,36 +189,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         if not entry["changes_state"]
         and (entry["audit_event"] or "").startswith("admin_cmd_")
     }
-    # The Family portal switch (PR 7a): any session reads it; changing it is
-    # fresh-gated on the page, so it needs a full session and always asks.
-    show, switch = entries["portal maintenance show"], entries["portal maintenance set"]
-    assert show["scope"] == "read_only" and not show["changes_state"]
-    assert show["audit_event"] is None and not show["prompts"]
-    assert switch["scope"] == "full" and switch["changes_state"] and switch["prompts"]
-    assert switch["audit_event"] == "admin_cmd_portal_maintenance_set"
-    assert (
-        show["result_fields"]
-        == switch["result_fields"]
-        == [
-            "closed",
-            "since",
-            "message",
-            "closed_by_id",
-        ]
-    )
-    options = {option["name"]: option for option in switch["options"]}
-    assert options["--state"]["required"]
-    assert options["--state"]["choices"] == ["closed", "open"]
-    assert not options["--message"]["required"]
-    for name in reads:
-        # Read-only status: any session, no state change, no watch.
-        assert entries[name]["scope"] == "read_only", name
-        assert not entries[name]["changes_state"], name
-        assert not entries[name]["watch"], name
-    # The pages record no view event, so neither do these reads.
-    assert entries["schedule show"]["audit_event"] is None
-    campaign = {option["name"] for option in entries["schedule show"]["options"]}
-    assert "--campaign" in campaign
     start = {option["name"]: option for option in entries["login start"]["options"]}
     assert start["--scope"]["choices"] == ["read-only", "full"]
     assert start["--label"]["required"] and not start["--days"]["required"]
@@ -250,22 +197,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert entries["commands"]["scope"] == "none"
     assert entries["logout"]["audit_event"] == "automation_session_ended"
     assert entries["whoami"]["result_fields"][:2] == ["id", "label"]
-    # The schedule change commands need a full-scope session; only the
-    # confirmation changes state and records its admin_cmd_* event.
-    preview, confirm = entries["schedule preview"], entries["schedule confirm"]
-    assert preview["scope"] == confirm["scope"] == "full"
-    assert not preview["changes_state"] and preview["audit_event"] is None
-    assert preview["expected_version"] and not preview["request_key"]
-    assert confirm["changes_state"] and not confirm["expected_version"]
-    assert confirm["audit_event"] == "admin_cmd_schedule_confirm"
-    assert preview["result_fields"][-1] == "preview"
-    for entry in (preview, confirm):
-        options = {option["name"]: option for option in entry["options"]}
-        assert "--campaign" in options and not options["--campaign"]["required"]
-    request = entries["config request show"]
-    assert request["scope"] == "read_only" and not request["changes_state"]
-    assert request["arguments"] == ["REQUEST_ID"] and request["watch"]
-    assert request["audit_event"] is None
     # The System logs: any session reads the screen; its download, like
     # every export, needs a full-scope session. Each records the page's event.
     listing, export = entries["logs list"], entries["logs export"]
@@ -558,16 +489,8 @@ def test_every_state_change_has_a_registered_described_event():
         if (entry["audit_event"] or "").startswith("admin_cmd_")
     ]
     assert events == [
-        "admin_cmd_schedule_confirm",
-        "admin_cmd_config_request_cancel",
-        "admin_cmd_portal_maintenance_set",
         "admin_cmd_content_confirm",
         "admin_cmd_workgroup_confirm",
-        "admin_cmd_campaign_confirm",
-        # campaign create: Create the campaign's Apply (#1899).
-        "admin_cmd_campaign_create",
-        # campaign shares-confirm: Share options' Apply (PR 10).
-        "admin_cmd_campaign_shares_confirm",
         "admin_cmd_export_create",
         # The Campaign comparison's download (#1018, slice 6).
         "admin_cmd_export_comparison",
@@ -643,6 +566,15 @@ RETIRED_EVENTS = (
     # emails list and editor post as drawn (#2779 slice 2g).
     "admin_cmd_report_email_send_now",
     "admin_cmd_report_email_confirm",
+    # The schedule, configuration request, Family portal, Campaign settings,
+    # Create the campaign and Share options commands, retired once their
+    # pages post as drawn (#2780).
+    "admin_cmd_schedule_confirm",
+    "admin_cmd_config_request_cancel",
+    "admin_cmd_portal_maintenance_set",
+    "admin_cmd_campaign_confirm",
+    "admin_cmd_campaign_create",
+    "admin_cmd_campaign_shares_confirm",
 )
 
 
@@ -686,12 +618,11 @@ def test_commands_needs_no_database_and_prints_one_document():
         ["login", "start", "--config", "x", "--session-stdin"],
         ["login", "wait", "--config", "x", "--session-stdin", "--timeout", "601"],
         ["unknown", "--config", "x", "--session-stdin"],
-        ["config", "request", "show", "not-a-uuid", "--config", "x", "--session-stdin"],
+        ["export", "status", "not-a-uuid", "--config", "x", "--session-stdin"],
         # Canonical UUIDs only: no upper case, braces or missing hyphens.
         [
-            "config",
-            "request",
-            "show",
+            "export",
+            "status",
             "00000000-0000-4000-8000-00000000000A",
             "--config",
             "x",
@@ -712,34 +643,13 @@ def test_commands_needs_no_database_and_prints_one_document():
         ],
         # --timeout belongs to --watch; alone it is refused, not ignored.
         ["send", "progress", "--timeout", "60", "--config", "x", "--session-stdin"],
-        # PR 4: the change needs its version (a configuration digest) and
-        # document, the confirmation its token; a group alone is no command.
-        ["schedule", "preview", "--changes", "{}", "--config", "x", "--session-stdin"],
-        [
-            "schedule",
-            "preview",
-            "--expected-version",
-            "601",
-            "--changes",
-            "{}",
-            "--config",
-            "x",
-            "--session-stdin",
-        ],
-        [
-            "schedule",
-            "preview",
-            "--expected-version",
-            "a" * 64,
-            "--config",
-            "x",
-            "--session-stdin",
-        ],
-        ["schedule", "confirm", "--config", "x", "--session-stdin"],
-        ["config", "--config", "x", "--session-stdin"],
-        ["config", "request", "--config", "x", "--session-stdin"],
-        ["config", "request", "show", "601", "--config", "x", "--session-stdin"],
-        ["config", "request", "show", "--config", "x", "--session-stdin"],
+        # A group alone is no command; a record's id is required and a UUID.
+        ["export", "--config", "x", "--session-stdin"],
+        ["export", "exact", "--config", "x", "--session-stdin"],
+        ["export", "status", "601", "--config", "x", "--session-stdin"],
+        ["export", "status", "--config", "x", "--session-stdin"],
+        # Retired by #2780: an unknown command now.
+        ["schedule", "show", "--config", "x", "--session-stdin"],
         # Renamed ``report limitations`` with no alias (#970).
         ["report", "talents", "--config", "x", "--session-stdin"],
     ],
@@ -1342,24 +1252,18 @@ def fresh_environment():
         ("stub", PREAMBLE, ["sessions"], (2, "configuration")),
         ("stub", PREAMBLE, ["logout"], (2, "configuration")),
         ("stub", PREAMBLE, ["login", "wait", "--name", "ops"], (2, "configuration")),
-        # The schedule change commands and the three-word request status,
-        # a read with --watch, which parses and reaches admission the same way.
+        # A change command and a read with --watch, which parse and reach
+        # admission the same way.
         (
             "stub",
             PREAMBLE,
-            ["schedule", "preview", "--expected-version", "a" * 64, "--changes", "{}"],
+            ["export", "cancel", str(uuid4())],
             (2, "configuration"),
         ),
         (
             "stub",
             PREAMBLE,
-            ["schedule", "confirm", "--token", "t"],
-            (2, "configuration"),
-        ),
-        (
-            "stub",
-            PREAMBLE,
-            ["config", "request", "show", str(uuid4()), "--watch", "2"],
+            ["export", "status", str(uuid4()), "--watch", "2"],
             (2, "configuration"),
         ),
         # The System logs (PR 8a); logs export shares its module and options.
@@ -1380,9 +1284,8 @@ def fresh_environment():
         "admitted-sessions",
         "admitted-logout",
         "admitted-login-wait",
-        "admitted-schedule-preview",
-        "admitted-schedule-confirm",
-        "admitted-config-request-show",
+        "admitted-export-cancel",
+        "admitted-export-status-watch",
         "admitted-logs-list",
     ],
 )
@@ -1533,8 +1436,7 @@ def pre_setup_imports():
         "catalog",
         "command_event_type",
         # The command specifications are built when the module is imported.
-        "_read_specs",
-        "_change_specs",
+        "_file_specs",
         "_report_specs",
     ):
         # Only the function's own direct imports: nested blocks run later.

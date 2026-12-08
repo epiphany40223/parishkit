@@ -21,14 +21,11 @@ from parishkit.stewardship import (
     admin_roster_tick,
     admin_worklists,
 )
-from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts.policy import Capability
 
 # Each prompting command whose handler checks the role itself, and the
 # capability it checks (None: ``CONFIGURE``, an Administrator's).
 ROLE_FIRST = {
-    "config request cancel": None,
-    "portal maintenance set": None,
     "export archive": None,
     "export financial": Capability.FINANCIAL_DETAIL,
     "export directory": Capability.FAMILY_CODES,
@@ -83,7 +80,6 @@ LATER = (
     (admin_cli, "_input"),
     (admin_cli, "_request_key"),
     (admin_cli, "confirm"),
-    (family_maintenance, "clean_message"),
 )
 
 

@@ -29,7 +29,6 @@ from decimal import Decimal
 from typing import ClassVar
 from uuid import UUID
 
-from django.db import transaction
 from django.http import QueryDict
 
 
@@ -190,129 +189,6 @@ def query(**values):
 # ---------------------------------------------------------------- schedules
 
 
-@dataclass(frozen=True)
-class ScheduleShow(ReadModel):
-    """The campaign's dates and mail schedules as the applied configuration has them.
-
-    ``version`` is the applied configuration's digest, the base a schedule
-    change (PR 4) is previewed against. ``editable`` says whether the
-    campaign's dates may still change. Each schedule lists its civil values
-    (a daily digest's ``comparison`` too, #1018)
-    and its next resolved send times after now (``resolved``, at most five,
-    with ``more`` when there are others). ``series`` lists the campaign's
-    remembered reminder series (#469): each one's ``id``, repeat ``rule``
-    and the ids of the reminders it holds (``schedules``).
-    """
-
-    campaign_id: UUID
-    version: str
-    editable: bool
-    window: dict
-    schedules: list
-    series: list
-
-
-def schedule_entry(row, campaign, *, now):
-    """One schedule record with its next resolved send times after ``now``.
-
-    ``campaign`` is the campaign's applied values (its time zone and dates);
-    ``now`` is the database's clock, so the sends listed are the ones the
-    Dates and mail schedules review lists (#1129).
-    """
-    from .campaigns.schedule_evaluation import upcoming_slots
-
-    values = row["values"]
-    # A converted report (#1786) is shown as its digest; its sends are its own.
-    page = upcoming_slots(row.get("report", values), campaign, now=now)
-    return {
-        "id": row["id"],
-        "kind": values["kind"],
-        "date": values["date"],
-        "time": values["time"],
-        "weekday": values["weekday"],
-        "subject": values["subject"],
-        "template_version": values["template_version"],
-        # A daily digest's Compared with past campaigns section (#1018).
-        "comparison": values.get("comparison", False),
-        # A digest's skipped sends (#1658), empty when none.
-        "skip_dates": values.get("skip_dates", []),
-        "resolved": [{"key": slot.key, "due_at": slot.due_at} for slot in page.slots],
-        "more": not page.exhausted,
-    }
-
-
-def campaign_series(configuration, campaign_id):
-    """The campaign's remembered reminder series, as ``schedule show`` lists them."""
-    from .accounts.series_schema import SECTION
-
-    rows = configuration.active_configuration.canonical_document["sections"]
-    return [
-        {
-            "id": row["id"],
-            "rule": row["values"]["rule"],
-            "schedules": row["values"]["schedules"],
-        }
-        for row in rows.get(SECTION, [])
-        if row["values"]["campaign_id"] == str(campaign_id)
-    ]
-
-
-def read_schedule(caller, service, campaign_id):
-    """``schedule show``: the Dates and mail schedules page's read, without its forms.
-
-    The page records no view event, so neither does this. The current
-    campaign is the default. As on the page, an unknown campaign, or none
-    at all, is ``not_available``; a campaign that is not the current one,
-    or that background work holds, is ``stale_version``.
-    """
-    from .accounts.admin_editing import database_now
-    from .accounts.policy import Capability
-    from .accounts.schedule_reads import campaign_schedules, schedule_state
-    from .campaigns.work_locks import read_transaction
-
-    def step():
-        """Admit, read in one snapshot, then recheck."""
-        actor = _admit(caller, service.store, Capability.CONFIGURE)
-        with read_transaction():
-            if campaign_id is None:
-                from .accounts.admin_editing import editable_configuration
-
-                target = editable_configuration(service).current_campaign_id
-                if target is None:
-                    raise NotAvailable("There is no current campaign.")
-            else:
-                target = campaign_id
-            try:
-                state, campaign, editable = schedule_state(service, target)
-            except KeyError:
-                # A KeyError is a bug, never "no such campaign": internal.
-                raise
-            except LookupError:
-                raise NotAvailable("No such campaign.") from None
-            values = campaign.active_configuration.values
-            # Every schedule lists its sends from the database's one now.
-            now = database_now()
-            model = ScheduleShow(
-                campaign_id=campaign.pk,
-                version=state[0].active_configuration.digest,
-                editable=editable,
-                window={
-                    "start_date": values["start_date"],
-                    "end_date": values["end_date"],
-                    "timezone": values["timezone"],
-                },
-                schedules=[
-                    schedule_entry(row, values, now=now)
-                    for row in campaign_schedules(state[0], target)
-                ],
-                series=campaign_series(state[0], target),
-            )
-        _recheck(caller, service.store, actor, Capability.CONFIGURE)
-        return model
-
-    return _held(step)
-
-
 # --------------------------------------------------- configuration requests
 
 # A configuration request's checkpoint states that never change again.
@@ -352,40 +228,6 @@ def config_request(status):
         candidate_version_id=status.candidate_version_id,
         applied_version_id=status.applied_version_id,
     )
-
-
-def read_config_request(caller, service, request_id):
-    """``config request show``: Change status's read.
-
-    Admitted passively, as the page is, so a read-only session can follow a
-    change; only the Administrator's own requests are found. The page records
-    no view event, so neither does this. An unknown request (or another
-    Administrator's) is ``not_available``, reported only after the recheck,
-    so an ended session is exit 5 rather than "no such request".
-    """
-    from .accounts.configuration_request_reads import receipt
-    from .accounts.policy import Capability
-
-    def step():
-        """Admit, read in one transaction with the page's recheck, then ours."""
-        actor = _admit(caller, service.store, Capability.CONFIGURE)
-        try:
-            with transaction.atomic():
-                status = receipt(caller, service, request_id, actor)
-        except KeyError:
-            # A KeyError is a bug, never "no such request": internal.
-            raise
-        except LookupError:
-            _recheck(caller, service.store, actor, Capability.CONFIGURE)
-            raise NotAvailable("No such configuration request.") from None
-        except PermissionError:
-            # The page's own recheck refused: exit 5 when the session ended.
-            _recheck(caller, service.store, actor, Capability.CONFIGURE)
-            raise
-        _recheck(caller, service.store, actor, Capability.CONFIGURE)
-        return config_request(status)
-
-    return _held(step)
 
 
 # ------------------------------------------------------------ system health

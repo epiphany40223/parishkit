@@ -526,15 +526,15 @@ def configuration_request_cancel(request, request_id):
     Admits the current Administrator as any Admin post does (recording
     activity), finds only the reader's own change, as Change status does,
     and runs the shared cancellation
-    (``live_end_date.cancel_end_edit``, also the deprecated ``config request
-    cancel`` command's): the same checks, abort journal and
+    (``live_end_date.cancel_end_edit``, which the retired ``config request
+    cancel`` command shared, #2780): its checks, abort journal and
     ``campaign_end_date_cancelled`` event. A recorded cancellation, or a
     repeat of it, redirects to Change status, which the dialog redraws its
     status region from. Each refusal is said in plain words: a reason that
     is blank or too long at the dialog's field, a change not started yet
     (which the page never offers) or one the cancellation no longer allows
     as a stale page (409), one whose candidate was never
-    prepared with the command's explanation (400), and one that is not a
+    prepared with the installer's explanation (400), and one that is not a
     live end-date change as not available (409).
     """
     try:
@@ -554,8 +554,7 @@ def configuration_request_cancel(request, request_id):
         # Only the reader's own change: another's, or an unknown one, is
         # not found, as Change status answers it. A change not started yet
         # is offered no Cancel (the installer applies or refuses it within
-        # seconds), so a post naming one comes from a stale page; the
-        # command keeps its own path for it.
+        # seconds), so a post naming one comes from a stale page.
         status = request_status(request_id=request_id, actor_id=actor.identity)
         if status.state == "staged":
             raise StaleRecordError("The change has not started.")
