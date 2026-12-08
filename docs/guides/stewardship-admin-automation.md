@@ -716,277 +716,94 @@ a minute; System logs show `family_send_rest_requested` with
 
 ## Pages and emails
 
-`content list` is the **Pages and emails** page's list for the current
-campaign, `content show` one page's or email's editor as it opens, and
-`content history` its **Content history** page. Like the pages, they need
-an Administrator; a session of any scope may run them,
-and they record nothing in System logs, as opening the pages records
-nothing. With no current campaign, each is exit 1 (`not_available`).
+**Pages and emails** (`content_catalog`), its content editor
+(`content_edit` with `kind=page` or `kind=email` and `slot`, and
+`content_revision` with one email's `revision_id`) and **Content
+history** (`content_history`, and `content_history_revision` with a
+retained `revision_id`) run through `get` and `post`; `content list`,
+`content show`, `content history`, `content preview` and `content
+confirm` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Any
+session reads the pages; they need an Administrator, and posting needs a
+full-scope session.
 
 ```sh
-pk-admin content list
-pk-admin content show {page,email} SLOT [--revision ID] [--default]
-pk-admin content history [--revision ID]
+pk-admin get content_catalog > catalog.json
+pk-admin get content_edit kind=page slot=welcome > editor.json
+pk-admin post --from editor.json --form content-form html=- \
+    < welcome.html > review.json
+pk-admin post --from review.json --form content-review-apply
+pk-admin get content_revision kind=email slot=initial \
+    revision_id=REVISION_ID > email.json
+pk-admin post --from catalog.json --form email-initial-actions \
+    revision_id=REVISION_ID --yes
+pk-admin get content_history
 ```
 
-`content list` prints `campaign_id`, `version` (the applied
-configuration's version) and, in the page's order, `pages` and `emails`:
+- **The editor.** `content-form` holds the page's or email's fields as the
+  editor draws them (`subject`, `html`, `generate_text`, `text`,
+  `show_banner` for an email); give only those you change. Outside the
+  campaign wizard its Save is the editor's review, with the fictional
+  samples and its Apply form, `content-review-apply`; inside the wizard a
+  Testing draft's Save records the change directly, as the page does. A
+  page or email the campaign does not show, or text the editor refuses, is
+  the page's refusal at its field. The review's samples show the plain
+  text "Generate plain text from HTML" would save, so a separate preview of
+  the HTML is not needed.
+- **Delete.** Each email table's actions form (`email-SLOT-actions`, with
+  each chosen `revision_id`) is the table's Delete, a destructive
+  confirmation, so it needs `--yes`. It offers only unused emails; a
+  schedule's email and the confirmation email are not offered.
+- **Content history** lists the campaign's retained pages and emails as
+  links to their fictional samples.
 
-| Field | What it holds |
-| --- | --- |
-| `pages[].slot`, `emails[].slot` | The page or mail type, such as `welcome` or `reminder` |
-| `pages[].name`, `emails[].name` | Its name on the page, such as "Family welcome" |
-| `pages[].state` | `empty`, `default` (the default text) or `edited` (the page's Edited) |
-| `emails[].scheduled` | Whether schedules send this mail type (invitations and reminders) |
-| `emails[].singleton` | The confirmation email, which has exactly one text |
-| `emails[].revisions` | Its emails: `id`, `subject`, `excerpt` (the start of its text), `used_by` (the schedules that send it, named as on Dates and mail schedules), `deletable`, `state` (`default` or `edited`) and `resave` |
-| `resave` | Null, or the page's re-save notice: `removed` (markup today's cleaning drops), `lost` (placeholders only that markup held) and `blocked` (the page's "Can't be sent until fixed") |
-
-A confirmation email that is only a retired closing note has a null `id`,
-as the page lists it. While background work, such as a mail send, holds
-the campaign, the page refuses and so does `content list`: exit 1
-(`stale_version`); try again later.
-
-`content show` takes a page or email by its `content list` slot, and one
-email of a mail type by its `revisions[].id` with `--revision`. As in the
-editor, `email confirmation` needs no `--revision` (it has one text, shown
-with any retired closing note folded in), and any other mail type without
-`--revision` is the editor's new, empty email. It prints `campaign_id`,
-`version`, `kind`, `slot`, `name`, `revision_id` (the saved record shown,
-or null), `state` and `resave` (the saved text's, as in `content list`),
-`from_default` and `content`:
-
-| Field | What it holds |
-| --- | --- |
-| `content.subject` | The email's subject; null for a page |
-| `content.html` | The saved HTML, as the editor opens it |
-| `content.text` | The email's plain-text version; null for a page, which has none in the editor |
-| `content.generate_text` | Whether the editor opens with "Generate plain text from HTML" checked (the plain text is exactly what the HTML generates); null for a page |
-| `content.show_banner` | Whether this Family email shows the campaign banner; null where the editor has no such choice |
-
-`content` is null for an empty slot. With `--default`, `content` holds the
-slot's default text as saving it would store it, and `from_default` is
-true, as the editor's "Start from the default text" (or "Reset to the
-default text") link pre-fills it; nothing changes. `revision_id`, `state`
-and `resave` still describe the saved text, not the default. A slot that
-is unknown or not shown for this campaign, `--revision` on a page, or an
-email the campaign does not hold is exit 1 (`not_available`), and a held
-campaign `stale_version`, as for `content list`.
-
-`content history` prints `campaign_id`, `state` (the campaign's),
-`configuration_id` (the retained configuration version, which the page
-does not show) and `entries`, each retained page and email with
-its `id`, `kind` (`page` or `email`), `slot`, `name` and `subject`. With
-`--revision` and an entry's `id`, `revision` holds that entry's `id`,
-`kind`, `slot`, `name` and `sample`: the page's fictional sample, its
-`subject`, `html` and `text`; without it, `revision` is null. An ID the
-campaign did not retain, a purged campaign, or a campaign whose retained
-configuration is gone is exit 1 (`not_available`).
-
-`content preview --delete` and `content confirm` are the email tables'
-**Delete**, split in two: the preview builds the deletion of one or more
-unused emails and prints a token; nothing changes until `content
-confirm`. They need a full-scope session and an Administrator. Name each
-email by its `content list` `revisions[].id`, with one `--delete` per
-email; only emails whose `deletable` is true can go.
-
-```sh
-VERSION=$(pk-admin content list | jq -r .result.version)
-pk-admin content preview --delete ID [--delete ID ...] \
-  --expected-version "$VERSION" |
-  jq -r .result.preview.token | pk-admin content confirm --token -
-```
-
-| Field | What it holds |
-| --- | --- |
-| `action` | `delete` |
-| `version`, `campaign_id` | The configuration version the deletion was built against, and the current campaign |
-| `deleting` | Each email being deleted: `id`, `slot` (its mail type) and `subject` |
-| `preview.token` | What `content confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`content confirm`) | `created` is false for a repeated confirm, which returns the original request; `request` is the change's status, followed with `pk-admin get configuration_request request_id=ID --watch 5` |
-
-An email a schedule still sends, the confirmation email, an id the
-campaign does not hold, or the same id twice is exit 1 (`invalid`), with
-the page's explanation at `delete`; nothing is deleted. A version that is
-no longer current, background work holding the campaign, or an expired
-token is exit 1 (`stale_version`): read `content list` again. An altered
-token is exit 1 (`invalid`). `content confirm` records
-`admin_cmd_content_confirm` in System logs with the request; repeating it
-with the same token returns the same request.
-
-`content preview --html HTML` (or `--html -` to read it, untrimmed, from standard
-input) is the editors' live preview: what the server makes of the HTML
-you would save. It reads nothing from the campaign, changes nothing and
-records nothing. It prints `action` (`plain_text`) and `plain_text`:
-`html` (the cleaned HTML), `text` (the plain text "Generate plain text
-from HTML" would save) and `removed` (the markup cleaning drops, in plain
-words). HTML longer than the editor accepts is exit 1 (`invalid`).
-
-### Changing a page's or email's text
-
-`content preview --edit` and `content confirm --edit` are the content
-editor's **Preview changes** and its review's **Apply**: the preview
-checks the new text as the editor does and prints the review, with a
-token; nothing changes until `content confirm`. They need a full-scope
-session and an Administrator, and work outside the campaign wizard (in the
-wizard, the editor's Save and go back makes the same change). Name the page
-or email as for `content show`. The fields go on standard input as one
-JSON object after `-`:
-
-```sh
-VERSION=$(pk-admin content list | jq -r .result.version)
-printf '%s' '{"subject": "Our {{ campaign_name }} campaign"}' |
-  pk-admin content preview --edit email initial --revision ID \
-  --expected-version "$VERSION" - | jq -r .result.preview.token |
-  pk-admin content confirm --edit email initial --revision ID --token -
-```
-
-| Field on standard input | What it sets |
-| --- | --- |
-| `subject` | The email subject (emails only) |
-| `html` | The HTML source |
-| `text` | The plain-text version (emails only) |
-| `generate_text` | "Generate plain text from HTML" (emails only), true or false |
-| `show_banner` | "Show the campaign banner" (Family emails only), true or false |
-| `clear` | "Remove this selected content", true or false |
-
-A field you leave out keeps the value the editor opens with (`content
-show`); while `generate_text` is true, the plain text is generated from the
-HTML, and a different `text` is refused (set `generate_text` to false to
-keep typed text). With `clear` true, give no `subject`, `html`,
-`generate_text` or `text`: removing sends no text.
-
-| Field | What it holds |
-| --- | --- |
-| `action` | `edit` |
-| `version`, `campaign_id` | The configuration version the change was built against, and the current campaign |
-| `edit.kind`, `edit.slot`, `edit.revision_id`, `edit.name` | The page or email, and its name on the page |
-| `edit.before`, `edit.after` | The fictional sample of the current and the proposed content: `subject`, `html` and `text`, or null when empty |
-| `edit.schedules` | The schedules the new text switches at once, in sending order: `id`, `kind`, `name` (as Dates and mail schedules names it, such as Reminder 2), `subject`, `due_at` (its send time), `sent` (true when it already sent: it switches too, but Families who got it are not sent it again) and `stopped` (true when its send was stopped: it switches too but stays stopped; Send to the rest, `send rest-preview` and `send rest-confirm`, then sends the new text to the Families the stop skipped) |
-| `preview.token` | What `content confirm --edit --token` takes, valid for fifteen minutes |
-| `created`, `request` (`content confirm`) | `created` is false for a repeated confirm, which returns the original request; `request` is the change's status, followed with `pk-admin get configuration_request request_id=ID --watch 5` |
-
-A value the editor refuses (an unknown placeholder, a missing subject, a
-field the editor does not have, a wrong type) is exit 1 (`invalid`), with
-the editor's explanation at `content.<field>`. No change at all, or
-removing an email a schedule still sends, is exit 1 (`invalid`) with the
-page's explanation and fix. A version that is no longer current,
-background work holding the campaign, or an expired token is exit 1
-(`stale_version`): read `content list` again. An unknown slot or revision
-is exit 1 (`not_available`). A token for another page or email, or an
-altered one, is exit 1 (`invalid`). The preview records nothing; `content
-confirm` records `admin_cmd_content_confirm` in System logs with the
-request, and repeating it with the same token returns the same request.
+Each change is a configuration request: Apply (or the direct save)
+follows it to Change status, which `get configuration_request
+request_id=ID --watch 5` follows while the installer applies it. A
+change the page refuses because the campaign moved on or background work
+holds it is the page's refusal (exit 1, `stale_version`): read the page
+again. Posting the same saved Apply again returns the same request.
 
 ## Campaign images
 
-`artwork show` is the read of **Campaign images**: the current campaign's
-email banner and Family page icons. Like the page, it needs an
-Administrator; a session of any scope may run it, and it records nothing
-in System logs, as opening the page records nothing.
+**Campaign images** (`artwork_settings`) runs through `get` and `post`;
+`artwork show`, `artwork remove-preview` and `artwork remove` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Any
+session reads the page; it needs an Administrator, and posting needs a
+full-scope session.
 
 ```sh
-pk-admin artwork show
+pk-admin get artwork_settings > images.json
+pk-admin post --from images.json --form FORM_ID > review.json
+pk-admin post --from review.json --form artwork-review-apply
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `version` | The applied configuration's version |
-| `campaign_id` | The current campaign |
-| `images` | Every slot, in the page's order `banner`, `welcome`, `member`, `financial`, `closing`: `slot`, `name` (the page's label), `unavailable` and `image` |
-| `unavailable` | Null, or the page's reason the slot cannot take an upload now (its Family page is not shown for this campaign's modules); a current image can still be removed on the page |
-| `image` | Null without a current image, or its `id`, `width` and `height` (pixels), `size` (bytes) and `sha256` |
-
-Scripts should test whether `unavailable` is null, not match its text:
-the wording is the page's and may change. With no current campaign,
-`artwork show` is exit 1 (`not_available`).
-Uploading images stays on the page.
-
-`artwork remove-preview` and `artwork remove` are the page's **Remove
-this image** and its **Apply**. They need a full-scope session and name the
-slot, as `artwork show` lists it. Nothing changes until `artwork remove`;
-the slot then shows no image until a new one is uploaded on the page.
-A slot whose upload is unavailable can still be removed.
-
-```sh
-VERSION=$(pk-admin artwork show | jq -r .result.version)
-pk-admin artwork remove-preview banner --expected-version "$VERSION" |
-  jq -r .result.preview.token | pk-admin artwork remove banner --token -
-```
-
-| Field | What it holds |
-| --- | --- |
-| `version` (`artwork remove-preview`) | The configuration version the removal was reviewed against |
-| `campaign_id`, `slot`, `name` | The current campaign, and the slot and its label on the page |
-| `image` | The image being removed, as `artwork show` prints it (null if its stored image is missing) |
-| `preview.token` | What `artwork remove --token` takes for the same slot, valid for fifteen minutes |
-| `created`, `request` (`artwork remove`) | `created` is false for a repeated confirm, which returns the original request; `request` is the change's status, followed with `pk-admin get configuration_request request_id=ID --watch 5` |
-
-A slot with no image, or no current campaign, is exit 1
-(`not_available`). A version that is no longer current, or an expired
-token, is exit 1 (`stale_version`): read `artwork show` again. Another
-slot's or an altered token is exit 1 (`invalid`). `artwork remove`
-records `admin_cmd_artwork_remove` in System logs with the request;
-repeating it with the same token returns the same request.
+A slot with an image offers **Remove this image**, the form whose hidden
+`slot` names it; its answer is the page's review, whose Apply form is
+`artwork-review-apply`, and the slot then shows no image until a new one
+is uploaded.
 
 ## No-reminders WorkGroup
 
-`workgroup show` reads the current campaign's **No-reminders WorkGroup**:
-the ParishSoft Family WorkGroup whose Families get no Reminder emails.
-It needs an Administrator; a session of any scope may run it, and it
-records nothing in System logs, as opening the page records nothing.
+**No-reminders WorkGroup** (`reminder_workgroup`) runs through `get` and
+`post`; `workgroup show`, `workgroup preview` and `workgroup confirm` are
+retired ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
+The page shows how many Families Reminders skip, so it is read and posted
+with `--out`, from a full-scope session; it needs an Administrator.
 
 ```sh
-pk-admin workgroup show
+pk-admin get reminder_workgroup --out workgroup.json
+pk-admin post --from workgroup.json --form settings-form name=Staff \
+    --out review.json
+pk-admin post --from review.json --form workgroup-review-apply --out done.json
 ```
 
-| Field | What it holds |
-| --- | --- |
-| `version` | The configuration version; `workgroup preview --expected-version` takes it |
-| `campaign_id` | The current campaign |
-| `name` | The WorkGroup's name, or null when no WorkGroup is set |
-| `state` | The page's **Now**: `off` (none set), `pending` (the next ParishSoft refresh reads it), `missing` (ParishSoft has no Family WorkGroup of that name: check the name) or `found` |
-| `families` | When `found`, how many Families the newest refresh found in it; otherwise null |
-| `excluding` | How many Families get no Reminders now (0 when none): after a rename, until a refresh reads the new name, the previous WorkGroup's; when `missing`, the set kept from before |
-| `excluding_from` | The WorkGroup `excluding` was read from when it is not `name` (a rename waiting for a refresh); otherwise null, and always null for a set kept from a refresh that did not find its WorkGroup |
-
-`workgroup preview` and `workgroup confirm` are the page's **Review
-changes** and **Apply changes**. They need a full-scope session.
-Give the new name with `--name`, as ParishSoft shows it (capital letters
-and spaces at the ends do not matter), or `--clear` to name none, so
-every campaign Family that has not responded gets the Reminders. A blank
-`--name` is refused (exit 1, `invalid`): turning the exclusion off takes
-`--clear`. Nothing changes until the change from `workgroup confirm` is
-applied. Then `--clear` stops every exclusion at once, and going back to
-the name the newest refresh read applies its Families at once. Any other
-new name applies from the next ParishSoft refresh that reads it: until
-then the Families the newest refresh found in the previous WorkGroup are
-still excluded, `workgroup show` says `pending`, and `excluding` counts
-them. A name ParishSoft does not have (`missing`) keeps the earlier set
-until a refresh finds it. Run a refresh after renaming, so the new
-WorkGroup applies before the next Reminder send.
-
-```sh
-VERSION=$(pk-admin workgroup show | jq -r .result.version)
-pk-admin workgroup preview --name "Active: Stewardship 2027" \
-    --expected-version "$VERSION" |
-  jq -r .result.preview.token | pk-admin workgroup confirm --token -
-```
-
-| Field | What it holds |
-| --- | --- |
-| `version`, `campaign_id` (`workgroup preview`) | The version the change was reviewed against, and the current campaign |
-| `before`, `after` | The WorkGroup now and the one proposed (null for none) |
-| `preview.token` | What `workgroup confirm --token` takes, valid for fifteen minutes |
-| `created`, `request` (`workgroup confirm`) | `created` is false for a repeated confirm, which returns the original request; `request` is the change's status, followed with `pk-admin get configuration_request request_id=ID --watch 5` |
-
-The same name again, or a name the page refuses (too long), is exit 1
-(`invalid`). A version that is no longer current, or an expired token,
-is exit 1 (`stale_version`): read `workgroup show` again. An altered
-token is exit 1 (`invalid`). With no current campaign, each command is
-exit 1 (`not_available`). `workgroup confirm` records
-`admin_cmd_workgroup_confirm` in System logs with the request; repeating
-it with the same token returns the same request.
+`settings-form`'s `name` is the ParishSoft Family WorkGroup's name, as
+ParishSoft shows it; empty names none, so every campaign Family gets the
+Reminders. Its Save is the page's review, whose Apply form is
+`workgroup-review-apply`. A rename keeps excluding the Families the newest
+refresh found in the previous WorkGroup until a refresh reads the new
+name, as the page says.
 
 ## Campaign settings
 
@@ -3535,3 +3352,12 @@ Each change is recorded in System logs as on the page
   settings](#campaign-settings), [Create the
   campaign](#create-the-campaign), [Share option
   settings](#share-option-settings)).
+- `pk-admin/1` (#2780): a removal, kept on version 1. `content list`,
+  `show`, `history`, `preview` and `confirm`, `workgroup show`, `preview`
+  and `confirm`, and `artwork show`, `remove-preview` and `remove` are gone
+  (an unknown command, exit 2 `usage`), and `admin_cmd_content_confirm`,
+  `admin_cmd_workgroup_confirm` and `admin_cmd_artwork_remove` are no
+  longer recorded; earlier events keep them. Use `get` and `post` on the
+  pages instead ([Pages and emails](#pages-and-emails), [Campaign
+  images](#campaign-images), [No-reminders
+  WorkGroup](#no-reminders-workgroup)).
