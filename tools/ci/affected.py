@@ -32,10 +32,13 @@ a bare runner Python (#2208).
 CI's decision (``decide``, run by the ``validate`` job) wraps
 ``parishkit.stewardship.quality_paths`` rather than copying it. Stewardship's
 heavy groups (``GROUPS``) come from that module over exactly the paths that
-can affect Stewardship, which for a change with no Sync paths is every path,
-so Stewardship's decisions are those it made before Sync existed. A Sync-only
+can affect Stewardship but Sync's own documentation (``stewardship_needs``,
+#2860), which for a change with no Sync paths is every path, so
+Stewardship's decisions are those it made before Sync existed. A Sync-only
 change has no such path, and skips Stewardship's groups and its ``validate``
-steps (the ``stewardship`` output). Sync's three outputs narrow further
+steps (the ``stewardship`` output). Sync's documentation is narrowed out
+inside ``decide_paths`` only, like Sync's outputs below, so release
+evidence is unchanged. Sync's three outputs narrow further
 than ``affects`` does (#2665), inside ``decide_paths`` only, so release
 evidence, which reads ``product_of`` and ``affects``, is unchanged:
 
@@ -146,6 +149,19 @@ SYNC_DOCS_ROOT_FILES = ("README.md", "CLAUDE.md", "AGENTS.md")
 # still run sync-image for README.md. Do not align either list with the
 # other.
 SYNC_DOCS_SUFFIXES = (".md", ".yaml", ".yml")
+# Sync's own documentation, which runs no Stewardship validate step or group
+# (#2860), in the same pattern form as OWNED's Stewardship docs entries.
+# The one test Stewardship's run collects that reads any of it is
+# tests/test_prototypes.py (Sync's prototypes), which Sync's run collects
+# too, and SYNC_READS_DOCS runs Sync's tests for those prototypes, as for
+# the shared tests the module docstring names. test_ci_affected.py fails
+# when a Python file outside Sync's trees names these paths in strings, or
+# names a docs/ root itself, until reviewed; a reader that builds its path
+# some other way is caught only by the nightly full run. Not in OWNED:
+# product_of and affects stay as they were, so release evidence, which
+# reads them, still asks a full Stewardship run again for a non-Markdown
+# change here (Administrator, #2208).
+SYNC_DOCS = ("docs/specs/sync/*", "docs/plans/sync/*", "docs/guides/sync-*")
 # Sync's host tooling (#2225): run on the host as zipapps under the host's
 # own Python, never by Sync's web application nor in its image. Its
 # changes run Sync's tests only. No browser root lies here, so host Python
@@ -418,6 +434,15 @@ def image_ships(path, rules):
     return verdict
 
 
+def stewardship_needs(path):
+    """Whether one changed path runs Stewardship's validate steps and groups.
+
+    What can affect Stewardship (``affects``) but Sync's own documentation
+    (SYNC_DOCS, #2860), which no Stewardship-only test reads.
+    """
+    return affects("stewardship", path) and not matches(path, SYNC_DOCS)
+
+
 def sync_needs(path, reachable):
     """Whether one changed path needs Sync's tests.
 
@@ -496,9 +521,10 @@ def deleted_too(closure, paths, root):
 def decide_paths(paths, root, stewardship_groups=None):
     """Return ``{output: must_run}`` for one change's known paths.
 
-    ``stewardship_groups(paths, root)`` classifies the paths that can affect
-    Stewardship; it defaults to ``quality_paths.decide_paths`` (imported here,
-    because it needs PyYAML). An empty change set runs everything: a diff
+    ``stewardship_groups(paths, root)`` classifies the paths that need
+    Stewardship's steps (``stewardship_needs``); it defaults to
+    ``quality_paths.decide_paths`` (imported here, because it needs PyYAML).
+    An empty change set runs everything: a diff
     that lists nothing is more likely a checkout problem than a no-op.
     """
     paths = [path for path in paths if path]
@@ -508,7 +534,7 @@ def decide_paths(paths, root, stewardship_groups=None):
         from parishkit.stewardship.quality_paths import decide_paths as classify
 
         stewardship_groups = classify
-    stewardship = [path for path in paths if affects("stewardship", path)]
+    stewardship = [path for path in paths if stewardship_needs(path)]
     decision = (
         dict(stewardship_groups(stewardship, root))
         if stewardship

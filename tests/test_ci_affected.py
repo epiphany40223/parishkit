@@ -7,6 +7,7 @@ decisions, the stdlib-only predicate release evidence loads (#2208), and the
 workflow steps that read the outputs.
 """
 
+import ast
 import functools
 import importlib.util
 import itertools
@@ -175,6 +176,8 @@ def test_stewardship_output_names_quality_paths_groups():
         ("requirements/stewardship.txt", "infrastructure"),
         ("requirements/dev.txt", "infrastructure"),
         ("requirements/stewardship-build.txt", "infrastructure"),
+        # Sync's own documentation too (release evidence reads product_of);
+        # only decide_paths narrows it out of Stewardship's steps (#2860).
         ("docs/specs/sync/spec.md", "infrastructure"),
         ("docs/guides/a.md", "infrastructure"),
         ("CLAUDE.md", "infrastructure"),
@@ -230,6 +233,176 @@ def test_a_sync_only_change_runs_only_sync():
     """No Stewardship group or validate step runs for Sync's own paths."""
     decision = affected.decide_paths(SYNC_PATHS, ROOT)
     assert decision == {**SKIP_STEWARDSHIP, **dict.fromkeys(SYNC_OUTPUTS, True)}
+
+
+def test_syncs_own_documentation_skips_stewardship():
+    """Sync's specs, plans and guides run no Stewardship validate step or
+    group (#2860): with Sync's host tooling, as in PR #2859, nothing of
+    Stewardship's runs. Its prototypes run Sync's tests, which collect
+    tests/test_prototypes.py, the one Stewardship-run test that reads them.
+    product_of and affects, which release evidence reads, are unchanged."""
+    for path in (
+        "docs/specs/sync/spec.md",
+        "docs/plans/sync/a.md",
+        "docs/guides/sync-release.md",
+        "docs/specs/sync/ui/prototypes/signin.html",
+    ):
+        assert not affected.stewardship_needs(path), path
+        assert affected.affects("stewardship", path), path
+    # Shared documentation, and names that merely start like Sync's, still
+    # run Stewardship's steps.
+    for path in (
+        "docs/specs/ui-conventions/spec.md",
+        "docs/specs/synchronize/spec.md",
+        "docs/guides/synchronize.md",
+        "docs/specs/sync.md",
+    ):
+        assert affected.stewardship_needs(path), path
+    mixed = affected.decide_paths(["docs/specs/sync/spec.md", "docs/guides/a.md"], ROOT)
+    assert mixed["stewardship"] is True
+    host = [
+        "src/parishkit/sync/host/paths.py",
+        "tests/sync/host/test_structure.py",
+        "docs/specs/sync/deployment/spec.md",
+        "docs/specs/sync/deployment/tasks.md",
+        "docs/specs/sync/host-tooling/spec.md",
+    ]
+    decision = affected.decide_paths(host, ROOT)
+    assert decision == {
+        **SKIP_STEWARDSHIP,
+        "sync": True,
+        "sync_browser": False,
+        "sync_image": False,
+    }
+    docs = ["docs/specs/sync/spec.md", "docs/guides/sync-release.md"]
+    assert affected.decide_paths(docs, ROOT) == {
+        **SKIP_STEWARDSHIP,
+        **dict.fromkeys(SYNC_OUTPUTS, False),
+    }
+    prototype = ["docs/specs/sync/ui/prototypes/signin.html"]
+    assert affected.decide_paths(prototype, ROOT) == {
+        **SKIP_STEWARDSHIP,
+        "sync": True,
+        "sync_browser": False,
+        "sync_image": False,
+    }
+
+
+def test_only_test_prototypes_reads_syncs_documentation_outside_sync():
+    """No Python file outside Sync's own trees names a path under Sync's
+    documentation (affected.SYNC_DOCS) but tests/test_prototypes.py, which
+    Sync's run collects too, and the classifier and this test, which name
+    them to classify them (#2860). So skipping Stewardship's steps for those
+    paths skips no Stewardship test that names them. A new one fails here:
+    Sync's run must collect it too, or SYNC_DOCS must shrink. A reader that
+    builds its path another way (an f-string, a variable) is not seen; see
+    the next test for readers that start from a docs/ root."""
+    assert affected.SYNC_DOCS == (
+        "docs/specs/sync/*",
+        "docs/plans/sync/*",
+        "docs/guides/sync-*",
+    )
+    readers = sorted(
+        relative
+        for relative, path in non_sync_python()
+        if SYNC_DOCS_NAME.search(joined_strings(path))
+    )
+    assert readers == [
+        "tests/test_ci_affected.py",
+        "tests/test_prototypes.py",
+        "tools/ci/affected.py",
+    ]
+    assert "tests/test_prototypes.py" in affected.sync_modules(ROOT)
+
+
+# Every Python file outside Sync's trees that names a docs/ root itself (a
+# string that is exactly "docs", "docs/specs", "docs/plans" or "docs/guides",
+# with or without a trailing "/"), where a reader that walks the tree, such
+# as a repository-wide link check, would start, and why none reads Sync's
+# documentation (#2860). A new file fails the next test until it is
+# reviewed and listed here.
+DOCS_ROOT_NAMERS = {
+    # Hashes docs/ to bind CI evidence to a tree, not for any test's check.
+    "src/parishkit/stewardship/quality_sharding.py": "tree_digest",
+    # Each builds a path to a Stewardship guide or spec from pieces.
+    "tests/stewardship/database/test_mail_send_report_postgresql.py": "guide",
+    "tests/stewardship/test_local_branch_inventory.py": "spec",
+    "tests/stewardship/test_local_script.py": "guide and spec",
+    "tests/stewardship/test_ops_scripts.py": "guides; temporary trees",
+    "tests/stewardship/test_upgrade_script.py": "guide",
+    # A workflow step's id and a run's name, not paths.
+    "tests/stewardship/test_build.py": "step id",
+    # Path names to classify, and temporary trees.
+    "tests/stewardship/test_quality_paths.py": "top-level entries",
+    "tests/stewardship/test_release_evidence.py": "temporary trees",
+    "tools/ci/affected.py": "classifier",
+    "tools/stewardship-ops/release_evidence.py": "classifier",
+    # Reads Sync's prototypes; Sync's run collects it too.
+    "tests/test_prototypes.py": "prototypes",
+}
+DOCS_ROOTS = {"docs", "docs/specs", "docs/plans", "docs/guides"}
+
+
+def test_every_file_naming_a_docs_root_is_reviewed():
+    """A Python file outside Sync's trees that starts a path at a docs/ root
+    could walk into Sync's documentation, which runs no Stewardship step
+    (#2860), so each is reviewed in DOCS_ROOT_NAMERS. Only a new file is
+    caught; a listed one is trusted."""
+    found = {
+        relative
+        for relative, path in non_sync_python()
+        if relative != "tests/test_ci_affected.py"
+        and any(text.strip("/") in DOCS_ROOTS for text in strings(path))
+    }
+    assert found == set(DOCS_ROOT_NAMERS)
+
+
+def non_sync_python():
+    """Yield (relative, path) for each Python file of the checkout's code,
+    tests, tools and scripts outside Sync's own trees."""
+    for tree in ("src", "tests", "tools", "scripts"):
+        for path in sorted((ROOT / tree).rglob("*.py")):
+            relative = path.relative_to(ROOT).as_posix()
+            if (
+                "node_modules" not in path.parts
+                and affected.product_of(relative) != "sync"
+            ):
+                yield relative, path
+
+
+# A name under one of SYNC_DOCS: docs/specs/sync/, docs/plans/sync/ or
+# docs/guides/sync-*, however the path's pieces are joined.
+SYNC_DOCS_NAME = re.compile(r"\b(?:specs/sync|plans/sync)\b|\bguides/sync-")
+
+
+def strings(path):
+    """A Python file's string constants but its docstrings, in source order."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        )
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    constants = sorted(
+        (node.lineno, node.col_offset, node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+    )
+    return [value for *_, value in constants]
+
+
+def joined_strings(path):
+    """A file's ``strings`` joined by "/", repeated slashes collapsed, so a
+    path built from pieces (ROOT / "docs/specs/" / "sync") reads as one
+    ("docs/specs/sync")."""
+    return re.sub("/+", "/", "/".join(strings(path)))
 
 
 def test_a_stewardship_only_change_skips_sync(cached_closure):
@@ -1230,10 +1403,14 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     }
     for name, condition in gated.items():
         assert condition in steps[name]["if"], name
+    # The complete non-database suite runs pytest through quality_ci (#2860).
     runners = {
         name
         for name, step in steps.items()
-        if "pytest" in step.get("run", "") or "django" in step.get("run", "")
+        if any(
+            word in step.get("run", "")
+            for word in ("pytest", "django", "quality_ci baseline ")
+        )
     }
     assert runners == set(gated) - {
         "Select database tests for an affected-jobs dispatch"

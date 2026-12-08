@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from functools import partial
 from pathlib import Path
 
@@ -104,6 +104,19 @@ PARTITIONS_PER_JOB = 3
 # slow runners, not a slower suite: when a partition nears it, add
 # partitions; when a baseline part does, add parts (BASELINE_PARTS).
 SHARD_TIMEOUT = 30 * 60
+# Each baseline part's deadline when validate runs them all at once, in
+# place of the carriers, because the database group is skipped
+# (run_baseline, #2860). validate reaches that step about 5 minutes in, so
+# its 35-minute limit leaves about this much, with time for a stop's grace
+# and the migration drift check after. On 2026-12-07 the six parts at once
+# took 103 to 386 s in a 4-CPU Linux container on a developer's machine
+# (51,090 tests); the carriers' parts, measured under coverage on hosted
+# runners, took 344 to 879 s, and coverage roughly doubles a part's time,
+# so hosted runners are projected at about 10 minutes. Like SHARD_TIMEOUT
+# it absorbs slow runners: the margin report (report_margins) warns at
+# MARGIN_WARNING_FRACTION, and then add parts (BASELINE_PARTS) or move the
+# parts back to the carriers.
+ALONE_TIMEOUT = 22 * 60
 # The share of SHARD_TIMEOUT at which a child that still passed is flagged:
 # the job log gets a `::warning::` annotation and its summary a margin table,
 # but the job never fails for it. The deadline was retuned five times after a
@@ -730,6 +743,124 @@ def check_baseline(output, parts):
     return total
 
 
+def run_baseline(root, output, *, split=None):
+    """Run every baseline part at once on one runner, without coverage.
+
+    validate runs this in place of the database shards' carriers when the
+    database group is skipped (#2860): the whole baseline in one pytest
+    process took over 30 minutes in December 2026, past validate's
+    35-minute limit. Each part has its own temporary root under ``output``
+    and ALONE_TIMEOUT, its output relayed whole with its ``[baseline N/K]``
+    prefix, as on a carrier. ``split`` is validate's split
+    (``write_baseline_split``); given none, the baseline is collected here
+    first, into ``output``. Return 0 only when every part passed and their
+    receipts are together the exact split of one collected baseline
+    (``check_baseline``). Every part's failure is named once all have
+    stopped; then a late part's TimeoutExpired, already logged by
+    run_child, is raised. Each part's elapsed time is reported against
+    ALONE_TIMEOUT (``report_margins``), so a part creeping towards it warns
+    before it fails. An interrupt or TERM stops every part's group (TERM, a
+    grace, KILL: quality_process.stop_groups), after naming the parts still
+    running, the time they had run and their limit, rather than leaving
+    them to run out their deadlines.
+    """
+    digest = tree_digest(root)
+    output = outside(root, output)
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    if split is None:
+        split = output / BASELINE_SPLIT
+        total = write_baseline_split(root, split)
+        print(f"Split {total:,} baseline tests into {BASELINE_PARTS} parts")
+    split = check_baseline_split(root, split, digest)
+    parts = list(range(1, BASELINE_PARTS + 1))
+    lock = threading.Lock()
+    timings = {}
+    # The parts' Popens, once started, and whether an interrupt has
+    # cancelled them, so a part that starts after the interrupt stops too.
+    processes = []
+    cancel = threading.Event()
+    guard = threading.Lock()
+
+    def started(process):
+        """Record a part's child; stop it at once if already cancelled."""
+        with guard:
+            processes.append(process)
+            late = cancel.is_set()
+        if late:
+            quality_process.stop_groups([process])
+
+    begun = time.monotonic()
+    futures = {}
+    pool = ThreadPoolExecutor(max_workers=len(parts))
+    try:
+        for part in parts:
+            futures[part] = pool.submit(
+                run_child,
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    "-p",
+                    "no:cacheprovider",
+                    "--durations=20",
+                    f"--ci-stack-dump={STACK_DUMP_SECONDS}",
+                    f"--basetemp={output / f'basetemp-{part}'}",
+                    "--ds=parishkit.stewardship.settings.test",
+                    f"--ci-baseline={part}/{BASELINE_PARTS}",
+                    f"--ci-baseline-split={split}",
+                    f"--ci-evidence={baseline_evidence(output, part)}",
+                    BASELINE_TESTS,
+                ],
+                phase=baseline_label(part),
+                cwd=root,
+                env=environment(),
+                timeout=ALONE_TIMEOUT,
+                prefix=f"[{baseline_label(part)}] ",
+                lock=lock,
+                on_start=started,
+                timings=timings,
+            )
+        wait(futures.values())
+    except BaseException:
+        with guard:
+            cancel.set()
+            running = list(processes)
+        unfinished = [
+            baseline_label(part)
+            for part, future in futures.items()
+            if not future.done()
+        ]
+        print(
+            f"Stopping the baseline parts still running ({', '.join(unfinished)}) "
+            f"after {time.monotonic() - begun:.0f}s (limit {ALONE_TIMEOUT}s): "
+            "the run was interrupted.",
+            file=sys.stderr,
+            flush=True,
+        )
+        quality_process.stop_groups(running)
+        raise
+    finally:
+        pool.shutdown(wait=True)
+        write_timings(output, 0, timings, limit=ALONE_TIMEOUT)
+        report_margins("validate", [output])
+    # Name every part's failure (a signal, say) before returning or raising.
+    status, late = [], None
+    for future in futures.values():
+        try:
+            status.append(child_status(future.result()))
+        except subprocess.TimeoutExpired as error:
+            late = late or error
+    if late is not None:
+        raise late
+    if any(status):
+        return next(code for code in status if code)
+    if tree_digest(root) != digest:
+        raise ValueError("Repository changed during the baseline run")
+    total = check_baseline(output, parts)
+    print(f"Baseline: {BASELINE_PARTS} parts ran {total:,} tests", flush=True)
+    return 0
+
+
 def merge_coverage(data, extra):
     """Merge the coverage file ``extra`` (with its test contexts) into ``data``."""
     merged = CoverageData(basename=str(data))
@@ -767,7 +898,7 @@ def timing_order(item):
     return (phase != "database", numbers, phase)
 
 
-def write_timings(output, index, timings):
+def write_timings(output, index, timings, limit=SHARD_TIMEOUT):
     """Record a shard's children's elapsed seconds against their deadline.
 
     ``timings`` maps each ``run_child`` phase that exited on its own to its
@@ -777,12 +908,14 @@ def write_timings(output, index, timings):
     or timed out, so ``run_job`` can report the margins of every child that
     finished. Like the report, it is advice: a failed write is printed and
     never fails the shard (or hides the error it is unwinding from).
+    ``limit`` is the children's deadline: SHARD_TIMEOUT on a shard,
+    ALONE_TIMEOUT for validate's own baseline parts (``run_baseline``).
     """
     records = [
         {
             "name": f"partition {index}" if phase == "database" else phase,
             "elapsed": round(seconds, 1),
-            "limit": SHARD_TIMEOUT,
+            "limit": limit,
         }
         for phase, seconds in sorted(timings.items(), key=timing_order)
     ]
@@ -1303,15 +1436,17 @@ def write_map(root, path, data, universe, count, partitions):
 
 
 def main(argv=None):
-    """Run isolated CI shards, a packed job of them, the coverage gate, or
-    the baseline's part split."""
+    """Run isolated CI shards, a packed job of them, the coverage gate, the
+    baseline's part split, or every baseline part at once (validate's
+    replacement for skipped shards, #2860)."""
     parser = StewardshipArgumentParser(
         "python -m parishkit.stewardship.quality_ci",
         description="Run isolated test shards and verify their combined coverage.",
         error_hints={},
     )
     parser.add_argument(
-        "operation", choices=("shard", "job", "combine", "baseline-split")
+        "operation",
+        choices=("shard", "job", "combine", "baseline-split", "baseline"),
     )
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--count", type=int)
@@ -1343,6 +1478,20 @@ def main(argv=None):
                 f"(limit {BASELINE_COLLECTION_SECONDS}s)"
             )
             return 0
+        if args.operation == "baseline":
+            if args.output is None or any(
+                value is not None and value is not False
+                for name, value in vars(args).items()
+                if name not in {"operation", "root", "output", "baseline_split"}
+            ):
+                parser.usage_error("baseline requires --output (and --baseline-split)")
+            # As for a shard: a TERM to this process becomes an exception, so
+            # run_baseline stops its parts, which run in sessions of their own.
+            previous = signal.signal(signal.SIGTERM, terminated)
+            try:
+                return run_baseline(root, args.output, split=args.baseline_split)
+            finally:
+                signal.signal(signal.SIGTERM, previous)
         if args.count is None:
             parser.usage_error(f"{args.operation} requires --count")
         if args.operation == "shard":

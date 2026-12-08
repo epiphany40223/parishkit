@@ -14,7 +14,8 @@ change merge.
 Documentation is not free of tests: several non-database tests read docs,
 workflows and deployment files (traceability, build and release contracts).
 The ``validate`` job therefore runs the complete non-database suite whenever
-the PostgreSQL group is skipped, because shards one and two normally run that suite.
+the PostgreSQL group is skipped, because shards one and two normally run that
+suite; it runs the suite's parts all at once (``quality_ci baseline``, #2860).
 Compose-core builds the image, smokes it, runs the few tests that need the
 image (#2790) and then its host-side container tests. It runs for what it can
 observe (``compose_inputs``, #2800): the image's inputs (``src/``, packaging,
