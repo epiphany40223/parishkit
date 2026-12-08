@@ -377,6 +377,20 @@ because a snapshot holds no Valkey state. Any other start offset,
 whole chain normally. The same audit for these levels found no absolute
 path in their rows or files and no Valkey key.
 
+A snapshot lives only in its partition's session, so CI keeps each half of
+each chain's test modules in one partition
+(`quality_sharding.SNAPSHOT_AFFINITY`). Spread over the partitions, each
+chain was built in nearly every one of them, 61 builds of 15 to 17 s in one
+full run; now each half builds about once, since a partition runs its tests
+in name order and a half's modules sit close together, inside the ten-minute
+age limit. A module that starts using one of these snapshots joins its
+chain's group there; `test_quality_ci` fails until it does, or until it is
+named as one that never restores. Those modules' scheduling hints assume
+restoring tests, so switching snapshots off in CI for good
+(`PARISHKIT_DB_SNAPSHOTS=0`) also means emptying `SNAPSHOT_AFFINITY` and
+refitting the hints in the same change: otherwise the builds pile onto the
+few partitions holding the groups.
+
 ## Foundation boundaries
 
 The initial records establish storage contracts, not usable authentication.
