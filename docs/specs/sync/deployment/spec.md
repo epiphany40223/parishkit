@@ -190,7 +190,7 @@ cannot be read is refused, never taken for none, as is a missing
 `state.json` on a host that holds an installation (R-REF-1 to R-REF-3).
 Against a power cut, the installer flushes what these decisions rest on to
 the disk, in a fixed order, so a reboot at any moment finds a state a
-later run can finish or undo (R-DUR-1 to R-DUR-25). A known limit: Sync
+later run can finish or undo (R-DUR-1 to R-DUR-26). A known limit: Sync
 held stopped with `state.json` lost has no way out on the host, as no file
 there says for certain which release the database is, so the refusal says
 to stop and ask for help

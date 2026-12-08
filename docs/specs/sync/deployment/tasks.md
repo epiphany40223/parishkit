@@ -309,7 +309,7 @@ CI pin tests updated.
   - `spawn` when `posix_spawn` succeeds but opening the pidfd fails: the
     child is recorded without a pidfd and stopped by its group, still its
     own and unreaped (R-PROC-4), and the run says so.
-- [ ] 5.3b **Terminal calls and Podman's helpers** (about 700; needs 5.3a;
+- [x] 5.3b **Terminal calls and Podman's helpers** (about 700; needs 5.3a;
   shared paths: `ci.yml`): terminal calls (`os.tcsetpgrp` with `SIGTTOU`
   masked, the refusal of a tool not in the foreground, and the step that
   hands the terminal back after every call's end, stops and abandons
@@ -323,7 +323,7 @@ CI pin tests updated.
   job never runs Podman and the Podman job never collects tier P.
   R-PROC-2, 7. Tier P. Nothing that relies on the lock holder (5.5)
   merges before it.
-- [ ] 5.4 **Durability** (about 1,400; needs 5.3a, whose job runs its
+- [x] 5.4 **Durability** (about 1,400; needs 5.3a, whose job runs its
   process tests): `durable` and the fake
   filesystem's power-cut model, with tests of the model itself, and the
   real filesystem adapter. R-DUR-1, 2, 20. Tiers L, P, S.
@@ -337,7 +337,20 @@ CI pin tests updated.
   11, 16 (the lock itself). Tiers L, P.
 - [ ] 5.6 **The host and state** (about 1,400; needs 5.4): the `Host`
   boundary, real and fake (without fake programs yet), and `state`
-  (`state.json`, `changing`, the hold, the pending list). R-DUR-3, 14
+  (`state.json`, `changing`, the hold, the pending list, added to `paths`'
+  table of files written atomically), and R-DUR-26's sweep as a function:
+  it takes no lock and is tested on the fake; its use, under the
+  exclusive lock, is 7.1's. For each name in `paths`' table, it removes
+  the `.NAME.TOKEN.tmp` files a power cut mid-write leaves beside it
+  (5.4), found by those exact names, through `durable`, regular files
+  only, no link followed; nothing else is swept. For that, 5.6 adds the
+  primitives the sweep needs to `durable.Filesystem` (listing a directory
+  and `lstat`) and to the spec's primitive list, and a public, checked
+  removal in `durable` (a regular file of a leftover's exact form, no link
+  followed), so no flow needs `durable`'s private helpers. `Host`
+  subclasses `Disk` rather than holding one, since the structural rule
+  would record a delegation (`self._disk.fs_write`) in the host module.
+  R-DUR-3, 14
   (the record's form), 19 (the list's form), R-REF-1 to 3. The fake
   host's harness joins the structural tests' `modules()`. Tiers L, S.
 
@@ -356,8 +369,12 @@ CI pin tests updated.
   ends the run with a failing status. Tiers L, S.
 - [ ] 6.2 **Backup and restore** (about 1,200; needs 6.1): online backup,
   re-checks where the image's user can write, publishing by link, the
-  restore one-off the installer uses. R-DUR-21, 22, R-OTH-11, 12. Tiers
-  L, P.
+  restore one-off the installer uses, and the walk that reaches a path
+  under a directory the image's user can write: from a trusted directory,
+  one component at a time, with `dir_fd` and `O_NOFOLLOW | O_DIRECTORY` at
+  each, as `durable.Filesystem`'s precondition requires (the primitives
+  follow a link at an earlier component). R-DUR-21, 22, R-OTH-11, 12.
+  Tiers L, P.
 
 ### Phase 7: the installer (`Refs #2225`)
 
@@ -365,15 +382,20 @@ CI pin tests updated.
   preflight, the confirmation, state and evidence checks, release order,
   unfinished-change rules, the refusals and their words; fake systemctl
   and getent. R-REF-4, 5, 6 (the backup checks), 10 (systemctl's and
-  getent's absent statuses), 12 to 15. Tier L.
+  getent's absent statuses), 12 to 15, R-DUR-26 (its use, under the
+  exclusive lock). Tier L.
 - [ ] 7.2 **Acquisition** (about 1,400; needs 7.1): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
-  8, 9, R-DUR-23 (cosign). Tiers L, S.
+  8, 9, R-DUR-23 (cosign), 26 (cosign's name in `paths`' table). Tiers
+  L, S.
 - [ ] 7.3 **Host changes** (about 1,400; needs 7.2): swapfile and `fstab`,
   `multipathd`, the account, the keyring and `create-key`, host files,
   the pending list's use, `sync.yaml`, units no longer shipped.
-  R-DUR-18, 19 (its use), 23 (the keyring), R-OTH-10, 13, 14, 18. Tier L.
+  R-DUR-18, 19 (its use), 23 (the keyring), 26 (the names of the host
+  files it writes atomically in `paths`' table; the keyring's temporary
+  is a directory, outside the file sweep, so 7.3 says how its leftover is
+  removed, by exact name, no link followed), R-OTH-10, 13, 14, 18. Tier L.
 - [ ] 7.4 **A change, part 1** (about 1,400; needs 7.3): the start hold,
   the record, the snapshot and its swap, the barriers, `migrate`,
   `state.json`, `collectstatic`. R-DUR-4 to 6, 8 to 11, 14 (its use), 15,
@@ -381,7 +403,8 @@ CI pin tests updated.
 - [ ] 7.5 **A change, part 2** (about 1,300; needs 7.4): the start through
   systemd's jobs, the HTTPS check, the setup code; first install and
   upgrade end to end, with the power-cut sweep and the reboot invariant
-  over both. R-DUR-17, 25, R-PROC-11, 20, R-REF-7, R-OTH-17. Tier L.
+  over both, a later run removing a mid-write temporary included. R-DUR-17,
+  25, 26, R-PROC-11, 20, R-REF-7, R-OTH-17. Tier L.
 - [ ] 7.6 **Going back** (about 1,500; needs 7.5): `--rollback`, the
   copy's whole life (staging, kept copies, retiring, restore), the sweep
   over every rollback scenario. R-DUR-7, 12, 13, R-REF-6 (the retry).

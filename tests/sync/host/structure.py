@@ -8,11 +8,15 @@ standard modules of pure computation (``PURE``) without passing through
 another module, so a call nobody thought of fails closed. ``RULES`` then
 says which modules may declare which kinds of name: only ``syscalls``
 spawns or signals, only the entry points import ``syscalls`` or the real
-host, only the host's filesystem adapter (and ``build``)
-writes, only ``output`` writes messages, only ``paths`` (and ``runtime``
-and ``build``, before and outside the package) holds host paths, only
-the host reads ``/proc``, and nobody reaches names indirectly. A
+host, only the host's filesystem adapter (and ``build``) writes, only
+``durable`` calls that adapter's ``fs_…`` primitives (so every write
+goes through it, R-DUR-2), only ``output`` writes messages, only
+``paths`` (and ``runtime`` and ``build``, before and outside the
+package) holds host paths, only the host reads ``/proc``, and nobody
+reaches names indirectly or another object's private names. A
 declaration is an exact name, never a pattern or a whole module.
+``durable_write_targets`` reads, for a separate test, the target of every
+call that may be ``durable``'s atomic write (R-DUR-26).
 
 The names are written as:
 
@@ -32,6 +36,10 @@ The names are written as:
 - ``.NAME`` for a dunder attribute (``.__globals__``) or a frame's
   (``.f_builtins``), wherever it appears, except the few harmless ones
   in ``PLAIN_DUNDERS`` (``super().__init__``, ``type(e).__name__``);
+- ``.NAME`` for a private attribute (``._discard``) of anything but
+  ``self``, ``cls`` or a module from outside the package (whose names are
+  read as ``X.Y.Z``, ``os._exit``), so no module reaches into another's
+  internals (``disk._discard(path)``);
 - ``path:/`` for an absolute path in a string or bytes, ``path:/proc``
   for one under ``/proc``. Docstrings are not code and are not read.
 """
@@ -80,6 +88,10 @@ WRITERS = frozenset(
 # Path methods whose names other objects share, recorded only when the
 # call could be the path one (see _maybe_path_call).
 SHARED_WRITERS = frozenset(words("copy move replace"))
+# durable's filesystem primitives (durable.Filesystem) all start so: a
+# use of one, on whatever object, is recorded as ``.fs_NAME``, so only
+# durable may call them and every write goes through it (R-DUR-2).
+PRIMITIVE = "fs_"
 # Attributes that reach a frame, and through it any module's globals.
 FRAMES = frozenset(
     words("ag_frame cr_frame gi_frame tb_frame f_back f_builtins f_globals f_locals")
@@ -107,6 +119,27 @@ ALLOWED = {
         )
     ),
     "paths": set(words("path:/ pathlib.PurePosixPath")),
+    # Pure logic over the injected filesystem: the only module that calls
+    # its primitives (R-DUR-2).
+    "durable": set(
+        words(
+            ".fs_append .fs_close .fs_create .fs_flush .fs_fsync .fs_link "
+            ".fs_mkdir .fs_open_read .fs_read .fs_rename .fs_unlink .fs_write "
+            "contextlib.suppress import:contextlib"
+        )
+    ),
+    # The real filesystem adapter: the only module that writes, renames,
+    # links, removes, or changes modes or owners on the host.
+    "host": set(
+        words(
+            ".mkdir .open .rename .rmdir .unlink contextlib.suppress "
+            "import:contextlib import:os import:stat "
+            "os.O_APPEND os.O_CLOEXEC os.O_CREAT os.O_DIRECTORY os.O_EXCL "
+            "os.O_NOCTTY os.O_NOFOLLOW os.O_NONBLOCK os.O_RDONLY os.O_WRONLY os.close "
+            "os.fchmod os.fchown os.fstat os.fsync os.link os.mkdir os.open "
+            "os.read os.rename os.rmdir os.strerror os.unlink os.write stat.S_ISREG"
+        )
+    ),
     # The only module that spawns, signals, waits or reaps. It reads /proc
     # for a group's members, and its open() only reads (a test checks).
     "syscalls": set(
@@ -226,6 +259,7 @@ REAL_MACHINE_IMPORTS = tuple(f"import:{module}" for module in REAL_MACHINE)
 RULES = (
     ("spawning, signalling, waiting or reaping", PROCESS, {"syscalls"}),
     ("writing files", WRITES, {"host", "build"}),
+    ("calling durable's filesystem primitives", (f".{PRIMITIVE}*",), {"durable"}),
     ("opening files", ("open",), {"host", "build", "runtime", "syscalls"}),
     ("writing messages", MESSAGES, {"output"}),
     # runtime refuses before output may be imported.
@@ -247,6 +281,7 @@ RULES = (
     ("building the real machine", REAL_MACHINE_IMPORTS, {"installer", "command"}),
     ("importing by name", ("importlib.import_module",), {"runtime"}),
     ("reaching names indirectly", INDIRECT, set()),
+    ("reaching another object's private names", ("._*",), set()),
 )
 
 
@@ -337,6 +372,29 @@ def _internal(attribute):
     """Whether an attribute reaches internals: a dunder or a frame's."""
     dunder = attribute.startswith("__") and attribute.endswith("__")
     return (dunder and attribute not in PLAIN_DUNDERS) or attribute in FRAMES
+
+
+def _private(node, aliases):
+    """Whether an attribute is another object's private name: ``._x`` (a
+    dunder is ``_internal``'s) on anything but ``self``, ``cls`` or a name
+    bound only to modules from outside the package. Known limits: it
+    fails closed on namedtuple's public ``_replace`` and ``_asdict`` and on
+    ``super()._x``, and a rebound ``self`` (``self = disk``) slips past it,
+    which review must catch."""
+    name = node.attr
+    if not name.startswith("_") or (name.startswith("__") and name.endswith("__")):
+        return False
+    value = node.value
+    if isinstance(value, ast.Name):
+        if value.id in ("self", "cls"):
+            return False
+        targets = aliases.get(value.id)
+        if targets and all(
+            not _ours(target) and isinstance(_resolve(target), types.ModuleType)
+            for target in targets
+        ):
+            return False
+    return True
 
 
 def _sensitive(name):
@@ -461,7 +519,9 @@ def used_names(source, module=PACKAGE_NAME + "._"):
             called = isinstance(parent, ast.Call) and parent.func is node
             if (
                 node.attr in WRITERS
+                or node.attr.startswith(PRIMITIVE)
                 or _internal(node.attr)
+                or _private(node, aliases)
                 or node.attr in SHARED_WRITERS
                 and (not called or _maybe_path_call(node.attr, parent))
             ):
@@ -494,6 +554,53 @@ def used_names(source, module=PACKAGE_NAME + "._"):
         elif isinstance(node, ast.Constant) and id(node) not in docstrings:
             used |= _path_names(node.value)
     return used
+
+
+def durable_write_targets(source, exempt=()):
+    """Return the target of each call in a source that may be
+    ``durable``'s atomic write: the name in ``paths`` it writes, or None.
+
+    A call may be durable's if it calls ``.write`` with more than one
+    argument, or with ``*`` or ``**`` (a file's ``write`` takes one, and
+    ``os.write``, the adapter's, is left out), or reaches ``.write``
+    without calling it, which could pass it on. Only ``paths.NAME``, as
+    the first argument or ``path=``, names the target; anything else is
+    None, however harmless, so a new call fails closed until it writes a
+    name from ``paths``' table (R-DUR-26). ``exempt`` holds the exact
+    source (``ast.unparse``) of reviewed calls that are not durable's,
+    such as a zip file's ``zf.write(path, arcname)``.
+    """
+    tree = ast.parse(source)
+    parents = {
+        id(child): parent
+        for parent in ast.walk(tree)
+        for child in ast.iter_child_nodes(parent)
+    }
+    targets = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute) or node.attr != "write":
+            continue
+        if isinstance(node.value, ast.Name) and node.value.id == "os":
+            continue
+        call = parents.get(id(node))
+        given = None
+        if isinstance(call, ast.Call) and call.func is node:
+            if ast.unparse(call) in exempt:
+                continue
+            unpacked = any(isinstance(a, ast.Starred) for a in call.args) or any(
+                keyword.arg is None for keyword in call.keywords
+            )
+            if len(call.args) + len(call.keywords) < 2 and not unpacked:
+                continue
+            keywords = {keyword.arg: keyword.value for keyword in call.keywords}
+            given = call.args[0] if call.args else keywords.get("path")
+        named = (
+            isinstance(given, ast.Attribute)
+            and isinstance(given.value, ast.Name)
+            and given.value.id == "paths"
+        )
+        targets.append(given.attr if named else None)
+    return targets
 
 
 def _real_machine(name):

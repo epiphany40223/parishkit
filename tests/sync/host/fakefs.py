@@ -1,0 +1,559 @@
+"""A fake filesystem for ``durable``, with the spec's power-cut model.
+
+The host-tooling spec's The power-cut model. ``FakeFilesystem`` keeps what
+the running system sees apart from what is on the disk:
+
+- each directory has its own ordered list of namespace operations
+  (create, mkdir, rename, link, unlink) not yet flushed; a rename between
+  two directories is one operation in each. At a power cut each directory
+  keeps some in-order prefix of its list (none, some or all), whatever
+  the others keep;
+- flushing a directory (``fs_flush``) puts every namespace operation in it
+  so far on the disk;
+- a file's content is on the disk once the file is flushed (``fs_fsync``
+  or ``fs_flush``). A file whose content was not flushed comes back as its
+  old content (what was last flushed), its new content (the kernel writes
+  dirty pages back on its own), cut short, or at its new size with some
+  prefix written and the rest zeros (as delayed allocation leaves, all
+  zeros included: the size was committed, no data). The prefixes are
+  every one at least as long as what must survive (empty included when
+  that is nothing), when the new content is at most ``CUT_LIMIT`` bytes
+  longer than what must survive; above that, a sample
+  (none, 1 byte, half and all but 1 of the rest), since every prefix of a
+  large file would multiply the states past what a test can check. What
+  must survive is the flushed content, which the new content only
+  extends (content changes in place only by appending): that much is on
+  the disk already, so no outcome is shorter or zeroed there. Unwritten
+  regions read as zeros, never another file's old blocks, as on ext4 with
+  ``data=ordered`` (its default) or XFS;
+- a file's or directory's owner and mode are on the disk once it is
+  flushed; until then a reboot finds those it last flushed, those it was
+  given since (the kernel writes the inode back on its own), or the state
+  between, the new owner with the old mode, since the adapter sets the
+  owner first. A new file is created owned by root with no permissions,
+  and a new directory root's 0700, as the adapter makes them; in a setgid
+  directory, as Linux does, either takes the directory's group, and a new
+  directory the setgid bit too.
+
+``reboots`` returns every state a reboot could find, in every combination
+of those choices, each as a new fake whose state is all on the disk; two
+states count as one only if their names, contents, metadata and which
+names share a file all match.
+Every primitive call is one numbered operation (``operations``); a test
+can make operation N fail with an ``OSError`` (``failures``) or cut the
+power there (``cut_at``): that operation and every later one raise
+``PowerCut`` and change nothing. Everything is deterministic.
+
+Tests set up a tree with ``plant``, ``plant_dir`` and ``plant_link``,
+which are not operations and are on the disk at once, and look at it with
+``read``, ``names``, ``stat`` and ``snapshot``. Paths must be absolute.
+No link is followed: one at the last component is refused as the
+primitives refuse it, and a path with a link at an earlier component
+raises ``NotImplementedError``: the tools never build such paths, and the
+fake does not model following them.
+"""
+
+import errno
+import itertools
+import os
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+
+from parishkit.sync.host import durable
+
+# What a new file or directory is, on the disk, until it is flushed.
+CREATED = (0, 0, 0)
+CREATED_DIR = (0o700, 0, 0)
+SETGID = 0o2000
+
+# New content up to this many bytes comes back cut short at every
+# proper, non-empty prefix; longer content at a sample of them.
+CUT_LIMIT = 64
+
+
+class PowerCut(BaseException):
+    """The power went: this operation and every later one never happen.
+
+    A ``BaseException``, so code that handles ``OSError`` (or
+    ``Exception``) cannot carry on as if the machine were still running.
+    """
+
+
+@dataclass(eq=False)
+class Node:
+    """A file, directory or link. ``content`` and ``entries`` are what the
+    running system sees; ``synced``, ``disk`` and ``synced_meta`` what is
+    on the disk; ``pending`` a directory's unflushed namespace operations,
+    each ``(label, effects)``."""
+
+    kind: str
+    mode: int = 0
+    uid: int = 0
+    gid: int = 0
+    content: bytes = b""
+    synced: bytes = b""
+    synced_meta: tuple = CREATED
+    entries: dict = field(default_factory=dict)
+    disk: dict = field(default_factory=dict)
+    pending: list = field(default_factory=list)
+    target: str = ""
+
+    def meta(self):
+        return (self.mode, self.uid, self.gid)
+
+
+def apply(names, effects):
+    """Apply one operation's effects to a directory's names, in place."""
+    for effect in effects:
+        if effect[0] == "drop":
+            names.pop(effect[1], None)
+        else:
+            names[effect[1]] = effect[2]
+
+
+def absolute(path):
+    """``path`` as a PurePosixPath, which must be absolute."""
+    path = PurePosixPath(path)
+    if not path.is_absolute():
+        raise ValueError(f"{path}: the fake takes absolute paths only")
+    return path
+
+
+def error(number, path):
+    """An OSError as the operating system raises it for ``path``."""
+    return OSError(number, os.strerror(number), str(path))
+
+
+class Clock:
+    """A fake monotonic clock: each reading moves it on by ``step``."""
+
+    def __init__(self, start=100.0, step=0.0):
+        self.now = start
+        self.step = step
+
+    def __call__(self):
+        """Read the clock, then move it on by ``step``."""
+        now = self.now
+        self.now += self.step
+        return now
+
+
+def token(number):
+    """The ``number``th counted token, in durable's one form (16 lowercase
+    hexadecimal characters)."""
+    return f"{number:016x}"
+
+
+class Tokens:
+    """Temporary-name tokens: the scripted ones first, then counted ones
+    (``token(1)``, ``token(2)``, ...)."""
+
+    def __init__(self, *scripted):
+        self.scripted = list(scripted)
+        self.count = 0
+
+    def __call__(self):
+        """The next token: a scripted one while any is left."""
+        if self.scripted:
+            return self.scripted.pop(0)
+        self.count += 1
+        return token(self.count)
+
+
+class FakeFilesystem(durable.Filesystem):
+    """An in-memory filesystem with the power-cut model (see above)."""
+
+    def __init__(self):
+        self.root = Node("dir", 0o755, synced_meta=(0o755, 0, 0))
+        self.operations = []
+        self.failures = {}
+        self.cut_at = None
+        self.cut = False
+        self.short = None
+        self._handles = {}
+        self._next_fd = 3
+
+    # The primitives. Each is one operation.
+
+    def fs_create(self, path, mode, uid, gid):
+        self._operation("fs_create", path, mode, uid, gid)
+        return self._open(self._new(path, Node("file", mode, uid, gid)), "write")
+
+    def fs_append(self, path, mode, uid, gid):
+        """Open a file for appending, creating it if absent; set its meta."""
+        self._operation("fs_append", path, mode, uid, gid)
+        parent, name = self._parent(path)
+        node = parent.entries.get(name)
+        if node is None:
+            node = self._new(path, Node("file"))
+        elif node.kind == "link":
+            raise error(errno.ELOOP, path)
+        elif node.kind != "file":
+            raise error(errno.EISDIR, path)
+        elif self._link_count(node) != 1:
+            raise error(durable.HARD_LINKED, path)
+        node.mode, node.uid, node.gid = mode, uid, gid
+        return self._open(node, "write")
+
+    def fs_write(self, fd, data):
+        """Write all of ``data``, as the real adapter does: a byte view
+        of it, moved on by what each write took (``short`` bytes at most,
+        when a test sets it)."""
+        view = memoryview(data).cast("B")
+        self._operation("fs_write", fd, len(view))
+        node = self._handle(fd, "write")[0]
+        while view:
+            taken = bytes(view[: self.short])
+            node.content += taken
+            view = view[len(taken) :]
+
+    def fs_fsync(self, fd):
+        self._operation("fs_fsync", fd)
+        self._sync(self._handle(fd)[0])
+
+    def fs_close(self, fd):
+        self._operation("fs_close", fd)
+        self._handle(fd)
+        del self._handles[fd]
+
+    def fs_flush(self, path):
+        """Flush a file's content, or a directory's namespace operations."""
+        self._operation("fs_flush", path)
+        node = self._lookup(path)
+        if node is None:
+            raise error(errno.ENOENT, path)
+        if node.kind == "link":
+            raise error(errno.ELOOP, path)
+        self._sync(node)
+
+    def fs_rename(self, old, new):
+        """Rename, replacing what is at ``new`` as Linux does (a directory
+        only an empty directory). Within one directory it is one operation
+        there; between two, one in each."""
+        self._operation("fs_rename", old, new)
+        source, old_name = self._parent(old)
+        node = source.entries.get(old_name)
+        if node is None:
+            raise error(errno.ENOENT, old)
+        target, new_name = self._parent(new)
+        there = target.entries.get(new_name)
+        if there is node:
+            return
+        if node.kind == "dir" and absolute(new).is_relative_to(absolute(old)):
+            raise error(errno.EINVAL, new)
+        if there is not None:
+            if node.kind == "dir" and there.kind != "dir":
+                raise error(errno.ENOTDIR, new)
+            if node.kind != "dir" and there.kind == "dir":
+                raise error(errno.EISDIR, new)
+            if there.kind == "dir" and there.entries:
+                raise error(errno.ENOTEMPTY, new)
+        del source.entries[old_name]
+        target.entries[new_name] = node
+        if source is target:
+            source.pending.append(
+                (
+                    f"rename {old_name} {new_name}",
+                    (("drop", old_name), ("set", new_name, node)),
+                )
+            )
+        else:
+            source.pending.append((f"rename {old_name} out", (("drop", old_name),)))
+            target.pending.append((f"rename {new_name} in", (("set", new_name, node),)))
+
+    def fs_link(self, old, new):
+        """Give a file a second name, which must not exist."""
+        self._operation("fs_link", old, new)
+        node = self._lookup(old)
+        if node is None:
+            raise error(errno.ENOENT, old)
+        if node.kind == "dir":
+            raise error(errno.EPERM, old)
+        parent, name = self._parent(new)
+        if name in parent.entries:
+            raise error(errno.EEXIST, new)
+        parent.entries[name] = node
+        parent.pending.append((f"link {name}", (("set", name, node),)))
+
+    def fs_unlink(self, path):
+        """Remove a name (not a directory's)."""
+        self._operation("fs_unlink", path)
+        parent, name = self._parent(path)
+        node = parent.entries.get(name)
+        if node is None:
+            raise error(errno.ENOENT, path)
+        if node.kind == "dir":
+            raise error(errno.EISDIR, path)
+        del parent.entries[name]
+        parent.pending.append((f"unlink {name}", (("drop", name),)))
+
+    def fs_mkdir(self, path, mode, uid, gid):
+        self._operation("fs_mkdir", path, mode, uid, gid)
+        self._new(path, Node("dir", mode, uid, gid))
+
+    def fs_open_read(self, path):
+        """Open a regular file for reading."""
+        self._operation("fs_open_read", path)
+        node = self._lookup(path)
+        if node is None:
+            raise error(errno.ENOENT, path)
+        if node.kind == "link":
+            raise error(errno.ELOOP, path)
+        if node.kind != "file":
+            raise error(durable.NOT_REGULAR, path)
+        return self._open(node, "read")
+
+    def fs_read(self, fd, size):
+        """Read from a descriptor's position, moving it on."""
+        self._operation("fs_read", fd, size)
+        handle = self._handle(fd, "read")
+        data = handle[0].content[handle[2] : handle[2] + size]
+        handle[2] += len(data)
+        return data
+
+    # The power-cut model.
+
+    def reboots(self):
+        """Every state a reboot could find now, each a new fake.
+
+        One for each combination of a prefix kept per directory and an
+        outcome per unflushed file, states that come out the same counted
+        once.
+        """
+        nodes = self._nodes()
+        dirs = [node for node in nodes if node.kind == "dir" and node.pending]
+        files = [n for n in nodes if n.kind == "file" and n.content != n.synced]
+        metas = [node for node in nodes if node.meta() != node.synced_meta]
+        found = {}
+        for kept in itertools.product(*(range(len(d.pending) + 1) for d in dirs)):
+            for chosen in itertools.product(
+                *(self._outcomes(f) for f in files),
+                *(self._metas(m) for m in metas),
+            ):
+                rebooted = self._rebuilt(
+                    dict(zip(dirs, kept, strict=True)),
+                    dict(zip(files, chosen[: len(files)], strict=True)),
+                    dict(zip(metas, chosen[len(files) :], strict=True)),
+                )
+                found.setdefault(rebooted.snapshot(), rebooted)
+        return list(found.values())
+
+    def _outcomes(self, node):
+        """What an unflushed file may come back as: its old content, its
+        new content, cut short, or a prefix and then zeros to the new size
+        (see the module's docstring)."""
+        old, new = node.synced, node.content
+        # Content changes in place only by appending (a new file starts
+        # empty), so what was flushed is a prefix, and it stays whole.
+        assert new.startswith(old), "content changed other than by appending"
+        floor = len(old)
+        rest = len(new) - floor
+        if rest <= CUT_LIMIT:
+            cuts = range(floor, len(new))
+        else:
+            cuts = (floor, floor + 1, floor + rest // 2, len(new) - 1)
+        outcomes = [old, new]
+        for cut in cuts:
+            outcomes += [new[:cut], new[:cut] + bytes(len(new) - cut)]
+        return list(dict.fromkeys(outcomes))
+
+    def _metas(self, node):
+        """What an unflushed owner and mode may come back as: the old, the
+        new, or the new owner with the old mode."""
+        old, new = node.synced_meta, node.meta()
+        return list(dict.fromkeys([old, (old[0], *new[1:]), new]))
+
+    def _rebuilt(self, kept, chosen, metas):
+        """A new fake holding one state a reboot could find."""
+        rebooted = FakeFilesystem()
+        copies = {}
+
+        def build(node):
+            if node in copies:
+                return copies[node]
+            meta = metas.get(node, node.synced_meta)
+            copy = Node(node.kind, *meta, synced_meta=meta, target=node.target)
+            copies[node] = copy
+            copy.content = copy.synced = chosen.get(node, node.synced)
+            names = dict(node.disk)
+            for _, effects in node.pending[: kept.get(node, 0)]:
+                apply(names, effects)
+            copy.entries = {name: build(child) for name, child in names.items()}
+            copy.disk = dict(copy.entries)
+            return copy
+
+        rebooted.root = build(self.root)
+        return rebooted
+
+    def _nodes(self):
+        """Every node the running state, the disk or an unflushed
+        operation reaches, in a fixed order."""
+        seen = {}
+        queue = [self.root]
+        while queue:
+            node = queue.pop(0)
+            if node in seen:
+                continue
+            seen[node] = None
+            children = [*node.entries.values(), *node.disk.values()]
+            for _, effects in node.pending:
+                children += [effect[2] for effect in effects if effect[0] == "set"]
+            queue += children
+        return list(seen)
+
+    def _sync(self, node):
+        """Put a node's content, namespace operations and meta on the disk."""
+        node.synced = node.content
+        for _, effects in node.pending:
+            apply(node.disk, effects)
+        node.pending.clear()
+        node.synced_meta = node.meta()
+
+    # Bookkeeping.
+
+    def _operation(self, name, *args):
+        """Count one operation, failing it or cutting the power as set."""
+        index = len(self.operations)
+        self.operations.append((name, *args))
+        if self.cut or index == self.cut_at:
+            self.cut = True
+            raise PowerCut(f"the power was cut at operation {index} ({name})")
+        if index in self.failures:
+            raise self.failures[index]
+
+    def operation_names(self):
+        """The names of the operations tried, in order."""
+        return [operation[0] for operation in self.operations]
+
+    def _new(self, path, node):
+        """Put a new node at ``path`` (which must not exist), unflushed,
+        and as it was created on the disk until it is flushed: root's, with
+        no permissions (a directory 0700), or in a setgid directory with
+        the directory's group (a directory with the setgid bit too)."""
+        parent, name = self._parent(path)
+        if name in parent.entries:
+            raise error(errno.EEXIST, path)
+        mode, uid, gid = CREATED_DIR if node.kind == "dir" else CREATED
+        if parent.mode & SETGID:
+            gid = parent.gid
+            mode |= SETGID if node.kind == "dir" else 0
+        node.synced_meta = (mode, uid, gid)
+        parent.entries[name] = node
+        parent.pending.append((f"create {name}", (("set", name, node),)))
+        return node
+
+    def _open(self, node, how):
+        """Give ``node`` a new descriptor, open for ``how``."""
+        fd = self._next_fd
+        self._next_fd += 1
+        self._handles[fd] = [node, how, 0]
+        return fd
+
+    def _handle(self, fd, how=None):
+        """The open file behind ``fd`` (EBADF unless open, and for ``how``
+        when given)."""
+        handle = self._handles.get(fd)
+        if handle is None or how not in (None, handle[1]):
+            raise error(errno.EBADF, fd)
+        return handle
+
+    def _lookup(self, path):
+        """The node at ``path``, its last component not followed, or None."""
+        if PurePosixPath(path) == PurePosixPath("/"):
+            return self.root
+        parent, name = self._parent(path, missing_ok=True)
+        return None if parent is None else parent.entries.get(name)
+
+    def _link_count(self, node):
+        """How many names the running system gives a file (its link count)."""
+        return sum(
+            child is node
+            for directory in self._nodes()
+            for child in directory.entries.values()
+        )
+
+    def _parent(self, path, missing_ok=False):
+        """The directory holding ``path``, and the last component's name.
+
+        A link at an earlier component is refused (see the module's
+        docstring), never treated as absent.
+        """
+        parts = absolute(path).parts
+        node = self.root
+        for part in parts[1:-1]:
+            node = node.entries.get(part)
+            if node is not None and node.kind == "link":
+                raise NotImplementedError(f"{path}: the fake follows no link ({part})")
+            if node is None or node.kind != "dir":
+                if missing_ok:
+                    return None, None
+                raise error(errno.ENOENT if node is None else errno.ENOTDIR, path)
+        return node, parts[-1]
+
+    # Setting up and looking, for tests: not operations, and on the disk.
+
+    def plant_dir(self, path, mode=0o755, uid=0, gid=0):
+        """Make a directory and any missing parents, all on the disk."""
+        node = self.root
+        for part in absolute(path).parts[1:]:
+            if part not in node.entries:
+                child = Node("dir", mode, uid, gid, synced_meta=(mode, uid, gid))
+                node.entries[part] = node.disk[part] = child
+            node = node.entries[part]
+        return node
+
+    def plant(self, path, content=b"", mode=0o600, uid=0, gid=0):
+        """Put a file there, all on the disk."""
+        path = PurePosixPath(path)
+        node = Node("file", mode, uid, gid, content, content, (mode, uid, gid))
+        parent = self.plant_dir(path.parent)
+        parent.entries[path.name] = parent.disk[path.name] = node
+
+    def plant_link(self, path, target):
+        """Put a symbolic link there, on the disk."""
+        path = PurePosixPath(path)
+        node = Node("link", 0o777, synced_meta=(0o777, 0, 0), target=str(target))
+        parent = self.plant_dir(path.parent)
+        parent.entries[path.name] = parent.disk[path.name] = node
+
+    def grow(self, path, data):
+        """Append to a file as some other program would: no operation."""
+        self._lookup(path).content += data
+
+    def read(self, path):
+        """A file's content as the running system sees it, or None."""
+        node = self._lookup(path)
+        if node is None:
+            return None
+        assert node.kind == "file", f"{path} is a {node.kind}"
+        return node.content
+
+    def names(self, path):
+        """The sorted names in a directory."""
+        return sorted(self._lookup(path).entries)
+
+    def stat(self, path):
+        """(kind, mode, uid, gid) of what is at ``path``, or None."""
+        node = self._lookup(path)
+        return None if node is None else (node.kind, *node.meta())
+
+    def snapshot(self):
+        """The whole tree as the running system sees it, comparable.
+
+        Files are numbered in the order a sorted walk first meets them,
+        so the form also says which names share a file (a hard link).
+        """
+        numbers = {}
+
+        def shape(node):
+            if node.kind == "dir":
+                inside = tuple(
+                    (n, shape(node.entries[n])) for n in sorted(node.entries)
+                )
+                return ("dir", *node.meta(), inside)
+            if node.kind == "link":
+                return ("link", node.target)
+            number = numbers.setdefault(node, len(numbers))
+            return ("file", *node.meta(), node.content, number)
+
+        return shape(self.root)
