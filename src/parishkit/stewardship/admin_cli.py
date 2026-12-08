@@ -3564,6 +3564,8 @@ def _report_specs():
             8,
             options=(_export_status_options,),
             watch=True,
+            # A watch timeout names the export it followed (#807).
+            watch_subject="export_id",
             audit_event=None,
         ),
         CommandSpec(
@@ -3701,6 +3703,7 @@ def _report_specs():
             8,
             options=(_exact_status_options,),
             watch=True,
+            watch_subject="exact_id",
             audit_event=None,
         ),
         CommandSpec(

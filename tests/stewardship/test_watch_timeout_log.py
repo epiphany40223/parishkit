@@ -39,9 +39,9 @@ def test_every_watch_declares_its_subject_or_none():
             option(parser)
         actions = {action.dest: action for action in parser._actions}
         assert actions[spec.watch_subject].type is admin_cli._uuid, spec.name
-    assert {spec.name: spec.watch_subject for spec in watching}[
-        "config request show"
-    ] == ("request_id")
+    assert {spec.name: spec.watch_subject for spec in watching}["export status"] == (
+        "export_id"
+    )
     for spec in admin_cli.COMMANDS:
         assert spec.watch or spec.watch_subject is None, spec.name
 
@@ -56,11 +56,11 @@ def test_the_timeout_line_carries_the_command_and_record(caplog):
         timeout="automation_watch",
         limit_seconds=30,
         elapsed_seconds=31,
-        watched_command="config request show",
+        watched_command="export status",
         subject_id=subject,
     )
     [line] = formatted(caplog)
-    assert line["extra"]["watched_command"] == "config request show"
+    assert line["extra"]["watched_command"] == "export status"
     assert line["extra"]["subject_id"] == str(subject)
     assert (line["extra"]["limit_seconds"], line["extra"]["elapsed_seconds"]) == (
         30,
@@ -74,7 +74,7 @@ def test_the_timeout_line_carries_the_command_and_record(caplog):
         {"timeout": "automation_watch", "watched_command": "schedule show"},
         {"timeout": "automation_watch", "watched_command": "rm -rf /"},
         {"timeout": "automation_watch", "subject_id": "not-a-uuid"},
-        {"timeout": "lease", "watched_command": "config request show"},
+        {"timeout": "lease", "watched_command": "export status"},
         {"subject_id": uuid4()},
     ],
 )
