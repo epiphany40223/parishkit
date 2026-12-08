@@ -116,6 +116,9 @@ def test_pop_navigation_splits_save_and_next_from_the_form():
     assert paging.pop_navigation(form) == ("", False, None)
     form = QueryDict("then=next&next=", mutable=True)
     assert paging.pop_navigation(form) == ("", True, None)
+    # Save follow-up names itself (#2780): the same as no navigation.
+    form = QueryDict(f"then=save&next={following}", mutable=True)
+    assert paging.pop_navigation(form) == ("", False, None)
     for invalid in (
         "then=back",
         "then=next&then=next",

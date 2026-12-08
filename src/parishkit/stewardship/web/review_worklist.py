@@ -690,6 +690,7 @@ def remark_icon(words, row, prefix, *, name):
     the mark in force stays drawn selected beside it, and focus returns to
     that mark once the row is redrawn (the first ``data-row-action`` match).
     """
+    key = uuid4()
     return {
         "action": Action.ENTERED_BY_HAND.value,
         "icon": words.icon,
@@ -706,9 +707,11 @@ def remark_icon(words, row, prefix, *, name):
             {
                 "decide": Action.ENTERED_BY_HAND.value,
                 "version": row["version"],
-                "request_key": uuid4(),
+                "request_key": key,
             }
         ),
+        # Its own key, which the row's Entered by hand form then holds too.
+        "key": key,
         "dialog": f"{prefix}-entered-dialog-{row['id']}",
         "title_one": words.title_one,
         "done": "{name} " + words.done,
@@ -805,6 +808,30 @@ def _decorate(stream, row, roles, prefix, columns, silent=frozenset()):
     ):
         icons.append(remark_icon(remark, row, prefix, name=name))
     row["icons"] = icons
+    # Each decision as a complete form the server draws (AUTO-R-016,
+    # #2780), since pk-admin post runs no page script: the decisions the
+    # shared decision dialog records are the submitters of the row's own
+    # decision form (``decide_form``, review-worklist-row-posts.html),
+    # holding its item, version and key (``post_key``); Edit's and Entered
+    # by hand's own forms hold theirs too (``entered_key``: a remark's own
+    # key while it is offered). The browser's icons still open the dialogs,
+    # whose script posts the same fields.
+    shared = f"{prefix}-decide-dialog"
+    row["decisions"] = [
+        {
+            "decide": icon["decide"],
+            "label": words_for(Action(icon["decide"]), placement.stage).label.format(
+                name=name
+            ),
+        }
+        for icon in icons
+        if icon["active"] and icon.get("dialog") == shared
+    ]
+    row["decide_form"] = f"{prefix}-decide-{row['id']}"
+    row["post_key"] = key
+    row["entered_key"] = next(
+        (icon["key"] for icon in icons if icon.get("remark")), key
+    )
     # A remark is one row at a time: it asks for the row's own fields. The
     # kinds keep BULK's order whatever order the icons are drawn in, so rows
     # offering the same kinds list them alike (ui-v1.js compares the lists).
@@ -1288,6 +1315,19 @@ class DecisionService(Protocol):
 STALE = "{name}: not recorded, changed by someone else."
 
 
+class Recorded(str):
+    """The notice of a decision that stands (``record``): recorded now, or
+    a repeat of the same request key returning the first one's notice.
+
+    The worklist marks its notice line ``data-pk-outcome="saved"``
+    (AUTO-R-018, #2780), since a decision answers in place with 200, which
+    pk-admin's outcome convention would otherwise read as nothing changed.
+    A race's notice is a plain string, so its line stays unmarked.
+    """
+
+    saved = True
+
+
 def record(service, principal, decision):
     """Record ``decision`` through ``service``; the notice the page shows.
 
@@ -1295,7 +1335,7 @@ def record(service, principal, decision):
     state and says so, naming the item when the service can.
     """
     try:
-        return service.decide(principal, decision)
+        return Recorded(service.decide(principal, decision))
     except StaleDecision as error:
         return STALE.format(name=error.name or "A chosen item")
 

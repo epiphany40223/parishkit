@@ -44,10 +44,10 @@ from parishkit.stewardship.responses.models import PublicationConfirmation
 
 from ..backup_keys import proof_code
 from . import test_go_live_cleanup_postgresql as cleanup_tests
+from .admin_cli_helpers.census import approved as census_approved
 from .admin_cli_helpers.go_live import approved
 from .auth_builders import signed_in
 from .credential_builders import keys
-from .test_admin_census_update_cli_postgresql import approved as census_approved
 from .test_admin_generic_postgresql import form, runner
 from .test_backup_key_postgresql import keypair
 from .test_publication_plans_postgresql import owner, ready  # noqa: F401

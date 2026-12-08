@@ -11,7 +11,9 @@
     filters (components/filter-actions.html) right after the last field,
     on its row when it has room;
   - the notice line, the answer to the reader's own last decision, between
-    the filters and the table: one line, reserved while empty so a notice
+    the filters and the table (marked data-pk-outcome="saved" when that
+    decision stands, review_worklist.Recorded, so pk-admin post reads the
+    in-place answer as saved; AUTO-R-018, #2780): one line, reserved while empty so a notice
     never moves the table (UX conventions, "Admin tables", R38 finding 10).
     It also holds the view's own address (worklist.address, hidden
     a[data-page-address]), which ui-v1.js puts in the address bar after
@@ -38,6 +40,11 @@
   answer (answer_page), so nothing reloads; focus returns to the same
   action's icon in the redrawn row (data-row-action).
 
+  Each row's decisions are also a complete form of the row's own, drawn
+  on the server and hidden (review-worklist-row-posts.html; AUTO-R-016,
+  #2780), which only pk-admin post submits; Edit's, Entered by hand's,
+  Add's and the bulk bar's forms hold their decision fields as drawn too.
+
   The table region is a review region (#2174; review pipeline spec,
   "Concurrency", live while open): each row carries its item's key and
   token (data-live-item, data-live-token; web/review_live.py) and the token
@@ -55,7 +62,7 @@
 {% with apply_hint=w.prefix|add:"-filter-hint" %}{% include "stewardship/components/filter-actions.html" with apply_hint=apply_hint %}
 <p class="help" id="{{ apply_hint }}" data-complete-hint="reserve"></p>{% endwith %}
 </form>
-<div id="{{ w.prefix }}-notice" class="action-status worklist-notice" tabindex="-1" data-table-sync>{% if w.address %}<a href="{{ w.address }}" data-page-address hidden></a>{% endif %}{% if notice %}<p data-confirm-announce>{{ notice }}</p>{% endif %}</div>
+<div id="{{ w.prefix }}-notice" class="action-status worklist-notice" tabindex="-1" data-table-sync>{% if w.address %}<a href="{{ w.address }}" data-page-address hidden></a>{% endif %}{% if notice %}<p data-confirm-announce{% if notice.saved %} data-pk-outcome="saved"{% endif %}>{{ notice }}</p>{% endif %}</div>
 <div id="{{ table.anchor }}" class="worklist-table" data-table-region data-live-items="{% if w.live_address %}{{ w.live_address }}{% else %}{{ w.action }}{% endif %}" data-live-view="{{ w.prefix }}-decide" data-live-columns="{{ w.live_columns }}">
 {% include "stewardship/table-navigator.html" with table=table label=w.pages_label %}
 {% if w.selectable %}<div data-select-table data-missing-hint="{% blocktranslate with items=w.items %}Tick {{ items }} on this page to decide them together.{% endblocktranslate %}" data-kind-hint="{% blocktranslate with items=w.items %}Not every ticked row offers that action. Tick {{ items }} at the same stage, or use each row's own icons.{% endblocktranslate %}">{% endif %}
@@ -78,6 +85,7 @@
 {% if w.selectable %}</div>{% endif %}
 {% include "stewardship/table-navigator.html" with table=table label=w.pages_label %}
 {% include "stewardship/components/review-worklist-row-forms.html" with rows=table.rows view_fields=table.view_fields answer_page=w.answer_page %}
+{% include "stewardship/components/review-worklist-row-posts.html" with rows=table.rows view_fields=table.view_fields %}
 </div>
 {% if w.export_template %}{% include w.export_template %}{% endif %}
 {% comment %}The page's shared dialogs, each in its own form carrying the page's view (kept current by every in-place refresh, data-table-sync): one decision dialog every row's icon opens, setting its title and words; the bulk dialog, which the ticked rows' boxes belong to and which names their count; and Add's, with the stream's value editor. Each takes an optional note, which undoing a terminal step requires (data-confirm-choice).{% endcomment %}{% for kind, form_id, dialog_id in w.dialogs %}{% include "stewardship/components/review-worklist-dialog.html" with view_fields=table.view_fields answer_page=w.answer_page %}{% endfor %}{% endwith %}
