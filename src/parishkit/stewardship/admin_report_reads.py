@@ -349,16 +349,6 @@ def _money(amount):
     return amount.canonical if amount is not None else None
 
 
-def _modules(campaign_id):
-    """The campaign's modules (financial, ministry, census)."""
-    from .campaigns.models import Campaign
-
-    campaign = Campaign.objects.select_related("active_configuration").get(
-        pk=campaign_id
-    )
-    return (campaign.active_configuration.values or {}).get("modules", ())
-
-
 # ------------------------------------------------------- participation
 
 
