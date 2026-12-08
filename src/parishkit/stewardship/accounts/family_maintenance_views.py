@@ -2,11 +2,14 @@
 
 Reading the page needs a current Administrator. Changing the switch is a POST
 with a CSRF token, a privileged action like others, and is recorded in the
-audit log.
+audit log. Through an automation session the change is a fresh-gated action
+(admin-automation spec, "Fresh-gated actions"): its ``post`` needs ``--yes``
+and records the fresh-gate event and notice, as the retired ``portal
+maintenance set`` command did (#2780).
 """
 
 from django.core import signing
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -21,6 +24,7 @@ from .admin_editing import error_response, principal
 from .authentication import runtime
 from .limiting import LimiterUnavailable
 from .runtime_models import SystemConfiguration
+from .sessions import sign_in_instant
 from .setup_views import _closed
 
 
@@ -75,11 +79,17 @@ def family_portal(request):
                     family_maintenance.clean_message(message)
                 except ValueError as error:
                     return _page(request, message=message, error=str(error))
-            family_maintenance.set_closed(
-                actor,
-                closed=action == "close",
-                message=message,
-            )
+            with transaction.atomic():
+                # A privileged action: an automation session's post needs
+                # --yes, and its fresh-gate event and notice are recorded
+                # here, rolled back with a refused change (AlreadySet). A
+                # person's post records nothing more.
+                sign_in_instant(request)
+                family_maintenance.set_closed(
+                    actor,
+                    closed=action == "close",
+                    message=message,
+                )
             response = HttpResponseRedirect(reverse("admin:family_portal"))
             response["Cache-Control"] = "no-store"
             return response
