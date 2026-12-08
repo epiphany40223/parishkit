@@ -358,7 +358,12 @@ def test_date_change_review_takes_send_times_in_the_browser_zone(auth_service, g
     browser, _ = signed_in()
     page = browser.get(f"{path}?end_date=2054-10-28").content.decode()
     assert "data-schedule-zoned" in page
-    assert '<input type="hidden" name="zone" value="" data-browser-zone>' in page
+    # Drawn with the campaign's zone, the one the saved times are drawn in,
+    # which the page script replaces with the browser's (#2780).
+    assert (
+        '<input type="hidden" name="zone" value="America/New_York" data-browser-zone>'
+        in page
+    )
     assert 'data-schedule-local="2054-10-01T13:00:00+00:00"' in page
     assert 'data-schedule-local="2054-10-25T13:00:00+00:00"' in page
     assert "data-zone-missing" in page and "data-browser-zone-note" in page

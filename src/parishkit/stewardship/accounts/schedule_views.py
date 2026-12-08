@@ -253,6 +253,12 @@ def _page(request, campaign, window, schedules, digest, *, editable, status=200)
             "schedule_rows": rows,
             "base_digest": digest,
             "editable": editable,
+            # The zone field as the server draws it (#2780): the zone the
+            # saved send times are drawn in, the campaign's, or on a refused
+            # page the zone posted. The page script replaces it with the
+            # browser's, so the command line's post sends a matching zone.
+            "zone": (request.POST.get("zone") if request.method == "POST" else None)
+            or campaign.active_configuration.values["timezone"],
             "templates_url": reverse("admin:content_catalog"),
             # Proposed dates arrive in the query string from campaign
             # settings, but POSTs with a query string are refused, so the

@@ -645,8 +645,10 @@ def test_delete_review_draws_its_sends_with_the_schedule_preview(
         browser.get(f"/admin/campaign/schedules/{reminder.pk}/").content.decode()
     )
     delete_form = page[page.index('id="schedule-delete-form"') :]
+    # Drawn with the campaign's zone, which the page script replaces with
+    # the browser's; the command line's post sends it as drawn (#2780).
     assert (
-        '<input type="hidden" name="zone" value="" data-browser-zone>'
+        '<input type="hidden" name="zone" value="America/New_York" data-browser-zone>'
         in (delete_form[: delete_form.index("</form>")])
     )
     review = post(
