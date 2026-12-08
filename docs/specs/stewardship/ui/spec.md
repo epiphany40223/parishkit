@@ -90,12 +90,13 @@ audiences under [help](#help).
 
 ## Shells
 
-- **Admin:** a sidebar, as
-  [Sync's shell](../../sync/ui/spec.md#syncs-layer), plus Find a Family at
-  its top, to-review counts beside the review entries, and Help, Appearance
-  and the account at its foot. Below 60rem it is a drawer behind a menu
-  button. A page's heading and its Help control share one line, with the
-  page's data line beneath.
+- **Admin:** the family's shared sidebar shell
+  ([the shell](../../ui-conventions/spec.md#the-shell),
+  [UI-R-007](../../ui-conventions/spec.md#pages-and-navigation)), with
+  Stewardship's own parts: Find a Family at its top, to-review counts beside
+  the review entries, and Help and the person's role in the sidebar's foot.
+  A page's heading and its Help control share one line, with the page's
+  data line beneath.
 - **Family:** a header with the parish's identity, the step bar, and a
   sticky bar with Back and the filled primary button. It has no sidebar and
   no account.

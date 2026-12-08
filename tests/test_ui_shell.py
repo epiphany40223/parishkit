@@ -1,10 +1,11 @@
 """The shared sidebar shell (#2627, UI-R-007), checked as text: its script,
 its stylesheet, its markup contract (the checker is
 tests/shared_ui/contract.py, which products reuse), and how the products
-load it (Sync since step 2, with no copy of its own left). Its behaviour is
-checked in the
-browser (tests/shared_ui/shell.py, which both products' browser jobs run,
-and Sync's own pages in tests/sync/browser).
+load it (Sync since step 2, with no copy of its own left; Stewardship's
+Admin base since step 3). Its behaviour is checked in the browser
+(tests/shared_ui/shell.py, which both products' browser jobs run, Sync's
+own pages in tests/sync/browser, and Stewardship's Admin page in
+tests/stewardship/browser).
 """
 
 import re
@@ -311,12 +312,12 @@ def test_a_skip_link_after_the_shell_is_named():
     assert "the skip link is not before the shell" in contract_problems(moved)
 
 
-def test_sync_loads_it_and_stewardship_not_yet():
-    """Sync loads the shell as "The shell" says: sync.css imports the family
-    layer, its light values, shell.css and the menu groups' nav-groups.css,
-    before any rule of its own, and the base template loads shell.js with
-    defer, before sync.js, in the markup contract. Stewardship does not load
-    it until step 3 of #2627, which changes this."""
+def test_sync_loads_it():
+    """Sync loads the shell as "The shell" says (step 2 of #2627): sync.css
+    imports the family layer, its light values, shell.css and the menu
+    groups' nav-groups.css, before any rule of its own, and the base
+    template loads shell.js with defer, before sync.js, in the markup
+    contract."""
     sheet = code(SYNC_SHEET.read_text(encoding="utf-8")).strip()
     # The imports lead the sheet, before any rule, in this order.
     leading = re.match(r"(?:\s*@import[^;]*;)*", sheet)[0]
@@ -347,12 +348,35 @@ def test_sync_loads_it_and_stewardship_not_yet():
     ]
     assert linking == ["base.html"]
 
-    files = [
-        path
-        for path in sorted(PRODUCTS["stewardship"].rglob("*"))
-        if path.suffix in (".html", ".css", ".js", ".py") and path.is_file()
+
+def test_stewardship_loads_it():
+    """Stewardship's Admin base loads the shell as "The shell" says (step 3
+    of #2627): shell.css linked after the family layer and before
+    Stewardship's sheets, shell.js with defer, and the markup contract's
+    hooks; no other Stewardship file links it, and its own drawer script is
+    gone (tests/stewardship/test_converted_pages.py checks the rendered
+    page)."""
+    templates = PRODUCTS["stewardship"] / "accounts/templates/stewardship"
+    base = (templates / "admin-page.html").read_text(encoding="utf-8")
+    links = re.findall(r"rel=\"stylesheet\" href=\"{% static '([^']+)' %}\"", base)
+    assert links == [
+        "parishkit/parishkit.css",
+        "parishkit/fallback-light.css",
+        "parishkit/shell.css",
+        "stewardship/stewardship-accent.css",
+        "stewardship/stewardship-admin.css",
     ]
-    assert len(files) > 50
-    for name in ("parishkit/shell.", "pk-skip-link"):
-        stale = [p.name for p in files if name in p.read_text(encoding="utf-8")]
-        assert stale == [], name
+    assert base.count("<script src=\"{% static 'parishkit/shell.js' %}\" defer>") == 1
+    for name in ('class="pk-skip-link" href="#main" data-skip-link', "data-shell>"):
+        assert base.count(name) == 1, name
+    shell = (templates / "admin-shell.html").read_text(encoding="utf-8")
+    assert shell.count("data-nav-toggle aria-expanded=False") == 1
+    linking = [
+        path.name
+        for path in sorted(PRODUCTS["stewardship"].rglob("*"))
+        if path.suffix in (".html", ".css", ".js", ".py")
+        and path.is_file()
+        and "{% static 'parishkit/shell." in path.read_text(encoding="utf-8")
+    ]
+    assert linking == ["admin-page.html"]
+    assert not list(PRODUCTS["stewardship"].rglob("admin-shell.js"))

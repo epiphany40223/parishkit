@@ -649,8 +649,12 @@ and behaviour, with a few fixes (a long name with no break wraps, the
 current entry includes `aria-current="true"`, and the narrow query is
 `(max-width: 59.99rem)`). Sync adopted it in step 2 of
 [#2627](https://github.com/epiphany40223/parishkit/issues/2627), dropping
-its own copy, and Stewardship adopts it in step 3; until then
-Stewardship's own shell stands and its UI spec describes it.
+its own copy. In step 3 only Stewardship's new Admin base,
+`admin-page.html`, adopted it, linking `shell.css` after the family layer
+and its fallback and before Stewardship's sheets, which keep only
+Stewardship's own parts. No page is on that base yet: every Admin page
+keeps the classic header until it converts
+([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
 
 **What it holds.** A 15rem sidebar with, in order: the brand (the parish
 logo or initials, the parish name and the product beneath), the
