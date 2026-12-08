@@ -210,9 +210,9 @@ def name_unavailable(form, slot):
 def current_images(campaign):
     """The campaign's current image rows, keyed by slot.
 
-    Campaign images draws these and ``pk-admin artwork show`` prints them.
-    The configuration names assets by plain id, not foreign key, so a slot
-    whose asset row is missing is simply absent.
+    Campaign images draws these. The configuration names assets by plain
+    id, not foreign key, so a slot whose asset row is missing is simply
+    absent.
     """
     current = campaign.active_configuration.values.get("artwork", {}).get("images", {})
     assets = {
@@ -439,8 +439,8 @@ def _review(request, service, actor, configuration, campaign, change):
 def review_removal(service, actor, configuration, campaign, slot):
     """The signed preview of removing ``slot``'s image, as Apply posts it.
 
-    Request-free, so the page's review and ``pk-admin artwork
-    remove-preview`` share it. A slot with no image to remove raises
+    Request-free (``pk-admin artwork remove-preview`` shared it until #2780
+    retired it). A slot with no image to remove raises
     ``LookupError``; a base that is no longer the applied one raises
     ``StaleRecordError`` and a resulting document the configuration refuses
     ``ConfigError`` (``_check_candidate``). A slot whose upload is

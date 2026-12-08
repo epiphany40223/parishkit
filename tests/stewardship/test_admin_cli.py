@@ -44,21 +44,9 @@ def test_the_catalog_lists_every_command_with_its_flags():
     entries = {entry["name"]: entry for entry in admin_cli.catalog()}
     assert set(entries) == {spec.name for spec in admin_cli.COMMANDS}
     session = {"login start", "login wait", "logout", "whoami", "sessions", "commands"}
-    # The schedule, configuration request, Family portal, Campaign settings,
-    # Create the campaign and Share options commands are retired (#2780).
-    configuration = {
-        "content list",
-        "content show",
-        "content history",
-        "content preview",
-        "content confirm",
-        "artwork show",
-        "artwork remove-preview",
-        "artwork remove",
-        "workgroup show",
-        "workgroup preview",
-        "workgroup confirm",
-    }
+    # The configuration commands (schedule, configuration request, Family
+    # portal, Campaign settings, Create the campaign, Share options, Pages and
+    # emails, No-reminders WorkGroup and Campaign images) are retired (#2780).
     reports = {
         "logs list",
         "logs export",
@@ -135,20 +123,12 @@ def test_the_catalog_lists_every_command_with_its_flags():
     }
     # Past campaigns' archive import (#1018), listed with the reports.
     reports |= {"history list", "history preview", "history confirm", "history remove"}
-    assert set(entries) == session | configuration | reports | users
+    assert set(entries) == session | reports | users
     for entry in entries.values():
         names = {option["name"] for option in entry["options"]}
         assert {"--config", "--session-stdin"} <= names
         name = entry["name"]
-        assert entry["pr"] == (
-            2
-            if name in session
-            else 10
-            if name in configuration
-            else 8
-            if name in reports
-            else 11
-        )
+        assert entry["pr"] == (2 if name in session else 8 if name in reports else 11)
         # Only the code and financial exports and the other privileged
         # actions below need a recent sign-in on their pages.
         assert entry["fresh_gated"] == (
@@ -489,8 +469,6 @@ def test_every_state_change_has_a_registered_described_event():
         if (entry["audit_event"] or "").startswith("admin_cmd_")
     ]
     assert events == [
-        "admin_cmd_content_confirm",
-        "admin_cmd_workgroup_confirm",
         "admin_cmd_export_create",
         # The Campaign comparison's download (#1018, slice 6).
         "admin_cmd_export_comparison",
@@ -520,7 +498,6 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_history_preview",
         "admin_cmd_history_confirm",
         "admin_cmd_history_remove",
-        "admin_cmd_artwork_remove",
         # The roster tick and information follow-up (PR 11b).
         "admin_cmd_followup_roster_entered",
         "admin_cmd_followup_roster_bulk",
@@ -575,6 +552,10 @@ RETIRED_EVENTS = (
     "admin_cmd_campaign_confirm",
     "admin_cmd_campaign_create",
     "admin_cmd_campaign_shares_confirm",
+    # Pages and emails, the No-reminders WorkGroup and Campaign images.
+    "admin_cmd_content_confirm",
+    "admin_cmd_workgroup_confirm",
+    "admin_cmd_artwork_remove",
 )
 
 
@@ -1436,7 +1417,6 @@ def pre_setup_imports():
         "catalog",
         "command_event_type",
         # The command specifications are built when the module is imported.
-        "_file_specs",
         "_report_specs",
     ):
         # Only the function's own direct imports: nested blocks run later.

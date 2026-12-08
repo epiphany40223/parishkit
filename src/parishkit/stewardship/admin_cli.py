@@ -39,20 +39,16 @@ The session commands (``login start``, ``login wait``, ``logout``,
 ``whoami``, ``sessions`` and ``commands``) came first (PR 2). The Home,
 go-live, Testing send, refresh, Background work, mail queue, mail control,
 Sent mail, mail halt, Report emails, schedule, configuration request,
-Family portal maintenance, Campaign settings, Create the campaign and Share
-options commands were retired by #2780 in favour of ``pk-admin
-get``/``post`` on their pages.
+Family portal maintenance, Campaign settings, Create the campaign, Share
+options, Pages and emails, No-reminders WorkGroup and Campaign images
+commands were retired by #2780 in favour of ``pk-admin get``/``post`` on
+their pages.
 ``logs list`` and ``logs
 export`` (PR 8a, in ``admin_reports``), the export lifecycle (PR 8b, in
 ``admin_exports``), the aggregate report reads (PR 8c, in
 ``admin_report_reads``), the Family-level exports (PR 8e, in
 ``admin_family_exports``), ``report source-form`` (in ``admin_source_form``),
-``report data-to-fix`` (in ``admin_data_to_fix``),
-``content list``, ``content show``, ``content history``, ``content preview``
-and ``content confirm`` (PR 10, in
-``admin_content``; their ``--edit`` mode, #1873, is the content editor's
-Review and Apply, reading its fields from standard input after the
-preamble) follow. A
+and ``report data-to-fix`` (in ``admin_data_to_fix``) follow. A
 command that streams a file (``logs export``, ``export census``,
 ``export limitations``, ``export roster``, ``export pledges``, ``followup
 export`` and ``export download --stream``) writes the file's bytes, and nothing else,
@@ -64,11 +60,6 @@ is ``export roster`` (in ``admin_roster_export``), and ``report census`` (in
 ``admin_census``) the Census changes list (#463), whose download is
 ``export census`` (in ``admin_census_export``). ``export limitations``
 (in ``admin_limitations_export``) is the Limitations report's download.
-``artwork show``,
-``artwork remove-preview`` and ``artwork remove`` (PR 10, in
-``admin_artwork``) read Campaign images and remove one of them.
-``workgroup show``, ``workgroup preview`` and ``workgroup confirm`` (PR 10,
-in ``admin_workgroup``) read and change the No-reminders WorkGroup.
 ``followup list``, ``followup show``, ``followup update`` and ``followup
 bulk`` (PR 11a, in ``admin_followup``) read and record Ministry follow-up.
 ``followup roster-entered`` and ``followup roster-bulk`` (PR 11b, in
@@ -790,14 +781,13 @@ def confirm(context, summary, *, typed="yes"):
     emit(Event.TASK_STARTED, confirmation="prompt")
 
 
-def _input(value, context, limit, *, strip=True):
+def _input(value, context, limit):
     """An option's value, or for ``-`` the rest of standard input.
 
     The preamble was already read; the wrapper forwards what follows it only
     for a ``-`` input. More than ``limit`` bytes, or text that is not UTF-8,
     is invalid input (exit 1), never echoed. Surrounding whitespace is
-    trimmed unless ``strip`` is false, for input whose every character
-    counts (``content preview --html -``, which must answer as the page).
+    trimmed.
     """
     if value != "-":
         return value
@@ -808,7 +798,7 @@ def _input(value, context, limit, *, strip=True):
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise ValueError("The input is not UTF-8.") from None
-    return text.strip() if strip else text
+    return text.strip()
 
 
 def _role_first(context, runtime, capability=None):
@@ -844,165 +834,6 @@ def _request_key(args, context):
             flush=True,
         )
     return key
-
-
-def content_list(args, preamble, runtime, context):
-    """The Pages and emails page's list for the current campaign (PR 10)."""
-    from .admin_content import read_content_list
-
-    return read_content_list(context["caller"], runtime)
-
-
-def content_show(args, preamble, runtime, context):
-    """The content editor as it opens: one page's or email's text (PR 10)."""
-    from .admin_content import read_content_show
-
-    return read_content_show(
-        context["caller"],
-        runtime,
-        args.kind,
-        args.slot,
-        args.revision,
-        args.default,
-    )
-
-
-def content_preview(args, preamble, runtime, context):
-    """Build an editor change or a Pages and emails Delete, or preview typed
-    HTML's plain text (PR 10, #1873).
-
-    ``--edit`` and ``--delete`` (repeatable) need ``--expected-version``,
-    ``--edit`` also ``-`` for its fields, and ``--html`` takes neither
-    (``main`` checks each before admission). The role is checked first
-    (#1341), before any input is read.
-    """
-    from .admin_content import (
-        admit_preview,
-        plain_text_preview,
-        preview_deletion,
-        preview_edit,
-    )
-    from .web.content import MAX_TEXT_BYTES
-
-    change = args.delete is not None or args.edit is not None
-    actor = admit_preview(context["caller"], runtime, change=change)
-    if args.edit is not None:
-        kind, slot = args.edit
-        return preview_edit(
-            context["caller"],
-            runtime,
-            actor,
-            kind,
-            slot,
-            args.revision,
-            # The editor's two long fields and the subject fit, even with
-            # every character escaped in JSON (up to twelve bytes, for a
-            # surrogate pair); the page's own form then checks each field's
-            # limit in its own words.
-            _input(args.fields, context, 24 * MAX_TEXT_BYTES),
-            expected_version=args.expected_version,
-        )
-    if args.delete is None:
-        # Unstripped: the page converts the posted HTML exactly as typed.
-        return plain_text_preview(
-            _input(args.html, context, MAX_TEXT_BYTES, strip=False)
-        )
-    return preview_deletion(
-        context["caller"],
-        runtime,
-        actor,
-        args.delete,
-        expected_version=args.expected_version,
-    )
-
-
-def content_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed editor change (``--edit``, #1873) or a built Pages
-    and emails Delete as a configuration request (PR 10).
-
-    The role is checked first (#1341), before the token is read.
-    """
-    from .admin_changes import TOKEN_LIMIT, _admit_change
-    from .admin_content import confirm_content
-
-    actor = _admit_change(context["caller"], runtime)
-    return confirm_content(
-        context["caller"],
-        runtime,
-        actor,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-        edit=None if args.edit is None else (*args.edit, args.revision),
-    )
-
-
-def content_history(args, preamble, runtime, context):
-    """The Content history page, and one revision's sample (PR 10)."""
-    from .admin_content import read_content_history
-
-    return read_content_history(context["caller"], runtime, args.revision)
-
-
-def workgroup_show(args, preamble, runtime, context):
-    """The current campaign's No-reminders WorkGroup (PR 10)."""
-    from .admin_workgroup import read_workgroup
-
-    return read_workgroup(context["caller"], runtime)
-
-
-def workgroup_preview(args, preamble, runtime, context):
-    """Review a change to the No-reminders WorkGroup (PR 10)."""
-    from .admin_workgroup import preview_workgroup
-
-    return preview_workgroup(
-        context["caller"],
-        runtime,
-        name=None if args.clear else args.name,
-        expected_version=args.expected_version,
-    )
-
-
-def workgroup_confirm(args, preamble, runtime, context):
-    """Confirm a reviewed No-reminders WorkGroup change as a request (PR 10)."""
-    from .admin_changes import TOKEN_LIMIT
-    from .admin_workgroup import confirm_workgroup
-
-    return confirm_workgroup(
-        context["caller"],
-        runtime,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
-
-
-def artwork_show(args, preamble, runtime, context):
-    """The current campaign's images, as Campaign images draws them (PR 10)."""
-    from .admin_artwork import read_artwork
-
-    return read_artwork(context["caller"], runtime)
-
-
-def artwork_remove_preview(args, preamble, runtime, context):
-    """Review removing one Campaign image (PR 10)."""
-    from .admin_artwork import preview_removal
-
-    return preview_removal(
-        context["caller"], runtime, args.slot, expected_version=args.expected_version
-    )
-
-
-def artwork_remove(args, preamble, runtime, context):
-    """Remove one Campaign image as a reviewed configuration request (PR 10)."""
-    from .admin_artwork import remove_image
-    from .admin_changes import TOKEN_LIMIT
-
-    return remove_image(
-        context["caller"],
-        runtime,
-        args.slot,
-        token=_input(args.token, context, TOKEN_LIMIT),
-        context=context,
-    )
 
 
 def history_list(args, preamble, runtime, context):
@@ -1858,116 +1689,6 @@ def _history_remove_options(parser):
     )
 
 
-def _content_show_options(parser):
-    """Options of ``content show``: the page or email, as ``content list``
-    names it, and the editor's "start from the default text"."""
-    parser.add_argument("kind", choices=("page", "email"), metavar="KIND")
-    parser.add_argument("slot", metavar="SLOT", help="a content list slot")
-    parser.add_argument(
-        "--revision",
-        type=_uuid,
-        help="one email of the mail type, by its content list id",
-    )
-    parser.add_argument(
-        "--default",
-        action="store_true",
-        help="print the slot's default text instead; nothing changes",
-    )
-
-
-def _content_edit_options(parser, mode):
-    """``--edit KIND SLOT`` (in ``mode``, a group or the parser) and
-    ``--revision``: the editor's page or email, as ``content show`` names it."""
-    mode.add_argument(
-        "--edit",
-        nargs=2,
-        metavar=("KIND", "SLOT"),
-        help="the content editor's page or email (page or email, and its slot)",
-    )
-    parser.add_argument(
-        "--revision",
-        type=_uuid,
-        help="with --edit: one email of the mail type, by its content list id",
-    )
-
-
-def _content_preview_options(parser):
-    """Options of ``content preview``: an editor change and its fields, the
-    emails to delete, or HTML to preview."""
-    mode = parser.add_mutually_exclusive_group(required=True)
-    _content_edit_options(parser, mode)
-    mode.add_argument(
-        "--delete",
-        action="append",
-        type=_uuid,
-        metavar="ID",
-        help="an email to delete, by its content list revision id (repeatable)",
-    )
-    mode.add_argument(
-        "--html",
-        help="HTML to preview as the editor's plain text, or - for standard input",
-    )
-    parser.add_argument(
-        "--expected-version",
-        type=_digest,
-        help="the version content list printed (with --edit or --delete)",
-    )
-    parser.add_argument(
-        "fields",
-        nargs="?",
-        choices=("-",),
-        metavar="-",
-        help="with --edit: read the fields as one JSON object from standard input",
-    )
-
-
-def _content_confirm_options(parser):
-    """Options of ``content confirm``: the editor's page or email, for its
-    review's Apply, and the preview's token."""
-    _content_edit_options(parser, parser)
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from content preview, or - for standard input",
-    )
-
-
-def _content_history_options(parser):
-    """Options of ``content history``: one retained revision's sample."""
-    parser.add_argument(
-        "--revision",
-        type=_uuid,
-        help="a retained page or email, by its entries id: print its sample",
-    )
-
-
-# Campaign images' slots, in the page's order. Spelled out because the parser
-# is built before Django is set up; a test keeps it equal to
-# ``campaigns.configuration.ARTWORK_SLOTS``.
-ARTWORK_SLOTS = ("banner", "welcome", "member", "financial", "closing")
-
-
-def _artwork_remove_preview_options(parser):
-    """Options of ``artwork remove-preview``: the slot and the version."""
-    parser.add_argument("slot", choices=ARTWORK_SLOTS, metavar="SLOT")
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version artwork show printed",
-    )
-
-
-def _artwork_remove_options(parser):
-    """Options of ``artwork remove``: the slot and the preview's token."""
-    parser.add_argument("slot", choices=ARTWORK_SLOTS, metavar="SLOT")
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from artwork remove-preview, or - for standard input",
-    )
-
-
 def _version(value):
     """A record version: a positive integer."""
     if not value.isdecimal() or not 1 <= int(value) <= 2**63 - 1:
@@ -2615,34 +2336,6 @@ def _sessions_options(parser):
     )
 
 
-def _workgroup_preview_options(parser):
-    """Options of ``workgroup preview``: the new name or --clear, and the version."""
-    choice = parser.add_mutually_exclusive_group(required=True)
-    choice.add_argument(
-        "--name", help="the ParishSoft Family WorkGroup's name, as ParishSoft shows it"
-    )
-    choice.add_argument(
-        "--clear",
-        action="store_true",
-        help="name no WorkGroup: every campaign Family gets the Reminders",
-    )
-    parser.add_argument(
-        "--expected-version",
-        required=True,
-        type=_digest,
-        help="the version workgroup show printed",
-    )
-
-
-def _workgroup_confirm_options(parser):
-    """Options of ``workgroup confirm``: the preview's token."""
-    parser.add_argument(
-        "--token",
-        required=True,
-        help="preview.token from workgroup preview, or - for standard input",
-    )
-
-
 def _wait_options(parser):
     """Options of ``login wait``."""
     parser.add_argument("--name", help="the session file's name (wrapper only)")
@@ -2724,181 +2417,6 @@ COMMANDS = (
         2,
     ),
 )
-
-
-def _file_specs():
-    """The content reads and changes (``admin_content``).
-
-    The content reads are the Pages and emails, content editor and Content
-    history pages' reads; any session runs them and they record nothing, as
-    the pages' GETs record nothing.
-    """
-    from .admin_content import (
-        ContentConfirm,
-        ContentHistory,
-        ContentList,
-        ContentPreview,
-        ContentShow,
-    )
-
-    return (
-        CommandSpec(
-            "content list",
-            "List the current campaign's pages and emails and their state.",
-            content_list,
-            "read_only",
-            False,
-            ContentList.field_names(),
-            10,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "content show",
-            "Show one page's or email's text as the content editor opens it.",
-            content_show,
-            "read_only",
-            False,
-            ContentShow.field_names(),
-            10,
-            options=(_content_show_options,),
-            audit_event=None,
-        ),
-        CommandSpec(
-            "content history",
-            "List the current campaign's retained pages and emails.",
-            content_history,
-            "read_only",
-            False,
-            ContentHistory.field_names(),
-            10,
-            options=(_content_history_options,),
-            audit_event=None,
-        ),
-        # The editor's Preview changes and its review's Apply (#1873) and
-        # the email tables' Delete, each split into a preview and a confirm,
-        # and the editors' plain-text preview. Full scope, as the Delete
-        # post records activity; neither is privileged, and the reviewed
-        # token stands in for the dialog, so neither prompts.
-        CommandSpec(
-            "content preview",
-            "Review an editor change or a delete of unused emails, or preview "
-            "HTML as plain text.",
-            content_preview,
-            "full",
-            False,
-            ContentPreview.field_names(),
-            10,
-            options=(_content_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "content confirm",
-            "Apply a reviewed editor change or a built delete of unused emails.",
-            content_confirm,
-            "full",
-            True,
-            ContentConfirm.field_names(),
-            10,
-            options=(_content_confirm_options,),
-        ),
-    )
-
-
-def _workgroup_specs():
-    """The No-reminders WorkGroup page (PR 10, ``admin_workgroup``).
-
-    Like ``parish show``, any session runs ``workgroup show`` and it records
-    nothing, as the page's GET records nothing. The page's Review and Apply
-    are ``workgroup preview`` and ``workgroup confirm``, as ``parish
-    preview`` and ``parish confirm``: full scope, as the page's posts record
-    activity; neither is privileged nor prompts, as its Apply is the
-    reviewed token.
-    """
-    from .admin_workgroup import WorkGroupConfirm, WorkGroupPreview, WorkGroupShow
-
-    return (
-        CommandSpec(
-            "workgroup show",
-            "Show the current campaign's No-reminders WorkGroup.",
-            workgroup_show,
-            "read_only",
-            False,
-            WorkGroupShow.field_names(),
-            10,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "workgroup preview",
-            "Review a change to the No-reminders WorkGroup.",
-            workgroup_preview,
-            "full",
-            False,
-            WorkGroupPreview.field_names(),
-            10,
-            options=(_workgroup_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "workgroup confirm",
-            "Confirm a reviewed change to the No-reminders WorkGroup.",
-            workgroup_confirm,
-            "full",
-            True,
-            WorkGroupConfirm.field_names(),
-            10,
-            options=(_workgroup_confirm_options,),
-        ),
-    )
-
-
-def _artwork_specs():
-    """The Campaign images page's read and removal (PR 10, ``admin_artwork``).
-
-    Like ``branding show``, any session runs ``artwork show`` and it records
-    nothing, as the page's GET records nothing. Remove this image and its
-    Apply are ``artwork remove-preview`` and ``artwork remove``, as ``parish
-    preview`` and ``parish confirm``: full scope, as the page's requests
-    record activity; neither is privileged nor prompts, as its Apply is the
-    reviewed token.
-    """
-    from .admin_artwork import ArtworkRemove, ArtworkRemovePreview, ArtworkShow
-
-    return (
-        CommandSpec(
-            "artwork show",
-            "Show the current campaign's banner and page icons.",
-            artwork_show,
-            "read_only",
-            False,
-            ArtworkShow.field_names(),
-            10,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "artwork remove-preview",
-            "Review removing one of the current campaign's images.",
-            artwork_remove_preview,
-            "full",
-            False,
-            ArtworkRemovePreview.field_names(),
-            10,
-            options=(_artwork_remove_preview_options,),
-            expected_version=True,
-            audit_event=None,
-        ),
-        CommandSpec(
-            "artwork remove",
-            "Remove one of the current campaign's images, as reviewed.",
-            artwork_remove,
-            "full",
-            True,
-            ArtworkRemove.field_names(),
-            10,
-            options=(_artwork_remove_options,),
-        ),
-    )
 
 
 def _history_specs():
@@ -4789,12 +4307,9 @@ def _census_update_specs():
 
 COMMANDS = (
     COMMANDS
-    + _file_specs()
-    + _workgroup_specs()
     + _report_specs()
     + _followup_specs()
     + _history_specs()
-    + _artwork_specs()
     + _followup_more_specs()
     + _followup_export_specs()
     + _worklist_specs()
@@ -4824,7 +4339,7 @@ def build_parser():
         description="Admin commands acting as an approved Administrator.",
     )
     # Each group of words before a command's last (an area such as
-    # ``content``, or ``export exact``) is a parser of its own, with its
+    # ``export``, or ``export exact``) is a parser of its own, with its
     # own subparsers, created the first time a command names it.
     groups = {(): parser.add_subparsers(dest="area", parser_class=_Parser)}
     for spec in COMMANDS:
@@ -5556,29 +5071,6 @@ def streaming_command(argv):
     return any(spec.streams and named(spec.name.split()) for spec in COMMANDS)
 
 
-def _check_content_usage(args):
-    """The content verbs' option rules argparse cannot say (#1873).
-
-    An editor change (``--edit``) and a Delete are built against a version;
-    the plain-text preview reads no configuration, so it takes none. Only
-    an editor change reads its fields (``-``), and only it names a
-    ``--revision``; its kind is ``page`` or ``email``.
-    """
-    if args.edit is None:
-        if args.revision is not None:
-            raise UsageError("--revision goes with --edit.")
-    elif args.edit[0] not in {"page", "email"}:
-        raise UsageError("--edit takes page or email, then the slot.")
-    if args.command_name != "content preview":
-        return
-    if (args.delete is None and args.edit is None) != (args.expected_version is None):
-        raise UsageError(
-            "--expected-version goes with --edit or --delete, and only there."
-        )
-    if (args.edit is None) != (args.fields is None):
-        raise UsageError("--edit reads its fields from standard input (-), alone.")
-
-
 def main(argv=None, *, stdin=None, stdout=None, stderr=None):
     """Console entry for ``pk-stewardship admin``: parse, run, exit with its code."""
     from .observability import configure_logging
@@ -5602,8 +5094,6 @@ def main(argv=None, *, stdin=None, stdout=None, stderr=None):
             raise UsageError("A command is required.")
         if args.command_name == "login wait" and not 1 <= args.timeout <= 600:
             raise UsageError("The timeout is 1 to 600 seconds.")
-        if args.command_name in {"content preview", "content confirm"}:
-            _check_content_usage(args)
         if hasattr(args, "watch"):
             # --timeout belongs to --watch; alone it would silently do nothing.
             if args.watch is None:

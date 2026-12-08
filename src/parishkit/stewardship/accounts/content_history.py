@@ -33,8 +33,8 @@ def retained_content(service, campaign_id, revision_id=None):
     retained page and email: ``id``, ``kind``, ``slot``, the page's
     ``label`` and ``subject``, in the page's order), ``selected`` (the
     chosen revision's record, or None) and ``sample`` (its fictional sample
-    render, or None). The page and ``pk-admin content history`` both read
-    through it, so they cannot drift. An unknown, purged or unretained
+    render, or None). The page reads through it (``pk-admin content
+    history`` did too, until #2780 retired it). An unknown, purged or unretained
     campaign, or an unknown revision, raises ``LookupError``.
     """
     editable_configuration(service)
