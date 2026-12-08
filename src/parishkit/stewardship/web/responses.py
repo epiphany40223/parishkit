@@ -5,6 +5,9 @@ thread. Authentication/session activity and report intent writes precede entry;
 terminal audit writes follow guard closure. Later middleware must not write
 through the response-owned read-only connection.
 No fallback silently converts a guarded response to ASGI or a buffered iterator.
+The one buffered reader is the automation dispatcher (#2779), which reads a
+request it built whole, on its thread and under the guard, as its transport,
+and discards an answer the guard's deadline aborted.
 """
 
 import socket
@@ -14,6 +17,7 @@ from threading import Event, Lock
 from django.conf import settings
 from django.http import StreamingHttpResponse
 
+from parishkit.automation.requests import is_automation_request
 from parishkit.stewardship.campaigns.read_guards import (
     CampaignReadGuard,
     DownloadPool,
@@ -36,7 +40,16 @@ def unavailable():
 
 
 def _socket_abort(request):
-    """Use the server-owned socket, never a header or browser-supplied callback."""
+    """Use the server-owned socket, never a header or browser-supplied callback.
+
+    A request the automation dispatcher built in this process (recognized
+    by its class alone, which no web server creates) has the dispatcher as
+    its transport: its abort makes the dispatcher discard the answer, as
+    shutting the socket stops a browser's (#2779). Every web request still
+    needs its server's socket.
+    """
+    if is_automation_request(request):
+        return request.abort_transport
     channel = request.META.get("gunicorn.socket")
     if not isinstance(channel, socket.socket):
         raise ReadUnavailable("This server cannot enforce guarded response deadlines.")

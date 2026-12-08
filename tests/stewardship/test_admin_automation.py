@@ -258,6 +258,25 @@ def test_a_route_that_reveals_a_secret_is_always_excluded(monkeypatch):
             command.route("index", reading=reading)
 
 
+def test_open_forms_hand_off_is_excluded_as_returning_a_secret():
+    """Open form's hand-off answers with a one-use secret a browser redeems,
+    so it is never read or posted to and ``pages`` lists why (AUTO-R-019;
+    the spec's "Excluded pages")."""
+    from parishkit.automation import cli as shared
+    from parishkit.automation import errors
+
+    adapter = admin_automation.StewardshipAdapter()
+    routes = {route.name: route for route in adapter.routes()}
+    route = routes["family_open_form"]
+    assert route.secret
+    assert route.listing()["excluded"] == "returns a secret or token"
+    command = object.__new__(shared.Command)
+    command.routes = routes
+    for reading in (True, False):
+        with pytest.raises(errors.Excluded):
+            command.route("family_open_form", reading=reading)
+
+
 def test_secret_fields_are_declared_on_real_routes_with_the_pages_limits():
     """The key and the backup key's public key and code take only --secret,
     under the tags and limits the host wrapper's secret_row names (AUTO-R-011;
@@ -339,3 +358,16 @@ def test_a_watch_timeout_names_the_page_and_its_record(monkeypatch):
     assert fields["subject_id"] == record
     assert fields["timeout"] == "automation_watch"
     assert (fields["limit_seconds"], fields["elapsed_seconds"]) == (60, 61)
+
+
+def test_the_command_process_limiter_refuses_every_use_as_an_outage():
+    """No sign-in limiter is assembled for dispatched views: an Admin action
+    that consults one gets ``LimiterUnavailable`` (its 503), never a crash."""
+    from parishkit.stewardship.accounts.limiting import LimiterUnavailable
+
+    limiter = admin_automation._NoLimiter()
+    for use in (lambda: limiter.client, lambda: limiter.counters([])):
+        with pytest.raises(LimiterUnavailable):
+            use()
+    # Python's protocol lookups are not uses: they find nothing, as usual.
+    assert not hasattr(limiter, "__deepcopy__")

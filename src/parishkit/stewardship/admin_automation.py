@@ -132,8 +132,16 @@ EXCLUDED = {
 # Routes whose answer carries a secret or token: always excluded, with no
 # override (AUTO-R-019; the Administrator's decision of 2026-12-06 that
 # credential Reveal is never reachable through automation). No Admin page
-# shows a stored secret today; a route that ever does is named here.
-REVEALS_SECRETS = frozenset()
+# shows a stored secret today, but one answers with a one-use secret (below);
+# any route that ever answers with a secret or token is named here.
+REVEALS_SECRETS = frozenset(
+    {
+        # Open form's hand-off (#529) answers with a one-use secret that a
+        # browser redeems to open the Family form: a browser-only action
+        # whose answer is a secret, so automation never retrieves it.
+        "family_open_form",
+    }
+)
 
 # Personal-data declarations (AUTO-R-013; the spec's "Personal data on the
 # command line"): the routes whose answer shows Family-level personal data
@@ -401,6 +409,29 @@ def _kind(name, pattern, pages, polled):
     return "action"
 
 
+class _NoLimiter:
+    """The sign-in limiter, which the command process does not assemble.
+
+    Any use raises ``LimiterUnavailable``, so an Admin action that consults
+    the limiter (user name suggestions; Open form's hand-off is excluded
+    anyway, as ``REVEALS_SECRETS`` says) answers with its own
+    limiter-outage 503, ``unavailable`` (exit 3), never an unlimited use
+    and never a crash.
+    """
+
+    def __getattr__(self, name):
+        """Refuse every use of the limiter.
+
+        Python's own protocol lookups (``__deepcopy__``, ``hasattr`` of a
+        dunder) still get ``AttributeError``, so only a real use is refused.
+        """
+        from .accounts.limiting import LimiterUnavailable
+
+        if name.startswith("__"):
+            raise AttributeError(name)
+        raise LimiterUnavailable("No sign-in limiter in the command process.")
+
+
 class StewardshipAdapter(SessionAdapter):
     """The Admin portal's side of ``pk-admin pages|get|post|help``."""
 
@@ -565,23 +596,31 @@ class StewardshipAdapter(SessionAdapter):
 
     @staticmethod
     def _install_web_runtime(runtime):
-        """Give the in-process views the web's authority runtime.
+        """Give the in-process views the web's request runtimes.
 
-        The views read ``settings.STEWARDSHIP_AUTH_RUNTIME`` (``runtime()``)
-        and the public origin, which the web's own startup sets. Admin pages
-        never use the sign-in limiter (only the excluded sign-in routes
-        do), so none is assembled here.
+        The views read the authority runtime (``authentication.runtime()``),
+        the Family keys (``family_authentication.runtime()``: the Family
+        directory and a Family's timeline decrypt codes with them, a
+        delivery retry seals with them) and the public origin, which the
+        web's own startup sets; ``runtime_web.install_request_runtimes``
+        installs the first two here as there. The Family keyrings are the
+        running web's, checked against its published receipts
+        (``admin_cli.load_keyrings``: exit 2 when they differ). No sign-in
+        limiter is assembled: the few Admin actions that consult one (user
+        name suggestions; Open form's hand-off is excluded, as
+        ``REVEALS_SECRETS`` says) answer as in a limiter outage
+        (``_NoLimiter``).
         """
         from django.conf import settings
 
-        from .accounts.authentication import AuthRuntime
+        from .runtime_web import FAMILY_RINGS, install_request_runtimes
 
-        if not isinstance(
-            getattr(settings, "STEWARDSHIP_AUTH_RUNTIME", None), AuthRuntime
-        ):
-            settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(
-                runtime.store, None, runtime.setup_complete
-            )
+        install_request_runtimes(
+            runtime.store,
+            _NoLimiter(),
+            runtime.setup_complete,
+            runtime.keyrings(FAMILY_RINGS),
+        )
         if not getattr(settings, "STEWARDSHIP_PUBLIC_ORIGIN", None):
             settings.STEWARDSHIP_PUBLIC_ORIGIN = runtime.public_origin
 
@@ -594,6 +633,13 @@ class StewardshipAdapter(SessionAdapter):
         from .accounts.admin_caller import REQUEST_CALLER
 
         caller = invocation.state["caller"]
+        # The web loads each request's session afresh, unmodified; this
+        # store lives across the invocation's requests, so each starts
+        # unmodified too, and the session middleware saves only a change
+        # this request made. Otherwise every answer saved the session again,
+        # inside a streamed report's read-only transaction too, which
+        # refused it (#2779).
+        caller.session.modified = False
         request.session = caller.session
         setattr(request, REQUEST_CALLER, caller)
         request.automation_correlation = UUID(invocation.correlation_id)

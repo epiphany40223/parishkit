@@ -18,18 +18,23 @@ record it fails on:
   CSRF token element) and no document has a field of that name (AUTO-R-019);
 - a test-data Family's name, email or code in the document of a route
   declared free of personal data (AUTO-R-013);
-- a page that fails with an unexpected error (``internal``) or an unknown
-  outcome, or a route of the set the data no longer reaches and that is
-  not listed as unreached (AUTO-R-002, AUTO-R-008).
+- a page that fails with an unexpected error (``internal``), an unknown
+  outcome or ``unavailable`` (the command assembles the runtimes the
+  web's views read, so no reached page answers 503), or a route of the
+  set the data no longer reaches and that is not listed as unreached
+  (AUTO-R-002, AUTO-R-008).
 
 Personal-data pages are read here as well, so their secrets are checked
 too: the test lifts the refusal of printing them, and checks Family data
-against the real declarations. With this data no reached page draws the
-Family yet: the pages that would (the Family directory, the reports and a
-user's timeline) answer 503 here until the command process assembles
-their runtimes, so the Family check binds as those pages come to render.
-Each reached page is also read with ``--html`` and ``--text`` after the
-posts, and those outputs join the search; in the masked HTML a CSRF token's
+against the real declarations. A positive control shows that check can
+fail: the Family directory, read so, shows every Family fact searched
+for, and under the real declarations it is refused with none of them in
+any output. Read with ``--out`` under the real declarations, the directory
+sends every one of them as the payload alone, which the host wrapper
+writes to an owner-only file (``test_pk_admin`` checks that half), and its
+summary on standard error and every log record name none of them. Each
+reached page is also read with ``--html`` and ``--text`` after the posts,
+and those outputs join the search; in the masked HTML a CSRF token's
 element stays, so there its value must be the mask instead (AUTO-R-005).
 """
 
@@ -127,18 +132,17 @@ SECRET_POSTS = {
 }
 
 # Page and status routes of the admin route set the test data does not
-# reach, each because no reached page links to one of its records. Most
-# are linked from pages that answer 503 here until the command process
-# assembles the Family and download runtimes (#2779's next slices), or
-# need records this campaign does not have yet. A route reached later
-# fails the test until it is removed from this list.
+# reach, each because no reached page links to one of its records: the
+# campaign does not have them. A route reached later fails the test until
+# it is removed from this list.
 UNREACHED = frozenset(
     {
-        # Linked from the Family directory and reports (503 here).
-        "timeline",
+        # Review work's pages exist only while it has work to review, and
+        # the Information and Ministry follow-up queues are empty.
         "review_wizard_page",
         "information_item",
         "ministry_followup_item",
+        # The test-mail Families page closes once the campaign is live.
         "campaign_mail_families",
         # Records the campaign does not have: sent mail, refusals, report
         # emails and their sends, digests, exports and configuration
@@ -153,7 +157,7 @@ UNREACHED = frozenset(
         "daily_digest_snapshot",
         "report_export",
         "configuration_request",
-        # Linked from Hosted files (503 here).
+        # No hosted file is uploaded (uploads come in #2779's next slice).
         "hosted_file_rename",
     }
 )
@@ -228,7 +232,7 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
     settings.SOCIALACCOUNT_PROVIDERS = google_provider_settings(
         {"client_id": "client.apps.example.org", "client_secret": OAUTH_SECRET}
     )
-    run = runner(service, monkeypatch, tmp_path)
+    run = runner(service, monkeypatch, tmp_path, scheduled.ring)
     secret = approved(service, login)
     adapter = admin_automation.StewardshipAdapter()
     routes = {route.name: route for route in adapter.routes()}
@@ -269,6 +273,7 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
     monkeypatch.setattr(cli, "submission", with_secret)
 
     documents = {}
+    codes = {}
     failures = []
 
     def read(name, args):
@@ -276,8 +281,10 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
         argv = ["get", name, *(f"{key}={value}" for key, value in args)]
         code, document, _ = run(*argv, secret=secret)
         documents[(name, args)] = document
+        codes[(name, args)] = code
         error = (document.get("error") or {}).get("code")
-        if error in {"internal", "outcome_unknown"} or code not in {0, 1, 3}:
+        unexpected = {"internal", "outcome_unknown", "unavailable"}
+        if error in unexpected or code not in {0, 1}:
             failures.append((name, args, code, error))
         return document
 
@@ -367,9 +374,13 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
     for name, args in [key for key in documents if len(key) == 2]:
         if routes[name].kind == "page":
             for mode in ("--html", "--text"):
-                run.raw(
+                code, _, err = run.raw(
                     "get", name, *(f"{k}={v}" for k, v in args), mode, secret=secret
                 )
+                # Each renders as its JSON read did, so a render that fails
+                # (and prints its error document instead) cannot quietly
+                # narrow the search.
+                assert code == codes[(name, args)], (name, args, mode, err)
     rendered = run.outputs[mark:]
 
     # The search: every output and every log record.
@@ -405,6 +416,43 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
         if mentions(json.dumps(document, ensure_ascii=False), fact)
     ]
     assert shown == []
+
+    # The positive control: that check can fail. The Family directory, read
+    # with the refusal lifted, shows every fact searched for, so it would
+    # fail were the directory declared free of personal data ...
+    directory = json.dumps(documents[("family_directory", ())], ensure_ascii=False)
+    assert [fact for fact in facts if not mentions(directory, fact)] == []
+    # ... and under the real declarations it is refused before anything is
+    # sent, with none of them in its output.
+    monkeypatch.setattr(admin_automation, "PERSONAL_DATA", declared)
+    code, refused, _ = run("get", "family_directory", secret=secret)
+    assert (code, refused["error"]["code"]) == (2, "personal_data")
+    assert [fact for fact in facts if mentions(run.outputs[-1], fact)] == []
+    # With --out it is read: every fact goes in the payload, the host
+    # wrapper's owner-only file, and none in the summary on standard error,
+    # which names the page and the payload it checks, or in that read's
+    # own log records.
+    logged = len(caplog.records)
+    code, payload, err = run.raw("get", "family_directory", "--out", "-", secret=secret)
+    assert code == 0, err
+    assert [fact for fact in facts if not mentions(payload.decode(), fact)] == []
+    summary = json.loads(err.splitlines()[-1])
+    assert summary["ok"] and summary["page"] == {"name": "family_directory"}
+    assert summary["file"]["size"] == len(payload)
+    assert [fact for fact in facts if mentions(err, fact)] == []
+    assert len(caplog.records) > logged
+    # No log record of the whole run names a Family fact, the reads that
+    # printed them included (AUTO-R-013, AUTO-R-020).
+    records = [record.getMessage() + repr(vars(record)) for record in caplog.records]
+    assert [fact for text in records for fact in facts if mentions(text, fact)] == []
+
+    # The directory's Open form buttons target the hand-off, which is
+    # excluded as answering with a one-use secret (AUTO-R-019).
+    targets = {
+        (form.get("target") or {}).get("page")
+        for form in _forms(documents[("family_directory", ())])
+    }
+    assert "family_open_form" in targets and routes["family_open_form"].secret
 
     # Nothing failed unexpectedly, and the data reaches every page and
     # status read of the set, but those listed as unreached.

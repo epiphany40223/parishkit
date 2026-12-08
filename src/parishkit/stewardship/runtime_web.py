@@ -217,6 +217,30 @@ def url_configuration(profile):
     return "parishkit.stewardship.urls"
 
 
+# The keyrings the Family runtime holds, in ``FamilyRuntime``'s order: the
+# web's general encryption, Family code MAC and public token rings.
+FAMILY_RINGS = ("general_encryption", "family_code_mac", "token_public")
+
+
+def install_request_runtimes(store, limiter, setup_complete, family_rings):
+    """Install the runtimes the views read: Admin authority and the Family keys.
+
+    The web calls this at startup with its sign-in limiter. The Admin
+    automation command (#2779) calls it with the same store, setup check
+    and Family keyrings (checked against the running web's receipts) and a
+    limiter that refuses every use as an outage, since it signs no one in,
+    so the views it runs in process find what they find in the web.
+    ``family_rings`` are in ``FAMILY_RINGS`` order.
+    """
+    from django.conf import settings
+
+    from .accounts.authentication import AuthRuntime
+    from .accounts.family_authentication import FamilyRuntime
+
+    settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(store, limiter, setup_complete)
+    settings.STEWARDSHIP_FAMILY_RUNTIME = FamilyRuntime(store, limiter, *family_rings)
+
+
 def configure_web(configuration):
     """Admit mounts, key purposes, SQL roles and coherent authority before serving."""
     from django.conf import settings
@@ -301,11 +325,9 @@ def configure_web_runtime(configuration):
     from django.db import connections
 
     from .accounts.auth_incidents import record_incident
-    from .accounts.authentication import AuthRuntime
     from .accounts.authority import AuthorityStore
     from .accounts.configuration_installation import coherent_configuration
     from .accounts.configuration_schema import validate_sections
-    from .accounts.family_authentication import FamilyRuntime
     from .accounts.limiting import Limiter
     from .accounts.setup_completion import setup_is_complete
     from .runtime_grants import admit_download_database, admit_runtime_database
@@ -364,13 +386,8 @@ def configure_web_runtime(configuration):
         limits=configuration.authentication_limits,
     )
     limiter.check_health(force=True)
-    settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(store, limiter, setup_is_complete)
-    settings.STEWARDSHIP_FAMILY_RUNTIME = FamilyRuntime(
-        store,
-        limiter,
-        rings["general_encryption"],
-        rings["family_code_mac"],
-        rings["token_public"],
+    install_request_runtimes(
+        store, limiter, setup_is_complete, [rings[name] for name in FAMILY_RINGS]
     )
     settings.STEWARDSHIP_HEALTH_RUNTIME = RuntimeHealth(
         configuration,
