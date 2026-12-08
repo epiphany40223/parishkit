@@ -143,10 +143,16 @@ wraps `quality_paths` for the two products. Each path is `stewardship`,
 `tests/*.py`) or `infrastructure` (everything else). Stewardship's groups come
 from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
 `tests/sync/`, `deploy/sync/`, `requirements/sync.txt` and
-`requirements/sync-build.*`), so a change without Sync paths gets exactly the
-groups described above. Four more outputs decide the rest:
+`requirements/sync-build.*`) and Sync's documentation (`docs/specs/sync/`,
+`docs/plans/sync/` and `docs/guides/sync-*`, #2860), so a change with neither
+gets exactly the groups described above. The one test Stewardship's run
+collects that reads Sync's documentation, `tests/test_prototypes.py`, Sync's
+run collects too. Sync's documentation is still infrastructure to release
+evidence, which reads `product_of` and `affects`. Four more outputs decide the
+rest:
 
-- `stewardship` is false only for a Sync-only change, which then skips
+- `stewardship` is false only for a change to Sync's own paths or
+  documentation alone, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group.
 - `sync` runs Sync's test jobs, `sync-tests`, `sync-process` and
