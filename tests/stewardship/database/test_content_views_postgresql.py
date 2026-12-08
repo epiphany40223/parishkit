@@ -634,7 +634,9 @@ def test_preview_changes_answers_the_review_dialog(auth_service, google, monkeyp
     body = review.content.decode()
     assert '<div data-review-answer data-review-done="Family welcome changed.">' in body
     assert "Fictional sample preview" in body and "<p>Welcome</p>" in body
-    assert "<h1" not in body and "<form" not in body and "<nav" not in body
+    assert "<h1" not in body and "<nav" not in body
+    # Its one form is its own Apply ({% reviewapply %}).
+    assert body.count("<form") == 1 and "data-review-apply-form" in body
     assert "data-review-preview" in body and token(review)
     refused = post(browser, path, values(store, html="<p>{{ unknown_name }}</p>"))
     assert refused.status_code == 400

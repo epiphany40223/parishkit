@@ -21,6 +21,8 @@ page has none):
   hidden fields (never the CSRF token), submitters, whether the server
   shows the action unavailable and why, client-only prerequisites (which
   never block a submission) and the ``confirm`` mark;
+- outputs: each ``<output>`` element's name, label and text, a value the
+  page shows for the reader to read or copy (not a field);
 - the menu, when the product names its element.
 
 A ``<time>`` element contributes its ``datetime`` value, never the
@@ -519,10 +521,14 @@ class _Page:
         ]
         identifier = form.get("id")
         if identifier:
+            # Only controls are submitted: an <output> naming the form is a
+            # value to read (``outputs``), never a field.
             own += [
                 node
                 for node in self.root.iter()
-                if node.get("form") == identifier and node not in own
+                if node.get("form") == identifier
+                and node.tag in {"input", "select", "textarea", "button"}
+                and node not in own
             ]
         # A control naming another form belongs to that form.
         return [node for node in own if node.get("form") in (None, identifier)]
@@ -883,6 +889,30 @@ class _Page:
             "hidden": {},
         }
 
+    def outputs(self, scope):
+        """The values the page shows in ``<output>`` elements, each once.
+
+        An output is a value the page gives the reader to read or copy, not
+        a field: nothing submits it (a backup key's challenge). Each has its
+        ``name``, its accessible name as ``label`` (None without one) and its
+        text as ``value``. The same name and value shown in several places
+        (one per kind of computer) is listed once.
+        """
+        found, seen = [], set()
+        for node in scope.iter():
+            if node.tag != "output":
+                continue
+            entry = {
+                "name": node.get("name") or None,
+                "label": self.label(node, None),
+                "value": node.text(),
+            }
+            key = (entry["name"], entry["value"])
+            if key not in seen:
+                seen.add(key)
+                found.append(entry)
+        return found
+
     def forms(self, scope, exclude=()):
         """The forms inside ``scope`` and outside ``exclude``, in order."""
         found = []
@@ -1009,6 +1039,10 @@ def extract(html, *, markup, resolve_link, menu=False):
         "links": page.links(page.main, exclude=rows | set(menu_nodes)),
         "forms": page.forms(page.main, exclude=rows),
     }
+    outputs = page.outputs(page.main)
+    if outputs:
+        # Present only on a page that shows one, as ``menu`` is.
+        members["outputs"] = outputs
     if menu:
         members["menu"] = page.menu() or []
     marked = page.outcome()

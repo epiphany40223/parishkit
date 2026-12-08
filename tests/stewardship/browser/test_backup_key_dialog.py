@@ -18,6 +18,7 @@ import pytest
 
 from ..backup_keys import private_key, public_pem
 from .integration_dialog_components import (
+    ANSWER_CSRF,
     BACKUP_KEY,
     BACKUP_KEY_EXPIRED,
     BACKUP_KEY_PROOF,
@@ -258,10 +259,22 @@ def test_a_proved_key_is_reviewed_and_applied_in_place(page, component_origin):
     assert NEW_FINGERPRINT in lines.inner_text()
     assert "keep it until they have all been deleted" in dialog.inner_text()
     assert len(reviews) == 1 and "intent=synthetic-intent" in reviews[0]
-    # Only the signed preview travels with Apply, never the intent.
+    # Only the answer's own Apply form travels with Apply (its CSRF token,
+    # action and signed preview), never the intent; the dialog's own token
+    # and action stand aside, so each is posted once (#2779).
     carried = dialog.locator("form[data-review-apply] input[data-review-carried]")
     assert carried.evaluate_all("nodes => nodes.map((node) => node.name)") == [
-        "preview"
+        "csrfmiddlewaretoken",
+        "action",
+        "preview",
+    ]
+    posted = dialog.locator("form[data-review-apply]").evaluate(
+        "form => [...new FormData(form)]"
+    )
+    assert posted == [
+        ["csrfmiddlewaretoken", ANSWER_CSRF],
+        ["action", "confirm"],
+        ["preview", "synthetic-signed-intent"],
     ]
     # The redraw once applied reads the page's address: the new key in use.
     reads = answer_reads(page, component_origin, BACKUP_KEY_SETTLED)

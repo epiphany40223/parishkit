@@ -86,10 +86,17 @@ def test_preview_changes_reviews_in_the_dialog_and_returns_to_the_list(
     assert re.fullmatch(
         r"[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}, 2054, \d{1,2}:\d{2} [AP]M", shown
     ), shown
+    # The answer's own Apply form's action and preview; its action stands in
+    # for the dialog's, so one is posted (#2779).
     carried = dialog.locator("form[data-review-apply] input[data-review-carried]")
     assert carried.evaluate_all("nodes => nodes.map((node) => node.name)") == [
-        "preview"
+        "action",
+        "preview",
     ]
+    posted = dialog.locator("form[data-review-apply]").evaluate(
+        "form => [...new FormData(form)].map(([name]) => name)"
+    )
+    assert posted.count("action") == 1 and posted.count("csrfmiddlewaretoken") <= 1
     assert len(reviews) == 1 and "action=preview" in reviews[0]
     assert axe_violations(page, axe_source) == []
     assert page.evaluate(MARKED) == "kept"

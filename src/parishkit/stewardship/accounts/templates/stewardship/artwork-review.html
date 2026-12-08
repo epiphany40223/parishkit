@@ -20,7 +20,7 @@ applied.
 {% else %}<p class="notice">{% blocktranslate with slot=review.label %}This image is uploaded but not yet in use. Apply the change to use it as: {{ slot }}.{% endblocktranslate %}</p>
 <figure><img src="{% url 'admin:branding_asset' review.asset.pk %}" alt="" width="{{ review.asset.width }}" height="{{ review.asset.height }}" class="branding-preview artwork-{{ review.asset.label }}"><figcaption>{{ review.asset.width|number }} × {{ review.asset.height|number }} {% translate "pixels" %}</figcaption></figure>
 <p>{% translate "Uploads that are never applied are discarded after a day." %}</p>{% endif %}
-<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>
+{% url 'admin:artwork_settings' as apply_url %}{% reviewapply id="artwork-review-apply" url=apply_url %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>
 <input type="hidden" name="slot" value="{{ review.slot }}">{% if not review.removing %}
-<input type="hidden" name="bundle" value="{{ review.bundle }}">{% endif %}
+<input type="hidden" name="bundle" value="{{ review.bundle }}">{% endif %}{% endreviewapply %}
 </div>

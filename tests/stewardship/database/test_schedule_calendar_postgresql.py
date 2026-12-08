@@ -372,10 +372,13 @@ def move(store, zone="America/New_York", **fields):
 
 
 def review_text(response):
-    """A review fragment without its signed preview, which differs each time."""
+    """A review fragment without its signed preview and its Apply form's CSRF
+    token, which differ each time."""
     assert response.status_code == 200, response.content
     return re.sub(
-        r'name="preview" value="[^"]+"', "", unescape(response.content.decode())
+        r'name="(?:preview|csrfmiddlewaretoken)" value="[^"]+"',
+        "",
+        unescape(response.content.decode()),
     )
 
 

@@ -465,7 +465,9 @@ def test_import_selected_reviews_and_applies_one_change(deployment):
     text = response.content.decode()
     # The review dialog's fragment (#750), never a page of its own.
     assert "data-review-answer" in text
-    assert "<h1" not in text and "<html" not in text and "<form" not in text
+    assert "<h1" not in text and "<html" not in text
+    # Its one form is its own Apply ({% reviewapply %}).
+    assert text.count("<form") == 1 and "data-review-apply-form" in text
     assert 'data-review-done="2 leaders imported at {time}."' in text
     # Every ticked leader is imported, nobody skipped: a confirmation
     # (#1356) that lists none of the rows the reader just ticked.

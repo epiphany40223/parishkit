@@ -347,9 +347,11 @@ PERSONAL_DATA = {
 }
 
 # Forms whose submission needs --yes (AUTO-R-010; the spec's
-# "Command-line confirmation"), by page and form id, until the shared
-# confirmation components mark them (``data-pk-confirm``). The seam still
-# refuses any privileged action without --yes (``sign_in_instant``).
+# "Command-line confirmation"), by page and form id, for those whose markup
+# does not mark them yet. A review dialog's Apply form ({% reviewapply %})
+# and the chosen-Family test's Send carry the mark (``data-pk-confirm``)
+# themselves. The seam still refuses any privileged action without --yes
+# (``sign_in_instant``).
 CONFIRM = {
     ("delivery_control", "confirm"): "privileged",
 }
@@ -375,6 +377,10 @@ MARKUP = Markup(
         "notice": "warning",
     },
     error_summary_attribute="data-error-summary",
+    # An Apply answered in place with 200 after its change committed (Update
+    # ParishSoft's run queued) marks its status line, so its outcome is
+    # saved rather than the convention's none (AUTO-R-018).
+    outcome_attribute="data-pk-outcome",
 )
 
 # The status a refused page answers with, as its closed reason.
@@ -399,12 +405,18 @@ def _role(capability):
 
 
 def _kind(name, pattern, pages, polled):
-    """A route's kind: a registered page, a polled status read, a file or an action."""
+    """A route's kind: a registered page, a polled status read, a file or an action.
+
+    A page download (``web.exports.page_download``: an export its page's
+    form posts, which the view answers with the file itself, such as the
+    System logs export) is a ``file`` route too, read with that form's
+    ``post --out``.
+    """
     if name in pages:
         return "page"
     if name in polled or name.endswith("_status") or name.endswith("_counts"):
         return "status"
-    if "download" in name:
+    if "download" in name or getattr(pattern.callback, "page_download", None):
         return "file"
     return "action"
 

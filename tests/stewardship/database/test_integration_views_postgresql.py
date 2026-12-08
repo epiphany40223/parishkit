@@ -874,7 +874,12 @@ def test_the_review_dialog_shows_public_settings_only(auth_service, google, hand
     assert review.status_code == 200, review.content
     text = unescape(review.content.decode())
     assert 'data-review-done="ParishSoft settings changed."' in text
-    assert re.findall(r'<input type="hidden" name="(\w+)"', text) == ["preview"]
+    # Only its own Apply form's token, action and signed preview.
+    assert re.findall(r'<input type="hidden" name="(\w+)"', text) == [
+        "csrfmiddlewaretoken",
+        "action",
+        "preview",
+    ]
     # ParishSoft's one editable setting is its schedule (#1554), whose
     # review lists its changes in words.
     assert "Full refreshes added: 04:15." in text

@@ -1,4 +1,4 @@
-{% load i18n %}{% comment %}
+{% load i18n stewardship %}{% comment %}
 The review of one Share options change (#750; option_editing._preview),
 drawn in the shared review dialog (UX conventions, "Review dialog"), never
 as a page of its own: share-settings.html's Save posts without a page load
@@ -14,5 +14,5 @@ the page shows once the change is applied. A review lasts fifteen minutes,
 as every review does.
 {% endcomment %}<div data-review-answer data-review-done="{% translate 'Share options changed.' %}">
 {% include "stewardship/components/compact-review.html" with changes=review.changes summary_id="share-review-summary" %}
-<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>
+{% reviewapply id="share-review-apply" %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>

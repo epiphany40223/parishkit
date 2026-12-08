@@ -1,4 +1,4 @@
-{% load i18n %}{% comment %}
+{% load i18n stewardship %}{% comment %}
 The review dialog's answer for an integration's settings page (#750;
 integration_views._preview, _remove and _key_review,
 integration_selection_views.review_finish, and backup_key._review), drawn in the shared review dialog
@@ -44,25 +44,25 @@ old value"):
 <p id="integration-review-summary">{% blocktranslate %}{{ label }} is stopped until you finish switching: nothing is refreshed or sent. Applying makes the new key, which is installed and confirmed, the one {{ label }} uses. This does not test sending email or Slack alerts.{% endblocktranslate %}</p>
 {% if changes %}<h3 id="integration-review-saved">{% translate "Settings saved with the new key" %}</h3>
 {% include 'stewardship/components/compact-review.html' with changes=changes summary_id="integration-review-lines" %}{% endif %}
-<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>
-<input type="hidden" name="request_id" value="{{ request_id }}">
+{% reviewapply id="integration-review-apply" confirm="privileged" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>
+<input type="hidden" name="request_id" value="{{ request_id }}">{% endreviewapply %}
 </div>
 {% elif kind == "backup_key" %}<div data-review-answer data-review-done="{% translate 'Backup encryption key replaced.' %}" data-review-title="{% translate 'Replace the backup encryption key?' %}" data-review-describedby="integration-review-lines">
 {% include 'stewardship/components/compact-review.html' with changes=changes summary_id="integration-review-lines" %}
 <p>{% translate "You proved you hold the new private key. The next backup is encrypted with the new key. Backups already made still need the old private key: keep it until they have all been deleted by retention." %}</p>
-<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>
+{% reviewapply id="backup-key-review-apply" confirm="privileged" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>
 {% elif kind == "schedule" %}{% blocktranslate asvar done %}{{ label }} settings changed.{% endblocktranslate %}<div data-review-answer data-review-done="{{ done }}">
 {% if changes %}{% include 'stewardship/components/compact-review.html' with changes=changes summary_id="integration-review-lines" %}{% endif %}
 <section aria-labelledby="schedule-changes-heading"><h3 id="schedule-changes-heading">{% translate "Refresh schedule changes" %}</h3>
 <ul>{% for item in schedule_changes %}<li>{{ item }}</li>{% endfor %}</ul>
 <p class="help">{% translate "The new schedule takes effect when the change is applied. Until then, refreshes run as they do now." %}</p></section>
-<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>
+{% reviewapply id="integration-review-apply" confirm="privileged" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>
 {% else %}{% if kind == "compact" %}{% blocktranslate asvar question %}Save the {{ label }} settings?{% endblocktranslate %}{% blocktranslate asvar done %}{{ label }} settings changed.{% endblocktranslate %}{% elif kind == "setup" %}{% translate "Turn on off-site copies?" as question %}{% translate "Off-site copies turned on." as done %}{% elif target == "backup" %}{% translate "Turn off off-site copies?" as question %}{% translate "Off-site copies turned off." as done %}{% else %}{% translate "Remove Slack?" as question %}{% translate "Slack removed." as done %}{% endif %}<div data-review-answer data-review-done="{{ done }}" data-review-title="{{ question }}" data-review-describedby="integration-review-summary">
 {% if kind == "compact" %}{% include 'stewardship/components/compact-review.html' with changes=changes summary_id="integration-review-summary" %}
 {% elif kind == "setup" %}<p id="integration-review-summary">{% translate "From the next backup, each backup is also copied to this Google Drive folder." %}</p>
 {% elif target == "backup" %}<p id="integration-review-summary">{% translate "Backups continue on the server; copies already in Google Drive are left there." %}</p>
 {% else %}<p id="integration-review-summary">{% translate "Slack alerts stop at once; to set Slack up again later, save the channel ID with the app's bot token on this page." %}</p>{% endif %}
-<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>
+{% reviewapply id="integration-review-apply" confirm="privileged" %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>{% endif %}

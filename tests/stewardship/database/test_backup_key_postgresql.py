@@ -52,7 +52,8 @@ def field(response, name):
 def challenge_of(response):
     """The challenge line the page shows: 2,092 base64 characters."""
     found = re.search(
-        r'<code id="backup-key-challenge">([A-Za-z0-9+/]{2091}=)</code>',
+        r'<code id="backup-key-challenge"><output name="challenge" aria-live="off">'
+        r"([A-Za-z0-9+/]{2091}=)</output></code>",
         response.content.decode(),
     )
     return found.group(1)

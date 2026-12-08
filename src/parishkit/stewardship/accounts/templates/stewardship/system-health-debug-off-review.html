@@ -23,7 +23,7 @@
     the dialog shows it as drawn.
 {% endcomment %}{% if debug_off.preview %}{% with preview=debug_off.preview %}<div data-review-answer data-review-done="{% translate 'Debug logging turned off.' %}">
 <p id="debug-off-review-summary">{% if preview.processes %}{% blocktranslate with services=preview.processes|join:", " trimmed %}This turns debug logging off now in the services that have it on ({{ services }}), without restarting them, until the debug-off switch is cleared.{% endblocktranslate %}{% else %}{% translate "No service reports debug logging right now; this keeps it off in every service until the debug-off switch is cleared." %}{% endif %}</p>
-<input type="hidden" name="key" value="{{ preview.key }}" data-review-preview>
+{% url 'admin:system_health' as apply_url %}{% reviewapply id="debug-off-review-apply" url=apply_url action="debug_off_confirm" confirm="privileged" %}<input type="hidden" name="key" value="{{ preview.key }}" data-review-preview>{% endreviewapply %}
 </div>{% endwith %}
 {% elif debug_off.requested %}{% include 'stewardship/system-health-debug-off.html' %}
 {% else %}<div data-review-refusal>{% if debug_off.refused == "signed_out" %}{% translate "Nothing was changed." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="debug-off-refused" outcome=signed_out_outcome %}

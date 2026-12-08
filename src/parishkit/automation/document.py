@@ -220,6 +220,18 @@ SCHEMA = {
         "tables": {"type": "array", "items": _TABLE},
         "links": {"type": "array", "items": _LINK},
         "forms": {"type": "array", "items": _FORM},
+        "outputs": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name", "value"],
+                "properties": {
+                    "name": _NULLABLE_STRING,
+                    "label": _NULLABLE_STRING,
+                    "value": _STRING,
+                },
+            },
+        },
         "menu": _MENU,
         "session": {"type": ["object", "null"]},
         "correlation_id": _NULLABLE_STRING,
@@ -324,7 +336,16 @@ def page_document(*, correlation_id, session, extracted, page, status, outcome=N
         "status": status,
         "outcome": outcome or {"result": "none", "reason": None, "message": None},
     }
-    for name in ("notices", "live", "tables", "links", "forms", "menu", "data"):
+    for name in (
+        "notices",
+        "live",
+        "tables",
+        "links",
+        "forms",
+        "outputs",
+        "menu",
+        "data",
+    ):
         if name in extracted:
             document[name] = extracted[name]
     return document

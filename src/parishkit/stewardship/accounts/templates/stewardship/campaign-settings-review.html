@@ -1,4 +1,4 @@
-{% load i18n %}{% comment %}
+{% load i18n stewardship %}{% comment %}
 The review of one Campaign settings change (#1119; campaign_views._review),
 drawn in the shared review dialog (UX conventions, "Review dialog", #750),
 never as a page of its own: campaign-settings.html's Review changes posts
@@ -32,5 +32,5 @@ Any other change gets the dialog's own title back.
 {% if review.ministries %}{% include 'stewardship/campaign-ministries-review.html' with ministries=review.ministries %}{% endif %}
 {% for note in review.notes %}<p class="notice" role="note">{{ note }}</p>{% endfor %}
 {% if not review.compact %}<p>{% if review.changes|length > 1 %}{% translate "These changes apply together, or none do." %} {% endif %}{% translate "Nothing changes until you choose Apply." %}</p>{% endif %}
-<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>
+{% reviewapply id="campaign-review-apply" %}<input type="hidden" name="preview" value="{{ review.preview }}" data-review-preview>{% endreviewapply %}
 </div>
