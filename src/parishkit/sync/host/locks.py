@@ -41,17 +41,23 @@ KILL reaches the holder and the program together, and the locks go only
 when the holder dies. Killed outright, the tool leaves ``Holder`` to keep
 the call's limit and grace itself. Each tool's entry point runs
 ``Holder`` when its arguments start with ``HOLD``; the entry points
-arrive with their own tasks (6.1, 7.1).
+arrive with their own tasks (6.1, 7.1). Holder mode runs as root and
+anyone who may run the tool may give it ``HOLD`` arguments, so before it
+starts anything its entry point proves, with ``check_inherited``, that
+it holds the locks a tool's spawn gives a holder, which no caller can
+pass through ``sudo``.
 """
 
 import contextlib
 import errno
 import signal
+import stat
 from dataclasses import dataclass
 
 from . import paths
+from .durable import PRIVATE, ROOT
 from .output import shown
-from .supervise import POLL, Call, Child, Interrupts, Refused
+from .supervise import OUTPUT_LIMIT, POLL, Call, Child, Interrupts, Refused
 
 # How long the installer keeps trying the intent lock while a host
 # command's probe may hold it for a moment (R-LCK-4).
@@ -63,6 +69,14 @@ LOCK_POLL = 0.25
 
 # The argument that starts a tool's zipapp as a lock holder.
 HOLD = "hold"
+
+# The holder's standard output: for a call that is not a terminal's, the
+# call's output file, which the tool's spawn put at the holder's 1 and 2,
+# and which its program inherits from it, the same open file description,
+# so its size is the program's output (R-PROC-22). For a terminal call it
+# is the terminal, and for a call without an output file /dev/null: each
+# has a size of 0, which never passes the limit.
+OUTPUT = 1
 
 BUSY = (
     "The installer or an update is running, or about to start: run this "
@@ -79,6 +93,11 @@ ENDING = (
 
 class LockRefused(Exception):
     """A lock this run needs was not taken: it refuses, changing nothing."""
+
+
+class NotHeld(Exception):
+    """A lock holder started without the locks a tool's spawn gives one:
+    holder mode refuses, starting nothing (``check_inherited``)."""
 
 
 class Unknown(LockRefused):
@@ -337,6 +356,49 @@ class Locks:
             self.durable.release_lock(fd)
 
 
+def check_inherited(syscalls, store, expected):
+    """Refuse (``NotHeld``) a holder mode that does not hold, at each
+    descriptor, the lock a tool's spawn put there (``Locks.held``).
+
+    ``expected`` lists ``(descriptor, path, exclusive)``, from
+    ``syscalls.HELD`` up; ``syscalls`` reads what each inherited
+    descriptor holds (``inherited_lock``) and ``store`` (``durable``)
+    reads the lock's file by its path, with no link followed. Each must
+    be that very file (the same device and inode), a lock file as the
+    tools make one (regular, with one name, root's, mode 0600), and
+    locked by ``flock`` through that descriptor's own open file
+    description, in the mode the tool takes it, and only that mode: a
+    lock that merely exists, or that another process holds, is not
+    enough. ``sudo`` closes every descriptor from 3 up before it runs a
+    command (its ``closefrom``), so a caller who may only run the tool
+    cannot pass any; one who can (``closefrom_override``, a root shell)
+    is root already.
+    """
+    for fd, path, exclusive in expected:
+        try:
+            found, kinds = syscalls.inherited_lock(fd)
+        except OSError as error:
+            raise NotHeld(
+                f"descriptor {fd} is not an open lock ({error.strerror})"
+            ) from error
+        try:
+            named = store.lstat(path)
+        except OSError as error:
+            raise NotHeld(f"{path} could not be read ({error.strerror})") from error
+        if (found.st_dev, found.st_ino) != (named.st_dev, named.st_ino):
+            raise NotHeld(f"descriptor {fd} is not {path}")
+        if not (
+            stat.S_ISREG(found.st_mode)
+            and found.st_nlink == 1
+            and stat.S_IMODE(found.st_mode) == PRIVATE
+            and (found.st_uid, found.st_gid) == (ROOT, ROOT)
+        ):
+            raise NotHeld(f"{path} is not a lock file as the tools make one")
+        kind = "exclusive" if exclusive else "shared"
+        if kinds != {kind}:
+            raise NotHeld(f"descriptor {fd} does not hold {path} ({kind})")
+
+
 def holder_call(arguments):
     """Read the program's call back from a holder's arguments, as
     ``Locks.held`` wrote them (``HOLD``, its name, limit, grace and
@@ -368,7 +430,13 @@ class Holder:
     its own group, waits for it on its pidfd, and, if the call's limit
     passes (the tool was killed outright, or it would have stopped the
     group itself), sends TERM and CONT to the program's pidfd, then KILL a
-    grace later. Once the program is reaped and nothing else in its group
+    grace later. It watches the call's output too, as the tool does
+    (R-PROC-22): a ``POLL`` apart, its standard output (``OUTPUT``), the
+    file the program writes to; once that holds more than
+    ``OUTPUT_LIMIT``, the program is said and stopped at once, every step
+    still to come sent with no grace between, so a call whose tool was
+    killed outright cannot fill ``/run`` until its limit. Once the program
+    is reaped and nothing else in its group
     runs (something the program started), it exits with the program's
     status, or ends by its ``SIGINT`` or ``SIGHUP`` (``PASSED_ON``), and
     only then do the locks go. A program it cannot signal (no pidfd) is
@@ -412,19 +480,36 @@ class Holder:
         return exit_status(status)
 
     def _follow(self, child):
-        """Wait for the program to end, keeping its limit and grace, and
-        reap it; return its status."""
+        """Wait for the program to end, keeping its limit and grace and
+        watching its output a ``POLL`` apart, and reap it; return its
+        status.
+
+        ``steps`` are the signals still to send, each at its time. Output
+        past ``OUTPUT_LIMIT`` makes every one of them due at once, so the
+        program gets TERM, CONT and KILL with no grace between, or KILL at
+        once if its limit's TERM was sent already (R-PROC-22); it is said
+        once, and the output is not looked at again.
+        """
         call = child.call
         term_at = child.started + call.limit
         steps = [
             (term_at, (signal.SIGTERM, signal.SIGCONT)),
             (term_at + call.grace, (signal.SIGKILL,)),
         ]
+        watching = True
         while self.syscalls.ended(child) is None:
             now = self.syscalls.now()
+            if watching and self.syscalls.output_size(OUTPUT) > OUTPUT_LIMIT:
+                watching = False
+                self._say(
+                    f"{call.what} wrote more than {OUTPUT_LIMIT // (1 << 20)} MiB "
+                    f"of output; after {now - child.started:.1f} s its lock "
+                    "holder stops it, in case its tool has gone"
+                )
+                steps[:] = [(now, signums) for _, signums in steps]
             if steps and now >= steps[0][0]:
                 _, signums = steps.pop(0)
-                if signal.SIGTERM in signums:
+                if signal.SIGTERM in signums and watching:
                     self._say(
                         f"{call.what} did not finish within its limit "
                         f"({call.limit:.1f} s); after {now - child.started:.1f} "
@@ -432,7 +517,10 @@ class Holder:
                     )
                 self._send(child, signums, steps)
                 continue
-            self.syscalls.wait([child], steps[0][0] if steps else now + POLL)
+            wake = now + POLL
+            if steps:
+                wake = min(wake, steps[0][0])
+            self.syscalls.wait([child], wake)
         return self.syscalls.reap(child)
 
     def _send(self, child, signums, steps):

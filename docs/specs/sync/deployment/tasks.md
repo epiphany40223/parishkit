@@ -363,12 +363,13 @@ CI pin tests updated.
 
 ### Phase 6: the host command (`Refs #2225`)
 
-- [ ] 6.1 **One-offs and commands** (about 1,500; needs 5.5, 5.6; shared
+- [x] 6.1 **One-offs and commands** (about 1,500; needs 5.5, 5.6; shared
   paths: `deploy/sync/Dockerfile`): `oneoff` (naming, hardening, the
   run-time flag checks, removal by exact name), the fake Podman, the
   host command's flow (one at a time, its state checks), built into the
   image as a host file. R-OTH-1, 2, 4, 7, R-PROC-10, R-LCK-12 (listing the
-  one-offs), 16 (the leftover refusal), R-REF-10 (Podman's absent statuses), R-REF-11.
+  one-offs), 16 (the leftover refusal), R-REF-10 (Podman's absent statuses), R-REF-11,
+  R-PROC-22 (bounded output).
   As the first entry point that runs `supervise`, it says again on
   standard error, after cleanup, the messages the install log failed to
   take (`report_failures`), saying the log is incomplete, with its exit
@@ -382,7 +383,77 @@ CI pin tests updated.
   else, the entry point makes sure descriptors 0 to 2 are open
   (`/dev/null` onto any closed one): a held call needs the tool's
   descriptor 2, and a closed one would take the first file it opens.
-  Tiers L, S, P.
+  Tiers L, S, P. What it decided (the host-tooling spec's
+  [The host command](../host-tooling/spec.md#the-host-command)):
+  - `oneoff.check` runs in `Host.run` and `FakeHost.run` alike, and wants
+    the required flags as Podman's first options, in order, so no other
+    option's value can pass for one; it reads the options after them by
+    arity, from a table of those the flows write (`oneoff.OPTIONS`),
+    refusing any other option or form, so an option's value is never
+    taken for the image; and it refuses any later `--rm`, `--pull` or
+    `--log-driver`, in any spelling, before the image (the first
+    argument that is not an option, or the one after a `--` that is not
+    a value), since Podman takes a repeated flag's last value;
+  - holder mode is reachable by anyone who may run the host command, so
+    before it starts anything it proves it holds, at descriptors 3 and
+    4, the deployment lock shared and the host-command lock exclusively,
+    through those descriptors' own open file descriptions (read from
+    `/proc/self/fdinfo`), which `sudo`'s `closefrom` never lets a caller
+    pass; and it runs only `/usr/bin/podman`, exactly as the flow holds
+    it (`command.flow_holds`): a one-off's `run` as the flow's builder
+    (`command.command_call`) writes it for one of the commands and the
+    installed image (`state.json`'s `sync_image`), or an `rm --force` of
+    a one-off. The holder's parent is not checked (the host's Python,
+    shared by every Python program);
+  - a one-off whose start Podman refuses because a container took its
+    name after the run looked for it is not removed: that container is
+    another's (R-OTH-1);
+  - a call's output is watched through a stop's grace too, looked at once
+    more when its leader ends, and watched by a held call's lock holder,
+    which stops its program past 4 MiB, so a call whose tool was killed
+    outright is bounded as well;
+  - a prompting command refused for want of a terminal (`NoTerminal`,
+    before anything starts) leaves no one-off, so cleanup removes none;
+  - the fake host keeps Podman's images and containers (none running)
+    across a reboot, as `/var/lib/containers` does;
+  - the host command runs only the commands the deployment spec lists
+    (`setup`, `recover`, `create-key`, `rotate-key`, `delete-key`,
+    `migrate`); any other name is a usage mistake, refused before any
+    lock, log line or Podman call, as a defence in depth for a command
+    run as root;
+  - `parishkit-sync` runs Django's commands with Sync's settings fixed
+    (`cli.run_command`, not `execute_from_command_line`) and refuses
+    `--settings` and `--pythonpath` in any spelling with status 2 before
+    the command runs, so no caller's arguments import code beside a
+    writable keyring (the host-tooling spec's
+    [The host command](../host-tooling/spec.md#the-host-command));
+  - only the one-off and its removal are held; the listing and the name
+    check are plain lookups;
+  - a non-terminal call's output goes to an unlinked `O_TMPFILE` file in
+    `/run` and is read back once the call ends, bounded (R-PROC-22):
+    `supervise` stops a call whose file passes 4 MiB, with no grace
+    before KILL, and `read_all` reads back at most that, saying how much
+    was cut; `RLIMIT_FSIZE` would reach Podman's and the container's own
+    writes, so it is not used;
+  - an install log that cannot be opened makes every message one the log
+    failed to take, so each is said again on standard error; one that
+    cannot be closed is said there, the status unchanged;
+  - anything unexpected in the flow (a program that cannot be started,
+    its output file that cannot be made or read back) is said through the
+    log, naming the step, and ends the run with status 1 after cleanup;
+  - the launcher names the zipapp by its own path (`sys.argv[0]`),
+    resolved once at start-up to an absolute path with no link in it, not
+    `paths.HOST_COMMAND`, so tier P runs the built zipapp from a scratch
+    directory, and neither a later directory change nor a link pointed
+    elsewhere changes which file the holder runs;
+  - the image builds the zipapp in its build stage with the fixed
+    `SOURCE_DATE_EPOCH` 315532800 and copies it beside the other host
+    files (mode 0644; the installer installs it, 7.3).
+  - `tools/ci/affected.py` runs `sync_image` for any change to the host
+    package (`SYNC_HOST_IMAGE`): the image runs `build.py`, which packs
+    `runtime.py` and every other module into the zipapp it ships;
+    `tests/sync/test_ci_scope.py` ties the files `build` packs to that
+    rule. The host tooling's tests still skip the image job.
 - [ ] 6.2 **Backup and restore** (about 1,200; needs 6.1): online backup,
   re-checks where the image's user can write, publishing by link, the
   restore one-off the installer uses, and the walk that reaches a path
@@ -390,7 +461,10 @@ CI pin tests updated.
   one component at a time, with `dir_fd` and `O_NOFOLLOW | O_DIRECTORY` at
   each, as `durable.Filesystem`'s precondition requires (the primitives
   follow a link at an earlier component). R-DUR-21, 22, R-OTH-11, 12.
-  Tiers L, P.
+  Tiers L, P. `backup DIR` joins the host command's flow here, and
+  `backup` joins `command.COMMANDS`: until then, 6.1's host command
+  refuses it, as any name not on that list, as a usage mistake before
+  anything reaches Sync.
 
 ### Phase 7: the installer (`Refs #2225`)
 
@@ -415,7 +489,13 @@ CI pin tests updated.
   tier P proves a held call through the built zipapp, its messages kept
   out of the call's output. Before anything else, the entry point makes
   sure descriptors 0 to 2 are open (`/dev/null` onto any closed one), as
-  in 6.1. Tiers L, P.
+  in 6.1 (`host.standard_descriptors`, `host.report_stream`). 6.1's
+  structural rules already let `installer` read the environment, for
+  that holder mode only, as `command` does. Its holder mode proves its
+  inherited lock before it starts anything, as 6.1's does
+  (`locks.check_inherited`: the deployment lock, exclusive, at
+  descriptor 3), and runs only the programs and calls the installer
+  holds. Tiers L, P.
 - [ ] 7.2 **Acquisition** (about 1,400; needs 7.1): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
@@ -471,6 +551,9 @@ CI pin tests updated.
   checksums. Immutable releases are not turned on: that repository-wide
   setting needs a joint decision with Stewardship.
   R-OTH-20, R-OTH-21 (the published asset has no test module).
+  Phase 9 must choose which zipapp is canonical (the image's copy, built
+  with the fixed `SOURCE_DATE_EPOCH` 315532800, or a release asset), or
+  build both with the same epoch, so they cannot differ byte for byte.
 
 ### Phase 10: documentation (`Closes #2225`)
 

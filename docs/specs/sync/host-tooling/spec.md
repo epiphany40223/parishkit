@@ -171,8 +171,8 @@ start goes through them, and nothing else in the package may import
   path, a constructed environment (a fixed `PATH`, `LC_ALL=C.UTF-8`, and
   only what the call needs; nothing inherited, R-PROC-21), standard input
   `/dev/null` unless the call needs the terminal, standard output and error
-  to an unlinked temporary file (a killed tool leaves no child writing to
-  a pipe nobody reads), a process group of its own (`setpgroup=0`), an
+  to an unlinked temporary file in `/run` (a killed tool leaves no child
+  writing to a pipe nobody reads), a process group of its own (`setpgroup=0`), an
   empty signal mask (`setsigmask=()`) and every catchable signal at its
   default (`setsigdef`), so no child inherits a blocked or ignored signal.
   The one exception, found by the process tests: glibc's two internal
@@ -219,6 +219,36 @@ start goes through them, and nothing else in the package may import
   standard error (messages otherwise go to standard output), with a line
   saying the install log is incomplete, and the exit status is unchanged
   (PS-R-014).
+- **Bounded output (R-PROC-22):** a call's output file is in `/run`, a
+  RAM tmpfs (often 10 to 20 percent of memory) that systemd, Podman's
+  runtime state and the tools' lock files share, so a runaway call must
+  not fill it, nor the tool's memory when it is read back. While
+  anything in a call's group runs, its output file's size is looked at a
+  poll (0.1 s) apart, a stop's grace included (a timeout's or an
+  interrupt's, whose TERM a writer may ignore), and once more when its
+  leader has ended, so a burst between the last poll and the end still
+  counts. Past 4 MiB (`supervise.OUTPUT_LIMIT`, far past what Sync's
+  commands and Podman's lookups print) the call is said, stopped with no
+  grace left before KILL (TERM, CONT and KILL at once, or KILL at once
+  mid-grace: each moment of grace is more written to RAM), and fails,
+  however it ended. A held call's lock holder watches the same file, its
+  own standard output, which its program shares, a poll apart, and stops
+  its program the same way (TERM, CONT and KILL with no grace between,
+  or KILL at once mid-grace), so a call whose tool was killed outright
+  is bounded too (see The lock holder). What a call writes is so bounded
+  by the limit and what it writes within one poll, except in these cases,
+  known and accepted: a held call whose tool was killed outright and
+  whose holder was killed alone too, or is stuck writing a message (both
+  under The lock holder), is watched by nothing; so is what a held
+  program left running in its group once the holder has reaped the
+  program, after the tool was killed (the holder never signals its
+  group, R-LCK-8); and so is an unheld call (a lookup, which prints a
+  line a container) that outlives a tool killed outright. At most the
+  limit is read back, followed by a line saying how many bytes were cut.
+  A one-off whose client was killed so is removed by its exact name in
+  cleanup (R-PROC-10). `RLIMIT_FSIZE` is not used: Podman, and the
+  container's processes, would inherit it, failing their own writes
+  (Sync's database among them) past the limit.
 - **Handlers only count:** HUP, INT and TERM handlers record the signal
   and write a byte to a wakeup descriptor (`signal.set_wakeup_fd`); they
   never raise and never set a disposition to "ignore" (which `exec` would
@@ -336,7 +366,13 @@ start goes through them, and nothing else in the package may import
   - Killed outright, the tool leaves the holder to enforce the call's limit
     and grace itself (TERM to the program's pidfd, then KILL), so the lock
     is held until the program has ended and no later run acts while it may
-    still act (R-LCK-9).
+    still act (R-LCK-9). It enforces R-PROC-22 the same way: while its
+    program runs it looks at its own standard output a poll apart (for a
+    call that is not a terminal's, the call's output file, the same open
+    file description as the program's; a terminal's or `/dev/null`'s size
+    is 0), and once that holds more than 4 MiB it says so and sends every
+    signal still to come at once: TERM, CONT and KILL with no grace, or
+    KILL at once if the limit's TERM was sent already.
   - Known and accepted: a KILL to the holder alone (the kernel's
     out-of-memory killer, or an operator killing it by its PID) releases
     the locks while its program may still run. Nothing a process does can
@@ -344,8 +380,8 @@ start goes through them, and nothing else in the package may import
   - Known and accepted: a holder's message write can block, for example
     when the tool's standard error is a terminal paused with Ctrl-S or a
     stalled journal socket. The holder then stops enforcing the call's
-    limit until the write completes, though the locks stay held (the safe
-    direction). While the tool lives, its own limit still bounds the
+    limit and its output bound (R-PROC-22) until the write completes,
+    though the locks stay held (the safe direction). While the tool lives, its own limit still bounds the
     call; the descriptor isn't made non-blocking, since that flag would
     change the tool's own standard error too.
 - **A reader that has gone:** a closed standard output or error is not
@@ -547,6 +583,133 @@ converts a lock (shared to exclusive) by dropping it first, so a
 conversion that fails leaves none; `locks` never converts one, since
 each take opens the file anew.
 
+## The host command
+
+The host command (`command`, the zipapp's entry point) runs one Sync
+command in a one-off container of the installed image. Before anything
+else its entry point puts `/dev/null` on any of descriptors 0 to 2 that
+is closed, since a held call needs the tool's descriptor 2 and a closed
+one would take the first file the tool opens. Arguments starting with
+`hold` make it a lock holder (`locks.Holder`), with the environment it was
+started with and its messages written to `syscalls.REPORT`. Its launcher
+is the host's `/usr/bin/python3 -IS` and the zipapp's own path, so a
+holder's environment (its program's) cannot change how it starts. That
+path is `sys.argv[0]`, the file the kernel ran, resolved once at start-up
+to an absolute path with no link in it, so neither a later change of
+directory nor a link pointed elsewhere changes which file the holder
+runs.
+
+Holder mode is reachable by anyone who may run the host command, as
+root: a sudoers rule that allows only `parishkit-sync` (a natural way to
+delegate Sync's commands) would otherwise let `sudo parishkit-sync hold
+x 60 1 /bin/sh` run anything. So before it starts anything (no handler,
+no stream, no program) it checks, and refuses on standard error with
+the usage status (2), nothing run:
+
+- **Its locks**, the defence (`locks.check_inherited`): descriptor 3
+  must hold the deployment lock, shared, and descriptor 4 the
+  host-command lock, exclusively, as a host command's spawn passes them
+  (`command.INHERITED`). Each must be the very file at its path in
+  `paths` (the same device and inode as the path's `lstat`, no link
+  followed), a lock file as the tools make one (regular, one name,
+  root's, 0600), and locked by `flock` through that descriptor's own
+  open file description, in that mode and no other. That last is read
+  from `/proc/self/fdinfo/N`, whose `lock:` lines are the locks that one
+  open file description owns: a probe with `flock` itself would be
+  unsound (on a free lock it takes it, on one another process holds
+  shared it joins it), and reading changes nothing.
+- **Its program** must be `/usr/bin/podman` (`paths.PODMAN`), and its
+  call exactly one the flow holds (`command.flow_holds`): `oneoff.removal`'s
+  `rm --force` of one one-off by its name, or a one-off's `run` that
+  starts with what the flow's own builder (`command.command_call`) writes
+  for the one-off it names, the installed image and one of the commands
+  below, followed only by Sync's own arguments, which go to Sync inside
+  the one-off, never to Podman. So its name is a one-off's; it has
+  `oneoff.run_call`'s required and hardening flags, in that order;
+  Sync's network (`none` for `create-key`); Sync's mounts, the keyring
+  read-write only for a key command; `--interactive --tty`, together, only
+  for a command that prompts; no other option; and the image is
+  `state.json`'s `sync_image`, by digest. Holder mode reads that file as
+  the host command does (`state.read_state`), which changes nothing; the
+  deployment lock it has proved it holds keeps the installer from
+  changing it meanwhile, and a file that cannot be read refuses any
+  `run`. Its arguments must be a holder's (`locks.holder_call`). These
+  bound what a holder mode runs even past the first check (defence in
+  depth): at worst, one of Sync's commands in a hardened one-off of the
+  installed image, which the host command runs for any caller anyway, or
+  the removal of a one-off.
+
+The check rests on one assumption: `sudo` closes every descriptor from 3
+up before it runs a command (its `closefrom`, 3 by default), so a caller
+who may only run the host command through `sudo` cannot pass it a
+descriptor at all, still less one holding these locks, which only root
+can open. That is the boundary: a caller who can pass descriptors to it
+(a sudoers rule with `closefrom_override`, or a root shell) is root
+already, and gains nothing. Decided: the holder's parent is not checked
+as well. It is the host's Python (`/proc/PPID/exe` is `/usr/bin/python3`,
+shared by every Python program), its command line is its own to write,
+and when the tool is killed the holder's parent changes; the locks are
+the positive proof.
+
+It runs only the Sync commands the deployment spec lists (`setup`,
+`recover`, `create-key`, `rotate-key`, `delete-key`, `migrate`; `backup`
+joins them with its own flow, 6.2): any other name is a usage mistake,
+refused before any lock, log line or Podman call, as a defence in depth
+for a command run as root.
+
+Sync's own arguments never choose Sync's code. Django reads `--settings`
+and `--pythonpath` (a settings module, and a directory put first on
+`sys.path`) from any command's arguments, so a caller allowed only to
+run the host command could otherwise import its own code beside a
+read-write keyring. So `parishkit-sync` itself, in the image
+(`cli.run_command`), runs each Django command with its settings module
+fixed and parses no global option: the command's own parser reads the
+arguments, and either option, in any spelling that parser accepts (the
+`=` and space forms, abbreviations, an empty value), refuses the command
+with status 2 before it runs. That one chokepoint covers every caller
+(the host command, the installer's one-offs, the smoke test), and the
+host command does not parse Sync's arguments. Django's other common
+options (`--verbosity`, `--traceback`, `--no-color`, `--force-color`,
+`--skip-checks`) choose no code and still pass.
+
+A run takes its locks (R-LCK-5, R-LCK-16), then checks, in order: a
+restart pending or Sync held (R-REF-11), `state.json` as the installer
+reads it (R-REF-1, R-REF-2; with no installation it refuses), any one-off
+(`podman ps --all` filtered on the one-offs' prefix, R-LCK-12, R-LCK-16:
+any found is a leftover, named with its removal, and never removed), and
+then its own name, `parishkit-sync-run-PID-TOKEN` with a 16-hexadecimal
+token (`podman container exists`, R-OTH-1). The lookups are not held;
+the one-off and its removal are (R-LCK-8). Podman's "absent" answers are
+1 for `container exists` and for `rm --force`; anything else but 0
+refuses (R-REF-10).
+
+The one-off runs the installed digest (R-OTH-7) with the smoke test's
+hardening (R-OTH-4), on Sync's network (`create-key`: none), with the
+data and static volumes, `sync.yaml` read-only, and the keyring
+(`/etc/parishkit-sync/keys`) mounted at its own path and passed as
+`--keyring-dir`, read-write for the key commands only. `rotate-key` and
+`delete-key`, which ask the administrator to confirm, are terminal calls
+(R-PROC-7); every other command's output is read back once it ends and
+passed to the terminal as it is, never to the install log (R-OTH-3). The
+command's status is the run's. After any end but a clean one the one-off
+is removed by its exact name, and a removal that fails is said, naming it
+(R-PROC-10). One exception: when Podman refuses the start because a
+container took the one-off's name after the run looked for it (status
+125, in Podman's words for a name in use), the run made no container and
+that one is another's, so it is left as it is, and said so (R-OTH-1). A
+terminal call's output is the terminal's, so for one the run cannot tell,
+and removes by name as after any other end. The run writes its messages to the install log too; when it
+cannot open the log, every message counts as one the log failed to take.
+After cleanup those are said again on standard error, saying the log is
+incomplete, with the exit status unchanged; a log that cannot be closed
+is said there too, the status unchanged. An interrupt exits with 128
+plus the signal; a call that could not be watched, or a group that would
+not empty, with 1 (R-PROC-19); a call stopped for its output (R-PROC-22)
+with 1. Anything else that fails (a program that cannot be started, its
+output file that cannot be made or read back) is said, naming the step
+it stopped, so it reaches the install log, and the run exits with 1 once
+cleanup has run.
+
 ## Testing
 
 ### The host boundary
@@ -693,8 +856,9 @@ closed.
   it is given, so every write goes through it (R-DUR-2);
 - `locks` alone calls the lock holder's primitives of the `Syscalls` it
   is given (starting a member of its own group, signalling one child,
-  looking at its own group, ending itself by a signal), so the tool
-  signals nothing but a child's group (R-LCK-8, R-PROC-4);
+  looking at its own group, ending itself by a signal, reading the locks
+  its holder mode inherited), so the tool signals nothing but a child's
+  group (R-LCK-8, R-PROC-4);
 - the host alone reads the environment (and each entry point, for its
   holder mode's, from tasks 6.1 and 7.1); `syscalls` passes on the
   environment it is given;
@@ -715,7 +879,38 @@ closed.
 What a call must contain is checked at run time where it is made: the host
 refuses a `podman run` or `podman create` without `--log-driver none`
 (and `--rm` and `--pull=never` for `run`), and a `sqlite3` database is
-opened read-only (`mode=ro`) unless the flow writes it.
+opened read-only (`mode=ro`) unless the flow writes it. `oneoff.check`
+makes the Podman check, in the real host and the fake alike, before
+anything starts: for any program named `podman`, held or not (a held
+call's program is the one after its holder's arguments), those flags must
+be the first options, in that order (`run --rm --pull=never --log-driver
+none`, `create --log-driver none`), so none can be hidden as another
+option's value or in an image's arguments. The options after them are
+read as Podman's flag parser (pflag) reads them, by arity, from a table
+of the options the flows write (`oneoff.OPTIONS`): one that takes a value
+takes its `=value` or the next argument, whatever that looks like (so
+`--name --rm` names a container `--rm`, and `--name --` ends nothing),
+and a flag takes nothing and is written bare. Any other option, or
+another form of one of these (`--env`, a short `-v`, `--rm=false`), is
+refused: its arity unknown, so would be where the image is. The image is
+the first argument that is not an option, or the one after a `--` read
+where an option would be; a call with none is refused. Podman's flag
+parser takes a repeated flag's last value, so any later `--rm`, `--pull`
+or `--log-driver` (`--log-driver` only, for `create`), in any spelling
+(`--pull always`, `--log-driver=journald`), before the image is refused
+too, so the required flags are the ones Podman acts on; `--log-opt` is
+not in the table, so it is refused as any unknown option is. Podman reads
+no options of its own after the image (`run` and `create` take none
+there), so what follows it is the image's command. A command given as
+`container run` is refused, as is one starting with an option.
+
+No tier L or S file names a call that starts a program or sends a signal
+(the structural tests' process names), but the guard, its failing
+examples and two tests that quote such a name, each named with what it
+may use; a test checks that each such exception is still needed. So no test of those tiers can reach Podman,
+Docker or systemctl even before the guard would see it. The fake host
+answers a program only through its fake (`FakeHost.programs`); a program
+with no fake fails the test.
 
 ### End-to-end
 
@@ -943,6 +1138,13 @@ makes unnecessary, kept so its number is not reused.
   systemd has a job queued or running for Sync's units, then refuses.
 - **R-PROC-21** *(New)* Children get a constructed environment and write
   their output to files, never to a pipe.
+- **R-PROC-22** *(New)* A call's output is bounded: its file is watched
+  while the call runs, a stop's grace included, looked at once more when
+  its leader ends, and by a held call's lock holder too; once it holds
+  more than 4 MiB the call is said and stopped (TERM, CONT and KILL with
+  no grace between, or KILL at once mid-grace) and fails; at most that
+  much is read back, with a line saying how much was cut. The cases left
+  unwatched are named in [Processes and signals](#processes-and-signals).
 
 ### Refusals and state checks
 

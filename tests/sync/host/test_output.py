@@ -223,3 +223,39 @@ def test_a_reader_gone_during_an_escaped_retry_is_let_go(monkeypatch):
 def test_a_cut_value_says_how_long_the_original_was():
     code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
     assert output.shown(code + " " * 300, limit=10).endswith("(343 characters)")
+
+
+# A program's output, and the messages the log failed to take.
+
+
+def test_a_programs_output_reaches_the_terminal_as_it_is_and_never_the_log():
+    log, terminal = Log(), io.StringIO()
+    out = output.Output(lambda: NOON, log, terminal=terminal)
+    code = "Q" * 43
+    out.relay(f"code: {code}\nno newline".encode() + b"\xff")
+    assert terminal.getvalue() == f"code: {code}\nno newline�"
+    assert log.lines == []
+
+
+def test_the_messages_the_log_failed_to_take_are_said_again_on_standard_error():
+    errors = io.StringIO()
+    out = output.Output(lambda: NOON, terminal=io.StringIO(), errors=errors)
+    out.repeat([])
+    assert errors.getvalue() == ""
+    out.repeat([("first", OSError("one")), ("second", OSError("disk full"))])
+    assert errors.getvalue().splitlines() == [
+        "first",
+        "second",
+        "The install log /var/log/parishkit-sync/install.log is incomplete: the 2 "
+        "messages above could not be written to it (disk full).",
+    ]
+
+
+def test_standard_error_that_cannot_encode_or_has_gone_is_let_go():
+    raw = io.BytesIO()
+    errors = io.TextIOWrapper(raw, encoding="ascii")
+    out = output.Output(lambda: NOON, errors=errors)
+    out.repeat([("café", OSError("full"))])
+    assert raw.getvalue().splitlines()[0] == b"caf\\xe9"
+    errors.close()
+    out.repeat([("after", OSError("full"))])  # closed: nothing raised

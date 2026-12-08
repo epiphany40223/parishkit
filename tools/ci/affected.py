@@ -56,10 +56,11 @@ evidence, which reads ``product_of`` and ``affects``, is unchanged:
   does, for the image-only inputs, and for any other path Sync's image
   ships (``image_ships``, read from deploy/sync/Dockerfile.dockerignore
   itself), such as shared Python outside Sync's closure, which changes the
-  image without changing Sync's tests. Sync's host Python is the one
-  shipped path left out (#2665 narrows #2209 there): it runs on the host
-  as zipapps, nothing in the image runs it, and the nightly full run still
-  builds and smoke-tests the image.
+  image without changing Sync's tests. Sync's host package runs it too
+  (``SYNC_HOST_IMAGE``, #2225 task 6.1): the image's build stage runs its
+  build tool and ships the host command's zipapp, which packs the rest of
+  the package. Only the host tooling's tests (tests/sync/host) are left
+  out (#2665 narrows #2209 there): nothing in the image runs them.
 
 Every ``sync_browser`` path is also a ``sync`` path. As in quality_paths,
 every rule errs toward running: an unknown event, a failed diff, an empty
@@ -163,12 +164,22 @@ SYNC_DOCS_SUFFIXES = (".md", ".yaml", ".yml")
 # change here (Administrator, #2208).
 SYNC_DOCS = ("docs/specs/sync/*", "docs/plans/sync/*", "docs/guides/sync-*")
 # Sync's host tooling (#2225): run on the host as zipapps under the host's
-# own Python, never by Sync's web application nor in its image. Its
-# changes run Sync's tests only. No browser root lies here, so host Python
-# reaches the browser closure only if something the browser jobs load
-# imports it, and then runs the browsers (and the image) like any other
-# module they load; its non-Python files never do.
+# own Python, never by Sync's web application. Its changes run Sync's
+# tests. No browser root lies here, so host Python reaches the browser
+# closure only if something the browser jobs load imports it, and then
+# runs the browsers like any other module they load; its non-Python files
+# never do.
 SYNC_HOST = ("src/parishkit/sync/host/*", "tests/sync/host/*")
+# What of it Sync's image job reads (#2225 task 6.1): the image's build
+# stage runs build.py, which packs runtime.py and every other module of
+# the package into the host command's zipapp (build.TOOLS), and the image
+# ships that zipapp, which tests/sync/image checks byte for byte. A
+# change to any of them can break the image build or that check, so it
+# runs the image job. The whole package, not a list: a module the zipapp
+# comes to carry needs no change here (tests/sync/test_ci_scope.py ties
+# the zipapp's files to this rule). Its tests stay out: the image runs
+# none of them.
+SYNC_HOST_IMAGE = ("src/parishkit/sync/host/*",)
 # Inputs only Sync's image job reads: deploy/sync (the Dockerfile, its
 # ignore file, Caddy, the smoke test, the host units the image carries),
 # the two locks only the image installs, and the built-image tests, which
@@ -500,11 +511,13 @@ def sync_browser_needs(path, closure):
 def sync_image_needs(path, rules):
     """Whether one changed path needs Sync's image job beyond the browser's.
 
-    The image-only inputs, and anything the image ships (``rules`` from
-    image_rules) but Sync's host tooling, which nothing in the image runs
-    (#2665 narrows #2209's "anything it ships" there).
+    The image-only inputs, the host package the image's build stage builds
+    the host command from (SYNC_HOST_IMAGE), and anything else the image
+    ships (``rules`` from image_rules) but the host tooling's tests, which
+    nothing in the image runs (#2665 narrows #2209's "anything it ships"
+    there).
     """
-    if matches(path, SYNC_IMAGE_INPUTS):
+    if matches(path, SYNC_IMAGE_INPUTS) or matches(path, SYNC_HOST_IMAGE):
         return True
     return image_ships(path, rules) and not matches(path, SYNC_HOST)
 

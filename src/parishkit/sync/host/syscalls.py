@@ -19,7 +19,10 @@ structural rule holds every other module to that). What it does:
   the holder's group, not one of its own, and signalled only through its
   pidfd; whether anything else in the holder's group runs is read from
   ``/proc``; and the holder ends by its program's ``SIGINT`` or ``SIGHUP``
-  itself, at the signal's default action.
+  itself, at the signal's default action. Before it starts anything, a
+  holder mode reads which locks the descriptors it inherited hold
+  (``inherited_lock``), from ``/proc/self/fdinfo``, which names those of
+  that one open file description and takes none.
 - **The pidfd**, opened at once after the spawn: the child can't have been
   reaped meanwhile, since nothing reaps but this module and ``SIGCHLD``
   is at its default. If it can't be opened, the child is still recorded
@@ -203,6 +206,20 @@ class Syscalls(Decisions):
         signal.signal(signum, signal.SIG_DFL)
         signal.raise_signal(signum)
 
+    def inherited_lock(self, fd):
+        """The file at an inherited descriptor and the flocks its open file
+        description holds (see ``supervise.Syscalls``).
+
+        Read from ``/proc/self/fdinfo/FD``, whose ``lock:`` lines are the
+        locks owned by that open file description, never another's on the
+        same file. A probe with ``flock`` itself would be unsound: on a
+        free lock it takes it, on a shared one held by another it joins
+        it, and on our own it may convert it. Reading changes nothing.
+        """
+        found = os.fstat(fd)
+        with open(posixpath.join("/proc/self/fdinfo", str(fd)), "rb") as info:
+            return found, flocks(info.read())
+
     def hand_over(self, child):
         """Make a terminal call's group the terminal's foreground group."""
         if child.pid not in self._unreaped:
@@ -333,6 +350,10 @@ class Syscalls(Decisions):
     def now(self):
         """Return the monotonic clock, in seconds."""
         return time.monotonic()
+
+    def output_size(self, fd):
+        """Return the size of a call's output file, from its descriptor."""
+        return os.fstat(fd).st_size
 
 
 def mark_inherited_non_inheritable():
@@ -525,6 +546,26 @@ def live_thread(name, listdir, read):
         if state not in ENDED:
             return state
     return None
+
+
+# How fdinfo writes a flock's type: the kernel's F_WRLCK and F_RDLCK.
+FLOCK_KINDS = {b"WRITE": "exclusive", b"READ": "shared"}
+
+
+def flocks(fdinfo):
+    """The ``flock`` locks an fdinfo's ``lock:`` lines show, as a frozenset
+    of "exclusive" and "shared". Each line is the kernel's
+    ``lock:\t1: FLOCK  ADVISORY  WRITE PID DEV:INODE 0 EOF``; POSIX and
+    OFD record locks (``POSIX``, ``OFDLCK``) are not ``flock``'s, and any
+    other type is neither kind."""
+    kinds = set()
+    for line in fdinfo.splitlines():
+        words = line.split()
+        if words[:1] == [b"lock:"] and words[2:4] == [b"FLOCK", b"ADVISORY"]:
+            kind = FLOCK_KINDS.get(words[4] if len(words) > 4 else b"")
+            if kind is not None:
+                kinds.add(kind)
+    return frozenset(kinds)
 
 
 def look_at_group(scan, me, zombies_before):

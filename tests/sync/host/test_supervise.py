@@ -68,6 +68,15 @@ class Fake(supervise.Syscalls):
     groups: dict = field(default_factory=dict)
     handler: object = None
     waits: int = 0
+    # Bytes a second the last call started writes to its output file, and
+    # each size supervise asked for, as (descriptor, clock).
+    output_rate: float = 0.0
+    output_most: int | None = None
+    output_started: float = START
+    sizes: list = field(default_factory=list)
+    # Sizes the output file jumps to, each (seconds after the start, size):
+    # a burst written between two polls.
+    output_jumps: list = field(default_factory=list)
 
     def program(self, leader=None, *members):
         """Queue what the next spawn starts."""
@@ -81,6 +90,7 @@ class Fake(supervise.Syscalls):
         """Start the next queued program as a group, delivering a signal
         meanwhile if one is set to arrive during the start."""
         self.events.append(("spawn", call.argv))
+        self.output_started = self.clock
         leader, members = self.programs.pop(0) if self.programs else (Process(1), [])
         pid = self.next_pid
         self.next_pid += 1
@@ -189,6 +199,15 @@ class Fake(supervise.Syscalls):
 
     def now(self):
         return self.clock
+
+    def output_size(self, fd):
+        """The bytes the last call has written by now, at ``output_rate``,
+        and never more than ``output_most``, if set."""
+        self.sizes.append((fd, self.clock))
+        since = self.clock - self.output_started
+        size = int(self.output_rate * since)
+        size = max([size, *(jump for at, jump in self.output_jumps if at <= since)])
+        return size if self.output_most is None else min(size, self.output_most)
 
     def kinds(self, *kinds):
         return [event for event in self.events if event[0] in kinds]
@@ -305,6 +324,162 @@ def test_a_group_that_empties_during_the_grace_is_seen_at_once(fake, supervisor)
     assert (term, cont) == ((4242, TERM, START + 5), (4242, CONT, START + 5))
     assert START + 5.5 <= kill[2] <= START + 5.5 + supervise.POLL
     assert kill[1] == KILL
+
+
+# Bounded output (R-PROC-22).
+
+MIB = 1 << 20
+
+
+def listing():
+    """A call with an output file (descriptor 7), and a long limit."""
+    return Call("podman ps", ("/usr/bin/podman", "ps"), 60, 2, output=7)
+
+
+def test_a_call_past_its_output_limit_is_said_and_stopped_with_no_grace(
+    fake, supervisor, reports
+):
+    # 10 MiB a second passes the 4 MiB limit after 0.4 s: seen within a
+    # poll, said, and stopped with TERM, CONT and KILL at once (each
+    # moment of grace is more written to /run's RAM).
+    fake.output_rate = 10 * MIB
+    fake.program(Process(on_term=False))
+    ended = supervisor.run(listing())
+    assert ended.overflowed and not ended.timed_out and ended.status == -KILL
+    (term, cont, kill) = fake.signals()
+    assert term[1:] == (TERM, kill[2]) and cont[1:] == (CONT, kill[2])
+    assert kill[1] == KILL
+    assert START + 0.4 < kill[2] <= START + 0.4 + supervise.POLL + 1e-9
+    assert reports == [
+        f"podman ps wrote more than 4 MiB of output; stopping it after "
+        f"{kill[2] - START:.1f} s"
+    ]
+    assert {fd for fd, _ in fake.sizes} == {7}
+
+
+def test_the_output_limit_is_4_mib():
+    # Far past what Sync's commands and Podman's lookups print, and small
+    # beside /run (the spec's Bounded output).
+    assert supervise.OUTPUT_LIMIT == 4 * MIB
+
+
+def test_a_call_within_its_output_limit_is_watched_a_poll_apart_and_left_to_end(
+    fake, supervisor, reports
+):
+    fake.output_rate = MIB  # 1 MiB a second: 2 MiB by its end
+    fake.program(Process(runs_for=2, status=0))
+    ended = supervisor.run(listing())
+    assert ended == Ended(0, 2.0)
+    assert (fake.signals(), reports) == ([], [])
+    # Looked at a poll apart: nothing wakes a wait when a file grows.
+    times = [clock for _, clock in fake.sizes]
+    assert len(times) >= 2 / supervise.POLL - 1
+    gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
+    assert max(gaps) <= supervise.POLL + 1e-9
+
+
+def test_exactly_the_limit_is_not_past_it(fake, supervisor):
+    # The limit within the first poll, then nothing more for 2 s.
+    fake.output_rate, fake.output_most = 100 * MIB, supervise.OUTPUT_LIMIT
+    fake.program(Process(runs_for=2, status=0))
+    ended = supervisor.run(listing())
+    assert ended == Ended(0, 2.0)
+    assert len(fake.sizes) > 10
+
+
+PAST = supervise.OUTPUT_LIMIT + 1
+
+
+def test_a_call_that_passes_the_limit_in_its_last_poll_and_ends_fails(
+    fake, supervisor, reports
+):
+    # The burst comes at 1.95 s, after the poll at 1.9 s, and the call ends
+    # at 2 s, before the next: the look once its leader has ended still
+    # sees it, so the outcome does not hang on when the poll fell.
+    fake.output_jumps = [(1.95, PAST)]
+    fake.program(Process(runs_for=2, status=0))
+    ended = supervisor.run(listing())
+    assert ended == Ended(0, 2.0, overflowed=True)
+    assert fake.signals() == []
+    assert fake.kinds("reap") == [("reap", 4242, START + 2)]
+    assert reports == [
+        "podman ps wrote more than 4 MiB of output; it has ended, and fails after 2.0 s"
+    ]
+
+
+def test_a_burst_before_an_end_that_leaves_members_stops_them_with_no_grace(
+    fake, supervisor, reports
+):
+    fake.output_jumps = [(1.95, PAST)]
+    fake.program(Process(runs_for=2, status=0), Process(on_term=False))
+    ended = supervisor.run(listing())
+    assert ended.overflowed and ended.status == 0
+    assert fake.signals() == [
+        (4242, TERM, START + 2),
+        (4242, CONT, START + 2),
+        (4242, KILL, START + 2),
+    ]
+    assert reports == [
+        "podman ps wrote more than 4 MiB of output; stopping it after 2.0 s"
+    ]
+
+
+def grace_call():
+    """A call with an output file, a 5 s limit and a long grace (10 s)."""
+    return Call("podman ps", ("/usr/bin/podman", "ps"), 5, 10, output=7)
+
+
+def test_a_writer_past_the_limit_during_a_timeouts_grace_gets_kill_at_once(
+    fake, supervisor, reports
+):
+    # TERM at the limit (5 s) is ignored and the file passes the limit at
+    # 6 s: the grace is watched a poll apart, so KILL comes then, not at
+    # 15 s, the grace's end.
+    fake.output_jumps = [(6.0, PAST)]
+    fake.program(Process(on_term=False))
+    ended = supervisor.run(grace_call())
+    assert ended.timed_out and ended.overflowed and ended.status == -KILL
+    (term, cont, kill) = fake.signals()
+    assert term[1:] == (TERM, START + 5) and cont[1:] == (CONT, START + 5)
+    assert kill[1] == KILL
+    assert START + 6 <= kill[2] <= START + 6 + supervise.POLL + 1e-9
+    assert reports[1:] == [
+        f"podman ps wrote more than 4 MiB of output; stopping it after "
+        f"{kill[2] - START:.1f} s"
+    ]
+
+
+def test_a_writer_past_the_limit_during_an_interrupts_grace_gets_kill_at_once(
+    fake, supervisor
+):
+    fake.output_jumps = [(3.0, PAST)]
+    fake.program(Process(on_term=False))
+    fake.signals_at = [(START + 2, signal.SIGINT)]
+    with pytest.raises(Interrupted):
+        supervisor.run(grace_call())
+    (term, _, kill) = fake.signals()
+    assert term[1:] == (TERM, START + 2)
+    assert START + 3 <= kill[2] <= START + 3 + supervise.POLL + 1e-9
+    assert supervisor.children[0].overflowed
+
+
+def test_a_grace_within_the_limit_is_watched_and_kept_whole(fake, supervisor):
+    # Watched a poll apart all through the grace, and never cut short.
+    fake.output_rate = 0.1 * MIB
+    fake.program(Process(on_term=False))
+    ended = supervisor.run(grace_call())
+    assert ended.timed_out and not ended.overflowed
+    assert fake.signals()[-1] == (4242, KILL, START + 15)
+    during = [clock for _, clock in fake.sizes if clock >= START + 5]
+    gaps = [b - a for a, b in zip(during, during[1:], strict=False)]
+    assert during[-1] >= START + 14.9 and max(gaps) <= supervise.POLL + 1e-9
+
+
+def test_a_call_without_an_output_file_is_never_measured(fake, supervisor):
+    fake.output_rate = 100 * MIB
+    fake.program(Process(runs_for=3))
+    assert supervisor.run(call(limit=60)) == Ended(0, 3.0)
+    assert fake.sizes == []
 
 
 def test_the_timeout_is_reported_before_the_stop(fake):

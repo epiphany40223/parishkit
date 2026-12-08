@@ -29,7 +29,12 @@ import pytest  # noqa: E402
 
 from parishkit.sync.host import durable, locks, paths, syscalls  # noqa: E402
 from parishkit.sync.host.host import Disk  # noqa: E402
-from parishkit.sync.host.supervise import Call, Child, Interrupted  # noqa: E402
+from parishkit.sync.host.supervise import (  # noqa: E402
+    OUTPUT_LIMIT,
+    Call,
+    Child,
+    Interrupted,
+)
 
 from .harness import HARNESS  # noqa: E402
 from .test_syscalls import (  # noqa: E402
@@ -326,7 +331,9 @@ sys.exit(holder.run(locks.holder_call(sys.argv[1:])))
 # run's program would; the member runs on until the release. With
 # ``on_term`` "record" it ignores TERM, writing when TERM came and whether
 # the deployment lock was then still held (it has no lock descriptor: it
-# tries the file).
+# tries the file). With "write" it waits until the test has killed the
+# tool, then writes zeros to its standard output (the call's output), 64
+# KiB every 0.01 s, about 6 MiB a second, until PROGRAM_MOST seconds.
 PROGRAM_MOST = 60
 PROGRAM = """
 import fcntl, json, os, signal, sys, time
@@ -374,6 +381,12 @@ if how == "int":
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     signal.raise_signal(signal.SIGINT)
 end = time.monotonic() + float(sys.argv[6])
+if how == "write":
+    while not os.path.exists(report + ".killed") and time.monotonic() < end:
+        time.sleep(0.05)
+    while time.monotonic() < end:
+        os.write(1, bytes(65536))
+        time.sleep(0.01)
 until = report + ".killed" if member else release
 while how != "now" and not os.path.exists(until) and time.monotonic() < end:
     time.sleep(0.05)
@@ -738,6 +751,66 @@ def test_a_killed_tools_holder_keeps_the_calls_limit_and_grace(
     term = json.loads(Path(str(report) + ".term").read_text())
     assert term["held"]
     assert opened <= term["at"] < let_go
+
+
+def test_a_killed_tools_holder_stops_a_call_past_the_output_limit(
+    machine, files, tmp_path, output
+):
+    # The tool is killed outright; only then does the program start
+    # writing, so the tool never sees it. Its holder watches its own
+    # standard output, the call's output file, which the program shares,
+    # and stops the program once it passes OUTPUT_LIMIT, long before the
+    # call's limit (30 s, past EVENTUALLY): the lock goes then (R-PROC-22).
+    writing = program(tmp_path / "program.json", files, "write")
+    try:
+        seen = killed_mid_call(machine, files, writing, errors=output)
+        assert conflicts(files.deployment)
+        tool_killed(writing)
+        eventually(lambda: not conflicts(files.deployment), what="the lock's release")
+    finally:
+        tool_killed(writing)
+        release(writing)
+    assert gone(seen["pid"])
+    # What it wrote is bounded by the limit and what it writes within a
+    # poll or so (about 0.6 MiB at its rate; 2 MiB leaves room for a
+    # loaded runner).
+    written = Path(writing.argv[3] + ".output").stat().st_size
+    assert OUTPUT_LIMIT < written <= OUTPUT_LIMIT + (2 << 20)
+    # Said on the tool's standard error (REPORT), never in the output.
+    assert "program wrote more than 4 MiB of output" in read(output)
+
+
+def test_an_inherited_lock_is_read_for_its_own_open_file_description(files):
+    # /proc/self/fdinfo names the flocks of the descriptor's own open file
+    # description: never another's on the same file, and reading takes
+    # nothing (holder mode's proof, locks.check_inherited).
+    real = syscalls.Syscalls()
+    path = str(files.deployment)
+    first = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    second = os.open(path, os.O_RDWR)
+    try:
+        found, kinds = real.inherited_lock(first)
+        assert (found.st_ino, kinds) == (os.fstat(first).st_ino, frozenset())
+        fcntl.flock(first, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert real.inherited_lock(first)[1] == {"exclusive"}
+        # Another open of the same file, while the first holds it: none.
+        assert real.inherited_lock(second)[1] == frozenset()
+        # A copy of the descriptor shares its open file description.
+        copy = os.dup(first)
+        assert real.inherited_lock(copy)[1] == {"exclusive"}
+        os.close(copy)
+        fcntl.flock(first, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        assert real.inherited_lock(first)[1] == {"shared"}
+        assert real.inherited_lock(second)[1] == frozenset()
+        # Reading took nothing: the second can still take it, shared.
+        fcntl.flock(second, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        assert real.inherited_lock(second)[1] == {"shared"}
+    finally:
+        os.close(first)
+        os.close(second)
+    with pytest.raises(OSError) as raised:
+        real.inherited_lock(first)
+    assert raised.value.errno == errno.EBADF
 
 
 # Locks already at the holder's descriptors, and calls without a lock

@@ -42,6 +42,27 @@ COMMAND_LOCK = PurePosixPath("/run/parishkit-sync-command.lock")
 # search path (each program is named by an absolute path all the same).
 DEV_NULL = PurePosixPath("/dev/null")
 PROGRAM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+# Where a call's output goes: an unlinked temporary file (O_TMPFILE) in
+# root's own tmpfs, so no other user can put anything in its way.
+OUTPUT_DIR = PurePosixPath("/run")
+
+# The programs the tools run, and the host's own Python, which starts a
+# tool's zipapp again as a lock holder.
+PODMAN = PurePosixPath("/usr/bin/podman")
+PYTHON = PurePosixPath("/usr/bin/python3")
+
+# Sync's configuration on the host: its bootstrap file and the keyring of
+# credential master keys (deployment spec, Installer).
+CONFIG_DIR = PurePosixPath("/etc/parishkit-sync")
+SYNC_YAML = CONFIG_DIR / "sync.yaml"
+KEYRING = CONFIG_DIR / "keys"
+
+# Inside Sync's image (deploy/sync/Dockerfile): where its unit mounts the
+# data and static volumes and the bootstrap file, and its private /tmp.
+IMAGE_DATA = PurePosixPath("/parishkit/sync")
+IMAGE_STATIC = IMAGE_DATA / "static"
+IMAGE_SYNC_YAML = PurePosixPath("/parishkit/config/sync.yaml")
+IMAGE_TMP = PurePosixPath("/tmp")
 
 # The host command, and where the image keeps the host files the installer
 # copies out after verifying it.

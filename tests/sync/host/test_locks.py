@@ -12,6 +12,7 @@ locks, processes and signals (process/test_locks.py).
 
 import errno
 import os
+import re
 import signal
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -693,10 +694,28 @@ class HolderFake(supervise.Syscalls):
     waits: int = 0
     reports: list = field(default_factory=list)
     ended_by_at: float | None = None
+    # The sizes the call's output jumps to, each (seconds after the start,
+    # size), and each descriptor and time the holder looked at it.
+    output_jumps: list = field(default_factory=list)
+    sizes: list = field(default_factory=list)
+    # What each inherited descriptor holds, as ``inherited_lock`` answers:
+    # (its fstat, its own flocks); any other descriptor is closed.
+    inherited: dict = field(default_factory=dict)
+
+    def inherited_lock(self, fd):
+        self.events.append(("inherited_lock", fd))
+        if fd not in self.inherited:
+            raise OSError(errno.EBADF, os.strerror(errno.EBADF))
+        return self.inherited[fd]
 
     def prepare(self, handler):
         self.events.append(("prepare",))
         self.handler = handler
+
+    def output_size(self, fd):
+        self.sizes.append((fd, self.clock))
+        since = self.clock - START
+        return max([0, *(size for at, size in self.output_jumps if at <= since)])
 
     def spawn_member(self, call, environment):
         self.events.append(("spawn_member", call.argv, environment))
@@ -842,6 +861,160 @@ def test_the_holder_sends_kill_a_grace_after_term():
     fake = HolderFake(program=Process(on_term=False))
     assert hold(fake)[0] == 128 + KILL
     assert fake.sent() == [(TERM, START + 5), (CONT, START + 5), (KILL, START + 7)]
+
+
+PAST = supervise.OUTPUT_LIMIT + 1
+
+
+def test_the_holder_stops_a_program_past_the_output_limit_with_no_grace():
+    # The tool is gone (it was killed outright); the program writes past
+    # the limit at 1 s, long before its own limit (5 s): the holder, which
+    # looks at its standard output a poll apart, says so and sends TERM,
+    # CONT and KILL at once, with no grace between (R-PROC-22).
+    fake = HolderFake(program=Process(on_term=False), output_jumps=[(1.0, PAST)])
+    status, reports, _ = hold(fake)
+    assert status == 128 + KILL
+    (term, cont, kill) = fake.sent()
+    assert term == (TERM, kill[1]) and cont == (CONT, kill[1]) and kill[0] == KILL
+    assert START + 1 <= kill[1] <= START + 1 + supervise.POLL + 1e-9
+    assert reports == [
+        f"podman run wrote more than 4 MiB of output; after {kill[1] - START:.1f} s "
+        "its lock holder stops it, in case its tool has gone"
+    ]
+    # Its standard output, which its program shares, and nothing else.
+    assert {fd for fd, _ in fake.sizes} == {locks.OUTPUT} == {1}
+
+
+def test_the_holder_watches_the_output_a_poll_apart_until_the_program_ends():
+    fake = HolderFake(program=Process(runs_for=2), output_jumps=[(1.0, 1 << 20)])
+    assert hold(fake)[0] == 0
+    assert fake.sent() == []
+    times = [clock for _, clock in fake.sizes]
+    gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
+    assert times[-1] >= START + 1.9 and max(gaps) <= supervise.POLL + 1e-9
+
+
+def test_the_holder_cuts_its_grace_short_for_output_past_the_limit():
+    # TERM at the limit (5 s) is ignored; at 6 s the output passes the
+    # limit: KILL then, not at the 10 s grace's end (15 s).
+    fake = HolderFake(program=Process(on_term=False), output_jumps=[(6.0, PAST)])
+    status, reports, _ = hold(fake, grace=10)
+    assert status == 128 + KILL
+    assert fake.sent()[:2] == [(TERM, START + 5), (CONT, START + 5)]
+    (kill,) = fake.sent()[2:]
+    assert kill[0] == KILL and START + 6 <= kill[1] <= START + 6 + supervise.POLL + 1e-9
+    assert len(reports) == 2 and "wrote more than 4 MiB" in reports[1]
+
+
+# Holder mode's proof that a tool's spawn started it (check_inherited):
+# each inherited descriptor holds its lock file, by flock, itself.
+
+EXPECTED = (
+    (syscalls.HELD, DEPLOYMENT, False),
+    (syscalls.HELD + 1, COMMAND, True),
+)
+
+
+def holding(fs, **changes):
+    """A HolderFake whose descriptors 3 and 4 hold the deployment lock
+    shared and the host-command lock exclusively, as a host command's
+    holder inherits them, over lock files a run made on ``fs``; and the
+    store that reads those files. ``changes`` replaces a descriptor's
+    answer."""
+    tool = run(fs)
+    held = tool.locks.for_command(BACKUP)
+    store = durable.Durable(fs, Tokens(), Clock())
+    fake = HolderFake()
+    for fd, path, exclusive in EXPECTED:
+        kind = "exclusive" if exclusive else "shared"
+        fake.inherited[fd] = (store.lstat(path), frozenset({kind}))
+    fake.inherited.update(changes)
+    tool.locks.release(*held)
+    return fake, store
+
+
+def test_a_holder_with_its_tools_locks_passes(fs):
+    fake, store = holding(fs)
+    locks.check_inherited(fake, store, EXPECTED)
+    assert fake.events == [("inherited_lock", 3), ("inherited_lock", 4)]
+
+
+def stat_like(found, **fields):
+    """A stat result like ``found`` with ``fields`` changed."""
+    names = ("st_mode", "st_ino", "st_dev", "st_nlink", "st_uid", "st_gid")
+    values = [fields.get(name, getattr(found, name)) for name in names]
+    return os.stat_result((*values, found.st_size, 0, 0, 0))
+
+
+def changed(fs, fd, **fields):
+    """A descriptor's answer with its stat changed (``fields``) or its
+    locks (``kinds``)."""
+    found, kinds = holding(fs)[0].inherited[fd]
+    kinds = fields.pop("kinds", kinds)
+    return {fd: (stat_like(found, **fields), frozenset(kinds))}
+
+
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        # Started directly, through sudo: nothing at 3 or 4.
+        (lambda fs: {3: None}, "descriptor 3 is not an open lock (Bad file"),
+        (lambda fs: {4: None}, "descriptor 4 is not an open lock (Bad file"),
+        # Another file: another inode, or another device.
+        (lambda fs: changed(fs, 3, st_ino=999), "descriptor 3 is not /run/"),
+        (lambda fs: changed(fs, 4, st_dev=7), "descriptor 4 is not /run/"),
+        # The right file, but not a lock file as the tools make one.
+        (lambda fs: changed(fs, 3, st_mode=0o100644), "is not a lock file"),
+        (lambda fs: changed(fs, 3, st_uid=1000), "is not a lock file"),
+        (lambda fs: changed(fs, 3, st_gid=1000), "is not a lock file"),
+        (lambda fs: changed(fs, 3, st_nlink=2), "is not a lock file"),
+        (lambda fs: changed(fs, 3, st_mode=0o010600), "is not a lock file"),
+        # Open, but not locked through this descriptor (another process may
+        # hold it), or in another mode, or both.
+        (lambda fs: changed(fs, 3, kinds=()), "does not hold /run/"),
+        (lambda fs: changed(fs, 4, kinds=()), "does not hold /run/"),
+        (lambda fs: changed(fs, 3, kinds=("exclusive",)), "(shared)"),
+        (lambda fs: changed(fs, 4, kinds=("shared",)), "(exclusive)"),
+        (lambda fs: changed(fs, 3, kinds=("shared", "exclusive")), "(shared)"),
+    ],
+)
+def test_a_holder_without_its_tools_locks_is_refused(fs, answer, said):
+    fake, store = holding(fs)
+    for fd, value in answer(fs).items():
+        if value is None:
+            del fake.inherited[fd]
+        else:
+            fake.inherited[fd] = value
+    with pytest.raises(locks.NotHeld, match=re.escape(said)):
+        locks.check_inherited(fake, store, EXPECTED)
+
+
+def test_a_holder_whose_lock_file_is_gone_is_refused(fs):
+    fake, _ = holding(fs)
+    empty = FakeFilesystem()
+    empty.plant_dir(RUN)
+    store = durable.Durable(empty, Tokens(), Clock())
+    with pytest.raises(locks.NotHeld, match="could not be read"):
+        locks.check_inherited(fake, store, EXPECTED)
+
+
+@pytest.mark.parametrize(
+    ("fdinfo", "kinds"),
+    [
+        (b"pos:\t0\nflags:\t02100002\nmnt_id:\t30\nino:\t42\n", set()),
+        (b"lock:\t1: FLOCK  ADVISORY  WRITE 812 00:1a:42 0 EOF\n", {"exclusive"}),
+        (b"pos:\t0\nlock:\t1: FLOCK  ADVISORY  WRITE 1 00:1a:4 0 EOF\n", {"exclusive"}),
+        (b"lock:\t1: FLOCK  ADVISORY  READ 812 00:1a:42 0 EOF\n", {"shared"}),
+        # Record locks are not flock's; a lone "lock:" is nothing.
+        (b"lock:\t1: POSIX  ADVISORY  WRITE 812 00:1a:42 0 EOF\n", set()),
+        (b"lock:\t1: OFDLCK ADVISORY  READ -1 00:1a:42 0 EOF\n", set()),
+        (b"lock:\n", set()),
+        (b"lock:\t1: FLOCK  ADVISORY\n", set()),
+        (b"lock:\t1: FLOCK  ADVISORY  UNLCK 812 00:1a:42 0 EOF\n", set()),
+    ],
+)
+def test_an_fdinfos_lock_lines_name_its_flocks(fdinfo, kinds):
+    assert syscalls.flocks(fdinfo) == kinds
 
 
 def test_the_holder_ends_only_once_nothing_the_program_started_runs():
