@@ -92,6 +92,11 @@ SHARED_WRITERS = frozenset(words("copy move replace"))
 # use of one, on whatever object, is recorded as ``.fs_NAME``, so only
 # durable may call them and every write goes through it (R-DUR-2).
 PRIMITIVE = "fs_"
+# The Syscalls methods only the lock holder calls (supervise's Syscalls
+# says so): recorded wherever they are reached, so a rule can hold them to
+# ``locks``.
+HOLDER_PRIMITIVES = frozenset(words("end_by others_running signal_child spawn_member"))
+HOLDER_ONLY = tuple(f".{name}" for name in sorted(HOLDER_PRIMITIVES))
 # Attributes that reach a frame, and through it any module's globals.
 FRAMES = frozenset(
     words("ag_frame cr_frame gi_frame tb_frame f_back f_builtins f_globals f_locals")
@@ -123,19 +128,23 @@ ALLOWED = {
     # its primitives (R-DUR-2).
     "durable": set(
         words(
-            ".fs_append .fs_close .fs_create .fs_flush .fs_fsync .fs_link "
-            ".fs_mkdir .fs_open_read .fs_read .fs_rename .fs_unlink .fs_write "
+            ".fs_append .fs_close .fs_create .fs_flock .fs_flush .fs_fsync "
+            ".fs_link .fs_mkdir .fs_open_lock .fs_open_read .fs_read .fs_rename "
+            ".fs_unlink .fs_write "
             "contextlib.suppress import:contextlib"
         )
     ),
     # The real filesystem adapter: the only module that writes, renames,
-    # links, removes, or changes modes or owners on the host.
+    # links, removes, or changes modes or owners on the host, or takes a
+    # lock.
     "host": set(
         words(
             ".mkdir .open .rename .rmdir .unlink contextlib.suppress "
-            "import:contextlib import:os import:stat "
+            "fcntl.LOCK_EX fcntl.LOCK_NB fcntl.LOCK_SH fcntl.flock import:fcntl "
+            "import:contextlib import:os import:stat stat.S_IMODE "
             "os.O_APPEND os.O_CLOEXEC os.O_CREAT os.O_DIRECTORY os.O_EXCL "
-            "os.O_NOCTTY os.O_NOFOLLOW os.O_NONBLOCK os.O_RDONLY os.O_WRONLY os.close "
+            "os.O_NOCTTY os.O_NOFOLLOW os.O_NONBLOCK os.O_RDONLY os.O_RDWR "
+            "os.O_WRONLY os.close "
             "os.fchmod os.fchown os.fstat os.fsync os.link os.mkdir os.open "
             "os.read os.rename os.rmdir os.strerror os.unlink os.write stat.S_ISREG"
         )
@@ -147,7 +156,8 @@ ALLOWED = {
             "contextlib.contextmanager contextlib.suppress import:contextlib "
             "import:os import:posixpath import:selectors import:signal "
             "import:termios import:time open os.CLD_EXITED "
-            "os.O_RDONLY os.O_WRONLY os.POSIX_SPAWN_DUP2 os.POSIX_SPAWN_OPEN "
+            "os.O_RDONLY os.O_WRONLY os.POSIX_SPAWN_CLOSE os.POSIX_SPAWN_DUP2 "
+            "os.POSIX_SPAWN_OPEN "
             "os.P_PID os.P_PIDFD os.WEXITED os.WNOHANG os.WNOWAIT os.close "
             "os.getpgid os.getpgrp os.getpid os.isatty os.killpg os.listdir "
             "os.pidfd_open os.pipe os.posix_spawn os.read os.set_blocking "
@@ -156,7 +166,8 @@ ALLOWED = {
             "selectors.EVENT_READ "
             "signal.SIGCHLD signal.SIGKILL signal.SIGSTOP signal.SIGTTOU "
             "signal.SIG_BLOCK signal.SIG_DFL signal.SIG_SETMASK signal.SIG_UNBLOCK "
-            "signal.pthread_sigmask signal.set_wakeup_fd "
+            "signal.pidfd_send_signal signal.pthread_sigmask signal.raise_signal "
+            "signal.set_wakeup_fd "
             "signal.signal signal.valid_signals termios.TCSANOW termios.error "
             "termios.tcgetattr termios.tcsetattr time.monotonic"
         )
@@ -168,6 +179,16 @@ ALLOWED = {
     # but reaches only the Signals class, no capability.)
     "supervise": set(
         words(
+            "contextlib.suppress import:contextlib import:signal signal.SIGCONT "
+            "signal.SIGHUP signal.SIGINT signal.SIGKILL signal.SIGTERM"
+        )
+    ),
+    # The locks and the holder: pure logic over durable, a Supervisor and
+    # an injected Syscalls, whose holder-only methods only it calls; signal
+    # numbers only, as supervise.
+    "locks": set(
+        words(
+            ".end_by .others_running .signal_child .spawn_member "
             "contextlib.suppress import:contextlib import:signal signal.SIGCONT "
             "signal.SIGHUP signal.SIGINT signal.SIGKILL signal.SIGTERM"
         )
@@ -271,6 +292,11 @@ RULES = (
         {"runtime", "build"},
     ),
     ("reading the environment", ENVIRONMENT, {"host", "build"}),
+    ("taking locks", ("import:fcntl", "fcntl*"), {"host"}),
+    # The tool signals nothing but a child's group: only the lock holder
+    # starts a member of its own group, signals one child, looks at its own
+    # group or ends itself by a signal (R-LCK-8, R-PROC-4).
+    ("calling the lock holder's primitives", HOLDER_ONLY, {"locks"}),
     # runtime's refusal names /usr/bin/python3, before paths may be imported;
     # build writes it as each zipapp's shebang.
     ("holding a host path", ("path:/",), {"paths", "runtime", "build"}),
@@ -519,6 +545,7 @@ def used_names(source, module=PACKAGE_NAME + "._"):
             called = isinstance(parent, ast.Call) and parent.func is node
             if (
                 node.attr in WRITERS
+                or node.attr in HOLDER_PRIMITIVES
                 or node.attr.startswith(PRIMITIVE)
                 or _internal(node.attr)
                 or _private(node, aliases)

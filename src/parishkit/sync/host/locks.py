@@ -1,0 +1,523 @@
+"""The deployment, intent and host-command locks, and the lock holder.
+
+The host-tooling spec's Locks, and Processes and signals (The lock
+holder). Pure logic: the lock files are opened and locked through
+``durable`` (whose filesystem the entry point gives it), waits go
+through ``supervise``'s ``Supervisor.pause``, and the holder works over an
+injected ``Syscalls``, so all of it is tested on fakes; tier P proves it
+with real locks, processes and signals.
+
+The locks (``fcntl.flock`` in the real adapter):
+
+- **deployment** (``paths.DEPLOYMENT_LOCK``): the installer and the
+  updater hold it exclusively for their whole run, a host command shared
+  (R-LCK-1);
+- **intent** (``paths.INTENT_LOCK``): the installer holds it exclusively
+  for its whole run, taken first, so a host command, which probes it,
+  refuses at once while an installer runs or is about to, even while the
+  installer still waits for the deployment lock (R-LCK-4, R-LCK-5); a
+  second installer finds it held and is refused (R-LCK-2);
+- **host command** (``paths.COMMAND_LOCK``): one host command at a time; a
+  second refuses at once, naming the first from the note the first wrote
+  in the lock's file when it took it (R-LCK-16).
+
+A take's only answers are "taken" and "held by another"; any other
+error, opening the file included, means the lock's state is unknown,
+which is never taken for either: the run refuses (``Unknown``, R-LCK-7).
+A host command never waits for a lock (R-LCK-5). The installer's waits
+are polled, bounded and interruptible: it tolerates a probe's momentary
+hold of the intent lock for ``PROBE_WAIT``, and waits ``COMMAND_WAIT``
+for running host commands before refusing with nothing changed (R-LCK-3).
+
+The lock holder (R-LCK-8, R-LCK-9, R-LCK-11): a call that may still act
+after its tool is killed outright runs under a holder, the same zipapp
+started in holder mode (``held`` builds its call, ``holder_call`` reads it
+back). The holder is a call like any other, in a group of its own that
+it leads, given the deployment lock's descriptor (and a host command's
+holder the host-command lock's too, so R-LCK-16 holds while a killed
+host command's call still runs) and no other; it starts the program in
+that same group, without them. The tool signals only that group, so one
+KILL reaches the holder and the program together, and the locks go only
+when the holder dies. Killed outright, the tool leaves ``Holder`` to keep
+the call's limit and grace itself. Each tool's entry point runs
+``Holder`` when its arguments start with ``HOLD``; the entry points
+arrive with their own tasks (6.1, 7.1).
+"""
+
+import contextlib
+import errno
+import signal
+from dataclasses import dataclass
+
+from . import paths
+from .output import shown
+from .supervise import POLL, Call, Child, Interrupts, Refused
+
+# How long the installer keeps trying the intent lock while a host
+# command's probe may hold it for a moment (R-LCK-4).
+PROBE_WAIT = 5.0
+# How long the installer waits for running host commands (R-LCK-3).
+COMMAND_WAIT = 60.0
+# How often a bounded wait tries a lock again.
+LOCK_POLL = 0.25
+
+# The argument that starts a tool's zipapp as a lock holder.
+HOLD = "hold"
+
+BUSY = (
+    "The installer or an update is running, or about to start: run this "
+    "again once it has finished."
+)
+# The deployment lock is held exclusively but the intent lock is free: an
+# installer's or update's held call, its run killed, is still ending.
+ENDING = (
+    "The installer or an update is running, or a call one left when it was "
+    "killed is still ending: run this again once it has finished. Find it "
+    "with: sudo fuser -v {path}"
+)
+
+
+class LockRefused(Exception):
+    """A lock this run needs was not taken: it refuses, changing nothing."""
+
+
+class Unknown(LockRefused):
+    """A lock whose state could not be read: never taken for either answer
+    (R-LCK-7)."""
+
+    def __init__(self, path, error):
+        super().__init__(
+            f"The lock {path} could not be taken or read ({error}), so its "
+            f"state is unknown and this run refuses. {path} must be a "
+            "regular file, root's, mode 0600, with one name. Never remove a "
+            "lock file: another run may hold it."
+        )
+        self.path = path
+        self.error = error
+
+
+@dataclass(frozen=True)
+class Files:
+    """Where the three locks are; tier P points them at a scratch directory."""
+
+    deployment: object = paths.DEPLOYMENT_LOCK
+    intent: object = paths.INTENT_LOCK
+    command: object = paths.COMMAND_LOCK
+
+
+@dataclass(eq=False)
+class Lock:
+    """A lock this run holds: its file and the descriptor that holds it."""
+
+    path: object
+    fd: int
+    exclusive: bool
+
+
+class Locks:
+    """Takes and releases the three locks for one run.
+
+    ``durable`` opens and locks the files; ``supervisor`` (prepared) gives
+    the clock and the interruptible pause; ``report`` says why a run waits.
+    """
+
+    def __init__(
+        self,
+        durable,
+        supervisor,
+        report,
+        files=None,
+        probe_wait=PROBE_WAIT,
+        command_wait=COMMAND_WAIT,
+    ):
+        self.durable = durable
+        self.supervisor = supervisor
+        self.report = report
+        self.files = files or Files()
+        self.probe_wait = probe_wait
+        self.command_wait = command_wait
+
+    def take(self, path, exclusive):
+        """Try a lock once, never waiting: the Lock if taken, None if held
+        by another; raises ``Unknown`` for anything else (R-LCK-7)."""
+        return self.take_within(path, exclusive, 0)
+
+    def take_within(self, path, exclusive, limit):
+        """Take a lock, trying again every ``LOCK_POLL`` for at most
+        ``limit`` seconds: the Lock if taken, None if still held.
+
+        The wait is bounded and interruptible: a signal raises
+        ``Interrupted`` from ``Supervisor.pause`` at once. The file is
+        closed on every way out but a take.
+        """
+        fd = self._open(path)
+        end = self.supervisor.syscalls.now() + limit
+        try:
+            while not self._answer(path, fd, exclusive):
+                now = self.supervisor.syscalls.now()
+                if now >= end:
+                    self._close(fd)
+                    return None
+                self.supervisor.pause(min(end, now + LOCK_POLL))
+        except BaseException:
+            self._close(fd)
+            raise
+        return Lock(path, fd, exclusive)
+
+    def release(self, *locks):
+        """Release locks this run holds; their files stay (R-LCK-6)."""
+        for lock in locks:
+            self._close(lock.fd)
+
+    def for_installer(self):
+        """Take the intent lock, then the deployment lock, both exclusive,
+        for the installer's (or the updater's) whole run; return both.
+
+        A second installer is refused, saying how to find the first
+        (R-LCK-2); running host commands are waited for, bounded, then
+        refused with nothing changed (R-LCK-3).
+        """
+        intent = self.take_within(self.files.intent, True, self.probe_wait)
+        if intent is None:
+            raise LockRefused(
+                "Another installer or update is running; only one runs at a "
+                f"time. Find it with: sudo fuser -v {self.files.intent}"
+            )
+        try:
+            deployment = self.take(self.files.deployment, True)
+            if deployment is None:
+                self.report(
+                    f"Waiting up to {self.command_wait:.0f} s for a running "
+                    "host command to finish"
+                )
+                deployment = self.take_within(
+                    self.files.deployment, True, self.command_wait
+                )
+            if deployment is None:
+                raise LockRefused(
+                    "A host command is still running (it may be waiting at a "
+                    "prompt), or a call a killed run left is still ending, so "
+                    "nothing was changed. Let it finish, then run this again. "
+                    f"Find it with: sudo fuser -v {self.files.deployment}"
+                )
+        except BaseException:
+            self.release(intent)
+            raise
+        return intent, deployment
+
+    def for_command(self, name):
+        """Take the host-command lock exclusively and the deployment lock
+        shared, for a host command's whole run; return both. ``name`` is
+        how a second host command names this one ("parishkit-sync
+        backup").
+
+        Nothing here waits (R-LCK-5): a second host command is refused at
+        once, naming the first (R-LCK-16), and so is one while the
+        installer holds the intent lock, which is probed and released at
+        once, or the deployment lock (R-LCK-4).
+        """
+        command = self._take_command(name)
+        try:
+            probe = self.take(self.files.intent, False)
+            if probe is None:
+                raise LockRefused(BUSY)
+            self.release(probe)
+            deployment = self.take(self.files.deployment, False)
+            if deployment is None:
+                raise LockRefused(ENDING.format(path=self.files.deployment))
+        except BaseException:
+            self.release(command)
+            raise
+        return command, deployment
+
+    def _take_command(self, name):
+        """Take the host-command lock and write who holds it in its file;
+        if another holds it, refuse, naming it from its note."""
+        path = self.files.command
+        fd = self._open(path)
+        try:
+            if not self._answer(path, fd, True):
+                raise LockRefused(
+                    f"Another host command is running ({self._note(fd)}); only "
+                    "one runs at a time. If that process has ended, a call it "
+                    f"left is still ending. Find it with: sudo fuser -v {path}"
+                )
+            pid = self.supervisor.syscalls.getpid()
+            # Only a message's detail: a note that can't be written (a full
+            # /run) never stops the run.
+            with contextlib.suppress(OSError):
+                self.durable.write_note(fd, f"{name}, process {pid}")
+        except BaseException:
+            self._close(fd)
+            raise
+        return Lock(path, fd, True)
+
+    def _note(self, fd):
+        """The note of who holds a lock, shown as untrusted text, or why
+        there is none.
+
+        The note is the last holder's: nothing clears it, so in the moment
+        between a take and its note (or after a holder that could not
+        write one) it names the host command before, whose process may be
+        gone. That only words a refusal, which is right either way.
+        """
+        try:
+            note = self.durable.read_note(fd)
+        except OSError as error:
+            return f"its note could not be read: {error.strerror}"
+        return shown(note, limit=80) if note else "it has not said which yet"
+
+    def held(self, call, launcher, *kept):
+        """Return ``call`` run under a lock holder that keeps the locks
+        ``kept``.
+
+        ``launcher`` is the argument list that starts this tool's zipapp
+        (its entry point knows it). It must start Python isolated
+        (``python3 -I``): the holder's environment is the program's
+        (R-PROC-21), and no ``PYTHON*`` name a program needs may change how
+        the holder itself starts. The holder's call has the program's
+        limit, grace, environment, output and terminal, and the kept locks'
+        descriptors, and no other (R-LCK-11): the deployment lock's always,
+        at ``syscalls.HELD``, and a host command's own lock too, if it
+        passes it, just above, so no second host command starts while its
+        call may still act (R-LCK-16). The intent lock is never kept: a
+        later installer then waits for the deployment lock and refuses, as
+        for a running host command. ``syscalls`` gives the holder the
+        tool's standard error too, at ``syscalls.REPORT``, for the
+        holder's own messages (see ``Holder``).
+        """
+        # The deployment lock first, whatever order the caller passed: the
+        # holder's descriptors are the spec's, 3 and then 4.
+        kept = sorted(kept, key=lambda lock: lock.path != self.files.deployment)
+        names = [lock.path for lock in kept]
+        if self.files.deployment not in names or not set(names) <= {
+            self.files.deployment,
+            self.files.command,
+        }:
+            raise ValueError(
+                f"{call.what}: a holder keeps the deployment lock, and the "
+                "host-command lock with it or none other"
+            )
+        if call.locks:
+            raise ValueError(f"{call.what}: a holder's program gets no lock")
+        arguments = (HOLD, call.what, repr(call.limit), repr(call.grace))
+        return Call(
+            call.what,
+            (*launcher, *arguments, *call.argv),
+            call.limit,
+            call.grace,
+            call.env,
+            call.output,
+            call.terminal,
+            tuple(lock.fd for lock in kept),
+        )
+
+    def _open(self, path):
+        """Open a lock file through durable; a failure is ``Unknown``."""
+        try:
+            return self.durable.open_lock(path)
+        except OSError as error:
+            raise Unknown(path, error) from error
+
+    def _answer(self, path, fd, exclusive):
+        """One try: True if taken, False if another holds it; any other
+        error is ``Unknown`` (R-LCK-7)."""
+        try:
+            self.durable.lock(fd, exclusive)
+        except OSError as error:
+            if error.errno == errno.EWOULDBLOCK:
+                return False
+            raise Unknown(path, error) from error
+        return True
+
+    def _close(self, fd):
+        """Close a lock file's descriptor. ``close`` frees the descriptor
+        even when it reports an error, so an error is not raised."""
+        with contextlib.suppress(OSError):
+            self.durable.release_lock(fd)
+
+
+def holder_call(arguments):
+    """Read the program's call back from a holder's arguments, as
+    ``Locks.held`` wrote them (``HOLD``, its name, limit, grace and
+    arguments)."""
+    if len(arguments) < 5 or arguments[0] != HOLD:
+        raise ValueError("these are not a lock holder's arguments")
+    _, what, limit, grace, *argv = arguments
+    return Call(what, tuple(argv), float(limit), float(grace))
+
+
+def exit_status(status):
+    """Return a program's status as its holder exits with it: its exit
+    code, or 128 plus the signal that ended it."""
+    return status if status >= 0 else 128 - status
+
+
+# The signals a holder ends by itself when they ended its program, so the
+# tool reads a held terminal call's Ctrl-C or hang-up as an unheld one's
+# (R-PROC-2). Any other signal is the exit code 128 plus it: none of them
+# means anything more to the tool, and some would dump a core.
+PASSED_ON = (signal.SIGINT, signal.SIGHUP)
+
+
+class Holder:
+    """A lock holder's run (R-LCK-8, R-LCK-9).
+
+    It counts signals and acts on none (R-PROC-9): the tool stops the
+    holder's whole group, the program with it. It starts the program in
+    its own group, waits for it on its pidfd, and, if the call's limit
+    passes (the tool was killed outright, or it would have stopped the
+    group itself), sends TERM and CONT to the program's pidfd, then KILL a
+    grace later. Once the program is reaped and nothing else in its group
+    runs (something the program started), it exits with the program's
+    status, or ends by its ``SIGINT`` or ``SIGHUP`` (``PASSED_ON``), and
+    only then do the locks go. A program it cannot signal (no pidfd) is
+    waited for all the same: the locks are kept until it ends.
+
+    ``report`` writes one of the holder's own messages. Its entry point
+    makes it write to descriptor ``syscalls.REPORT``, the tool's standard
+    error, never to the holder's standard output or error, which for a
+    call that is not a terminal's are the call's output file, read by the
+    tool as the program's. ``environment`` is the holder's own, which the
+    tool built for the program and the entry point reads (R-PROC-21).
+    """
+
+    def __init__(self, syscalls, report, environment):
+        self.syscalls = syscalls
+        self.report = report
+        self.environment = environment
+        self.interrupts = Interrupts()
+
+    def run(self, call):
+        """Run ``call``'s program under this holder; return the holder's
+        exit status.
+
+        The holder never ends while anything in its group may still act
+        (R-LCK-8). An error of its own sends KILL to the program, then
+        waits, as on every way out, until nothing else in its group runs,
+        the program included, before the error ends the holder.
+        """
+        self.syscalls.prepare(self.interrupts.handle)
+        pid, handle = self.syscalls.spawn_member(call, self.environment)
+        child = Child(pid, handle, call, self.syscalls.now())
+        try:
+            status = self._follow(child)
+        except BaseException:
+            self._stop(child)
+            self._wait_for_group(call)
+            raise
+        self._wait_for_group(call)
+        if status < 0 and -status in PASSED_ON:
+            self.syscalls.end_by(-status)
+        return exit_status(status)
+
+    def _follow(self, child):
+        """Wait for the program to end, keeping its limit and grace, and
+        reap it; return its status."""
+        call = child.call
+        term_at = child.started + call.limit
+        steps = [
+            (term_at, (signal.SIGTERM, signal.SIGCONT)),
+            (term_at + call.grace, (signal.SIGKILL,)),
+        ]
+        while self.syscalls.ended(child) is None:
+            now = self.syscalls.now()
+            if steps and now >= steps[0][0]:
+                _, signums = steps.pop(0)
+                if signal.SIGTERM in signums:
+                    self._say(
+                        f"{call.what} did not finish within its limit "
+                        f"({call.limit:.1f} s); after {now - child.started:.1f} "
+                        "s its lock holder stops it too, in case its tool has gone"
+                    )
+                self._send(child, signums, steps)
+                continue
+            self.syscalls.wait([child], steps[0][0] if steps else now + POLL)
+        return self.syscalls.reap(child)
+
+    def _send(self, child, signums, steps):
+        """Signal the program through its pidfd. If it can't be signalled,
+        say so, and only wait for it from then on: its lock is kept."""
+        try:
+            for signum in signums:
+                self.syscalls.signal_child(child, signum)
+        except Refused as refusal:
+            self._say(
+                f"{child.call.what} could not be stopped ({refusal}); the lock "
+                "is kept until it ends"
+            )
+            steps.clear()
+
+    def _stop(self, child):
+        """After an error of the holder's own, send KILL to the program; if
+        that fails too, say so: the wait that follows keeps the lock until
+        the program ends anyway."""
+        try:
+            self.syscalls.signal_child(child, signal.SIGKILL)
+        except Exception as error:
+            self._say(
+                f"{child.call.what} could not be sent KILL ({error}); if it "
+                "has not ended already, the lock is kept until it does"
+            )
+
+    def _wait_for_group(self, call):
+        """Wait until nothing in the holder's group but itself runs: the
+        program (when it was not reaped) and anything it started.
+
+        Unbounded by design: the locks must outlast all of them (R-LCK-8),
+        and the tool, or the holder's own limit, has already stopped the
+        program. Only a look that finds nothing running, and can tell,
+        ends the wait; one that can't tell (``None``: a process ended
+        while it looked) is tried again a poll later, saying nothing. What
+        the program started and left behind is said once, so the operator
+        who finds the lock held knows why. A failure to look (``/proc``)
+        counts as something still running, and a failure to wait is
+        looked past; each is said once. (A wait that fails every time
+        makes this loop look without pausing: a broken holder that still
+        keeps the lock, rather than one that lets it go.)
+
+        For a held call, this also differs from R-PROC-6, which stops at
+        once the group of an unheld call whose leader ends leaving members
+        running: the holder never signals its group, so the tool, which
+        sees the holder still running, stops the group only at the call's
+        limit (see the spec's lock holder).
+        """
+        said = set()
+        while True:
+            why = None
+            try:
+                running = self.syscalls.others_running()
+                if running is False:
+                    return
+                if running:
+                    why = (
+                        f"{call.what}, or something it started, still runs; its "
+                        "lock holder keeps the lock until nothing does"
+                    )
+            except Exception as error:
+                why = (
+                    f"its lock holder could not see whether anything {call.what} "
+                    f"started still runs ({error}); it keeps the lock and looks "
+                    "again"
+                )
+            self._say_once(said, why)
+            try:
+                self.syscalls.wait([], self.syscalls.now() + POLL)
+            except Exception as error:
+                self._say_once(
+                    said,
+                    f"its lock holder could not wait to look again at what "
+                    f"{call.what} started ({error}); it keeps the lock",
+                )
+
+    def _say_once(self, said, why):
+        """Report ``why`` unless it is None or already in ``said``."""
+        if why is not None and why not in said:
+            said.add(why)
+            self._say(why)
+
+    def _say(self, text):
+        """Report a message; a failure to write it never ends the holder,
+        which would release the lock while the program runs."""
+        with contextlib.suppress(Exception):
+            self.report(text)

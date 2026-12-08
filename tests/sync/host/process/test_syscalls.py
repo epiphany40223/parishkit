@@ -624,6 +624,55 @@ def test_the_harness_refuses_a_signal_to_a_target_not_started_here(send):
         send()
 
 
+def test_the_harness_refuses_a_pidfd_number_reused_for_another_process(machine):
+    # A pidfd the harness opened is closed, and its number then holds a
+    # pidfd it never opened (to a child of this run, so nothing outside
+    # could be reached even if the check failed): the send is refused.
+    real = machine[0].syscalls
+    calls = [sh("exec /bin/sleep 60"), sh("exec /bin/sleep 60")]
+    children = [Child(*real.spawn(call), call, real.now()) for call in calls]
+    # The descriptors this test opened and has not closed: a failure
+    # closes them too, so none stays in the session's PIDFDS.
+    still_open = []
+    try:
+        number = os.pidfd_open(children[0].pid)
+        still_open.append(number)
+        signal.pidfd_send_signal(number, 0)
+        os.close(still_open.pop())
+        # The real pidfd_open, which the harness's replacement wraps (its
+        # globals are the harness's namespace): this pidfd is not recorded.
+        unrecorded = os.pidfd_open.__globals__["_pidfd_open"]
+        foreign = unrecorded(children[1].pid)
+        still_open.append(foreign)
+        if foreign != number:
+            os.dup2(foreign, number, inheritable=False)
+            still_open.append(number)
+            os.close(foreign)
+            still_open.remove(foreign)
+        with pytest.raises(RuntimeError, match="refused"):
+            signal.pidfd_send_signal(number, 0)
+    finally:
+        for fd in still_open:
+            os.close(fd)
+        for child in children:
+            real.killpg(child.pid, signal.SIGKILL)
+            wait_for_end(real, child)
+            real.reap(child)
+
+
+def test_the_harness_refuses_a_pidfd_for_a_pid_already_reaped(machine):
+    # Once reaped, a child's PID number may be given to another process:
+    # the harness opens no pidfd for it (without the check, this raises
+    # ProcessLookupError, the PID being free, not the harness's refusal).
+    real = machine[0].syscalls
+    call = sh("exit 0")
+    child = Child(*real.spawn(call), call, real.now())
+    wait_for_end(real, child)
+    assert real.reap(child) == 0
+    with pytest.raises(RuntimeError, match="refused"):
+        os.pidfd_open(child.pid)
+
+
 def test_the_harness_lets_a_signal_to_a_started_child_through(machine):
     real = machine[0].syscalls
     call = sh("exec /bin/sleep 60")

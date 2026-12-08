@@ -327,14 +327,19 @@ CI pin tests updated.
   process tests): `durable` and the fake
   filesystem's power-cut model, with tests of the model itself, and the
   real filesystem adapter. R-DUR-1, 2, 20. Tiers L, P, S.
-- [ ] 5.5 **Locks and the holder** (about 1,300; needs 5.3b, 5.4): `locks`
+- [x] 5.5 **Locks and the holder** (about 1,300; needs 5.3b, 5.4): `locks`
   (the three locks, lock-file rules, answers, bounded waits) and the lock
   holder, proved by killing a caller mid-call, with a decision test that
   every KILL, on the timeout path too, goes to the holder's group. Every
   descriptor is non-inheritable since 5.3a (inherited ones too), so the
-  holder gets its lock descriptor only through a spawn action (`Call`
-  naming it, `syscalls` adding a `POSIX_SPAWN_DUP2` for it). R-LCK-1 to 9,
-  11, 16 (the lock itself). Tiers L, P.
+  holder gets its lock descriptors only through spawn actions (`Call`
+  naming them, `syscalls` adding a `POSIX_SPAWN_DUP2` for each; a host
+  command's holder keeps its host-command lock too), with the tool's
+  standard error at descriptor 5 for the holder's messages. R-LCK-1 to
+  9, 11, 16 (the lock itself, and naming the first host command). Tiers
+  L, P. The holder mode of each zipapp (its entry point running
+  `locks.Holder` for `hold` arguments) is wired by the entry point's own
+  task (6.1, 7.1).
 - [ ] 5.6 **The host and state** (about 1,400; needs 5.4): the `Host`
   boundary, real and fake (without fake programs yet), and `state`
   (`state.json`, `changing`, the hold, the pending list, added to `paths`'
@@ -366,7 +371,16 @@ CI pin tests updated.
   standard error, after cleanup, the messages the install log failed to
   take (`report_failures`), saying the log is incomplete, with its exit
   status unchanged, and tests that; and a call that raised `Unwatched`
-  ends the run with a failing status. Tiers L, S.
+  ends the run with a failing status. The host command's holder mode
+  (5.5): `hold` arguments run `locks.Holder` with the environment the
+  entry point reads and its messages written to `syscalls.REPORT` (the
+  tool's standard error, never the call's output), its launcher starts
+  Python isolated (`-I`), and tier P proves a held call through the built
+  zipapp, its messages kept out of the call's output. Before anything
+  else, the entry point makes sure descriptors 0 to 2 are open
+  (`/dev/null` onto any closed one): a held call needs the tool's
+  descriptor 2, and a closed one would take the first file it opens.
+  Tiers L, S, P.
 - [ ] 6.2 **Backup and restore** (about 1,200; needs 6.1): online backup,
   re-checks where the image's user can write, publishing by link, the
   restore one-off the installer uses, and the walk that reaches a path
@@ -383,7 +397,14 @@ CI pin tests updated.
   unfinished-change rules, the refusals and their words; fake systemctl
   and getent. R-REF-4, 5, 6 (the backup checks), 10 (systemctl's and
   getent's absent statuses), 12 to 15, R-DUR-26 (its use, under the
-  exclusive lock). Tier L.
+  exclusive lock). The installer's holder mode (5.5): `hold` arguments
+  run `locks.Holder` with the environment the entry point reads and its
+  messages written to `syscalls.REPORT` (the tool's standard error, never
+  the call's output), its launcher starts Python isolated (`-I`), and
+  tier P proves a held call through the built zipapp, its messages kept
+  out of the call's output. Before anything else, the entry point makes
+  sure descriptors 0 to 2 are open (`/dev/null` onto any closed one), as
+  in 6.1. Tiers L, P.
 - [ ] 7.2 **Acquisition** (about 1,400; needs 7.1): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,

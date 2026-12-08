@@ -170,6 +170,9 @@ FAILING = [
     # durable's primitives, on whatever object (R-DUR-2).
     ("disk.fs_rename(a, b)\n", {".fs_rename"}),
     ("call = self.host.fs_write\ncall(fd, data)\n", {".fs_write"}),
+    # The holder's primitives, called or not (N2 of 5.5's review).
+    ("self.syscalls.spawn_member(call, env)\n", {".spawn_member"}),
+    ("kill = sys.signal_child\n", {".signal_child"}),
     # ... or reached through the package once something imported it.
     (
         "import parishkit.sync.host\nparishkit.sync.host.syscalls.Syscalls()\n",
@@ -228,6 +231,11 @@ DURABLE_CALLS = {
     "open_log": "log = disk.open_log(p)\n",
     "copy_bounded": "disk.copy_bounded(p, q, limit=1, what='x')\n",
     "same": "disk.same(p, q, limit=1, what='x')\n",
+    "open_lock": "fd = disk.open_lock(p)\n",
+    "lock": "disk.lock(fd, True)\n",
+    "write_note": "disk.write_note(fd, 'setup')\n",
+    "read_note": "disk.read_note(fd)\n",
+    "release_lock": "disk.release_lock(fd)\n",
     "close": "log.close()\n",
 }
 
@@ -309,6 +317,7 @@ WHOLE = "declaring a pattern or a whole module"
 MACHINE = "building the real machine"
 PRIMITIVES = "calling durable's filesystem primitives"
 PRIVATE = "reaching another object's private names"
+HOLDER = "calling the lock holder's primitives"
 
 
 @pytest.mark.parametrize(
@@ -382,6 +391,21 @@ PRIVATE = "reaching another object's private names"
         ("durable", "os.rename", "writing files"),
         ("state", "._discard", PRIVATE),
         ("durable", "._beside", PRIVATE),
+        # Only the real adapter takes a lock; locks goes through durable.
+        ("locks", "import:fcntl", "taking locks"),
+        ("locks", "fcntl.flock", "taking locks"),
+        ("locks", ".fs_flock", PRIMITIVES),
+        ("locks", "os.environ", "reading the environment"),
+        ("locks", "signal.pidfd_send_signal", PROCESS),
+        ("locks", "import:parishkit.sync.host.syscalls", MACHINE),
+        # The holder's entry point reads its environment, not syscalls
+        # (R-PROC-21), and only the holder calls its primitives.
+        ("syscalls", "os.environ", "reading the environment"),
+        ("supervise", ".spawn_member", HOLDER),
+        ("supervise", ".signal_child", HOLDER),
+        ("supervise", ".others_running", HOLDER),
+        ("supervise", ".end_by", HOLDER),
+        ("state", ".spawn_member", HOLDER),
     ],
 )
 def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
@@ -400,6 +424,10 @@ def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
         ("syscalls", "path:/proc"),
         ("durable", ".fs_rename"),
         ("host", "os.rename"),
+        ("host", "fcntl.flock"),
+        ("durable", ".fs_flock"),
+        ("locks", ".spawn_member"),
+        ("locks", ".end_by"),
     ],
 )
 def test_a_declaration_no_rule_forbids_is_not_misowned(module, name):

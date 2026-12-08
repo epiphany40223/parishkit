@@ -343,6 +343,11 @@ def test_the_model_is_deterministic():
         (lambda fs: fs.fs_rename(D / "file", D / "dir"), errno.EISDIR),
         (lambda fs: fs.fs_rename(D / "dir", D / "full"), errno.ENOTEMPTY),
         (lambda fs: fs.fs_rename(D / "full", D / "full" / "in"), errno.EINVAL),
+        (lambda fs: fs.fs_open_lock(D / "link", 0o600, 0, 0), errno.ELOOP),
+        (lambda fs: fs.fs_open_lock(D / "dir", 0o600, 0, 0), errno.EISDIR),
+        (lambda fs: fs.fs_open_lock(D / "file", 0o644, 0, 0), durable.NOT_ITS_OWN),
+        (lambda fs: fs.fs_open_lock(D / "file", 0o600, 0, 5), durable.NOT_ITS_OWN),
+        (lambda fs: fs.fs_flock(99, True), errno.EBADF),
     ],
 )
 def test_the_fake_refuses_as_the_system_does(call, number):
@@ -403,3 +408,93 @@ def test_the_clock_and_tokens_are_scripted():
         "0000000000000001",
         "0000000000000002",
     ]
+
+
+# Lock files (R-LCK-6, R-LCK-7): what flock does, per open file.
+
+
+def lock_file(fs, path=D / "lock"):
+    """Open a lock file as durable does: root's 0600."""
+    return fs.fs_open_lock(path, 0o600, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "taken"),
+    [
+        (True, True, False),
+        (True, False, False),
+        (False, True, False),
+        (False, False, True),
+    ],
+    ids=[
+        "exclusive-exclusive",
+        "exclusive-shared",
+        "shared-exclusive",
+        "shared-shared",
+    ],
+)
+def test_two_descriptors_conflict_as_two_processes_do(first, second, taken):
+    fs = fresh()
+    one, two = lock_file(fs), lock_file(fs)
+    fs.fs_flock(one, first)
+    if taken:
+        fs.fs_flock(two, second)
+    else:
+        with pytest.raises(BlockingIOError) as raised:
+            fs.fs_flock(two, second)
+        assert raised.value.errno == errno.EWOULDBLOCK
+    # Closing the first frees it; the second's try then succeeds.
+    fs.fs_close(one)
+    fs.fs_flock(two, second)
+
+
+def test_a_failed_conversion_leaves_no_lock_and_asking_again_keeps_one():
+    # As Linux's flock: the shared lock goes before the exclusive one is
+    # tried, so a conversion that fails leaves the descriptor unlocked
+    # (process/test_locks.py shows the real adapter doing the same).
+    fs = fresh()
+    one, two, three = lock_file(fs), lock_file(fs), lock_file(fs)
+    fs.fs_flock(one, False)
+    fs.fs_flock(two, False)
+    with pytest.raises(BlockingIOError):
+        fs.fs_flock(two, True)
+    fs.fs_close(one)
+    fs.fs_flock(three, True)  # two holds nothing now
+    # Asking again for the lock a descriptor holds keeps it.
+    fs.fs_flock(three, True)
+    with pytest.raises(BlockingIOError):
+        fs.fs_flock(two, False)
+
+
+def test_a_new_lock_file_is_roots_0600_and_no_reboot_keeps_a_lock():
+    fs = fresh()
+    fs.fs_flock(lock_file(fs), True)
+    assert fs.stat(D / "lock") == ("file", 0o600, 0, 0)
+    # Nothing of it is flushed (/run is a tmpfs, which a reboot empties),
+    # so a reboot may lose it; and no reboot finds it locked.
+    rebooted = fs.reboots()
+    assert None in {r.stat(D / "lock") for r in rebooted}
+    assert all(r.locks == {} for r in rebooted)
+
+
+def test_a_note_written_over_a_lock_files_disk_content_is_not_an_outcome():
+    # A note is written in place, not appended. On the disk (planted here)
+    # the file has an older note; the new one is no outcome a reboot
+    # models (the real lock files are on a tmpfs): a reboot finds the old.
+    fs = fresh()
+    fs.plant(D / "lock", b"older host command, process 7".ljust(64))
+    fd = lock_file(fs)
+    fs.fs_flock(fd, True)
+    fs.fs_write(fd, b"parishkit-sync backup, process 9".ljust(64))
+    assert {r.read(D / "lock") for r in fs.reboots()} == {
+        b"older host command, process 7".ljust(64)
+    }
+
+
+def test_a_lock_file_with_two_names_is_refused():
+    fs = fresh()
+    lock_file(fs)
+    fs.fs_link(D / "lock", E / "other")
+    with pytest.raises(OSError) as raised:
+        lock_file(fs)
+    assert raised.value.errno == durable.HARD_LINKED
