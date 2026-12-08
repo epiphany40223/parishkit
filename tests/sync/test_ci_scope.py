@@ -86,6 +86,7 @@ SYNC_DOCS_READERS = {
     "tests/sync/test_prototype_family_script.py": ["docs"],
     "tests/test_browser_floor.py": ["docs/specs/ui-conventions/spec.md"],
     "tests/test_prototypes.py": ["docs", "docs"],
+    "tests/test_ui_shell.py": ["docs/specs/ui-conventions/spec.md"],
 }
 # These checks name docs/ paths themselves, and read none.
 SELF = Path(__file__).resolve().relative_to(ROOT).as_posix()
@@ -202,3 +203,271 @@ def test_a_new_test_in_a_jobs_directory_runs_that_job(path, output):
     traced as deleted) runs its directory's job too."""
     decision = affected.decide_paths([path], ROOT, no_stewardship_groups)
     assert decision[output] is True
+
+
+def load_root_conftest():
+    """tests/conftest.py, loaded by path (as tests/stewardship's release
+    evidence test loads it) so its SYNC_SHARED_TESTS is read, not copied."""
+    spec = importlib.util.spec_from_file_location(
+        "sync_ci_scope_conftest", ROOT / "tests" / "conftest.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# A path through Sync's package, as text names it.
+SYNC_SOURCE = re.compile(r"(?:^|/)parishkit/sync(?:/|$)")
+# A product root built from a name (ROOT / "src" / "parishkit" / name), in
+# the text built_paths gives, where "*" stands for the name.
+PRODUCT_ROOT = re.compile(r"(?:^|/)parishkit/\*(?:/|$)")
+# The package's own root, which a whole-package scan starts from
+# (ROOT / "src" / "parishkit" or Path(parishkit.__file__), then .rglob):
+# every product's source is in it. A directory merely named parishkit (the
+# ui app's static/parishkit) is not.
+PACKAGE_ROOT = re.compile(r"(?:^|/)src/parishkit$|^parishkit$")
+# The same root in a plain string: "src/parishkit", or a glob over it
+# ("src/parishkit/**/*.js"); a path to one place under it is not.
+PACKAGE_GLOB = re.compile(r"(?:^|/)src/parishkit(?:/?$|/\*)")
+# Sync's package named as a dotted module, an entry point's "module:attr"
+# form included ("parishkit.sync.cli:main"), which affected's imports skip.
+SYNC_MODULE = re.compile(r"(?:^|[^\w.])parishkit\.sync(?:[.:]|$)")
+# Top-level tests that name Sync's source yet stay out of Sync's run, each
+# with its reason, reviewed (#2864).
+NOT_SYNC_SHARED = {
+    # It imports Stewardship's quality_paths, so it cannot run under
+    # Sync's settings. It classifies Sync path strings against the real
+    # checkout: those classifications need no Sync file to exist, and the
+    # Sync paths its SYNC_CLASSES names must exist, which
+    # test_the_sync_paths_test_ci_affected_names_exist checks in Sync's
+    # run. Its whole-tree checks (every tracked path, Sync's image ignore
+    # file) are left to Stewardship's and the full runs: a Sync-only change
+    # that breaks one merges green until then. Accepted, since the file
+    # cannot run under Sync's settings.
+    "tests/test_ci_affected.py",
+    # It names parishkit.sync only to check that nothing it uploads with
+    # imports it.
+    "tests/test_upload.py",
+    # It names Sync's settings only to run a child pytest over a synthetic
+    # tree; every Sync test loads those settings, so a Sync change that
+    # breaks them fails Sync's own run first.
+    "tests/test_product_collection.py",
+    # It sweeps every product's entry point under Stewardship's settings,
+    # so it cannot be shared. Sync's own run checks Sync's entry point and
+    # its --version (tests/sync/test_cli_entrypoint.py, #2747); importing
+    # Sync's CLI under Stewardship's settings is left to the full runs.
+    "tests/test_cli_entrypoints.py",
+}
+
+
+def path_parts(node):
+    """The operands of a ``/`` chain (``ROOT / "src" / name``), in order."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return [*path_parts(node.left), *path_parts(node.right)]
+    return [node]
+
+
+def built_paths(tree):
+    """Each path a module builds with ``/`` or a join call, as text: its
+    string parts joined by "/", an expression that mentions parishkit
+    (``Path(parishkit.__file__).parent``) as "parishkit", and any other
+    (a name, a call) as "*"."""
+    # A chain's inner chains (ROOT / "src" inside ROOT / "src" / name) are
+    # only its pieces: the whole chain is what it names.
+    inner = {
+        id(node.left)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)
+    }
+    for node in ast.walk(tree):
+        if id(node) in inner:
+            continue
+        # The package's own file or path (Path(parishkit.__file__).parent,
+        # as tests/test_browser_floor.py scans the whole package from).
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr in ("__file__", "__path__")
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "parishkit"
+        ):
+            yield "parishkit"
+            continue
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            parts = path_parts(node)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "joinpath":
+                parts = [node.func.value, *node.args]
+            elif node.func.attr == "join":
+                parts = node.args
+            else:
+                continue
+        else:
+            continue
+        yield "/".join(
+            part.value
+            if isinstance(part, ast.Constant) and isinstance(part.value, str)
+            else "parishkit"
+            if "parishkit" in ast.unparse(part)
+            else "*"
+            for part in parts
+        )
+
+
+def names_sync_source(path, root):
+    """Whether a module names Sync's source:
+
+    - a path through parishkit/sync, as a string or built with ``/`` or a
+      join call (in pieces such as "src/parishkit" / "sync");
+    - a product root built from a name in a module that names "sync"
+      (tests/test_ui_shell.py's ROOT / "src" / "parishkit" / name, for
+      name in ("sync", ...));
+    - the package's own root, which a whole-package scan reads every
+      product from (ROOT / "src" / "parishkit", Path(parishkit.__file__));
+    - Sync's package as a module: an import (as tools/ci/affected.py reads
+      imports) or a dotted string, an entry point's "module:attr" too.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    texts = set(string_constants(path))
+    built = list(built_paths(tree))
+    imports = affected.imported_names(path, root)
+    return (
+        any(SYNC_SOURCE.search(text) for text in (*texts, *built))
+        or ("sync" in texts and any(PRODUCT_ROOT.search(text) for text in built))
+        or any(PACKAGE_ROOT.search(text) for text in built)
+        or any(PACKAGE_GLOB.search(text) for text in texts)
+        or any(SYNC_MODULE.search(text) for text in texts)
+        or any(name.split(".")[:2] == ["parishkit", "sync"] for name in imports)
+    )
+
+
+def unshared_sync_readers(root, shared, exempt):
+    """The top-level modules of ``root``'s tests/ (helpers too: a shared
+    test may load one) that name Sync's source but are neither among
+    ``shared`` nor ``exempt`` (paths relative to ``root``)."""
+    return [
+        name
+        for path in sorted((root / "tests").glob("*.py"))
+        if (name := path.relative_to(root).as_posix()) not in shared
+        and name not in exempt
+        and names_sync_source(path, root)
+    ]
+
+
+def test_every_shared_test_that_reads_sync_runs_in_syncs_run():
+    """A top-level test that reads Sync's source must run in Sync's run
+    (SYNC_SHARED_TESTS), or a Sync-only change that breaks it merges green
+    (#2864): Sync-only changes skip Stewardship's steps, which run the rest
+    of tests/."""
+    shared = {
+        path.relative_to(ROOT).as_posix()
+        for path in load_root_conftest().SYNC_SHARED_TESTS
+    }
+    assert {
+        "tests/test_ui_shell.py",
+        "tests/test_no_aria_element_reflection.py",
+    } <= shared
+    # The root conftest is no test, and every run loads it, Sync's too.
+    loaded = shared | {"tests/conftest.py"}
+    assert unshared_sync_readers(ROOT, loaded, NOT_SYNC_SHARED) == []
+    # And CI follows them: a change to any shared test runs sync-tests.
+    assert shared <= set(affected.SYNC_ROOTS)
+    # Each exemption is real and still names Sync's source.
+    for name in NOT_SYNC_SHARED:
+        assert names_sync_source(ROOT / name, ROOT), name
+    # test_cli_entrypoints.py's exemption rests on Sync's own entry point
+    # test, which imports Sync's CLI.
+    own = ROOT / "tests" / "sync" / "test_cli_entrypoint.py"
+    assert "parishkit.sync.cli" in affected.imported_names(own, ROOT)
+
+
+def test_an_unshared_test_that_reads_sync_is_named(tmp_path):
+    """Failing examples: each way of naming Sync's source is named unless
+    shared or exempt; look-alikes are not."""
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    readers = {
+        "helpers.py": 'TREE = "src/parishkit/sync"',
+        "test_path.py": 'SHEET = "src/parishkit/sync/a.css"',
+        "test_joined.py": 'TREE = ROOT / "src/parishkit" / "sync"',
+        "test_relative.py": 'TREE = SOURCE / "parishkit" / "sync" / "core"',
+        "test_package.py": 'TREE = Path(parishkit.__file__).parent / "sync"',
+        "test_joinpath.py": 'TREE = ROOT.joinpath("src", "parishkit", "sync")',
+        "test_name.py": (
+            'TREES = [ROOT / "src" / "parishkit" / name for name in ("sync",)]'
+        ),
+        "test_import.py": "from parishkit.sync import views",
+        "test_entry.py": 'EP = "parishkit.sync.cli:main"',
+        "test_entry_root.py": 'EP = "parishkit.sync:main"',
+        "test_module.py": 'SETTINGS = "parishkit.sync.settings.test"',
+        "test_scan.py": 'FILES = (ROOT / "src" / "parishkit").rglob("*.css")',
+        "test_package_root.py": "PACKAGE = Path(parishkit.__file__).parent",
+        "test_glob.py": 'SCRIPTS = ROOT.glob("src/parishkit/**/*.js")',
+        "test_root_string.py": 'TREE = "src/parishkit"',
+        "test_shared.py": 'TREE = "src/parishkit/sync"',
+        "test_exempt.py": 'TREE = "src/parishkit/sync"',
+        # Look-alikes: another package, and the words apart.
+        "test_syncx.py": 'TREE = "src/parishkit/syncx"',
+        "test_words.py": 'A = "src"\nB = "parishkit"\nJOB = {"sync": 1}',
+        "test_other_name.py": 'TREE = ROOT / "src" / "parishkit" / name',
+        "test_other_module.py": 'EP = "parishkit.synchro:main"\nX = "myparishkit.sync"',
+        "test_ui_file.py": "SHEETS = Path(ui.__file__).parent / 'static'",
+        "test_static.py": 'SHEETS = UI / "static" / "parishkit"',
+        "test_ui_string.py": 'SHEET = "src/parishkit/ui/static/parishkit/a.css"',
+    }
+    for name, text in readers.items():
+        (tests / name).write_text(text + "\n")
+    found = unshared_sync_readers(
+        tmp_path, {"tests/test_shared.py"}, {"tests/test_exempt.py"}
+    )
+    assert found == [
+        "tests/helpers.py",
+        "tests/test_entry.py",
+        "tests/test_entry_root.py",
+        "tests/test_glob.py",
+        "tests/test_import.py",
+        "tests/test_joined.py",
+        "tests/test_joinpath.py",
+        "tests/test_module.py",
+        "tests/test_name.py",
+        "tests/test_package.py",
+        "tests/test_package_root.py",
+        "tests/test_path.py",
+        "tests/test_relative.py",
+        "tests/test_root_string.py",
+        "tests/test_scan.py",
+    ]
+
+
+def assigned(nodes, name):
+    """The literal values assigned to ``name`` (``name = ...``) among
+    ``nodes``; the caller unpacks one, so a second assignment fails."""
+    return [
+        ast.literal_eval(node.value)
+        for node in nodes
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == name
+    ]
+
+
+def test_the_sync_paths_test_ci_affected_names_exist():
+    """tests/test_ci_affected.py stays out of Sync's run (NOT_SYNC_SHARED),
+    yet its SYNC_CLASSES examples must exist (its
+    test_the_sync_classes_name_real_paths), so a Sync-only rename of one
+    would break it unseen until a full run. Sync's run checks its Sync
+    paths here, read from its source rather than imported."""
+    tree = ast.parse((ROOT / "tests" / "test_ci_affected.py").read_text("utf-8"))
+    (classes,) = assigned(tree.body, "SYNC_CLASSES")
+    (check,) = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name == "test_the_sync_classes_name_real_paths"
+    ]
+    (invented,) = assigned(ast.walk(check), "invented")
+    paths = [path for path, *_ in classes if affected.product_of(path) == "sync"]
+    assert "src/parishkit/sync/core/templates/sync/base.html" in paths
+    assert [
+        path for path in paths if path not in invented and not (ROOT / path).exists()
+    ] == []

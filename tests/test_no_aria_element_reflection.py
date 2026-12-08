@@ -1,4 +1,9 @@
-"""No shipped script reads ARIA element reflection (#2473)."""
+"""No shipped script reads ARIA element reflection (#2473).
+
+Both products' runs collect this file (SYNC_SHARED_TESTS in
+tests/conftest.py, #2864), so it imports nothing either product's
+settings lack and needs no database.
+"""
 
 import re
 from pathlib import Path

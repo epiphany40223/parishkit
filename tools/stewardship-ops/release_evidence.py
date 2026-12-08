@@ -296,6 +296,8 @@ FAST_TESTS = {
         "tests/test_browser_pins.py",
         "tests/test_browser_floor.py",
         "tests/test_prototypes.py",
+        "tests/test_ui_shell.py",
+        "tests/test_no_aria_element_reflection.py",
         "-p",
         "no:cacheprovider",
         "--require-no-skips",

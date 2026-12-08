@@ -535,6 +535,9 @@ SYNC_CLASSES = [
     # The browser pins and floor run in sync-tests, not the browser shards.
     ("tests/test_browser_pins.py", True, False, False),
     ("tests/test_browser_floor.py", True, False, False),
+    # Shared tests that read Sync's source run in sync-tests too (#2864).
+    ("tests/test_ui_shell.py", True, False, False),
+    ("tests/test_no_aria_element_reflection.py", True, False, False),
     # The image's own inputs.
     ("deploy/sync/Dockerfile", True, False, True),
     ("deploy/sync/smoke.sh", True, False, True),

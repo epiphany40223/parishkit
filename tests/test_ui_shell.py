@@ -6,6 +6,10 @@ Admin base since step 3). Its behaviour is checked in the browser
 (tests/shared_ui/shell.py, which both products' browser jobs run, Sync's
 own pages in tests/sync/browser, and Stewardship's Admin page in
 tests/stewardship/browser).
+
+Both products' runs collect this file (SYNC_SHARED_TESTS in
+tests/conftest.py, #2864), so it imports nothing either product's
+settings lack and needs no database.
 """
 
 import re
