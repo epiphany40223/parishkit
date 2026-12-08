@@ -165,7 +165,9 @@ def pop_navigation(parameters):
     whether Save and next was pressed, and the next item's id that the item
     page found (None at the end of the queue). The rest of the form keeps its
     own strict grammar. The id only chooses which page to open next; that
-    page checks access again, as it does when opened from the queue.
+    page checks access again, as it does when opened from the queue. Save
+    follow-up names itself ``then=save`` (#2780), so pk-admin post can
+    choose it among the form's two submitters; absent is the same.
     """
 
     def single(key):
@@ -177,7 +179,7 @@ def pop_navigation(parameters):
 
     token = queue_token(single("queue"))
     then, following = single("then"), single("next")
-    if then not in {"", "next"}:
+    if then not in {"", "save", "next"}:
         raise ValueError("Unknown follow-up navigation.")
     following = UUID(following) if following else None
     return token, then == "next", following if then == "next" else None

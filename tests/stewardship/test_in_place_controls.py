@@ -275,7 +275,7 @@ def test_follow_up_saves_are_in_place():
         ("ministry-followup.html", "followup-item", "followup-save"),
     ):
         text = (TEMPLATES / name).read_text()
-        form = re.search(r'<form method="post"[^>]*_update[^>]*>', text).group(0)
+        form = re.search(r'<form [^>]*method="post"[^>]*_update[^>]*>', text).group(0)
         assert f'#{region}" ' in form, name
         assert f'data-in-place="{key}"' in form, name
         assert "data-in-place-message=\"{% translate 'Follow-up saved.' %}\"" in form

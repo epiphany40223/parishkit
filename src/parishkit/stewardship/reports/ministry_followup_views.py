@@ -30,6 +30,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import authenticated_admin, automatic_read
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.observability import Event, debug_swallowed, emit_failure
 from parishkit.stewardship.responses.refresh_checks import check_states
 from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
@@ -687,6 +688,16 @@ def _page_response(
                     for key in FORM_FIELDS
                     if key in request.POST
                 )
+            # The contact zone as the server draws it (#2780): the zone
+            # posted, else the campaign's. The page script replaces it with
+            # the browser's, so pk-admin post, which runs no page script,
+            # sends a contact time in the campaign's zone.
+            form["contact_zone"] = (
+                form["contact_zone"]
+                or Campaign.objects.select_related("active_configuration")
+                .get(pk=campaign_id)
+                .active_configuration.values["timezone"]
+            )
             error = _refusal_error(refusal, request.POST) if refusal is not None else {}
             history, more_history = followup_history(request_id, history_page)
             # Past edits keep showing an assignment they recorded before
