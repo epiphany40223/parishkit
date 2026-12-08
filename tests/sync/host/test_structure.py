@@ -13,7 +13,7 @@ import zipfile
 
 import pytest
 
-from parishkit.sync.host import build
+from parishkit.sync.host import build, durable, paths
 
 from . import structure
 
@@ -161,6 +161,15 @@ FAILING = [
         {"import:parishkit.sync.host.syscalls"},
     ),
     ("from .host import Host\n", {"import:parishkit.sync.host.host"}),
+    # Another object's private names, durable's helpers among them.
+    ("disk._discard(p)\n", {"._discard"}),
+    ("self.disk._beside(p, 0, 0, 0)\n", {"._beside"}),
+    ("from .durable import Durable\nDurable._discard(d, p)\n", {"._discard"}),
+    ("from . import durable\ndurable._x\n", {"._x"}),
+    ("other.__count\n", {".__count"}),
+    # durable's primitives, on whatever object (R-DUR-2).
+    ("disk.fs_rename(a, b)\n", {".fs_rename"}),
+    ("call = self.host.fs_write\ncall(fd, data)\n", {".fs_write"}),
     # ... or reached through the package once something imported it.
     (
         "import parishkit.sync.host\nparishkit.sync.host.syscalls.Syscalls()\n",
@@ -194,12 +203,44 @@ def test_harmless_code_uses_no_sensitive_name():
         "    def __init__(self, message):\n"
         "        super().__init__(message)\n"
         "        self.__count = type(self).__name__\n"
+        # Its own private names.
+        "        self._count = cls._made\n"
         # Calls that cannot be a path's copy, move or replace.
         "import dataclasses\n"
         "record = dataclasses.replace(record, pending=x)\n"
         "when = when.replace(tzinfo=zone)\n"
         "seen = seen.copy()\n"
+        # A standard module's private name, read as that module's own.
+        "import json\n"
+        "json._default_encoder\n"
     )
+    assert structure.used_names(source) == set()
+
+
+# A call of each public method of durable's Durable and Log, as a flow
+# would write it: none may share a name the harness takes for a direct
+# write (WRITERS, SHARED_WRITERS), or the flow could not declare it.
+DURABLE_CALLS = {
+    "write": "disk.write(p, b)\n",
+    "make_dir": "disk.make_dir(p)\n",
+    "flush": "disk.flush('the hold', [p, q])\n",
+    "publish": "disk.publish(p, q)\n",
+    "open_log": "log = disk.open_log(p)\n",
+    "copy_bounded": "disk.copy_bounded(p, q, limit=1, what='x')\n",
+    "same": "disk.same(p, q, limit=1, what='x')\n",
+    "close": "log.close()\n",
+}
+
+
+def test_calling_durables_methods_uses_no_sensitive_name():
+    public = {
+        name
+        for kind in (durable.Durable, durable.Log)
+        for name in vars(kind)
+        if not name.startswith("_")
+    }
+    assert public == set(DURABLE_CALLS)
+    source = "".join(DURABLE_CALLS.values()) + "log('a line')\n"
     assert structure.used_names(source) == set()
 
 
@@ -266,6 +307,8 @@ PROCESS = "spawning, signalling, waiting or reaping"
 INDIRECT = "reaching names indirectly"
 WHOLE = "declaring a pattern or a whole module"
 MACHINE = "building the real machine"
+PRIMITIVES = "calling durable's filesystem primitives"
+PRIVATE = "reaching another object's private names"
 
 
 @pytest.mark.parametrize(
@@ -334,6 +377,11 @@ MACHINE = "building the real machine"
         ("supervise", "import:parishkit.sync.host.syscalls", MACHINE),
         ("state", "import:parishkit.sync.host.host", MACHINE),
         ("output", "os.killpg", PROCESS),
+        ("state", ".fs_rename", PRIMITIVES),
+        ("host", ".fs_write", PRIMITIVES),
+        ("durable", "os.rename", "writing files"),
+        ("state", "._discard", PRIVATE),
+        ("durable", "._beside", PRIVATE),
     ],
 )
 def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
@@ -350,6 +398,8 @@ def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
         ("installer", "import:parishkit.sync.host.host"),
         ("syscalls", "os.killpg"),
         ("syscalls", "path:/proc"),
+        ("durable", ".fs_rename"),
+        ("host", "os.rename"),
     ],
 )
 def test_a_declaration_no_rule_forbids_is_not_misowned(module, name):
@@ -503,3 +553,56 @@ def test_read_only_opens_reads_a_source(source, ok):
 
 def test_a_tuple_chosen_from_is_not_a_with_list():
     assert structure.newer_syntax("with (first, second)[index]:\n    pass\n") == set()
+
+
+# Reviewed calls of a two-argument ``.write`` that are not durable's, by
+# module, as ``ast.unparse`` prints each call. None yet.
+WRITE_EXEMPT = {}
+
+
+def atomic_writes_missing_from_the_table(source, exempt=()):
+    """The targets of the possible durable writes in a source that are not
+    a name in paths' table of files written atomically (None for one not
+    named at all)."""
+    return [
+        target
+        for target in structure.durable_write_targets(source, exempt)
+        if target is None
+        or getattr(paths, target, None) not in paths.WRITTEN_ATOMICALLY
+    ]
+
+
+@pytest.mark.parametrize("module", sorted(SOURCES))
+def test_every_atomic_write_writes_a_name_in_the_sweeps_table(module):
+    # R-DUR-26: the installer sweeps leftovers by the table's names only.
+    exempt = WRITE_EXEMPT.get(module, ())
+    assert atomic_writes_missing_from_the_table(SOURCES[module], exempt) == []
+
+
+def test_only_an_exact_reviewed_call_is_exempt():
+    source = "zf.write(path, arcname)\nzf.write(path, other)\n"
+    exempt = {"zf.write(path, arcname)"}
+    assert atomic_writes_missing_from_the_table(source, exempt) == [None]
+
+
+@pytest.mark.parametrize(
+    ("source", "missing"),
+    [
+        ("disk.write(paths.STATE, b'x')\n", []),
+        ("disk.write(path=paths.CHANGING, data=b'x')\n", []),
+        ("disk.write(paths.LOG_DIR, b'x')\n", ["LOG_DIR"]),
+        ("disk.write(where, b'x')\n", [None]),
+        ("disk.write(paths.STATE_DIR / 'x', b'x')\n", [None]),
+        ("disk.write(data=b'x', path=where)\n", [None]),
+        ("disk.write(*arguments)\n", [None]),
+        ("disk.write(**arguments)\n", [None]),
+        ("write = disk.write\nwrite(paths.STATE, b'x')\n", [None]),
+        # A file's write, and the adapter's.
+        (
+            "import os, sys\nsys.stdout.write('x')\nbuffer.write(b)\nos.write(fd, b)\n",
+            [],
+        ),
+    ],
+)
+def test_a_write_outside_the_table_fails_closed(source, missing):
+    assert atomic_writes_missing_from_the_table(source) == missing

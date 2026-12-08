@@ -312,16 +312,37 @@ before 5.3b merges. Nothing that relies on the lock holder lands before
 ## Durability
 
 `durable` is pure logic over a small set of filesystem primitives of the
-host (open for writing, write, `fsync`, `rename`, `link`, `unlink`,
-`mkdir`, `chmod`, `chown`); only the real host's adapter calls the
-operating system, and nothing else in the package names those calls. It
-provides:
+host (`durable.Filesystem`): open for writing (a new file) or for
+appending, write, `fsync`, close, flush by name, `rename`, `link`,
+`unlink`, `mkdir`, open for reading, and read. Owner and mode are set
+inside the primitives that create a file or directory, before anything
+else can use it, so there is no separate `chown` or `chmod`. Only the
+real host's adapter calls the operating system, and nothing else in the
+package names those calls.
+
+No primitive follows a link at a path's last component (`O_NOFOLLOW`),
+but a link at an earlier component is followed, so every primitive rests
+on a precondition: every ancestor of a path is root's and not writable by
+others. A path under a directory the image's user can write (the data
+volume, backups; R-OTH-11) is reached by walking from a trusted directory
+one component at a time, with `dir_fd` and `O_NOFOLLOW | O_DIRECTORY` at
+each (task 6.2), never through the primitives as they are. The same
+precondition keeps the install log's link-count check from being raced:
+only root can remove the log's other name between its open and the
+check.
+
+It provides:
 
 - **Atomic write:** a temporary file in the same directory (created
   exclusively, no link followed, the final mode and owner set before any
   content), the content written and flushed, renamed over the name, and
   the directory flushed. A new directory is made the same way and its
-  parent flushed. An inherited setgid bit is cleared.
+  parent flushed. An inherited setgid bit is cleared. A power cut
+  mid-write can leave the hidden temporary (`.NAME.TOKEN.tmp`) beside the
+  name. TOKEN is exactly 16 lowercase hexadecimal characters (as
+  `secrets.token_hex(8)` makes it), and `durable` refuses a token of any
+  other form, so a leftover's name is exact. Nothing reads it, and the
+  installer removes it (R-DUR-26).
 - **Barriers:** a named set of files and directories flushed together at a
   point the flow names (the hold, the change, the release; R-DUR-4 to 6).
   Only named paths are flushed, never `syncfs` or a global `sync`. A flush
@@ -351,8 +372,18 @@ only in memory, by these rules, which the tests of the model itself check:
 - Flushing a directory makes every namespace operation in it so far
   durable.
 - A file's content is durable once the file is flushed. A file whose
-  content was not flushed comes back as its old content, empty, or cut
-  short.
+  content was not flushed comes back as its old content, its new content,
+  cut short (empty included), or at its new size with any prefix written
+  and the rest zeros (all zeros included: the size was committed but no
+  data). Content flushed before an append is never lost: an append comes
+  back cut short or zero-filled only past it.
+- A region not yet written reads as zeros, never as another file's old
+  blocks, as on ext4 with `data=ordered` (its default) or XFS; the model
+  assumes one of those.
+- A file's or directory's owner and mode are durable once it is flushed.
+  Until then they come back as they were, as they were set, or in the
+  state between (the new owner with the old mode, since the owner is set
+  first).
 
 A test can cut the power at any operation and see what a reboot would
 find, in every combination the rules allow. This is how the
@@ -443,7 +474,8 @@ skips a check. Tests build a `FakeHost`:
    loads neither guard nor gate, and work a test leaves to run after it (a
    thread, an atexit handler, a finaliser).
 2. **Process tests** (tier P): `syscalls`, `locks` and the holder against
-   real child processes, real signals and real lock files. They are
+   real child processes, real signals and real lock files, and the real
+   filesystem adapter against real files, as root. They are
    collected only on Linux with `PARISHKIT_RUN_SYNC_PROCESS_TESTS=1`, which
    only their CI job and the container recipe set, and they run in a PID
    namespace of their own (a container), so even a mistaken broadcast
@@ -512,6 +544,15 @@ closed.
   `os.unlink`, `os.rmdir`, `os.mkdir`, `os.chmod`, `os.chown`,
   `os.truncate`, `os.symlink`, `shutil`, `tempfile`, the `pathlib`
   writers, `sqlite3.connect`, …);
+- `durable` alone calls the filesystem primitives (`fs_…`) of the adapter
+  it is given, so every write goes through it (R-DUR-2);
+- no module uses another object's private names (`._name` on anything but
+  `self`, `cls` or a standard module), so none reaches into `durable`'s
+  helpers (`disk._discard(path)`);
+- every call that may be `durable`'s atomic write names its target as
+  `paths.NAME`, a name in `paths`' table of files written atomically, so
+  the sweep knows every leftover's name (R-DUR-26); any other target, or
+  a write passed on uncalled, fails;
 - `paths` alone holds host paths; the host alone reads `/proc`;
 - `output` alone writes messages;
 - the one exception to these is `runtime`, which runs before any module of
@@ -601,7 +642,7 @@ makes unnecessary, kept so its number is not reused.
   root's 0600, before Sync is stopped; only that copy is restored; it
   outlives failed runs; a replacement copy counts only once complete, and
   the earlier copy and its record stay until the record names the new
-  one; cleanup removes only `.partial` files.
+  one; cleanup removes only `.partial` files and R-DUR-26's leftovers.
 - **R-DUR-13** A change records and flushes before retiring other copies;
   a copy goes only if its backup still holds the same and can be flushed,
   else it is kept as `kept-TIME-RELEASE-NAME` and the run says where and
@@ -635,13 +676,25 @@ makes unnecessary, kept so its number is not reused.
   anything; an interrupted backup leaves no file of a backup's name; any
   failure, all names taken included, keeps the copy and names it.
 - **R-DUR-23** The keyring and cosign are made atomically beside their
-  final names; no temporary outlives a failure or an interrupt.
+  final names; no temporary outlives a failure or an interrupt. cosign's
+  temporary is a file (R-DUR-26 sweeps it); the keyring's is a directory,
+  which `create-key` fills in a container, so R-DUR-26's sweep of files
+  does not reach it and task 7.3 says how a power cut's leftover one is
+  removed.
 - **R-DUR-24** *Retired:* the end-to-end test keeps no record of what it
   made; its machine is thrown away (see [End-to-end](#end-to-end)).
 - **R-DUR-25** *(New)* The reboot invariant: at every point of every flow,
   whatever a power cut leaves, if no hold survives, the units that survive
   run the release whose database the data volume holds, and `state.json`
   names it.
+- **R-DUR-26** *(New)* The installer (and the updater), holding the
+  deployment lock exclusively, removes an atomic write's power-cut
+  leftovers before its first write; a host command, which holds the lock
+  shared, does not. A leftover is `.NAME.TOKEN.tmp` beside NAME, where
+  NAME is one of the files written atomically (the table in `paths`) and
+  TOKEN is 16 lowercase hexadecimal characters, found by those exact
+  names. Only regular files are removed, no link is followed, and the
+  removal goes through `durable`; nothing else is swept.
 
 ### Locking
 
@@ -705,7 +758,8 @@ makes unnecessary, kept so its number is not reused.
   is said, naming it.
 - **R-PROC-11** What a run killed outright left (extraction containers,
   working directories, `.partial` files) is found by exact name and
-  removed by the next run.
+  removed by the next run; an atomic write's temporaries, by the next
+  installer run, as R-DUR-26 says.
 - **R-PROC-12** *Retired:* no host-command child of the installer
   (R-LCK-10).
 - **R-PROC-13** A reader that has gone neither kills a run nor stops its

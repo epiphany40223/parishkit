@@ -38,3 +38,15 @@ PROGRAM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 # copies out after verifying it.
 HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")
 IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
+
+# Every file the tools write atomically (``durable``'s write). A power cut
+# mid-write can leave ``.NAME.TOKEN.tmp`` beside one, which the installer
+# removes by exactly those names (R-DUR-26), so a file written atomically
+# but missing here would leave its leftovers for ever. A structural test
+# holds every such write to a name in this table; each later task that
+# writes another file atomically adds it here (the pending list and the
+# hold, 5.6; cosign, 7.2; the units and other host files, 7.3;
+# ``snapshot.for``, the swap marker and ``verified_by``, 7.4; the rollback
+# copy's ``.for``, 7.6, at a fixed name, since this table holds fixed
+# names only).
+WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND})
