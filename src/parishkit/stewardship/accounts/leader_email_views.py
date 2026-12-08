@@ -44,6 +44,7 @@ from django.db import IntegrityError
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
@@ -655,8 +656,17 @@ def _confirm(request, actor):
             raise after_import(error) from None
         raise
     count = len(intent["addresses"])
+    # A 200 answer, not a redirect, so it carries the outcome marker that
+    # tells the command line's post the request was recorded (AUTO-R-018),
+    # with words for its message; the dialog never shows this answer.
     return HttpResponse(
-        f'<p data-leader-emails-queued="{count}" data-created="{int(created)}"></p>'
+        format_html(
+            '<p data-leader-emails-queued="{}" data-created="{}"'
+            ' data-pk-outcome="saved">{}</p>',
+            count,
+            int(created),
+            _("Email request recorded."),
+        )
     )
 
 

@@ -677,7 +677,9 @@ Each invocation, after the preamble, admits itself in one short transaction:
    hours (the [watch limit](#watching-progress) plus a margin) and the
    automation session's deadline. Its Django session data carries the
    automation marker, the automation session UUID, the scope, the current
-   recovery epoch and the current authority fingerprint. It inserts the
+   recovery epoch and the current authority fingerprint, besides the view
+   state an earlier invocation kept
+   ([Django session reuse](#django-session-reuse)). It inserts the
    `stewardship_automation_login` row and sets `last_used_at`.
 
 The command session's key never leaves the process. Ordinary admission
@@ -781,7 +783,8 @@ registry (`runtime_background.py`), `jobs/queue_wait.py`, the task labels in
   `family_session_ended` audit event, which would be dated at cleanup
   rather than when it ended. The second deletes expired Django sessions
   that no Admin or Family session names (an unfinished Google sign-in, a
-  visit that never signed in) through
+  visit that never signed in, an automation session's lapsed
+  [view state](#django-session-reuse)) through
   `stewardship_anonymous_session_purge_v1`, and expired one-use OAuth state
   receipts;
 - marks sessions that are no longer live but not yet revoked (`role_lost`,
@@ -1460,17 +1463,48 @@ its invocations, as a browser keeps one across its requests:
   authority fingerprint) are written by each invocation's admission and
   never read from the carried state.
 - The state belongs to one automation session: it is never shared with
-  another automation session or a browser session, holds no secret, key or
-  credential value (as on the web), and is deleted once the automation
-  session ends, by the [maintenance task](#maintenance-task) at the
-  latest.
+  another automation session or a browser session, and holds no secret, key
+  or credential value (as on the web). Once the automation session has
+  ended nothing reads it again (admission refuses the session first), and
+  it is deleted as said below, by the
+  [maintenance task](#maintenance-task) at the latest.
 - Two invocations of one session at once share it as two browser tabs
   share one session: the last write wins, and the pages' own signed tokens
   and version checks refuse a step that is no longer current.
 
-Issue #2779 chooses where the state is kept; any schema need amends this
-specification first, under the
-[post-launch schema policy](../operations/spec.md#post-launch-schema-policy).
+**Where it is kept** (#2779). The state is one row of the existing
+`django_session` table, written through the Admin session store, so it
+needs no schema change:
+
+- **Key.** Its Django session key is the first 32 hexadecimal digits of
+  HMAC-SHA256 keyed with the session secret over the fixed text
+  `parishkit-admin-view-state/1`, and, as for every Admin session, the
+  table holds only that key's digest
+  ([#995](https://github.com/epiphany40223/parishkit/issues/995)). So
+  only a process holding the secret can name the row: another automation
+  session's secret names another row, and a browser cannot present the
+  key as a cookie without the secret. No Admin or Family session row
+  names it, so no admission ever accepts it as a sign-in, and the Family
+  cookie path refuses every key of the stored digest's form.
+- **What carries.** At admission the command session's Django session
+  starts with the row's data, less the admission keys (`principal`,
+  `recovery_epoch`, `authority_fingerprint`, `automation_session`,
+  `automation_scope`) and Django's own keys (those starting with `_`). At
+  exit, `get` and `post` write the command session's data, less the same
+  keys, back to the row in one upsert, or delete the row when nothing is
+  left. The deprecated per-page commands read the row but never write it.
+- **Lifetime.** Each write sets the row's expiry to twelve hours later (a
+  browser's Admin session's absolute lifetime), never after the automation
+  session's deadline, so the state lapses twelve hours after the last
+  invocation that kept it.
+- **Deletion.** `logout` deletes the row in its own transaction. An
+  invocation that finds its session ended, at admission or when it writes
+  at exit, deletes the row instead of writing it; the write locks the
+  session row (`FOR SHARE`) and checks liveness, so it never re-creates
+  the row after an ending has committed. Any other ending (a revocation on
+  Automation access, a role loss, a restore) leaves a row that nothing can
+  read; the maintenance task's anonymous-session cleanup deletes it once it
+  has expired, at most twelve hours after the last invocation.
 
 ### Worked example
 
@@ -2230,10 +2264,19 @@ what it needs to run an Admin view without HTTP:
     ([command-line confirmation](#command-line-confirmation));
   - a POST's outcome on the page it answers with: `data-pk-outcome`
     (`saved`), on an Apply that answers in place with 200 once its change
-    committed (Update ParishSoft's and Run again's "started" line), where
-    the convention below would read `none`. Like every marker it is read
-    from a page the document may print, so these personal-data routes'
-    Apply is posted with `--out`; without it the outcome reads `none`;
+    committed, where the convention below would read `none`: Update
+    ParishSoft's and Run again's "started" line; System health's Take a
+    backup now, Turn off debug logging and Allow debug logging again
+    (a hidden line in the dialog's answer), Accept this change once and
+    Clear the halt (their done line); Sent mail's bulk actions (the
+    hidden line the dialog's status line reads, only when the Apply
+    resolved at least one email); and Email Ministry leaders' Apply.
+    Import Ministry leaders' Apply redirects, so it needs none. A repeated
+    Apply that returns the first one's receipt is marked too, as a
+    repeat returns the first receipt (`AUTO-R-011`): `saved` says the
+    change stands, not that this request committed it. Like every marker it is read from a page the document may
+    print, so these personal-data routes' Apply is posted with `--out`;
+    without it the outcome reads `none`;
   - a value to read or copy that is not a field: an `<output name>`
     element (the Backup encryption key change's challenge), listed in
     `outputs`;

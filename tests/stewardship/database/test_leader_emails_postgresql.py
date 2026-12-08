@@ -1037,6 +1037,10 @@ def test_apply_refuses_counts_that_differ_from_the_review(production, monkeypatc
         ]
         applied = post(browser, EMAILS, {"action": "confirm", "preview": preview})
     assert applied.status_code == 200
+    # A 200 answer, not a redirect: its outcome marker says the request was
+    # recorded (AUTO-R-018); the review carries none.
+    assert b'data-pk-outcome="saved"' in applied.content
+    assert b"data-pk-outcome" not in review.content
     assert LeaderEmailRequest.objects.count() == 1
 
 

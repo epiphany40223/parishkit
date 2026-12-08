@@ -3455,3 +3455,48 @@ def test_a_backup_refused_for_its_key_is_a_backups_error():
     assert _key_unusable(facts(refused - timedelta(hours=1), refused)) == refused
     assert _key_unusable(facts(refused + timedelta(minutes=1), refused)) is None
     assert _key_unusable(facts(NOW, None)) is None
+
+
+def outcome_markers(text):
+    """The outcome markers (``data-pk-outcome``) an answer carries."""
+    return re.findall(r'data-pk-outcome="(\w+)"', text)
+
+
+def test_each_applied_action_marks_its_answer_saved_and_no_preview_does():
+    """An action's Apply answers in place with 200, not a redirect, so the
+    answer carries the outcome marker the command line's post reads as
+    saved (AUTO-R-018); a preview or a refusal carries none, so it reads as
+    the page's own outcome."""
+    preview = SimpleNamespace(key=uuid4(), offsite=False, held=False, processes=())
+    applied = {
+        "backup": backup_answer(requested=SimpleNamespace(), created=True),
+        "debug off": debug_off_answer(requested=SimpleNamespace(), created=True),
+        "debug allow": debug_allow_answer(allowed=SimpleNamespace(), created=True),
+        "accept": accept_page(
+            acceptance=accepted(),
+            accept={"requested": SimpleNamespace(), "created": True, "refresh": None},
+        ),
+        "clear": render_to_string(
+            "stewardship/system-health-clear-halt.html",
+            {"clear": {"cleared": SimpleNamespace(), "created": True}},
+        ),
+    }
+    for name, text in applied.items():
+        assert outcome_markers(text) == ["saved"], name
+    assert (
+        '<p hidden data-pk-outcome="saved">Backup requested.</p>' in (applied["backup"])
+    )
+    unchanged = [
+        backup_answer(preview=preview),
+        backup_answer(refused="busy"),
+        debug_off_answer(preview=preview),
+        debug_allow_answer(preview=preview),
+        accept_page(accept={"refused": "busy"}),
+        accept_page(),
+        render_to_string(
+            "stewardship/system-health-clear-halt.html",
+            {"clear": {"refused": "denied"}},
+        ),
+    ]
+    for text in unchanged:
+        assert outcome_markers(text) == []

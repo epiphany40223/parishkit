@@ -2440,15 +2440,25 @@ class BackupPreview:
     held: bool
 
 
-def _admit_action(caller, store):
-    """An enabled Administrator who may view System health and configure.
+def _admit_preview(caller, store):
+    """An enabled Administrator who may view System health and configure,
+    for an action's preview.
 
     Returns ``(principal, signed-in instant)``: the session's sign-in
-    instant, of any age (``sessions.sign_in_instant``, #1547).
+    instant, of any age (``sessions.sign_in_instant``, #1547). The session
+    is checked as the action will check it (for the command line, a live,
+    full-scope automation session, which needs a transaction), but not
+    recorded: a preview changes nothing, so it neither asks for ``--yes``
+    nor reports a privileged use (#2779). The confirmation records both
+    (``_record_action_row``).
     """
+    from django.db import transaction
+
     from .accounts.sessions import sign_in_instant
 
-    return _admit_requester(caller, store), sign_in_instant(caller)
+    actor = _admit_requester(caller, store)
+    with transaction.atomic():
+        return actor, sign_in_instant(caller, record=False)
 
 
 def _refusal(now):
@@ -2473,7 +2483,7 @@ def preview_backup(caller, store):
     from .source.send_hold import family_send_active
     from .storage import StaleRecordError
 
-    _admit_action(caller, store)
+    _admit_preview(caller, store)
     with read_transaction():
         configuration = coherent_configuration(store)
         if configuration.restore_review_required:
@@ -2814,7 +2824,7 @@ def preview_debug_off(caller, store):
     from .campaigns.work_locks import read_transaction
     from .storage import StaleRecordError
 
-    _admit_action(caller, store)
+    _admit_preview(caller, store)
     with read_transaction():
         if _switch_set():
             raise StaleRecordError(SWITCH_SET)
@@ -3133,7 +3143,7 @@ def preview_acceptance(caller, store):
     accepted: none is shown, it was accepted already (live or lapsed), or
     it was a load with no Families or no Members.
     """
-    actor, _ = _admit_action(caller, store)
+    actor, _ = _admit_preview(caller, store)
     return _accept_preview(actor)
 
 
@@ -3464,7 +3474,7 @@ def preview_debug_allow(caller, store):
     from .campaigns.work_locks import read_transaction
     from .storage import StaleRecordError
 
-    _admit_action(caller, store)
+    _admit_preview(caller, store)
     with read_transaction():
         _require_testing(store)
         switch = _set_switch()

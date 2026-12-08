@@ -9,7 +9,9 @@ interface" and "In-process dispatch" say:
   process exactly as the per-page commands do (``admin_cli.ADMISSION``:
   the web profile, the web's SQL login and signing keyring), then admits
   the automation session through ``AdminCaller.from_automation``, which
-  opens a command session; the command session ends at exit. The session
+  opens a command session; the command session ends at exit, after its
+  view state is kept for the session's next invocation
+  (``automation_view_state``, the spec's "Django session reuse"). The session
   layer meets the shared floor: approval only from a signed-in
   Administrator's browser, at most 30 days, only the secret's digest
   stored, revocable, and refused on the web path (and a web session is
@@ -34,9 +36,7 @@ interface" and "In-process dispatch" say:
 
 Every route in the admin route set declares whether it shows personal
 data (``PERSONAL`` and ``NOT_PERSONAL``); a personal-data page is read only
-to an ``--out`` file. Django session reuse across invocations comes later.
-(System health's previews still call the recording privileged check, which
-asks a preview for --yes.)
+to an ``--out`` file.
 
 - **Files and watching.** ``--secret`` reaches only the fields
   ``secret_fields`` declares, under the host wrapper's tags and limits; a
@@ -378,8 +378,9 @@ MARKUP = Markup(
     },
     error_summary_attribute="data-error-summary",
     # An Apply answered in place with 200 after its change committed (Update
-    # ParishSoft's run queued) marks its status line, so its outcome is
-    # saved rather than the convention's none (AUTO-R-018).
+    # ParishSoft's run queued, System health's actions, Sent mail's bulk
+    # actions, Email Ministry leaders) marks a line of its answer, so its
+    # outcome is saved rather than the convention's none (AUTO-R-018).
     outcome_attribute="data-pk-outcome",
 )
 
@@ -599,7 +600,34 @@ class StewardshipAdapter(SessionAdapter):
                     )
                     raise
                 finally:
-                    close_command_session(caller.portal_session)
+                    try:
+                        self._keep_view_state(preamble, caller)
+                    finally:
+                        close_command_session(caller.portal_session)
+
+    @staticmethod
+    def _keep_view_state(preamble, caller):
+        """Keep the command session's view state for the session's next run.
+
+        The admin-automation spec's "Django session reuse"
+        (``automation_view_state.keep``). A failure to keep it only costs
+        the next invocation that state, whose page then refuses its step as
+        changed, as a browser's would after its session ended, so it is
+        logged and never replaces the command's own outcome.
+        """
+        import logging
+
+        from .accounts import automation_view_state
+
+        try:
+            automation_view_state.keep(
+                preamble.secret, caller.session, caller.automation_session
+            )
+        except Exception as error:  # noqa: BLE001 -- see the docstring.
+            # The class only: a database message may quote the data.
+            logging.getLogger(__name__).warning(
+                "Automation view state was not kept (%s).", type(error).__name__
+            )
 
     @staticmethod
     def _command(args):
