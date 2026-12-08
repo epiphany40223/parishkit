@@ -747,7 +747,7 @@ The SHA-256 of the uploaded bytes identifies the file:
 - A file whose checksum matches a stored, not removed import is **Already
   imported**: the review dialog shows Apply unavailable, saying by whom
   and when it was imported (Administrator decision 12). An Apply of it that is posted
-  anyway (a crafted request, or `history confirm`) still answers
+  anyway (a crafted request, or a saved review posted again) still answers
   `already` and changes nothing, so repeating an Apply, from the page or
   the command line, is harmless.
 - One import is active per `campaign_year`. A different file for a year that
@@ -1204,10 +1204,14 @@ fresh-gated export fetched with `--out`. What the pages show is what the
 command line prints, so the
 [small-count protection](#pledge-distribution) and the
 [personal data rule](../admin-automation/spec.md#personal-data-on-the-command-line)
-hold there too. The deprecated `pk-admin history`, `report comparison`,
-`export comparison` and `export archive` commands go with #2780; `history
-list`'s file names and checksums, which no page shows, are
-[command only (#2780)](../admin-automation/spec.md#generic-interface).
+hold there too. #2780 retired `pk-admin history preview`, `confirm` and
+`remove`, `report comparison`, `export comparison` and `export archive`;
+`history list`'s file names and checksums, which no page shows, are
+[command only (#2780)](../admin-automation/spec.md#generic-interface). The
+archive's Download is a privileged action, so its `post` needs `--yes` and
+records the automation session's fresh-gate event, and each imported
+year's row has a Remove form of its own (`past-campaign-remove-YEAR:VERSION`),
+so `post` removes one year.
 
 An operator command, `pk-stewardship archive-check <file>…`, validates
 workbooks offline with the same reader and prints each file's summary or

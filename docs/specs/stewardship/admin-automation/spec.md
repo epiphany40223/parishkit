@@ -381,14 +381,14 @@ anything runs) when HUP, INT, QUIT, TERM or CHLD was ignored at its start,
 as under `nohup` or as a non-interactive script's background job, since a
 shell can neither trap nor reset such a signal: on Linux it reads them from
 `SigIgn` in `/proc/$$/status`, under bash elsewhere from `trap -p`, and any
-other shell is refused with advice to run it with bash. `exports clean`
-starts no job and is exempt. `export fetch`'s own download, a background job
-that the shell starts with INT and QUIT ignored, is marked so that it
-accepts those two, since the fetch stops it with TERM, then KILL, never INT
-([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+other shell is refused with advice to run it with bash
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)). `exports
+clean` starts no job and is exempt. (`export fetch`'s own download, which
+the shell started with INT and QUIT ignored, was marked to accept those two
+until #2780 retired `export fetch`.)
 
-- **No job control (departs from PS-R-003 and PS-R-004).** The run, the
-  export download and the job that sends the watch's stop stay in the
+- **No job control (departs from PS-R-003 and PS-R-004).** The run and
+  the job that sends the watch's stop stay in the
   wrapper's process group, with INT and QUIT ignored as a POSIX shell
   without job control starts every background job, rather than in groups of
   their own under `set -m`. On the hosts `/bin/sh` is dash, whose `set -m`
@@ -1083,10 +1083,10 @@ web's rings, refuses a retry's or resend's sealing inside the
 transaction, which rolls back: exit 3 (`unavailable`). It never loads the
 private token ring, which the web never holds. The files are already
 readable by this process (the web's user and mounts), so this adds no
-access. Of the deprecated per-page commands, only `export directory` and
-`export postal` load a ring (`family_code_mac`), until #2780 removes them;
-`delivery resolve`, which loaded them for a Family email's retry, is
-retired.
+access. No deprecated per-page command loads a ring: `export directory`
+and `export postal`, which loaded `family_code_mac`, and `delivery
+resolve`, which loaded them for a Family email's retry, are retired
+(#2780).
 
 It holds at most one database connection and closes it between `--watch`
 polls.
