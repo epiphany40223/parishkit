@@ -226,7 +226,11 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   page whose `kind` is `file` in `pages`: read with `get`, or, for an
   export its page's form posts, such as System logs' Export, with that
   form's `post`) to a new owner-only file, never
-  overwriting one; a plain name goes in the export directory. The file is
+  overwriting one; a plain name goes in the export directory, while
+  `--from FILE` and other tools read a plain name from the current
+  directory, so the examples below run from the export directory
+  (`cd "$PK_ADMIN_EXPORT_DIR"` first) or use the path the command prints.
+  The file is
   checked against the size and SHA-256 the command reports, and only its
   path, size and `sha256` are printed. A page that shows Family-level
   personal data is read only this way, and only from a full-scope session;
