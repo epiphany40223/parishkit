@@ -24,10 +24,12 @@ name: CI
 # every path except Sync's own, and a Sync-only change runs only validate's
 # lint and Sync's jobs (sync-tests, sync-process, sync-podman,
 # sync-browser-engine, sync-browser and sync-image), which the sync
-# aggregate gates (#2814), all but sync-podman. A pull request's
-# Stewardship browser jobs test Chromium alone unless it carries the "ci:
-# all-engines" label; every dispatch tests every engine (#2788). Sync's
-# browser jobs test every engine on every run.
+# aggregate gates (#2814), all but sync-podman. Within Sync, the browser
+# jobs and sync-image run only for what Sync's UI, browser tests or image
+# can see, and docs no Sync test reads run no Sync job (#2665). A pull
+# request's Stewardship browser jobs test Chromium alone unless it carries
+# the "ci: all-engines" label; every dispatch tests every engine (#2788).
+# Sync's browser jobs test every engine whenever they run.
 
 # A dispatch names its product and job selection: "CI (jobs: all)" for every
 # product, as before products existed, and "CI (stewardship: all)" or
@@ -109,10 +111,18 @@ jobs:
       browser_engines: ${{ steps.browser.outputs.browser_engines }}
       compose: ${{ steps.paths.outputs.compose }}
       operational: ${{ steps.paths.outputs.operational }}
-      # Whether sync-tests runs (tools/ci/affected.py, #2207).
+      # Whether sync-tests, sync-process and sync-podman run
+      # (tools/ci/affected.py, #2207); docs no Sync test reads do not
+      # (#2665).
       sync: ${{ steps.paths.outputs.sync }}
-      # Whether sync-image runs: as sync, and for anything else Sync's
-      # image ships (its ignore file's admitted paths, #2209).
+      # Whether Sync's browser shards run (#2665): only for what Sync's UI
+      # or its browser tests can see, never for docs, host tooling,
+      # tests-only changes or image-only inputs.
+      sync_browser: ${{ steps.paths.outputs.sync_browser }}
+      # Whether sync-image runs: as sync_browser, for the image-only inputs
+      # (deploy/sync, Sync's locks), and for anything else Sync's image
+      # ships (its ignore file's admitted paths, #2209) but Sync's host
+      # Python, which nothing in the image runs (#2665).
       sync_image: ${{ steps.paths.outputs.sync_image }}
     steps:
       - name: Check out repository
@@ -143,10 +153,11 @@ jobs:
 
       # Stewardship's heavy groups (postgresql, browser, compose,
       # operational), plus "stewardship" for the Stewardship steps below and
-      # "sync" for Sync's test jobs (sync-tests, sync-process, sync-podman,
-      # sync-browser-engine and sync-browser), and "sync_image" for
-      # sync-image (sync's decision plus
-      # whatever else Sync's image ships). Every output is true for any
+      # "sync" for Sync's test jobs (sync-tests, sync-process and
+      # sync-podman), "sync_browser" for its browser jobs
+      # (sync-browser-engine and sync-browser), and "sync_image" for
+      # sync-image (sync_browser's decision plus the image's own inputs and
+      # whatever else Sync's image ships, #2665). Every output is true for any
       # event but a pull request or an "affected" dispatch, except the other
       # product's outputs in a one-product dispatch, which are false.
       - name: Classify changed paths
@@ -400,7 +411,7 @@ jobs:
   # tests/test_browser_pins.py the two products' axe-core pins.
   sync-browser-engine:
     needs: validate
-    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
+    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync_browser != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # One job per shard of an engine's suite (#2490, #2531), each its own
@@ -524,12 +535,12 @@ jobs:
   # for its engines: release evidence and the sync aggregate require
   # sync-browser by name. Unlike stewardship-browser it has no "skipped on
   # purpose" success: evidence reads a success as "every engine ran and
-  # passed", so when no Sync path changed this job is skipped too (its own
-  # if), never green. A failed validate leaves outputs.sync empty, so it
-  # runs and fails.
+  # passed", so when no path the browser jobs can see changed this job is
+  # skipped too (its own if), never green. A failed validate leaves
+  # outputs.sync_browser empty, so it runs and fails.
   sync-browser:
     needs: [validate, sync-browser-engine]
-    if: ${{ always() && github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
+    if: ${{ always() && github.event_name != 'push' && needs.validate.outputs.sync_browser != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -635,18 +646,19 @@ jobs:
   # Sync's one merge gate (#2814): a single check name that fails when any
   # Sync job failed, was cancelled or never ran, as Stewardship's three
   # aggregates do for theirs. It always runs (but on a push), so the branch
-  # ruleset can require it without blocking Stewardship-only pull requests:
-  # a job counts as passed when it succeeded, or when the affected filter
+  # ruleset can require it without blocking Stewardship-only pull requests: a
+  # job counts as passed when it succeeded, or when the affected filter
   # skipped it on purpose. That is only after a successful validate, whose
-  # matching output (sync, or sync_image for sync-image) is false, in a
-  # ready pull request, an "affected" dispatch or a Stewardship-only
-  # dispatch of main. A Stewardship-only dispatch skips Sync's jobs whatever
-  # its paths (affected.py's for_product), so on any other ref it would turn
-  # this check green for a change that affects Sync; there it fails, and
-  # release evidence forgives that for Stewardship (CI_JOBS lists it as
-  # Sync's). A skip because a needed job failed or was cancelled fails it.
-  # sync-podman is not needed: it proves a fact about the runner, not a
-  # change (#2225). Nothing of Stewardship's needs it.
+  # matching output (sync, sync_browser for sync-browser, or sync_image for
+  # sync-image, #2665) is false, in a ready pull request, an "affected"
+  # dispatch or a Stewardship-only dispatch of main. A Stewardship-only
+  # dispatch skips Sync's jobs whatever its paths (affected.py's for_product),
+  # so on any other ref it would turn this check green for a change that
+  # affects Sync; there it fails, and release evidence forgives that for
+  # Stewardship (CI_JOBS lists it as Sync's). A skip because a needed job
+  # failed or was cancelled fails it. sync-podman is not needed: it proves a
+  # fact about the runner, not a change (#2225). Nothing of Stewardship's
+  # needs it.
   sync:
     needs: [validate, sync-tests, sync-process, sync-browser, sync-image]
     if: ${{ always() && github.event_name != 'push' }}
@@ -663,6 +675,7 @@ jobs:
           IMAGE_RESULT: ${{ needs.sync-image.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
           SYNC_RUN: ${{ needs.validate.outputs.sync }}
+          BROWSER_RUN: ${{ needs.validate.outputs.sync_browser }}
           IMAGE_RUN: ${{ needs.validate.outputs.sync_image }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
@@ -701,7 +714,7 @@ jobs:
           }
           judge sync-tests "$TESTS_RESULT" "$SYNC_RUN"
           judge sync-process "$PROCESS_RESULT" "$SYNC_RUN"
-          judge sync-browser "$BROWSER_RESULT" "$SYNC_RUN"
+          judge sync-browser "$BROWSER_RESULT" "$BROWSER_RUN"
           judge sync-image "$IMAGE_RESULT" "$IMAGE_RUN"
           exit "$status"
 

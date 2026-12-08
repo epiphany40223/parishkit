@@ -41,7 +41,7 @@ PINNED = next(
 )
 SYNC_PATHS = ["src/parishkit/sync/views.py", "tests/sync/test_views.py"]
 SKIP_STEWARDSHIP = {**pinned.NONE, "stewardship": False}
-SYNC_OUTPUTS = ("sync", "sync_image")
+SYNC_OUTPUTS = ("sync", "sync_browser", "sync_image")
 
 
 def stewardship_groups(changed, root):
@@ -88,6 +88,27 @@ def cached_sync_closure(monkeypatch):
     monkeypatch.setattr(affected, "sync_modules", sync_modules)
 
 
+REAL_SYNC_BROWSER_MODULES = affected.sync_browser_modules
+
+
+@functools.cache
+def checkout_sync_browser_modules():
+    """The checkout's Sync browser closure (#2665), computed once per session."""
+    return REAL_SYNC_BROWSER_MODULES(ROOT)
+
+
+@pytest.fixture(autouse=True)
+def cached_sync_browser_closure(monkeypatch):
+    """As cached_sync_closure, for the browser jobs' closure (#2665)."""
+
+    def sync_browser_modules(root):
+        if root == ROOT:
+            return checkout_sync_browser_modules()
+        return REAL_SYNC_BROWSER_MODULES(root)
+
+    monkeypatch.setattr(affected, "sync_browser_modules", sync_browser_modules)
+
+
 @pytest.mark.parametrize("changed,expected", PINNED)
 def test_every_pinned_stewardship_decision_is_unchanged(changed, expected):
     """A change with no Sync path gets exactly quality_paths' groups."""
@@ -114,7 +135,7 @@ def test_the_real_wrapper_matches_quality_paths(changed, expected, cached_closur
 def test_stewardship_output_names_quality_paths_groups():
     """The wrapper's copy of the group names matches quality_paths."""
     assert affected.GROUPS == paths.GROUPS
-    assert (*paths.GROUPS, "stewardship", "sync", "sync_image") == affected.OUTPUTS
+    assert (*paths.GROUPS, "stewardship", *SYNC_OUTPUTS) == affected.OUTPUTS
 
 
 @pytest.mark.parametrize(
@@ -208,7 +229,7 @@ def test_the_predicate_needs_only_the_standard_library():
 def test_a_sync_only_change_runs_only_sync():
     """No Stewardship group or validate step runs for Sync's own paths."""
     decision = affected.decide_paths(SYNC_PATHS, ROOT)
-    assert decision == {**SKIP_STEWARDSHIP, "sync": True, "sync_image": True}
+    assert decision == {**SKIP_STEWARDSHIP, **dict.fromkeys(SYNC_OUTPUTS, True)}
 
 
 def test_a_stewardship_only_change_skips_sync(cached_closure):
@@ -252,9 +273,9 @@ src/parishkit/stewardship/**
 def test_the_image_job_also_follows_what_the_image_ships(
     cached_closure, tmp_path, monkeypatch
 ):
-    """sync_image (#2209) is sync's decision plus anything Sync's image
-    ships: shared Python outside Sync's import closure changes the image
-    without changing Sync's tests, so it runs the image job alone, and
+    """sync_image (#2209) is sync_browser's decision plus anything Sync's
+    image ships: shared Python outside Sync's import closure changes the
+    image without changing Sync's tests, so it runs the image job alone, and
     Stewardship's own paths run neither."""
     real = ROOT / affected.SYNC_IMAGE_IGNORE
     if real.is_file():
@@ -291,15 +312,226 @@ def test_the_image_job_runs_when_the_ignore_file_cannot_be_read(tmp_path):
     assert decision["sync_image"] is True
 
 
-def test_documentation_runs_both_products_validate_steps():
-    """General docs run Stewardship's non-database suite and Sync's tests."""
+def test_documentation_runs_only_stewardships_validate_steps():
+    """General docs run Stewardship's non-database suite, which reads them,
+    and no Sync job: no Sync test reads them (#2665)."""
     decision = affected.decide_paths(["docs/guides/a.md", "CLAUDE.md"], ROOT)
     assert decision == {
         **pinned.NONE,
         "stewardship": True,
-        "sync": True,
-        "sync_image": True,
+        **dict.fromkeys(SYNC_OUTPUTS, False),
     }
+
+
+def no_stewardship_groups(changed, root):
+    """A Stewardship classification that never runs a group: these tests
+    judge Sync's outputs only."""
+    return pinned.NONE
+
+
+# One path of each class, and what Sync's three outputs do with it (#2665):
+# (path, sync, sync_browser, sync_image).
+SYNC_CLASSES = [
+    # Docs no Sync test reads run no Sync job (#2814's review N3).
+    ("docs/specs/sync/spec.md", False, False, False),
+    ("docs/guides/sync-release.md", False, False, False),
+    ("docs/development/stewardship-acceptance.yaml", False, False, False),
+    ("docs/guides/new.yml", False, False, False),
+    ("CLAUDE.md", False, False, False),
+    ("AGENTS.md", False, False, False),
+    # The package's long description: Sync's image ships it.
+    ("README.md", False, False, True),
+    # Docs Sync's run reads run its tests, never its browsers or image.
+    ("docs/specs/ui-conventions/spec.md", True, False, False),
+    ("docs/specs/sync/ui/prototypes/static/parishkit.css", True, False, False),
+    ("docs/specs/sync/ui/prototypes/signin.html", True, False, False),
+    # Any other file under docs/ errs toward running Sync's tests.
+    ("docs/guides/diagram.png", True, False, False),
+    # Host tooling: Sync's tests only. Its Python ships in the image, but
+    # nothing there runs it, and nothing the browsers load imports it.
+    ("src/parishkit/sync/host/paths.py", True, False, False),
+    # A host module the checkout lacks (new or deleted) cannot be traced, so
+    # it runs everything: the browser decision checks imports, not
+    # directories (#2665 review S1).
+    ("src/parishkit/sync/host/gone.py", True, True, True),
+    ("tests/sync/host/guard.py", True, False, False),
+    ("tests/sync/host/fixtures/unit.json", True, False, False),
+    # Tests the browser jobs do not load.
+    ("tests/sync/test_identity.py", True, False, False),
+    ("tests/test_import_boundary.py", True, False, False),
+    # The browser pins and floor run in sync-tests, not the browser shards.
+    ("tests/test_browser_pins.py", True, False, False),
+    ("tests/test_browser_floor.py", True, False, False),
+    # The image's own inputs.
+    ("deploy/sync/Dockerfile", True, False, True),
+    ("deploy/sync/smoke.sh", True, False, True),
+    ("requirements/sync.txt", True, False, True),
+    ("requirements/sync-build.txt", True, False, True),
+    # sync-image's own tests run it (#2665 review B1).
+    ("tests/sync/image/test_built_image.py", True, False, True),
+    # What Sync's UI or its browser tests can see.
+    ("src/parishkit/sync/urls.py", True, True, True),
+    ("src/parishkit/sync/settings/base.py", True, True, True),
+    ("src/parishkit/sync/setup/middleware.py", True, True, True),
+    ("src/parishkit/sync/core/templates/sync/base.html", True, True, True),
+    ("src/parishkit/sync/core/static/sync/sync.js", True, True, True),
+    ("src/parishkit/ui/static/parishkit/parishkit.css", True, True, True),
+    ("src/parishkit/config.py", True, True, True),
+    ("tests/sync/browser/test_axe.py", True, True, True),
+    ("tests/sync/browser/package.json", True, True, True),
+    ("tests/sync/wizard_client.py", True, True, True),
+    ("tests/sync/conftest.py", True, True, True),
+    ("tests/conftest.py", True, True, True),
+    ("tests/shared_ui/toggletip.py", True, True, True),
+    # A deleted Sync module's importers cannot be traced.
+    ("tests/sync/gone.py", True, True, True),
+    # Infrastructure.
+    ("pyproject.toml", True, True, True),
+    ("requirements.txt", True, True, True),
+    (".github/workflows/ci.yml", True, True, True),
+    ("tools/ci/affected.py", True, True, True),
+    # Shared Python outside Sync's closure: only the image ships it.
+    ("src/parishkit/pk_print_ps_ministries.py", False, False, True),
+    # Stewardship's own paths, its prototypes included (Stewardship's run
+    # collects tests/test_prototypes.py too).
+    ("src/parishkit/stewardship/views.py", False, False, False),
+    ("docs/specs/stewardship/ui/prototypes/a.css", False, False, False),
+]
+
+
+@pytest.mark.parametrize(("path", "sync", "browser", "image"), SYNC_CLASSES)
+def test_each_sync_job_runs_only_for_what_it_reads(path, sync, browser, image):
+    """sync-tests, the browser shards and sync-image each follow their own
+    output (#2665), here for one changed path of each class."""
+    decision = affected.decide_paths([path], ROOT, no_stewardship_groups)
+    got = (decision["sync"], decision["sync_browser"], decision["sync_image"])
+    assert got == (sync, browser, image)
+
+
+def test_the_sync_classes_name_real_paths():
+    """Every example above but the deliberately new or deleted ones exists,
+    so a rename cannot leave a class tested on a path that is gone."""
+    invented = {
+        "docs/guides/new.yml",
+        "docs/guides/diagram.png",
+        "src/parishkit/sync/host/gone.py",
+        "tests/sync/host/fixtures/unit.json",
+        "tests/sync/gone.py",
+        "docs/specs/stewardship/ui/prototypes/a.css",
+    }
+    missing = [
+        path
+        for path, *_ in SYNC_CLASSES
+        if path not in invented and not (ROOT / path).exists()
+    ]
+    assert not missing
+    assert not [path for path in invented if (ROOT / path).exists()]
+
+
+def test_a_change_runs_each_sync_job_any_of_its_paths_needs():
+    """Outputs combine over a change's paths: host tooling with docs stays
+    tests-only, and adding a template runs the browsers and the image."""
+    tests_only = ["src/parishkit/sync/host/paths.py", "docs/specs/sync/spec.md"]
+    decision = affected.decide_paths(tests_only, ROOT, no_stewardship_groups)
+    assert (decision["sync_browser"], decision["sync_image"]) == (False, False)
+    ui = [*tests_only, "src/parishkit/sync/core/templates/sync/base.html"]
+    decision = affected.decide_paths(ui, ROOT, no_stewardship_groups)
+    assert (decision["sync_browser"], decision["sync_image"]) == (True, True)
+
+
+def tracked_paths():
+    """Every file git tracks in the checkout."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    return [path for path in listed.stdout.decode().split("\0") if path]
+
+
+def test_each_sync_output_implies_the_next_for_every_tracked_path():
+    """For every tracked path, sync_browser implies sync and sync_image:
+    the browser jobs see nothing Sync's tests cannot, and the image job
+    runs whenever they do."""
+    wrong = []
+    for path in tracked_paths():
+        decision = affected.decide_paths([path], ROOT, no_stewardship_groups)
+        if decision["sync_browser"] and not (
+            decision["sync"] and decision["sync_image"]
+        ):
+            wrong.append(path)
+    assert not wrong
+
+
+def test_the_browser_closure_lies_inside_syncs():
+    """The browser jobs' closure lies inside Sync's and follows the browser
+    tests' helpers, not Sync's other tests. (Whether it reaches host tooling
+    needs no check: a host module it imports runs the browsers, #2665
+    review S1. tests/sync/test_ci_scope.py holds the trip-wires a Sync-only
+    change must run.)"""
+    browser = checkout_sync_browser_modules()
+    assert browser
+    assert browser <= checkout_sync_modules()
+    assert "tests/sync/wizard_client.py" in browser
+    assert "tests/sync/test_identity.py" not in browser
+    assert "src/parishkit/sync/host/paths.py" in checkout_sync_modules()
+
+
+def test_the_browser_closure_follows_imports_but_starts_nowhere_in_host(tmp_path):
+    """A synthetic tree pins the browser closure's roots (#2665): host
+    tooling is no root but is followed once imported (and a change to it
+    then runs the browsers), Sync's other tests are neither, dotted
+    ``sync.…`` strings are followed, and an unparsable file runs the
+    browsers for any Python."""
+    files = {
+        "src/parishkit/__init__.py": "",
+        "src/parishkit/sync/__init__.py": "",
+        "src/parishkit/sync/views.py": "",
+        "src/parishkit/sync/host/__init__.py": "",
+        "src/parishkit/sync/host/tool.py": "",
+        "tests/sync/browser/test_page.py": "import page_helpers\n",
+        "tests/page_helpers.py": "",
+        "tests/sync/test_unit.py": "",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    assert affected.sync_browser_modules(tmp_path) == {
+        "src/parishkit/sync/__init__.py",
+        "src/parishkit/sync/views.py",
+        "tests/sync/browser/test_page.py",
+        "tests/page_helpers.py",
+    }
+    decision = affected.decide_paths(
+        ["tests/sync/test_unit.py"], tmp_path, no_stewardship_groups
+    )
+    assert (decision["sync"], decision["sync_browser"]) == (True, False)
+    host = ["src/parishkit/sync/host/tool.py"]
+    decision = affected.decide_paths(host, tmp_path, no_stewardship_groups)
+    assert decision["sync_browser"] is False
+    # Once the UI imports host tooling, a change to it runs the browsers:
+    # the decision follows imports, not the host directory (#2665 S1).
+    (tmp_path / "src/parishkit/sync/views.py").write_text("from .host import tool\n")
+    assert host[0] in affected.sync_browser_modules(tmp_path)
+    decision = affected.decide_paths(host, tmp_path, no_stewardship_groups)
+    assert decision["sync_browser"] is True
+    # A dotted string a browser test names, as pytest_plugins or
+    # monkeypatch.setattr do, is followed from tests/ too (#2665 S2).
+    (tmp_path / "tests/sync/fake_mod").mkdir()
+    (tmp_path / "tests/sync/fake_mod/__init__.py").write_text("")
+    (tmp_path / "tests/sync/fake_mod/shapes.py").write_text("")
+    (tmp_path / "tests/sync/browser/test_page.py").write_text(
+        'import page_helpers\nPLUGINS = ["sync.fake_mod.shapes"]\n'
+    )
+    assert "tests/sync/fake_mod/shapes.py" in affected.sync_browser_modules(tmp_path)
+    (tmp_path / "src/parishkit/sync/views.py").write_text("def broken(:\n")
+    assert affected.sync_browser_modules(tmp_path) is None
+    decision = affected.decide_paths(
+        ["tests/sync/test_unit.py"], tmp_path, no_stewardship_groups
+    )
+    assert decision["sync_browser"] is True
 
 
 @pytest.mark.parametrize(
@@ -345,7 +577,7 @@ def test_a_family_layer_change_runs_both_products(cached_closure):
     assert "src/parishkit/ui/static/parishkit/parishkit.css" in files
     for path in [*files, "src/parishkit/ui/static/parishkit/new.js"]:
         decision = affected.decide_paths([path], ROOT)
-        for output in ("stewardship", "sync", "sync_image"):
+        for output in ("stewardship", *SYNC_OUTPUTS):
             assert decision[output] is True, (path, output)
         if "/static/" in path:
             assert decision["browser"] is True, path
@@ -370,7 +602,7 @@ def test_a_shared_component_check_change_runs_both_products(cached_closure):
     assert "tests/shared_ui/toggletip.html" in files
     for path in files:
         decision = affected.decide_paths([path], ROOT)
-        for output in ("stewardship", "sync", "browser", "compose"):
+        for output in ("stewardship", "sync", "sync_browser", "browser", "compose"):
             assert decision[output] is True, (path, output)
 
 
@@ -481,8 +713,7 @@ def test_a_pull_request_classifies_its_merge_commit_diff():
 
     assert affected.decide("pull_request", ROOT, "", git) == {
         **SKIP_STEWARDSHIP,
-        "sync": True,
-        "sync_image": True,
+        **dict.fromkeys(SYNC_OUTPUTS, True),
     }
     answers["diff"] = None
     assert affected.decide("pull_request", ROOT, "", git) == dict.fromkeys(
@@ -548,7 +779,7 @@ def test_validate_classifies_with_the_per_product_wrapper():
     [
         ("", set()),
         ("all", set()),
-        ("stewardship", {"sync", "sync_image"}),
+        ("stewardship", set(SYNC_OUTPUTS)),
         ("sync", {*affected.GROUPS, "stewardship"}),
     ],
 )
@@ -746,7 +977,8 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     """sync-browser-engine runs Sync's browser and axe tests in every engine
     (#2458, #2490), one job per shard of an engine's tests (#2531).
 
-    It follows validate's sync output as sync-tests does, in Stewardship's
+    It follows validate's sync_browser output (#2665) in sync-tests' if
+    shape, in Stewardship's
     pinned Playwright image (no second toolchain), and no skip passes. Each
     job has its own pytest process. No job but sync-browser needs it, so a
     red shard never skips anything else.
@@ -754,7 +986,12 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     jobs = workflow_jobs()
     job = jobs["sync-browser-engine"]
     assert job["needs"] == "validate"
-    assert job["if"] == jobs["sync-tests"]["if"]
+    assert job["if"] == jobs["sync-tests"]["if"].replace(
+        "outputs.sync ", "outputs.sync_browser "
+    )
+    assert jobs["validate"]["outputs"]["sync_browser"] == (
+        "${{ steps.paths.outputs.sync_browser }}"
+    )
     assert job["timeout-minutes"] == 15
     engine = jobs["stewardship-browser-engine"]
     for key in ("container", "defaults"):
@@ -870,8 +1107,9 @@ def test_a_sync_browser_run_past_its_limit_says_so(tmp_path, status, elapsed, st
 def test_sync_browser_requires_every_engine():
     """sync-browser keeps one check name for every engine's result, as
     stewardship-browser does (release evidence requires it by name), but it
-    can only pass when validate and every engine passed. When no Sync path
-    changed it is skipped by its own if, never green: Sync evidence reads
+    can only pass when validate and every engine passed. When no path the
+    browser jobs can see changed (sync_browser, #2665) it is skipped by its
+    own if, never green: Sync evidence reads
     its success as "the engines ran" (#2490). Only the sync aggregate needs
     it, and judges that skip."""
     jobs = workflow_jobs()
@@ -880,7 +1118,7 @@ def test_sync_browser_requires_every_engine():
     assert job["needs"] == ["validate", "sync-browser-engine"]
     assert job["if"] == (
         "${{ always() && github.event_name != 'push' && "
-        "needs.validate.outputs.sync != 'false' }}"
+        "needs.validate.outputs.sync_browser != 'false' }}"
     )
     (step,) = job["steps"]
     assert step["env"] == {
@@ -904,11 +1142,12 @@ def test_sync_image_builds_and_smoke_tests_without_publishing():
     (the VMs' Podman 4.9; ubuntu-latest is newer).
 
     Stewardship's conditions: sync-tests' ``if`` shape (no ``||``) over its
-    own output, sync_image, which is sync's plus whatever else the image
-    ships; a time limit; contents: read only; and no registry login, push or
-    secret. Only the sync aggregate needs it, so a red image never skips
-    anything else. Its built-image gate is set nowhere else, so no other run collects
-    those tests (they would fail under --require-no-skips without an image).
+    own output, sync_image, which is sync_browser's plus the image's own
+    inputs and whatever else the image ships (#2665); a time limit;
+    contents: read only; and no registry login, push or secret. Only the
+    sync aggregate needs it, so a red image never skips anything else. Its
+    built-image gate is set nowhere else, so no other run collects those
+    tests (they would fail under --require-no-skips without an image).
     """
     jobs = workflow_jobs()
     job = jobs["sync-image"]
@@ -1006,9 +1245,11 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
 SYNC_GATE = {
     "TESTS_RESULT": "SYNC_RUN",
     "PROCESS_RESULT": "SYNC_RUN",
-    "BROWSER_RESULT": "SYNC_RUN",
+    "BROWSER_RESULT": "BROWSER_RUN",
     "IMAGE_RESULT": "IMAGE_RUN",
 }
+# Each job's skip variable, every one of which a case sets.
+SYNC_RUNS = ("SYNC_RUN", "BROWSER_RUN", "IMAGE_RUN")
 RESULTS = ("success", "failure", "cancelled", "skipped", "")
 MAIN = "refs/heads/main"
 # Stewardship's gate contexts plus the Stewardship-only dispatches, the
@@ -1061,12 +1302,15 @@ def sync_gate_cases():
     context, ref and validate result, with every job filter-skipped, every
     job passed, or one failed. The job crossing judges each job's result
     against its own output: each job's every result (the others passed),
-    and every result shared by all four, with each output true, false or
-    missing and validate passed or failed, in a ready pull request (where
-    a skip may be on purpose) and a draft (where none is).
+    and every result shared by all four, with each of the three outputs
+    true, false or missing and validate passed or failed, in a ready pull
+    request (where a skip may be on purpose) and a draft (where none is).
     """
-    skipped = {**dict.fromkeys(SYNC_GATE, "skipped"), "SYNC_RUN": "false"}
-    passed = {**dict.fromkeys(SYNC_GATE, "success"), "SYNC_RUN": "true"}
+    skipped = {
+        **dict.fromkeys(SYNC_GATE, "skipped"),
+        **dict.fromkeys(SYNC_RUNS, "false"),
+    }
+    passed = {**dict.fromkeys(SYNC_GATE, "success"), **dict.fromkeys(SYNC_RUNS, "true")}
     failed = {**passed, "TESTS_RESULT": "failure"}
     for jobs, validate, context, ref in itertools.product(
         (skipped, passed, failed),
@@ -1076,7 +1320,6 @@ def sync_gate_cases():
     ):
         yield {
             **jobs,
-            "IMAGE_RUN": jobs["SYNC_RUN"],
             "VALIDATE_RESULT": validate,
             **dict(zip(("EVENT", "DRAFT", "JOBS", "PRODUCT"), context, strict=True)),
             "REF": ref,
@@ -1087,17 +1330,15 @@ def sync_gate_cases():
         for value in RESULTS
     ]
     results += [dict.fromkeys(SYNC_GATE, value) for value in RESULTS]
-    for result, sync, image, validate, draft in itertools.product(
+    for result, runs, validate, draft in itertools.product(
         results,
-        ("true", "false", ""),
-        ("true", "false", ""),
+        itertools.product(("true", "false", ""), repeat=len(SYNC_RUNS)),
         ("success", "failure"),
         ("false", "true"),
     ):
         yield {
             **result,
-            "SYNC_RUN": sync,
-            "IMAGE_RUN": image,
+            **dict(zip(SYNC_RUNS, runs, strict=True)),
             "VALIDATE_RESULT": validate,
             "EVENT": "pull_request",
             "DRAFT": draft,
@@ -1144,6 +1385,7 @@ def test_sync_aggregate_is_one_gate_over_every_sync_job():
         "IMAGE_RESULT": "${{ needs.sync-image.result }}",
         "VALIDATE_RESULT": "${{ needs.validate.result }}",
         "SYNC_RUN": "${{ needs.validate.outputs.sync }}",
+        "BROWSER_RUN": "${{ needs.validate.outputs.sync_browser }}",
         "IMAGE_RUN": "${{ needs.validate.outputs.sync_image }}",
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
@@ -1191,8 +1433,7 @@ def test_sync_aggregate_truth_table():
 # filter-skipped.
 FILTER_SKIP = {
     **dict.fromkeys(SYNC_GATE, "skipped"),
-    "SYNC_RUN": "false",
-    "IMAGE_RUN": "false",
+    **dict.fromkeys(SYNC_RUNS, "false"),
     "VALIDATE_RESULT": "success",
     "EVENT": "pull_request",
     "DRAFT": "false",
@@ -1219,6 +1460,30 @@ def test_sync_aggregate_judges_each_job_by_its_own_output():
     assert "::error::sync-image did not pass: skipped" in completed.stdout
 
 
+def test_sync_aggregate_passes_the_browser_and_image_skips_of_a_tests_only_change():
+    """A host-tooling or tests-only Sync change (#2665) runs sync-tests and
+    sync-process but neither the browser shards nor the image: with
+    sync_browser and sync_image false those skips pass as filter skips,
+    each judged by its own output, while the jobs that ran must pass."""
+    env = {
+        **FILTER_SKIP,
+        "SYNC_RUN": "true",
+        "TESTS_RESULT": "success",
+        "PROCESS_RESULT": "success",
+    }
+    completed = run_sync_gate(env)
+    assert completed.returncode == 0, completed.stdout
+    for job in ("sync-browser", "sync-image"):
+        assert f"No changed path can affect {job}" in completed.stdout
+    # The browser skip passes on sync_browser alone, not on sync's output:
+    # with sync_browser true a skipped sync-browser is a needs skip.
+    completed = run_sync_gate({**env, "BROWSER_RUN": "true"})
+    assert completed.returncode == 1
+    assert "::error::sync-browser did not pass: skipped" in completed.stdout
+    # A docs-only change that only Stewardship reads skips every Sync job.
+    assert run_sync_gate(FILTER_SKIP).returncode == 0
+
+
 @pytest.mark.parametrize("result", ["failure", "cancelled"])
 @pytest.mark.parametrize("job", ["sync-tests", "sync-process", "sync-browser"])
 def test_sync_aggregate_fails_a_failed_or_cancelled_need(job, result):
@@ -1232,8 +1497,7 @@ def test_sync_aggregate_fails_a_failed_or_cancelled_need(job, result):
     env = {
         **FILTER_SKIP,
         **dict.fromkeys(SYNC_GATE, "success"),
-        "SYNC_RUN": "true",
-        "IMAGE_RUN": "true",
+        **dict.fromkeys(SYNC_RUNS, "true"),
         variable: result,
     }
     completed = run_sync_gate(env)
@@ -1250,8 +1514,7 @@ def test_sync_aggregate_fails_a_skip_after_a_failed_validate():
     for validate in ("failure", "cancelled"):
         env = {
             **FILTER_SKIP,
-            "SYNC_RUN": "",
-            "IMAGE_RUN": "",
+            **dict.fromkeys(SYNC_RUNS, ""),
             "VALIDATE_RESULT": validate,
         }
         completed = run_sync_gate(env)
