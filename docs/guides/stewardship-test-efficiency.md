@@ -412,6 +412,11 @@ evidence. A map that cannot be built is logged and skipped, never failing a
 full run; later `affected` runs then fall back to the whole group. `tests/stewardship/test_quality_select.py` covers every selection
 rule and fallback.
 
+Sync's own paths (`SYNC_OWN`, the same set as `OWNED["sync"]` in
+`tools/ci/affected.py`, which leaves them out of Stewardship's group
+decision) are skipped by the selection too, so a change that touches both
+products is not run in full just because of its Sync files.
+
 ### Release evidence
 
 A release needs a successful full run of its product (see the

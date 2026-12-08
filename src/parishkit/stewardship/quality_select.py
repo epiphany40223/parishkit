@@ -93,6 +93,19 @@ SHARED_TEST_CODE = (
     "tests/stewardship/database/*conftest.py",
 )
 DATABASE_TEST_FILES = ("tests/stewardship/database/*test_*.py",)
+# Sync's own paths, which tools/ci/affected.py leaves out before
+# quality_paths decides Stewardship's groups (OWNED["sync"] there;
+# test_quality_select.py pins the two together). They cannot change a
+# Stewardship database test, so selection skips them as the group decision
+# does, rather than running the whole group for them. (Sync's documentation
+# needs no database group anyway, as all documentation.)
+SYNC_OWN = (
+    "src/parishkit/sync/*",
+    "tests/sync/*",
+    "deploy/sync/*",
+    "requirements/sync.txt",
+    "requirements/sync-build.*",
+)
 # Inputs that decide database grants and roles: a change here also runs the
 # sql_rules tests. (Schema and migrations already run everything.)
 SQL_RULE_INPUTS = ("src/*grants*.py", "src/*provisioning*.py")
@@ -331,6 +344,8 @@ def select(paths, test_map, importers=_no_importers, global_change=_no_global_ch
     tests, files = test_map["tests"], test_map["files"]
     picked, changed, sql_rules = set(), set(), False
     for path in paths:
+        if _matches(path, SYNC_OWN):
+            continue
         if _matches(path, ALWAYS_RUN):
             return None, f"{path} always runs every test"
         if "postgresql" not in needs(path, frozenset()):

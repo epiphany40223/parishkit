@@ -1,6 +1,7 @@
 """Coverage-map database test selection runs the whole group on any doubt."""
 
 import ast
+import importlib.util
 import json
 import subprocess
 from pathlib import Path
@@ -53,6 +54,34 @@ def test_untrusted_paths_run_the_whole_group(path, reason):
     selection, why = qs.select(["src/parishkit/stewardship/forms.py", path], MAP)
     assert selection is None
     assert path in why and reason in why
+
+
+def test_sync_paths_never_widen_the_selection():
+    """Sync's own paths cannot reach a Stewardship database test, so they are
+    skipped, as tools/ci/affected.py skips them for the group decision."""
+    paths = [
+        "src/parishkit/stewardship/forms.py",
+        "src/parishkit/sync/host/durable.py",
+        "tests/sync/test_portal.py",
+        "deploy/sync/Dockerfile",
+        "requirements/sync.txt",
+    ]
+    selection, why = qs.select(paths, MAP)
+    assert selection["tests"] == [TESTS[0]]
+
+
+def test_sync_paths_match_the_product_classifier():
+    """SYNC_OWN is exactly the Sync-owned set affected.py keeps from
+    Stewardship's groups."""
+    spec = importlib.util.spec_from_file_location(
+        "ci_affected", ROOT / "tools" / "ci" / "affected.py"
+    )
+    affected = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(affected)
+    assert set(qs.SYNC_OWN) == set(affected.OWNED["sync"])
+    for pattern in qs.SYNC_OWN:
+        path = pattern.replace("*", "x.py")
+        assert not affected.stewardship_needs(path), path
 
 
 def test_empty_diff_runs_the_whole_group():
