@@ -556,6 +556,7 @@ def archive(request):
     from .export_services import ExportRequestBound
     from .export_ui import _redirect
     from .facts import FactUnavailable
+    from .privileged_exports import privileged_export
     from .read_admission import admit_report_read
 
     try:
@@ -576,12 +577,16 @@ def archive(request):
             return _render(request, actor, {}, status=409)
         admit_report_read(campaign_id)
         try:
-            result = create_archive_export(
-                runtime().store,
-                actor.identity,
-                campaign_id=campaign_id,
-                request_key=request_key,
-            )
+            # A privileged action (#547): an automation session's post needs
+            # --yes and records its fresh-gate event and notice here, rolled
+            # back with a refused export (#2780).
+            with privileged_export(request, campaign_id):
+                result = create_archive_export(
+                    runtime().store,
+                    actor.identity,
+                    campaign_id=campaign_id,
+                    request_key=request_key,
+                )
         except (ExportRequestBound, FactUnavailable):
             return _render(request, actor, {}, status=409)
         return _redirect(result.pk)
