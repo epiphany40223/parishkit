@@ -55,11 +55,10 @@ def parse(*argv):
 
 def test_pk_admin_file_commands_default_to_xlsx_and_still_take_csv():
     """The file commands write XLSX unless told otherwise."""
+    # The System logs, Limitations and roster downloads' commands were
+    # retired by #2780; their pages' export rows are tested above.
     for command in (
-        ("logs", "export"),
         ("export", "census"),
-        ("export", "limitations"),
-        ("export", "roster"),
         ("followup", "export"),
     ):
         assert parse(*command).format == "xlsx"

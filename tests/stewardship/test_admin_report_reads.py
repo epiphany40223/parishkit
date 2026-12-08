@@ -1,5 +1,9 @@
 """The aggregate report reads' documents (ADM-11 PR 8c).
 
+#2780 retired ``report list``, ``report comparison``, ``report financial``,
+``report limitations``, ``report roster``, ``report source-form`` and
+``report data-to-fix``; the reads tested here remain.
+
 Pure tests: the golden documents of each ``report …`` command, built through
 the projections the commands use from stand-ins for the pages' reads, with
 an exact allowlist of member names and the personal-data pattern applied at
@@ -18,11 +22,8 @@ import pytest
 from parishkit.stewardship import (
     admin_census,
     admin_cli,
-    admin_data_to_fix,
     admin_pledges,
     admin_report_reads,
-    admin_roster,
-    admin_source_form,
 )
 from parishkit.stewardship.jobs.send_history import SendKey
 from parishkit.stewardship.reports.census_changes import CensusQuery
@@ -35,28 +36,8 @@ CAMPAIGN = UUID("00000000-0000-4000-8000-000000000041")
 FACTS = UUID("00000000-0000-4000-8000-000000000042")
 SCHEDULE = UUID("00000000-0000-4000-8000-000000000043")
 REVISION = UUID("00000000-0000-4000-8000-000000000044")
-SHARE = "00000000-0000-4000-8000-000000000045"
 NOW = datetime(2054, 10, 5, 14, 0, tzinfo=UTC)
 ISO = "2054-10-05T14:00:00+00:00"
-
-
-def report_list():
-    """The reports root with one report greyed out."""
-    return admin_report_reads.ReportList(
-        campaign_id=CAMPAIGN,
-        reports=[
-            {
-                "command": "report participation",
-                "page": "response_dashboard",
-                "available": True,
-            },
-            {
-                "command": "report financial",
-                "page": "financial_report",
-                "available": False,
-            },
-        ],
-    )
 
 
 def people(families):
@@ -139,61 +120,6 @@ def no_rehearsal():
     """Testing mode with no active rehearsal: no figures, as on the page."""
     query = SimpleNamespace(mode="testing")
     return admin_report_reads.response_model(CAMPAIGN, query, None)
-
-
-def financial():
-    """``financial_page``'s shaped result: the summary, metadata and a row."""
-    return admin_report_reads.financial_model(
-        CAMPAIGN,
-        {
-            "metadata": {
-                "name": "Private campaign name",
-                "source_generation": 7,
-                "source_as_of": NOW,
-                "comparison_start": "2053-07-01",
-                "comparison_end": "2054-06-30",
-                "giving_through": date(2054, 9, 30),
-            },
-            "summary": {
-                "families": 4,
-                "annual_total": MoneyAmount(520000),
-                "frequency_counts": {"monthly": 3, "none": 1},
-                "share_counts": {SHARE: 2},
-                "no_share": 2,
-                "cannot_give": 1,
-            },
-            "share_choices": [(SHARE, "Private label")],
-            "rows": [{"family_name": "Private Family"}],
-            "total": 4,
-        },
-        "current",
-    )
-
-
-def limitations():
-    """``limitations_report``'s shaped result: a Member and a Family row,
-    counted at the Stage (#1735)."""
-    from parishkit.stewardship.pipeline import Placement, Stage
-
-    return admin_report_reads.limitations_model(
-        CAMPAIGN,
-        {
-            "summary": {"cannot_serve": 1, "cannot_attend": 1},
-            "members": [
-                {
-                    "member_name": "Private Member",
-                    "placement": Placement(Stage.TO_REVIEW),
-                }
-            ],
-            "families": [
-                {
-                    "family_name": "Private Family",
-                    "placement": Placement(Stage.IGNORED),
-                }
-            ],
-        },
-        "to_review",
-    )
 
 
 def information():
@@ -291,36 +217,6 @@ PARTICIPATION = {
 }
 
 
-def roster_row(ministry, name, action, *, entered=False, latest=True):
-    """One ``roster_rows`` row, with the Member, Family and resolver it names."""
-    return {
-        "id": UUID(int=len(name) + ministry),
-        "member_name": "Private Member",
-        "member_duid": 3,
-        "family_name": "Private Family",
-        "family_duid": 70,
-        "ministry_duid": ministry,
-        "ministry_name": name,
-        "action": action,
-        "resolved_at": NOW,
-        "resolved_by": "private@example.org",
-        "latest": latest,
-        "roster_entered": entered,
-        "roster_by": "private@example.org" if entered else "",
-        "roster_at": NOW if entered else None,
-    }
-
-
-def roster(show="all", ministry=None):
-    """Two Ministries' resolved changes, in the selection's newest-first order."""
-    rows = [
-        roster_row(9, "Choir", "join", entered=True),
-        roster_row(4, "Food pantry", "leave"),
-        roster_row(9, "Choir", "leave", latest=False),
-    ]
-    return admin_roster.roster_model(CAMPAIGN, show, ministry, rows)
-
-
 def census_row(kind, *, automatic):
     """One worded ``census_changes`` row, with the Family and Member it names."""
     return {
@@ -386,24 +282,6 @@ MINISTRY = {
     "completed": 0,
 }
 GOLDEN = {
-    "report list": (
-        report_list,
-        {
-            "campaign_id": str(CAMPAIGN),
-            "reports": [
-                {
-                    "command": "report participation",
-                    "page": "response_dashboard",
-                    "available": True,
-                },
-                {
-                    "command": "report financial",
-                    "page": "financial_report",
-                    "available": False,
-                },
-            ],
-        },
-    ),
     "report participation": (participation, PARTICIPATION),
     "report participation (no financial)": (
         lambda: participation(financial=False),
@@ -454,35 +332,6 @@ GOLDEN = {
         no_rehearsal,
         {"campaign_id": str(CAMPAIGN), "mode": "testing", "metrics": None},
     ),
-    "report financial": (
-        financial,
-        {
-            "campaign_id": str(CAMPAIGN),
-            # The page's Families counted population (#2324).
-            "scope": "current",
-            "source_generation": 7,
-            "source_as_of": ISO,
-            "comparison_start": "2053-07-01",
-            "comparison_end": "2054-06-30",
-            "giving_through": "2054-09-30",
-            "families": 4,
-            "annual_total": "5200.00",
-            "frequencies": {"monthly": 3, "none": 1},
-            "shares": [{"id": SHARE, "count": 2}],
-            "no_share": 2,
-            "cannot_give": 1,
-        },
-    ),
-    "report limitations": (
-        limitations,
-        {
-            "campaign_id": str(CAMPAIGN),
-            "cannot_serve": 1,
-            "cannot_attend": 0,
-            "stage": "to_review",
-            "stages": {"to_review": 1, "to_handle": 0, "ignored": 1, "handled": 0},
-        },
-    ),
     "report information": (
         information,
         {
@@ -518,54 +367,6 @@ GOLDEN = {
             "size": 50,
             "matching": 1,
             "summaries": [MINISTRY],
-        },
-    ),
-    "report roster": (
-        roster,
-        {
-            "campaign_id": str(CAMPAIGN),
-            "show": "all",
-            "ministry": None,
-            "matching": 3,
-            "joins": 1,
-            "leaves": 2,
-            "entered": 1,
-            "replaced": 1,
-            # By Ministry DUID; each Ministry's counts, never a Member.
-            "ministries": [
-                {
-                    "ministry": 4,
-                    "name": "Food pantry",
-                    "matching": 1,
-                    "joins": 0,
-                    "leaves": 1,
-                    "entered": 0,
-                    "replaced": 0,
-                },
-                {
-                    "ministry": 9,
-                    "name": "Choir",
-                    "matching": 2,
-                    "joins": 1,
-                    "leaves": 1,
-                    "entered": 1,
-                    "replaced": 1,
-                },
-            ],
-        },
-    ),
-    "report roster (empty)": (
-        lambda: admin_roster.roster_model(CAMPAIGN, "todo", 9, []),
-        {
-            "campaign_id": str(CAMPAIGN),
-            "show": "todo",
-            "ministry": 9,
-            "matching": 0,
-            "joins": 0,
-            "leaves": 0,
-            "entered": 0,
-            "replaced": 0,
-            "ministries": [],
         },
     ),
     "report census": (
@@ -665,56 +466,23 @@ def test_no_member_or_value_is_personal_data(command):
 
 
 def test_every_report_command_has_its_models_fields():
-    """Each 8c command's catalog fields are its model's, in PR 8."""
+    """Each remaining report command's catalog fields are its model's, in PR 8."""
     entries = {entry["name"]: entry for entry in admin_cli.catalog()}
     models = {
-        "report list": admin_report_reads.ReportList,
         "report participation": admin_report_reads.ParticipationReport,
         "report responses": admin_report_reads.ResponseReport,
-        "report financial": admin_report_reads.FinancialReport,
-        "report limitations": admin_report_reads.LimitationsReport,
         "report information": admin_report_reads.InformationReport,
         "report ministry": admin_report_reads.MinistryReport,
-        # Campaign comparison (#1018), a campaign report like the above.
-        "report comparison": admin_report_reads.ComparisonReport,
-        # System health's list (#774), not a campaign report: ``report
-        # list`` does not offer it.
-        "report source-form": admin_source_form.SourceFormReport,
-        # Data to fix in ParishSoft (#1011), a Parish data page, likewise.
-        "report data-to-fix": admin_data_to_fix.DataToFixReport,
-        # The roster list (#528), under Ministry requests: not a
-        # report menu entry, so ``report list`` does not offer it.
-        "report roster": admin_roster.RosterReport,
-        # Census changes (#528), a campaign report menu entry, so ``report
-        # list`` offers it (its read is in ``admin_census``).
+        # Census changes (#528), whose read is in ``admin_census``.
         "report census": admin_census.CensusReport,
-        # Pledges (#1733), a campaign report menu entry, so
-        # ``report list`` offers it (its read is in ``admin_pledges``).
+        # Pledges (#1733), whose read is in ``admin_pledges``.
         "report pledges": admin_pledges.PledgeReport,
     }
     reports = {spec.name for spec in admin_cli.COMMANDS if spec.name[:7] == "report "}
     assert reports == set(models)
-    listed = {
-        command
-        for commands in admin_report_reads.REPORT_COMMANDS.values()
-        for command in commands
-    }
-    assert listed == reports - {
-        "report list",
-        "report source-form",
-        "report data-to-fix",
-        "report roster",
-    }
     for name, model in models.items():
         assert entries[name]["result_fields"] == list(model.field_names()), name
         assert entries[name]["pr"] == 8
-
-
-def test_the_report_commands_name_menu_entries():
-    """``report list`` reads the Admin menu's own entries for these pages."""
-    from parishkit.stewardship.accounts.admin_navigation import MENU_NAMES
-
-    assert set(admin_report_reads.REPORT_COMMANDS) <= MENU_NAMES
 
 
 @pytest.mark.parametrize(
@@ -726,10 +494,6 @@ def test_the_report_commands_name_menu_entries():
         ["report", "participation", "--campaign", str(CAMPAIGN)],
         ["report", "information", "--search", "Private"],
         ["report", "information", "--stage", "conflict"],
-        ["report", "limitations", "--stage", "history"],
-        ["report", "roster", "--show", "entered"],
-        ["report", "roster", "--ministry", "09"],
-        ["report", "roster", "--campaign", str(CAMPAIGN)],
         ["report", "census", "--search", "Private"],
         ["report", "census", "--campaign", str(CAMPAIGN)],
         ["report", "census", "--history", "yes"],

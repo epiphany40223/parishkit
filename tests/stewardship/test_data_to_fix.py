@@ -2,12 +2,11 @@
 
 Pure tests: which sections each role sees and that this matches each detail
 page's own admission, what a section says when it cannot count, the page's
-template for zero, counted and unavailable sections, and the command's
-document and catalog entry. Real reads are in
-database/test_data_to_fix_postgresql.py.
+template for zero, counted and unavailable sections. Real reads, in a
+browser and through ``pk-admin get`` (#2780 retired ``report
+data-to-fix``), are in database/test_data_to_fix_postgresql.py.
 """
 
-import io
 import json
 import logging
 from types import SimpleNamespace
@@ -16,7 +15,6 @@ from uuid import UUID, uuid4
 import pytest
 from django.template.loader import render_to_string
 
-from parishkit.stewardship import admin_cli, admin_data_to_fix
 from parishkit.stewardship.accounts import admin_navigation, data_to_fix_views
 from parishkit.stewardship.accounts.policy import Principal, allows
 
@@ -362,52 +360,6 @@ def test_staff_never_read_about_refused_addresses():
     """The About panel's refusal sentence is only for those who see them."""
     html = render([_row(key, count=0) for key in ALL[2:]])
     assert "refused" not in html.lower()
-
-
-def test_the_document_is_counts_and_reasons_only():
-    """One member per visible section; a reason as plain text."""
-    rows = [
-        _row("refused_addresses", count=2, families=1),
-        _row("census_changes", reason=data_to_fix_views.FAILED),
-    ]
-    document = admin_data_to_fix.data_to_fix_model(campaign(), rows).to_document()
-    assert document == {
-        "campaign_id": str(CAMPAIGN),
-        "sections": {
-            "refused_addresses": {"count": 2, "families": 1},
-            "census_changes": {"unavailable": str(data_to_fix_views.FAILED)},
-        },
-    }
-    assert json.dumps(document)
-    none = admin_data_to_fix.data_to_fix_model(None, []).to_document()
-    assert none == {"campaign_id": None, "sections": {}}
-
-
-def test_the_catalog_entry():
-    """Any session, no state change, the page's event, no option."""
-    entries = {entry["name"]: entry for entry in admin_cli.catalog()}
-    entry = entries["report data-to-fix"]
-    assert entry["scope"] == "read_only" and not entry["changes_state"]
-    assert entry["audit_event"] == "data_to_fix_viewed"
-    assert not entry["prompts"] and not entry["fresh_gated"]
-    names = {option["name"] for option in entry["options"]}
-    assert names == {"--config", "--session-stdin"} and entry["arguments"] == []
-    assert entry["result_fields"] == ["campaign_id", "sections"]
-
-
-@pytest.mark.parametrize(
-    "argv", [["report", "data-to-fix", "extra"], ["report", "data-to-fix", "--x"]]
-)
-def test_malformed_commands_are_usage_errors(argv):
-    """The command takes no argument and no option."""
-    out = io.StringIO()
-    code = admin_cli.main(
-        [*argv, "--config", "web.yaml", "--session-stdin"],
-        stdin=io.BytesIO(b""),
-        stdout=out,
-        stderr=out,
-    )
-    assert code == 2 and json.loads(out.getvalue())["error"]["code"] == "usage"
 
 
 def test_no_parishsoft_data_yet_is_not_a_failure(monkeypatch, caplog):

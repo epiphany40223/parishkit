@@ -3,10 +3,12 @@
 Every workbook is synthetic (``archive_factory``). The workbook check runs
 in-process here (``in_process``): the isolated helper is covered by the
 slice-1 tests, and this suite is about storage. Changes run as the
-restricted web login, where the tables' guards and grants apply; the
-command-line tests run the real ``pk-stewardship admin history`` commands.
+restricted web login, where the tables' guards and grants apply; the last
+tests run Past campaigns' Review, Apply and Remove through ``pk-admin
+post`` (#2780 retired the ``history`` commands but ``history list``).
 """
 
+import base64
 import hashlib
 import json
 import re
@@ -32,10 +34,9 @@ from parishkit.stewardship.reports.archive_models import (
 from parishkit.stewardship.storage import StaleRecordError
 
 from ..archive_factory import campaign, set_metadata, workbook_bytes
-from .admin_cli_helpers.files_change import as_staff
-from .admin_cli_helpers.sample import runner
+from .admin_cli_helpers.generic import generic, out
 from .auth_builders import signed_in
-from .automation_builders import paired
+from .automation_builders import as_staff, paired
 from .test_background_grants_postgresql import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -727,106 +728,131 @@ def test_migration_self_check_refuses_the_old_context_body():
         cursor.execute(check)
 
 
-# ------------------------------------------------------------ command line
+# ------------------------------------------------------------ pk-admin
 
 
-@pytest.fixture
-def admin(auth_service, google, monkeypatch):
-    """The real command line over the authentication service."""
-    return runner(auth_service, monkeypatch)
+def upload(data, name="archive.xlsx"):
+    """One upload frame, as the host half sends ``file=@-``."""
+    return f"pk-admin-file/1 file {name} ".encode() + base64.b64encode(data) + b"\n"
 
 
-def test_history_commands_through_the_page_service(admin, monkeypatch):
-    """preview, confirm, list and remove; prompts, events and no values."""
-    _, secret, _ = paired(admin.service)
-    data = workbook(2042)
-    code, document_, _ = admin("history", "preview", "-", secret=secret, answer=data)
-    assert code == 0, document_
-    preview = document_["result"]
-    assert preview["action"] == "add" and preview["current"] is None
-    assert preview["archive"]["year"] == 2042
-    assert preview["archive"]["family_rows"] == len(campaign()[1]["families"])
-    assert preview["notes_flagged"] == []
-    token = preview["preview"]["token"]
-    # Output holds no note text, Family key, pledge band, quartile or
-    # pledging-Family count.
-    text = json.dumps(document_)
-    for absent in ("Synthetic data", "duid:", "quartile", "pledging", "band"):
+def reviewed(run, secret, data):
+    """Past campaigns' Review of one workbook through ``pk-admin post``.
+
+    The review shows the file's figures, so it is posted with ``--out``.
+    Returns (exit code, the review answer or None, the summary).
+    """
+    code, page, _ = run("get", "past_campaigns", secret=secret)
+    assert code == 0, page
+    return out(
+        run,
+        "post",
+        "--from",
+        run.save(page, "past"),
+        "--form",
+        "archive-upload",
+        "file=@-",
+        secret=secret,
+        extra=upload(data),
+    )
+
+
+def applied(run, secret, review, *extra):
+    """Post the review answer's Apply: (exit code, landed page, summary)."""
+    return out(
+        run,
+        "post",
+        "--from",
+        run.save(review, "review"),
+        "--form",
+        "archive-review-dialog-apply",
+        *extra,
+        secret=secret,
+    )
+
+
+def test_review_apply_replace_and_remove_through_pk_admin(
+    auth_service, google, monkeypatch, tmp_path
+):
+    """Past campaigns' Review, its dialog's Apply and a year's Remove through
+    ``pk-admin post`` (#2780 retired ``history preview``, ``confirm`` and
+    ``remove``): a year added, then replaced, the same file again changing
+    nothing, the year removed (destructive, so with --yes) leaving its
+    tombstone, and a refused file naming no value."""
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _, secret, _ = paired(auth_service)
+    code, review, summary = reviewed(run, secret, workbook(2042))
+    assert code == 0 and summary["outcome"]["result"] == "none", summary
+    # The review holds no note text or Family key.
+    text = json.dumps(review)
+    for absent in ("Synthetic data", "duid:"):
         assert absent not in text, absent
-    code, document_, _ = admin("history", "confirm", "--token", token, secret=secret)
-    assert code == 0 and document_["result"]["outcome"] == "imported"
-    # A replacement asks first; unanswered, nothing changes.
-    workbook_new = workbook(2042, note="New")
-    code, document_, _ = admin(
-        "history", "preview", "-", secret=secret, answer=workbook_new
+    code, landed, summary = applied(run, secret, review)
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
+    [first] = CampaignArchive.objects.filter(campaign_year=2042)
+    assert first.state == "active"
+
+    newer = workbook(2042, note="New")
+    # Another file for the year replaces it: its Apply removes the earlier
+    # import, so it asks the page's acknowledgement, given with --yes and the
+    # tick box; without --yes nothing changes.
+    code, review, summary = reviewed(run, secret, newer)
+    assert code == 0, summary
+    code, _, summary = applied(run, secret, review, "replace=yes")
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
+    assert (
+        CampaignArchive.objects.get(campaign_year=2042, state="active").pk == first.pk
     )
-    token = document_["result"]["preview"]["token"]
-    assert document_["result"]["action"] == "replace"
-    code, refused, errors = admin("history", "confirm", "--token", token, secret=secret)
-    assert code == 4 and "This replaces the 2042 figures" in errors
-    code, document_, _ = admin(
-        "history", "confirm", "--token", token, secret=secret, answer=b"yes\n"
+    code, landed, summary = applied(run, secret, review, "replace=yes", "--yes")
+    assert code == 0 and summary["outcome"]["result"] == "saved", summary
+    states = dict(
+        CampaignArchive.objects.filter(campaign_year=2042).values_list("pk", "state")
     )
-    assert code == 0 and document_["result"]["outcome"] == "replaced"
-    # The same file again: already imported; confirm says so, uses up the
-    # preview and records its own event, as each confirm does.
-    confirms = AuditEvent.objects.filter(event_type="admin_cmd_history_confirm")
-    assert confirms.count() == 2
-    code, document_, _ = admin(
-        "history", "preview", "-", secret=secret, answer=workbook_new
+    assert states[first.pk] == "removed" and "active" in states.values()
+    # The same file again is already imported: its review offers no Apply.
+    code, review, summary = reviewed(run, secret, newer)
+    assert code == 0, summary
+    assert "archive-review-dialog-apply" not in {item["id"] for item in review["forms"]}
+
+    # Remove is the year's own destructive form: refused without --yes.
+    code, page, _ = run("get", "past_campaigns", secret=secret)
+    assert code == 0, page
+    [row] = page["tables"][0]["rows"]
+    [remove] = row["forms"]
+    assert remove["id"].startswith("past-campaign-remove-2042:")
+    assert remove["confirm"] == "destructive"
+    argv = (
+        "post",
+        "--from",
+        run.save(page, "remove"),
+        "--row",
+        "0",
+        "--form",
+        remove["id"],
     )
-    assert code == 0 and document_["result"]["action"] == "already"
-    token = document_["result"]["preview"]["token"]
-    code, document_, _ = admin("history", "confirm", "--token", token, secret=secret)
-    assert code == 0 and document_["result"]["outcome"] == "already"
-    assert document_["result"]["replaced"] is None
-    assert confirms.count() == 3
-    code, stale, _ = admin("history", "confirm", "--token", token, secret=secret)
-    assert code == 1 and stale["error"]["code"] == "stale_version"
-    code, listed, _ = admin("history", "list", secret=secret)
-    rows = listed["result"]["archives"]
-    assert [row["state"] for row in rows] == ["active", "removed"]
-    active = rows[0]
-    code, stale, _ = admin(
-        "history",
-        "remove",
-        "2042",
-        "--expected-version",
-        str(active["version"] + 5),
-        "--yes",
-        secret=secret,
-    )
-    assert code == 1 and stale["error"]["code"] == "stale_version"
-    code, removed, _ = admin(
-        "history",
-        "remove",
-        "2042",
-        "--expected-version",
-        str(active["version"]),
-        "--yes",
-        secret=secret,
-    )
-    assert code == 0 and removed["result"]["removed"]["state"] == "removed"
-    # A refused file is invalid, naming cells and rules, never values.
-    code, refused, _ = admin(
-        "history", "preview", "-", secret=secret, answer=b"not a workbook"
-    )
-    assert code == 1 and refused["error"]["code"] == "invalid"
-    assert refused["error"]["fields"][0]["field"] == "file"
-    for kind in ("preview", "confirm", "remove"):
-        assert AuditEvent.objects.filter(
-            event_type=f"admin_cmd_history_{kind}"
-        ).exists(), kind
+    code, refused, _ = run(*argv, secret=secret)
+    assert code == 4 and refused["error"]["code"] == "confirmation_required"
+    assert CampaignArchive.objects.filter(state="active").exists()
+    code, landed, _ = run(*argv, "--yes", secret=secret)
+    assert code == 0 and landed["outcome"]["result"] == "saved", landed
+    assert not CampaignArchive.objects.filter(state="active").exists()
+    # The same page posted again names a year already removed: refused.
+    code, stale, _ = run(*argv, "--yes", secret=secret)
+    assert code == 1, stale
+
+    # A refused file names its problems, never its values.
+    code, review, summary = reviewed(run, secret, b"not a workbook")
+    assert code == 1 and summary["outcome"]["result"] == "invalid", summary
+    assert not CampaignArchive.objects.filter(state="active").exists()
 
 
-def test_history_needs_an_administrator(admin, monkeypatch):
+def test_past_campaigns_need_an_administrator(
+    auth_service, google, monkeypatch, tmp_path
+):
     """A Staff principal is denied before any file is read."""
-    _, secret, _ = paired(admin.service)
+    run = generic(auth_service, monkeypatch, tmp_path)
+    _, secret, _ = paired(auth_service)
     as_staff(monkeypatch)
-    code, document_, _ = admin("history", "list", secret=secret)
-    assert code == 1 and document_["error"]["code"] == "denied"
-    code, document_, _ = admin(
-        "history", "preview", "-", secret=secret, answer=workbook(2041)
-    )
-    assert code == 1 and document_["error"]["code"] == "denied"
+    code, page, _ = run("get", "past_campaigns", secret=secret)
+    assert code == 1 and page["error"]["code"] == "denied"
     assert not CampaignArchive.objects.exists()

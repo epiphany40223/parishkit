@@ -567,7 +567,6 @@ def test_a_small_final_year_is_withheld_whatever_its_reason():
     """
     from parishkit.stewardship.reports.comparison import (
         OLDER_BANDS,
-        outside_document,
         withheld_years,
     )
 
@@ -586,9 +585,5 @@ def test_a_small_final_year_is_withheld_whatever_its_reason():
     final = columns.index("Final average pledge")
     assert rows["2050"][average] == WITHHELD and rows["2050"][final] == WITHHELD
     assert rows["2049"][average] == {"money": "100.00"}
-    printed = {entry["year"]: entry for entry in outside_document(found)["years"]}
-    assert printed[2050]["at_day"]["average_pledge"] is None
-    assert printed[2049]["at_day"]["average_pledge"] == "100.00"
-    assert outside_document(found)["averages"]["average"] is None
     lines = {tile["key"]: tile for tile in tiles(found, outside=True)}["average"]
     assert lines["lines"][-1].endswith(WITHHELD)

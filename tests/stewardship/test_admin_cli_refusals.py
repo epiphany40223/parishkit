@@ -360,7 +360,7 @@ def test_a_usage_error_has_its_line_only(caplog):
     out = io.StringIO()
     with caplog.at_level(logging.INFO):
         code = admin_cli.main(
-            ["export", "status", PRIVATE, "--config", "x", "--session-stdin"],
+            ["followup", "show", PRIVATE, "--config", "x", "--session-stdin"],
             stdin=io.BytesIO(PREAMBLE),
             stdout=out,
             stderr=out,

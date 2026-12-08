@@ -119,8 +119,7 @@ def export_choice(fmt, zone_name):
     """The download's format and display zone, as ``{"format", "zone"}``.
 
     UTC or one supported timezone name, and one of ``FORMATS``; anything
-    else is a ``ValueError`` (the page's 400, the command's ``invalid``).
-    The page and ``pk-admin export limitations`` both check through here.
+    else is a ``ValueError`` (the page's 400).
     """
     if fmt not in FORMATS or (zone_name != "UTC" and zone_name not in timezone_names()):
         raise ValueError("Invalid Limitations export choice.")
@@ -388,8 +387,8 @@ def mark_left(campaign_id, result):
 def export_body(campaign_id, result, fmt, zone):
     """The filtered report as the chosen file's bytes, times in ``zone``.
 
-    The page's download and ``pk-admin export limitations`` (#463) both
-    render through here, so their CSV, XLSX and PDF cannot drift. The PDF's
+    The page's download renders through here, so its CSV, XLSX and PDF
+    cannot drift. The PDF's
     page header and the XLSX's "Report information" sheet also name the
     parish, campaign and download time; the PDF dates itself in the
     parish's date format, lent explicitly, as the Census changes download

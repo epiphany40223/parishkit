@@ -17,7 +17,7 @@ count and the Ministry DUIDs in the file.
 
 The options are ``followup list``'s filters without the search, which would
 put text naming Members in shell history, and without the page and size,
-which only window the screen. As ``export roster``, the bytes go to
+which only window the screen. As ``export census``, the bytes go to
 ``context["stream"]``, which the command line writes alone to standard
 output, and the document describing them to standard error. Nothing of the
 file is logged.

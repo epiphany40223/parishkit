@@ -9,7 +9,7 @@ wider modes, malformed or oversize files and bad names before anything runs,
 session selection, the HMAC host digest and exit 2 without a machine
 identity, the preamble sent exactly once, standard input forwarded only for a
 terminal or a `-` input, which outcomes delete the session file, that a
-streamed file (``logs export``) is never written to a terminal, and that
+streamed file (``export census``) is never written to a terminal, and that
 ``exports clean`` deletes only the files the retired ``export fetch`` left
 (#2780) and interrupted ``--out`` runs' temporary files, in a private export
 directory. An interrupted ``--watch``
@@ -394,13 +394,13 @@ def test_an_interactive_run_with_no_input_never_waits_on_the_terminal(host):
 
 
 def test_a_streamed_file_is_never_written_to_a_terminal(host):
-    """``logs export`` with a terminal as standard output is refused at once."""
+    """``export census`` with a terminal as standard output is refused at once."""
     host.answer({"ok": True})
     host.session()
     controller, terminal = pty.openpty()
     try:
         result = subprocess.run(
-            [str(WRAPPER), "logs", "export", "--format", "csv"],
+            [str(WRAPPER), "export", "census", "--format", "csv"],
             env=host.environment,
             stdin=subprocess.DEVNULL,
             stdout=terminal,
@@ -436,7 +436,7 @@ exit "${FAKE_DOCKER_STATUS:-0}"
 
 
 def run_streaming(host, body, document, status=0):
-    """Run ``logs export`` against STREAMING_DOCKER; return (result, work bytes)."""
+    """Run ``export census`` against STREAMING_DOCKER; return (result, work bytes)."""
     state = host.root / "docker"
     docker = host.root / "bin" / "docker"
     docker.write_text(STREAMING_DOCKER)
@@ -444,8 +444,8 @@ def run_streaming(host, body, document, status=0):
     (state / "body").write_bytes(body)
     document = host.answer(document, status=status)
     result = host.run(
-        "logs",
         "export",
+        "census",
         "--format",
         "csv",
         FAKE_DOCKER_BODY=str(state / "body"),
@@ -466,7 +466,7 @@ def test_a_streamed_file_passes_through_and_is_never_copied(host):
     assert b"admin@example.org" not in work and body not in work
     lines = result.stderr.decode().splitlines()
     assert json.loads(lines[-1]) == document and "info line" in lines[0]
-    assert {"logs", "export"} <= set(host.calls())
+    assert {"export", "census"} <= set(host.calls())
 
 
 def test_a_streaming_command_on_an_ended_session_removes_its_file(host):
@@ -493,13 +493,13 @@ def test_a_streaming_commands_standard_error_is_shown_as_it_comes(host):
     docker.write_text(
         "#!/usr/bin/env bash\n"
         "cat > /dev/null\n"
-        'printf \'{"command": "logs export", "ok": false}\\n\' >&2\n'
+        'printf \'{"command": "export census", "ok": false}\\n\' >&2\n'
         "sleep 20\n"
     )
     docker.chmod(0o755)
     host.session()
     process = subprocess.Popen(
-        [str(WRAPPER), "logs", "export"],
+        [str(WRAPPER), "export", "census"],
         env=host.environment,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -513,7 +513,7 @@ def test_a_streaming_commands_standard_error_is_shown_as_it_comes(host):
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-    assert json.loads(line) == {"command": "logs export", "ok": False}
+    assert json.loads(line) == {"command": "export census", "ok": False}
     assert process.returncode == 130
 
 
@@ -1264,14 +1264,9 @@ def test_the_streaming_list_names_every_streaming_command():
         "_".join(spec.name.split()) for spec in admin_cli.COMMANDS if spec.streams
     }
     assert set(listed.split()) == streaming
-    assert {
-        "logs_export",
-        "export_download",
-        "export_census",
-        "export_limitations",
-        "export_roster",
-        "followup_export",
-    } <= streaming
+    # The System logs, export download, Limitations and roster downloads'
+    # commands were retired by #2780.
+    assert {"export_census", "export_pledges", "followup_export"} <= streaming
 
 
 def test_the_prompting_list_names_every_prompting_command():
@@ -1280,7 +1275,7 @@ def test_the_prompting_list_names_every_prompting_command():
     Each entry is the command's full name joined by ``_``; the wrapper matches
     the first two or three words, so a prompting command missing from the
     list could never be answered at a terminal, and a read command sharing
-    only its first word (``history list``) is not mistaken for it.
+    only its first word (``followup list``) is not mistaken for it.
     """
     from parishkit.stewardship import admin_cli
 
@@ -1291,7 +1286,11 @@ def test_the_prompting_list_names_every_prompting_command():
         if spec.prompts and spec.name not in YES_ONLY
     }
     assert set(listed.split()) == prompting
-    assert "history_confirm" in prompting
+    assert "followup_bulk" in prompting
+    # The privileged exports and Past campaigns' Apply and Remove went with
+    # #2780: their pages' forms need --yes.
+    assert "history_confirm" not in prompting
+    assert "export_financial" not in prompting
     # Retired in favour of pk-admin post (#2780): never listed again.
     assert "files_delete" not in prompting and "system_backup-now" not in prompting
     assert "portal_maintenance_set" not in prompting

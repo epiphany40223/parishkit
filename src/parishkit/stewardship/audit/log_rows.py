@@ -1142,7 +1142,6 @@ def audit_row(record):
         # Audit contexts say what kind of actor acted; the page names portal
         # users and workers itself and uses the label for Families, the
         # system and the operator, which have no portal account to look up.
-        # The stored kind is what the command line's ``logs list`` prints.
         "actor_kind": record.get("auditcontext__actor_kind"),
         "actor_kind_label": ACTOR_KINDS.get(record.get("auditcontext__actor_kind")),
     }

@@ -5,11 +5,13 @@ page's own tests use it: the corpus Family signs in, opens the form, gets
 past the first step and submits in Testing, and, where a test needs
 Production lines, signs in live, opens the form and submits after the real
 activation. The Timeline shows Production records only (#1570), and so does
-its export. Its timeline is exported from the page's form and from ``export
-family-timeline``; both make the same record and event, the real worker
-renders the file with the Family code for an Administrator, and the
-command's stream is the page's download byte for byte. The capture's SQL
-checks refuse what the web must never store.
+its export. Its timeline is exported from the page's form, in a browser and
+through ``pk-admin post`` (a privileged action, #547, so with ``--yes``;
+#2780 retired ``export family-timeline``); both make the same record and
+event, the real worker renders the file with the Family code for an
+Administrator, and the file saved through the export's page is the
+browser's download byte for byte. The capture's SQL checks refuse what the
+web must never store.
 """
 
 import io
@@ -37,9 +39,9 @@ from parishkit.stewardship.reports.export_services import TASK_TYPE
 from parishkit.stewardship.reports.export_tasks import export_handler
 
 from ..policy_factory import address
-from .admin_cli_helpers.export import download, read_only_session
+from .admin_cli_helpers.export import read_only_session
 from .admin_cli_helpers.family_export import reports_root  # noqa: F401
-from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.generic import from_browser, out
 from .auth_builders import signed_in, stale_sign_in
 from .campaign_builders import campaign_clock, change
 from .test_background_grants_postgresql import task_login
@@ -121,20 +123,67 @@ def render(harness, root, export_id):
         )
 
 
-def test_the_page_and_the_command_export_the_same_timeline(
+def exported(run, secret, family, fmt, *extra):
+    """The Timeline's export form, posted by ``pk-admin`` as a script does.
+
+    The page shows the Family, so it is read and posted with ``--out``.
+    Returns (exit code, the page landed on or None, the summary).
+    """
+    code, page, summary = out(
+        run, "get", "timeline", f"family_id={family}", secret=secret
+    )
+    assert code == 0, summary
+    return out(
+        run,
+        "post",
+        "--from",
+        run.save(page, "timeline"),
+        "--form",
+        "timeline-export",
+        "--submit",
+        f"format={fmt}",
+        *extra,
+        secret=secret,
+    )
+
+
+def made(landed):
+    """The export a posted form landed on, from its page's arguments."""
+    assert landed["page"]["name"] == "report_export", landed["page"]
+    return ExportRequest.objects.get(pk=landed["page"]["args"]["request_id"])
+
+
+def saved(run, secret, export_id):
+    """A ready export's file, saved through its page's Download: (exit, bytes)."""
+    code, payload, _ = run.raw(
+        "post",
+        "report_export",
+        "--arg",
+        f"request_id={export_id}",
+        "--form",
+        "export-download",
+        "--out",
+        "-",
+        secret=secret,
+    )
+    return code, payload
+
+
+def test_the_page_and_pk_admin_export_the_same_timeline(
     request,
     auth_service,
     google,
-    cli,  # noqa: F811
     reports_root,  # noqa: F811
     settings,
+    monkeypatch,
+    tmp_path,
 ):
-    """One record kind, one event, one file, from the page or the command."""
+    """One record kind, one event, one file, from the browser or pk-admin."""
     harness, families = live_timeline(request)
     family = families[1]
     page = reverse("admin:timeline", args=[family])
     browser, _ = signed_in()
-    run = cli()
+    run, secret = from_browser(monkeypatch, tmp_path, harness.rings)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(browser, page)
     assert response.status_code == 200 and b"Export this timeline" in body
@@ -176,21 +225,19 @@ def test_the_page_and_the_command_export_the_same_timeline(
     assert f'<li><a href="{page}">Timeline</a></li>'.encode() in trail
     assert b"Return to " not in status
     assert by_page.parameters["mode"] == "production"
-    argv = ("export", "family-timeline", str(family))
-    # The file can hold the Family's code, so the command is fresh-gated
-    # (#547): it asks first, and unanswered nothing is made.
+    # The file can hold the Family's code, so its post is privileged (#547):
+    # without --yes nothing is made.
     gates = AuditEvent.objects.filter(event_type="automation_fresh_gate")
-    code, document = run(*argv, "--format", "csv", "--timezone", "UTC")
-    assert code == 4 and document["error"]["code"] == "confirmation_required"
+    code, _, summary = exported(run, secret, family, "csv")
+    assert code == 4 and summary["error"]["code"] == "confirmation_required"
     assert ExportRequest.objects.filter(report="family_timeline").count() == 1
     assert not gates.exists()
-    argv = (*argv, "--yes")
-    code, document = run(*argv, "--format", "csv", "--timezone", "UTC")
-    assert code == 0, document
+    code, landed, summary = exported(run, secret, family, "csv", "--yes")
+    assert code == 0, summary
     # The full-scope session's use is recorded once.
     assert gates.count() == 1
-    by_command = ExportRequest.objects.get(pk=document["result"]["export"]["id"])
-    for field in ("report", "campaign_id", "parameters", "format", "browser_timezone"):
+    by_command = made(landed)
+    for field in ("report", "campaign_id", "parameters", "format"):
         assert getattr(by_command, field) == getattr(by_page, field), field
     assert by_command.report == "family_timeline"
     page_capture = TimelineExportSnapshot.objects.get(pk=by_page.timeline_snapshot_id)
@@ -206,38 +253,33 @@ def test_the_page_and_the_command_export_the_same_timeline(
     assert command_capture.row_count == len(whats)
     first, second = requested()
     assert first == second
-    assert (
-        AuditEvent.objects.filter(event_type="admin_cmd_export_family_timeline").count()
-        == 1
-    )
-    # Nothing of the Family reaches the terminal.
+    # Nothing of the Family reaches the summary.
     name = command_capture.document["family"]["name"]
-    assert name not in str(document)
+    assert name not in str(summary)
 
     # The worker writes the code into the file for an Administrator; the
-    # command's stream is the page's download of the same export.
+    # file saved through the export's page is the browser's download.
     render(harness, reports_root, by_command.pk)
     family_row = FamilyCampaign.objects.get(pk=family)
     code_text = harness.rings.general.decrypt(
         family_row.code_ciphertext, context=code_context(family_row.pk)
     ).decode()
-    status, body, streamed = download(by_command.pk, run.secret)
-    assert status == 0, streamed
+    status, body = saved(run, secret, by_command.pk)
+    assert status == 0
     # The CSV is the page's timeline table only (#966): the Family's details
     # and code are the report information of the XLSX and PDF files.
     assert b"Submitted a response" in body and code_text.encode() not in body
-    assert code_text not in str(streamed)
     with restricted_download_pool(settings):
         response, page_body = search(
             browser, reverse("admin:report_export_download", args=[by_command.pk]), {}
         )
     assert response.status_code == 200 and page_body == body
-    code, document = run(*argv, "--format", "xlsx", "--timezone", "UTC")
-    assert code == 0, document
-    as_sheet = document["result"]["export"]["id"]
+    code, landed, summary = exported(run, secret, family, "xlsx", "--yes")
+    assert code == 0, summary
+    as_sheet = made(landed).pk
     render(harness, reports_root, as_sheet)
-    status, sheet, streamed = download(as_sheet, run.secret)
-    assert status == 0 and code_text not in str(streamed)
+    status, sheet = saved(run, secret, as_sheet)
+    assert status == 0
     cells = {
         value
         for page_sheet in load_workbook(io.BytesIO(sheet)).worksheets
@@ -258,37 +300,24 @@ def test_the_page_and_the_command_export_the_same_timeline(
     assert titles["B3"].value == harness.campaign.active_configuration.name
     assert "Production" not in cells
     # The PDF is the infographic sheet (#926), rendered by the same worker.
-    code, document = run(*argv, "--format", "pdf", "--timezone", "UTC")
-    assert code == 0, document
-    as_pdf = document["result"]["export"]["id"]
+    code, landed, summary = exported(run, secret, family, "pdf", "--yes")
+    assert code == 0, summary
+    as_pdf = made(landed).pk
     render(harness, reports_root, as_pdf)
-    status, pdf, streamed = download(as_pdf, run.secret)
-    assert status == 0 and pdf.startswith(b"%PDF") and code_text not in str(streamed)
+    status, pdf = saved(run, secret, as_pdf)
+    assert status == 0 and pdf.startswith(b"%PDF")
 
-    # The command's refusals: a read-only session, another campaign's or an
-    # unknown Family, a mode the page does not offer.
-    code, document = run(
-        *argv, "--mode", "testing", "--format", "csv", "--timezone", "UTC"
-    )
-    assert code == 1 and document["error"]["code"] == "invalid", document
-    code, document = run(
-        *argv, "--mode", "production", "--format", "csv", "--timezone", "UTC"
-    )
-    assert code == 0, document
+    # A read-only session reads no Timeline and makes nothing; an unknown
+    # Family's Timeline is the page's refusal.
     reader = read_only_session(run.service)
-    code, document = run(*argv, "--format", "csv", "--timezone", "UTC", secret=reader)
-    assert code == 1 and document["error"]["code"] == "denied"
-    code, document = run(
-        "export",
-        "family-timeline",
-        str(uuid4()),
-        "--format",
-        "csv",
-        "--timezone",
-        "UTC",
-        "--yes",
+    code, document, summary = out(
+        run, "get", "timeline", f"family_id={family}", secret=reader
     )
-    assert code == 1 and document["error"]["code"] == "not_available", document
+    assert code == 1 and summary["error"]["code"] == "denied"
+    code, document, summary = out(
+        run, "get", "timeline", f"family_id={uuid4()}", secret=secret
+    )
+    assert code == 1 and document is None, summary
 
 
 def test_an_old_sign_in_queues_the_timeline_export(request, auth_service, google):
@@ -568,8 +597,9 @@ def test_a_production_export_matches_its_page(
     request,
     auth_service,
     google,
-    cli,  # noqa: F811
     reports_root,  # noqa: F811
+    monkeypatch,
+    tmp_path,
 ):
     """The file's lines are the page's, from a capture nothing may change or
     delete."""
@@ -580,33 +610,24 @@ def test_a_production_export_matches_its_page(
     family = families[11]
     page = reverse("admin:timeline", args=[family])
     browser, _ = signed_in()
-    run = cli()
+    run, secret = from_browser(monkeypatch, tmp_path, harness.rings)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         _, body = get(browser, page + "?size=all&sort=when")
     shown = lines(body)
-    code, document = run(
-        "export",
-        "family-timeline",
-        str(family),
-        "--format",
-        "csv",
-        "--timezone",
-        "UTC",
-        "--yes",
-    )
-    assert code == 0, document
-    made = ExportRequest.objects.get(pk=document["result"]["export"]["id"])
-    assert made.parameters["mode"] == "production"
+    code, landed, summary = exported(run, secret, family, "csv", "--yes")
+    assert code == 0, summary
+    export = made(landed)
+    assert export.parameters["mode"] == "production"
     # The export's crumb is the Family's Timeline (#521, #1570).
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        _, status = get(browser, reverse("admin:report_export", args=[made.pk]))
+        _, status = get(browser, reverse("admin:report_export", args=[export.pk]))
     assert f'<li><a href="{page}">Timeline</a></li>'.encode() in status
     assert b"Return to " not in status
-    capture = TimelineExportSnapshot.objects.get(pk=made.timeline_snapshot_id)
+    capture = TimelineExportSnapshot.objects.get(pk=export.timeline_snapshot_id)
     # The file's lines are the page's, oldest first as the When heading sorts.
     assert [event["what"] for event in capture.document["events"]] == shown
-    render(harness, reports_root, made.pk)
-    status, body, _ = download(made.pk, run.secret)
+    render(harness, reports_root, export.pk)
+    status, body = saved(run, secret, export.pk)
     assert status == 0
     for what in shown:
         assert what.encode() in body
@@ -629,9 +650,11 @@ def test_a_production_export_matches_its_page(
     # to the Family's timeline from the request's own parameters (#1398).
     from .test_export_cleanup_postgresql import expire_publication
 
-    expire_publication(made)
+    expire_publication(export)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        response, status = get(browser, reverse("admin:report_export", args=[made.pk]))
+        response, status = get(
+            browser, reverse("admin:report_export", args=[export.pk])
+        )
     assert response.status_code == 410
     assert b"This export is no longer available." in status
     assert f'href="{page}"'.encode() in status
@@ -772,11 +795,12 @@ def test_migration_check_refuses_the_previous_definitions(old):
         transaction.set_rollback(True)
 
 
-def test_the_command_needs_a_live_administrator_session(
+def test_pk_admin_needs_a_live_administrator_session(
     request,
     auth_service,
     google,
-    cli,  # noqa: F811
+    monkeypatch,
+    tmp_path,
 ):
     """An ended session, or one whose user is now Staff, is exit 5; nothing made.
 
@@ -790,30 +814,20 @@ def test_the_command_needs_a_live_administrator_session(
 
     from .auth_builders import unguarded
 
-    _, families = rehearsed_timeline(request)
+    harness, families = rehearsed_timeline(request)
     signed_in()
-    run = cli()
-    argv = (
-        "export",
-        "family-timeline",
-        str(families[1]),
-        "--format",
-        "csv",
-        "--timezone",
-        "UTC",
-        "--yes",
-    )
+    run, secret = from_browser(monkeypatch, tmp_path, harness.rings)
     # The signed-in Administrator becomes Staff: the session ends.
     with unguarded(), connection.cursor() as cursor:
         cursor.execute(
             "UPDATE stewardship_address_rule SET roles='[\"staff\"]'::jsonb "
             "WHERE email='admin@example.org'"
         )
-    code, document = run(*argv)
-    assert code == 5 and document["error"]["code"] == "session_ended", document
-    row = AutomationSession.objects.get(
-        secret_digest=automation.secret_digest(run.secret)
+    code, _, summary = out(
+        run, "get", "timeline", f"family_id={families[1]}", secret=secret
     )
+    assert code == 5 and summary["error"]["code"] == "session_ended", summary
+    row = AutomationSession.objects.get(secret_digest=automation.secret_digest(secret))
     assert row.end_reason == "role_lost"
     # A revoked session is exit 5 too.
     with unguarded(), connection.cursor() as cursor:
@@ -821,14 +835,16 @@ def test_the_command_needs_a_live_administrator_session(
             "UPDATE stewardship_address_rule SET roles='[\"administrator\"]'::jsonb "
             "WHERE email='admin@example.org'"
         )
-    second = cli()
+    run, second = from_browser(monkeypatch, tmp_path, harness.rings)
     session = AutomationSession.objects.get(
-        secret_digest=automation.secret_digest(second.secret)
+        secret_digest=automation.secret_digest(second)
     )
-    owner = current_principal(second.service.store, session.principal_id)
+    owner = current_principal(run.service.store, session.principal_id)
     automation.revoke(session.pk, owner, reason="revoked_by_owner")
-    code, document = second(*argv)
-    assert code == 5 and document["error"]["code"] == "session_ended", document
+    code, _, summary = out(
+        run, "get", "timeline", f"family_id={families[1]}", secret=second
+    )
+    assert code == 5 and summary["error"]["code"] == "session_ended", summary
     assert not ExportRequest.objects.filter(report="family_timeline").exists()
 
 

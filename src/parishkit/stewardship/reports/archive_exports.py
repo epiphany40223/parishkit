@@ -1,7 +1,8 @@
 """Download campaign archive (#1018 part (a), slice A2).
 
-The Administrator's **Download campaign archive** on Past campaigns, and
-``pk-admin export archive``, queue the shared export lifecycle's
+The Administrator's **Download campaign archive** on Past campaigns (in a
+browser, or posted by ``pk-admin`` with ``--yes``) queues the shared export
+lifecycle's
 ``campaign_archive`` kind: one XLSX workbook in the campaign archive format
 (campaign-history spec, "Archive export"). The request pins a ready
 historical fact set (and with it the submission watermark it read) and a

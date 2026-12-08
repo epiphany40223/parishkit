@@ -1,5 +1,10 @@
 """The aggregate report reads of ``pk-stewardship admin`` (ADM-11 PR 8c).
 
+#2780 retired ``report list``, ``report comparison``, ``report financial``
+and ``report limitations`` (``pk-admin get`` reads their pages); the reads
+here stay while they offer what no page does, until the Administrator
+decides.
+
 Process admission is replaced by the test's own Django assembly (the runner
 of test_admin_task_retry_cli_postgresql.py); everything after it is the real
 command line on the restricted web login, reading the campaign reports
@@ -9,7 +14,6 @@ events with the same outcomes and context members as a page view.
 """
 
 from collections import Counter
-from dataclasses import asdict
 from uuid import uuid4
 
 import pytest
@@ -19,7 +23,6 @@ from parishkit.stewardship.accounts import automation_sessions as automation
 from parishkit.stewardship.accounts.automation_models import AutomationSession
 from parishkit.stewardship.accounts.policy import current_principal
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
-from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.information import (
     InformationQuery,
@@ -27,7 +30,6 @@ from parishkit.stewardship.reports.information import (
 )
 from parishkit.stewardship.reports.ministries import MinistryQuery, ministry_page
 
-from ..test_financial_answers import CHECK, OPTIONS
 from .admin_cli_helpers.export import read_only_session
 from .admin_cli_helpers.report import cli, events, parity  # noqa: F401
 from .admin_cli_helpers.status import (
@@ -36,19 +38,14 @@ from .admin_cli_helpers.status import (
     session,
 )
 from .auth_builders import signed_in
-from .response_builders import activate_response_service
 from .test_background_grants_postgresql import task_login
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
-from .test_financial_report_postgresql import pledge
-from .test_financial_source_postgresql import financial_source
 from .test_ministry_reports_postgresql import setup as ministry_setup
 from .test_report_selection_postgresql import pointer
 from .test_report_workspace_postgresql import (
     http_scenario,  # noqa: F401
     read,
 )
-from .test_response_http_postgresql import load_form
-from .test_runtime_auth_grants_postgresql import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -63,7 +60,7 @@ def outcomes(event_type):
     )
 
 
-def test_participation_responses_information_and_the_list(http_scenario, cli):  # noqa: F811
+def test_participation_responses_and_information(http_scenario, cli):  # noqa: F811
     """The current campaign's reads match their pages, events included."""
     setup, browser = http_scenario
     facts = setup[2]
@@ -71,25 +68,6 @@ def test_participation_responses_information_and_the_list(http_scenario, cli):  
     pointer(facts)
     run = cli()
     root = "/admin/reports"
-
-    code, document = run("report", "list")
-    assert code == 0, document
-    result = document["result"]
-    assert result["campaign_id"] == str(campaign_id)
-    offered = {row["command"]: row["available"] for row in result["reports"]}
-    # The scenario's campaign has neither Financial nor Ministry stewardship,
-    # so the menu greys those reports out; it never hides one by mode.
-    assert offered == {
-        "report responses": True,
-        "report participation": True,
-        "report comparison": True,
-        "report financial": False,
-        "report pledges": False,
-        "report limitations": False,
-        "report census": True,
-        "report information": True,
-        "report ministry": False,
-    }
 
     # The Response dashboard's participation read (#1537): the generation
     # the page shows, whose fact set id is what ``export create --fact-set``
@@ -167,19 +145,6 @@ def test_participation_responses_information_and_the_list(http_scenario, cli):  
     code, document = run(*dated)
     assert code == 1 and document["error"]["code"] == "invalid"
 
-    # A report the campaign does not include: its menu entry is greyed out,
-    # so the page shows that reason before the report runs and records
-    # nothing (#1128). The command refuses it after its started event and
-    # says not_available.
-    before = outcomes("financial_report_viewed")
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        assert read(browser, f"{root}/financial/")[0].status_code == 409
-    assert outcomes("financial_report_viewed") == before
-    code, document = run("report", "financial")
-    assert code == 1 and document["error"]["code"] == "not_available"
-    assert outcomes("financial_report_viewed") - before == Counter(
-        {"started": 1, "failed": 1}
-    )
     # The Ministry page checks its campaigns (the module, a usable
     # ParishSoft snapshot, a leader's Ministries) before recording anything,
     # and shows its "no campaign" page: so does the command.
@@ -252,7 +217,7 @@ def test_participation_responses_information_and_the_list(http_scenario, cli):  
         reason="revoked_by_owner",
     )
     before = AuditEvent.objects.filter(event_type="participation_viewed").count()
-    for words in (("report", "list"), ("report", "participation")):
+    for words in (("report", "participation"), ("report", "responses")):
         code, document = run(*words)
         assert code == 5 and document["error"]["code"] == "session_ended", words
     assert (
@@ -365,23 +330,6 @@ def test_ministry_summary_and_request_counts(response_service, google, cli):  # 
         (0, 1),
     }
 
-    # The Limitations summary is the page's, counts only; both still record
-    # the event the report recorded as Talents and limitations (#970).
-    parity(
-        "talents_report_viewed",
-        lambda: read(browser, "/admin/reports/limitations/"),
-        lambda: run("report", "limitations"),
-    )
-    code, document = run("report", "limitations")
-    assert code == 0, document
-    assert set(document["result"]) == {
-        "campaign_id",
-        "cannot_serve",
-        "cannot_attend",
-        "stage",
-        "stages",
-    }
-
 
 def harness_admin(run):
     """The Administrator the command's session acts for."""
@@ -391,65 +339,9 @@ def harness_admin(run):
     return row.principal_id
 
 
-def test_financial_summary_without_rows(response_service, google, cli):  # noqa: F811
-    """The financial report's summary over every pledge, never a Family row."""
-    harness = response_service
-    financial_source(harness, modules=["financial"], options=map(asdict, OPTIONS))
-    harness = activate_response_service(harness)
-    with web_login():
-        pledge(harness, load_form(harness), shares={CHECK: ""})
-    campaign_id = harness.campaign.pk
-    browser, _ = signed_in()
-    run = cli()
-    parity(
-        "financial_report_viewed",
-        lambda: read(browser, "/admin/reports/financial/"),
-        lambda: run("report", "financial"),
-    )
-    code, document = run("report", "financial")
-    assert code == 0, document
-    result = document["result"]
-    assert result["scope"] == "current"
-    assert result["families"] == 1 and result["annual_total"] == "1234.50"
-    assert result["frequencies"] == {"monthly": 1}
-    assert result["shares"] == [{"id": str(CHECK), "count": 1}]
-    assert result["no_share"] == 0 and result["cannot_give"] == 0
-    assert "1200.00" not in str(document) and "Example" not in str(document)
-    # The page's Families counted (#2324), today's campaign Families by
-    # default: the Family is still in this campaign, so the historical
-    # population counts it too.
-    code, document = run("report", "financial", "--scope", "historical")
-    assert code == 0, document
-    assert document["result"]["scope"] == "historical"
-    assert document["result"]["families"] == 1
-    # A population the page does not offer is the page's refusal, before
-    # anything is read or recorded.
-    code, document = run("report", "financial", "--scope", "active")
-    assert code == 1 and document["error"]["code"] == "invalid"
-    # The page records the rows it displayed; the command displays none.
-    succeeded = [
-        context
-        for context in AuditContext.objects.filter(
-            event__event_type="financial_report_viewed"
-        ).values_list("context", flat=True)
-        if context["outcome"] == "succeeded"
-    ]
-    assert sorted((item["count"], item["matching_count"]) for item in succeeded) == [
-        (0, 1),
-        (0, 1),
-        (0, 1),
-        (1, 1),
-    ]
-    assert Campaign.objects.filter(pk=campaign_id).exists()
-
-
 def test_without_a_current_campaign(admin, google):  # noqa: F811
-    """No current campaign: the list names none, each report is not_available."""
+    """No current campaign: each report is not_available."""
     secret = session(admin)
-    code, document = one(admin, "report", "list", secret=secret)
-    assert code == 0, document
-    assert document["result"]["campaign_id"] is None
-    assert not any(row["available"] for row in document["result"]["reports"])
     for word in ("participation", "responses", "information", "ministry"):
         code, document = one(admin, "report", word, secret=secret)
         assert code == 1 and document["error"]["code"] == "not_available", word

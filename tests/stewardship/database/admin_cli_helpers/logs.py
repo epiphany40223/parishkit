@@ -1,4 +1,4 @@
-"""Helpers shared from ``test_admin_logs_cli_postgresql.py`` (#2780).
+"""Helpers shared from the retired ``test_admin_logs_cli_postgresql.py`` (#2780).
 
 Moved unchanged so other test files no longer import from an Admin
 command line test file that the command line retirement deletes.

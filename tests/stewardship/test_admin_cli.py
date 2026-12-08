@@ -46,24 +46,16 @@ def test_the_catalog_lists_every_command_with_its_flags():
     session = {"login start", "login wait", "logout", "whoami", "sessions", "commands"}
     # The configuration commands (schedule, configuration request, Family
     # portal, Campaign settings, Create the campaign, Share options, Pages and
-    # emails, No-reminders WorkGroup and Campaign images) are retired (#2780).
+    # emails, No-reminders WorkGroup and Campaign images) are retired (#2780),
+    # as are the System logs, export lifecycle, Family-level export and the
+    # other report commands a page offers; those left offer what no page
+    # does, until the Administrator decides.
     reports = {
-        "logs list",
-        "logs export",
         "export create",
-        "export status",
-        "export cancel",
-        "export retry",
-        "export download",
-        "report list",
         "report participation",
-        "report comparison",
         "report responses",
-        "report financial",
-        "report limitations",
         "report information",
         "report ministry",
-        "report roster",
         "report census",
         # A Census changes row's Record outcome (#528).
         "census resolve",
@@ -78,24 +70,9 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "census update-confirm",
         "census update-rerun",
         "export census",
-        "export limitations",
-        "export roster",
-        "report source-form",
-        "report data-to-fix",
-        "export financial",
         "export information",
         "export ministry",
-        "export directory",
-        "export postal",
         "export exact create",
-        "export exact status",
-        "export exact cancel",
-        "export exact retry",
-        "export family-timeline",
-        # The Campaign comparison's download (#1018, slice 6).
-        "export comparison",
-        # The campaign archive workbook (#1018 part (a)).
-        "export archive",
         # Pledges' counts, download and decisions (#1733).
         "report pledges",
         "export pledges",
@@ -121,28 +98,18 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "information decide",
         "limitations decide",
     }
-    # Past campaigns' archive import (#1018), listed with the reports.
-    reports |= {"history list", "history preview", "history confirm", "history remove"}
+    # Past campaigns' import list (#1018), listed with the reports.
+    reports |= {"history list"}
     assert set(entries) == session | reports | users
     for entry in entries.values():
         names = {option["name"] for option in entry["options"]}
         assert {"--config", "--session-stdin"} <= names
         name = entry["name"]
         assert entry["pr"] == (2 if name in session else 8 if name in reports else 11)
-        # Only the code and financial exports and the other privileged
-        # actions below need a recent sign-in on their pages.
-        assert entry["fresh_gated"] == (
-            name
-            in {
-                "export financial",
-                "export directory",
-                "export postal",
-                "export family-timeline",
-                "export archive",
-                # Update ParishSoft's Update (#1755).
-                "census update-confirm",
-            }
-        ), name
+        # Only Update ParishSoft's Update (#1755) is privileged among the
+        # commands left; the code, financial, Timeline and archive exports
+        # went with #2780 (their pages' forms need --yes).
+        assert entry["fresh_gated"] == (name == "census update-confirm"), name
         # A prompting command, and only one, takes --yes. Other branches add
         # their own prompting commands, so this is not a closed list. The
         # commands that stopped asking when their marks could be undone
@@ -152,11 +119,7 @@ def test_the_catalog_lists_every_command_with_its_flags():
         assert entry["streams"] == (
             name
             in {
-                "logs export",
-                "export download",
                 "export census",
-                "export limitations",
-                "export roster",
                 "followup export",
                 "export pledges",
             }
@@ -177,16 +140,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
     assert entries["commands"]["scope"] == "none"
     assert entries["logout"]["audit_event"] == "automation_session_ended"
     assert entries["whoami"]["result_fields"][:2] == ["id", "label"]
-    # The System logs: any session reads the screen; its download, like
-    # every export, needs a full-scope session. Each records the page's event.
-    listing, export = entries["logs list"], entries["logs export"]
-    assert listing["scope"] == "read_only" and export["scope"] == "full"
-    assert not listing["changes_state"] and not export["changes_state"]
-    assert listing["audit_event"] == "system_logs_viewed"
-    assert export["audit_event"] == "system_logs_exported"
-    options = {option["name"]: option for option in export["options"]}
-    assert options["--format"]["choices"] == ["csv", "xlsx", "jsonl"]
-    assert "--through" not in options and "--page" not in options
     # The Census changes download (PR 8h): a full-scope session, as every
     # export; the page's own event; report census's filters, no search; the
     # page's formats and the command's JSON Lines.
@@ -209,45 +162,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "sha256",
         "count",
     ]
-    # The Limitations download (PR 8h): a full-scope session, as every
-    # export; the page's own event (kept from Talents and limitations); the
-    # page's Show menu and Stage, no search; the page's three formats and
-    # the command's JSON Lines (#1735).
-    limitations = entries["export limitations"]
-    assert limitations["scope"] == "full" and not limitations["changes_state"]
-    assert limitations["audit_event"] == "talents_report_exported"
-    assert limitations["streams"] and not limitations["prompts"]
-    assert not limitations["fresh_gated"]
-    assert not limitations["request_key"] and not limitations["expected_version"]
-    options = {option["name"]: option for option in limitations["options"]}
-    assert options["--format"]["choices"] == ["csv", "xlsx", "pdf", "jsonl"]
-    assert options["--show"]["choices"] == ["any", "cannot_serve", "cannot_attend"]
-    assert options["--stage"]["choices"] == [
-        "to_review",
-        "to_handle",
-        "ignored",
-        "handled",
-        "all",
-    ]
-    assert "--search" not in options and "--campaign" not in options
-    assert limitations["result_fields"] == [
-        "campaign_id",
-        "stage",
-        *census["result_fields"][1:],
-    ]
-    # The roster list's download (PR 8g): the same, with the
-    # page's own event and report roster's Show and Ministry choices.
-    roster = entries["export roster"]
-    assert roster["scope"] == "full" and not roster["changes_state"]
-    assert roster["audit_event"] == "roster_changes_exported"
-    assert roster["streams"] and not roster["prompts"]
-    assert not roster["fresh_gated"]
-    assert not roster["request_key"] and not roster["expected_version"]
-    options = {option["name"]: option for option in roster["options"]}
-    assert options["--format"]["choices"] == ["csv", "xlsx", "pdf"]
-    assert options["--show"]["choices"] == ["todo", "all"]
-    assert "--ministry" in options and "--campaign" not in options
-    assert roster["result_fields"] == census["result_fields"]
     # The follow-up queue's Export these requests (PR 11c): the same, with
     # the page's own event and followup list's filters, without the search,
     # the page and size, or the Status choice the export refuses.
@@ -263,45 +177,25 @@ def test_the_catalog_lists_every_command_with_its_flags():
     for absent in ("--search", "--page", "--size", "--campaign"):
         assert absent not in options, absent
     assert followup["result_fields"] == census["result_fields"]
-    # The export lifecycle: status is any session's passive read with
-    # --watch and no view event; every other command needs a full-scope
-    # session. The three changes are keyed (but cancel) and record their
-    # admin_cmd_* event; the download records the page's own event.
-    status = entries["export status"]
-    assert status["scope"] == "read_only" and not status["changes_state"]
-    assert status["watch"] and status["audit_event"] is None
-    assert status["arguments"] == ["EXPORT_ID"]
-    for verb in ("create", "cancel", "retry"):
-        entry = entries[f"export {verb}"]
-        assert entry["scope"] == "full" and entry["changes_state"], verb
-        assert entry["audit_event"] == f"admin_cmd_export_{verb}", verb
-        assert entry["request_key"] == (verb != "cancel"), verb
-        assert entry["result_fields"] == ["created", "request_key", "export"]
+    # export create: a full-scope, keyed change recording its admin_cmd_*
+    # event (#2780 retired the rest of the export lifecycle).
+    entry = entries["export create"]
+    assert entry["scope"] == "full" and entry["changes_state"]
+    assert entry["audit_event"] == "admin_cmd_export_create"
+    assert entry["request_key"]
+    assert entry["result_fields"] == ["created", "request_key", "export"]
     create = {option["name"]: option for option in entries["export create"]["options"]}
     assert create["--format"]["choices"] == ["csv", "png", "pdf", "xlsx"]
     assert create["--fact-set"]["required"] and create["--timezone"]["required"]
-    download = entries["export download"]
-    assert download["scope"] == "full" and not download["changes_state"]
-    assert download["audit_event"] == "export_downloaded"
-    assert download["arguments"] == ["EXPORT_ID"]
-    stream = {option["name"]: option for option in download["options"]}
-    assert stream["--stream"]["required"]
     # The aggregate report reads: any session, no state change, the page's
-    # own view event (none for the reports root), no campaign and no search.
+    # own view event, no campaign and no search.
     events = {
-        "report list": None,
         "report participation": "participation_viewed",
-        "report comparison": "campaign_comparison_viewed",
         "report responses": "response_dashboard_viewed",
-        "report financial": "financial_report_viewed",
-        "report limitations": "talents_report_viewed",
         "report information": "information_viewed",
         "report ministry": "ministry_report_viewed",
-        "report roster": "roster_changes_viewed",
         "report census": "census_changes_viewed",
         "report pledges": "pledges_to_enter_viewed",
-        "report source-form": "source_form_viewed",
-        "report data-to-fix": "data_to_fix_viewed",
     }
     for name, event in events.items():
         entry = entries[name]
@@ -314,22 +208,9 @@ def test_the_catalog_lists_every_command_with_its_flags():
     }
     assert ministry["--requests"]["choices"] == ["join", "leave"]
     assert "fact_set_id" in entries["report participation"]["result_fields"]
-    # The Family-level exports: full-scope, keyed changes that create an
-    # export record (fetched with export fetch), never a search option.
-    # The campaign archive (#1018 part (a)) is the same kind of keyed,
-    # full-scope change with no options: one XLSX of the current campaign.
-    archive = entries["export archive"]
-    assert archive["scope"] == "full" and archive["changes_state"]
-    assert archive["request_key"] and not archive["streams"]
-    assert archive["result_fields"] == ["created", "request_key", "export"]
-    assert "--format" not in {option["name"] for option in archive["options"]}
-    for name in (
-        "export financial",
-        "export information",
-        "export ministry",
-        "export directory",
-        "export postal",
-    ):
+    # The Family-level exports left: full-scope, keyed changes that create
+    # an export record (saved through its page), never a search option.
+    for name in ("export information", "export ministry"):
         entry = entries[name]
         assert entry["scope"] == "full" and entry["changes_state"], name
         assert entry["request_key"] and not entry["streams"], name
@@ -470,20 +351,9 @@ def test_every_state_change_has_a_registered_described_event():
     ]
     assert events == [
         "admin_cmd_export_create",
-        # The Campaign comparison's download (#1018, slice 6).
-        "admin_cmd_export_comparison",
-        "admin_cmd_export_cancel",
-        "admin_cmd_export_retry",
-        "admin_cmd_export_archive",
-        "admin_cmd_export_financial",
         "admin_cmd_export_information",
         "admin_cmd_export_ministry",
-        "admin_cmd_export_directory",
-        "admin_cmd_export_postal",
         "admin_cmd_export_exact_create",
-        "admin_cmd_export_exact_cancel",
-        "admin_cmd_export_exact_retry",
-        "admin_cmd_export_family_timeline",
         # census resolve: a Census changes row's Record outcome (#528).
         "admin_cmd_census_resolve",
         # census review: an Automatic row's Review (#528, ADM-09).
@@ -495,9 +365,6 @@ def test_every_state_change_has_a_registered_described_event():
         # The Ministry follow-up queue's Save and bulk outcome (PR 11a).
         "admin_cmd_followup_update",
         "admin_cmd_followup_bulk",
-        "admin_cmd_history_preview",
-        "admin_cmd_history_confirm",
-        "admin_cmd_history_remove",
         # The roster tick and information follow-up (PR 11b).
         "admin_cmd_followup_roster_entered",
         "admin_cmd_followup_roster_bulk",
@@ -556,6 +423,21 @@ RETIRED_EVENTS = (
     "admin_cmd_content_confirm",
     "admin_cmd_workgroup_confirm",
     "admin_cmd_artwork_remove",
+    # The export lifecycle, Family-level exports and Past campaigns' Review,
+    # Apply and Remove, retired for their pages' forms.
+    "admin_cmd_export_comparison",
+    "admin_cmd_export_cancel",
+    "admin_cmd_export_retry",
+    "admin_cmd_export_archive",
+    "admin_cmd_export_financial",
+    "admin_cmd_export_directory",
+    "admin_cmd_export_postal",
+    "admin_cmd_export_exact_cancel",
+    "admin_cmd_export_exact_retry",
+    "admin_cmd_export_family_timeline",
+    "admin_cmd_history_preview",
+    "admin_cmd_history_confirm",
+    "admin_cmd_history_remove",
 )
 
 
@@ -599,11 +481,11 @@ def test_commands_needs_no_database_and_prints_one_document():
         ["login", "start", "--config", "x", "--session-stdin"],
         ["login", "wait", "--config", "x", "--session-stdin", "--timeout", "601"],
         ["unknown", "--config", "x", "--session-stdin"],
-        ["export", "status", "not-a-uuid", "--config", "x", "--session-stdin"],
+        ["followup", "show", "not-a-uuid", "--config", "x", "--session-stdin"],
         # Canonical UUIDs only: no upper case, braces or missing hyphens.
         [
-            "export",
-            "status",
+            "followup",
+            "show",
             "00000000-0000-4000-8000-00000000000A",
             "--config",
             "x",
@@ -627,8 +509,8 @@ def test_commands_needs_no_database_and_prints_one_document():
         # A group alone is no command; a record's id is required and a UUID.
         ["export", "--config", "x", "--session-stdin"],
         ["export", "exact", "--config", "x", "--session-stdin"],
-        ["export", "status", "601", "--config", "x", "--session-stdin"],
-        ["export", "status", "--config", "x", "--session-stdin"],
+        ["followup", "show", "601", "--config", "x", "--session-stdin"],
+        ["followup", "show", "--config", "x", "--session-stdin"],
         # Retired by #2780: an unknown command now.
         ["schedule", "show", "--config", "x", "--session-stdin"],
         # Renamed ``report limitations`` with no alias (#970).
@@ -1233,25 +1115,27 @@ def fresh_environment():
         ("stub", PREAMBLE, ["sessions"], (2, "configuration")),
         ("stub", PREAMBLE, ["logout"], (2, "configuration")),
         ("stub", PREAMBLE, ["login", "wait", "--name", "ops"], (2, "configuration")),
-        # A change command and a read with --watch, which parse and reach
+        # A change command and a report read, which parse and reach
         # admission the same way.
         (
             "stub",
             PREAMBLE,
-            ["export", "cancel", str(uuid4())],
+            [
+                "export",
+                "create",
+                "--fact-set",
+                str(uuid4()),
+                "--format",
+                "csv",
+                "--timezone",
+                "UTC",
+            ],
             (2, "configuration"),
         ),
         (
             "stub",
             PREAMBLE,
-            ["export", "status", str(uuid4()), "--watch", "2"],
-            (2, "configuration"),
-        ),
-        # The System logs (PR 8a); logs export shares its module and options.
-        (
-            "stub",
-            PREAMBLE,
-            ["logs", "list", "--show", "error", "--sort", "oldest"],
+            ["report", "participation", "--scope", "historical"],
             (2, "configuration"),
         ),
     ],
@@ -1265,9 +1149,8 @@ def fresh_environment():
         "admitted-sessions",
         "admitted-logout",
         "admitted-login-wait",
-        "admitted-export-cancel",
-        "admitted-export-status-watch",
-        "admitted-logs-list",
+        "admitted-export-create",
+        "admitted-report-participation",
     ],
 )
 def test_the_command_line_runs_before_django_is_set_up(

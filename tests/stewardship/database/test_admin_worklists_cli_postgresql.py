@@ -1,4 +1,4 @@
-"""``information list``, the ``decide`` commands and the worklists' counts (#1735).
+"""``information list`` and the ``decide`` commands (#1735).
 
 Process admission is replaced by the test's own Django assembly; everything
 after it is the real command line on the restricted web login. The commands
@@ -7,10 +7,12 @@ pages' own admissions and reads under the campaign read guard, and decide
 through the pages' ``InformationDecisions`` and ``LimitationDecisions`` in
 the pages' command scope, so the SQL guard of frozen migration 0126 checks
 every row. Each records the pages' events; the ``decide`` commands also
-record ``admin_cmd_<stream>_decide``, once per request key.
+record ``admin_cmd_<stream>_decide``, once per request key. #2780 retired
+``report limitations`` and ``export limitations``: the Limitations page,
+read through ``pk-admin get``, lists the answers and names each one's
+``item:version``.
 """
 
-import json
 from dataclasses import replace
 from uuid import uuid4
 
@@ -29,7 +31,7 @@ from parishkit.stewardship.responses.models import (
 )
 
 from .admin_cli_helpers.export import read_only_session
-from .admin_cli_helpers.logs import counted, stream
+from .admin_cli_helpers.generic import generic, out
 from .admin_cli_helpers.report import parity
 from .admin_cli_helpers.roster_information import cli  # noqa: F401
 from .auth_builders import signed_in
@@ -45,14 +47,19 @@ from .test_weekly_observation_postgresql import respond
 pytestmark = pytest.mark.django_db(transaction=True)
 
 INFORMATION_ROUTE = "/admin/reports/information/"
-LIMITATIONS_ROUTE = "/admin/reports/limitations/"
-LIMITATIONS_EXPORT = "/admin/reports/limitations/exports/"
 INFORMATION_EVENT = "admin_cmd_information_decide"
 LIMITATIONS_EVENT = "admin_cmd_limitations_decide"
 UPDATED = "information_updated"
 REVIEWED = "limitation_reviewed"
 TEXT = "PRIVATE-TEXT please call our household"
 NOTE = "PRIVATE-NOTE called them back"
+
+
+def settings_runtime():
+    """The test's authentication runtime, which the pages run on."""
+    from django.conf import settings
+
+    return settings.STEWARDSHIP_AUTH_RUNTIME
 
 
 def count(event_type):
@@ -324,9 +331,41 @@ def everyone(response_service):
     ]
 
 
-def export(run, *argv):
-    """``export limitations`` with ``argv``: (exit code, bytes, document)."""
-    return stream(None, "export", "limitations", *argv, secret=run.secret)
+def limitations_page(pages, secret, stage="to_review"):
+    """The Limitations page at a Stage, through ``pk-admin`` with ``--out``.
+
+    #2780 retired ``report limitations`` and ``export limitations``: the
+    page's rows, and its bulk form's ``item:version`` choices, are what a
+    script reads before ``limitations decide``.
+    """
+    code, page, summary = out(pages, "get", "limitations_report", secret=secret)
+    assert code == 0, summary
+    if stage != "to_review":
+        code, page, summary = out(
+            pages,
+            "post",
+            "--from",
+            pages.save(page, "limitations"),
+            "--form",
+            "table-filters",
+            f"stage={stage}",
+            secret=secret,
+        )
+        assert code == 0, summary
+    return page
+
+
+def table_rows(page):
+    """The Limitations table's rows."""
+    [table] = [item for item in page["tables"] if item["id"] == "limitations"]
+    return table["rows"]
+
+
+def bulk_items(page):
+    """The ``item:version`` choices of the page's bulk decision form."""
+    [bulk] = [item for item in page["forms"] if item["id"] == "limitations-bulk"]
+    [field] = [item for item in bulk["fields"] if item["name"] == "item"]
+    return {choice["value"] for choice in field["choices"]}
 
 
 def limit(run, action, versions, *extra, key=None, answer=b""):
@@ -344,36 +383,25 @@ def limit(run, action, versions, *extra, key=None, answer=b""):
     )
 
 
-def test_limitations_counts_files_and_decisions(response_service, google, cli):  # noqa: F811
-    """``report limitations --stage`` counts by stage; ``export limitations
-    --stage`` is the page's file at the Stage and JSON Lines with the ids;
+def test_limitations_pages_and_decisions(
+    response_service,
+    google,
+    cli,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """The Limitations page, read through ``pk-admin get``, lists the answers
+    at each Stage, its bulk form naming each answer's ``item:version``;
     ``limitations decide`` records the page's rows, all or none, once per
     key, printing no DUID."""
     harness, (member, proposed, family) = everyone(response_service)
-    browser, _ = signed_in()
+    signed_in()
     run = cli()
+    pages = generic(settings_runtime(), monkeypatch, tmp_path)
 
-    parity(
-        "talents_report_viewed",
-        lambda: read(browser, LIMITATIONS_ROUTE),
-        lambda: run("report", "limitations", "--stage", "to_review"),
-    )
-    code, document = run("report", "limitations")
-    assert code == 0, document
-    assert document["result"] | {"campaign_id": None} == {
-        "campaign_id": None,
-        "cannot_serve": 2,
-        "cannot_attend": 1,
-        "stage": "all",
-        "stages": {"to_review": 3, "to_handle": 0, "ignored": 0, "handled": 0},
-    }
-
-    code, body, document = export(run, "--format", "jsonl")
-    assert code == 0 and document["result"]["content_type"] == "application/x-ndjson"
-    records = [json.loads(line) for line in body.decode().splitlines()]
-    assert {record["item_id"] for record in records} == {member, proposed, family}
-    assert {record["version"] for record in records} == {0}
-    assert all(record["actions"] == ["accept", "ignore"] for record in records)
+    page = limitations_page(pages, run.secret)
+    assert len(table_rows(page)) == 3
+    assert bulk_items(page) == {f"{item}:0" for item in (member, proposed, family)}
 
     key = uuid4()
     code, document = limit(run, "accept", {member: 0, proposed: 0, family: 0}, key=key)
@@ -395,42 +423,6 @@ def test_limitations_counts_files_and_decisions(response_service, google, cli): 
     code, refused = limit(run, "accept", {member: 0}, key=key)
     assert code == 1 and refused["error"]["code"] == "invalid", refused
     assert (count(REVIEWED), count(LIMITATIONS_EVENT)) == (3, 1)
-
-    # The page's download at the Stage is the command's, byte for byte.
-    form = {"format": "csv", "timezone": "UTC", "show": "any", "stage": "to_handle"}
-    found = {}
-
-    def page():
-        """The page's download, as the browser posts it."""
-        response, found["page"] = search(browser, LIMITATIONS_EXPORT, form)
-        assert response.status_code == 200
-
-    parity(
-        "talents_report_exported",
-        page,
-        lambda: found.update(
-            command=export(run, "--stage", "to_handle", "--format", "csv")
-        ),
-    )
-    code, body, document = found["command"]
-    assert code == 0 and body == found["page"], document
-    assert (document["result"]["stage"], document["result"]["count"]) == (
-        "to_handle",
-        3,
-    )
-    # A Stage that leaves every answer out: both events still count what
-    # the read returned, as the page's does; the file lists none.
-    parity(
-        "talents_report_exported",
-        lambda: search(browser, LIMITATIONS_EXPORT, form | {"stage": "to_review"}),
-        lambda: found.update(
-            command=export(run, "--stage", "to_review", "--format", "csv")
-        ),
-    )
-    assert found["command"][2]["result"]["count"] == 0
-    assert counted("talents_report_exported")[-2:] == [3, 3]
-    code, body, document = export(run, "--stage", "ignored", "--format", "pdf")
-    assert code == 0 and body.startswith(b"%PDF") and document["result"]["count"] == 0
 
     # One answer stale in a set: nothing is recorded.
     code, refused = limit(run, "handled", {member: 1, family: 0})
@@ -455,21 +447,10 @@ def test_limitations_counts_files_and_decisions(response_service, google, cli): 
     assert code == 0, document
     code, document = limit(run, "back_to_review", {family: 3})
     assert code == 0, document
-    code, document = run("report", "limitations", "--stage", "to_review")
-    assert code == 0, document
-    assert (
-        document["result"]["cannot_serve"],
-        document["result"]["cannot_attend"],
-    ) == (
-        0,
-        1,
-    )
-    assert document["result"]["stages"] == {
-        "to_review": 1,
-        "to_handle": 1,
-        "ignored": 0,
-        "handled": 1,
-    }
+    # One answer is back to review, one to handle and one handled.
+    assert len(table_rows(limitations_page(pages, run.secret))) == 1
+    for stage in ("to_handle", "handled"):
+        assert len(table_rows(limitations_page(pages, run.secret, stage))) == 1
     assert (count(REVIEWED), count(LIMITATIONS_EVENT)) == (9, 7)
 
 
@@ -492,8 +473,6 @@ def test_limitations_refusals(response_service, google, cli, monkeypatch):  # no
     with monkeypatch.context() as patch:
         with_roles(patch, {"ministry_leader"})
         code, document = limit(run, "accept", {member: 0})
-        assert code == 1 and document["error"]["code"] == "denied", document
-        code, document = run("report", "limitations", "--stage", "to_review")
         assert code == 1 and document["error"]["code"] == "denied", document
     assert LimitationReview.objects.count() == 0 and count(LIMITATIONS_EVENT) == 0
     # --yes is gone (#1893): a usage error that records nothing.

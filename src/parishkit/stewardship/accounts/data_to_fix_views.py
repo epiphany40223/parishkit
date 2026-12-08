@@ -19,8 +19,8 @@ The page updates itself (ui-conventions, "Pages that update themselves",
 unlike the page, is never audited and never extends the sign-in. Each
 section stands alone: a read that cannot run, or fails,
 leaves its block in place saying why, and the other sections still count.
-``pk-admin report data-to-fix`` (``admin_data_to_fix``) prints the same
-counts through ``read_sections``.
+``pk-admin get parishsoft_fixes`` reads this page itself (#2780 retired
+``report data-to-fix``).
 """
 
 import logging

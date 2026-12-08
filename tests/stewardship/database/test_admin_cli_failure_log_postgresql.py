@@ -92,7 +92,7 @@ def entries():
 def test_an_unexpected_failure_writes_one_closed_entry_as_web(command):
     """One ERROR row under the document's correlation id; no exception text."""
     with task_login(ServiceRole.WEB, reconnect=True):
-        code, document = command("report list", broken)
+        code, document = command("report participation", broken)
     assert code == 3 and document["error"]["code"] == "internal"
     [row] = entries()
     assert (row.level, row.schema, row.actor_id) == ("ERROR", "failure", None)
@@ -100,7 +100,7 @@ def test_an_unexpected_failure_writes_one_closed_entry_as_web(command):
     assert row.context == {
         "failure": "admin_command",
         "failure_kind": "unexpected_failure",
-        "command": "report list",
+        "command": "report participation",
     }
     stored = json.dumps(
         [str(row.correlation_id), row.event, row.level, row.schema, row.context]
@@ -135,7 +135,7 @@ def test_a_refusal_writes_no_entry(command):
         raise PermissionError(PRIVATE)
 
     with task_login(ServiceRole.WEB, reconnect=True):
-        code, document = command("report list", refused)
+        code, document = command("report participation", refused)
     assert code == 1 and document["error"]["code"] == "denied"
     assert entries() == []
 
@@ -151,7 +151,7 @@ def test_a_refused_write_never_masks_the_exit_code(command, caplog):
         caplog.at_level(logging.DEBUG),
         task_login(ServiceRole.WORKER, reconnect=True),
     ):
-        code, document = command("report list", broken)
+        code, document = command("report participation", broken)
     assert code == 3
     assert document["error"] == {
         "code": "internal",

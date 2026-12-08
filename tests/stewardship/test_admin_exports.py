@@ -1,16 +1,16 @@
-"""The export lifecycle commands' documents and plumbing (ADM-11 PR 8b).
+"""The export request commands' documents and plumbing (ADM-11 PR 8b).
 
-Pure tests: the golden documents of ``export status``, the four changes and
-``export download``, built through the projections the commands use, with
-an exact allowlist of member names; the closed vocabularies kept equal to
-the services'; the catalog entries; and a download's chunks reaching
-standard output exactly, with its document on standard error. The commands
-against a real database are in
+Pure tests: the golden documents of an export's state and of ``export
+create``'s change, built through the projections the commands use, with an
+exact allowlist of member names; the closed vocabularies kept equal to the
+services'; the catalog entries; and a streamed file's chunks reaching
+standard output exactly, with its document on standard error. #2780
+retired ``export status``, ``cancel``, ``retry`` and ``download``, for the
+export's own page; the commands against a real database are in
 database/test_admin_export_cli_postgresql.py.
 """
 
 import hashlib
-import io
 import json
 from types import SimpleNamespace
 from uuid import UUID
@@ -22,7 +22,7 @@ from parishkit.stewardship.admin_cli import write_stream
 
 from .admin_cli_helpers.exports import CAMPAIGN, CREATED, EXPORT, queued, status
 from .admin_cli_helpers.reads import FORBIDDEN, members
-from .admin_cli_helpers.reports import PREAMBLE, streaming
+from .admin_cli_helpers.reports import streaming
 
 KEY = UUID("00000000-0000-4000-8000-000000000033")
 EXPIRES = "2054-10-06T14:00:00+00:00"
@@ -43,18 +43,6 @@ def change():
     """A created export, as ``export create`` reports it."""
     return admin_exports.ExportChange(
         created=True, request_key=KEY, export=queued().to_document()
-    )
-
-
-def download():
-    """The document of a streamed file."""
-    return admin_exports.ExportDownload(
-        id=EXPORT,
-        file_name="participation.csv",
-        content_type="text/csv",
-        size=12,
-        sha256=DIGEST,
-        count=3,
     )
 
 
@@ -94,24 +82,12 @@ GOLDEN = {
         change,
         {"created": True, "request_key": str(KEY), "export": QUEUED},
     ),
-    "export download": (
-        download,
-        {
-            "id": str(EXPORT),
-            "file_name": "participation.csv",
-            "content_type": "text/csv",
-            "size": 12,
-            "sha256": DIGEST,
-            "count": 3,
-        },
-    ),
 }
 STATUS_MEMBERS = set(QUEUED)
 ALLOWED = {
     "export status": STATUS_MEMBERS,
     "export status (ready)": STATUS_MEMBERS,
     "export create": {"created", "request_key", "export"} | STATUS_MEMBERS,
-    "export download": {"id", "file_name", "content_type", "size", "sha256", "count"},
 }
 
 
@@ -133,57 +109,30 @@ def test_each_documents_members_are_exactly_its_allowlist(command):
 
 
 def test_every_export_command_has_a_golden_document():
-    """Each 8b command's catalog fields are its model's."""
+    """Each remaining export command's catalog fields are its model's."""
     entries = {entry["name"]: entry for entry in admin_cli.catalog()}
     exports = {spec.name for spec in admin_cli.COMMANDS if spec.name[:7] == "export "}
+    # The rest of PR 8's exports were retired by #2780, for their pages.
     assert exports == {
         "export create",
-        "export status",
-        "export cancel",
-        "export retry",
-        "export download",
         # The Family-level exports (PR 8e) print the same change document.
-        "export financial",
         "export information",
         "export ministry",
-        "export directory",
-        "export postal",
         "export exact create",
-        "export exact status",
-        "export exact cancel",
-        "export exact retry",
-        "export family-timeline",
-        # The Campaign comparison's download (#1018, slice 6).
-        "export comparison",
-        # The campaign archive workbook (#1018 part (a)).
-        "export archive",
         # The Census changes download (#463).
         "export census",
-        # The Limitations download (#463).
-        "export limitations",
-        # The roster list's download (#463).
-        "export roster",
         # The Pledges download (#1733).
         "export pledges",
     }
     from parishkit.stewardship import (
         admin_census_export,
         admin_exact_exports,
-        admin_limitations_export,
         admin_pledges,
-        admin_roster_export,
     )
 
     models = {
-        "export status": admin_exports.ExportStatus,
-        "export download": admin_exports.ExportDownload,
-        "export exact status": admin_exact_exports.ExactStatus,
         "export exact create": admin_exact_exports.ExactChange,
-        "export exact cancel": admin_exact_exports.ExactChange,
-        "export exact retry": admin_exact_exports.ExactChange,
         "export census": admin_census_export.CensusExport,
-        "export limitations": admin_limitations_export.LimitationsExport,
-        "export roster": admin_roster_export.RosterExport,
         "export pledges": admin_pledges.PledgeExport,
     }
     for name in exports:
@@ -242,8 +191,8 @@ def test_the_download_lifetime_is_the_deployments():
 def test_a_downloads_chunks_reach_standard_output_as_they_are_written(monkeypatch):
     """Chunks written by the handler alone on standard output, in order.
 
-    ``export download`` writes inside its read guard, so the command line
-    writes nothing more after it; the document goes to standard error.
+    A streaming command may write inside its read guard, so the command
+    line writes nothing more after it; the document goes to standard error.
     """
 
     def handler(args, preamble, runtime, context):
@@ -256,23 +205,3 @@ def test_a_downloads_chunks_reach_standard_output_as_they_are_written(monkeypatc
     assert code == 0 and out == b"\x89PNG\r\n\x00\xff"
     [document] = [json.loads(line) for line in err]
     assert document["ok"] and document["result"] == {"size": 8}
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["export", "download", str(EXPORT)],
-        ["export", "download", "not-a-uuid", "--stream"],
-    ],
-)
-def test_a_downloads_usage_error_goes_to_standard_error(argv):
-    """Without --stream, or with a bad id: a usage error, never in the file."""
-    out, err = io.StringIO(), io.StringIO()
-    code = admin_cli.main(
-        [*argv, "--config", "web.yaml", "--session-stdin"],
-        stdin=io.BytesIO(PREAMBLE),
-        stdout=out,
-        stderr=err,
-    )
-    assert code == 2 and out.getvalue() == ""
-    assert json.loads(err.getvalue())["error"]["code"] == "usage"

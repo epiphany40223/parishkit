@@ -1,9 +1,9 @@
-"""Data to fix in ParishSoft (#1011): the page and its command on real data.
+"""Data to fix in ParishSoft (#1011): the page on real data.
 
 Each section's count must be the count its detail page's own read gives,
 for the sections the reader's role may open, in the decided order; Staff
 see only the sections whose pages they may open, and a Ministry leader is
-refused. The command prints the same counts on the restricted web login.
+refused. ``pk-admin get`` reads the same page on the restricted web login.
 The page's passive status fragment (#1859) answers the same counts without
 an audit row or a renewed sign-in.
 """
@@ -25,7 +25,7 @@ from parishkit.stewardship.reports import source_form
 
 from ..policy_factory import address as rule_address
 from .admin_cli_helpers.export import read_only_session
-from .admin_cli_helpers.report import cli  # noqa: F401
+from .admin_cli_helpers.generic import from_browser, out
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .leader_builders import promote_leaders
@@ -181,48 +181,54 @@ def test_a_failed_section_says_why_and_the_rest_still_count(
     assert b"1 refused email address is not cleared yet" in body
 
 
-def test_the_command_prints_the_page_counts(scenario, google, cli):  # noqa: F811
-    """``report data-to-fix`` prints each visible section's count, for a full
-    or read-only session, and records the page's event."""
+def fixes_text(run, secret):
+    """``pk-admin get parishsoft_fixes --text --out -``: (exit, page text).
+
+    The page shows Families' data, so it is read only with ``--out``; its
+    counts are sentences, which the rendered text carries as people read
+    them.
+    """
+    code, payload, err = run.raw(
+        "get", "parishsoft_fixes", "--text", "--out", "-", secret=secret
+    )
+    return code, payload.decode("utf-8"), err
+
+
+def test_get_reads_the_page_counts(scenario, google, monkeypatch, tmp_path):
+    """``pk-admin get parishsoft_fixes`` reads each visible section's count
+    as the page words it, links each section's page and records the page's
+    event; a read-only session reads nothing (#2780 retired ``report
+    data-to-fix``)."""
     unreachable = unreachable_families(scenario.campaign.pk)
     signed_in()
-    run = cli()
-    code, document = run("report", "data-to-fix")
-    assert code == 0, document
-    result = document["result"]
-    assert result["campaign_id"] == str(scenario.campaign.pk)
-    assert set(result["sections"]) == set(ORDER)
-    assert result["sections"]["form_cannot_open"] == {"count": 0}
-    assert result["sections"]["refused_addresses"] == {"count": 1, "families": 1}
-    assert result["sections"]["census_changes"] == {"count": 2}
+    run, secret = from_browser(monkeypatch, tmp_path)
+    code, text, err = fixes_text(run, secret)
+    assert code == 0, err
+    assert "None: every campaign Family can open the form." in text
+    assert "1 refused email address is not cleared yet, from 1 Family." in text
+    assert "2 census changes that Families reported are still to be handled." in text
     # No Ministry request is resolved yet, so none is to enter by hand.
-    assert result["sections"]["roster_changes"] == {"count": 0}
-    assert result["sections"]["unreachable_families"] == (
-        {"count": unreachable}
-        if unreachable is not None
-        else {"unavailable": str(data_to_fix_views.NO_SOURCE)}
-    )
+    assert "None: every accepted Ministry request has been entered" in text
     # Counts only: never an address.
-    assert "valid@example.org" not in str(document)
+    assert "valid@example.org" not in text
     assert viewed()[-1]["count"] == 3 + (unreachable or 0)
+    code, page, summary = out(run, "get", "parishsoft_fixes", secret=secret)
+    assert code == 0, summary
+    linked = {link["page"] for link in page["links"]}
+    assert {"source_form", "delivery_refusals", "census_changes"} <= linked
     reader = read_only_session(run.service)
-    code, again = run("report", "data-to-fix", secret=reader)
-    assert code == 0 and again["result"] == result
+    code, text, err = fixes_text(run, reader)
+    assert code == 1 and text == "" and '"denied"' in err
 
 
-def test_the_command_shows_staff_their_sections_only(
-    scenario,
-    google,
-    cli,  # noqa: F811
-    monkeypatch,
-):
-    """A Staff reader's command lists only the sections the page shows Staff.
+def test_staff_read_their_sections_only(scenario, google, monkeypatch, tmp_path):
+    """A Staff reader's page lists only the sections the page shows Staff.
 
     Pairing needs an Administrator, so the page's own admission is given
     the session's principal holding only Staff.
     """
     signed_in()
-    run = cli()
+    run, secret = from_browser(monkeypatch, tmp_path)
     real = data_to_fix_views.authenticated_admin
 
     def as_staff(*arguments, **options):
@@ -231,14 +237,12 @@ def test_the_command_shows_staff_their_sections_only(
         return replace(principal, roles=frozenset({"staff"}))
 
     monkeypatch.setattr(data_to_fix_views, "authenticated_admin", as_staff)
-    code, document = run("report", "data-to-fix")
-    assert code == 0, document
-    assert set(document["result"]["sections"]) == {
-        "unreachable_families",
-        "census_changes",
-        "roster_changes",
-    }
-    assert document["result"]["sections"]["census_changes"] == {"count": 2}
+    code, text, err = fixes_text(run, secret)
+    assert code == 0, err
+    assert "Census changes to enter" in text and "Roster changes to enter" in text
+    assert "Families no mail can reach" in text
+    assert "Families the form cannot open" not in text
+    assert "Refused email addresses" not in text
 
 
 def test_without_a_campaign_each_section_says_why(auth_service, google):

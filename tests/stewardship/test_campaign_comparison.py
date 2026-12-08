@@ -37,7 +37,6 @@ from parishkit.stewardship.reports.comparison import (
     change_text,
     distribution_rows,
     late_entries,
-    outside_document,
     protected,
     table_rows,
     tiles,
@@ -338,38 +337,6 @@ def comparison(imported, *, current_distribution=None):
         tuple(imported),
         imported[0] if imported else None,
     )
-
-
-def test_outside_output_has_no_current_distribution_or_note():
-    """The command prints no current bands or quartiles and no note text."""
-    small = year(
-        2054,
-        day(3, 30, pledging=12, pledged="3000"),
-        distribution=bands(10, 4, 6, 9, 8, 7, 6, 5),
-    )
-    plain = year(
-        2053,
-        day(3, 20, pledging=10, pledged="2000"),
-        distribution=bands(10, 12, 6, 9, 8, 7, 6, 5),
-    )
-    document = outside_document(comparison([small, plain]))
-    assert "distribution" not in document["current"]
-    assert document["current"]["at_day"]["average_pledge"] == "450.00"
-    withheld, shown = document["years"]
-    # The withheld year prints no pledging count or average, at any day.
-    assert withheld["at_day"]["pledging_families"] is None
-    assert withheld["at_day"]["average_pledge"] is None
-    assert withheld["final_figures"]["average_pledge"] is None
-    assert shown["at_day"]["average_pledge"] == "200.00"
-    # The average of averages includes the withheld year, so it is withheld.
-    assert document["averages"]["average"] is None
-    assert document["averages"]["families"] == "25.0"
-    # A partial year prints no distribution.
-    partial = year(
-        2052, day(3, 5), distribution=bands(10, 12, 6, 9, 8, 7, 6, 5), final=False
-    )
-    (only,) = outside_document(comparison([partial]))["years"]
-    assert only["distribution"] is None
 
 
 def test_page_shows_every_figure_including_the_current_distribution():

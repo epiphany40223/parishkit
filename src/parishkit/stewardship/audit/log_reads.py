@@ -1,10 +1,10 @@
 """Request-free reads behind the System logs screen and its download.
 
-The screen (``log_views.logs``), its download (``log_views.export_logs``) and
-the command line's ``logs list`` and ``logs export`` (ADM-11 PR 8a) read
-through these functions, so the page and the command cannot drift in what
-they read. Admission, form parsing, rendering and auditing stay with each
-caller.
+The screen (``log_views.logs``) and its download (``log_views.export_logs``)
+read through these functions (the command line's ``logs list`` and ``logs
+export``, ADM-11 PR 8a, did too until #2780 retired them for ``pk-admin
+get``/``post`` on the screen). Admission, form parsing, rendering and
+auditing stay with each caller.
 """
 
 import csv
@@ -344,8 +344,8 @@ def load_page(query, *, through, mark_related=False):
         oldest=query.oldest,
     )
     if mark_related:
-        # Only the screen draws the related icon; the command line's
-        # ``logs list`` skips the extra read.
+        # Only the screen draws the related icon; a caller that draws none
+        # skips the extra read.
         rows = _mark_related(rows)
     table = log_table(
         query,

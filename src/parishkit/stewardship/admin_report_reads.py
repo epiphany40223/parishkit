@@ -1,29 +1,29 @@
 """Aggregate report reads of the Admin command line (ADM-11 PR 8c).
 
 Each ``report …`` command reads one campaign report page through the
-functions the page itself uses, and prints counts and aggregates only:
+functions the page itself uses, and prints counts and aggregates only.
+These stay while they offer what no page does, until the Administrator
+decides (#2780):
 
-- ``report list`` is the reports root: the current campaign and the reports
-  the reader's Admin menu offers (``admin_context._navigation_items``);
 - ``report participation`` is the Response dashboard's statistics and daily
   table (``guarded_participation`` and ``calculate_statistics``), with the
-  ``fact_set_id`` that ``export create --fact-set`` takes;
-- ``report comparison`` is the Campaign comparison page
-  (``comparison_reads.read_comparison``) for its comparison day or
-  ``--day N``, with the small-count protection of output that leaves the
-  Admin portal (``comparison.outside_document``);
+  ``fact_set_id`` that ``export create --fact-set`` takes and the email
+  reach counts the page no longer shows;
 - ``report responses`` is the Response dashboard's funnel
-  (``response_dashboard.read_metrics``), with the activity series and the
-  lists' lengths the page no longer shows (#1537);
-- ``report financial`` and ``report limitations`` are the summaries of the
-  financial detail and Limitations reports (``financial_page``,
-  ``limitations_report``), without their Family and Member rows;
+  (``response_dashboard.read_metrics``), with the activity series, the
+  lists' lengths and the Production or Testing choice the page no longer
+  offers (#1537);
 - ``report information`` is the information queue's matching count
-  (``information_page``);
+  (``information_page``), with the submitted-date filters only it takes;
 - ``report census`` (in ``admin_census``, #463) is the Census changes
   list's counts (``census_changes``);
 - ``report ministry`` is the Ministry summary (``ministry_page``), or with
-  ``--ministry`` one Ministry's join or leave request count.
+  ``--ministry`` one Ministry's join or leave request count, the list
+  ``export ministry`` writes.
+
+``report list``, ``report comparison``, ``report financial`` and ``report
+limitations`` were retired by #2780: ``pk-admin get`` reads the Admin
+menu, Campaign comparison, Financial stewardship and Limitations pages.
 
 Every command reads the current campaign, as the pages do until the
 single-campaign change (#145). It admits passively with the page's own
@@ -43,42 +43,9 @@ or answer, and never search text (no command accepts any).
 """
 
 from dataclasses import dataclass
-from functools import partial
 from uuid import UUID
 
 from .admin_reads import NotAvailable, ReadModel, Unavailable, _held, _recheck
-
-# The report pages ``report list`` names, by URL name, with their commands.
-# The Response dashboard shows the stage counts (``report responses``, the
-# read its funnel chart once drew) and the statistics and daily table
-# (``report participation``) (#1537), so it has two, each listed as its own
-# row.
-REPORT_COMMANDS = {
-    "response_dashboard": ("report responses", "report participation"),
-    "campaign_comparison": ("report comparison",),
-    "financial_report": ("report financial",),
-    "pledges_to_enter": ("report pledges",),
-    "limitations_report": ("report limitations",),
-    "census_changes": ("report census",),
-    "information_queue": ("report information",),
-    "ministry_report": ("report ministry",),
-}
-
-
-@dataclass(frozen=True)
-class ReportList(ReadModel):
-    """The reports root: the campaign reports open on, and the reports offered.
-
-    ``campaign_id`` is the current campaign when it can be reported, else
-    None (the root then opens the Response dashboard, greyed out). ``reports`` has
-    one row per report the reader's Admin menu offers: ``command``, the
-    report's ``page`` (its URL name) and ``available``, false while the menu
-    greys it out (no current campaign, a module the campaign does not
-    include, or ParishSoft data not downloaded yet).
-    """
-
-    campaign_id: UUID | None
-    reports: list
 
 
 @dataclass(frozen=True)
@@ -112,31 +79,6 @@ class ParticipationReport(ReadModel):
 
 
 @dataclass(frozen=True)
-class ComparisonReport(ReadModel):
-    """The Campaign comparison page's figures at one campaign day (#1018).
-
-    ``day`` and ``date`` are the comparison day (null before the current
-    campaign's day 1 has ended, when only final results are printed);
-    ``current`` the current campaign's figures at the day and so far;
-    ``years`` each imported year, newest first; ``averages`` the imported
-    years' mean of each figure at the day. Aggregates only, with the
-    small-count protection applied: no note text, and pledge bands and
-    quartiles only for final imported years (campaign-history spec,
-    "Pledge distribution").
-    """
-
-    campaign_id: UUID
-    day: int | None
-    date: str | None
-    status: str
-    financial_enabled: bool
-    last_year: int | None
-    current: dict | None
-    years: list
-    averages: dict
-
-
-@dataclass(frozen=True)
 class ResponseReport(ReadModel):
     """The response dashboard's funnel at one instant, counts only.
 
@@ -151,50 +93,6 @@ class ResponseReport(ReadModel):
     campaign_id: UUID
     mode: str
     metrics: dict | None
-
-
-@dataclass(frozen=True)
-class FinancialReport(ReadModel):
-    """The financial detail report's summary over every pledge, without rows.
-
-    ``scope`` is the page's Families counted population (#2324):
-    "historical" (every responding Family, including those that left the
-    campaign) or "current" (today's campaign Families). ``frequencies`` and
-    ``shares`` count by stored key (a share method by its option id, as the
-    campaign's share settings list it, including an option no longer
-    offered); ``annual_total`` is a decimal string.
-    """
-
-    campaign_id: UUID
-    scope: str
-    source_generation: int
-    source_as_of: str
-    comparison_start: str | None
-    comparison_end: str | None
-    giving_through: str | None
-    families: int
-    annual_total: str | None
-    frequencies: dict
-    shares: list
-    no_share: int
-    cannot_give: int
-
-
-@dataclass(frozen=True)
-class LimitationsReport(ReadModel):
-    """The Limitations report's summary, without its rows (#970).
-
-    ``cannot_serve`` counts Members who cannot participate in ministries and
-    ``cannot_attend`` Families who cannot attend Mass or prayer services,
-    both at the worklist ``stage`` (``all`` for every answer, #1735);
-    ``stages`` counts every answer by stage, zeros included.
-    """
-
-    campaign_id: UUID
-    cannot_serve: int
-    cannot_attend: int
-    stage: str
-    stages: dict
 
 
 @dataclass(frozen=True)
@@ -471,63 +369,6 @@ def _require_module(campaign_id, module):
         raise NotAvailable(f"This campaign does not include the {module} module.")
 
 
-# ------------------------------------------------------------- report list
-
-
-def read_report_list(caller, service):
-    """``report list``: the reports root and the report entries of the menu.
-
-    Admits as the reports root does (``CAMPAIGN_REPORT``, or a Ministry
-    leader, whom the root sends to the Ministry report; passively); the
-    root records no view event, so neither does this. The menu decides
-    which report rows the reader is offered. The campaign is the
-    current one when the root would open its report (a reportable state
-    that ``admit_report_read`` admits), else None.
-    """
-    from .accounts.admin_context import _current_campaign, _navigation_items
-    from .accounts.policy import Capability, allows
-    from .accounts.runtime_models import SystemConfiguration
-    from .reports.export_views import _principal
-    from .reports.read_admission import admit_report_read
-    from .reports.workspace_views import campaign_ids
-
-    def step():
-        """Admit, choose the campaign, build the menu rows and recheck."""
-        actor = _admit(caller, service, partial(_principal, ministry_jobs=True))
-        configuration = SystemConfiguration.objects.select_related(
-            "active_configuration__parish", "current_campaign__active_configuration"
-        ).first()
-        if configuration is None or configuration.restore_review_required:
-            raise Unavailable("Reports cannot be read now.")
-        current = configuration.current_campaign_id
-        try:
-            if current is not None and current in campaign_ids():
-                admit_report_read(current)
-            else:
-                current = None
-        except _refusals() as error:
-            _refusal(caller, service, actor, error)
-        items = _navigation_items(
-            actor,
-            allows(actor, Capability.CONFIGURE),
-            _current_campaign(configuration),
-            configuration,
-        )
-        reports = [
-            {
-                "command": command,
-                "page": item.name,
-                "available": item.reason is None,
-            }
-            for item in items
-            for command in REPORT_COMMANDS.get(item.name, ())
-        ]
-        _recheck(caller, service.store, actor)
-        return ReportList(campaign_id=current, reports=reports)
-
-    return _held(step)
-
-
 # ------------------------------------------------------- participation
 
 
@@ -644,48 +485,6 @@ def read_participation(caller, service, *, scope):
     )
 
 
-# ----------------------------------------------------------- comparison
-
-
-def read_comparison(caller, service, *, day=None):
-    """``report comparison``: the Campaign comparison page at a campaign day.
-
-    ``day`` (``--day``) is a day from 1 to the current comparison day; any
-    other is ``not_available``. Records the page's
-    ``campaign_comparison_viewed``, started and then succeeded or failed,
-    with the day as ``count``.
-    """
-    from .reports.comparison import outside_document
-    from .reports.comparison_reads import DayOutOfRange
-    from .reports.comparison_reads import read_comparison as read_figures
-    from .reports.comparison_views import audit
-    from .reports.export_views import _principal
-
-    if day is not None and (type(day) is not int or day < 1):
-        raise ValueError("--day must be a whole number from 1.")
-
-    def read(guard, actor, campaign_id):
-        """The page's read; a day it has no figures for is not available."""
-        try:
-            comparison = read_figures(guard, campaign_id, day=day)
-        except DayOutOfRange:
-            raise NotAvailable("That day has no comparison figures yet.") from None
-        document = outside_document(comparison)
-        return ComparisonReport(campaign_id=campaign_id, **document), comparison.day
-
-    return _report(
-        caller,
-        service,
-        principal=_principal,
-        read=read,
-        audit=lambda actor, campaign_id, outcome, shown: audit(
-            actor, campaign_id, outcome, shown
-        ),
-        started=True,
-        shaping=True,
-    )
-
-
 # ----------------------------------------------------------- responses
 
 
@@ -774,171 +573,6 @@ def read_responses(caller, service, *, mode, grain):
         # Before anything is recorded, as on the page: a refused Testing
         # read records nothing.
         admit=lambda actor, campaign_id: _admit_mode(actor, query),
-        shaping=True,
-    )
-
-
-# ----------------------------------------------------------- financial
-
-
-def financial_model(campaign_id, result, scope):
-    """The command's projection of ``financial_page``'s summary for ``scope``."""
-    summary, metadata = result["summary"], result["metadata"]
-    return FinancialReport(
-        campaign_id=campaign_id,
-        scope=scope,
-        source_generation=metadata["source_generation"],
-        source_as_of=_instant(metadata["source_as_of"]),
-        comparison_start=metadata.get("comparison_start"),
-        comparison_end=metadata.get("comparison_end"),
-        giving_through=_instant(metadata["giving_through"]),
-        families=summary["families"],
-        annual_total=_money(summary["annual_total"]),
-        frequencies=dict(summary["frequency_counts"]),
-        shares=[
-            {"id": key, "count": count}
-            for key, count in sorted(summary["share_counts"].items())
-        ],
-        no_share=summary["no_share"],
-        cannot_give=summary.get("cannot_give") or 0,
-    )
-
-
-def read_financial(caller, service, *, scope=None):
-    """``report financial``: the financial detail report's summary.
-
-    Reads the page's ``financial_page`` without filters (one row per page,
-    which is never printed) for its summary over every pledge of the
-    Families counted ``scope`` (#2324; None is the page's default),
-    parsed by the page's ``FinancialQuery`` (a refusal is ``invalid``).
-    Records the page's ``financial_report_viewed``, started
-    and then succeeded with ``count`` 0 (no row displayed) and the page's
-    ``matching_count``.
-    """
-    from .accounts.runtime_models import SystemConfiguration
-    from .campaigns.models import Campaign
-    from .reports.financial import FinancialQuery, financial_page, giving_proof
-    from .reports.financial_views import _audit, _principal
-
-    query = FinancialQuery.parse({} if scope is None else {"scope": scope})
-
-    def read(guard, actor, campaign_id):
-        """The page's read of its first page, for the summary it carries.
-
-        Without Financial stewardship the page refuses inside its read,
-        after its started event, so the command does too (started, then
-        failed): the events stay the page's.
-        """
-        _require_module(campaign_id, "financial")
-        campaign = Campaign.objects.select_related("active_configuration").get(
-            pk=campaign_id
-        )
-        system = SystemConfiguration.objects.select_related(
-            "active_configuration__parish"
-        ).get()
-        result = financial_page(
-            campaign_id,
-            query,
-            actor,
-            proof=giving_proof(campaign),
-            parish_name=system.active_configuration.parish.name,
-            configuration=campaign.active_configuration.values,
-            page_size=1,
-        )
-        model = financial_model(campaign_id, result, query.scope)
-        return model, {"total": result["total"]}
-
-    def audit(actor, campaign_id, outcome, values):
-        """The page's audit: rows displayed (none) and the matching count."""
-        _audit(actor, campaign_id, outcome, 0, (values or {}).get("total", 0))
-
-    return _report(
-        caller,
-        service,
-        principal=_principal,
-        read=read,
-        audit=audit,
-        started=True,
-        shaping=True,
-    )
-
-
-# --------------------------------------------------------- limitations
-
-
-def limitations_model(campaign_id, result, stage="all"):
-    """The command's projection of ``limitations_report``'s summary.
-
-    The summary is of the answers at ``stage`` (the page's own
-    ``at_stage``); ``stages`` counts every answer by stage.
-    """
-    from .reports.limitations import STAGES, at_stage
-
-    counts = {choice.value: 0 for choice in STAGES}
-    for row in result.get("members", []) + result.get("families", []):
-        counts[row["placement"].stage.value] += 1
-    summary = at_stage(result, stage)["summary"]
-    return LimitationsReport(
-        campaign_id=campaign_id,
-        cannot_serve=summary["cannot_serve"],
-        cannot_attend=summary["cannot_attend"],
-        stage=stage,
-        stages=counts,
-    )
-
-
-def read_limitations(caller, service, stage="all"):
-    """``report limitations``: the Limitations report's summary (#970).
-
-    Reads the page's ``limitations_report`` without filters
-    (``LimitationsQuery()``) and prints its summary only, at the worklist
-    ``stage`` (#1735; ``all``, the default, is every answer). Records the
-    page's ``talents_report_viewed`` once the read ends, with ``count`` 0
-    (no Member or Family row is displayed) and the page's ``audit_choices``:
-    the default filter and, when it held still during the read, the
-    ParishSoft snapshot the report read.
-    """
-    from .audit.schemas import Action
-    from .campaigns.models import Campaign
-    from .reports.limitation_views import _audit, _principal, audit_choices
-    from .reports.limitations import LimitationsQuery, limitations_report
-    from .source.snapshot_names import current_snapshot
-
-    def admit(actor, campaign_id):
-        """The worklist's Stage check, before anything is recorded."""
-        from .admin_worklists import LIMITATION_STAGES
-
-        if stage not in LIMITATION_STAGES:
-            _recheck(caller, service.store, actor)
-            raise ValueError("Invalid Limitations stage.")
-
-    def read(guard, actor, campaign_id):
-        """The page's read, with the page's default filters."""
-        Campaign.objects.only("pk").get(pk=campaign_id)
-        query = LimitationsQuery()
-        # As the page: the snapshot is named only when no refresh promoted
-        # another between the statements of the read.
-        before = current_snapshot()
-        # Only the summary is printed, so Pledges' rows are not read.
-        result = limitations_report(campaign_id, query, actor, contributions=False)
-        snapshot = before if current_snapshot() == before else None
-        model = limitations_model(campaign_id, result, stage)
-        return model, audit_choices(query, snapshot)
-
-    return _report(
-        caller,
-        service,
-        principal=_principal,
-        read=read,
-        audit=lambda actor, campaign_id, outcome, values: _audit(
-            Action.TALENTS_REPORT_VIEWED,
-            actor,
-            campaign_id,
-            outcome,
-            0,
-            values or audit_choices(LimitationsQuery(), None),
-        ),
-        admit=admit,
         shaping=True,
     )
 
