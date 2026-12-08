@@ -398,6 +398,84 @@ def test_the_template_draws_selected_icons_and_the_filters_open():
     assert 'name="stage"' in html and "Every stage (1)" in html
 
 
+def test_each_row_s_decisions_are_complete_server_drawn_forms():
+    """Each row's decisions are a hidden form of its own (AUTO-R-016,
+    #2780): the row's item, version and request key, an optional note, and
+    a submitter per decision the shared dialog records (the undo as Back to
+    review, Edit left to its own form, which holds its decision too); Add
+    holds decide=add and its key, and the bulk form its decisions as an
+    empty choice. A decision that stands marks the notice line saved."""
+    from django.template.loader import render_to_string
+
+    table = paginate(rows(), {"size": "25"}, carry=[("stage", "all")])
+    built = made(shown=table.rows)
+    first, ready, entered = built.rows
+    assert [item["decide"] for item in first["decisions"]] == ["accept", "ignore"]
+    assert first["decisions"][0]["label"] == "Accept Phone for Member 0"
+    assert [item["decide"] for item in ready["decisions"]] == ["back_to_review"]
+    assert first["decide_form"] == "census-decide-0"
+    assert f"request_key={first['post_key']}" in first["icons"][0]["post"]
+    assert first["entered_key"] == first["post_key"]
+    html = render_to_string(
+        "stewardship/components/review-worklist.html",
+        {
+            "worklist": built,
+            "table": table,
+            "csrf_token": "x",
+            "notice": record_notice("Phone for Member 0 accepted."),
+        },
+    )
+    own = html.split('<form id="census-decide-0"')[1].split("</form>")[0]
+    assert own.lstrip().startswith('method="post" action="/review" hidden')
+    for field in (
+        'name="item" value="0"',
+        'name="version" value="3"',
+        f'name="request_key" value="{first["post_key"]}"',
+        'name="note"',
+        'name="decide" value="accept"',
+        'name="decide" value="ignore"',
+    ):
+        assert field in own, field
+    assert 'value="edit"' not in own
+    edit = html.split('<form id="census-edit-0"')[1].split("</form>")[0]
+    assert 'name="decide" value="edit"' in edit and 'name="item" value="0"' in edit
+    bulk = html.split('<form id="census-bulk"')[1].split("</form>")[0]
+    assert '<select id="census-bulk-choice" name="bulk"><option value="">' in bulk
+    assert 'data-pk-outcome="saved"' in html
+
+
+def record_notice(text):
+    """A notice as ``record`` returns it for a decision that stands."""
+
+    class Service:
+        """A stream's decisions that recorded."""
+
+        def decide(self, principal, decision):
+            """The service's own notice."""
+            return text
+
+    return record(Service(), "staff", WorklistDecision(Action.ACCEPT, {}, "", None))
+
+
+def test_a_remark_s_own_form_holds_its_own_key():
+    """A row that may make its Entered by hand mark again (``remark``) keeps
+    that icon's own request key, which its Entered by hand form holds."""
+    remark = worklist.Remark(
+        "entered_box", "Correct {name}", "Correct {name}?", "corrected.", ""
+    )
+    shown = [
+        dict(
+            rows()[2],
+            entered_template="x.html",
+            remark=remark,
+            by_hand=True,
+        )
+    ]
+    [row] = made(shown=shown).rows
+    [own] = [icon for icon in row["icons"] if icon.get("remark")]
+    assert row["entered_key"] == own["key"] != row["post_key"]
+
+
 def test_a_silent_action_hides_its_note():
     """``silent`` actions record no note (a Ministry roster tick, R39 finding
     2): their row icons and bulk button carry the ``no_note`` choice, which
@@ -585,9 +663,12 @@ def test_record_words_a_race_as_the_notice():
 
     decision = WorklistDecision(Action.ACCEPT, {"1": 1}, "", UUID(KEY))
     assert record(Service(), "staff", decision) == "Done."
-    assert record(Service(StaleDecision("Phone for Pat")), "staff", decision) == (
-        "Phone for Pat: not recorded, changed by someone else."
-    )
+    # A decision that stands is marked saved for pk-admin (AUTO-R-018,
+    # #2780); a race's notice is not.
+    assert record(Service(), "staff", decision).saved
+    stale = record(Service(StaleDecision("Phone for Pat")), "staff", decision)
+    assert stale == "Phone for Pat: not recorded, changed by someone else."
+    assert not getattr(stale, "saved", False)
     assert record(Service(StaleDecision()), "staff", decision) == (
         "A chosen item: not recorded, changed by someone else."
     )

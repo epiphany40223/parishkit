@@ -412,7 +412,15 @@ def test_post_filter_applies_in_place_with_csrf(page, component_origin):
         page.get_by_role("status").filter(has_text="Showing"),
         "Showing 1–1 of 1 · Page 1 of 1",
     )
-    visible(page.locator("#table").get_by_text("Family 00"))
+    visible(page.locator("#table tbody").get_by_text("Family 00"))
+    # The row's own decision form (review-worklist-row-posts.html, #2780)
+    # names the Family in its submitters but is drawn hidden, after the
+    # table, so a reader, a screen reader or find-in-page sees only the row.
+    assert page.locator("#table").get_by_text("Family 00").count() > 1
+    assert (
+        page.locator("#table").get_by_text("Family 00").filter(visible=True).count()
+        == 1
+    )
     assert page.locator("#table tbody tr").count() == 1
     export = page.locator("#table-export input[type=hidden][name=needed]")
     assert export.input_value() == "yes"
@@ -518,7 +526,7 @@ def test_repeated_filter_submission_sends_one_request(page, component_origin):
             url=component_origin + "/information-to-handle", method="GET"
         )
     )
-    visible(page.locator("#table").get_by_text("Family 00"))
+    visible(page.locator("#table tbody").get_by_text("Family 00"))
     # The button is released once the request settles.
     eventually(
         page,
