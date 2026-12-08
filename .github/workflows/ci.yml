@@ -777,9 +777,14 @@ jobs:
     needs: validate
     if: ${{ needs.validate.outputs.operational != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
     runs-on: ubuntu-latest
-    # One runner for all four provider modes (#627): about 18 minutes, still
-    # under the PostgreSQL and browser jobs, and one fewer runner slot, so
-    # two overlapping full runs fit within the 20-job plan limit.
+    # One runner for all four provider modes (#627), so the job takes one
+    # slot of the 20-job pool. Its eight scenarios ran one after another for
+    # about 23.5 of the job's 25 minutes (December 2026); they now run in two
+    # concurrent lanes (#2845), estimated at 15-19 minutes for the job until
+    # CI measures it, which also gives back runner-minutes. A four-job
+    # matrix by provider mode would be faster once started but costs three
+    # more slots and setups, while on 2026-12-07 PR jobs waited up to two
+    # and a half hours for a slot.
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -799,17 +804,54 @@ jobs:
       - name: Validate isolated development and production scenarios
         env:
           PARISHKIT_RUN_RUNTIME_TESTS: "1"
-          PROVIDER_MODES: configured initial complete abort
+          # pytest's mode-production case ids, in two lanes that run at once
+          # (#2845), balanced by measured call times: about 13 and 12
+          # minutes run alone. complete-True is the slowest by far (backup
+          # and restore, #305). test_database_gate.py checks that the lanes
+          # together are exactly what pytest collects.
+          LANE_1: complete-True configured-False initial-False abort-True
+          LANE_2: complete-False configured-True initial-True abort-False
+          # Every scenario's Compose networks have fixed subnets, and Docker
+          # refuses overlapping ones, so lane 2 names its own BACKEND PROXY
+          # OFFLINE set (test_operational_compose.NETWORKS_VARIABLE), outside
+          # Docker's default pools. Lane 1 keeps the Production defaults.
+          LANE_2_NETWORKS: 10.211.0.0/24 10.212.0.0/24 10.213.0.0/24
         # Reuse installation/image bootstrap, never mutable runtime state.
-        # Each test owns a fresh UUID Compose project, credentials and volume.
+        # Each test owns a fresh UUID Compose project, credentials, volume
+        # and ephemeral host ports; with their own subnets, the lanes share
+        # only the image.
         run: |
-          cases=()
-          for mode in $PROVIDER_MODES; do
-            for production in False True; do
-              cases+=("tests/stewardship/test_operational_compose.py::test_complete_foundation_bootstrap_and_online_exclusion[$mode-$production]")
-            done
-          done
-          python -m pytest "${cases[@]}" --require-no-skips --ci-progress --durations=10 -q
+          test_id=tests/stewardship/test_operational_compose.py::test_complete_foundation_bootstrap_and_online_exclusion
+          lane() {
+            # Run one lane's cases (NAME CASES NETWORKS) in its own pytest
+            # and temporary directory, each output line prefixed with the
+            # lane's name as it comes; return pytest's status.
+            local name=$1 case status=0 started=$SECONDS
+            local cases=()
+            for case in $2; do cases+=("${test_id}[$case]"); done
+            # An empty list would make pytest run the whole tests tree.
+            if test "${#cases[@]}" -eq 0; then
+              echo "[$name] no cases: refusing to run pytest"
+              return 1
+            fi
+            echo "[$name] START $2"
+            set -o pipefail
+            PARISHKIT_OPERATIONAL_NETWORKS=$3 python -m pytest "${cases[@]}" \
+              -p no:cacheprovider --basetemp "${RUNNER_TEMP:?}/operational-$name" \
+              --require-no-skips --ci-progress --durations=10 -q 2>&1 |
+              sed -u "s/^/[$name] /" || status=$?
+            echo "[$name] END exit $status after $((SECONDS - started))s"
+            return "$status"
+          }
+          lane lane-1 "$LANE_1" "" &
+          first=$!
+          lane lane-2 "$LANE_2" "$LANE_2_NETWORKS" &
+          second=$!
+          # Wait for both, so one lane's failure never orphans the other.
+          status=0
+          wait "$first" || status=1
+          wait "$second" || status=1
+          exit "$status"
       - name: Prove the backup profile has no route out (egress probe)
         # #235's contract evidence: the backup worker's probe from its
         # rendered internal network on this runner's Docker Engine, with

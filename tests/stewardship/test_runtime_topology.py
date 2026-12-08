@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import replace
+from ipaddress import ip_network
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ from parishkit.stewardship.runtime_ingress import (
     TOO_LARGE_PAGE,
     render_caddy,
 )
-from parishkit.stewardship.runtime_network import OFFLINE_PROFILES
+from parishkit.stewardship.runtime_network import OFFLINE_PROFILES, RuntimeNetwork
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 from parishkit.stewardship.runtime_topology import (
     CADDY_IMAGE,
@@ -77,6 +78,35 @@ def test_operational_fixture_does_not_mount_host_temporary_paths(tmp_path, produ
         loaded = load_deployment(document, environ={})
         assert loaded.paths.root == container_root
         assert str(staging) not in document.read_text()
+
+
+def test_operational_fixture_takes_a_lane_s_own_networks(tmp_path, monkeypatch):
+    """A CI lane's own subnets replace the defaults, so lanes never overlap.
+
+    Docker refuses overlapping subnets, and CI runs two scenarios at once on
+    one daemon (#2845). Unset, the fixture keeps the Production defaults.
+    """
+    from .test_operational_compose import NETWORKS_VARIABLE, seed_runtime
+
+    monkeypatch.delenv(NETWORKS_VARIABLE, raising=False)
+    configuration, _ = seed_runtime(tmp_path / "default")
+    assert configuration.runtime_network == RuntimeNetwork()
+    monkeypatch.setenv(NETWORKS_VARIABLE, "10.211.0.0/24 10.212.0.0/24 10.213.0.0/24")
+    configuration, compose = seed_runtime(tmp_path / "lane", production=True)
+    assert configuration.runtime_network == RuntimeNetwork(
+        backend="10.211.0.0/24", proxy="10.212.0.0/24", offline="10.213.0.0/24"
+    )
+    subnets = {
+        config["subnet"]
+        for network in compose["networks"].values()
+        for config in network.get("ipam", {}).get("config", [])
+    }
+    assert {"10.211.0.0/24", "10.212.0.0/24"} <= subnets
+    # Every fixed subnet, the one-shot /28s included, is the lane's own.
+    own = [ip_network(f"10.{second}.0.0/24") for second in (211, 212, 213)]
+    assert all(
+        any(ip_network(subnet).subnet_of(block) for block in own) for subnet in subnets
+    )
 
 
 @pytest.mark.parametrize("production", [False, True])
