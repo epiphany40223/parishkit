@@ -198,6 +198,33 @@ def eventually(page, expression, expected=True, *, arg=None, timeout=30000):
         page.wait_for_timeout(50)
 
 
+# True once every stylesheet the document links has loaded: a link's
+# ``sheet`` stays null until its file has arrived and been parsed. A page
+# that links no stylesheet never counts as styled, so a page whose sheets
+# move inline fails loudly here instead of passing without protection.
+STYLED = (
+    "() => { const links = [...document.querySelectorAll("
+    "'link[rel=\"stylesheet\"]')]; return links.length > 0"
+    " && links.every((link) => link.sheet !== null); }"
+)
+
+
+def styled(page, *, timeout=30000):
+    """Wait until every stylesheet the page links has loaded (#2884).
+
+    ``DOMContentLoaded`` does not wait for stylesheets on a page without a
+    deferred script (such as the Family denial page), so a test that opens a
+    page with ``wait_until="domcontentloaded"`` and measures where things
+    sit can measure the unstyled page. ``wait_until="load"`` is no answer
+    when the test holds a request, such as an image, which keeps ``load``
+    from firing. Reading a position afterwards lays the page out with the
+    loaded sheets. A stylesheet that fails to load (a 404 or network error)
+    is not handled specially: its ``sheet`` stays null and the wait runs
+    out at ``timeout``.
+    """
+    eventually(page, STYLED, timeout=timeout)
+
+
 # True once the scroll position is the same at two consecutive frames.
 SCROLL_STEADY = (
     "new Promise((done) => requestAnimationFrame(() => {"
