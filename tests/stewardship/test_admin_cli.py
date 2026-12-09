@@ -316,8 +316,6 @@ def test_the_preamble_is_read_once_and_nothing_after_it():
         # A bare LookupError or KeyError is a bug, never "not available".
         (LookupError("bug"), True, False, "internal"),
         (KeyError("bug"), True, False, "internal"),
-        (admin_cli.WatchTimeout(None), True, False, "watch_timeout"),
-        (admin_cli.WatchInterrupted(None), True, False, "watch_interrupted"),
     ],
 )
 def test_exceptions_map_to_codes_in_the_specified_order(
@@ -390,11 +388,20 @@ def test_a_guard_refusal_is_a_denial_not_an_outage():
 
 
 def test_every_code_has_a_message_and_an_exit():
-    """The closed vocabulary of the specification's exit table."""
+    """The closed vocabulary of the specification's exit table.
+
+    Exits 4 (confirmation not given) and 7 (a watch stopped) are the
+    generic verbs' alone, from the shared package, since #2780 retired the
+    per-page commands' prompt and ``--watch``.
+    """
     assert set(admin_cli.MESSAGES) == set(admin_cli.EXIT_CODES)
-    assert {admin_cli.EXIT_CODES[code] for code in admin_cli.EXIT_CODES} == set(
-        range(1, 8)
-    )
+    assert {admin_cli.EXIT_CODES[code] for code in admin_cli.EXIT_CODES} == {
+        1,
+        2,
+        3,
+        5,
+        6,
+    }
 
 
 def test_cli_hands_admin_to_its_own_parser(monkeypatch):

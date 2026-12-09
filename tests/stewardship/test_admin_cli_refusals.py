@@ -335,22 +335,12 @@ def test_not_available_is_an_info_refusal(monkeypatch, written):
     assert record.level == "INFO"
 
 
-@pytest.mark.parametrize(
-    "error,code,exit_code",
-    [
-        (RuntimeError(PRIVATE), "internal", 3),
-        (admin_cli.ConfirmationRequired(), "confirmation_required", 4),
-    ],
-    ids=["internal", "confirmation"],
-)
-def test_other_exits_are_not_refusals_of_input(
-    monkeypatch, caplog, written, error, code, exit_code
-):
-    """An unexpected error or a declined confirmation records no refusal."""
+def test_other_exits_are_not_refusals_of_input(monkeypatch, caplog, written):
+    """An unexpected error records no refusal."""
     monkeypatch.setattr(admin_cli, "write_failure", lambda context: None)
     with caplog.at_level(logging.INFO):
-        result, document = run_refused(monkeypatch, error)
-    assert (result, document["error"]["code"]) == (exit_code, code)
+        result, document = run_refused(monkeypatch, RuntimeError(PRIVATE))
+    assert (result, document["error"]["code"]) == (3, "internal")
     assert written == [] and refusal_lines(caplog) == []
 
 

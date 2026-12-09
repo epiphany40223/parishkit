@@ -23,17 +23,9 @@ Every command:
 - prints exactly one JSON document (``pk-admin/1``) to standard output, and
   writes warnings and structured logs to standard error;
 - exits with the specification's codes (0 done, 1 refused, 2 usage or
-  admission, 3 unavailable, 4 confirmation not given, 5 no usable session or
-  pairing not finished, 6 outcome unknown, 7 a watch stopped before its
-  read finished: ``watch_timeout`` at ``--timeout``, ``watch_interrupted``
-  on SIGINT).
-
-With ``--watch SECONDS``, a progress read prints one document per poll
-(newline-delimited JSON, ``final`` false until the last) and stops at a
-terminal state (exit 0), at ``--timeout`` or SIGINT (exit 7, with the last
-state), when the session ends (exit 5) or on an outage (exit 3). Through the
-host wrapper, Ctrl-C ends only the client: ``docker exec`` forwards no
-signal, so the watch in the container runs on (#598).
+  admission, 3 unavailable, 5 no usable session or pairing not finished,
+  6 outcome unknown). The generic verbs add their own (4 confirmation not
+  given, 7 a watch stopped), from the shared package.
 
 The session commands (``login start``, ``login wait``, ``logout``,
 ``whoami``, ``sessions`` and ``commands``) came first (PR 2). Every
@@ -65,14 +57,9 @@ PREAMBLE_TAG = "pk-admin-session/1"
 PREAMBLE_LIMIT = 256
 POLL_SECONDS = 2
 PAIRING_WAIT_SECONDS = 600
-# --watch: seconds between polls (the specification's minimum is two; at
-# most five minutes, so a poll always lands well inside the command
-# session's 60-minute idle limit), the default and maximum time a watch
-# runs (the progress page's three-hour give-up limit), and how often a
-# watch records activity on its command session.
-WATCH_MINIMUM = 2
-WATCH_MAXIMUM = 300
-WATCH_TIMEOUT = 3 * 60 * 60
+# How often a generic ``get --watch`` records activity on its command
+# session (``admin_automation.watch_wait``), so the session's 60-minute
+# idle limit holds.
 HEARTBEAT_SECONDS = 60
 
 
@@ -82,33 +69,6 @@ class UsageError(Exception):
 
 class CredentialMismatch(ConfigError):
     """A keyring this process loaded differs from the running web's (exit 2)."""
-
-
-class WatchTimeout(Exception):
-    """A ``--watch`` reached its ``--timeout`` before a terminal state (exit 7)."""
-
-    code = "watch_timeout"
-
-    def __init__(self, model):
-        """Keep the last read (None before the first), which the document shows."""
-        super().__init__("The watch stopped.")
-        self.model = model
-
-
-class WatchInterrupted(WatchTimeout):
-    """SIGINT stopped a ``--watch`` before a terminal state (exit 7).
-
-    Run in the container directly, Ctrl-C delivers it; through the host
-    wrapper it does not, since ``docker exec`` forwards no signal (#598).
-    """
-
-    code = "watch_interrupted"
-
-
-class ConfirmationRequired(Exception):
-    """The confirmation was not given at the prompt; nothing changed (exit 4)."""
-
-    code = "confirmation_required"
 
 
 class PairingNotFinished(Exception):
@@ -135,26 +95,20 @@ MESSAGES = {
     "unavailable": "A service is temporarily unavailable; nothing changed. Retry.",
     "busy": "Offline maintenance is in progress; nothing changed. Retry.",
     "internal": "An unexpected error stopped the read; retry once, then report it.",
-    "confirmation_required": "The confirmation was not given; nothing changed.",
     "session_missing": "No automation session has this secret; pair again.",
     "session_ended": "This automation session has ended; pair again.",
     "pairing_pending": "The pairing is not approved yet; run login wait again.",
     "pairing_expired": "The pairing expired before it was approved; start again.",
     "outcome_unknown": "The outcome is unknown; read the status before retrying.",
-    "partial": "The command was done in part; read the status before retrying.",
-    "watch_timeout": "The watch timed out; the last state is shown.",
-    "watch_interrupted": "The watch was stopped; the last state is shown.",
 }
 EXIT_CODES = {
     **dict.fromkeys(("denied", "invalid", "stale_version", "not_available"), 1),
     **dict.fromkeys(("usage", "configuration", "credential_mismatch"), 2),
     **dict.fromkeys(("unavailable", "busy", "internal"), 3),
-    "confirmation_required": 4,
     **dict.fromkeys(
         ("session_missing", "session_ended", "pairing_pending", "pairing_expired"), 5
     ),
-    **dict.fromkeys(("outcome_unknown", "partial"), 6),
-    **dict.fromkeys(("watch_timeout", "watch_interrupted"), 7),
+    "outcome_unknown": 6,
 }
 
 
@@ -189,15 +143,8 @@ class CommandSpec:
     # reported with the automation_fresh_gate event and notice. The name is
     # historical: no sign-in age is checked any more (#1547).
     fresh_gated: bool = False
-    prompts: bool = False
     request_key: bool = False
     expected_version: bool = False
-    # Whether --watch repeats this read until it reaches a terminal state.
-    watch: bool = False
-    # For a watch: the parsed argument naming the one record it follows (a
-    # UUID), logged with a watch timeout (#807); None when it follows no
-    # single record.
-    watch_subject: str | None = None
     # The audit event a state-changing command records: by default its own
     # admin_cmd_<area>_<verb> type; the session commands record the session
     # events instead, and pairing records none until approval.
@@ -236,7 +183,7 @@ def iso(value):
 def read_preamble(stream):
     """Read exactly the first line of standard input and parse it.
 
-    Nothing after it is read here; later prompts and inputs read the same
+    Nothing after it is read here; the generic verbs' inputs read the same
     stream. A malformed line is a usage error that names no part of it.
     """
     from .accounts.automation_tokens import SECRET_PATTERN, valid_digest
@@ -673,48 +620,6 @@ def commands(args, preamble, runtime, context):
     return {"commands": catalog()}
 
 
-# The answer read at a prompt: one line of at most this many bytes.
-ANSWER_LIMIT = 256
-
-
-def confirm(context, summary, *, typed="yes"):
-    """Ask for the confirmation the page asks for, or take ``--yes``.
-
-    ``summary`` is the preview's lines (campaign, counts, what cannot be
-    undone), written to standard error with the question; never secrets or
-    Family data. The answer is one line read from standard input after the
-    preamble; anything but ``typed`` (``yes``, or the page's typed value such
-    as ``Production``), or end of input, raises ``ConfirmationRequired``
-    (exit 4) and nothing changes. ``--yes`` answers it, as a person typing
-    the value would. The structured log records which (``confirmation``:
-    ``prompt`` or ``yes``); the audit trail does not. Call it before the
-    action's transaction opens: no lock may be held while a person reads
-    the summary and types. Through the host
-    wrapper, a command's answer comes from a terminal only: without one its
-    input ends after the preamble and the prompt fails at once.
-    """
-    from .observability import Event, emit
-
-    stderr = context["stderr"]
-    if context["yes"]:
-        emit(Event.TASK_STARTED, confirmation="yes")
-        return
-    for line in summary:
-        print(line, file=stderr)
-    print(f"Type {typed} to continue: ", end="", file=stderr, flush=True)
-    raw = context["stdin"].readline(ANSWER_LIMIT + 1)
-    try:
-        # Only the line ending and surrounding ASCII spaces are trimmed; the
-        # value is then compared exactly.
-        answer = raw.decode("utf-8").rstrip("\r\n").strip(" ")
-    except UnicodeDecodeError:
-        answer = None
-    if len(raw) > ANSWER_LIMIT or answer != typed:
-        print("", file=stderr)
-        raise ConfirmationRequired("The confirmation was not given.")
-    emit(Event.TASK_STARTED, confirmation="prompt")
-
-
 def _pairing_options(parser):
     """Options of ``login start``; the wrapper passes the same ones."""
     parser.add_argument("--name", required=True, help="the session file's name")
@@ -875,12 +780,6 @@ def build_parser():
         )
         for add in spec.options:
             add(command)
-        if spec.prompts:
-            command.add_argument(
-                "--yes",
-                action="store_true",
-                help="answer the confirmation prompt (required with a - input)",
-            )
     return parser
 
 
@@ -923,7 +822,7 @@ def catalog():
                 "scope": spec.scope,
                 "changes_state": spec.changes_state,
                 "fresh_gated": spec.fresh_gated,
-                "prompts": spec.prompts,
+                "prompts": False,
                 "request_key": spec.request_key,
                 "expected_version": spec.expected_version,
                 "audit_event": command_event_type(spec.name)
@@ -931,7 +830,7 @@ def catalog():
                 else (None if spec.audit_event == "default" else spec.audit_event),
                 "options": options,
                 "arguments": arguments,
-                "watch": spec.watch,
+                "watch": False,
                 "result_fields": list(spec.result_fields),
                 "pr": spec.pr,
             }
@@ -980,8 +879,6 @@ def classify(error, *, admitted_process, changed, committed=False):
 
     if committed and not isinstance(error, (SessionUnusable, PairingNotFinished)):
         return "outcome_unknown"
-    if isinstance(error, (WatchTimeout, ConfirmationRequired)):
-        return error.code
     if getattr(error, "command_code", None) in COMMAND_CODES:
         # A page's refusal a command marked with its code and reason (a
         # delivery resolution's ``stale_version``).
@@ -1315,15 +1212,7 @@ def run(args, *, stdin, stdout, stderr):
             )
             print(json.dumps(output, sort_keys=True), file=stdout, flush=True)
 
-        # "audit": only the first read of a --watch records the page's view.
-        context = {
-            "final": True,
-            "audit": True,
-            "stdin": stdin,
-            "stdout": stdout,
-            "stderr": stderr,
-            "yes": bool(getattr(args, "yes", False)),
-        }
+        context = {"final": True, "stdin": stdin, "stdout": stdout, "stderr": stderr}
         admitted_process = False
         caller = None
         try:
@@ -1348,10 +1237,7 @@ def run(args, *, stdin, stdout, stderr):
                         context["caller"] = caller
                         context["session"] = caller.automation_session
                     try:
-                        if getattr(args, "watch", None) is not None:
-                            result = watch(spec, args, preamble, runtime, context, emit)
-                        else:
-                            result = spec.handler(args, preamble, runtime, context)
+                        result = spec.handler(args, preamble, runtime, context)
                     finally:
                         if caller is not None:
                             from .accounts.automation_sessions import (
@@ -1424,67 +1310,8 @@ def run(args, *, stdin, stdout, stderr):
                 # acted, so the operator can read it (its status page) or
                 # repeat with it (--request-key).
                 output["error"]["request_id"] = context["request_id"]
-            if isinstance(error, WatchTimeout) and error.model is not None:
-                # The last state read, as the specification asks.
-                output["result"] = error.model.to_document()
             print(json.dumps(output, sort_keys=True), file=stdout, flush=True)
             return EXIT_CODES[code]
-
-
-def watch(spec, args, preamble, runtime, context, emit):
-    """Repeat a passive read every ``--watch`` seconds until it is terminal.
-
-    Each poll admits the command again through its command session, so a
-    session that ended, expired or changed role stops the watch (exit 5).
-    Only the first read records the page's view event. Every document but
-    the last is printed here with ``final`` false; the caller prints the
-    last one. The database connection is closed between polls, and the
-    command session gets a heartbeat at most once a minute so its idle limit
-    holds. Past ``--timeout`` the watch logs what it waited for, the limit
-    and the elapsed time, and stops with ``watch_timeout`` (exit 7) and the
-    last state; SIGINT stops it the same way with ``watch_interrupted``.
-    """
-    from django.db import connection
-
-    from .accounts.automation_sessions import heartbeat
-    from .observability import Event
-    from .observability import emit as log
-
-    started = beat = time.monotonic()
-    model = None
-    try:
-        while True:
-            model = spec.handler(args, preamble, runtime, context)
-            context["audit"] = False
-            if model.terminal:
-                return model
-            elapsed = time.monotonic() - started
-            if elapsed >= args.timeout:
-                log(
-                    Event.TASK_TIMED_OUT,
-                    level=logging.WARNING,
-                    timeout="automation_watch",
-                    limit_seconds=int(args.timeout),
-                    elapsed_seconds=int(elapsed),
-                    # Which command, and which record, the watch followed.
-                    watched_command=spec.name,
-                    subject_id=(
-                        getattr(args, spec.watch_subject)
-                        if spec.watch_subject
-                        else None
-                    ),
-                )
-                raise WatchTimeout(model)
-            emit(model, final=False)
-            connection.close()
-            time.sleep(min(args.watch, max(0.0, args.timeout - elapsed)))
-            if time.monotonic() - beat >= HEARTBEAT_SECONDS:
-                heartbeat(context["caller"].portal_session)
-                beat = time.monotonic()
-    except KeyboardInterrupt:
-        # SIGINT ends a watch like a timeout: a final document with the last
-        # state, no traceback; the command session is still closed.
-        raise WatchInterrupted(model) from None
 
 
 def admit_session(spec, preamble, runtime, stderr, context):
@@ -1558,30 +1385,6 @@ def main(argv=None, *, stdin=None, stdout=None, stderr=None):
             raise UsageError("A command is required.")
         if args.command_name == "login wait" and not 1 <= args.timeout <= 600:
             raise UsageError("The timeout is 1 to 600 seconds.")
-        if hasattr(args, "watch"):
-            # --timeout belongs to --watch; alone it would silently do nothing.
-            if args.watch is None:
-                if args.timeout is not None:
-                    raise UsageError("--timeout needs --watch.")
-            else:
-                if args.timeout is None:
-                    args.timeout = WATCH_TIMEOUT
-                if not (
-                    WATCH_MINIMUM <= args.watch <= WATCH_MAXIMUM
-                    and 1 <= args.timeout <= WATCH_TIMEOUT
-                ):
-                    raise UsageError("The watch interval or timeout is out of range.")
-        spec = BY_NAME[args.command_name]
-        if (
-            spec.prompts
-            and not args.yes
-            and any(
-                value == "-" or (isinstance(value, list) and "-" in value)
-                for value in vars(args).values()
-            )
-        ):
-            # Standard input cannot carry both the input and the answer.
-            raise UsageError("A prompting command reading - needs --yes.")
     except UsageError as error:
         # The refusal's line comes first; its document names no command,
         # and neither does the line (#1403).

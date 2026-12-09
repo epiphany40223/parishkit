@@ -112,12 +112,10 @@
 # script's background job: the wrapper could not then stop what it starts.
 #
 # Standard input is forwarded to the command after the preamble only when
-# the command line has a `-` input; a command that prompts gets exactly one
-# answer line typed at the terminal (at most 256 bytes). Otherwise input
-# ends after the preamble, so a run never waits on a terminal nobody is
-# typing into, a prompt without a terminal fails at once, and the wrapper
-# never waits for more typing once the command has finished. The commands
-# in PROMPTING below are the ones that read a terminal's answer.
+# the command line has a `-` input. Otherwise input ends after the
+# preamble, so a run never waits on a terminal nobody is typing into, and
+# the wrapper never waits for more typing once the command has finished.
+# No command prompts: a form that needs a confirmation takes `post --yes`.
 
 # Never trace: the session secret passes through this shell's variables.
 set +x
@@ -1077,16 +1075,6 @@ if [ "$documents" = errors ]; then
     }
 fi
 
-# Commands that prompt for a confirmation, each its full name with the words
-# joined by `_` (for example "census_update-confirm", before #2780 retired
-# it), separated by spaces. They read their answer from a terminal after the
-# preamble. The wrapper matches a command's first two or three words, so a
-# read command sharing a prompting one's first word only never matches.
-# Every catalog command with `prompts` is listed, except one that accepts
-# only `--yes` (YES_ONLY in tests/stewardship/test_pk_admin.py, which checks
-# this list). None is left since #2780: the generic `post` takes `--yes`.
-PROMPTING=""
-
 # The retired per-page commands' key options (#2779): only the generic
 # interface's --secret takes a key now (read above).
 for argument in "$@"; do
@@ -1103,16 +1091,6 @@ if [ -n "$key_source" ]; then
     # shellcheck disable=SC3045
     ulimit -c 0 2>/dev/null || :
 fi
-# Whether the command prompts: its first two or three words, joined by `_`,
-# are in PROMPTING.
-prompts() {
-    for command in $PROMPTING; do
-        if [ "$command" = "$1${2:+_$2}" ] || [ "$command" = "$1${2:+_$2}${3:+_$3}" ]; then
-            return 0
-        fi
-    done
-    return 1
-}
 key_tag=""
 key_limit=""
 key_noun=""
@@ -1180,9 +1158,8 @@ if [ "$key_source" = file ]; then
     fi
 fi
 
-# Forward this standard input after the preamble only for a `-` input; a
-# prompting command run from a terminal gets one answer line (see the
-# header).
+# Forward this standard input after the preamble only for a `-` input (see
+# the header).
 forward=no
 for argument in "$@"; do
     if [ "$argument" = - ]; then
@@ -1193,10 +1170,6 @@ if [ "$generic" = yes ]; then
     # A generic command names its frames `-` too (--from -, --out -); only
     # a NAME=- input is forwarded.
     forward=$generic_forward
-fi
-prompt=no
-if [ -t 0 ] && prompts "$@"; then
-    prompt=yes
 fi
 
 # A watch (`--watch SECONDS` or `--watch=SECONDS`, the number optionally
@@ -1312,7 +1285,7 @@ fi
         # summary in English.
         printf '\n'
         if [ -n "$tty_state" ] && [ -e "$work/key-read" ]; then
-            # Echo back on for the prompt's answer.
+            # Echo back on once the key is read.
             stty "$tty_state" <&4 2>/dev/null || :
             printf '\n' >&5
         fi
@@ -1326,14 +1299,6 @@ fi
     done <"$work/uploads"
     if [ "$forward" = yes ]; then
         cat <&4
-    elif [ "$prompt" = yes ] && [ ! -e "$work/key-long" ]; then
-        # One answer line, at most 256 bytes, sent after the preamble while
-        # the command waits at its prompt; nothing else is read (nor after
-        # a key over the limit, which the command refuses: the rest of the
-        # paste is no answer).
-        if IFS= read -r answer <&4 && [ "${#answer}" -le 256 ]; then
-            printf '%s\n' "$answer"
-        fi
     fi
     # Standard error is quiet (descriptor 5 is the real one): a shell
     # reports a stopped pipeline ("Terminated"), and head a terminal it can
