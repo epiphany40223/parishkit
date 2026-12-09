@@ -392,7 +392,32 @@ jobs:
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
 
       - name: Sync host tests, process tests included
-        run: python -m pytest tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --junitxml=test-results/sync-process.xml
+        # bash, said here as well as in the job's defaults: $SECONDS is
+        # bash's, and another shell would make elapsed 0 and drop the error.
+        shell: bash
+        env:
+          # Seconds: well below the job's limit, at which GitHub cancels the
+          # job and keeps no log of the step (#2912's run, 2026-12-09).
+          LIMIT: "600"
+        # At the limit pytest gets an INT (a Ctrl-C), so it prints the test
+        # it was in, with its traceback, and writes the results of the tests
+        # that had ended; 60 seconds later, if it has not ended, it is
+        # killed. --durations=30 names the slowest, so time that adds up
+        # across many bounded waits shows too. No faulthandler_timeout: its
+        # watchdog thread would make pytest multi-threaded, and a test here
+        # forks from pytest (#2913).
+        run: |
+          status=0
+          start=$SECONDS
+          timeout --signal=INT --kill-after=60 "$LIMIT" python -m pytest tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml=test-results/sync-process.xml || status=$?
+          elapsed=$((SECONDS - start))
+          # timeout's own statuses: 124 at the limit, 137 when the kill came
+          # (no --preserve-status). Not elapsed against LIMIT: $SECONDS is
+          # whole seconds, so a stop at the limit can read 599.
+          if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+            echo "::error::Sync host tests stopped: limit ${LIMIT}s, elapsed ${elapsed}s (status $status)"
+          fi
+          exit "$status"
 
       - name: Check the process tests were collected
         run: grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
