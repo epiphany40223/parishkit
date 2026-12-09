@@ -431,8 +431,10 @@ configuration refusal. `pg_dump`'s own text is never logged, since it can
 name hosts, roles and paths. A dump still running after two hours is
 stopped: a `task_timed_out` line naming `backup_dump`, the limit and the
 elapsed time comes before the `backup_dump_failed` line, and the run exits
-`2`. That line is in the process log only, so keep the cron job's output,
-as below; the overdue alert also reports the missed backup. Keep the printed
+`2`. The same facts are kept as a `task_timed_out` entry in Admin's System
+logs (#2889), written best effort: keep the cron job's output, as below,
+for the case where the database could not take that entry too; the overdue
+alert also reports the missed backup. Keep the printed
 manifest digest off the host: the sealed files prove that they were not
 altered, not who made them, and the digest is how a restore proves it is
 restoring the set the deployment recorded. The database records it too

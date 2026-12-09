@@ -364,8 +364,8 @@ TIMEOUT_LIMITS = frozenset(
         # statement or lock limit (#1403, audit.refusals); process log only.
         "refusal_log_write",
         # The backup stopped pg_dump at its time limit (#2671 H6,
-        # backup.DUMP_SECONDS); process log only until its durable timeout
-        # kind is added by a forward migration.
+        # backup.DUMP_SECONDS): a durable timeout kind
+        # (audit.schemas.TIMEOUT_KINDS, frozen migration 0221, #2889).
         "backup_dump",
     }
 )

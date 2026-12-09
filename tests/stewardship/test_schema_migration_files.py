@@ -695,6 +695,9 @@ FROZEN = {
     "0220_generic_command_page.sql": (
         "a5c2bfb41de9156d79109a7202c5ec7053bc6a1e90c6d3dee4d0e8ad70c0ccf0"
     ),
+    "0221_backup_dump_timeout.sql": (
+        "7e9e2ae96871cce0dec176b105e9239b093f772b9f62970dcc1b3218b2e681b6"
+    ),
 }
 
 
