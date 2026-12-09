@@ -32,7 +32,10 @@
 .review-work-split-row { display: flex; flex-direction: column; gap: var(--s3); }
 .review-work-wizard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--accent-soft); }
 .review-work-wizard-text { flex: 1 1 16rem; display: flex; flex-direction: column; gap: var(--s2); }
-.review-work-kicker { display: block; color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+/* The halves' labels are sentence case like the family's other labels (the
+   facts' terms): no uppercase or extra letter-spacing (the Administrator,
+   2026-12-09, as on Home). */
+.review-work-kicker { display: block; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 .review-work-wizard .review-work-kicker { color: var(--accent-text); }
 .review-work-wizard-help, .review-work-wizard-off { color: var(--text-muted); font-size: var(--text-md); line-height: 1.45; }
 /* Two classes' weight: the family's p:last-child would take the margin. */

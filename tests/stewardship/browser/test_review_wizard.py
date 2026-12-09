@@ -392,6 +392,26 @@ def test_review_work_puts_one_at_a_time_beside_the_tables(
     assert page.evaluate(AXE) == []
 
 
+# Each Review work half's label as drawn: innerText applies text-transform,
+# so it reads the case a sighted reader sees.
+KICKERS = """() => [...document.querySelectorAll('.review-work-kicker')].map(el => {
+  const style = getComputedStyle(el);
+  return [el.innerText, style.textTransform, style.letterSpacing];
+})"""
+
+
+def test_my_review_works_halves_are_labelled_in_sentence_case(page, component_origin):
+    """My review work's One at a time and In bulk labels are sentence case,
+    with no uppercase or extra letter-spacing (the Administrator,
+    2026-12-09)."""
+    page.set_viewport_size({"width": 1280, "height": 768})
+    page.goto(component_origin + PATH)
+    assert page.evaluate(KICKERS) == [
+        ["One at a time", "none", "normal"],
+        ["In bulk", "none", "normal"],
+    ]
+
+
 @pytest.mark.parametrize("path", [HOME_PATH, PATH, GREYED_CARD_PATH])
 def test_review_work_stacks_one_at_a_time_on_a_phone(
     page, component_origin, axe_source, path
