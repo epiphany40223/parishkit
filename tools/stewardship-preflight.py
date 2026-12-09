@@ -199,7 +199,10 @@ def reset_signals() -> None:
     which then could not be stopped by it (PS-R-003). SIGPIPE and SIGXFSZ
     are left alone: Python ignores them for itself and Popen resets them in
     each child. SIGCHLD goes to its default whatever it was, so no child is
-    reaped behind this tool's back.
+    reaped behind this tool's back. The body is a twin of reset_signals() in
+    tools/stewardship-ops/release_evidence.py (both are standalone and
+    cannot share a module); tests/stewardship/test_release_evidence.py keeps
+    them equal.
     """
     signal.pthread_sigmask(signal.SIG_SETMASK, set())
     python_own = {signal.SIGPIPE, signal.SIGXFSZ}

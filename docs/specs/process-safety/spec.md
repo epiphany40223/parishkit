@@ -439,13 +439,8 @@ exceptions until they are fixed, not compliance.
   explicit list names the files that may run only isolated, so the files
   that may run on a developer's machine are every other test file that does
   not carry the `container_only` marker: a marked file missing from the
-  list, or one the gate cannot read, is left out, never run. Known gaps:
-  - The release-evidence tool,
-    [`tools/stewardship-ops/release_evidence.py`](../../../tools/stewardship-ops/release_evidence.py),
-    empties its signal mask, catches HUP, INT and TERM and sets CHLD to its
-    default, but leaves any other signal that was ignored at its start (such
-    as QUIT) ignored, so its children inherit it (PS-R-003;
-    [#2891](https://github.com/epiphany40223/parishkit/issues/2891)).
+  list, or one the gate cannot read, is left out, never run. No known
+  gaps.
 - **pk-cron-runner:** its
   [process teardown](../pk-cron-runner/spec.md#process-teardown-_terminate_process-_signal_handlers)
   (bounded job timeouts, TERM, a grace and KILL to the group before the
