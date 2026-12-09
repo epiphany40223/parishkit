@@ -9,6 +9,10 @@ from .conftest import NOW
 from .keyboard import tab_to_next
 from .waits import eventually, hidden, recorded, visible
 
+# A classic Admin page (admin-base.html, ui-v1.css) for the checks of
+# ui-v1.css's own components; Home is a converted page since #2757.
+CLASSIC_PAGE = "/logs"
+
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
@@ -530,10 +534,13 @@ HEADING_SIZES = """() => {
 
 
 def test_section_and_card_headings_take_the_heading_tokens(page, component_origin):
-    """Every section and card heading is drawn at its heading token (#732)."""
+    """Every section and card heading is drawn at its heading token (#732).
+
+    The tokens are ui-v1.css's, so a classic page carries the probe; a
+    converted page (Home since #2757) takes the family's sizes instead."""
     from parishkit.stewardship.web.design_tokens import HEADINGS
 
-    page.goto(component_origin + "/home")
+    page.goto(component_origin + CLASSIC_PAGE)
     sizes = page.evaluate(HEADING_SIZES)
     rem = sizes.pop("root")
     expected = {
@@ -559,7 +566,7 @@ def test_session_dialog_is_the_shared_dialog_card(page, component_origin):
     from ..test_classic_bridge import BLOCKS, block
 
     page.clock.install(time=NOW)
-    page.goto(component_origin + "/home")
+    page.goto(component_origin + CLASSIC_PAGE)
     page.clock.fast_forward(56 * 60 * 1000)
     dialog = page.locator("dialog.session-dialog")
     expect(dialog).to_be_visible()
@@ -572,6 +579,63 @@ def test_session_dialog_is_the_shared_dialog_card(page, component_origin):
     )
     assert abs(radius - float(block(BLOCKS["light"])["radius"][:-2])) <= 0.5
     assert abs(heading - float(HEADINGS["heading-2"][:-3]) * rem) <= 0.5
+
+
+# A converted page's inactivity warning in the family look: the panel's
+# corners, surface and text, and a section heading (#2757).
+CONVERTED_DIALOG = """(dialog) => {
+    const root = getComputedStyle(document.documentElement);
+    const probe = document.createElement('span');
+    document.body.append(probe);
+    const token = (name) => {
+        probe.style.color = `var(${name})`;
+        return getComputedStyle(probe).color;
+    };
+    const style = getComputedStyle(dialog);
+    const heading = getComputedStyle(dialog.querySelector('h2'));
+    const result = {
+        radius: parseFloat(style.borderTopLeftRadius),
+        radiusToken: parseFloat(root.getPropertyValue('--radius-lg')),
+        background: style.backgroundColor, surface: token('--surface'),
+        color: style.color, text: token('--text'),
+        countdown: getComputedStyle(
+            dialog.querySelector('.session-dialog-countdown')).color,
+        warning: token('--warning'),
+        error: getComputedStyle(dialog.querySelector('.session-dialog-error')).color,
+        danger: token('--danger'),
+        heading: parseFloat(heading.fontSize),
+        headingToken: parseFloat(root.getPropertyValue('--text-xl'))
+            * parseFloat(root.fontSize),
+    };
+    probe.remove();
+    return result;
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_converted_pages_session_dialog_is_the_family_dialog(
+    page, component_origin, scheme
+):
+    """On a converted page, which loads no ui-v1.css, the warning still has
+    an opaque surface, the family's text and status colours and corners, and
+    a section heading, in both schemes (session-v1.css's classic tokens are absent)."""
+    from playwright.sync_api import expect
+
+    page.emulate_media(color_scheme=scheme)
+    page.clock.install(time=NOW)
+    page.goto(component_origin + "/home")
+    page.clock.fast_forward(56 * 60 * 1000)
+    dialog = page.locator("dialog.session-dialog")
+    expect(dialog).to_be_visible()
+    found = dialog.evaluate(CONVERTED_DIALOG)
+    assert found["background"] == found["surface"] != "rgba(0, 0, 0, 0)", found
+    assert found["color"] == found["text"], found
+    # The countdown and the error line take the family's status colours,
+    # not session-v1.css's missing classic ones.
+    assert found["countdown"] == found["warning"], found
+    assert found["error"] == found["danger"], found
+    assert abs(found["radius"] - found["radiusToken"]) <= 0.5, found
+    assert abs(found["heading"] - found["headingToken"]) <= 0.5, found
 
 
 def test_admin_dialog_defers_to_activity_in_another_tab(page, component_origin):

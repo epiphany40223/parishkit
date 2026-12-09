@@ -201,16 +201,23 @@ def test_family_page_stays_light_in_the_dark_scheme(page, component_origin, path
     assert body.evaluate("el => getComputedStyle(el).color") == rgb(ink)
 
 
-def test_printed_admin_page_stays_light(page, component_origin):
-    """The dark scheme is for screens; a printed Admin page is light."""
+def printed_light(page):
+    """A printed page in the light scheme: its root's colour scheme and its
+    backdrop, which a classic page (the bridge's tokens) and a converted page
+    (the family's) both draw in white."""
+    return page.evaluate(
+        "getComputedStyle(document.documentElement).colorScheme"
+    ) == "light" and page_colour(page) == rgb(BRIDGED["page"])
+
+
+@pytest.mark.parametrize("path", ["/home", "/logs"])
+def test_printed_admin_page_stays_light(page, component_origin, path):
+    """The dark scheme is for screens; a printed Admin page is light, on
+    the converted base (Home, #2757) and the classic one alike."""
     page.emulate_media(color_scheme="dark", media="print")
-    page.goto(component_origin + "/home")
-    assert (
-        page.evaluate(
-            "getComputedStyle(document.documentElement).getPropertyValue('--page').trim()"
-        )
-        == BRIDGED["page"]
-    )
+    page.goto(component_origin + path)
+    visible(page.locator("main"))
+    assert printed_light(page)
 
 
 # Records, when the body element first appears, the scheme admin-gate-v1.js
@@ -357,14 +364,11 @@ def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
     visible(page.locator("main"))
     assert page_colour(page) == rgb(COLORS["page"])
     page.emulate_media(color_scheme="light", media="print")
-    page.goto(component_origin + "/home")
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
-    assert (
-        page.evaluate(
-            "getComputedStyle(document.documentElement).getPropertyValue('--page').trim()"
-        )
-        == BRIDGED["page"]
-    )
+    for path in ("/home", "/logs"):
+        page.goto(component_origin + path)
+        visible(page.locator("main"))
+        assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+        assert printed_light(page), path
 
 
 def test_refused_storage_keeps_the_choice_for_this_page_only(page, component_origin):

@@ -4377,7 +4377,9 @@ without scrolling.
   (its word, icon and colour): the error look when any counted problem is
   an error, else the warning look. A line that counts work waiting for
   someone's decision rather than a problem (notices to acknowledge, held
-  emails) is a plain notice, with no state word or icon. The lines sit
+  emails) is a plain notice, with no state word or icon (on a converted
+  page, the family's information notice:
+  [Home page](../admin-portal/spec.md#home-page)). The lines sit
   together in one compact row under the page heading, wrapping on a phone,
   and are left out when there is nothing to count. They are page-load
   state, not an in-place change, so they reserve no space.
@@ -4427,8 +4429,10 @@ without scrolling.
 
 **Why.** The Administrator, 2026-10-18, on Home: "This should be more of an
 overview dashboard (with links to more detailed information) rather than
-detailed information itself." **Shared code.** `components/link-cards.html`
-and `.link-cards` in `ui-v1.css`; `.home-alerts` for the count lines.
+detailed information itself." **Shared code.** `components/link-cards.html`,
+drawn by `.link-cards` in `ui-v1.css` on a classic page and in
+`stewardship-overview.css` on a converted one; `.home-alerts` (in
+`stewardship-overview.css`) for Home's count lines.
 **Precedent.** Admin Home
 ([#1673](https://github.com/epiphany40223/parishkit/issues/1673); see
 [Home page](../admin-portal/spec.md#home-page)).
