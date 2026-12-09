@@ -9,13 +9,23 @@ guard holds every test to that.
 """
 
 import contextlib
+import math
 import signal
 from dataclasses import dataclass, field
 
 import pytest
 
 from parishkit.sync.host import supervise
-from parishkit.sync.host.supervise import Call, Ended, Interrupted, Refused, Unfinished
+from parishkit.sync.host.supervise import (
+    BadAnswer,
+    Call,
+    Ended,
+    Interrupted,
+    NoTerminal,
+    Refused,
+    Unanswered,
+    Unfinished,
+)
 
 START = 1000.0
 ME = 100  # the tool's own PID and group
@@ -1191,3 +1201,213 @@ def test_a_programs_answer_is_its_status_and_what_its_end_said(
     assert supervise.status(result) == status
     assert supervise.said(result, "getent") == said
     assert supervise.program_answer(result, "getent") == (status, said)
+
+
+# An answer at the terminal (B-13, B-14, R-REF-15).
+
+WHAT = "the confirmation"
+FD = 7
+
+
+@dataclass
+class Keyboard(Fake):
+    """A fake terminal for an answer: ``typed`` holds each line a read
+    gives and when it is there to read, in order (None: nothing to read
+    after all, another reader took it); ``read_takes`` is how long each
+    read takes; ``not_ready`` and ``no_flush`` are what ``ready_input``
+    and ``flush_input`` raise."""
+
+    typed: list = field(default_factory=list)
+    read_takes: float = 0.0
+    not_ready: Exception | None = None
+    no_flush: Exception | None = None
+
+    def ready_input(self, what, fd):
+        """Note the call, and refuse if the test says so."""
+        self.events.append(("ready", what, fd))
+        if self.not_ready is not None:
+            raise self.not_ready
+
+    def flush_input(self, what, fd):
+        """Note the call, and refuse if the test says so."""
+        self.events.append(("flush", what, fd))
+        if self.no_flush is not None:
+            raise self.no_flush
+
+    def await_input(self, fd, deadline):
+        """Wait as ``wait`` does, also for the next line typed."""
+        assert fd == FD
+        there = [when for when, _ in self.typed[:1]]
+        self.wait([], min([deadline, *there]))
+        return bool(there) and there[0] <= self.clock
+
+    def read_line(self, fd):
+        """Give the next line typed, taking ``read_takes`` to do it."""
+        self.events.append(("read", fd, self.clock))
+        self.clock += self.read_takes
+        return self.typed.pop(0)[1]
+
+
+def asking(typed=(), **settings):
+    """A prepared supervisor over a ``Keyboard`` with ``typed``, and a
+    prompt that notes when it was shown among the keyboard's events."""
+    keyboard = Keyboard(typed=list(typed), **settings)
+    sup = supervise.Supervisor(keyboard, None)
+    sup.prepare()
+    return sup, keyboard, lambda: keyboard.events.append(("prompt",))
+
+
+@pytest.mark.parametrize(
+    ("line", "answer"),
+    [
+        (b"yes\n", "yes"),
+        (b"\n", ""),
+        (b" Y \r\n", " Y \r"),
+        (b"\xc3\xa9t\xc3\xa9\n", "été"),
+        (b"y" * 255 + b"\n", "y" * 255),
+        (b"\xc3\xa9" * 127 + b"y\n", "é" * 127 + "y"),
+        # The end of input: Ctrl-D, or a hang-up.
+        (b"", None),
+    ],
+)
+def test_an_answer_is_one_line_read_after_the_prompt(line, answer):
+    sup, keyboard, prompt = asking([(START + 3, line)])
+    assert sup.read_answer(WHAT, FD, prompt) == answer
+    # Made ready (what was typed before is discarded there), then the
+    # prompt, then the one read, when the line was there.
+    assert keyboard.events[1:4] == [
+        ("ready", "the confirmation", 7),
+        ("prompt",),
+        ("read", 7, START + 3),
+    ]
+    # Then what else was typed is discarded, after a good answer too: a
+    # line pasted with it must not reach the shell.
+    assert keyboard.events[4:] == [("flush", "the confirmation", 7)]
+
+
+@pytest.mark.parametrize(("limit", "said"), [(None, "600.0 s"), (5, "5.0 s")])
+def test_no_answer_within_the_limit_says_what_the_limit_and_the_time(limit, said):
+    sup, keyboard, prompt = asking()
+    limits = () if limit is None else (limit,)
+    with pytest.raises(Unanswered) as unanswered:
+        sup.read_answer(WHAT, FD, prompt, *limits)
+    assert str(unanswered.value) == (
+        f"No answer to the confirmation came within its limit ({said}); "
+        f"gave up after {said}."
+    )
+    assert keyboard.clock == START + (limit or 600.0)
+    assert keyboard.kinds("read") == [] and supervise.PROMPT_LIMIT == 600.0
+    # What was typed without its newline is not left for the shell.
+    assert keyboard.events[-1] == ("flush", "the confirmation", 7)
+
+
+def test_an_answer_at_the_limit_itself_is_read_and_one_after_it_is_none():
+    sup, keyboard, prompt = asking([(START + 5, b"yes\n")])
+    assert sup.read_answer(WHAT, FD, prompt, 5) == "yes"
+    # The line was there in time, but its read ended after the limit.
+    sup, keyboard, prompt = asking([(START + 4, b"yes\n")], read_takes=2.0)
+    with pytest.raises(Unanswered, match=r"limit \(5.0 s\); gave up after 6.0 s"):
+        sup.read_answer(WHAT, FD, prompt, 5)
+    assert keyboard.events[-1] == ("flush", "the confirmation", 7)
+
+
+def test_a_line_another_reader_took_leaves_the_wait_bounded():
+    # The read never waits: it finds nothing, and the wait goes on.
+    sup, keyboard, prompt = asking([(START + 1, None), (START + 2, b"y\n")])
+    assert sup.read_answer(WHAT, FD, prompt, 5) == "y"
+    sup, keyboard, prompt = asking([(START + 1, None)])
+    with pytest.raises(Unanswered, match="gave up after 5.0 s"):
+        sup.read_answer(WHAT, FD, prompt, 5)
+    assert keyboard.clock == START + 5 and len(keyboard.kinds("read")) == 1
+
+
+@pytest.mark.parametrize("signum", [signal.SIGHUP, signal.SIGINT, signal.SIGTERM])
+def test_a_signal_ends_the_wait_for_an_answer_at_once(signum):
+    sup, keyboard, prompt = asking([(START + 9, b"yes\n")])
+    keyboard.signals_at.append((START + 2, signum))
+    with pytest.raises(Interrupted) as interrupted:
+        sup.read_answer(WHAT, FD, prompt)
+    assert interrupted.value.signum == signum and keyboard.clock == START + 2
+    assert keyboard.kinds("read") == []
+    # A run already interrupted asks nothing.
+    del keyboard.events[:]
+    with pytest.raises(Interrupted):
+        sup.read_answer(WHAT, FD, prompt)
+    assert keyboard.events == []
+
+
+def test_a_signal_that_comes_with_the_answer_still_interrupts():
+    sup, keyboard, prompt = asking([(START + 2, b"yes\n")])
+    keyboard.signals_at.append((START + 2, signal.SIGTERM))
+    with pytest.raises(Interrupted):
+        sup.read_answer(WHAT, FD, prompt)
+
+
+@pytest.mark.parametrize(
+    ("line", "wrong"),
+    [
+        (b"y" * 256 + b"\n", "longer than 255 bytes"),
+        (b"\xc3\xa9" * 128 + b"\n", "longer than 255 bytes"),
+        (b"\xff" * 4095 + b"\n", "longer than 255 bytes"),
+        (b"\xff\n", "not UTF-8 text"),
+        (b"yes\xc3\n", "not UTF-8 text"),
+        (b"\xed\xa0\x80\n", "not UTF-8 text"),
+    ],
+)
+def test_an_answer_too_long_or_not_utf_8_is_refused_and_nothing_of_it_is_left(
+    line, wrong
+):
+    sup, keyboard, prompt = asking([(START + 1, line)])
+    with pytest.raises(BadAnswer) as bad:
+        sup.read_answer(WHAT, FD, prompt)
+    # The whole message: nothing of the answer is in it.
+    assert str(bad.value) == f"The answer to the confirmation was {wrong}."
+    # What else was typed is discarded, after the read.
+    assert keyboard.events[-2:] == [
+        ("read", 7, START + 1),
+        ("flush", "the confirmation", 7),
+    ]
+
+
+def test_a_line_cut_short_is_the_end_of_input_and_nothing_after_it_is_left():
+    sup, keyboard, prompt = asking([(START + 1, b"yes")])
+    assert sup.read_answer(WHAT, FD, prompt) is None
+    assert keyboard.events[-1] == ("flush", "the confirmation", 7)
+    # Ctrl-D at a line's start ends one read, not what was pasted after.
+    sup, keyboard, prompt = asking([(START + 1, b"")])
+    assert sup.read_answer(WHAT, FD, prompt) is None
+    assert keyboard.events[-1] == ("flush", "the confirmation", 7)
+    # A terminal that hung up cannot be flushed: the outcome stands.
+    for line, answer in ((b"", None), (b"yes", None), (b"yes\n", "yes")):
+        gone = NoTerminal("its input could not be discarded")
+        sup, keyboard, prompt = asking([(START + 1, line)], no_flush=gone)
+        assert sup.read_answer(WHAT, FD, prompt) == answer
+        assert keyboard.events[-1] == ("flush", "the confirmation", 7)
+
+
+def test_a_terminal_that_is_not_ready_refuses_and_a_failed_flush_changes_nothing():
+    refusal = NoTerminal("run it in the foreground")
+    sup, keyboard, prompt = asking([(START + 1, b"yes\n")], not_ready=refusal)
+    with pytest.raises(NoTerminal, match="run it in the foreground"):
+        sup.read_answer(WHAT, FD, prompt)
+    # Nothing was shown, waited for or read.
+    assert keyboard.events[1:] == [("ready", "the confirmation", 7)]
+    assert keyboard.clock == START
+    # A flush that fails never replaces the refusal it follows.
+    sup, keyboard, prompt = asking([(START + 1, b"\xff\n")], no_flush=refusal)
+    with pytest.raises(BadAnswer):
+        sup.read_answer(WHAT, FD, prompt)
+    sup, keyboard, prompt = asking(no_flush=refusal)
+    with pytest.raises(Unanswered):
+        sup.read_answer(WHAT, FD, prompt, 5)
+
+
+@pytest.mark.parametrize("limit", [0, -1, math.inf, math.nan, True])
+def test_an_answers_limit_must_be_a_positive_finite_number(limit):
+    # B-30, R-REF-14: no wait without a bound.
+    sup, keyboard, prompt = asking([(START + 1, b"yes\n")])
+    with pytest.raises(ValueError, match="the confirmation: limit must be a positive"):
+        sup.read_answer(WHAT, FD, prompt, limit)
+    assert keyboard.events == [("prepare",)]
+    with pytest.raises(RuntimeError, match="prepare"):
+        supervise.Supervisor(Keyboard(), None).read_answer(WHAT, FD, prompt)

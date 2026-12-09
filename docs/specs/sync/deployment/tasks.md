@@ -573,9 +573,10 @@ CI pin tests updated.
   installer installs and Sync's data volume, the strongest mark: a host
   installed once and never upgraded has no snapshot, rollback copy,
   record or pending list, so with no marks a lost `state.json` there
-  reads as a first install over a live database. Five pull requests
-  (7.1a to 7.1e), landing in this order: 7.1a and 7.1b each branched
-  from `main`, and 7.1c to 7.1e are stacked, each on the one before.
+  reads as a first install over a live database. Six pull requests
+  (7.1a to 7.1e, 7.1d in two), landing in this order: 7.1a and 7.1b
+  each branched from `main`, and 7.1c to 7.1e are stacked, each on the
+  one before.
   The questions they settle are B-1 to B-30 of the 2026-12-09 reading,
   each recorded in the spec by the pull request that implements it:
   - [x] 7.1a **Entry point, options, locks and holder mode** (needs 6.2):
@@ -674,18 +675,32 @@ CI pin tests updated.
       the order's reason and the facts 8.1 proves in the spec (B-16).
       R-REF-10, R-REF-14 (the account), R-PROC-20 (the wait before any
       change). Tiers L, S, P.
-    - [ ] 7.1d **Ports, disk and the terminal answer** (about 1,455;
-      needs 7.1c): ports 80 and 443 through `/proc` with Caddy's unit's
-      `is-active` (B-15 a, B-19); disk (B-21: a rollback counts the
-      backup twice and the database once; the database's size, or "not
-      found (counted 0)", is logged); the bounded, interruptible answer
-      on standard input (B-13, B-14), which no flow calls yet. R-REF-10,
-      R-REF-14, R-REF-15 (the bounded wait). Tiers L, S, P.
+    - [x] 7.1d **Ports and the terminal answer** (planned with disk as
+      about 1,455; read on 2026-12-09 as about 2,720 with review's
+      share, so split in two, the PM's decision of that day; about
+      1,770 changed lines as built; needs 7.1c): the reading of a
+      program's answer moved to `supervise` (a commit of its own);
+      ports 80 and 443 through `/proc/net/tcp` and `tcp6`, bounded and
+      strictly read, with Caddy's unit's `is-active --quiet` (B-15 a,
+      B-19); the bounded, interruptible answer on standard input (B-13,
+      B-14), through its terminal opened again without blocking,
+      type-ahead discarded, an answer of 256 bytes or more or not UTF-8
+      refused, which no flow calls yet. R-REF-10, R-REF-14 (bounded
+      limits), R-REF-15 (the bounded wait). Tiers L, S, P.
+    - [ ] 7.1d2 **Disk** (about 1,170; needs 7.1d): the disk check
+      (B-21), per filesystem: images, swap, the snapshot and a margin;
+      a rollback counts the backup twice and the database once; the
+      database's size, or "not found (counted 0)", is logged. R-REF-10
+      (`podman image exists`), R-REF-12, R-OTH-11. Tiers L, S, P.
     - [ ] 7.1e **The DNS name, the confirmation and the sweep** (about
-      1,225; needs 7.1d): the name's resolution and prompt (B-12,
+      1,225; needs 7.1d2): the name's resolution and prompt (B-12,
       B-20), the banner and the confirmation (an answer too long or not
-      UTF-8 refuses, never asked again), one more look at systemd's
-      jobs after it with no wait, R-DUR-26's two-pass sweep (B-24), and
+      UTF-8 refuses, never asked again: 7.1d's `BadAnswer` and
+      `Unanswered` become refusals ending "nothing was changed", in
+      `flow.Run.REFUSALS` or the installer's own; the prompt's write
+      must be bounded or non-blocking; the answer is validated
+      strictly, since it can hold control bytes), one more look at systemd's jobs
+      after it with no wait, R-DUR-26's two-pass sweep (B-24), and
       an interim end that names what the sweep removed; the sweep, the
       first change, clears `Installer.looking`, so "Nothing was changed"
       is no longer said once anything is removed (7.1c's N-5). R-REF-10,
@@ -726,7 +741,8 @@ CI pin tests updated.
   the call's deadline, which also covers a job that arrives after the
   installer's looks; the wait and refusal before any change is 7.1c's,
   and the one look after the confirmation 7.1e's, B-15), the HTTPS
-  check, the setup code; first install and upgrade end to end, with the
+  check (a failed HTTPS health check refuses, and no setup code is
+  printed), the setup code; first install and upgrade end to end, with the
   power-cut sweep and the reboot invariant over both, a later run
   removing a mid-write temporary included. R-DUR-17, 25, 26, R-PROC-11,
   20 (the start and stop), R-REF-7, R-OTH-17. Tier L.
@@ -755,7 +771,10 @@ CI pin tests updated.
   any log; its own CI job, gated on host-tooling paths and full runs.
   It also proves, on the real machine, what the fakes encode of getent's
   and systemctl's answers (B-16; listed in
-  [The installer](../host-tooling/spec.md#the-installer)).
+  [The installer](../host-tooling/spec.md#the-installer)), and it
+  checks the setup URL from outside the host. Ubuntu's sudo runs
+  commands in its own pty (`use_pty`), so it answers the prompt under
+  real sudo, the paste-after-answer case included.
   R-REF-8, R-LCK-15, R-OTH-15, R-OTH-3 (the test's own scrubbing), R-OTH-21
   (the split of the builds). Tiers L, E.
 - [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a
@@ -805,8 +824,9 @@ CI pin tests updated.
   guide says what to do when the check fails (`sudo rm -f` the fresh
   copy, as the refusal says).
 
-That is twenty-four pull requests after the design: 5.1a to 5.1c, 5.2 to
-5.6, 6.1 and 6.2, 7.1a to 7.1e, 7.2 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
+That is twenty-five pull requests after the design: 5.1a to 5.1c, 5.2 to
+5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d in two), 7.2 to 7.6, 8.1 and 8.2,
+9.1 and 10.1.
 
 ### Follow-ups this plan changes
 

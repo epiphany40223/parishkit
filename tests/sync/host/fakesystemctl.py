@@ -1,13 +1,17 @@
 """The fake systemctl: what ``FakeHost.run`` answers a systemctl call with.
 
 The host-tooling spec's Testing (The host boundary). It keeps systemd's
-jobs, each ``(number, unit, type, state)``, and answers the one call the
-installer makes so far, as systemd 255's systemctl does:
+jobs, each ``(number, unit, type, state)``, and the units that are
+active, and answers the calls the installer makes so far, as systemd
+255's systemctl does:
 
 - ``list-jobs --no-legend --no-pager``: status 0 and one line a job,
   ``JOB UNIT TYPE STATE`` in padded columns; with no job, no output at
   all (``--no-legend`` drops the "No jobs running." line with the
-  heading and the count).
+  heading and the count);
+- ``is-active --quiet UNIT``: no output, and status 0 for a unit in
+  ``active``, 3 for any other (inactive, failed, or one systemd does
+  not know).
 
 ``during``, if set, is called with each call before it is answered: a
 test's way to have a lookup take time on its fake clock.
@@ -33,6 +37,7 @@ class FakeSystemctl:
     """systemd's jobs, and the calls made of systemctl."""
 
     jobs: list = field(default_factory=list)
+    active: set = field(default_factory=set)
     finish_after: int | None = None
     during: Callable | None = None
     scripted: dict = field(default_factory=dict)
@@ -47,6 +52,8 @@ class FakeSystemctl:
             self.during(call)
         if self.scripted.get(command):
             return ended(self.scripted[command].pop(0), call)
+        if arguments[:2] == ("is-active", "--quiet") and len(arguments) == 3:
+            return ended(Outcome(0 if arguments[2] in self.active else 3), call)
         if arguments != LIST_JOBS:
             raise AssertionError(f"the fake systemctl does not model: {arguments}")
         listed = "".join(

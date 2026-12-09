@@ -182,7 +182,7 @@ structural tests enforce.
 | `runtime` | the checks of [Runtime](#runtime) |
 | `paths` | every host path, in one table |
 | `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing |
-| `supervise` | what to start, signal, wait for and reap, and when: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
+| `supervise` | what to start, signal, wait for and reap, and when; the one reading of a program's answer (its status, and what its end said); the bounded answer at the terminal: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
 | `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
 | `durable` | atomic writes, barriers, publishing: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
 | `locks` | the deployment, intent and host-command locks, and the lock holder |
@@ -194,7 +194,7 @@ structural tests enforce.
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
-| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account (see [The installer](#the-installer)) |
+| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account, ports 80 and 443 (see [The installer](#the-installer)) |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool |
@@ -335,6 +335,54 @@ start goes through them, and nothing else in the package may import
   tool in the instant between its foreground check and the hand-over
   would let the call take the terminal from the shell; and a program that
   stops itself again after the one `SIGCONT` waits until its limit.
+- **An answer at the terminal** (the installer's confirmation, task
+  7.1e; B-13, B-14) is read by the tool itself, bounded (`Host.answer`,
+  `Supervisor.read_answer`). Standard input must be a terminal whose
+  foreground group is the tool's and which gives its input a line at a
+  time (`ICANON`). Unlike a terminal call, standard output and error
+  need not be terminals, so `sudo … | tee` can still be answered. The
+  terminal is standard input's, never `/dev/tty`, but it is opened
+  again through `/proc/self/fd/0`, with
+  `O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`: a read of standard
+  input itself could block without limit, deaf to signals, when another
+  reader takes the line the wait saw, and `O_NONBLOCK` set on it would
+  be set for the shell that shares it. What is opened must be a terminal
+  with standard input's device number; if it cannot be opened, or is
+  not that, the tool refuses, and never falls back to a read that could
+  block. What was typed and not read is discarded (`tcflush`,
+  `TCIFLUSH`) before each prompt and after each answer: before, so a
+  key pressed during an earlier wait never answers a question not yet
+  shown; after, good answer or bad, so a second line pasted with one
+  is not left for root's shell to run when the tool ends. A flush that
+  fails (a hang-up) never replaces the question's own outcome. The wait is a supervisor wait on that
+  descriptor, 600 s at most, which HUP, INT or TERM ends at once
+  (R-PROC-2); its timeout says what was asked, the limit and the time
+  spent, also for a line that comes only after the limit, and discards
+  what was typed by then, as every refusal here does. The whole
+  line is read (up to 4,096 bytes, the terminal's own bound) and only
+  then judged: a line of 256 bytes or more, its newline not counted, or
+  one that is not UTF-8, refuses the run, which never asks again; what
+  else was typed is discarded first, so no tail of a refused answer is
+  left for the shell, and nothing of the answer is said. The end of
+  input (Ctrl-D, also after part of a line) is no answer, and what was
+  typed after it is discarded too: Ctrl-D ends one read, not the
+  queue. A terminal that hung up cannot be flushed, and is still the
+  end of input. Known and accepted: bytes still on their way (a paste
+  over ssh, or through sudo's own pty) can arrive after a flush, which
+  discards only what the terminal held then; flushing after each
+  answer and on every other ending is what limits that; a tool put in
+  the background while it waits (Ctrl-Z, then `bg`) is stopped at its
+  read or flush until `fg`, as any program is, and its limit is judged
+  when it resumes;
+  the prompt's own write comes before the limit starts, so the caller
+  must bound it (task 7.1e); `O_NOCTTY` and `O_CLOEXEC` show in no
+  process test (the tool already has a controlling terminal, and
+  Python opens every descriptor non-inheritable), so a logic test
+  pins the flags; and a hang-up is proved in a process test at the
+  read alone, on a pty whose master closed, which reads 0 bytes on
+  Linux: `EIO`, the other way a terminal that is gone reads, is proved
+  by a logic test only, and no test hangs up a tool's whole run, whose
+  results come through its pty.
 - **systemd's jobs:** killing a `systemctl` client does not cancel the job
   it queued in systemd. Units are started and stopped with `--no-block`
   and their state is then polled against the call's deadline; before it
@@ -1156,6 +1204,43 @@ log's directory, and the log only appended to); the words said.
   what is wrong, never its text. A range that contains 10001 refuses,
   naming the file, the line and the range, and its owner when that is
   a plain login name.
+- **Ports 80 and 443** (B-19, B-15; `preflight.ports`, task 7.1d),
+  after the account. What listens is read from the kernel's tables of
+  TCP sockets, `/proc/net/tcp` and `/proc/net/tcp6` (`Host.sockets`),
+  rather than by running `ss`, as the old bash installer did, which
+  would need a fake of its own; each is bounded to 4 MiB, about 27,000
+  sockets: a socket in state `0A` (listening) on port 80 or 443, on any
+  address, takes the port. TCP only: Caddy serves HTTP/1.1 and HTTP/2.
+  A table is read strictly. Its first line must be the kernel's heading
+  (`sl`, `local_address` and, fourth, `st`); every other line must have
+  a local address and port of exactly its family's form (8 or 32
+  hexadecimal digits, `:`, 4 more, in capitals) and a state of two. Any
+  other line, a blank one too, could be a listener that cannot be seen,
+  and refuses, naming the table and the line's number, never its text.
+  A missing `tcp6` means no IPv6 listeners; a missing `tcp`, a table
+  past the bound, or one that cannot be read, refuses. Only when a port
+  is taken is systemd asked
+  `systemctl is-active --quiet parishkit-sync-caddy.service`: status 0
+  with no output is active, and the port is taken to be Caddy's (an
+  upgrade); 3 with no output is not, and the run refuses, naming the
+  ports; a timeout, any other status, or any output refuses as not told
+  (R-REF-10). "Activating" is 3: the jobs check has passed, so no start
+  is under way. What is left, in two cases. While Caddy is active, a
+  port another program holds on an address of its own is taken for
+  Caddy's. And a port redirected by the firewall (DNAT: nftables, or a
+  container runtime that publishes ports without a userland proxy) has
+  no listener in either table, so it reads as free. Neither leaves a
+  portal silently wrong after an install: before it prints the setup
+  code, the installer checks the portal's health through HTTPS, by its
+  name (the deployment spec's
+  [Installer](../deployment/spec.md#installer), step 6), and task 7.5
+  holds it to this: a failed HTTPS health check refuses, and no setup
+  code is printed. That check is made from the host itself: a redirect
+  that applies only to connections from outside (the firewall's
+  prerouting) it cannot see, so task 8.1 checks the setup URL from
+  outside the host; on a real install the
+  administrator then meets another service, or none, at the setup URL
+  in a browser.
 
 A lookup that will not end after KILL, or cannot be watched, ends the
 run in the supervisor's words (R-PROC-19). While the run has only
@@ -1164,26 +1249,37 @@ installer adds that nothing was changed, since that lookup only looks
 too (R-REF-12).
 
 The checks after the state's go from what only the host can put right
-to what the administrator answers: jobs, the account, ports and disk
-(task 7.1d), and the DNS name last (task 7.1e). The name is the only
-check that may wait at a terminal, so nothing is asked of an
-administrator whose host would be refused anyway, and only the name's
-own resolution can refuse after it is typed.
+to what the administrator answers: jobs, the account, ports (task
+7.1d), disk (task 7.1d2), and the DNS name last (task 7.1e). The name
+is the only check that may wait at a terminal, so nothing is asked of
+an administrator whose host would be refused anyway, and only the
+name's own resolution can refuse after it is typed. It waits through
+the bounded answer ([Processes](#processes-and-signals)), which task
+7.1d builds and proves and no flow calls before 7.1e.
 
 The fakes encode what these programs answer, and task 8.1 proves each
 on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a
 key not found (`passwd`, `group`, and `ahosts`, task 7.1e), its
 listings of every account and group by `getent passwd` and
 `getent group` with no key, and how it writes a compat entry;
-`systemctl is-active`'s 3 for a unit inactive or unknown (task 7.1d);
-and `systemctl list-jobs --no-legend --no-pager`'s output, one line a
-job as `JOB UNIT TYPE STATE` with status 0, and with no job either
+`systemctl is-active --quiet`'s 0 for an active unit and 3 for one
+inactive or unknown, with no output either way (task 7.1d); the form
+of `/proc/net/tcp` and `/proc/net/tcp6` (the heading, capitals, `0A`
+for a listener), and that a real host's `lo` has `::1`, so that a
+listener there is in `tcp6`; and
+`systemctl list-jobs --no-legend --no-pager`'s output, one line a job
+as `JOB UNIT TYPE STATE` with status 0, and with no job either
 nothing at all (what systemd 255's source does with `--no-legend`,
 and what the fake answers) or the line "No jobs running.": the
 installer takes both, and 8.1 records which a real host gives. Tier P
 proves `getent`'s two statuses and both listings, the os-release link
 and the stock `/etc/subuid` and `/etc/subgid` in its Ubuntu 24.04
-container; systemctl needs a running systemd.
+container, and, for task 7.1d, both tables' form with listeners of its
+own, the reopen of a pty through `/proc/self/fd/0` without blocking,
+the answer in a pty, and a hung-up pty's read; its container may have
+no `::1` on `lo` (started without a network), so that node asserts
+whichever it finds,
+`::1` listed or the bind refused. systemctl needs a running systemd.
 
 Holder mode is reachable by anyone who may run the installer, as root,
 and checks what the host command's does, before it starts anything,

@@ -9,9 +9,9 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (tasks 7.1a to 7.1c; 7.1d adds the ports and disk
-checks, 7.1e the DNS name, the confirmation and the sweep, all before
-any change, and 7.2 to 7.6 the change itself):
+The run, in order (tasks 7.1a to 7.1d; 7.1d2 adds the disk check,
+7.1e the DNS name, the confirmation and the sweep, all before any
+change, and 7.2 to 7.6 the change itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
    or ``-h``/``--help`` alone; each at most once, as ``--opt VALUE`` or
@@ -104,14 +104,20 @@ any change, and 7.2 to 7.6 the change itself):
     its group without members, and no other account or group the
     host lists with either number, nor a range of subordinate IDs
     (``preflight.subordinate``) with 10001 in it.
-12. Then, for now, the end: until 7.1d and 7.1e add the rest of the
+12. Ports 80 and 443 (``preflight.ports``, B-19, B-15): nothing may
+    listen on either but Sync's own Caddy, by the kernel's tables of
+    TCP sockets (``Host.sockets``) and, only when one is taken,
+    ``systemctl is-active`` of Caddy's unit.
+13. Then, for now, the end: until 7.1d2 and 7.1e add the rest of the
     checks and 7.2 on the change, the run refuses there, saying nothing
     was changed (``NOT_YET``).
 
 The checks after the state's go from what only the host can put right
-to what the administrator answers: jobs, the account, then ports and
-disk (7.1d), and the DNS name last (7.1e), so that nothing is asked at
-the terminal of a host that would be refused anyway.
+to what the administrator answers: jobs, the account, then ports
+(7.1d) and disk (7.1d2), and the DNS name last (7.1e), so that nothing
+is asked at the terminal of a host that would be refused anyway. The
+answer itself is the host's (``Host.answer``, B-13, B-14): built and
+proved in 7.1d, and first asked for in 7.1e.
 
 Every refusal up to the confirmation comes before any change of the
 run's own, and says "nothing was changed" (R-REF-12); the install log
@@ -175,8 +181,8 @@ HOST = re.compile(
 # holder has the deployment lock shared at 3, which this refuses (B-4).
 INHERITED = ((FIRST_LOCK, paths.DEPLOYMENT_LOCK, True),)
 
-# Where the run ends until later tasks give it the rest (7.1d and 7.1e,
-# then the change, 7.2 to 7.6).
+# Where the run ends until later tasks give it the rest (7.1d2 and
+# 7.1e, then the change, 7.2 to 7.6).
 NOT_YET = (
     "This installer ends here: the rest of its checks of the host and the "
     "change itself are not written yet (#2225). Nothing was changed."
@@ -983,7 +989,7 @@ class Installer(flow.Run):
 
     def go(self, options, version):
         """Take the locks and check the host (the module's steps 4 to
-        11), then (for now) end, nothing changed; later tasks add the
+        12), then (for now) end, nothing changed; later tasks add the
         rest of the checks and the change before that end."""
         self.target = f"{state.TAG}{version}"
         self.step = "taking the locks"
@@ -1003,6 +1009,7 @@ class Installer(flow.Run):
         preflight.wait_for_jobs(self.plain_run, self.supervisor, self.say)
         preflight.account(self.plain_run)
         preflight.subordinate(self.store)
+        preflight.ports(self.plain_run, self.host.sockets)
         raise Refusal(NOT_YET)
 
     def note(self, ending):

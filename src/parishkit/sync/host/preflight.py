@@ -26,10 +26,14 @@ against the fake host's getent and systemctl.
   Sync's containers run as and its keys belong to, must be free or
   ``parishkit-sync``'s, and in no range of subordinate IDs
   (``subordinate``).
+- **Ports 80 and 443** (``ports``, B-19): free, or held while Sync's
+  own Caddy is active; read from the kernel's tables of TCP sockets,
+  which the host gives as they are and ``listening`` reads strictly.
 
 getent's and systemctl's answers are read as Podman's are (R-REF-10):
-"absent" only by the documented status (``getent``: 2, no such key);
-a timeout, any other status or output of another form refuses. The
+"absent" only by the documented status (``getent``: 2, no such key;
+``systemctl is-active``: 3, not active); a timeout, any other status
+or output of another form refuses. The
 forms are the fakes' too, and task 8.1 proves them on a real Ubuntu
 24.04 (B-16).
 """
@@ -79,6 +83,26 @@ NO_JOBS = "No jobs running."
 JOBS_WAIT = 60.0
 JOBS_GRACE = 1.0
 JOBS_POLL = 2.0
+
+# The ports Sync's Caddy listens on, and its unit, whose service is the
+# only thing that may hold them already (B-19, B-15).
+PORTS = (80, 443)
+CADDY = f"{state.UNIT_PREFIX}-caddy.service"
+# ``is-active --quiet`` says nothing and answers by its status alone: 0
+# active, 3 not (inactive, failed, or no such unit).
+IS_ACTIVE = ("is-active", "--quiet", CADDY)
+INACTIVE = 3
+# The kernel's tables of TCP sockets, a family each: the most of one
+# that is read (a line a socket, some 150 bytes: about 27,000 sockets),
+# the form of a socket's local address and port in each, of its state,
+# and the state of one that listens (TCP_LISTEN, 10).
+SOCKETS_LIMIT = 4 * 1024 * 1024
+LOCAL = {
+    "tcp": re.compile(r"[0-9A-F]{8}:[0-9A-F]{4}"),
+    "tcp6": re.compile(r"[0-9A-F]{32}:[0-9A-F]{4}"),
+}
+STATE = re.compile(r"[0-9A-F]{2}")
+LISTEN = "0A"
 
 
 class Refused(Exception):
@@ -537,3 +561,95 @@ def subordinate(store, files=SUBORDINATE):
                 f"Could not read the subordinate {what}s in {path}: {where}{error}. "
                 "Nothing was changed."
             ) from None
+
+
+def listening(data, family):
+    """The ports the TCP sockets of ``family`` (``tcp`` or ``tcp6``)
+    listen on, from the kernel's table of them, ``data``;
+    ``ValueError`` says what is wrong with a table that cannot be read,
+    naming a line by its number and never its text.
+
+    The table is the kernel's (proc_pid_net(5)): a heading, then a line
+    a socket, its fields parted by spaces, the second its local address
+    and port and the fourth its state, all hexadecimal in capitals. It
+    is read strictly: the heading must name those two columns at their
+    places, and every other line must have both fields in exactly that
+    form (``LOCAL``, ``STATE``). A line of any other form could be a
+    listener this cannot see, so nothing is passed over, a blank line
+    neither.
+    """
+    heading, *lines = data.decode("ascii", "replace").splitlines() or [""]
+    names = heading.split()
+    if names[:2] != ["sl", "local_address"] or names[3:4] != ["st"]:
+        raise ValueError("line 1 is not the kernel's heading")
+    ports = set()
+    for at, line in enumerate(lines, 2):
+        fields = line.split()
+        if (
+            len(fields) < 4
+            or not LOCAL[family].fullmatch(fields[1])
+            or not STATE.fullmatch(fields[3])
+        ):
+            raise ValueError(f"line {at} is not a socket's")
+        if fields[3] == LISTEN:
+            ports.add(int(fields[1][-4:], 16))
+    return ports
+
+
+def ports(look, sockets):
+    """Refuse (``Refused``) if anything but Sync's own Caddy listens on
+    port 80 or 443 (B-19, B-15), which the portal needs; ``sockets`` is
+    the host's (``Host.sockets``).
+
+    What listens is read from the kernel's tables of TCP sockets, IPv4's
+    and IPv6's (``listening``), on any address: Caddy binds every one.
+    A host without IPv6 has no second table, and so no listener there;
+    one without the first, or with a table past ``SOCKETS_LIMIT``, or
+    one that cannot be read, refuses, since a listener may be in what
+    was not read. Only when a port is taken is systemd asked whether
+    Caddy's unit is active (``IS_ACTIVE``): status 0 with no output is
+    active, and the port is then Caddy's (an upgrade); 3 with no output
+    is not, and the run refuses, naming the ports; anything else (a
+    timeout, another status, any output) refuses as not told
+    (R-REF-10). Nothing of the tables is ever said.
+    """
+    taken = set()
+    for family in LOCAL:
+        try:
+            data = sockets(family, SOCKETS_LIMIT)
+            if data is None and family == "tcp6":
+                continue
+            if data is None:
+                raise ValueError("this host has none")
+            if len(data) > SOCKETS_LIMIT:
+                mebibytes = SOCKETS_LIMIT // 2**20
+                raise ValueError(f"it lists more than {mebibytes} MiB of sockets")
+            taken |= listening(data, family) & set(PORTS)
+        except (OSError, ValueError) as error:
+            why = error
+            if isinstance(error, OSError):
+                # Never the error's own text, which may name anything.
+                why = error.strerror or "it cannot be read"
+            raise Refused(
+                "Could not tell what listens on ports 80 and 443 from the "
+                f"kernel's table of {family} sockets: {why}. Nothing was changed."
+            ) from None
+    if not taken:
+        return
+    named = " and ".join(f"port {port}" for port in sorted(taken))
+    result = look(
+        _lookup("asking whether Sync's Caddy is active", paths.SYSTEMCTL, *IS_ACTIVE)
+    )
+    status, said = program_answer(result, "systemctl")
+    if result.output or status not in (0, INACTIVE):
+        raise Refused(
+            f"Something listens on {named}, and systemd could not be asked "
+            f"whether it is Sync's own Caddy ({said}). Nothing was changed."
+        )
+    if status == INACTIVE:
+        raise Refused(
+            f"Something other than Sync listens on {named} ({CADDY} is not "
+            "active), and the portal needs ports 80 and 443 for itself. "
+            "Nothing was changed. Stop and disable what listens there (sudo "
+            "ss -ltnp names it), then run the installer again."
+        )
