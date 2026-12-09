@@ -64,12 +64,21 @@ LISTING = ("ps", "--all", "--filter", "name=^parishkit-sync-run-")
 LISTING += ("--format", "{{.Names}}")
 
 
-def installed():
-    """A fake host with Sync installed: its state, its log's directory,
-    /run for the locks and the image pulled."""
+# The group /var/log is writable by on stock Ubuntu (syslog's).
+SYSLOG = 102
+
+
+def installed(log_dir=True):
+    """A fake host with Sync installed: its state, /var/log as stock
+    Ubuntu has it (root:syslog 0775) with the log's directory (root's
+    alone) unless ``log_dir`` is false, /run for the locks and the image
+    pulled."""
     host = FakeHost()
-    for directory in ("/run", "/var/lib/parishkit-sync", "/var/log/parishkit-sync"):
+    for directory in ("/run", "/var/lib/parishkit-sync"):
         host.plant_dir(directory)
+    host.plant_dir("/var/log", mode=0o775, gid=SYSLOG)
+    if log_dir:
+        host.plant_dir(paths.LOG_DIR, mode=0o700)
     state.write_state(host.durable(), FIELDS)
     host.podman.images.add(IMAGE)
     return host
@@ -560,6 +569,53 @@ def test_a_log_that_cannot_be_opened_loses_no_message(host):
     assert status == 1
     assert errors.splitlines()[0] == out.rstrip("\n")
     assert "is incomplete" in errors and "Is a directory" in errors
+
+
+def test_the_logs_directory_is_made_roots_alone_in_a_stock_var_log():
+    # B-18: /var/log is root:syslog 0775; the log's directory, absent, is
+    # made root:root 0700, and the log is opened in it.
+    host = installed(log_dir=False)
+    host.podman.containers[LEFT] = object()
+    _, out, errors = host_command(host, "setup")
+    assert errors == ""
+    assert host.stat(paths.LOG_DIR) == ("dir", 0o700, 0, 0)
+    assert "is still there" in log_of(host)
+
+
+def test_a_log_directory_not_roots_alone_loses_no_message():
+    # One the syslog group could have renamed into place: the log is not
+    # opened there, and every message is said again on standard error.
+    host = installed(log_dir=False)
+    host.plant_dir(paths.LOG_DIR, mode=0o770, gid=SYSLOG)
+    host.podman.containers[LEFT] = object()
+    status, out, errors = host_command(host, "setup")
+    assert status == 1
+    assert errors.splitlines()[0] == out.rstrip("\n")
+    assert "is incomplete" in errors
+    assert (
+        f"sudo chown root:root {paths.LOG_DIR} && sudo chmod 0700 {paths.LOG_DIR}"
+        in errors
+    )
+    assert host.names(paths.LOG_DIR) == []
+
+
+def test_an_install_log_not_roots_alone_loses_no_message_and_is_left_alone():
+    # B-18: never re-owned or re-moded (another service's, in a directory
+    # renamed into place, say); the run goes without it, every message
+    # said again on standard error with the commands that make it right.
+    host = installed(log_dir=False)
+    host.plant_dir(paths.LOG_DIR, mode=0o700)
+    host.plant(paths.INSTALL_LOG, b"theirs\n", mode=0o644, uid=1000)
+    host.podman.containers[LEFT] = object()
+    status, out, errors = host_command(host, "setup")
+    assert status == 1
+    assert errors.splitlines()[0] == out.rstrip("\n")
+    log = paths.INSTALL_LOG
+    assert "is incomplete" in errors
+    assert "it is 1000:0 with mode 0644" in errors
+    assert f"sudo chown root:root {log} && sudo chmod 0600 {log}" in errors
+    assert host.stat(log) == ("file", 0o644, 1000, 0)
+    assert host.read(log) == b"theirs\n"
 
 
 def test_a_log_that_takes_everything_leaves_standard_error_empty(host):

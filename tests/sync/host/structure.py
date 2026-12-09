@@ -158,10 +158,11 @@ ALLOWED = {
     # its primitives (R-DUR-2).
     "durable": set(
         words(
-            ".fs_append .fs_close .fs_create .fs_flock .fs_flush .fs_fsync "
+            ".fs_append_at .fs_close .fs_create .fs_flock .fs_flush .fs_fsync "
             ".fs_link .fs_list .fs_lstat .fs_mkdir .fs_open_lock .fs_open_read "
             ".fs_read .fs_rename .fs_unlink .fs_write "
-            ".fs_fstat .fs_link_open .fs_list_dir .fs_mkdir_at .fs_open_dir "
+            ".fs_fstat .fs_link_open .fs_list_dir .fs_mkdir_at .fs_mkdir_plain_at "
+            ".fs_open_dir "
             ".fs_open_read_at .fs_rmdir_at .fs_stat_at .fs_unlink_at "
             ".fs_create_at .fs_pread .fs_tmpfile_at "
             "contextlib.suppress import:contextlib import:stat stat.S_ISREG"

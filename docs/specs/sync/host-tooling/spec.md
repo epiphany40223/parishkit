@@ -401,8 +401,8 @@ before 5.3b merges. Nothing that relies on the lock holder lands before
 ## Durability
 
 `durable` is pure logic over a small set of filesystem primitives of the
-host (`durable.Filesystem`): open for writing (a new file) or for
-appending, write, `fsync`, close, flush by name, `rename`, `link`,
+host (`durable.Filesystem`): open for writing (a new file), write,
+`fsync`, close, flush by name, `rename`, `link`,
 `unlink`, `mkdir`, open for reading, read, open a lock file, lock one
 with a single try that never waits (`flock` with `LOCK_NB`, for
 [Locks](#locks)), list a directory (no link followed) and `lstat` (for
@@ -410,7 +410,11 @@ R-DUR-26's sweep and the state files' checks). For the walk below, and
 for work under a directory the image's user can write, it has
 descriptor-relative ones too: open a directory in another (`/` to
 start), `fstat`, make a directory in another (returning its
-descriptor), open a file in a directory for reading, make a file with
+descriptor), make a directory in another as `mkdirat` alone makes it,
+nothing opened, re-owned or re-moded (`fs_mkdir_plain_at`, the install
+log's directory's), open a file in a directory for reading or for
+appending (`fs_append_at`, the install log's: an existing file is never
+re-owned or re-moded), make a file with
 no name in a directory (`O_TMPFILE`, read-write, `fs_tmpfile_at`),
 create a file exclusively in a directory, read-write (`fs_create_at`,
 where `O_TMPFILE` cannot be used), read an open file at an offset
@@ -454,10 +458,7 @@ file itself (on the real host, `linkat` of `/proc/self/fd/N` with
 looked at with no link followed and must be that file by device and
 inode; if not, it is removed, its directory flushed, and
 `durable.Mislinked` raised. Either binding alone would do; both are
-kept, so a primitive that resolved a name after all is caught. The same
-precondition keeps the install log's link-count check from being raced:
-only root can remove the log's other name between its open and the
-check.
+kept, so a primitive that resolved a name after all is caught.
 
 It provides:
 
@@ -483,8 +484,42 @@ It provides:
   INT or TERM ends a copy after the chunk in hand and its cleanup runs as
   after any failure (R-PROC-2).
 - **The install log** (`/var/log/parishkit-sync/install.log`): opened for
-  appending only through `durable` (root's 0600, no link followed);
-  `output` writes through it.
+  appending only through `durable` (root's 0600, no link followed, one
+  name); `output` writes through it. `/var/log` breaks the precondition
+  above: stock Ubuntu 24.04 makes it `root:syslog` 0775, so the syslog
+  group may rename or replace its entries (task 8.1's run on a real VM
+  confirms the mode). So the log does not rest on `/var/log`'s mode
+  (`Durable.open_log`): `/var` is walked to from `/` as above, `/var/log`
+  is opened in it and `parishkit-sync` in that, each with no link
+  followed (`O_NOFOLLOW | O_DIRECTORY`). If absent, `parishkit-sync` is
+  made with a plain `mkdirat` at 0700 and then opened by its name like
+  one that was there; nothing re-owns or re-modes it, since root's
+  `mkdir` in a `/var/log` that is not setgid already makes it
+  `root:root` (one another run made first, `EEXIST`, is opened the same
+  way). Through its descriptor it must then be `root:root` with no
+  permission for its group or others (`mode & 0o077 == 0`), so a
+  directory the syslog group swaps in between the make and the open is
+  refused, never adopted, and so is one a setgid `/var/log` gave its
+  group. `install.log` is then opened in it (`O_NOFOLLOW | O_APPEND`): a
+  new one is made root's 0600, and an existing one is never re-owned or
+  re-moded but must be root's alone too (`root:root`, one name,
+  `mode & 0o077 == 0`; the log Sync made earlier is root's 0600). If the
+  directory or the log fails its check, the log is not opened: every
+  message is then said again on standard error, as for any log that
+  cannot be opened, with the refusal naming the directory or file, the
+  owner, group and mode found, what they must be, and the commands that
+  make them so if it is Sync's own (`sudo chown root:root PATH` and
+  `sudo chmod 0700 PATH` for the directory, `0600` for the log). Inside
+  that directory only root makes, removes or links a name, so the log's
+  link-count check is not raced. The residual, accepted: the syslog
+  group can still rename another entry of `/var/log` into
+  `parishkit-sync`'s place, but the owner and mode check passes only a
+  directory of root's alone, and no other account can move one of those
+  into `/var/log` from elsewhere (moving a directory to another parent
+  needs write permission on it), so a log line can land only inside
+  `/var/log` (in systemd's `private`, say), never in a configuration
+  directory, and only in an `install.log` already root's alone: another
+  service's file there is refused, never re-owned.
 - **Publishing without replacing:** `link` of an open file to a name
   that must not exist (a backup's), refusing whatever is there, in a
   directory open at a descriptor (`Durable.link_new`, which takes the
