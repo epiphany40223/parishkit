@@ -127,7 +127,7 @@ class RefusalRecord:
 
     ``actor_id`` is the signed-in user's ``PortalUser`` id, or None for an
     anonymous request (which gets the process-log line only). Exactly one of
-    ``route`` (the resolved page name) and ``command`` (the pk-admin catalog
+    ``route`` (the resolved page name) and ``command`` (the pk-admin command's
     name) is expected. ``error`` is the refusing exception, or only its
     class, if any: it is never recorded, only used for the level and, for
     an unclassified refusal, its class name. Every other value is checked

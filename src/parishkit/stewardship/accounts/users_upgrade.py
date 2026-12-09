@@ -247,9 +247,9 @@ def upgrade_preview(version):
 def document_preview(document):
     """The read-only preview of converting one canonical configuration document.
 
-    The one function behind ``upgrade-users --preview``, ``pk-admin users
-    preview-upgrade`` and the Portal users page's Upgrade preview panel, so
-    all three list exactly what the conversion would do.
+    The one function behind ``upgrade-users --preview`` and the Portal users
+    page's Upgrade preview panel, so both list exactly what the conversion
+    would do.
     """
     if uses_users(document):
         return {"already_users": True}

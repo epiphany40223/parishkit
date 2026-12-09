@@ -1,15 +1,12 @@
-"""Portal users reads shared by the page and ``pk-admin users`` (#952).
+"""Portal users reads of the Portal users page (#952).
 
-Nothing here takes a request (the Admin automation specification's "Read
-models"), so the Portal users page and the ``users list`` and
-``users preview-upgrade`` commands read through the same functions and
-cannot drift:
+Nothing here takes a request, so the page's table, its downloads and its
+Upgrade preview read through the same functions and cannot drift:
 
 - ``policy_identities`` reads the recorded Google identities a policy
   names, each with its latest successful sign-in;
-- ``user_list`` shapes the users ``users list`` prints and the Users table
-  shows, in either policy form, each with the recorded Google identities
-  of its address;
+- ``user_list`` shapes the users the Users table shows, in either policy
+  form, each with the recorded Google identities of its address;
 - ``applied_users`` reads the applied configuration's user records, which
   the Users page and the Ministries page's Leaders tabs both list.
 """

@@ -1,8 +1,7 @@
 """Import past-campaign archive workbooks as parish records (#1018, slice 2).
 
 The import follows Review, Apply and Change status (campaign-history spec,
-"Import"); the Past campaigns page (slice 4) and ``pk-admin history`` call
-these same functions:
+"Import"); the Past campaigns page (slice 4) calls these functions:
 
 - ``review`` checks one workbook's bytes in the isolated helper
   (``archive.check.check_archive``), refuses the current campaign's year,

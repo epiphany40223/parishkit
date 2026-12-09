@@ -273,8 +273,8 @@ def add_fields(form, data):
         label=_("Registered to this parish"),
         choices=[("required", _("Required")), ("not_required", _("Not required"))],
         initial="required",
-        # Not posted with a Basic choice by the command line; absent is
-        # Required, as the page draws it.
+        # A post with a Basic choice may leave it out; absent is Required,
+        # as the page draws it.
         required=False,
         widget=forms.RadioSelect,
     )

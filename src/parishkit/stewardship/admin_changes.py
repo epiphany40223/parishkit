@@ -74,8 +74,8 @@ class RuleRefused(ValueError):
     ``reason`` is ``expand``'s error key for a rule it refuses
     (``RULE_ERRORS``), ``"missing"`` for a month the rule skips for want of
     its day (``months``, as ``YYYY-MM``), or ``"count"`` for a rule giving
-    no dates or more than REPEAT_LIMIT (``count``). The message is the
-    command line's; Edit scheduled email words each reason itself.
+    no dates or more than REPEAT_LIMIT (``count``). Edit scheduled email
+    words each reason itself.
     """
 
     def __init__(self, message, reason, *, months=(), count=0):

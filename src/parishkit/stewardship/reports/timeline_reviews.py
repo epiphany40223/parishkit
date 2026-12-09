@@ -798,7 +798,7 @@ def steps(rows, names=None, reader=None):
         own = row["stream"] != "information" or note != notes.get(key)
         notes[key] = note
         # The reviewer by name on the page, linked to their Timeline for a
-        # reader who may open it (#2259); the export and pk-admin keep the
+        # reader who may open it (#2259); the export keeps the
         # address (``ActorSentence``), as before. The pledge Edit's markup
         # (#2198) carries the same placeholder, so both draw the actor.
         who = from_parts(
