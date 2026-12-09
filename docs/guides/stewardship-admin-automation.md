@@ -10,12 +10,12 @@ It has the session commands (`login start`, `login wait`, `logout` and
 `whoami`) and the generic interface,
 [`pages`, `get`, `post` and `help`](#pages-and-forms-pages-get-post-and-help),
 which reads every Admin page automation does not exclude and submits any
-form a page offers, review dialogs' Apply included. Use those in new
-scripts. `sessions` and `commands` are deprecated and go with
-[#2780](https://github.com/epiphany40223/parishkit/issues/2780), which has
-removed every per-page command; `pk-admin pages --search WORD` finds the
-page that replaces one. What a retired command offered that no page does
-went with it, by the Administrator's decision, without a replacement.
+form a page offers, review dialogs' Apply included.
+[#2780](https://github.com/epiphany40223/parishkit/issues/2780) removed
+every per-page command, the deprecated `sessions` and the `commands`
+catalog; `pk-admin pages --search WORD` finds the page that replaces one.
+What a retired command offered that no page does went with it, by the
+Administrator's decision, without a replacement.
 
 Anyone who can run Docker on the host already controls the deployment; the
 command line adds no limits on top of that, only notices and audit (see the
@@ -122,13 +122,13 @@ pk-admin pages
 pk-admin get index
 ```
 
-The deprecated `pk-admin sessions` and `pk-admin commands` go with #2780:
-Automation access (`pk-admin get automation_access`) and `pk-admin pages`
-replace them. The documents and fields described next are the session
-and deprecated commands' (`pk-admin/1`); the generic verbs' documents are
-in [Pages and forms](#pages-and-forms-pages-get-post-and-help). Choosing
-the session, forwarding standard input, deleting session files and exit
-127 apply to every command.
+#2780 removed `pk-admin sessions` and `pk-admin commands`: Automation
+access (`pk-admin get automation_access`) and `pk-admin pages` replace
+them. The documents and fields described next are the session commands'
+(`pk-admin/1`); the generic verbs' documents are in [Pages and
+forms](#pages-and-forms-pages-get-post-and-help). Choosing the session,
+forwarding standard input, deleting session files and exit 127 apply to
+every command.
 
 The session is `--session NAME`, else `PK_ADMIN_SESSION`, else the only file
 in the directory; with several files and no choice the wrapper lists them
@@ -136,17 +136,16 @@ and exits 2. Each command prints exactly one JSON document (schema
 `pk-admin/1`) on standard output; warnings, such as a session with less than
 72 hours left, and structured logs go to standard error. The document's
 fields, the exit codes and the error codes are in the specification's
-[running a command](../specs/stewardship/admin-automation/spec.md#running-a-command);
-`pk-admin commands` prints the catalog of every command with its scope,
-options and result fields. On exit 3 or 6, keep the `startup_rejected` or
+[running a command](../specs/stewardship/admin-automation/spec.md#running-a-command).
+On exit 3 or 6, keep the `startup_rejected` or
 `task_failed` line from standard error and its `correlation_id` when you
 report the failure (see
 [correlation and logging](../specs/stewardship/admin-automation/spec.md#correlation-and-logging)).
 
 The wrapper sends the session secret on standard input, never as an
 argument, and forwards your own standard input only when the command line
-has a `-` input, or from a terminal for a command that prompts (none in this
-release), so an interactive run never waits for input. It deletes the
+has a `-` input (no command prompts), so an interactive run never waits
+for input. It deletes the
 session file only when a command exits 5 reporting `session_ended`, after a
 successful `logout`, when `login wait` reports `pairing_expired`, and when a
 `login start` fails or is interrupted. `session_missing` keeps the file: the
@@ -262,11 +261,9 @@ pk-admin post integration_settings --arg target=slack --form integration-form \
   them can be revoked there. Tick **Include ended sessions** to also see
   your own sessions that ended in the last 30 days, and choose a column
   heading to sort a table. Revocation takes effect at the next command.
-- `pk-admin get automation_access` reads the same page. The deprecated
-  `pk-admin sessions` lists your live sessions; add `--include-ended` for
-  the ended ones and `--sort` to order them as the page does. Write a
-  descending sort with `=`, as in `--sort=-ended`: a separate `-ended`
-  would be read as an option.
+- `pk-admin get automation_access` reads the same page; add `ended=yes`
+  for your own ended sessions, and `live_sort` or `ended_sort` to order a
+  table as the page does.
 - A session ends by itself at its deadline, when its Administrator loses the
   Administrator role or is disabled or removed, and after an offline
   Admin-access recovery.
@@ -457,12 +454,8 @@ or until you revoke the session in Automation access; it changes nothing
 meanwhile. Run in the container directly, Ctrl-C stops it with exit 7.
 Ctrl-C on any other command ends only `pk-admin`; the command in the
 container runs to its end. `--timeout` without
-`--watch` is refused. For commands that record a view event, only the first
-poll is recorded in System logs. An unknown campaign is exit 1
-(`not_available`). A restore under review, or a configuration change being
-applied, is exit 3 (`unavailable`), so try again shortly.
-
-`pk-admin commands` lists every command's result fields.
+`--watch` is refused. Only the first read records the page's view event in
+System logs; the later polls are passive, as a page's own refreshes are.
 
 ## Schedule changes
 
@@ -1168,10 +1161,10 @@ before anything is read or changed.
 
 Since [#1547](https://github.com/epiphany40223/parishkit/issues/1547) no
 Admin page asks for a recent sign-in, so a session never stands in for one.
-The privileged actions that once needed one keep the catalog's
-`fresh_gated` flag. When a session runs one (pausing or resuming mail, a
-chosen-Family test, an export of codes or financial data, the Family portal
-switch, confirming Production, withdrawal, key changes), System logs record an
+When a session runs one of the privileged actions that once needed one
+(pausing or resuming mail, a chosen-Family test, an export of codes or
+financial data, the Family portal switch, confirming Production,
+withdrawal, key changes), System logs record an
 `automation_fresh_gate` event beside the action, and the dashboard shows an
 automation notice; confirming Production and withdrawal are marked
 irreversible and also email and post to Slack.
@@ -2568,3 +2561,11 @@ automation session named.
   and `commands` remain. Use `get` and `post` on the pages instead
   ([Reports](#reports), [Report exports](#report-exports), [Census changes
   download](#census-changes-download), [Past campaigns](#past-campaigns)).
+- `pk-admin/1` (#2780): a removal, kept on version 1. `sessions` and
+  `commands` are gone (an unknown command, exit 2 `usage`): read
+  Automation access with `get automation_access`, and find pages with
+  `pages`. Only the session commands print this schema now; their error
+  document has `code` and `message` only (no `fields`, `reason` or
+  `request_id`). The code `partial` is gone, and `confirmation_required`,
+  `watch_timeout` and `watch_interrupted` belong to the generic verbs'
+  documents alone.
