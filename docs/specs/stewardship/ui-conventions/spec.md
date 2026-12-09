@@ -3520,10 +3520,11 @@ and never scrolls the page ([no layout shift](#no-layout-shift)). It may cover
 the field while open, since a second click on the button, Escape, a click
 or tap elsewhere or a click or tap on the bubble itself closes it (unless the
 reader is selecting its text). A tap elsewhere closes it on plain text and
-the page's background too, as the shared toggletip's press outside does
+the page's background too, and a tap on the bubble closes it on phones and
+tablets as with a mouse, as the shared toggletip's do
 ([toggletip](../../ui-conventions/spec.md#family-components),
-[#2706](https://github.com/epiphany40223/parishkit/issues/2706)), and a tap
-on the bubble closes it on phones and tablets as with a mouse. Escape
+[#2706](https://github.com/epiphany40223/parishkit/issues/2706),
+[#2727](https://github.com/epiphany40223/parishkit/issues/2727)). Escape
 returns focus to the button when focus was on the button or in the bubble,
 and otherwise leaves it where it is; the other ways always leave focus where
 it is. Help
