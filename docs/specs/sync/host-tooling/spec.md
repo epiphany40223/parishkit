@@ -653,8 +653,10 @@ deployment lock, both exclusively. It keeps trying the intent lock for a
 few seconds, since a host command's probe holds it for a moment; still
 held, another installer runs and it refuses, saying how to find it
 (`fuser -v` on the lock, R-LCK-2). While the deployment lock is held, a
-host command still runs (or a holder a killed run left is still ending):
-it waits a bounded time, then refuses with nothing changed (R-LCK-3).
+host command still runs (or a holder a killed run left is still ending:
+a killed host command's, installer's or update's): it waits a bounded
+time, saying it waits for any of them, then refuses with nothing
+changed, naming them all (R-LCK-3).
 Waits are polled, bounded and interruptible: a signal ends one at once,
 as it stops a call. A host command never waits
 (R-LCK-5): it takes the host-command lock exclusively, probes the intent
