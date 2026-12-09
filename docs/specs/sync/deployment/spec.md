@@ -205,10 +205,26 @@ image like the units, runs every Sync command beside the portal (`setup`,
 `recover`, the key commands, `migrate`) and `backup DIR`, an online
 backup of the database (DIR must be on a local Linux filesystem that keeps
 owners and hard links, as the one-off writes it as the image's user and
-the copy is published by a hard link; a backup for a USB drive or a share
-is taken there first, then copied). Each runs in a hardened one-off
-container of the installed digest with no log driver, so a setup code it
-prints reaches the terminal and never the journal (R-OTH-1 to R-OTH-4).
+root publishes its own copy of it there by a link; a backup for a USB
+drive or a share is taken there first, then copied). DIR is an absolute
+path to an existing directory dedicated to backups: `root:root` with no
+access for its group or others (0700), holding nothing but this
+command's backups, kept copies and working files, not in
+`/var/lib/parishkit-sync` or a system tree (`/etc`, `/usr`, `/boot`,
+`/proc`, `/sys`, `/dev`, `/run`, `/var/spool`), and every directory
+above it from `/` root's and not writable by its group or others, with
+no link on the way (`/tmp`, sticky and world-writable, is refused
+too); make one with
+`sudo install -d -m 0700 /var/backups/parishkit-sync`. While a backup
+runs, DIR's filesystem holds both copies, so it needs about twice the
+backup's size free. Each backup is a new file, `sync-STAMP.sqlite3` (or `-2` to `-100`
+after it), root's and 0600, never written over anything; the command
+lists every key ID in the keyring, by name only, as keys are escrowed
+separately (the host-tooling spec's
+[Backup and restore](../host-tooling/spec.md#backup-and-restore)). Each
+command runs in a hardened one-off container of the installed digest
+with no log driver, so a setup code it prints reaches the terminal and
+never the journal (R-OTH-1 to R-OTH-4).
 One host command runs at a time: a second is refused at once, and so is
 one started while any one-off container is left from a command killed
 outright, saying how to remove it (R-LCK-16). It refuses at once, without
@@ -394,13 +410,17 @@ On the smallest supported VM (8.7 GB usable root filesystem), measured on
 These are also the peak during an update, because the updater prunes before
 it pulls (see [Updater](#updater) step 2).
 
-The installer may need more than this, up to 1 GB for each of these files
-(a copy of the database): while it changes the release, the previous
-snapshot is there until the new one is complete; a `--rollback` adds a copy
-of its backup in `/var/lib/parishkit-sync/rollback/`; and a `kept-` copy
-there counts until an administrator removes it (nothing else does, the
-updater's prune included). Two of them exceed the margin of the smallest
-VM, and the next upgrade or update is then refused for lack of space.
+The installer may need more than this, as much again as the database for
+each of these files (a copy of it, counted at its actual size: about 1 GB
+at the retention cap, and never over the 2 GiB a backup is bounded to; see
+[Backup and restore](../host-tooling/spec.md#backup-and-restore)): while it
+changes the release, the previous snapshot is there until the new one is
+complete; a `--rollback` adds a copy of its backup in
+`/var/lib/parishkit-sync/rollback/`; and a `kept-` copy there counts until
+an administrator removes it (nothing else does, the updater's prune
+included). Two of them at the retention cap exceed the margin of the
+smallest VM, and the next upgrade or update is then refused for lack of
+space.
 
 OS log files under `/var/log` already rotate weekly, keeping 4. Podman's log
 driver is journald, so container stdout falls under journald's cap.

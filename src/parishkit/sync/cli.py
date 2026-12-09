@@ -11,9 +11,11 @@ Usage::
 ``create-key`` runs on the host (the installer calls it): it writes a new
 credential master key into the keyring directory, without Django or the
 database. Any other command is a Django management command (``migrate``,
-``check``, ``runserver``, ``recover``, ``setup``, and the host key commands
+``check``, ``runserver``, ``recover``, ``setup``, the host key commands
 ``rotate-key`` and ``delete-key``, spelled with hyphens like
-``create-key``), run with Sync's settings fixed: Django's ``--settings``
+``create-key``, and ``backup`` and ``restore``, which the host command's
+backup and the installer's restore run in their one-offs), run with Sync's
+settings fixed: Django's ``--settings``
 and ``--pythonpath`` are refused (``run_command``). The options come before
 the command and override the bootstrap file (see
 ``parishkit.sync.runtime``).

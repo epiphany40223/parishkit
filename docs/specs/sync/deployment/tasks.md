@@ -454,17 +454,107 @@ CI pin tests updated.
     `runtime.py` and every other module into the zipapp it ships;
     `tests/sync/test_ci_scope.py` ties the files `build` packs to that
     rule. The host tooling's tests still skip the image job.
-- [ ] 6.2 **Backup and restore** (about 1,200; needs 6.1): online backup,
+- [x] 6.2 **Backup and restore** (about 1,200; needs 6.1): online backup,
   re-checks where the image's user can write, publishing by link, the
   restore one-off the installer uses, and the walk that reaches a path
   under a directory the image's user can write: from a trusted directory,
   one component at a time, with `dir_fd` and `O_NOFOLLOW | O_DIRECTORY` at
   each, as `durable.Filesystem`'s precondition requires (the primitives
-  follow a link at an earlier component). R-DUR-21, 22, R-OTH-11, 12.
-  Tiers L, P. `backup DIR` joins the host command's flow here, and
-  `backup` joins `command.COMMANDS`: until then, 6.1's host command
-  refuses it, as any name not on that list, as a usage mistake before
-  anything reaches Sync.
+  follow a link at an earlier component). R-DUR-21, 22, R-OTH-10, 11,
+  12. Tiers L, P. `backup DIR` joins the host command's flow here, and
+  `backup` joins `command.COMMANDS`. What it decided (the PM's decision
+  of 2026-12-08; the host-tooling spec's
+  [Backup and restore](../host-tooling/spec.md#backup-and-restore)):
+  - DIR and every directory above it from `/` must be root's and not
+    writable by group or others, a sticky `/tmp` included, since Podman
+    resolves a `--volume` source by path after the tool's checks. DIR
+    must also be a dedicated backup directory (the PM's decision of
+    2026-12-08, B1 of the independent review: root publishes a file
+    whose bytes others can shape, so never into a drop-in directory such
+    as `/etc/logrotate.d`): `root:root` 0700 (`mode & 0o077 == 0`),
+    holding only names the command makes (backups, kept copies, working
+    directories and root's temporary), checked through its descriptor
+    after the walk and before anything is made, and not under
+    `/var/lib/parishkit-sync` or `/etc`, `/usr`, `/boot`, `/proc`,
+    `/sys`, `/dev`, `/run` or `/var/spool`, compared by the names walked
+    (`Durable.walk_trusted`). The refusal names the directory and suggests
+    `sudo install -d -m 0700 /var/backups/parishkit-sync`.
+    `Durable.open_trusted` walks there with new descriptor-relative
+    primitives (`fs_open_dir`, `fs_fstat`, `fs_mkdir_at`,
+    `fs_open_read_at`, `fs_tmpfile_at`, `fs_create_at`, `fs_pread`,
+    `fs_link_open`, `fs_stat_at`, `fs_unlink_at`, `fs_rmdir_at`,
+    `fs_list_dir`), on `host.Disk` and the fake alike;
+  - the working directory `.parishkit-sync-backup.PID-TOKEN` is made
+    10001:10001 0700 at creation, DIR flushed at once, and re-checked
+    through a descriptor of its name (device, inode, owner, mode) before
+    the one-off and before root reads the copy;
+  - the copy must be a regular file with one name, the image's user's;
+    its name is opened once and only that descriptor is read. Root
+    publishes a copy of its own, never the image's user's file (the
+    PM's decision of 2026-12-08, local review round 2: an owner change
+    revokes no descriptor or shared mapping that user opened earlier,
+    so `fs_take` and R-OTH-10's exception for it were dropped). Root's
+    copy is made in DIR, 0600, with `O_TMPFILE`, or exclusively at
+    `WORK.tmp` where that fails with `EOPNOTSUPP` or `EISDIR` (removed on
+    every path); exactly the size `fstat` gave at the open is copied, a
+    size that changed refuses the backup, and SQLite's header is read
+    back from root's copy before it is flushed. It is linked from its
+    descriptor (`fs_link_open`, `/proc/self/fd/N` with
+    `AT_SYMLINK_FOLLOW`) to the first free `sync-STAMP.sqlite3`, `-2` to
+    `-100`; the new name must be that file by device and inode, or it is
+    removed and the backup refused (local review, round 1), and the file
+    must then have one name (two if its temporary name could not be
+    removed, which is then named: N1 of the independent review), and is
+    flushed again after the link, then DIR (N5). A copy over 2 GiB (the
+    disk budget's 1 GB for the database with as much again as margin) is
+    refused before root copies it (N2), saying the database's size and
+    the limit: a known bound (the reviewer's re-check, Note 2). A sparse
+    copy is not refused (the re-check, S3: `st_blocks` lags on ZFS and
+    shrinks under compression, so LARGEST alone bounds what root
+    writes). The copy proves only that the published
+    file is out of the image's user's reach, not that its content is
+    untampered (that user can write the live database anyway). DIR's
+    filesystem needs about twice the backup's size while it runs;
+    `ENOSPC` or `EDQUOT` publishes nothing and says so. A failure after
+    root's copy is flushed keeps it as `sync-STAMP.recovery.sqlite3`
+    (`-2` to `-100`), linked from its descriptor; before that, or if
+    that fails, the image's user's copy is left and said to be
+    unverified, never named as the backup, and on a full filesystem to
+    be removed promptly (N7). HUP, INT or TERM ends root's copy, and
+    6.1's `copy_bounded`, between chunks (the supervisor's `check`,
+    N6);
+  - Sync's `restore` refuses a live database another connection holds
+    (SQLite stays in WAL mode, locked or quietly; or, already in DELETE
+    mode, an exclusive lock with no wait fails: N4), before writing, and
+    refuses a result SQLite did not put back in WAL mode (N3);
+  - Sync gains `backup PATH` and `restore PATH` management commands
+    (`parishkit.sync.dbcopy`), run through `cli.run_command`, so
+    `--settings` and `--pythonpath` are refused there too; the host fixes
+    PATH and passes none of the caller's arguments, and neither one-off
+    mounts the keyring;
+  - hold mode accepts a backup's call only as `backup.backup_call` writes
+    it for the named one-off's own working directory, and never a
+    restore's (`backup.restore_call`, which 7.1's holder mode accepts).
+    `backup_call` checks that directory on the host (S1 of the
+    independent review): its parent walked to and dedicated by DIR's
+    rules, and it, opened there with no link followed, 10001:10001
+    0700; an `fstat` that fails there is a refusal like any other, hold
+    mode's usage refusal with status 2, never a traceback (the
+    re-check, Note 1);
+  - after a backup, the key IDs are listed from the keyring's file names
+    only; an empty or unreadable keyring warns and exits 1;
+  - `command.COMMANDS` stays a plain literal, since Sync's CLI tests read
+    it with `ast.literal_eval`;
+  - tier P (`tests/sync/host/process/test_backup.py`) proves the walk,
+    the primitives and publishing on a real disk, and that the image's
+    user cannot rename the working directory out of a root DIR but can
+    out of a sticky one; and, after the independent review, a DIR that
+    is not dedicated and hold mode's working-directory check, with real
+    modes and names; that a host process of the image's user cannot
+    reach the copy through DIR's 0700 at all, while the held writer
+    opens its copy before it drops to 10001, as a container's process
+    reaches it through its bind mount. It runs as root (owners and a
+    child that drops to the image's user).
 
 ### Phase 7: the installer (`Refs #2225`)
 
@@ -495,7 +585,8 @@ CI pin tests updated.
   inherited lock before it starts anything, as 6.1's does
   (`locks.check_inherited`: the deployment lock, exclusive, at
   descriptor 3), and runs only the programs and calls the installer
-  holds. Tiers L, P.
+  holds, among them a restore's one-off exactly as `backup.restore_call`
+  writes it (6.2; the host command's hold mode refuses it). Tiers L, P.
 - [ ] 7.2 **Acquisition** (about 1,400; needs 7.1): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
@@ -524,7 +615,17 @@ CI pin tests updated.
 - [ ] 7.6 **Going back** (about 1,500; needs 7.5): `--rollback`, the
   copy's whole life (staging, kept copies, retiring, restore), the sweep
   over every rollback scenario. R-DUR-7, 12, 13, R-REF-6 (the retry).
-  Tier L.
+  Tier L. The restore runs through 6.2's pieces: `backup.stage_restore`
+  puts the copy where the one-off reads it, `backup.restore_call` is the
+  one-off, and `backup.clear_restoring` removes the staging afterwards
+  and from an earlier interrupted run (R-PROC-11). The staged copy is
+  one more copy of the database, so the space check counts it at its
+  actual size, never a fixed 1 GB: the disk budget's 1 GB is the
+  retention cap's, not a bound the database is held to (6.2 backs up a
+  database of up to 2 GiB, `backup.LARGEST`), and every copy the
+  installer makes is as large as the database. 7.6 also decides whether
+  `stage_restore` refuses a file over `backup.LARGEST`, as the backup
+  does.
 
 ### Phase 8: the end-to-end test (`Refs #2225`)
 
@@ -538,7 +639,10 @@ CI pin tests updated.
   (the split of the builds). Tiers L, E.
 - [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a
   rollback, an interrupted change, a killed host command, a reboot
-  mid-change. Tier E.
+  mid-change. Tier E. It includes `backup DIR` through real Podman (6.2
+  proves its flow against the fake host and its filesystem work on a
+  real disk in tier P, but no real one-off writes a copy before this),
+  and a rollback from that backup.
 
 ### Phase 9: the release assets (`Refs #2225`)
 

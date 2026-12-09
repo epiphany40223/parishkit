@@ -84,6 +84,13 @@ def timestamp(now):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def stamp(now):
+    """Format a time (seconds since the epoch) as a backup's name has it:
+    UTC, to the second, with no colon (``20231114T221320Z``)."""
+    moment = datetime.datetime.fromtimestamp(int(now), datetime.UTC)
+    return moment.strftime("%Y%m%dT%H%M%SZ")
+
+
 class Scrubber:
     """Remove setup codes from text bound for the install log or CI logs.
 

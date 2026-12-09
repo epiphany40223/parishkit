@@ -1,9 +1,14 @@
 """The host command, ``/usr/local/sbin/parishkit-sync``: its entry point.
 
 ``sudo parishkit-sync COMMAND [ARGS...]`` runs one of Sync's commands
-(``setup``, ``recover``, the key commands, ``migrate``: ``COMMANDS``, and
-no other) beside the portal, in a hardened one-off container of the
-installed image (the deployment spec's Installer, The host command).
+(``setup``, ``recover``, the key commands, ``migrate``, and ``backup
+DIR``: ``COMMANDS``, and no other) beside the portal, in a hardened
+one-off container of the installed image (the deployment spec's
+Installer, The host command). ``backup DIR`` has its own flow
+(``backup``): its one-off writes an online copy of the database into a
+working directory in DIR, which root checks, copies into a file of its
+own and publishes by a link (the host-tooling spec's Backup and
+restore).
 This module is the zipapp's entry point: ``main`` is what ``runtime``
 launches, and the only place the real machine (``host.Host``,
 ``syscalls.Syscalls``) is built. Everything else is ``run``'s flow,
@@ -31,18 +36,22 @@ The flow, one host command at a time:
 5. The command, in its one-off, under a lock holder that keeps both locks
    (R-LCK-8, R-LCK-9): the key commands that read a prompt as terminal
    calls; the rest with their output passed on to the terminal once they
-   end, never to the log (R-OTH-3). Its status is the run's.
+   end, never to the log (R-OTH-3). Its status is the run's. ``backup``
+   walks to DIR and makes its working directory first, and publishes
+   the copy after (``backup.Backup``).
 6. Cleanup, every step tried (R-PROC-9): a one-off whose client ended any
    way but cleanly is removed by its exact name, held too, and a removal
    that fails is said, naming it (R-PROC-10); one whose start Podman
    refused because a container has its name already is not removed, as
-   that container is another's (R-OTH-1); then the locks go. A call
-   that could not be watched (``Unwatched``) ends the run with status 1;
-   an interrupt with 128 plus its signal; a group that would not empty
-   with 1 (R-PROC-19). Anything else that goes wrong (a program that
-   cannot be started, its output file that cannot be made or read) is
-   said, naming the step it stopped (``Job.step``), and ends the run with
-   status 1; cleanup and the repeat of the log's lost lines still run.
+   that container is another's (R-OTH-1); a backup's working directory
+   is removed once its one-off is gone, unless it keeps the copy; then
+   the locks go. A call that could not be watched (``Unwatched``) ends
+   the run with status 1; an interrupt with 128 plus its signal; a group
+   that would not empty with 1 (R-PROC-19). Anything else that goes
+   wrong (a program that cannot be started, its output file that cannot
+   be made or read) is said, naming the step it stopped (``Job.step``),
+   and ends the run with status 1; cleanup and the repeat of the log's
+   lost lines still run.
    An install log that cannot be closed is said on standard error, and
    the status stays as it was.
 
@@ -55,8 +64,9 @@ command's spawn: it holds, through descriptors 3 and 4, the deployment
 lock shared and the host-command lock exclusively (``INHERITED``,
 ``locks.check_inherited``), which ``sudo`` never passes on; and its
 program must be exactly a call the flow holds (``flow_holds``): a
-one-off's ``run`` as ``command_call`` writes it, of the installed image,
-or the ``rm --force`` of a one-off by its name. Anything else is refused
+one-off's ``run`` as ``command_call`` writes it, or a backup's as
+``backup.backup_call`` writes it, of the installed image, or the ``rm
+--force`` of a one-off by its name. Anything else is refused
 on standard error, as a usage mistake, with nothing run.
 """
 
@@ -64,7 +74,7 @@ import os
 import posixpath
 import sys
 
-from . import locks, oneoff, output, paths, state
+from . import backup, locks, oneoff, output, paths, state
 from .host import Host, report_stream, standard_descriptors
 from .supervise import Interrupted, NoTerminal, Supervisor, Unfinished, Unwatched
 from .syscalls import HELD as FIRST_LOCK
@@ -74,14 +84,35 @@ TOOL = "parishkit-sync"
 
 # The Sync commands the host command runs, as the deployment spec's The
 # host command lists them, and no other: it runs as root, so a name not
-# here (Sync's serve, say) is refused as a usage mistake before anything
-# reaches Sync, as a defence in depth. 6.2 adds backup.
-COMMANDS = ("setup", "recover", "create-key", "rotate-key", "delete-key", "migrate")
+# here (Sync's serve or restore, say) is refused as a usage mistake before
+# anything reaches Sync, as a defence in depth. backup has its own flow
+# and its own one-off (``backup.backup_call``); the others' one-offs are
+# ``command_call``'s (``RUNS``).
+# COMMANDS stays a plain literal: Sync's CLI tests read it from this
+# source with ast.literal_eval.
+COMMANDS = (
+    "setup",
+    "recover",
+    "create-key",
+    "rotate-key",
+    "delete-key",
+    "migrate",
+    "backup",
+)
+# Its own literal, not COMMANDS' last entry, so a command added after it
+# cannot become the backup (a test checks it is in COMMANDS).
+BACKUP = "backup"
+RUNS = tuple(command for command in COMMANDS if command != BACKUP)
 USAGE = (
     f"usage: sudo {TOOL} COMMAND [ARGS...]\n"
+    f"       sudo {TOOL} backup DIR\n"
     f"Runs one of Sync's commands ({', '.join(COMMANDS)}) beside the "
     "portal. Give the command first, then its own options; Sync's --help "
-    "after a command shows them."
+    "after a command shows them. backup DIR writes an online copy of the "
+    "database to a new file in DIR, an absolute path to a directory of "
+    f"backups alone (root:root, mode 0700, such as {backup.EXAMPLE}) under "
+    "directories that are root's and writable by no one else; the copy "
+    "holds no master key."
 )
 USAGE_STATUS = 2
 
@@ -219,7 +250,7 @@ def flow_holds(argv, store):
     The removal must be ``oneoff.removal``'s for a one-off's name. A
     ``run`` must start with what ``command_call``, the flow's own
     builder, writes for the one-off it names, the installed image and one
-    of ``COMMANDS``, with nothing after it but Sync's own arguments,
+    of ``RUNS``, with nothing after it but Sync's own arguments,
     which go to Sync inside the one-off, never to Podman. So the
     accepted shape cannot drift from the one the flow writes: the name a
     one-off's, ``oneoff.run_call``'s required and hardening flags in its
@@ -227,6 +258,16 @@ def flow_holds(argv, store):
     (the keyring read-write only for a key command), ``--interactive
     --tty`` together and only for a prompting command, no other option,
     and the image ``state.json``'s ``sync_image``, by digest.
+
+    Or a backup's ``run`` must be exactly what ``backup.backup_call``
+    writes for the one-off it names, the installed image and the working
+    directory it mounts at ``paths.IMAGE_BACKUP``, with nothing after it:
+    no network, no keyring, Sync's ``backup`` of the fixed path, and the
+    working directory an absolute, plain path named for that one-off
+    (``backup.work_name``) and, on the host (``store``), a backup's
+    working directory: in a dedicated backup directory walked to from
+    ``/``, the image's user's, 0700 (``backup.work_problem``). The
+    installer's restore (``backup.restore_call``) is never one.
     """
     podman = tuple(argv[1:])
     if podman[:2] == ("rm", "--force") and len(podman) == 3:
@@ -237,10 +278,18 @@ def flow_holds(argv, store):
     if not oneoff.is_name(one_off):
         return False
     image = installed_image(store)
-    return any(
+    if any(
         argv[: len(built)] == built
-        for built in (command_call(TOOL, one_off, image, c, ()).argv for c in COMMANDS)
-    )
+        for built in (command_call(TOOL, one_off, image, c, ()).argv for c in RUNS)
+    ):
+        return True
+    try:
+        built = backup.backup_call(
+            TOOL, one_off, image, backup.mounted_work(podman), store
+        )
+    except ValueError:
+        return False
+    return argv == built.argv
 
 
 def installed_image(store):
@@ -258,10 +307,16 @@ def installed_image(store):
 
 def parse(arguments):
     """The command and its arguments, or None for a usage mistake: no
-    command, one not in ``COMMANDS``, or an empty argument."""
+    command, one not in ``COMMANDS``, an empty argument, or a ``backup``
+    given anything but one absolute path (its arguments are the host's,
+    never passed on to Sync)."""
     if not arguments or arguments[0] not in COMMANDS:
         return None
     if not all(arguments):
+        return None
+    if arguments[0] == BACKUP and (
+        len(arguments) != 2 or not arguments[1].startswith(str(paths.ROOT))
+    ):
         return None
     return arguments[0], tuple(arguments[1:])
 
@@ -276,15 +331,20 @@ def run(arguments, host, supervisor, launcher, release="", terminal=None, errors
     out = output.Output(host.now, terminal=terminal, errors=errors)
     parsed = parse(arguments)
     if parsed is None:
-        if arguments in (["-h"], ["--help"]):
+        if arguments in (["-h"], ["--help"], [BACKUP, "-h"], [BACKUP, "--help"]):
             out.say(f"{USAGE}\n({TOOL} {release})")
             return 0
         if arguments and arguments[0] not in COMMANDS and arguments[0][:1] != "-":
             out.say(f"{TOOL} does not run {output.shown(arguments[0])}.")
+        if arguments[:1] == [BACKUP]:
+            out.say(
+                f"{TOOL} backup takes one argument: an absolute path to a directory."
+            )
         out.say(f"{USAGE}\n({TOOL} {release})")
         return USAGE_STATUS
     supervisor.prepare()
-    store = host.durable()
+    # A signal ends a bounded copy (the backup's) between its chunks.
+    store = host.durable(supervisor.check)
     try:
         log = store.open_log(paths.INSTALL_LOG)
     except OSError as error:
@@ -300,6 +360,7 @@ def run(arguments, host, supervisor, launcher, release="", terminal=None, errors
         locks.LockRefused,
         state.Refused,
         oneoff.OneOffError,
+        backup.BackupError,
         NoTerminal,
     ) as refusal:
         job.say(str(refusal))
@@ -314,7 +375,7 @@ def run(arguments, host, supervisor, launcher, release="", terminal=None, errors
         # repeat below still run, and the status is 1.
         job.say(f"Stopped: {job.step} failed ({error}).")
     finally:
-        for _, error in supervisor.cleanup([job.remove, job.release]):
+        for _, error in supervisor.cleanup([job.remove, job.tidy, job.release]):
             job.say(f"A step of the cleanup failed: {error}")
         out.repeat(supervisor.report_failures)
         try:
@@ -359,6 +420,8 @@ class Job:
         # The one-off's name from just before it starts until it is known
         # gone: until then it counts as running (R-PROC-10).
         self.one_off = None
+        # A backup's working directory and copy (``backup.Backup``).
+        self.saving = None
 
     def say(self, text):
         """Say a message; one the log fails to take is kept, as the
@@ -402,7 +465,10 @@ class Job:
                 f"A container named {one_off} exists already, which this "
                 "command did not make; nothing was run, and it is left as it is."
             )
-        call = command_call(what, one_off, installed["sync_image"], command, arguments)
+        image = installed["sync_image"]
+        if command == BACKUP:
+            return self.run_backup(what, one_off, image, arguments[0])
+        call = command_call(what, one_off, image, command, arguments)
         self.one_off = one_off
         try:
             result = self.held_run(call)
@@ -416,6 +482,14 @@ class Job:
             # be one more call to say nothing.
             self.one_off = None
             raise
+        return self.ended(result, one_off)
+
+    def ended(self, result, one_off):
+        """A one-off's status, once its call has ended: its output passed on
+        to the terminal, 1 if it was stopped (at its limit or for its
+        output), else Sync's, 128 plus a signal that ended it; it counts as
+        gone after a clean end (``--rm``), or when Podman refused its start
+        because the name was taken meanwhile (R-OTH-1)."""
         if result.output:
             self.out.relay(result.output)
         ended = result.ended
@@ -437,6 +511,51 @@ class Job:
                 "run, and it is left as it is."
             )
         return ended.status if ended.status >= 0 else 128 - ended.status
+
+    def run_backup(self, what, one_off, image, directory):
+        """``backup DIR``'s flow (``backup.Backup``): walk to DIR and make
+        the working directory, check it again, run Sync's backup into it
+        in a held one-off, then publish the copy and say where, with the
+        keys it needs; return the run's status."""
+        stamp = output.stamp(self.host.now())
+        self.step = "making the backup's working directory"
+        self.saving = backup.Backup(self.store, self.say, directory)
+        work = self.saving.prepare(one_off)
+        self.saving.recheck()
+        try:
+            call = backup.backup_call(what, one_off, image, work, self.store)
+        except ValueError as error:
+            raise backup.BackupError(f"{error}; nothing was backed up.") from None
+        self.one_off = one_off
+        status = self.ended(self.held_run(call), one_off)
+        if status != 0:
+            self.say(f"The backup failed (status {status}); no backup was made.")
+            return status
+        self.step = "publishing the backup"
+        name = self.saving.publish(stamp)
+        published = output.shown(str(self.saving.directory / name))
+        self.say(
+            f"Backed up the database to {published} (owner root, mode 0600). "
+            "It holds no master key: every key in the keyring, retired ones "
+            "too, must be in the parish password manager, or the backup's "
+            "credentials cannot be read."
+        )
+        ids = backup.key_ids(self.store)
+        if not ids:
+            self.say(
+                f"WARNING: the keyring {paths.KEYRING} holds no key, or cannot "
+                "be read, so the backup's credentials cannot be read with any "
+                "key from it. Find the keys before relying on this backup."
+            )
+            return 1
+        self.say(f"The keys, by ID: {', '.join(output.shown(i) for i in ids)}")
+        return 0
+
+    def tidy(self):
+        """Cleanup's middle step: a backup's working directory, removed once
+        its one-off is gone, unless it keeps the copy (``Backup.tidy``)."""
+        if self.saving is not None:
+            self.saving.tidy(self.one_off is None)
 
     def remove(self):
         """Cleanup's first step: remove the one-off by its exact name if
@@ -466,8 +585,12 @@ def command_call(what, one_off, image, command, arguments, limit=LIMIT):
     """The call that runs Sync's ``command`` with ``arguments`` in the
     one-off ``one_off`` of ``image`` (``oneoff.run_call``), with its
     options (``options``) and the keyring named to Sync; a terminal call
-    for a prompting command. The flow's only builder of a one-off's run,
-    and the shape hold mode accepts (``flow_holds``)."""
+    for a prompting command. The flow's only builder of a one-off's run
+    but a backup's (``backup.backup_call``, which this refuses, so no
+    caller's path reaches Sync's backup), and the shape hold mode accepts
+    (``flow_holds``)."""
+    if command not in RUNS:
+        raise ValueError(f"{what}: {command!r} is not a command run so")
     return oneoff.run_call(
         what,
         one_off,

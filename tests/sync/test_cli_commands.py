@@ -83,7 +83,14 @@ NEEDS = {
     "rotate-key": [],
     "delete-key": ["k1"],
     "migrate": [],
+    # The host command gives its backup's one-off this path, and nothing
+    # of the caller's (the host-tooling spec's Backup and restore).
+    "backup": ["/parishkit/backup/sync.sqlite3"],
 }
+# The installer's own one-offs' Django commands, which the host command
+# never runs: the restore (R-OTH-12).
+INSTALLERS = {"restore": ["/parishkit/restore/sync.sqlite3"]}
+GUARDED = {**NEEDS, **INSTALLERS}
 # Every spelling of the two options the command's own parser accepts:
 # space and = forms, abbreviations, an empty value. The directory need
 # not exist: nothing may read it.
@@ -110,7 +117,7 @@ def test_every_django_command_the_host_command_runs_is_covered():
 
 
 @pytest.mark.parametrize("form", FORMS, ids=lambda form: "".join(form))
-@pytest.mark.parametrize("command", sorted(NEEDS))
+@pytest.mark.parametrize("command", sorted(GUARDED))
 def test_a_code_option_is_refused_before_anything_runs(
     tmp_path, executed, capsys, command, form
 ):
@@ -118,7 +125,7 @@ def test_a_code_option_is_refused_before_anything_runs(
     command with the usage status: it never runs, and neither the
     settings module nor ``sys.path`` changes."""
     path, settings = list(sys.path), os.environ["DJANGO_SETTINGS_MODULE"]
-    assert sync(tmp_path, command, *form, *NEEDS[command]) == 2
+    assert sync(tmp_path, command, *form, *GUARDED[command]) == 2
     assert executed == []
     assert sys.path == path
     assert os.environ["DJANGO_SETTINGS_MODULE"] == settings
@@ -132,6 +139,8 @@ def test_a_code_option_is_refused_before_anything_runs(
         ("delete-key", ["k1", "--py", "/tmp/attacker"]),
         ("migrate", ["--noinput", "--settings", "attacker.settings"]),
         ("rotate-key", ["--verbosity", "2", "--set=attacker.settings"]),
+        ("backup", ["/parishkit/backup/sync.sqlite3", "--settings=attacker"]),
+        ("restore", ["/parishkit/restore/sync.sqlite3", "--pythonpath=/tmp/x"]),
     ],
 )
 def test_a_code_option_after_the_commands_own_arguments_is_refused(
@@ -186,6 +195,19 @@ REAL = [
         ["--verbosity", "2", "--traceback", "--no-color", "--skip-checks"],
         {"verbosity": 2, "traceback": True, "no_color": True, "skip_checks": True},
     ),
+    (
+        "backup",
+        ["/parishkit/backup/sync.sqlite3"],
+        {"path": "/parishkit/backup/sync.sqlite3"},
+    ),
+]
+# The installer's, with the arguments its one-off gives.
+REAL_INSTALLERS = [
+    (
+        "restore",
+        ["/parishkit/restore/sync.sqlite3"],
+        {"path": "/parishkit/restore/sync.sqlite3"},
+    ),
 ]
 
 
@@ -195,7 +217,9 @@ def test_the_real_arguments_cover_every_command():
 
 
 @pytest.mark.parametrize(
-    "command, args, given", REAL, ids=lambda case: str(case).replace(" ", "")
+    "command, args, given",
+    REAL + REAL_INSTALLERS,
+    ids=lambda case: str(case).replace(" ", ""),
 )
 def test_a_commands_own_arguments_still_reach_it(
     tmp_path, executed, command, args, given

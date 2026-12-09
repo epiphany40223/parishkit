@@ -55,7 +55,15 @@ a reboot empties, and nothing reads a note across a reboot.
 
 Tests set up a tree with ``plant``, ``plant_dir``, ``plant_link`` and
 ``plant_fifo``, which are not operations and are on the disk at once, and
-look at it with ``read``, ``names``, ``stat`` and ``snapshot``. Paths
+look at it with ``read``, ``names``, ``stat`` and ``snapshot``. ``place``
+makes a new file as another program would (a one-off writing as the
+image's user): not an operation, and not on the disk until it is flushed.
+
+The walk's primitives (``fs_open_dir`` and the ``…_at`` ones) act through
+a directory's descriptor on one name in it, as the real ones do: a
+descriptor holds its node, so a name changed after the open does not
+change what it reaches. ``fs_tmpfile_at`` makes a node no directory
+holds, so no reboot finds it until ``fs_link_open`` names it. Paths
 must be absolute. No link is followed: one at the last component is
 refused as the primitives refuse it (``fs_lstat`` describes it as
 itself), and a path with a link at an earlier component raises
@@ -65,12 +73,13 @@ does not model following them.
 
 import errno
 import itertools
+import math
 import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from parishkit.sync.host import durable
+from parishkit.sync.host import durable, paths
 
 # What a new file or directory is, on the disk, until it is flushed.
 CREATED = (0, 0, 0)
@@ -88,6 +97,9 @@ KINDS = {
 # New content up to this many bytes comes back cut short at every
 # proper, non-empty prefix; longer content at a sample of them.
 CUT_LIMIT = 64
+
+# The most combinations one ``reboots`` call enumerates (see there).
+REBOOT_LIMIT = 50_000
 
 
 class PowerCut(BaseException):
@@ -122,9 +134,15 @@ class Node:
     target: str = ""
     # Opened as a lock file: its note is written in place (see reboots).
     lock: bool = False
+    # Made with no name (O_TMPFILE): it may be linked while it has none,
+    # once; Linux clears the state when it is (``fs_link_open``).
+    linkable: bool = False
     # Its inode number, distinct for each node, so no two look the same
     # file to a same-file check; a reboot keeps it.
     inode: int = field(default_factory=lambda: next(INODES))
+    # The bytes the disk holds for it (``st_blocks`` times 512): None for
+    # its whole content, rounded up to 512; fewer for a sparse file.
+    allocated: int | None = None
 
     def meta(self):
         return (self.mode, self.uid, self.gid)
@@ -238,7 +256,7 @@ class FakeFilesystem(durable.Filesystem):
         view = memoryview(data).cast("B")
         self._operation("fs_write", fd, len(view))
         handle = self._handle(fd)
-        if handle[1] not in ("write", "lock"):
+        if handle[1] not in ("write", "rdwr", "lock"):
             raise error(errno.EBADF, fd)
         node = handle[0]
         while view:
@@ -357,7 +375,7 @@ class FakeFilesystem(durable.Filesystem):
         """Read from a descriptor's position, moving it on."""
         self._operation("fs_read", fd, size)
         handle = self._handle(fd)
-        if handle[1] not in ("read", "lock"):
+        if handle[1] not in ("read", "rdwr", "lock"):
             raise error(errno.EBADF, fd)
         data = handle[0].content[handle[2] : handle[2] + size]
         handle[2] += len(data)
@@ -425,12 +443,148 @@ class FakeFilesystem(durable.Filesystem):
         node = self._lookup(path)
         if node is None:
             raise error(errno.ENOENT, path)
+        return self._described(node)
+
+    def _described(self, node):
+        """A node as ``lstat`` and ``fstat`` describe it: its kind and
+        mode, inode, owner, link count, size and blocks (``allocated``;
+        device 0 for all)."""
         size = len(node.target if node.kind == "link" else node.content)
         mode = KINDS[node.kind] | node.mode
         links = self._link_count(node) if node.kind == "file" else 1
+        allocated = size if node.allocated is None else node.allocated
         return os.stat_result(
-            (mode, node.inode, 0, links, node.uid, node.gid, size, 0, 0, 0)
+            (mode, node.inode, 0, links, node.uid, node.gid, size, 0, 0, 0),
+            {"st_blocks": -(-allocated // 512)},
         )
+
+    # The walk's primitives: through a directory's descriptor, one name.
+
+    def fs_open_dir(self, at, name):
+        """Open ``/`` (``at`` None) or the directory ``name`` in the one
+        open at ``at``, no link followed."""
+        self._operation("fs_open_dir", at, name)
+        if at is None:
+            if name != str(paths.ROOT):
+                raise ValueError(f"a walk starts at {paths.ROOT}, not {name!r}")
+            return self._open(self.root, "dir")
+        node = self._dir(at).entries.get(name)
+        if node is None:
+            raise error(errno.ENOENT, name)
+        if node.kind == "link":
+            raise error(errno.ELOOP, name)
+        if node.kind != "dir":
+            raise error(errno.ENOTDIR, name)
+        return self._open(node, "dir")
+
+    def fs_fstat(self, fd):
+        """What an open descriptor is."""
+        self._operation("fs_fstat", fd)
+        return self._described(self._handle(fd)[0])
+
+    def fs_mkdir_at(self, at, name, mode, uid, gid):
+        """Make a directory in the one open at ``at``; open it."""
+        self._operation("fs_mkdir_at", at, name, mode, uid, gid)
+        node = self._add(self._dir(at), name, Node("dir", mode, uid, gid), name)
+        return self._open(node, "dir")
+
+    def fs_open_read_at(self, at, name):
+        """Open a regular file in the directory open at ``at``."""
+        self._operation("fs_open_read_at", at, name)
+        node = self._dir(at).entries.get(name)
+        if node is None:
+            raise error(errno.ENOENT, name)
+        if node.kind == "link":
+            raise error(errno.ELOOP, name)
+        if node.kind != "file":
+            raise error(durable.NOT_REGULAR, name)
+        return self._open(node, "read")
+
+    def fs_tmpfile_at(self, at, mode, uid, gid):
+        """Make a file with no name (``O_TMPFILE``) beside the directory
+        open at ``at``, read-write, with its owner and mode. Reachable by
+        no name, no reboot finds it until it is linked."""
+        self._operation("fs_tmpfile_at", at, mode, uid, gid)
+        self._dir(at)
+        node = Node("file", mode, uid, gid, linkable=True)
+        return self._open(node, "rdwr")
+
+    def fs_create_at(self, at, name, mode, uid, gid):
+        """Create a new file, read-write, in the directory open at
+        ``at``; anything at ``name`` raises ``FileExistsError``."""
+        self._operation("fs_create_at", at, name, mode, uid, gid)
+        node = self._add(self._dir(at), name, Node("file", mode, uid, gid), name)
+        return self._open(node, "rdwr")
+
+    def fs_pread(self, fd, size, offset):
+        """Read from ``offset`` of a file open for reading, its position
+        unchanged."""
+        self._operation("fs_pread", fd, size, offset)
+        handle = self._handle(fd)
+        if handle[1] not in ("read", "rdwr", "lock"):
+            raise error(errno.EBADF, fd)
+        return handle[0].content[offset : offset + size]
+
+    def fs_link_open(self, fd, to_at, to_name):
+        """Give the file open at ``fd`` (its node, whatever names reach
+        now) a new name in an open directory; as Linux, a file whose last
+        name was removed cannot get one (``ENOENT``), while one made with
+        none (``fs_tmpfile_at``) can, once."""
+        self._operation("fs_link_open", fd, to_at, to_name)
+        node = self._handle(fd)[0]
+        if node.kind == "dir":
+            raise error(errno.EPERM, to_name)
+        if self._link_count(node) == 0 and not node.linkable:
+            raise error(errno.ENOENT, to_name)
+        target = self._dir(to_at)
+        if to_name in target.entries:
+            raise error(errno.EEXIST, to_name)
+        node.linkable = False
+        target.entries[to_name] = node
+        target.pending.append((f"link {to_name}", (("set", to_name, node),)))
+
+    def fs_stat_at(self, at, name):
+        """What a name in an open directory is, no link followed."""
+        self._operation("fs_stat_at", at, name)
+        node = self._dir(at).entries.get(name)
+        if node is None:
+            raise error(errno.ENOENT, name)
+        return self._described(node)
+
+    def fs_unlink_at(self, at, name):
+        """Remove a name (not a directory's) from an open directory."""
+        self._operation("fs_unlink_at", at, name)
+        parent = self._dir(at)
+        node = parent.entries.get(name)
+        if node is None:
+            raise error(errno.ENOENT, name)
+        if node.kind == "dir":
+            raise error(errno.EISDIR, name)
+        del parent.entries[name]
+        parent.pending.append((f"unlink {name}", (("drop", name),)))
+
+    def fs_rmdir_at(self, at, name):
+        """Remove an empty directory from an open directory."""
+        self._operation("fs_rmdir_at", at, name)
+        parent = self._dir(at)
+        node = parent.entries.get(name)
+        if node is None:
+            raise error(errno.ENOENT, name)
+        if node.kind != "dir":
+            raise error(errno.ENOTDIR, name)
+        if node.entries:
+            raise error(errno.ENOTEMPTY, name)
+        del parent.entries[name]
+        parent.pending.append((f"rmdir {name}", (("drop", name),)))
+
+    def fs_list_dir(self, fd):
+        """The names in an open directory."""
+        self._operation("fs_list_dir", fd)
+        return list(self._dir(fd).entries)
+
+    def _dir(self, fd):
+        """The directory open at ``fd`` (EBADF unless one is)."""
+        return self._handle(fd, "dir")[0]
 
     # The power-cut model.
 
@@ -440,6 +594,26 @@ class FakeFilesystem(durable.Filesystem):
         One for each combination of a prefix kept per directory and an
         outcome per unflushed file, states that come out the same counted
         once.
+
+        The combinations are a product, one factor per unflushed thing (a
+        directory's operations, a file's content, an owner and mode), so
+        each thing left unflushed multiplies them. Past ``REBOOT_LIMIT``
+        combinations this fails at once, naming the limit and the factors,
+        instead of enumerating them. The limit is there because a flush the
+        code under test loses (a mutant, or a real bug) can leave a whole
+        tree unflushed. #2225's mutant X19 (DIR not flushed after the
+        backup's working directory is removed) left that directory, its
+        two operations, its owner and mode and the image's user's copy (56
+        outcomes) reachable, so each reboot after a backup went from 1,152
+        combinations to 774,144 (x 672), about 37 s each at some 21,000 a
+        second. Six tests made such a call; the five before the one that
+        catches the mutant each passed, slowly, so it ran past its 180 s
+        limit. Apart from the limit's own test, the most any test reaches
+        is 6,048 (the backup's power-cut sweep, measured 2026-12-09), so
+        50,000 leaves room, and enumerating that many takes some 2.5 s
+        (X19 now fails at once). A test that needs more
+        should leave less unflushed (``plant`` what it does not test)
+        rather than raise the limit.
         """
         nodes = self._nodes()
         dirs = [node for node in nodes if node.kind == "dir" and node.pending]
@@ -449,12 +623,18 @@ class FakeFilesystem(durable.Filesystem):
             if n.kind == "file" and n.content != n.synced and not n.lock
         ]
         metas = [node for node in nodes if node.meta() != node.synced_meta]
+        choices = [self._outcomes(f) for f in files] + [self._metas(m) for m in metas]
+        factors = [len(d.pending) + 1 for d in dirs] + [len(c) for c in choices]
+        combinations = math.prod(factors)
+        assert combinations <= REBOOT_LIMIT, (
+            f"reboots: {combinations:,} combinations exceed REBOOT_LIMIT "
+            f"({REBOOT_LIMIT:,}), so a flush is missing or the test leaves too "
+            "much unflushed; the factors (each directory's operations + 1, "
+            f"then each file's outcomes, then each owner and mode's): {factors}"
+        )
         found = {}
         for kept in itertools.product(*(range(len(d.pending) + 1) for d in dirs)):
-            for chosen in itertools.product(
-                *(self._outcomes(f) for f in files),
-                *(self._metas(m) for m in metas),
-            ):
+            for chosen in itertools.product(*choices):
                 rebooted = self._rebuilt(
                     dict(zip(dirs, kept, strict=True)),
                     dict(zip(files, chosen[: len(files)], strict=True)),
@@ -558,11 +738,17 @@ class FakeFilesystem(durable.Filesystem):
         return [operation[0] for operation in self.operations]
 
     def _new(self, path, node):
-        """Put a new node at ``path`` (which must not exist), unflushed,
-        and as it was created on the disk until it is flushed: root's, with
-        no permissions (a directory 0700), or in a setgid directory with
-        the directory's group (a directory with the setgid bit too)."""
+        """Put a new node at ``path`` (which must not exist), unflushed
+        (``_add``)."""
         parent, name = self._parent(path)
+        return self._add(parent, name, node, path)
+
+    def _add(self, parent, name, node, path):
+        """Put a new node in ``parent`` as ``name`` (which must not exist),
+        unflushed, and as it was created on the disk until it is flushed:
+        root's, with no permissions (a directory 0700), or in a setgid
+        directory with the directory's group (a directory with the setgid
+        bit too)."""
         if name in parent.entries:
             raise error(errno.EEXIST, path)
         mode, uid, gid = CREATED_DIR if node.kind == "dir" else CREATED
@@ -658,6 +844,19 @@ class FakeFilesystem(durable.Filesystem):
         node = Node("fifo", mode, uid, gid, synced_meta=(mode, uid, gid))
         parent = self.plant_dir(path.parent)
         parent.entries[path.name] = parent.disk[path.name] = node
+
+    def place(self, path, content=b"", mode=0o600, uid=0, gid=0):
+        """Make a new file as another program would (a one-off, as the
+        image's user): not an operation, and neither its name nor its
+        content on the disk until a flush puts them there. Its owner and
+        mode are its own from the start: the kernel sets them as it
+        creates the file (``open`` with ``O_CREAT``), unlike root's
+        adapter, which sets them after."""
+        self._new(path, Node("file", mode, uid, gid, content)).synced_meta = (
+            mode,
+            uid,
+            gid,
+        )
 
     def grow(self, path, data):
         """Append to a file as some other program would: no operation."""

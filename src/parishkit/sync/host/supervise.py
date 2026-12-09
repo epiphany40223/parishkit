@@ -492,6 +492,15 @@ class Supervisor:
                 f"the terminal could not be taken back after {child.call.what}: {error}"
             )
 
+    def check(self):
+        """Raise ``Interrupted`` if a signal now stops the step in hand
+        (R-PROC-2): what a long step of the tool's own, a bounded copy,
+        calls between its chunks (``durable.Durable``'s ``stop``), so an
+        interrupt ends it promptly. During cleanup it never raises, as
+        signals there are only counted (R-PROC-9)."""
+        if self._acts_on_interrupts():
+            raise Interrupted(self.interrupts.first)
+
     def pause(self, until):
         """Wait until ``until``, or until a signal comes, interruptibly.
 

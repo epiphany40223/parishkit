@@ -7,13 +7,14 @@ a model that forgives more than a disk does.
 
 import array
 import errno
+import stat
 from pathlib import PurePosixPath
 
 import pytest
 
 from parishkit.sync.host import durable
 
-from .fakefs import CUT_LIMIT, Clock, FakeFilesystem, PowerCut, Tokens
+from .fakefs import CUT_LIMIT, REBOOT_LIMIT, Clock, FakeFilesystem, PowerCut, Tokens
 
 D = PurePosixPath("/srv/d")
 E = PurePosixPath("/srv/e")
@@ -110,6 +111,29 @@ def test_a_long_append_is_cut_at_a_sample_past_what_was_flushed():
     prefixes = {new[:k] for k in cuts}
     zeroed = {new[:k] + bytes(110 - k) for k in cuts}
     assert found(fs, D / "f") == {new} | prefixes | zeroed
+
+
+def test_reboots_past_the_limit_fail_at_once_naming_it():
+    # Each unflushed thing multiplies the combinations: here 4 x 80 x 80 x
+    # 2 x 2 = 102,400 (the directory's three creates, two files' 40
+    # unflushed bytes, those files' owners and modes). Past REBOOT_LIMIT,
+    # reboots fails before enumerating any, saying the factors, so a lost
+    # flush cannot spin a test for minutes.
+    fs = fresh()
+    made(fs, D / "a", bytes(range(40)), sync=False)
+    made(fs, D / "b", bytes(range(40)), sync=False)
+    made(fs, D / "c")
+    with pytest.raises(
+        AssertionError, match=f"exceed REBOOT_LIMIT \\({REBOOT_LIMIT:,}\\)"
+    ):
+        fs.reboots()
+    with pytest.raises(AssertionError, match=r"\[4, 80, 80, 2, 2\]"):
+        fs.reboots()
+    # Once flushed, the same tree has one state.
+    fs.fs_flush(D)
+    for name in "ab":
+        fs.fs_flush(D / name)
+    assert len(fs.reboots()) == 1
 
 
 def test_flushing_a_file_by_name_keeps_its_content():
@@ -612,3 +636,203 @@ def test_a_reboot_is_a_fake_of_the_same_kind():
     fs = Kind()
     fs.plant_dir(D)
     assert {type(r) for r in fs.reboots()} == {Kind}
+
+
+# The walk's primitives: through a directory's descriptor, one name, no
+# link followed, and in the power-cut model as the path ones are.
+
+
+def opened(fs, path):
+    """A descriptor of the directory ``path``, walked to from the root."""
+    fd = fs.fs_open_dir(None, "/")
+    for part in PurePosixPath(path).parts[1:]:
+        fd = fs.fs_open_dir(fd, part)
+    return fd
+
+
+def test_a_walk_starts_at_the_root_only():
+    fs = fresh()
+    with pytest.raises(ValueError, match="a walk starts at /"):
+        fs.fs_open_dir(None, "srv")
+
+
+@pytest.mark.parametrize(
+    ("plant", "number"),
+    [
+        (lambda fs: fs.plant_link(D / "x", D), errno.ELOOP),
+        (lambda fs: fs.plant(D / "x"), errno.ENOTDIR),
+        (lambda fs: fs.plant_fifo(D / "x"), errno.ENOTDIR),
+        (lambda fs: None, errno.ENOENT),
+    ],
+    ids=["link", "file", "fifo", "missing"],
+)
+def test_opening_a_directory_follows_no_link(plant, number):
+    fs = fresh()
+    plant(fs)
+    with pytest.raises(OSError) as raised:
+        fs.fs_open_dir(opened(fs, D), "x")
+    assert raised.value.errno == number
+
+
+def test_a_descriptor_is_the_directory_it_opened_not_its_name():
+    fs = fresh()
+    fd = opened(fs, D)
+    fs.fs_rename(D, E / "moved")
+    fs.fs_mkdir_at(fd, "made", 0o700, 0, 0)
+    assert fs.names(E / "moved") == ["made"]
+
+
+def test_a_directory_made_through_a_descriptor_needs_its_parent_flushed():
+    fs = fresh()
+    at = opened(fs, D)
+    fs.fs_mkdir_at(at, "work", 0o700, 10001, 10001)
+    assert fs.stat(D / "work") == ("dir", 0o700, 10001, 10001)
+    assert found_dirs(fs) == {True, False}
+    fs.fs_fsync(at)
+    assert found_dirs(fs) == {True}
+
+
+def found_dirs(fs):
+    """Whether each reboot finds D/work."""
+    return {"work" in r.names(D) for r in fs.reboots()}
+
+
+def test_a_link_of_an_open_file_is_an_operation_in_the_target():
+    fs = fresh()
+    fs.plant(D / "copy", b"whole")
+    source, target = opened(fs, D), opened(fs, E)
+    fd = fs.fs_open_read_at(source, "copy")
+    fs.fs_link_open(fd, target, "named")
+    assert fs.read(E / "named") == b"whole"
+    assert {"named" in r.names(E) for r in fs.reboots()} == {True, False}
+    fs.fs_fsync(target)
+    assert {"named" in r.names(E) for r in fs.reboots()} == {True}
+
+
+def test_a_link_of_an_open_file_replaces_nothing_and_ignores_its_old_name():
+    fs = fresh()
+    fs.plant(D / "copy", b"whole")
+    fs.plant(E / "taken", b"other")
+    source, target = opened(fs, D), opened(fs, E)
+    fd = fs.fs_open_read_at(source, "copy")
+    with pytest.raises(FileExistsError):
+        fs.fs_link_open(fd, target, "taken")
+    # Its old name now a link elsewhere: the open file is linked.
+    fs._lookup(D).entries["aside"] = fs._lookup(D).entries.pop("copy")
+    fs.plant_link(D / "copy", "/etc/shadow")
+    fs.fs_link_open(fd, target, "linked")
+    assert fs.read(E / "linked") == b"whole"
+    assert fs.read(E / "taken") == b"other"
+    # With no name left, as Linux: ENOENT.
+    del fs._lookup(D).entries["aside"]
+    del fs._lookup(E).entries["linked"]
+    with pytest.raises(FileNotFoundError):
+        fs.fs_link_open(fd, target, "gone")
+
+
+def test_a_file_made_with_no_name_is_on_no_disk_until_linked_once():
+    fs = fresh()
+    at = opened(fs, D)
+    fd = fs.fs_tmpfile_at(at, 0o600, 0, 0)
+    fs.fs_write(fd, b"whole")
+    assert fs.fs_pread(fd, 3, 1) == b"hol"
+    assert fs.fs_fstat(fd).st_nlink == 0
+    assert fs.names(D) == []
+    assert {tuple(r.names(D)) for r in fs.reboots()} == {()}
+    fs.fs_fsync(fd)
+    fs.fs_link_open(fd, at, "named")
+    assert fs.read(D / "named") == b"whole"
+    assert fs.stat(D / "named") == ("file", 0o600, 0, 0)
+    fs.fs_fsync(at)
+    assert {r.read(D / "named") for r in fs.reboots()} == {b"whole"}
+    # Linked once, it is a file like any other: with its last name gone
+    # it cannot be linked again (Linux clears the state at the link).
+    fs.fs_unlink_at(at, "named")
+    with pytest.raises(FileNotFoundError):
+        fs.fs_link_open(fd, at, "again")
+
+
+def test_a_file_made_at_a_name_through_a_descriptor_is_read_write_and_exclusive():
+    fs = fresh()
+    fs.plant_link(D / "link", "/etc/shadow")
+    at = opened(fs, D)
+    fd = fs.fs_create_at(at, "made", 0o600, 0, 0)
+    fs.fs_write(fd, b"abc")
+    assert fs.fs_pread(fd, 2, 1) == b"bc"
+    assert fs.fs_read(fd, 3) == b"abc"
+    for taken in ("made", "link"):
+        with pytest.raises(FileExistsError):
+            fs.fs_create_at(at, taken, 0o600, 0, 0)
+    # A new file's name and content are on no disk until flushed.
+    assert None in {r.read(D / "made") for r in fs.reboots()}
+
+
+def test_a_file_open_only_for_writing_cannot_be_read_back():
+    fs = fresh()
+    fd = fs.fs_create(D / "w", 0o600, 0, 0)
+    with pytest.raises(OSError) as raised:
+        fs.fs_pread(fd, 1, 0)
+    assert raised.value.errno == errno.EBADF
+
+
+def test_a_name_is_looked_at_through_a_descriptor_as_itself():
+    fs = fresh()
+    fs.plant(D / "copy", b"whole")
+    fs.plant_link(D / "link", D / "copy")
+    at = opened(fs, D)
+    copy = fs.fs_stat_at(at, "copy")
+    assert stat.S_ISREG(copy.st_mode) and copy.st_ino == fs._lookup(D / "copy").inode
+    assert stat.S_ISLNK(fs.fs_stat_at(at, "link").st_mode)
+    with pytest.raises(FileNotFoundError):
+        fs.fs_stat_at(at, "gone")
+
+
+def test_removals_through_a_descriptor_are_operations_in_it():
+    fs = fresh()
+    fs.plant(D / "f")
+    fs.plant_dir(D / "empty")
+    fs.plant_dir(D / "full")
+    fs.plant(D / "full" / "x")
+    at = opened(fs, D)
+    for call, name, number in (
+        (fs.fs_unlink_at, "empty", errno.EISDIR),
+        (fs.fs_rmdir_at, "f", errno.ENOTDIR),
+        (fs.fs_rmdir_at, "full", errno.ENOTEMPTY),
+        (fs.fs_unlink_at, "gone", errno.ENOENT),
+    ):
+        with pytest.raises(OSError) as raised:
+            call(at, name)
+        assert raised.value.errno == number
+    fs.fs_unlink_at(at, "f")
+    fs.fs_rmdir_at(at, "empty")
+    assert fs.names(D) == ["full"]
+    assert {tuple(r.names(D)) for r in fs.reboots()} == {
+        ("empty", "f", "full"),
+        ("empty", "full"),
+        ("full",),
+    }
+
+
+def test_fstat_describes_an_open_file_as_lstat_does():
+    fs = fresh()
+    fs.plant(D / "f", b"abc", mode=0o640, uid=7, gid=8)
+    fd = fs.fs_open_read_at(opened(fs, D), "f")
+    assert fs.fs_fstat(fd) == fs.fs_lstat(D / "f")
+    assert fs.fs_list_dir(opened(fs, D)) == ["f"]
+
+
+def test_a_placed_file_is_not_on_the_disk_until_flushed():
+    # As a one-off's own write: its name and content unflushed. Its owner
+    # and mode the kernel set as it made the file, so a reboot that finds
+    # it finds them.
+    fs = fresh()
+    fs.place(D / "copy", b"SQLite", mode=0o644, uid=10001, gid=10001)
+    assert fs.stat(D / "copy") == ("file", 0o644, 10001, 10001)
+    assert fs.operations == []
+    states = {(r.read(D / "copy"), r.stat(D / "copy")) for r in fs.reboots()}
+    assert (None, None) in states
+    assert (b"", ("file", 0o644, 10001, 10001)) in states
+    assert {meta for _, meta in states if meta} == {("file", 0o644, 10001, 10001)}
+    fs.fs_flush(D / "copy")
+    fs.fs_flush(D)
+    assert {r.read(D / "copy") for r in fs.reboots()} == {b"SQLite"}

@@ -36,7 +36,7 @@ PID = 4321
 # flow may call one.
 HARNESS_ONLY = frozenset(
     {
-        *("plant", "plant_dir", "plant_fifo", "plant_link", "grow"),
+        *("plant", "plant_dir", "plant_fifo", "plant_link", "grow", "place"),
         *("read", "names", "stat", "snapshot", "reboots", "root"),
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
@@ -118,6 +118,8 @@ class FakeHost(FakeFilesystem):
             )
         return fake(argv, call)
 
-    def durable(self):
-        """``durable`` over this host, with its tokens and clock."""
-        return Durable(self, self.token, self.clock)
+    def durable(self, stop=None):
+        """``durable`` over this host, with its tokens and clock, and
+        ``stop`` (the supervisor's ``check``) between a bounded copy's
+        chunks."""
+        return Durable(self, self.token, self.clock, stop)
