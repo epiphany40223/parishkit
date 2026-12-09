@@ -688,17 +688,38 @@ def stop(signum, _frame):
         sys.exit(128 + signum)
 
 
-def handle_signals():
-    """Catch HUP, INT and TERM with stop(); set SIGCHLD to its default.
+def reset_signals():
+    """Empty the signal mask and set every ignored signal to its default.
 
-    A SIGCHLD inherited as "ignore" would let the kernel reap commands by
-    itself, so a recorded group number could be reused (PS-R-003, PS-R-009).
-    A signal ignored or blocked when this process started is still caught
-    (PS-R-016): the mask is emptied, which the commands it starts then
-    inherit (PS-R-003).
+    A signal blocked or ignored at start would be inherited by every command
+    this tool runs, which then could not be stopped by it (PS-R-003; #2891).
+    SIGPIPE and SIGXFSZ are left alone: Python ignores them for itself and
+    Popen resets them in each child. SIGKILL and SIGSTOP are never ignored,
+    so they are never set. SIGCHLD goes to its default whatever it was, so
+    the kernel cannot reap a command by itself and a recorded group number
+    cannot be reused (PS-R-009). The body is a twin of reset_signals() in
+    tools/stewardship-preflight.py (both are standalone and cannot share a
+    module); tests/stewardship/test_release_evidence.py keeps them equal.
     """
     signal.pthread_sigmask(signal.SIG_SETMASK, set())
+    python_own = {signal.SIGPIPE, signal.SIGXFSZ}
+    for signum in signal.valid_signals() - python_own:
+        if signal.getsignal(signum) == signal.SIG_IGN:
+            signal.signal(signum, signal.SIG_DFL)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+
+
+def handle_signals():
+    """Reset inherited signals, then catch HUP, INT and TERM with stop().
+
+    reset_signals() runs first, so a HUP, INT or TERM ignored or blocked
+    when this process started is still caught (PS-R-016), and the commands
+    it starts inherit an empty mask and default dispositions (PS-R-003).
+    The reset applies to this tool too: a manual foreground run started with
+    QUIT ignored now ends on Ctrl-\\ without stop() (operator scripts start
+    it with ops_start in a background group of its own, where it cannot).
+    """
+    reset_signals()
     for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, stop)
 
