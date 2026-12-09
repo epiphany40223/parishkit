@@ -104,11 +104,24 @@ def advice(source):
 REPO = Path(__file__).resolve().parents[3]
 
 
+ACCOUNT = ("10001", "parishkit-sync")
+OS_RELEASE = b'PRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\nVERSION_ID="24.04"\n'
+
+
+def ubuntu(host, content=OS_RELEASE):
+    """Make the fake host Ubuntu 24.04 as it ships: its os-release in
+    /usr/lib, /etc's a link to it (B-17), and systemd's systemctl."""
+    host.plant(paths.SYSTEMCTL, mode=0o755)
+    host.plant(paths.OS_RELEASE_FALLBACK, content, mode=0o644)
+    host.plant_link(paths.OS_RELEASE, "../usr/lib/os-release")
+
+
 def ready(record=None, log_dir=True):
     """An installed fake host with the installer in /root (root's 0700),
     root's 0644, and ``record`` as the unfinished change's, if given;
     without the install log's directory unless ``log_dir``."""
     host = installed(log_dir)
+    ubuntu(host)
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
     if record is not None:
@@ -751,7 +764,15 @@ def test_a_run_takes_both_locks_and_ends_with_nothing_changed(host):
     assert host.names("/var/lib/parishkit-sync") == ["state.json"]
     assert host.names("/root") == [ZIPAPP.name]
     assert host.stat(ZIPAPP) == ("file", 0o644, 0, 0)
-    assert host.calls == []
+    # No program but the host's lookups, in their order, none held.
+    getent = str(paths.GETENT)
+    entries = [(base, key) for base in ("passwd", "group") for key in ACCOUNT]
+    assert [(call.argv, call.locks) for call in host.calls] == [
+        ((str(paths.SYSTEMCTL), "list-jobs", "--no-legend", "--no-pager"), ()),
+        *(((getent, *entry), ()) for entry in entries),
+        ((getent, "passwd"), ()),
+        ((getent, "group"), ()),
+    ]
 
 
 def test_a_second_installer_is_refused_naming_how_to_find_the_first(host):

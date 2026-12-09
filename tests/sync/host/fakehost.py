@@ -5,26 +5,29 @@ fake filesystem with its power-cut model (``fakefs``), so ``durable`` is
 given the host itself, as it is the real ``Host`` (which subclasses the
 real adapter), plus a fake of every other effect ``Host`` has, answering
 the same way and deterministically: a monotonic clock, a wall clock,
-counted tokens, a process and a user ID, and its programs. Fake programs
-arrive with the flows that first run them (Podman, ``fakepodman``, with
-the host command); a call of a program with no fake fails the test, so
-the fakes are the only programs a tier L test reaches. ``run`` checks
-each call as the real host does (``oneoff.check``) before answering it.
-A test checks that it has every public name ``Host`` has,
-and that it has no other but the harness's own (``HARNESS_ONLY``), so a
-flow cannot come to rely on one the real host lacks without a test
-failing.
+counted tokens, a process and a user ID, its machine, and its programs.
+Fake programs arrive with the flows that first run them (Podman,
+``fakepodman``, with the host command; getent and systemctl,
+``fakegetent`` and ``fakesystemctl``, with the installer); a call of a
+program with no fake fails the test, so the fakes are the only programs
+a tier L test reaches. ``run`` checks each call as the real host does
+(``oneoff.check``) before answering it. A test checks that it has every
+public name ``Host`` has, and that it has no other but the harness's own
+(``HARNESS_ONLY``), so a flow cannot come to rely on one the real host
+lacks without a test failing.
 
-This module, ``fakefs`` and ``fakepodman`` are the fake host's harness: the structural
-tests hold them to the package's rules (``structure.HARNESS``), so the
-fake reaches nothing of the real machine.
+This module, ``fakefs`` and the fake programs are the fake host's
+harness: the structural tests hold them to the package's rules
+(``structure.HARNESS``), so the fake reaches nothing of the real machine.
 """
 
 from parishkit.sync.host import oneoff, paths
 from parishkit.sync.host.durable import Durable
 
 from .fakefs import Clock, FakeFilesystem, Tokens
+from .fakegetent import FakeGetent
 from .fakepodman import Container, FakePodman
+from .fakesystemctl import FakeSystemctl
 
 # The wall clock's start: 2023-11-14T22:13:20Z, a fixed, plain moment.
 EPOCH = 1_700_000_000.0
@@ -41,6 +44,7 @@ HARNESS_ONLY = frozenset(
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
         *("process", "podman", "programs", "calls"),
+        *("architecture", "getent", "systemctl"),
     }
 )
 
@@ -51,12 +55,14 @@ class FakeHost(FakeFilesystem):
     ``clock`` and ``token`` are a fake ``Clock`` and ``Tokens``, which tests
     may move on or script; ``wall`` is the wall clock, ``uid`` the
     effective user ID ``euid`` answers, ``process`` the process ID
-    ``pid`` answers. ``programs`` maps each program's path to its fake
-    (``podman``, a ``FakePodman``), and ``calls`` lists every call ``run``
+    ``pid`` answers, ``architecture`` what ``machine`` answers.
+    ``programs`` maps each program's path to its fake (``podman``,
+    ``getent`` and ``systemctl``), and ``calls`` lists every call ``run``
     was given. A reboot (``reboots``) gives new FakeHosts with the same
     user ID and the wall clock's reading, as a real host's wall clock does
     not go back across a reboot; the monotonic clock, the tokens and the
-    programs start again. Podman's containers, images and volumes are kept, as a
+    programs start again (accounts are not modelled across one: no flow
+    makes any yet). Podman's containers, images and volumes are kept, as a
     real host keeps them in ``/var/lib/containers``: an image pulled stays
     pulled, and a container stays, even one whose ``--rm`` never ran (its
     client was killed), but none runs, as Podman marks each Exited at
@@ -71,15 +77,23 @@ class FakeHost(FakeFilesystem):
         self.token = Tokens()
         self.uid = uid
         self.process = PID
+        self.architecture = "x86_64"
         self.podman = FakePodman()
-        self.programs = {str(paths.PODMAN): self.podman}
+        self.getent = FakeGetent()
+        self.systemctl = FakeSystemctl()
+        self.programs = {
+            str(paths.PODMAN): self.podman,
+            str(paths.GETENT): self.getent,
+            str(paths.SYSTEMCTL): self.systemctl,
+        }
         self.calls = []
 
     def _booted(self):
         """A reboot's fresh fake host: the same user ID, the wall clock
         going on from where it was, and Podman's images and containers,
-        each a copy, none running."""
+        each a copy, none running; the machine is the same one."""
         rebooted = type(self)(uid=self.uid)
+        rebooted.architecture = self.architecture
         rebooted.wall = Clock(self.wall.now, self.wall.step)
         rebooted.podman.images = set(self.podman.images)
         rebooted.podman.volumes = set(self.podman.volumes)
@@ -100,6 +114,10 @@ class FakeHost(FakeFilesystem):
     def pid(self):
         """The fake process ID."""
         return self.process
+
+    def machine(self):
+        """The fake machine's architecture."""
+        return self.architecture
 
     def run(self, call):
         """Answer a call with its program's fake, after the real host's

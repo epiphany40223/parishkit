@@ -5,10 +5,10 @@ unfinished change, and the "nothing was changed" harness (tier L, task
 ``refused`` is the harness every test of an installer's refusal before
 any change uses, here and in later tasks (R-REF-12): it runs the
 installer against the fake host and fails unless the run ran nothing but
-the allowed looks (``LOOKS``), wrote nothing but the install log and the
-lock files (B-9), said "nothing was changed", and named the ways out
-exactly when it should (R-REF-13). Its own tests give it refusals that
-did change something.
+the allowed looks (``LOOKS``, ``HOST_LOOKS``), wrote nothing but the
+install log and the lock files (B-9), said "nothing was changed", and
+named the ways out exactly when it should (R-REF-13). Its own tests give
+it refusals that did change something.
 
 With it: the marks of an installation with ``state.json`` missing (B-5,
 B-7, R-REF-2) and a first install's record beside them (B-6); the
@@ -49,6 +49,18 @@ from .test_installer import (
 # lookups, unheld, each by its exact arguments (R-LCK-12's listing, and
 # B-5's look for Sync's data volume).
 LOOKS = (LISTING, ("volume", "exists", "parishkit-sync-data"))
+# And the host's own lookups, each by its exact program and arguments
+# (7.1c): systemd's jobs (R-PROC-20), the account's four entries and the
+# listings of every account and every group (R-REF-14).
+JOBS = (str(paths.SYSTEMCTL), "list-jobs", "--no-legend", "--no-pager")
+ENTRIES = tuple(
+    (str(paths.GETENT), database, key)
+    for database in ("passwd", "group")
+    for key in ("10001", "parishkit-sync")
+)
+LISTINGS = tuple((str(paths.GETENT), base) for base in ("passwd", "group"))
+HOST_LOOKS = (JOBS, *ENTRIES, *LISTINGS)
+ALLOWED = {(str(paths.PODMAN), *look) for look in LOOKS} | set(HOST_LOOKS)
 # The filesystem's primitives that only look, and those the install log
 # and the lock files are made and written with, which are no change of
 # the run's (B-9); any other is a change.
@@ -85,9 +97,10 @@ def tree(host, shape=None, at=paths.ROOT):
     return (*shape[:-1], tuple(inside))
 
 
-def refused(host, *arguments, held=None):
-    """Run the installer on ``host``, which must refuse before any change
-    of its own (R-REF-12); return what it said.
+def refused(host, *arguments, held=None, logs=True, supervisor=None):
+    """Run the installer on ``host`` (under ``supervisor``, if given),
+    which must refuse before any change of its own (R-REF-12); return
+    what it said.
 
     The run must end with status 1, say "nothing was changed" (also to
     the install log), have run no program but the allowed lookups,
@@ -96,21 +109,28 @@ def refused(host, *arguments, held=None):
     directory included) and the log's earlier lines in place, and let
     its locks go. The ways out must be named if Sync is held, and not
     otherwise (R-REF-13); ``held`` says so for a refusal that names its
-    own ways (B-29).
+    own ways (B-29). A refusal before the log is opened (``logs`` False:
+    the system's, B-17) must have only looked: no log line, no log
+    directory, no lock file, no program.
     """
     held = state.held(host.durable()) if held is None else held
     before, operations, calls = tree(host), len(host.operations), len(host.calls)
     logged = (host.read(paths.INSTALL_LOG) or b"").decode()  # none yet, perhaps
-    status, out, errors = installer_run(host, *arguments)
+    status, out, errors = installer_run(host, *arguments, supervisor=supervisor)
     assert (status, errors) == (1, "")
     assert "nothing was changed" in out.lower()
-    assert out.strip() in log_of(host) and log_of(host).startswith(logged)
+    if logs:
+        # Each line said is a whole line of the log, after its timestamp:
+        # one only inside a longer logged line was not logged.
+        lines = {line.partition(" ")[2] for line in log_of(host).splitlines()}
+        assert {line for line in out.splitlines() if line.strip()} <= lines
+        assert log_of(host).startswith(logged)
     for call in host.calls[calls:]:
         assert not call.locks, call.argv
-        program = oneoff.program(call)
-        assert program[0] == str(paths.PODMAN) and tuple(program[1:]) in LOOKS, program
+        assert logs and tuple(oneoff.program(call)) in ALLOWED, call.argv
     used = {operation[0] for operation in host.operations[operations:]}
-    assert used <= LOOKING | LOG_AND_LOCKS, sorted(used - LOOKING - LOG_AND_LOCKS)
+    may = LOOKING | LOG_AND_LOCKS if logs else LOOKING
+    assert used <= may, sorted(used - may)
     assert tree(host) == before
     assert (HELD_NOTE in out) == held, out
     assert "curl" not in out
@@ -118,6 +138,8 @@ def refused(host, *arguments, held=None):
     for literal in ("from rehearsal", "to rehearsal", "rehearsal's installer"):
         assert literal not in out, out
     assert free(host)
+    # Nothing is left open: every descriptor a check opened is closed.
+    assert not host._handles
     return out
 
 
@@ -206,6 +228,10 @@ def changes(run):
         "looks holding the lock": lambda: run.held_run(
             oneoff._podman("looking", *LISTING)
         ),
+        "says a line the log does not get": lambda: (
+            run.say("One. Two."),
+            run.terminal.write("Two.\n"),
+        ),
         "nothing": lambda: None,
     }
 
@@ -221,6 +247,7 @@ def changes(run):
         "makes a directory of the log's name elsewhere",
         "removes a one-off",
         "looks holding the lock",
+        "says a line the log does not get",
         "nothing, but does not say so",
         "nothing, but names no way out while held",
         "nothing, but names a rehearsal as a release",
@@ -292,8 +319,10 @@ def test_the_harness_fails_a_log_directory_made_other_than_roots_alone(
 def test_an_installed_host_is_looked_at_and_nothing_is_changed():
     host = host_with()
     passes(host)
-    # state.json is there, so no mark is looked for: the one-offs alone.
-    assert [tuple(call.argv[1:]) for call in host.calls] == [LISTING]
+    # state.json is there, so no mark is looked for: the one-offs alone,
+    # then the host's own lookups, in their order.
+    assert host.podman.calls == [LISTING]
+    assert [call.argv for call in host.calls[1:]] == list(HOST_LOOKS)
 
 
 @pytest.mark.parametrize("podman", [True, False])
@@ -303,21 +332,18 @@ def test_a_host_with_no_mark_of_an_installation_is_a_first_install(podman):
     host.plant(paths.QUADLET_DIR / "other.container")
     passes(host)
     # Without Podman there is no volume or one-off of its to find (B-5).
-    assert [tuple(call.argv[1:]) for call in host.calls] == list(
-        reversed(LOOKS) if podman else ()
-    )
+    assert host.podman.calls == list(reversed(LOOKS) if podman else ())
 
 
 OLD_UNIT = paths.QUADLET_DIR / "parishkit-sync-old.network"
-MARKS = ["unit", "another release's unit", "unlistable units"]
-MARKS += ["volume directory", "volume"]
+# A quadlet directory that cannot be listed (a link, a file) counts as a
+# mark for ``state`` (B-7, test_state.py), but the installer's check of
+# its own directories refuses it first (B-18, test_installer_preflight).
+MARKS = ["unit", "another release's unit", "volume directory", "volume"]
 
 
 def mark(host, which):
     """Plant one mark of an installation; return how a refusal names it."""
-    if which == "unlistable units":
-        host.plant_link(paths.QUADLET_DIR, "/elsewhere")
-        return f"({paths.QUADLET_DIR})"
     if which == "volume directory":
         host.plant_dir(VOLUME)
         return f"({VOLUME})"
@@ -384,13 +410,13 @@ def test_a_held_first_installs_record_beside_units_and_the_volume_is_a_first_ins
     # unit or the volume, so an interrupted one is held, and is that
     # installer's to run again.
     host = host_with(None, change(None, "1.2.3"), held=True)
-    for which in MARKS[:1] + MARKS[3:]:
+    for which in MARKS[:1] + MARKS[2:]:
         mark(host, which)
     # Podman is not asked for the volume: its answer could change
     # nothing, and its failure must not stop that installer.
     host.podman.scripted["volume"] = [Outcome(125)]
     passes(host)
-    assert [tuple(call.argv[1:]) for call in host.calls] == [LISTING]
+    assert host.podman.calls == [LISTING]
     # But not beside what a first install never makes (R-REF-2).
     host.plant(paths.SNAPSHOT, SQLITE)
     assert "is missing" in refused(host, held=False)
@@ -420,7 +446,7 @@ def test_a_first_installs_record_alone_not_held_is_a_first_install():
     # Podman, asked, confirms.
     host = host_with(None, change(None, "1.2.3"))
     passes(host)
-    assert [tuple(call.argv[1:]) for call in host.calls] == list(reversed(LOOKS))
+    assert host.podman.calls == list(reversed(LOOKS))
     # A lookup that fails refuses here too (R-REF-10).
     host.podman.scripted["volume"] = [Outcome(125)]
     assert refused(host).startswith("Could not tell whether the volume")
@@ -953,7 +979,8 @@ def test_held_a_state_refusal_that_names_no_ways_gets_the_note(monkeypatch):
             OSError(errno.ENOENT, "No such file"),
             "Stopped: listing the one-off containers failed ([Errno 2] No such file). ",
         ),
-        (supervise.Unfinished("left"), ""),
+        (supervise.Unfinished("left"), f"{tool.ONLY_LOOKED} "),
+        (supervise.Unwatched("left"), f"{tool.ONLY_LOOKED} "),
     ],
 )
 def test_while_held_every_failure_names_the_ways_out_not_only_a_refusal(ending, said):

@@ -64,6 +64,25 @@ OUTPUT_DIR = PurePosixPath("/run")
 # tool's zipapp again as a lock holder.
 PODMAN = PurePosixPath("/usr/bin/podman")
 PYTHON = PurePosixPath("/usr/bin/python3")
+# Sync's account and group on the host, and their uid and gid: the
+# image's user's (deploy/sync/Dockerfile's USER), which its containers
+# run as and its keyring belongs to.
+ACCOUNT = "parishkit-sync"
+ACCOUNT_ID = 10001
+
+# The installer's lookups before any change (``preflight``): accounts
+# and groups, and systemd's jobs.
+GETENT = PurePosixPath("/usr/bin/getent")
+SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+# The ranges of subordinate IDs each account may map into a user
+# namespace (subuid(5), subgid(5)): none may contain Sync's.
+SUBUID = PurePosixPath("/etc/subuid")
+SUBGID = PurePosixPath("/etc/subgid")
+
+# What says which system this is (os-release(5)): the first when it is a
+# regular file, else the second, which Ubuntu's first is a link to (B-17).
+OS_RELEASE = PurePosixPath("/etc/os-release")
+OS_RELEASE_FALLBACK = PurePosixPath("/usr/lib/os-release")
 
 # Sync's configuration on the host: its bootstrap file and the keyring of
 # credential master keys (deployment spec, Installer).
@@ -101,6 +120,11 @@ STANDARD_INPUT = PurePosixPath("/dev/stdin")
 # The host command, and where the image keeps the host files the installer
 # copies out after verifying it.
 HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")
+# The directories the installer writes Sync's own files into, each of
+# which must be one only root can change before it reads or writes
+# anything there (``preflight.trusted_paths``, B-18); the state directory
+# first, which the installer walks before the rest.
+OWN_DIRS = (STATE_DIR, CONFIG_DIR, QUADLET_DIR, HOST_COMMAND.parent)
 IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 
 # Every file the tools write atomically (``durable``'s write). A power cut

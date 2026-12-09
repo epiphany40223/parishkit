@@ -92,6 +92,8 @@ KINDS = {
     "dir": stat.S_IFDIR,
     "link": stat.S_IFLNK,
     "fifo": stat.S_IFIFO,
+    "socket": stat.S_IFSOCK,
+    "device": stat.S_IFCHR,
 }
 
 # New content up to this many bytes comes back cut short at every
@@ -850,11 +852,12 @@ class FakeFilesystem(durable.Filesystem):
         parent = self.plant_dir(path.parent)
         parent.entries[path.name] = parent.disk[path.name] = node
 
-    def plant_fifo(self, path, mode=0o600, uid=0, gid=0):
+    def plant_fifo(self, path, mode=0o600, uid=0, gid=0, kind="fifo"):
         """Put a FIFO there, on the disk: something that is neither a file,
-        a directory nor a link."""
+        a directory nor a link (or, for ``lstat`` alone, another ``kind``
+        of such a thing: a ``socket`` or a ``device``)."""
         path = PurePosixPath(path)
-        node = Node("fifo", mode, uid, gid, synced_meta=(mode, uid, gid))
+        node = Node(kind, mode, uid, gid, synced_meta=(mode, uid, gid))
         parent = self.plant_dir(path.parent)
         parent.entries[path.name] = parent.disk[path.name] = node
 
@@ -908,8 +911,8 @@ class FakeFilesystem(durable.Filesystem):
                 return ("dir", *node.meta(), inside)
             if node.kind == "link":
                 return ("link", node.target)
-            if node.kind == "fifo":
-                return ("fifo", *node.meta())
+            if node.kind in ("fifo", "socket", "device"):
+                return (node.kind, *node.meta())
             number = numbers.setdefault(node, len(numbers))
             return ("file", *node.meta(), node.content, number)
 

@@ -497,7 +497,7 @@ def test_the_fake_answers_only_what_it_models(host):
 
 def test_a_program_with_no_fake_fails_the_test(host):
     # The fakes are the only programs a tier L test reaches.
-    for program in ("/usr/bin/systemctl", "/usr/bin/docker", "/usr/local/bin/podman"):
+    for program in ("/usr/bin/apt-get", "/usr/bin/docker", "/usr/local/bin/podman"):
         with pytest.raises(AssertionError, match="has no fake"):
             host.run(Call("x", (program, "ps"), 5, 1))
 

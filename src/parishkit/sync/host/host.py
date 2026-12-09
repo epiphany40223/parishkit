@@ -439,6 +439,11 @@ class Host(Disk):
         """The process's effective user ID."""
         return os.geteuid()
 
+    def machine(self):
+        """The machine's architecture, as the kernel names it (``uname
+        -m``: ``x86_64``, ``aarch64``)."""
+        return os.uname().machine
+
     def durable(self, stop=None):
         """``durable`` over this host, with its tokens and clock, and
         ``stop`` (the supervisor's ``check``) between a bounded copy's
