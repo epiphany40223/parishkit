@@ -468,6 +468,25 @@ def check_a_drag_or_a_scrolling_finger_keeps_it_open(browser):
         assert is_open(page, "search")
 
 
+def check_a_tap_with_no_click_closes(browser):
+    """A tap outside closes the note though no click follows it (#2706):
+    iPhone and iPad Safari send a tap on plain text only pointer events.
+    Focus stays where it was; a tap on the note leaves it open."""
+    with opened(browser) as page:
+        tap = """([target]) => {
+            const at = document.querySelector(target);
+            for (const type of ['pointerdown', 'pointerup']) {
+              at.dispatchEvent(new PointerEvent(type, {bubbles: true}));
+            }
+        }"""
+        toggle(page, "sender").click()
+        page.evaluate(tap, ["#sender-tip"])
+        assert is_open(page, "sender")
+        page.evaluate(tap, ["h1"])
+        assert not is_open(page, "sender")
+        assert focused(page) == "sender-tip"
+
+
 def check_focus_moving_on_closes(browser):
     """Focus in the note's link keeps it open; Escape there returns to the
     button; focus on another control closes it and takes nothing back."""
@@ -887,6 +906,7 @@ CHECKS = (
     check_hover_and_focus_alone_never_open,
     check_a_press_outside_closes_and_goes_on,
     check_a_drag_or_a_scrolling_finger_keeps_it_open,
+    check_a_tap_with_no_click_closes,
     check_focus_moving_on_closes,
     check_tab_goes_into_the_note_and_out,
     check_focus_in_a_note_that_closes_itself,

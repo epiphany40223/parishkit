@@ -600,6 +600,15 @@ anything around it. (The `href` is the product's address of the sprite.)
   closes it; so does its button or note leaving view. Escape returns focus to
   the button and closes nothing else. A press outside, or focus moving on,
   leaves focus where it went.
+- A press outside is a tap or click anywhere but the button and its note,
+  plain text and the page's background included, and it closes the note as
+  it ends. The script reads pointer events, not `click`, because iPhone and
+  iPad Safari send no click to the document for a tap on plain text; a
+  finger that scrolls the page (the browser cancels its press) leaves the
+  note open. Both products' toggletips close this way (Administrator,
+  2026-12-05,
+  [#1289](https://github.com/epiphany40223/parishkit/issues/1289),
+  [#2706](https://github.com/epiphany40223/parishkit/issues/2706)).
 - What the note's link opens (a help panel) and later gives focus back, gives
   it to the note's button, `[data-tip-toggle][aria-controls="<note id>"]`:
   focus moving into the panel closed the note, so its link is hidden.
@@ -608,7 +617,7 @@ anything around it. (The `href` is the product's address of the sprite.)
   and focus moving on does not:
   [Page help](../stewardship/ui-conventions/spec.md#page-help),
   [#1289](https://github.com/epiphany40223/parishkit/issues/1289)). The
-  Administrator has not decided this yet
+  Administrator has not decided these two yet
   ([#2610](https://github.com/epiphany40223/parishkit/issues/2610)).
   Stewardship keeps its own toggletip and rule until then.
 
