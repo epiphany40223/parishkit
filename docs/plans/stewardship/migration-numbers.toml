@@ -44,3 +44,9 @@ issue = 2671
 branch = "pr/origin-check-timeout-record"
 status = "reserved"
 pr = 2695
+
+[[reservation]]
+number = 220
+issue = 2892
+branch = "pr/generic-failure-log"
+status = "reserved"
