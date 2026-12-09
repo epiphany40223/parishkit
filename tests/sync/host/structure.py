@@ -144,6 +144,9 @@ ALLOWED = {
             "contextlib.suppress import:contextlib"
         )
     ),
+    # What every tool's run shares (its skeleton, holder mode's check):
+    # pure logic over the host, supervisor and durable it is given.
+    "flow": set(),
     # The host command's entry point: the only module (with the
     # installer's, 7.1) that builds the real machine; it reads its own
     # arguments, and the environment for its holder mode only.
@@ -154,14 +157,27 @@ ALLOWED = {
             "os.environ posixpath.realpath sys.argv"
         )
     ),
+    # The installer's entry point: with the host command's, the only
+    # module that builds the real machine; it reads its own arguments and
+    # path (made absolute against the working directory, for its trust
+    # check), and the environment for its holder mode only. shlex quotes
+    # the refused file's path in the refusal's commands.
+    "installer": set(
+        words(
+            "import:os import:parishkit.sync.host.host "
+            "import:parishkit.sync.host.syscalls import:posixpath import:sys "
+            "os.environ posixpath.abspath sys.argv import:shlex shlex.quote"
+        )
+    ),
     # Pure logic over the injected filesystem: the only module that calls
     # its primitives (R-DUR-2).
     "durable": set(
         words(
-            ".fs_append .fs_close .fs_create .fs_flock .fs_flush .fs_fsync "
+            ".fs_append_at .fs_close .fs_create .fs_flock .fs_flush .fs_fsync "
             ".fs_link .fs_list .fs_lstat .fs_mkdir .fs_open_lock .fs_open_read "
             ".fs_read .fs_rename .fs_unlink .fs_write "
-            ".fs_fstat .fs_link_open .fs_list_dir .fs_mkdir_at .fs_open_dir "
+            ".fs_fstat .fs_link_open .fs_list_dir .fs_mkdir_at .fs_mkdir_plain_at "
+            ".fs_open_dir "
             ".fs_open_read_at .fs_rmdir_at .fs_stat_at .fs_unlink_at "
             ".fs_create_at .fs_pread .fs_tmpfile_at "
             "contextlib.suppress import:contextlib import:stat stat.S_ISREG"

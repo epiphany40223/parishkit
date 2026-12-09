@@ -341,13 +341,34 @@ def listing(run):
 
 def removal(one_off):
     """The call that removes the one-off ``one_off`` by its exact name,
-    running or not (R-PROC-10); holder mode accepts this shape and no
-    other removal (``command.flow_holds``)."""
+    running or not (R-PROC-10); each tool's holder mode accepts this
+    shape and no other removal (``is_removal``)."""
     if not NAME.fullmatch(one_off):
         raise ValueError(f"not a one-off's name: {one_off!r}")
     return _podman(
         f"removing the one-off container {one_off}", "rm", "--force", one_off
     )
+
+
+def is_removal(argv):
+    """Whether ``argv``, Podman's program and arguments, is exactly
+    ``removal``'s call for one one-off's name, as each tool's holder mode
+    accepts it (``command.flow_holds``, ``installer.flow_holds``)."""
+    podman = tuple(argv[1:])
+    if podman[:2] != ("rm", "--force") or len(podman) != 3:
+        return False
+    return is_name(podman[2]) and argv == removal(podman[2]).argv
+
+
+def named(argv):
+    """The one-off a ``podman run`` names, its ``--name``'s value, or None
+    for any other call, or a name that is not a one-off's (``is_name``):
+    what a holder mode's check builds the call it accepts for."""
+    podman = tuple(argv[1:])
+    if podman[:1] != ("run",) or "--name" not in podman[:-1]:
+        return None
+    found = podman[podman.index("--name") + 1]
+    return found if is_name(found) else None
 
 
 def remove(run, one_off):

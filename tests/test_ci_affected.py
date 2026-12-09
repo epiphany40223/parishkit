@@ -519,6 +519,9 @@ SYNC_CLASSES = [
     ("docs/specs/ui-conventions/spec.md", True, False, False),
     ("docs/specs/sync/ui/prototypes/static/parishkit.css", True, False, False),
     ("docs/specs/sync/ui/prototypes/signin.html", True, False, False),
+    # The two that give the installer's commands (#2225 task 7.1a).
+    ("docs/specs/sync/host-tooling/spec.md", True, False, False),
+    ("docs/specs/sync/deployment/tasks.md", True, False, False),
     # Any other file under docs/ errs toward running Sync's tests.
     ("docs/guides/diagram.png", True, False, False),
     # Host tooling: nothing the browsers load imports it, but the image's

@@ -84,6 +84,15 @@ IMAGE_TMP = PurePosixPath("/tmp")
 IMAGE_BACKUP = PurePosixPath("/parishkit/backup")
 IMAGE_RESTORE = PurePosixPath("/parishkit/restore")
 
+# Where the installer is run from: root's own directory, so the file
+# root starts again for each held call is one only root can change (the
+# installer's trust check, B-1).
+INSTALLER_DIR = PurePosixPath("/root")
+# What the install guide's copy of the installer reads: the standard
+# input of root's ``install``, which the administrator's own shell
+# opened, so root never opens the download by its name (B-1).
+STANDARD_INPUT = PurePosixPath("/dev/stdin")
+
 # The host command, and where the image keeps the host files the installer
 # copies out after verifying it.
 HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")

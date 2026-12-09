@@ -12,8 +12,11 @@ from ..tiers import require
 
 require("PARISHKIT_RUN_SYNC_PROCESS_TESTS")
 
+import os  # noqa: E402
+import shutil  # noqa: E402
 import signal  # noqa: E402
 import tempfile  # noqa: E402
+from pathlib import PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
@@ -57,3 +60,22 @@ def output():
     """An unlinked temporary file for a call's output, as the host gives."""
     with tempfile.TemporaryFile() as file:
         yield file
+
+
+@pytest.fixture
+def trusted():
+    """A scratch directory in ``/``, root's and 0755, removed afterwards.
+
+    ``tmp_path`` will not do: it is under ``/tmp``, which the walk refuses
+    (sticky, world-writable). ``/`` itself must be root's and not writable
+    by others, as it is in the tier P job's container.
+    """
+    assert os.geteuid() == 0, "tier P runs as root, as its CI job's container does"
+    found = os.stat("/")
+    assert (found.st_uid, found.st_mode & 0o022) == (0, 0), "/ must be trusted"
+    made = tempfile.mkdtemp(prefix="parishkit-sync-tierp-", dir="/")
+    os.chmod(made, 0o755)
+    try:
+        yield PurePosixPath(made)
+    finally:
+        shutil.rmtree(made)

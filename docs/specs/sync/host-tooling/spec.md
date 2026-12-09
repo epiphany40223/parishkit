@@ -113,10 +113,47 @@ else of ParishKit is on the host; a later change should not "fix" them:
   (not `/tmp`), verify the attestation
   (`gh attestation verify … --signer-workflow
   epiphany40223/parishkit/.github/workflows/sync-release.yml --source-ref
-  refs/tags/sync-vX.Y.Z`, on any machine with `gh`), check the checksum on
-  the VM (`sha256sum -c --ignore-missing SHA256SUMS`), then run
-  `sudo python3 -IS parishkit-sync-install-X.Y.Z.pyz`. There is no
-  `curl | sudo bash` form (R-OTH-20).
+  refs/tags/sync-vX.Y.Z`, on any machine with `gh`), then, on the VM,
+  from the download directory, in one line: copy the installer into
+  root's own directory under a fresh name, check that copy against
+  `SHA256SUMS` with a check of exactly that file, which fails unless it
+  matches, give it the release's name and run it:
+  `sudo install -m 0600 -o root -g root /dev/stdin /root/parishkit-sync-install-X.Y.Z.pyz.new < parishkit-sync-install-X.Y.Z.pyz && awk 'NF == 2 && ($2 == "parishkit-sync-install-X.Y.Z.pyz" || $2 == "*parishkit-sync-install-X.Y.Z.pyz") {print $1 " *parishkit-sync-install-X.Y.Z.pyz.new"}' SHA256SUMS | sudo sh -c 'cd /root && sha256sum -c --strict' && sudo mv -f /root/parishkit-sync-install-X.Y.Z.pyz.new /root/parishkit-sync-install-X.Y.Z.pyz && sudo python3 -IS /root/parishkit-sync-install-X.Y.Z.pyz`
+  Joined with `&&`, each step runs only if the one before succeeded, so
+  the run never starts from a copy that failed its check.
+  The copy is `install`'s, reading its standard input: the
+  administrator's own shell opens the download (`< …`), and root never
+  opens it by its name. Were root to open it (given the file's name to
+  copy), an account that can change the download's directory could put
+  a link to a file only root may read there, and root would copy that
+  file into `/root`. A download the administrator's account cannot
+  read stops the line before anything runs. The copy is a new file,
+  `root:root 0600`: only root needs to read it.
+  `awk` takes only the lines of `SHA256SUMS` for the release's own file
+  (two fields: a checksum, and its whole name as text mode lists it or
+  with binary mode's `*` before it) and writes each with the fresh
+  copy's name, `….pyz.new` (in binary mode's form, which checks the
+  same on Linux), and `--strict` fails a line that is not a
+  checksum's. So the check fails with no fresh copy in `/root`, a copy
+  that differs, or a `SHA256SUMS` that does not list the file: a stale
+  manifest, of another release, gives `sha256sum` no line at all, which
+  is a failure. The filter is there because `sha256sum -c
+  --ignore-missing` over the whole manifest passes when any file it
+  lists is present and matches: with a stale manifest and an older
+  installer still in `/root`, it would verify the old file and let the
+  new copy run unchecked. A stale manifest must fail, not pass.
+  The check comes before the rename, of the copy under its fresh name,
+  so a copy that fails is never at the release's name in `/root`, where
+  a later run by hand would pass the installer's own check of its file:
+  it stays at `….pyz.new` (the next copy replaces it), and whatever was
+  at the release's name is untouched. The
+  installer refuses to run from anywhere another account could change
+  (see [The installer](#the-installer)), giving these same commands for
+  the refused file and its own release's file name
+  (`installer.checked_run` is their one copy, with `installer.checksum`
+  the check's, and a test holds this spec and the install guide's task
+  to it, with the file name written `parishkit-sync-install-X.Y.Z.pyz`).
+  There is no `curl | sudo bash` form (R-OTH-20).
 - **Test and rehearsal modes are not in the published installer.** Key
   verification (the end-to-end test's local registry) and `--rehearsal`
   (`main`'s identity) live in modules the published zipapp does not
@@ -156,6 +193,7 @@ structural tests enforce.
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
+| `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool |
@@ -401,8 +439,8 @@ before 5.3b merges. Nothing that relies on the lock holder lands before
 ## Durability
 
 `durable` is pure logic over a small set of filesystem primitives of the
-host (`durable.Filesystem`): open for writing (a new file) or for
-appending, write, `fsync`, close, flush by name, `rename`, `link`,
+host (`durable.Filesystem`): open for writing (a new file), write,
+`fsync`, close, flush by name, `rename`, `link`,
 `unlink`, `mkdir`, open for reading, read, open a lock file, lock one
 with a single try that never waits (`flock` with `LOCK_NB`, for
 [Locks](#locks)), list a directory (no link followed) and `lstat` (for
@@ -410,7 +448,11 @@ R-DUR-26's sweep and the state files' checks). For the walk below, and
 for work under a directory the image's user can write, it has
 descriptor-relative ones too: open a directory in another (`/` to
 start), `fstat`, make a directory in another (returning its
-descriptor), open a file in a directory for reading, make a file with
+descriptor), make a directory in another as `mkdirat` alone makes it,
+nothing opened, re-owned or re-moded (`fs_mkdir_plain_at`, the install
+log's directory's), open a file in a directory for reading or for
+appending (`fs_append_at`, the install log's: an existing file is never
+re-owned or re-moded), make a file with
 no name in a directory (`O_TMPFILE`, read-write, `fs_tmpfile_at`),
 create a file exclusively in a directory, read-write (`fs_create_at`,
 where `O_TMPFILE` cannot be used), read an open file at an offset
@@ -454,10 +496,7 @@ file itself (on the real host, `linkat` of `/proc/self/fd/N` with
 looked at with no link followed and must be that file by device and
 inode; if not, it is removed, its directory flushed, and
 `durable.Mislinked` raised. Either binding alone would do; both are
-kept, so a primitive that resolved a name after all is caught. The same
-precondition keeps the install log's link-count check from being raced:
-only root can remove the log's other name between its open and the
-check.
+kept, so a primitive that resolved a name after all is caught.
 
 It provides:
 
@@ -483,8 +522,42 @@ It provides:
   INT or TERM ends a copy after the chunk in hand and its cleanup runs as
   after any failure (R-PROC-2).
 - **The install log** (`/var/log/parishkit-sync/install.log`): opened for
-  appending only through `durable` (root's 0600, no link followed);
-  `output` writes through it.
+  appending only through `durable` (root's 0600, no link followed, one
+  name); `output` writes through it. `/var/log` breaks the precondition
+  above: stock Ubuntu 24.04 makes it `root:syslog` 0775, so the syslog
+  group may rename or replace its entries (task 8.1's run on a real VM
+  confirms the mode). So the log does not rest on `/var/log`'s mode
+  (`Durable.open_log`): `/var` is walked to from `/` as above, `/var/log`
+  is opened in it and `parishkit-sync` in that, each with no link
+  followed (`O_NOFOLLOW | O_DIRECTORY`). If absent, `parishkit-sync` is
+  made with a plain `mkdirat` at 0700 and then opened by its name like
+  one that was there; nothing re-owns or re-modes it, since root's
+  `mkdir` in a `/var/log` that is not setgid already makes it
+  `root:root` (one another run made first, `EEXIST`, is opened the same
+  way). Through its descriptor it must then be `root:root` with no
+  permission for its group or others (`mode & 0o077 == 0`), so a
+  directory the syslog group swaps in between the make and the open is
+  refused, never adopted, and so is one a setgid `/var/log` gave its
+  group. `install.log` is then opened in it (`O_NOFOLLOW | O_APPEND`): a
+  new one is made root's 0600, and an existing one is never re-owned or
+  re-moded but must be root's alone too (`root:root`, one name,
+  `mode & 0o077 == 0`; the log Sync made earlier is root's 0600). If the
+  directory or the log fails its check, the log is not opened: every
+  message is then said again on standard error, as for any log that
+  cannot be opened, with the refusal naming the directory or file, the
+  owner, group and mode found, what they must be, and the commands that
+  make them so if it is Sync's own (`sudo chown root:root PATH` and
+  `sudo chmod 0700 PATH` for the directory, `0600` for the log). Inside
+  that directory only root makes, removes or links a name, so the log's
+  link-count check is not raced. The residual, accepted: the syslog
+  group can still rename another entry of `/var/log` into
+  `parishkit-sync`'s place, but the owner and mode check passes only a
+  directory of root's alone, and no other account can move one of those
+  into `/var/log` from elsewhere (moving a directory to another parent
+  needs write permission on it), so a log line can land only inside
+  `/var/log` (in systemd's `private`, say), never in a configuration
+  directory, and only in an `install.log` already root's alone: another
+  service's file there is refused, never re-owned.
 - **Publishing without replacing:** `link` of an open file to a name
   that must not exist (a backup's), refusing whatever is there, in a
   directory open at a descriptor (`Durable.link_new`, which takes the
@@ -617,8 +690,10 @@ deployment lock, both exclusively. It keeps trying the intent lock for a
 few seconds, since a host command's probe holds it for a moment; still
 held, another installer runs and it refuses, saying how to find it
 (`fuser -v` on the lock, R-LCK-2). While the deployment lock is held, a
-host command still runs (or a holder a killed run left is still ending):
-it waits a bounded time, then refuses with nothing changed (R-LCK-3).
+host command still runs (or a holder a killed run left is still ending:
+a killed host command's, installer's or update's): it waits a bounded
+time, saying it waits for any of them, then refuses with nothing
+changed, naming them all (R-LCK-3).
 Waits are polled, bounded and interruptible: a signal ends one at once,
 as it stops a call. A host command never waits
 (R-LCK-5): it takes the host-command lock exclusively, probes the intent
@@ -764,6 +839,122 @@ with 1. Anything else that fails (a program that cannot be started, its
 output file that cannot be made or read back) is said, naming the step
 it stopped, so it reaches the install log, and the run exits with 1 once
 cleanup has run.
+
+## The installer
+
+The installer (`installer`, the zipapp's entry point) installs Sync at
+the release stamped in it, upgrades Sync to it or, with `--rollback`,
+goes back to it (the deployment spec's
+[Installer](../deployment/spec.md#installer)). Its entry point is the
+host command's in shape: `/dev/null` on any closed descriptor of 0 to 2
+first, `hold` arguments making it a lock holder with the environment it
+was started with (the only place it reads the environment, R-OTH-17),
+and the same run skeleton (`flow.Run`: the handlers, the install log,
+what ends the run said, cleanup).
+
+Its options are `--host NAME`, `--rollback BACKUP`, `--yes`, and
+`-h` or `--help` given alone; each at most once, by its whole name, as
+`--opt VALUE` or `--opt=VALUE`, never empty. A value that starts with
+`-` is given only as `--opt=VALUE`: in `--opt VALUE` the next argument
+is never taken as a value when it starts with `-`, so `--rollback
+--yes` is refused as `--rollback` needing a value, never read as a
+backup named `--yes`. Any other argument, a repeated option, an
+abbreviation, `--release` or a test option is a usage mistake, refused
+with status 2 before any lock, log line or program. `--host` must be
+ASCII (checked first, as given, since lowercasing folds some other
+characters to ASCII letters, the Kelvin sign to `k`), is then
+lowercased, and must be a public DNS name: two labels or more, the last
+starting with a letter, at most 253 characters (stricter than
+`state.json`'s `host`).
+
+It runs only from a file only root can change. Root starts the same file
+again for every held call (the lock holder's launcher,
+`/usr/bin/python3 -IS` and the file's path), and Python reads a zipapp
+again by its path, so a file the administrator's own account could
+replace mid-run would give that account root. So, before any lock or log
+line, the path it was started by must hold no `..`; its directory is
+walked to from `/` (`Durable.walk_trusted`: no link anywhere, each
+directory root's and writable by no one else); and the file, opened
+there with no link followed, must be root's, with one name, writable by
+neither its group nor others. Any directory that passes will do;
+`/root` is only the install guide's. A relative path whose working
+directory is gone is refused too, as one whose file cannot be found.
+Otherwise it refuses, naming what failed, and gives the commands, joined
+with `&&`, that copy it into `/root` (from the refused file's own path,
+which the administrator's shell opens, never root), check that copy
+against `SHA256SUMS`, give it the release's file name and run it, as
+the install guide does (see [Delivery](#delivery)). The copy
+is always made fresh beside that name (`….pyz.new`), checked there, and
+only then renamed over it; the refusal says a copy that fails its check
+stays at the fresh name, not run, and how to remove it (`sudo rm -f`),
+in its words and not as a step of the commands, whose exit status still
+says which step failed. So the commands are the same when the
+refused file is that copy
+already (its owner, mode, another name or a link), however its path is
+spelled (through a link, `//root`, a `..`): a copy of a file onto
+itself would fail, and no comparison of the two paths' text could rule
+one out. (The administrator's account must be able to read the refused
+file, as it can a download; `/root`'s own copy, with `/root` 0700, it
+cannot, and then the first command fails and nothing runs: the same
+commands work from root's own shell, or from a fresh download.) When
+the directory that fails is `/root` itself, or `/`, a
+copy in `/root` would be refused the same way, so the refusal gives no
+commands: it names that directory and what was found, and says to put
+it right first. The check is the PM's decision of 2026-12-09, which the
+Administrator may overrule.
+
+The check rests on the owner, mode and link count the filesystem
+reports, and that is its limit. A filesystem whose backing store an
+account other than root controls (FUSE mounted with `allow_other`, NFS
+exported without root squash, a loop image a user owns) can report
+`root:root 0600` for bytes that account can still change. The
+installer does not require its file to be on `/`'s device, which would
+close this, because legitimate layouts put `/usr` or `/root` on
+filesystems of their own. Such a mount on the way to the installer is
+unlikely on a stock Ubuntu 24.04 server, and making one takes root.
+Nor can owner, mode and link count see a descriptor open for writing
+(or a shared writable mapping) that another account got before the file
+became root's: it still writes to the file after. So a file moved or
+re-owned into place (`sudo mv`, then `chown root:root`) is not safe even
+when it passes the check, since a process that kept it open can change
+it after the checksum and the trust check, before a held call starts it
+again. The guide's copy is not affected: `install` makes a new file
+from the administrator's standard input, which no one else ever had
+open. Always make a fresh copy; never move or re-own a file into place.
+The copy reads whatever the administrator's shell opened, to its end.
+Whoever controls the file given can make that endless (a link to
+`/dev/zero`, say) and fill `/root`'s filesystem before the check ever
+runs. That is a denial of service only, as it was when root opened the
+file by its name: nothing is run, and the copy is at the fresh name,
+which the refusal says how to remove.
+
+It takes the intent lock, then the deployment lock, both exclusively
+(see [Locks](#locks)); a held call's holder keeps the deployment lock
+alone.
+
+Holder mode is reachable by anyone who may run the installer, as root,
+and checks what the host command's does, before it starts anything,
+refusing with status 2 and nothing run: descriptor 3 must hold the
+deployment lock exclusively, through its own open file description
+(`installer.INHERITED`), which only an installer's spawn passes; the
+program must be `/usr/bin/podman`; and the call must be exactly one the
+flow holds (`installer.flow_holds`), each shape built by the flow's own
+builder: `oneoff.removal`'s `rm --force` of a one-off by its name, or a
+restore's one-off exactly as `backup.restore_call` writes it for the
+one-off it names. A call that is not one of those shapes is refused as
+not held before any record is read. A restore is held only while the
+record of an unfinished change (`changing`) is valid and has
+`rollback_backup`, and only for the record's `to_image`: a rollback
+restores before the older release's `migrate`, while `state.json` still
+names the newer release, so `state.json`'s image is never the pin. The
+held `migrate` and `collectstatic` one-offs a change runs later (task
+7.4) are pinned the same way. Each later task adds its own held calls
+(apt-get, systemctl, the extraction container, `create-key`) as exact
+shapes, and the host command's holder mode is never widened by them.
+Each tool's holder mode refuses the other's locks and calls: the
+installer's a host command's (the deployment lock shared at 3, the
+host-command lock at 4) and a host command's one-offs; the host
+command's the installer's.
 
 ## Backup and restore
 

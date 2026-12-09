@@ -96,6 +96,10 @@ DOCS_NAME = re.compile(r"(?:^|/)docs/")
 # Stewardship's run also checks). A new docs read fails here until
 # SYNC_READS_DOCS and this table name it.
 SYNC_DOCS_READERS = {
+    "tests/sync/host/test_installer.py": [
+        "docs/specs/sync/host-tooling/spec.md",
+        "docs/specs/sync/deployment/tasks.md",
+    ],
     "tests/sync/test_prototype_family_layer.py": [
         "docs/specs/sync/ui/prototypes/static/parishkit.css"
     ],

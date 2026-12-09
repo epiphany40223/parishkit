@@ -1,0 +1,220 @@
+"""What every tool's run shares: its skeleton, and its holder mode's check.
+
+The host command (``command``) and the installer (``installer``) each
+run as one ``Run``, over a host and a supervisor they are given, so tier
+L drives both against the fake host:
+
+1. The supervisor's counting handlers go in before anything starts
+   (R-PROC-8), and the install log is opened (``Durable.open_log``):
+   every message goes to it too, and those it fails to take are said
+   again on standard error once cleanup has ended, saying the log is
+   incomplete, with the exit status unchanged (PS-R-014). A log that
+   cannot be opened makes every message one it failed to take
+   (``Unopened``).
+2. The tool's own flow (``Run.go``), which takes its locks and says what
+   it does through ``Run.say``.
+3. Whatever ends the flow is said: a refusal (``Run.REFUSALS``, which
+   each tool extends with its own) in its own words, an interrupt with
+   its signal, and anything unexpected naming the step it stopped
+   (``Run.step``); a call that could not be watched, or a group that
+   would not empty, the supervisor has said already. Each ends the run
+   with status 1, or 128 plus the signal, as ``Supervisor.exit_status``
+   decides.
+4. Cleanup, every step tried (R-PROC-9, ``Run.cleanup_steps``, the
+   locks last), then the log's lost lines said again, then the log
+   closed; one that cannot be closed is said on standard error, the
+   status unchanged.
+
+Holder mode (``hold``): a tool started with ``locks.HOLD`` arguments is
+a lock holder for one call (5.5). Anyone who may run the tool may give
+it such arguments, as root, so before it starts anything it proves, with
+``held_call``, that it holds the locks its tool's spawn gives a holder
+(``locks.check_inherited``), that its program is one the tool runs, and
+that the call is exactly one its flow holds (the tool's ``holds``);
+anything else is refused on standard error, as a usage mistake, with
+nothing run.
+"""
+
+from . import locks, output, paths, state
+from .supervise import Interrupted, NoTerminal, Unfinished, Unwatched
+
+# A holder mode's refusal, and a usage mistake's, status.
+USAGE_STATUS = 2
+
+
+class Unopened:
+    """The install log when it could not be opened: every line it is given
+    fails with the error the open gave, so each message is said again at
+    the end, as one the log failed to take."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def __call__(self, line):
+        raise self.error
+
+    def close(self):
+        """Nothing to close."""
+
+
+class Run:
+    """One run of a tool: its host, supervisor, store, output and
+    launcher, the locks it holds, and the step it is on.
+
+    ``launcher`` is the argument list that starts this tool's zipapp as a
+    lock holder (``locks.Locks.held``). ``terminal`` and ``errors`` are
+    standard output and error unless a test gives others. A tool
+    subclasses it, giving ``go`` (its flow) and, if it has more to clean
+    up than its locks, ``cleanup_steps``.
+    """
+
+    # The refusals a run says in their own words, ending it with status 1.
+    REFUSALS = (locks.LockRefused, state.Refused, NoTerminal)
+
+    def __init__(self, host, supervisor, launcher, terminal=None, errors=None):
+        self.host = host
+        self.supervisor = supervisor
+        self.launcher = launcher
+        self.terminal = terminal
+        self.errors = errors
+        # The locks this run holds, taken by ``go`` and let go at cleanup.
+        self.held = ()
+        # What the run is doing, for the message if it fails unexpectedly:
+        # each call's own name once it runs one.
+        self.step = "starting"
+        self.store = self.log = self.out = self.locks = None
+
+    def start(self):
+        """Prepare the supervisor (its handlers before anything starts,
+        R-PROC-8), open the install log, and make the run's output and
+        locks; the supervisor reports through the output from then on."""
+        self.supervisor.prepare()
+        # A signal ends a bounded copy (a backup's) between its chunks.
+        self.store = self.host.durable(self.supervisor.check)
+        try:
+            self.log = self.store.open_log(paths.INSTALL_LOG)
+        except OSError as error:
+            self.log = Unopened(error)
+        self.out = output.Output(
+            self.host.now, self.log, terminal=self.terminal, errors=self.errors
+        )
+        self.supervisor.report = self.out.say
+        self.locks = locks.Locks(self.store, self.supervisor, self.say)
+
+    def perform(self, *arguments):
+        """Start the run, run its flow (``go``) with ``arguments``, say
+        whatever ended it, and clean up; return the exit status."""
+        self.start()
+        status = 1
+        try:
+            status = self.go(*arguments)
+        except self.REFUSALS as refusal:
+            self.say(str(refusal))
+        except Interrupted as interrupt:
+            self.say(f"Stopped by signal {interrupt.signum}; cleaning up.")
+        except (Unwatched, Unfinished):
+            pass  # the supervisor has said what; the status is 1
+        except Exception as error:
+            # Anything else (a program that could not be started, its output
+            # file that could not be made or read back) is said, naming the
+            # step it stopped, so it reaches the install log; cleanup and the
+            # repeat below still run, and the status is 1.
+            self.say(f"Stopped: {self.step} failed ({error}).")
+        finally:
+            for _, error in self.supervisor.cleanup(self.cleanup_steps()):
+                self.say(f"A step of the cleanup failed: {error}")
+            self.out.repeat(self.supervisor.report_failures)
+            try:
+                self.log.close()
+            except OSError as error:
+                # Lines written before may be lost with it (PS-R-014): said
+                # on standard error, the status unchanged.
+                self.out.unclosed(error)
+        return self.supervisor.exit_status(status)
+
+    def go(self, *arguments):
+        """The tool's flow; return its exit status."""
+        raise NotImplementedError
+
+    def cleanup_steps(self):
+        """Cleanup's steps, in order (R-PROC-9): the locks last."""
+        return [self.release]
+
+    def say(self, text):
+        """Say a message; one the log fails to take is kept, as the
+        supervisor keeps its own, to be said again after cleanup."""
+        try:
+            self.out.say(text)
+        except Exception as error:
+            self.supervisor.report_failures.append((text, error))
+
+    def plain_run(self, call):
+        """Run a call unheld (a lookup), as the step in hand."""
+        self.step = call.what
+        return self.host.run(call)
+
+    def held_run(self, call):
+        """Run a call, as the step in hand, under a lock holder that keeps
+        the locks ``holder_keeps`` names (R-LCK-8)."""
+        self.step = call.what
+        kept = self.holder_keeps()
+        return self.host.run(self.locks.held(call, self.launcher, *kept))
+
+    def holder_keeps(self):
+        """The locks a held call's holder keeps: all this run holds,
+        unless a tool says otherwise."""
+        return self.held
+
+    def release(self):
+        """Cleanup's last step: let the locks go (a holder still running
+        keeps its own copies until it ends)."""
+        self.locks.release(*self.held)
+        self.held = ()
+
+
+def hold(whose, check, arguments, syscalls, store, environment, stream, errors=None):
+    """Run a lock holder for the call ``arguments`` name, once ``check``
+    (the tool's ``held_call``) passes; return its exit status.
+
+    A refusal is said on standard error (``errors`` in a test), starting
+    with ``whose`` (whose use holder mode is for), starting nothing, and
+    the status is ``USAGE_STATUS``:
+    ``hold`` is no command for an administrator. Otherwise the holder's
+    messages go to the stream ``stream()`` opens (the tool's standard
+    error, at ``syscalls.REPORT``), never to its own standard output or
+    error; it is opened only once the checks pass, since a holder mode
+    started other than by its tool may have nothing at ``REPORT``.
+    """
+    try:
+        call = check(arguments, syscalls, store)
+    except (locks.NotHeld, ValueError) as refusal:
+        output.Output(None, errors=errors).error(
+            f"{whose}, and refuses: {refusal}. Nothing was run."
+        )
+        return USAGE_STATUS
+    report = output.Output(None, terminal=stream()).say
+    return locks.Holder(syscalls, report, environment).run(call)
+
+
+def held_call(arguments, syscalls, store, inherited, holds):
+    """The call a holder mode's ``arguments`` name, once it is proved one
+    its tool's flow holds; raise ``locks.NotHeld``, or ``ValueError``,
+    naming the first check that fails.
+
+    In this order: the locks it inherited (``inherited``, as
+    ``locks.check_inherited`` reads it: the defence, since ``sudo``
+    passes no descriptor on, so a caller who may run only the tool cannot
+    start a holder mode that passes); the arguments, a holder's; the
+    program, ``paths.PODMAN``; and the call, exactly one the flow holds
+    (``holds(argv, store)``, the tool's own). The last two are defence in
+    depth: even if the first were passed, a holder mode runs nothing but
+    what its tool itself runs.
+    """
+    locks.check_inherited(syscalls, store, inherited)
+    call = locks.holder_call(arguments)
+    if call.argv[0] != str(paths.PODMAN):
+        raise ValueError(f"{output.shown(call.argv[0])} is not {paths.PODMAN}")
+    if not holds(call.argv, store):
+        podman = " ".join(call.argv[1:])
+        raise ValueError(f"podman {output.shown(podman)} is not a call the flow holds")
+    return call
