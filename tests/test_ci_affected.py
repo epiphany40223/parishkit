@@ -1081,8 +1081,9 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     image comes through the registry mirror and apt retries a slow mirror
     (#892, #2053). It runs the whole of tests/sync/host with no skip
     allowed, bounded inside the step so a hang fails with its log (#2912),
-    then checks the process tests were collected. Only the sync aggregate
-    needs it.
+    its output in a file a leftover process cannot hold open, and the
+    log, results and leftovers kept whatever the end; then it checks the
+    process tests were collected. Only the sync aggregate needs it.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -1128,6 +1129,29 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert '-ge "$LIMIT"' not in run
     # No watchdog thread in pytest: a tier P test forks from it (#2913).
     assert "faulthandler_timeout" not in run
+    # pytest's output goes to a file, never the step's own: a process a
+    # test leaves behind would hold that open and the step never end
+    # (#2912's second hang). What is left is listed from /proc, never
+    # killed, and the log's end is shown.
+    assert ">test-results/sync-process.log 2>&1 || status=$?" in run
+    assert "test-results/sync-process-left.txt" in run
+    assert "for p in /proc/[0-9]*" in run
+    assert "tail -n 300 test-results/sync-process.log" in run
+    commands = [line for line in run.splitlines() if not line.lstrip().startswith("#")]
+    assert not [line for line in commands if re.search(r"(?<![-\w])p?kill\s", line)]
+    names = [step["name"] for step in job["steps"]]
+    keep = steps["Retain the host tests' log and results"]
+    assert names.index("Retain the host tests' log and results") == (
+        names.index("Sync host tests, process tests included") + 1
+    )
+    assert keep["if"] == "${{ always() }}"
+    assert keep["uses"] == "actions/upload-artifact@v4"
+    kept = set(keep["with"]["path"].split())
+    assert kept == {
+        "test-results/sync-process.log",
+        "test-results/sync-process.xml",
+        "test-results/sync-process-left.txt",
+    }
     check = steps["Check the process tests were collected"]["run"]
     assert "tests.sync.host.process." in check
     assert needed_by(jobs, "sync-process") == ["sync"]

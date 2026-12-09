@@ -406,11 +406,31 @@ jobs:
         # across many bounded waits shows too. No faulthandler_timeout: its
         # watchdog thread would make pytest multi-threaded, and a test here
         # forks from pytest (#2913).
+        #
+        # pytest writes to a file, never to this step's own output: a
+        # process a test leaves behind (in a session or group of its own,
+        # which timeout never signals) would hold that output open, and
+        # GitHub ends a step only at its end (#2912's second hang, past
+        # #2918's limit). Then every process still in the container is
+        # listed from /proc (the image has no ps), never killed, so a leak
+        # is named; the log's end is shown; and the next step keeps both.
         run: |
+          mkdir -p test-results
           status=0
           start=$SECONDS
-          timeout --signal=INT --kill-after=60 "$LIMIT" python -m pytest tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml=test-results/sync-process.xml || status=$?
+          timeout --signal=INT --kill-after=60 "$LIMIT" python -m pytest tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml=test-results/sync-process.xml >test-results/sync-process.log 2>&1 || status=$?
           elapsed=$((SECONDS - start))
+          for p in /proc/[0-9]*; do
+            pid=${p#/proc/}
+            [ "$pid" = "$$" ] && continue
+            stat=$(cat "$p/stat" 2>/dev/null) || continue
+            rest=${stat##*) }
+            set -- $rest
+            echo "$pid ppid=$2 pgrp=$3 sid=$4 state=$1 | $(tr '\0' ' ' <"$p/cmdline" 2>/dev/null)"
+          done >test-results/sync-process-left.txt
+          tail -n 300 test-results/sync-process.log
+          echo "== processes still in the container after pytest (this step's own cat and tr may show)"
+          cat test-results/sync-process-left.txt
           # timeout's own statuses: 124 at the limit, 137 when the kill came
           # (no --preserve-status). Not elapsed against LIMIT: $SECONDS is
           # whole seconds, so a stop at the limit can read 599.
@@ -418,6 +438,22 @@ jobs:
             echo "::error::Sync host tests stopped: limit ${LIMIT}s, elapsed ${elapsed}s (status $status)"
           fi
           exit "$status"
+
+      # Whatever the step's end, keep its whole log, its results and the
+      # processes left after it; the job's own view shows only the log's
+      # end. A path relative to the workspace is the same inside and
+      # outside the container.
+      - name: Retain the host tests' log and results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-process
+          path: |
+            test-results/sync-process.log
+            test-results/sync-process.xml
+            test-results/sync-process-left.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Check the process tests were collected
         run: grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
