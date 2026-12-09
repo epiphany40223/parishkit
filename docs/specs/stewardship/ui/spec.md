@@ -213,8 +213,9 @@ toggletip behaviour the Impeccable guidance is followed where it has an
 opinion, and Stewardship's existing behaviour is kept otherwise; it has no
 opinion here. A press that begins and ends on an open note closes it unless
 text is being selected, and focus moving on leaves it open. Escape and a press
-outside close it. The prototype's behaviour (a press on the note leaves it
-open, and focus moving on closes it) is therefore not the rule. The decision
+outside close it. The prototype's behaviour (a press on the note, or focus
+moving on, leaves it open) and the shared toggletip's earlier one (focus
+moving on closes it) are therefore not the rule. The decision
 is recorded in
 [a comment on #2610](https://github.com/epiphany40223/parishkit/issues/2610#issuecomment-7447205804);
 the rule is Stewardship's
