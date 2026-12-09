@@ -417,7 +417,10 @@ existing tools never touch, provide it:
   endpoint's real wire fields, and disables every disk-cache operation.
 - **`parishsoft_pagination`**: strict bounded pagination. A page that is
   malformed, shifted or over budget fails the whole load
-  instead of returning a partial collection.
+  instead of returning a partial collection. The client first reads a
+  shifted collection again, whole and from its first page, a bounded number
+  of times, and keeps only a clean, complete read (see the Stewardship
+  [full cycle](../stewardship/background-processing/spec.md#full-cycle)).
 - **`parishsoft_transport`**: a finite read transport for callers that own a
   durable lease. Each session starts one persistent helper process and reuses
   its keep-alive connections; the parent enforces every request's hard deadline

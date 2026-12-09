@@ -1565,13 +1565,37 @@ wait for the next full refresh, and
 disappears once a later full refresh succeeds. Admins who may change the
 configuration also get a "Run a full refresh now" button there, which submits
 the [manual refresh](../admin-portal/spec.md#manual-parishsoft-refresh). A scan that shifted between
-pages (a record repeated from an earlier page, or a total or row order that
-changed mid-read) is retried within the bounded provider-failure allowance
-rather than reported as invalid data. So are two kinds of skew between
-collections read minutes apart: a record one collection names but an earlier
+pages (a record repeated from an earlier page, a total or row order that
+changed mid-read, or a scan that ended short of or past its total) means
+ParishSoft's data changed while that collection was being read. That one collection is first read again in place, whole and
+from its first page (and probe), up to 3 times, after pauses of 2, 5 and 10
+seconds ([#2910](https://github.com/epiphany40223/parishkit/issues/2910)).
+Only a clean, complete read is kept: the rows of a shifted read are never
+kept or merged with another read's. Each re-read logs a WARNING
+`source_provider_failed` line in the process log whose `source_reread`
+names the check that found the shift and the collection (the closed words
+listed below) and says which re-read it is ("re-read n of 3"; closed words
+and counts only), and a load that succeeds after any
+re-read records them per collection in its load evidence (`shift_rereads`).
+A load makes at most 10 re-reads in all (a collection's "of m" counts only
+what that leaves) and never pauses past its time budget. Every re-read
+counts against the load's request, byte and time bounds, so one collection
+costs at most four times its pages, and a re-read that would pass the
+request or byte bound (costed as the shifted read itself) is not started,
+since passing either bound fails the load as invalid data, which is never
+retried. When a collection is still shifting after its re-reads, or a
+bound stops them, the same WARNING line carries `source_reread_stop`
+instead, naming the check, the collection, the re-reads made and why they
+stopped (`collection_cap`, `load_cap`, `requests`, `bytes` or `time`; a
+time stop also logs the time limit and the elapsed seconds), and the
+scan's own failure is retried within the bounded provider-failure
+allowance rather than reported as invalid data. So are two kinds of skew
+between collections read minutes apart, which are not re-read in place: a
+record one collection names but an earlier
 read never returned (a Member's Family, a roster's Member or Ministry, a
 gift's Member or Family), and a gift that changed between two overlapping
-reads. So is a full load whose Member contact list looks cut short. That
+reads. So is a full load whose Member contact list looks cut short, which
+is not re-read in place either. That
 list reports no total to check its pages against, and ParishSoft
 legitimately leaves some Members out of it (mostly inactive ones), so each
 full load records how many Members it searched, how many contact records
