@@ -240,6 +240,8 @@ record of how BG-12 was delivered; the
 [bulk Family send](../../specs/stewardship/background-processing/spec.md#bulk-family-send)
 specification describes the current behavior.
 
+Outcome (2026-12-09, [#447](https://github.com/epiphany40223/parishkit/issues/447) closed): PR 0 to PR 2 landed; PR 3 (send builds) and PR 4 (full-size rehearsal and deploy) were not built, because the bulk send is fast enough for the next campaign. The streamed send stays deferred in [#554](https://github.com/epiphany40223/parishkit/issues/554).
+
 - Each PR gets an independent review and full CI. PR 2 and PR 3 also get an
   adversarial concurrency review and a correction check before merge.
 - No PR changes any Production credential or how it is looked up. The only

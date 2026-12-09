@@ -438,12 +438,12 @@ Evidence: Not started.
 Scope and dependencies: [BG-12 work package](../../plans/stewardship/background-processing.md#bg-12-faster-bulk-family-send).
 Specification: [bulk send work outside the lock](../../specs/stewardship/background-processing/spec.md#bulk-send-work-outside-the-lock).
 
-- [ ] BG-12.01 — PR 0: specify the faster bulk Family send and plan its PR sequence.
-- [ ] BG-12.02 — PR 1: add the local rehearsal harness and SMTP latency setting, and record baselines.
+- [x] BG-12.01 — PR 0: specify the faster bulk Family send and plan its PR sequence ([#512](https://github.com/epiphany40223/parishkit/pull/512)).
+- [x] BG-12.02 — PR 1: add the local rehearsal harness and SMTP latency setting, and record baselines ([#566](https://github.com/epiphany40223/parishkit/pull/566), [#588](https://github.com/epiphany40223/parishkit/pull/588)).
 - [x] BG-12.03 — PR 2: build bulk preparation outside the work-order lock, and prepare Production reminders ahead of their due time with one occurrence-guard migration.
-- [ ] BG-12.04 — PR 3: build bulk sending's messages outside the work-order lock, committing only under it.
-- [ ] BG-12.05 — PR 4: record the rehearsal evidence and deploy to Production at an Administrator-approved time.
+- [ ] ~~BG-12.04 — PR 3: build bulk sending's messages outside the work-order lock, committing only under it.~~ — Dropped, not done: see [#447's closing comment](https://github.com/epiphany40223/parishkit/issues/447) (parked draft [#1373](https://github.com/epiphany40223/parishkit/issues/1373) closed as not needed; the streamed send stays deferred in [#554](https://github.com/epiphany40223/parishkit/issues/554)).
+- [ ] ~~BG-12.05 — PR 4: record the rehearsal evidence and deploy to Production at an Administrator-approved time.~~ — Dropped, not done: see [#447's closing comment](https://github.com/epiphany40223/parishkit/issues/447) (parked draft [#1409](https://github.com/epiphany40223/parishkit/issues/1409) closed as not needed).
 
-Evidence: BG-12.03 (PR 2) is covered by `tests/stewardship/database/test_family_mail_prepare_ahead_postgresql.py` and `tests/stewardship/test_prepare_ahead.py`; its timing is measured by PR 4's rehearsal.
+Evidence: BG-12.03 (PR 2) is covered by `tests/stewardship/database/test_family_mail_prepare_ahead_postgresql.py` and `tests/stewardship/test_prepare_ahead.py`; PR 4's full-size rehearsal was dropped, so its timing was measured only by PR 1's 100-Family baselines.
 
 Note (2026-12-01, [#2520](https://github.com/epiphany40223/parishkit/issues/2520)): the `bulk_family_send` switch was removed; the bulk path is the only path for scheduled Family mail, and the one-at-a-time path and its rehearsal option no longer exist.

@@ -2421,19 +2421,28 @@ seal the Family's real credentials and write none
 
 #### Bulk send builds
 
-For each candidate message the build re-renders it from current inputs,
-decrypts its sealed substitutions and builds the provider message. Its
-fingerprint covers the message's and its occurrence's versions, both
+> **Status:** not built (deferred to
+> [#554](https://github.com/epiphany40223/parishkit/issues/554)). The
+> Administrator closed
+> [#447](https://github.com/epiphany40223/parishkit/issues/447) on
+> 2026-12-09 because the bulk send is fast enough for the next campaign, and
+> the parked drafts for these builds were closed as not needed. Sending still
+> renders each message and commits it under the work-order lock, as before.
+> The rest of this section is the design that was not built.
+
+For each candidate message the build would re-render it from current inputs,
+decrypt its sealed substitutions and build the provider message. Its
+fingerprint would cover the message's and its occurrence's versions, both
 configuration rows, the hosted files and branding assets the template names,
 the source generation, and the version and digest of the link token, in
 both modes, so an in-place token change is caught. Recipient refusals and
-their resolutions are not fingerprinted: the existing recipient check
-(`stewardship_family_mail_recipients_v1`) refuses a stale recipient list at
-the commit. Inside the batch's lock transaction each message is committed
-`submitting` as today (`bound_dispatch`, `disposition`, the commit half of
-`begin_submission` with `plan_family`, and the dispatch guards) after its
-fingerprint is compared. Testing sends use this path too, since sending
-writes no credential.
+their resolutions would not be fingerprinted: the existing recipient check
+(`stewardship_family_mail_recipients_v1`) would refuse a stale recipient list
+at the commit. Inside the batch's lock transaction each message would be
+committed `submitting` as today (`bound_dispatch`, `disposition`, the commit
+half of `begin_submission` with `plan_family`, and the dispatch guards) after
+its fingerprint is compared. Testing sends would use this path too, since
+sending writes no credential.
 
 #### Batches, crashes and stale state
 
