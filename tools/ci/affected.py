@@ -122,7 +122,10 @@ PRODUCT_OUTPUTS = {
 # Documentation Sync's run reads (#2665), which runs Sync's tests (never its
 # browser shards or image: neither reads docs/): the UI prototypes
 # tests/sync/test_prototype_family_*.py and tests/test_prototypes.py check,
-# and the UI conventions spec tests/test_browser_floor.py reads.
+# the UI conventions spec tests/test_browser_floor.py reads, and the
+# host-tooling spec and deployment tasks whose installer commands (the
+# copy, its checksum check and the run) tests/sync/host/test_installer.py
+# holds to installer.checked_run (#2225).
 # tests/sync/test_ci_scope.py (run by sync-tests) fails when a module
 # Sync's run loads names any other docs/ path. (tests/test_prototypes.py
 # also reads Stewardship's prototypes; Stewardship's run collects it too,
@@ -130,6 +133,8 @@ PRODUCT_OUTPUTS = {
 SYNC_READS_DOCS = (
     "docs/specs/sync/ui/prototypes/*",
     "docs/specs/ui-conventions/spec.md",
+    "docs/specs/sync/host-tooling/spec.md",
+    "docs/specs/sync/deployment/tasks.md",
 )
 # Root files no Sync job reads, like the documentation below. README.md is
 # the package's long description, so Sync's image ships it, and

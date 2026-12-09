@@ -20,8 +20,9 @@ import errno
 import io
 import math
 import os
+import re
 import signal
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -97,6 +98,10 @@ def advice(source):
         f"(sudo rm -f {ZIPAPP}.new). The commands: "
         f"{INSTALL} {ZIPAPP}.new < {source}" + CHECKED_RUN + "\n"
     )
+
+
+# The repository's root, for the documents a test holds to the code.
+REPO = Path(__file__).resolve().parents[3]
 
 
 def ready(record=None):
@@ -604,6 +609,61 @@ def test_the_refusal_says_how_to_remove_a_copy_that_failed_its_check():
     assert said.count(f"sudo rm -f {ZIPAPP}.new") == 1
     assert "||" not in commands.replace(f'"{ZIPAPP.name}" || $2', "")
     assert "rm -f" not in commands and "sudo rm" not in tool.checked_run("x", "y")
+
+
+def test_the_install_commands_are_the_same_in_the_refusal_spec_and_guide_task():
+    # One template, installer.checked_run (the copy, installer.checksum's
+    # check, the rename and the run), filled with a source and a
+    # release's file name: the refusal gives it for the refused path and
+    # its own release, and the host-tooling spec's Delivery and the
+    # install guide's task (10.1) for the placeholder release X.Y.Z,
+    # copied from the download directory by its name, so none can drift
+    # from the others.
+    name = tool.file_name("X.Y.Z")
+    assert name == "parishkit-sync-install-X.Y.Z.pyz"
+    documented = tool.checked_run(name, name)
+    assert documented == (
+        "sudo install -m 0600 -o root -g root /dev/stdin "
+        "/root/parishkit-sync-install-X.Y.Z.pyz.new "
+        "< parishkit-sync-install-X.Y.Z.pyz && "
+        """awk 'NF == 2 && ($2 == "parishkit-sync-install-X.Y.Z.pyz" || """
+        """$2 == "*parishkit-sync-install-X.Y.Z.pyz") """
+        """{print $1 " *parishkit-sync-install-X.Y.Z.pyz.new"}' SHA256SUMS | """
+        "sudo sh -c 'cd /root && sha256sum -c --strict' && "
+        "sudo mv -f /root/parishkit-sync-install-X.Y.Z.pyz.new "
+        "/root/parishkit-sync-install-X.Y.Z.pyz && "
+        "sudo python3 -IS /root/parishkit-sync-install-X.Y.Z.pyz"
+    )
+    assert f" && {tool.checksum(name)} && " in documented
+    # The refusal's is the same template, with its release's own name
+    # and the refused path.
+    assert f" && {tool.checksum(ZIPAPP.name)} && " in CHECKED_RUN
+    refusal = tool.checked_run("/srv/x.pyz", ZIPAPP.name)
+    assert advice("/srv/x.pyz").endswith(f": {refusal}\n")
+    assert refusal.replace("< /srv/x.pyz", f"< {ZIPAPP.name}") == documented.replace(
+        "X.Y.Z", RELEASE
+    )
+    spec = (REPO / "docs/specs/sync/host-tooling/spec.md").read_text()
+    tasks = (REPO / "docs/specs/sync/deployment/tasks.md").read_text()
+    assert f"`{documented}`" in spec
+    # Task 10.1, whatever state its checkbox is in: ticking it must not
+    # lose the task to this test.
+    found = re.search(r"^- \[[ x~!-]\] 10\.1 ", tasks, re.MULTILINE)
+    assert found, "task 10.1 is not in the deployment tasks"
+    guide = tasks[found.start() :]
+    assert f"`{documented}`" in guide[: guide.index("\n\n")]
+    # No step that only prints a hash, for an eye to compare, is left, and
+    # no check of the whole manifest is given as a command (the spec says
+    # why --ignore-missing is not used, in prose). No copy has root open
+    # the download by its name, or is readable by others than root.
+    assert "sudo sha256sum /root" not in spec + tasks
+    assert "--ignore-missing' <" not in spec + tasks
+    assert "--ignore-missing" not in tasks
+    for text in (spec, tasks):
+        copies = re.findall(r"sudo\s+install\s[^`]*/root/[^`]*", text)
+        assert copies and all(
+            " ".join(copy.split()).startswith(f"{INSTALL} /root/") for copy in copies
+        ), copies
 
 
 @pytest.mark.parametrize(
