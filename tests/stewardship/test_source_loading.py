@@ -23,6 +23,8 @@ from parishkit.stewardship.source.loading import (
     DERIVED_COUNTS,
     DROP_OVERRIDE_VARIABLE,
     TREND_COLLECTIONS,
+    UNLISTED_GIVING_KEY,
+    UNLISTED_RECORD_LIMIT,
     CountCheck,
     DestructiveSourceChange,
     check_member_contact_coverage,
@@ -33,10 +35,13 @@ from parishkit.stewardship.source.loading import (
     derived_checks,
     derived_counts,
     load_full_source,
+    log_unlisted_giving,
+    logged_unlisted_giving,
     maximum_drop_percent,
     member_contact_coverage,
     recorded_contact_missing,
     refuse_drops,
+    valid_unlisted_giving,
 )
 from parishkit.stewardship.source.windows import RefreshWindow
 
@@ -133,6 +138,169 @@ def test_full_pipeline_adds_only_scoped_exact_giving(tmp_path):
     assert result.counts["pledge"] == result.counts["contribution"] == 1
     assert result.corpus["contribution"]["1"]["amount"] == "100.25"
     assert not client.session.responses
+
+
+# What the loader records for the contribution of
+# test_a_gift_naming_an_unlisted_family_is_left_out_and_recorded.
+ORPHAN = {
+    "id": 4711,
+    "date": "2026-08-01",
+    "fund": 9,
+    "fund_name": "Offertory",
+    "family": 999,
+    "member": None,
+    "amount": "100.25",
+}
+
+
+def unlisted(*contributions, pledges=(), count=None):
+    """``UNLISTED_GIVING_KEY`` evidence holding these record descriptions."""
+    return {
+        "pledge": {"count": len(pledges), "records": list(pledges)},
+        "contribution": {
+            "count": len(contributions) if count is None else count,
+            "records": list(contributions),
+        },
+    }
+
+
+def test_a_gift_naming_an_unlisted_family_is_left_out_and_recorded(tmp_path):
+    """#2921: under a key that reaches one organization, a contribution naming
+    a Family the load does not hold no longer fails the load. It is left out
+    of the corpus and counted in the evidence, described as staff can find
+    it; the rest of the giving loads as before."""
+    client = client_factory(
+        tmp_path,
+        [
+            *provider_pages(),
+            page([pledge()]),
+            page(
+                [
+                    contribution(memberId=1),
+                    contribution(4711, familyId=999, memberId=None),
+                ]
+            ),
+        ],
+    )
+    result = load_full_source(client, window=window(), as_of=TODAY)
+    assert set(result.corpus["contribution"]) == {"1"}
+    assert result.counts["pledge"] == result.counts["contribution"] == 1
+    assert result.evidence["anonymous_contributions"] == 0
+    assert result.evidence[UNLISTED_GIVING_KEY] == unlisted(ORPHAN)
+    assert valid_unlisted_giving(result.evidence[UNLISTED_GIVING_KEY])
+
+
+def test_unlisted_giving_evidence_caps_its_records(tmp_path):
+    """The count is exact; only the first UNLISTED_RECORD_LIMIT are described."""
+    orphans = [
+        pledge(identifier, familyID=999)
+        for identifier in range(1, UNLISTED_RECORD_LIMIT + 6)
+    ]
+    client = client_factory(tmp_path, [*provider_pages(), page(orphans), page([])])
+    result = load_full_source(client, window=window(), as_of=TODAY)
+    recorded = result.evidence[UNLISTED_GIVING_KEY]["pledge"]
+    assert recorded["count"] == UNLISTED_RECORD_LIMIT + 5
+    assert [record["id"] for record in recorded["records"]] == list(
+        range(1, UNLISTED_RECORD_LIMIT + 1)
+    )
+    assert not result.corpus["pledge"]
+
+
+def test_a_load_with_no_unlisted_owner_records_nothing_new(tmp_path):
+    """Exactly as before: no evidence key."""
+    client = client_factory(
+        tmp_path,
+        [*provider_pages(), page([pledge()]), page([contribution(memberId=1)])],
+    )
+    result = load_full_source(client, window=window(), as_of=TODAY)
+    assert UNLISTED_GIVING_KEY not in result.evidence
+
+
+def test_several_organizations_still_fail_on_an_unlisted_family(tmp_path):
+    """With a key that reaches several organizations the gift could be another
+    parish's, so the load fails as a retryable dangling reference (#1554)."""
+    client = client_factory(
+        tmp_path,
+        [
+            [{"organizationID": 5}, {"organizationID": 6}],
+            # Such a key's Members must name their organization (#1554).
+            *provider_pages(member_change={"organizationID": 5})[1:],
+            page([]),
+            page([contribution(4711, familyId=999, memberId=None)]),
+        ],
+    )
+    with pytest.raises(SourceReferenceSkew, match="no retained Family"):
+        load_full_source(client, window=window(), as_of=TODAY)
+    assert client.organizations_reached == 2
+
+
+def test_unlisted_giving_is_logged_once_as_a_warning_without_names_or_money(caplog):
+    """The loaders log the recorded evidence as numbers and dates only (the
+    Administrator, #2921): no fund name and no amount; nothing for a load
+    that left nothing out."""
+    import json
+    import logging
+
+    from parishkit.stewardship.observability import SafeJsonFormatter
+
+    task = uuid4()
+    with caplog.at_level(logging.INFO, logger="parishkit.stewardship"):
+        log_unlisted_giving({UNLISTED_GIVING_KEY: unlisted(ORPHAN)}, task_id=task)
+        log_unlisted_giving({}, task_id=task)
+    records = [r for r in caplog.records if r.name == "parishkit.stewardship"]
+    assert [r.levelno for r in records] == [logging.WARNING]
+    text = SafeJsonFormatter().format(records[0])
+    line = json.loads(text)
+    assert line["extra"]["source_unlisted_giving"] == {
+        "pledge": {"count": 0, "records": []},
+        "contribution": {
+            "count": 1,
+            "records": [
+                {
+                    "id": 4711,
+                    "date": "2026-08-01",
+                    "fund": 9,
+                    "family": 999,
+                    "member": None,
+                }
+            ],
+        },
+    }
+    assert line["extra"]["task_id"] == str(task)
+    assert "Offertory" not in text and "100.25" not in text
+    # The full evidence is not a log line, and the log form is not evidence.
+    logged = logged_unlisted_giving(unlisted(ORPHAN))
+    assert valid_unlisted_giving(logged, logged=True)
+    assert valid_unlisted_giving(logged) is None
+    assert valid_unlisted_giving(unlisted(ORPHAN), logged=True) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        {},
+        unlisted(),
+        unlisted(ORPHAN, count=0),
+        unlisted(ORPHAN, ORPHAN),
+        unlisted(ORPHAN | {"id": 0}),
+        unlisted(ORPHAN | {"id": True}),
+        unlisted(ORPHAN | {"date": "2026-8-1"}),
+        unlisted(ORPHAN | {"family": "999"}),
+        unlisted(ORPHAN | {"amount": 100.25}),
+        unlisted(ORPHAN | {"fund_name": "x" * 201}),
+        unlisted(ORPHAN | {"name": "Example"}),
+        unlisted(pledges=[ORPHAN]),
+        {"contribution": unlisted(ORPHAN)["contribution"]},
+        unlisted(
+            *(ORPHAN | {"id": n} for n in range(1, UNLISTED_RECORD_LIMIT + 2)),
+            count=50,
+        ),
+    ],
+)
+def test_malformed_unlisted_giving_evidence_is_not_trusted(value):
+    """Pages and log lines accept only the exact shape the loader records."""
+    assert valid_unlisted_giving(value) is None
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -26,7 +27,7 @@ from .canonical import InvalidSourcePayload
 from .corpus import KINDS, normalize_core
 from .count_names import DERIVED_COUNTS, TREND_COLLECTIONS
 from .drop_examples import counted_keys
-from .giving import load_giving
+from .giving import FUND_NAME_LIMIT, load_giving
 from .windows import RefreshWindow
 
 # The closed names a refusal may report: a record collection, a derived count,
@@ -48,6 +49,19 @@ CONTACT_COVERAGE_KEY = "member_contacts"
 # configured organization records nothing here, so its evidence is exactly as
 # before.
 ORGANIZATIONS_KEY = "other_organizations"
+# Where a load's evidence records in-period giving left out because it names
+# a Member or Family the load does not hold, under a key that reaches one
+# organization (#2921): ``{"pledge": {"count": N, "records": [...]},
+# "contribution": {...}}``, each with how many such records and a
+# description of the first ``UNLISTED_RECORD_LIMIT`` (``giving._unlisted``:
+# ParishSoft record id, date, fund ID and name, the Family and Member DUIDs
+# it names and a contribution's amount), so staff can find them in
+# ParishSoft. A load with none records nothing here, so its evidence is
+# exactly as before.
+UNLISTED_GIVING_KEY = "unlisted_giving"
+UNLISTED_RECORD_LIMIT = 20
+# The description fields the log may carry: numbers and dates only.
+UNLISTED_LOGGED_FIELDS = ("id", "date", "fund", "family", "member")
 # Where every full load's evidence records the configured organization's
 # cleaned ParishSoft name (#1554): ``{"name": "..."}``, or ``{"name": null}``
 # when ParishSoft reports none. Display text only; the ID stays the identity.
@@ -212,6 +226,198 @@ def snapshot_organizations(snapshot_id=None):
             recorded_organization_name({"load": {ORGANIZATION_KEY: name}}),
         ),
     }
+
+
+def unlisted_giving_evidence(giving):
+    """The load evidence for giving left out for an unlisted owner, or {}.
+
+    ``giving`` is ``load_giving``'s ``GivingResult``; each kind keeps its
+    count and the first ``UNLISTED_RECORD_LIMIT`` records' descriptions
+    (``giving._unlisted``). Nothing is recorded when it left nothing out
+    (#2921).
+    """
+    kinds = {
+        "pledge": giving.unlisted_pledges,
+        "contribution": giving.unlisted_contributions,
+    }
+    if not any(kinds.values()):
+        return {}
+    return {
+        UNLISTED_GIVING_KEY: {
+            kind: {
+                "count": len(records),
+                "records": [dict(record) for record in records[:UNLISTED_RECORD_LIMIT]],
+            }
+            for kind, records in kinds.items()
+        }
+    }
+
+
+def _valid_unlisted_record(record, kind, *, logged):
+    """Whether ``record`` is one ``giving._unlisted`` description.
+
+    ``logged`` checks the log's form, without the fund name and amount.
+    """
+
+    def positive(value):
+        """A ParishSoft identifier: a positive provider integer."""
+        return type(value) is int and 1 <= value < 2**31
+
+    fields = set(UNLISTED_LOGGED_FIELDS)
+    if not logged:
+        fields |= {"fund_name", *(("amount",) if kind == "contribution" else ())}
+    if type(record) is not dict or set(record) != fields:
+        return False
+    try:
+        day = (
+            date.fromisoformat(record["date"]) if type(record["date"]) is str else None
+        )
+    except ValueError:
+        day = None
+    name, amount = record.get("fund_name"), record.get("amount")
+    return (
+        day is not None
+        and day.isoformat() == record["date"]
+        and positive(record["id"])
+        and positive(record["fund"])
+        and all(
+            record[key] is None or positive(record[key]) for key in ("family", "member")
+        )
+        and (name is None or (type(name) is str and 0 < len(name) <= FUND_NAME_LIMIT))
+        and (
+            amount is None
+            or (
+                type(amount) is str and re.fullmatch(r"-?[0-9]{1,20}\.[0-9]{2}", amount)
+            )
+        )
+    )
+
+
+def valid_unlisted_giving(value, *, logged=False):
+    """``value`` when it has the ``UNLISTED_GIVING_KEY`` evidence's exact shape.
+
+    At least one record in all, and per kind a count and at most
+    ``UNLISTED_RECORD_LIMIT`` descriptions with distinct record ids, no
+    more than the count. ``logged`` checks the log line's form
+    (``logged_unlisted_giving``).
+    """
+
+    def valid_kind(kind, entry):
+        """One kind's ``{"count", "records"}``."""
+        return (
+            type(entry) is dict
+            and set(entry) == {"count", "records"}
+            and type(entry["count"]) is int
+            and type(entry["records"]) is list
+            and len(entry["records"]) <= min(entry["count"], UNLISTED_RECORD_LIMIT)
+            and all(
+                _valid_unlisted_record(record, kind, logged=logged)
+                for record in entry["records"]
+            )
+            and len({record["id"] for record in entry["records"]})
+            == len(entry["records"])
+        )
+
+    if (
+        type(value) is dict
+        and set(value) == {"pledge", "contribution"}
+        and all(valid_kind(kind, entry) for kind, entry in value.items())
+        and value["pledge"]["count"] + value["contribution"]["count"] > 0
+    ):
+        return value
+    return None
+
+
+def logged_unlisted_giving(value):
+    """The log line's form of valid ``UNLISTED_GIVING_KEY`` evidence.
+
+    Numbers and dates only (#2921): each record's id, date, fund ID and the
+    Family and Member DUIDs it names, never the fund name or an amount.
+    """
+    return {
+        kind: {
+            "count": entry["count"],
+            "records": [
+                {field: record[field] for field in UNLISTED_LOGGED_FIELDS}
+                for record in entry["records"]
+            ],
+        }
+        for kind, entry in value.items()
+    }
+
+
+def snapshot_unlisted_giving():
+    """What the current snapshot's load left out for an unlisted owner, or None.
+
+    For System health's ParishSoft panel (#2921): ``total``, the records
+    left out, and per kind (``pledge``, ``contribution``) its ``count`` and
+    ``records`` as staff can find them in ParishSoft, each with its
+    ``date`` (a date), ``fund`` (its name, else "an unnamed fund"), ``family`` and
+    ``member`` DUIDs (None for none) and, for a contribution, its
+    ``amount`` as shown money. None when the load left nothing out,
+    recorded nothing (a snapshot from before this), or there is no current
+    snapshot. One query.
+    """
+    from django.utils.translation import gettext as _
+
+    from parishkit.stewardship.campaigns.domain import Money
+    from parishkit.stewardship.web.presentation import usd
+
+    from .snapshot_models import SourceCurrent
+
+    def shown(record):
+        """One record in staff terms."""
+        amount = record.get("amount")
+        if amount is not None:
+            try:
+                amount = usd(Money.from_string(amount))
+            except ValueError:
+                # Beyond Money's bound: the exact decimal, still readable.
+                amount = f"${amount}"
+        return {
+            "date": date.fromisoformat(record["date"]),
+            # A fund is named, never shown by its ID (ui-conventions).
+            "fund": record["fund_name"] or _("an unnamed fund"),
+            "family": record["family"],
+            "member": record["member"],
+            "amount": amount,
+        }
+
+    row = SourceCurrent.objects.values_list(
+        f"snapshot__cursor__load__{UNLISTED_GIVING_KEY}", flat=True
+    ).first()
+    value = valid_unlisted_giving(row)
+    if value is None:
+        return None
+    return {
+        "total": value["pledge"]["count"] + value["contribution"]["count"],
+        **{
+            kind: {
+                "count": entry["count"],
+                "records": [shown(record) for record in entry["records"]],
+            }
+            for kind, entry in value.items()
+        },
+    }
+
+
+def log_unlisted_giving(evidence, *, task_id):
+    """Log a WARNING when a load left giving out for an unlisted owner (#2921).
+
+    Called by each loader with the evidence it records, once per load. The
+    line carries ``logged_unlisted_giving``'s numbers and dates only, so the
+    operator can match the records with the page's description.
+    """
+    from parishkit.stewardship.observability import Event, emit
+
+    value = valid_unlisted_giving(evidence.get(UNLISTED_GIVING_KEY))
+    if value is not None:
+        emit(
+            Event.TASK_STARTED,
+            level=logging.WARNING,
+            task_id=task_id,
+            source_unlisted_giving=logged_unlisted_giving(value),
+        )
 
 
 def _families_left_without_members(data, client):
@@ -738,6 +944,9 @@ def load_full_source(
         evidence[campaign_families.KEY] = applied
     # Only for a key that reaches several organizations (#1554).
     evidence.update(organization_evidence(client))
+    # Only when giving was left out for a Member or Family the load does
+    # not hold (#2921).
+    evidence.update(unlisted_giving_evidence(giving))
     if accepted is not None:
         from .drop_acceptance import ACCEPTANCE_KEY
 

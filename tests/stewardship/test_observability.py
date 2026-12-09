@@ -155,6 +155,58 @@ def test_other_organization_counts_are_logged_only_as_named_counts(caplog):
             emit(event, source_organizations=value)
 
 
+def test_unlisted_giving_is_logged_only_as_counts_and_record_ids(caplog):
+    """#2921: giving left out for an unlisted Family or Member logs its
+    counts and each record's numbers and date, nothing else, as a WARNING."""
+    record = {
+        "id": 4711,
+        "date": "2026-07-01",
+        "fund": 9,
+        "family": 999,
+        "member": None,
+    }
+    value = {
+        "pledge": {"count": 0, "records": []},
+        "contribution": {"count": 1, "records": [record]},
+    }
+    task = uuid4()
+    with caplog.at_level(logging.DEBUG):
+        emit(
+            Event.TASK_STARTED,
+            level=logging.WARNING,
+            task_id=task,
+            source_unlisted_giving=value,
+        )
+    payload = json.loads(SafeJsonFormatter().format(caplog.records[-1]))
+    assert payload["extra"]["source_unlisted_giving"] == value
+    assert payload["extra"]["task_id"] == str(task)
+    assert caplog.records[-1].levelno == logging.WARNING
+    for event, bad in (
+        (Event.TASK_FAILED, value),
+        (Event.TASK_STARTED, value | {"pledge": {"count": 0, "records": [record]}}),
+        (Event.TASK_STARTED, value | {"contribution": {"count": 0, "records": []}}),
+        (
+            Event.TASK_STARTED,
+            value | {"contribution": {"count": 1, "records": [record | {"id": "x"}]}},
+        ),
+        # Never a fund name or an amount in the log.
+        (
+            Event.TASK_STARTED,
+            value
+            | {"contribution": {"count": 1, "records": [record | {"amount": "1.00"}]}},
+        ),
+        (
+            Event.TASK_STARTED,
+            value
+            | {"contribution": {"count": 1, "records": [record | {"fund_name": "A"}]}},
+        ),
+        (Event.TASK_STARTED, value | {"family": {"count": 1, "records": []}}),
+        (Event.TASK_STARTED, {"contribution": value["contribution"]}),
+    ):
+        with pytest.raises(ValueError):
+            emit(event, source_unlisted_giving=bad)
+
+
 def test_source_loss_limit_override_is_logged_only_as_a_percent(caplog):
     """#320: an overridden limit is visible, carried by the reviewed start event."""
     task_id = uuid4()

@@ -5757,7 +5757,10 @@ of ParishSoft DUID:
   Users page's ParishSoft Ministry leaders table and its import review
   (Administrator, 2026-10-12, so staff can find each leader in ParishSoft),
   and the Ministries page's Leaders tab, which lists the same leaders
-  ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)).
+  ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)),
+  and System health's list of gifts and pledges naming a Member ParishSoft
+  no longer lists, which staff can find only by that DUID
+  ([#2921](https://github.com/epiphany40223/parishkit/issues/2921)).
   Elsewhere a Member is named without it.
 
 A Ministry, fund, WorkGroup, role or any other ParishSoft record is
