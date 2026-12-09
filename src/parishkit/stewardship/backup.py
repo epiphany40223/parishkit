@@ -37,6 +37,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from parishkit import __version__
+from parishkit.child_start import start_child
 from parishkit.config import ConfigError
 
 from .accounts.authority import _sync_directory
@@ -294,7 +295,9 @@ def dump_database(configuration, sink, *, recipient, seconds=DUMP_SECONDS):
             pass
 
     started = time.monotonic()
-    process = subprocess.Popen(
+    # Default signal state and an empty mask, whatever the service inherited
+    # (PS-R-003, #2671 H10).
+    process = start_child(
         command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,

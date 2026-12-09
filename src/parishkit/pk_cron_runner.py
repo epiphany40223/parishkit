@@ -24,6 +24,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+from parishkit.child_start import start_child
 from parishkit.cli import (
     add_common_arguments,
     default_config_dir,
@@ -788,7 +789,12 @@ def run_job(
         try:
             stdout_file = stack.enter_context(tempfile.TemporaryFile())
             stderr_file = stack.enter_context(tempfile.TemporaryFile())
-            process = subprocess.Popen(
+            # start_child: the job starts with an empty signal mask and every
+            # signal at its default, whatever this process inherited (PS-R-003,
+            # #2671 H10). Only when something would leak does it start through
+            # a small exec wrapper; a command that cannot run then ends with
+            # status 127 (a failed job) instead of raising OSError here.
+            process = start_child(
                 job.command,
                 cwd=job.cwd,
                 env=env,
