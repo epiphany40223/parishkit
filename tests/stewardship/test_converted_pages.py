@@ -135,6 +135,14 @@ BASE_SHEETS = {"stewardship-accent.css", "stewardship-admin.css"}
 CONVERTED_SHEETS = {
     path.name for path in STATIC.glob("stewardship-*.css")
 } - BASE_SHEETS
+# The one colour construct such a sheet may hold: the dark scheme's plate
+# behind an uploaded image, light-dark() with a transparent light half, and
+# the @supports test whose block gives its light value (#2754, UI-B-001;
+# test_family_shell.py holds stewardship-family.css to that shape).
+IMAGE_PLATE = re.compile(
+    r"light-dark\(transparent, var\(--[\w-]+\)\)"
+    r"|@supports not \(color: light-dark\(#000, #fff\)\)"
+)
 
 COMMENT = re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}|{#.*?#}", re.S)
 EXTENDS = re.compile(r"{%\s*extends\s+(.+?)\s*%}")
@@ -421,8 +429,9 @@ def test_the_page_keeps_the_shared_shells_markup_contract(page):
 def test_a_converted_pages_sheet_reads_only_family_tokens(sheet):
     """UI-B-001 and the product layer contract: no colour, no fallback, no
     light-dark() needing one, and no token of its own; only the family's,
-    the shell's and the accent's tokens (#2756)."""
-    css = read(STATIC / sheet)
+    the shell's and the accent's tokens (#2756). The image plate (#2754)
+    is the one light-dark() allowed."""
+    css = IMAGE_PLATE.sub("", read(STATIC / sheet))
     assert DECLARED.findall(css) == []
     assert not re.findall(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css)
     assert not re.findall(r"var\(--[\w-]+\s*,", css)
