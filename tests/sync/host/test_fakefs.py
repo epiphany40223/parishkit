@@ -937,6 +937,9 @@ def test_statvfs_is_an_operation_through_an_open_descriptor_and_can_fail():
     assert raised.value.errno == errno.EBADF
     with pytest.raises(AssertionError, match="4097 bytes are not whole 4096-byte"):
         fs.mount(D, 4097)
+    # A filesystem with no size (a tmpfs mounted with none) counts nothing.
+    fs.space[0] = (None, 4096)
+    assert tuple(fs.fs_statvfs(opened(fs, D)))[:8] == (65536, 4096, 0, 0, 0, 0, 0, 0)
 
 
 def test_a_name_removed_but_not_flushed_is_mounted_with_its_directory():

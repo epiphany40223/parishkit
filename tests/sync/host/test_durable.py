@@ -1385,14 +1385,28 @@ def test_free_space_is_what_others_than_root_may_use_on_the_descriptors_filesyst
     before = len(fs.operations)
     # 3 blocks of 4096 bytes: not the 25,603 that count root's reserve
     # (f_bfree), and not in units of the preferred read (f_bsize, 65536).
-    assert disk.free(fd) == (1, 12288)
+    assert disk.room(fd) == (1, 12288)
+    # One reading of each: the device, then the filesystem's figures.
     assert fs.operations[before:] == [("fs_fstat", fd), ("fs_statvfs", fd)]
     # Another directory's descriptor, another filesystem: the root's.
     other = disk.open_trusted(PurePosixPath("/srv/other"))
-    assert disk.free(other) == (0, 107374182400)
+    assert disk.room(other) == (0, 107374182400)
     assert fs.mount("/srv/other", 5, block=1) == 2
-    assert disk.free(other) == (2, 5) and disk.free(fd) == (1, 12288)
+    assert disk.room(other) == (2, 5) and disk.room(fd) == (1, 12288)
     # What cannot be read raises as the system raises it.
     fs.failures[len(fs.operations) + 1] = OSError(errno.EIO, "I/O error")
     with pytest.raises(OSError, match="I/O error"):
-        disk.free(fd)
+        disk.room(fd)
+    # A filesystem that reports no size (a tmpfs mounted with none)
+    # reads 0 free: it is told apart, by its count of blocks alone,
+    # from one that has a size and nothing free.
+    fs.space[1] = (None, 4096)
+    assert disk.room(fd) == (1, None)
+    fs.space[1] = (0, 4096)
+    assert disk.room(fd) == (1, 0)
+    # A walk's refusal never holds an error's own text (its strerror
+    # alone, or fixed words).
+    fs.failures[len(fs.operations)] = OSError("\x1b[2Jtext of its own")
+    with pytest.raises(durable.Untrusted) as refused:
+        disk.open_trusted(TRUSTED)
+    assert refused.value.why == "could not be opened (no reason given)"

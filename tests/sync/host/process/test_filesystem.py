@@ -461,13 +461,13 @@ class Sampling(Disk):
 
 
 def free(path, gave=False):
-    """``Durable.free`` of the directory ``path``, opened by path here:
+    """``Durable.room`` of the directory ``path``, opened by path here:
     its filesystem's device and the bytes free on it; with ``gave``,
     the very figures the adapter gave for that reading too."""
     disk = Sampling()
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
-        found = durable.Durable(disk, None, None).free(fd)
+        found = durable.Durable(disk, None, None).room(fd)
         assert found[0] == os.fstat(fd).st_dev
     finally:
         os.close(fd)

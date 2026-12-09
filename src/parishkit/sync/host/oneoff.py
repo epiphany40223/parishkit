@@ -314,6 +314,22 @@ def volume_exists(run, volume):
     return status == EXISTS
 
 
+def image_exists(run, image):
+    """Whether Podman has the image ``image``, named by its digest: its
+    0 or 1 only (R-REF-10); anything else raises ``OneOffError``. A
+    lookup, which changes nothing: the installer's disk check's, for
+    the images ``state.json`` names (B-21)."""
+    if not by_digest(image):
+        raise ValueError(f"the image must be named by its digest: {image!r}")
+    result = run(_podman(f"looking for the image {image}", "image", "exists", image))
+    status = supervise.status(result)
+    if status not in (EXISTS, ABSENT):
+        raise OneOffError(
+            f"Could not tell whether the image {image} exists ({_said(result)})."
+        )
+    return status == EXISTS
+
+
 def listing(run):
     """The names of every one-off there is, running or not (R-LCK-12), as
     Podman lists them by the prefix. A failed listing, or one that lists
