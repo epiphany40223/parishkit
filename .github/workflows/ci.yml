@@ -534,7 +534,7 @@ jobs:
           ENGINE: ${{ matrix.run.engine }}
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
-          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/stewardship-browser.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/browser.txt
           npm ci --ignore-scripts --prefix tests/sync/browser
           # A no-op when the image's engine matches the playwright pin.
           python -m playwright install "$ENGINE"
@@ -1060,7 +1060,7 @@ jobs:
       - name: Install component test dependencies
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
-          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/stewardship-browser.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/browser.txt
           npm ci --ignore-scripts --prefix tests/stewardship/browser
           # A no-op when the image's browsers match the playwright pin; it
           # never installs OS packages, because the image already has them.

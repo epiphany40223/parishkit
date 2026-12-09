@@ -404,6 +404,8 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         (["src/parishkit/stewardship/quality_paths.py"], ALL),
         # Requirements, packaging, image inputs and test infrastructure.
         (["requirements/stewardship.txt"], ALL),
+        (["requirements/browser.in"], ALL),
+        (["requirements/browser.txt"], ALL),
         (["requirements/dev.txt"], ALL),
         (["requirements.txt"], ALL),
         (["pyproject.toml"], ALL),

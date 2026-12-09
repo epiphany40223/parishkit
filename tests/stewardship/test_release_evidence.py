@@ -2625,7 +2625,7 @@ def test_stewardship_evidence_changes_only_for_sync_paths():
     [
         "deploy/stewardship/Dockerfile",
         "tools/stewardship-ops/release.sh",
-        "requirements/stewardship-browser.txt",
+        "requirements/browser.txt",
         "scripts/pk-stewardship/pk-stewardship",
         ".github/workflows/release.yml",
         "deploy/sync/compose.yaml",

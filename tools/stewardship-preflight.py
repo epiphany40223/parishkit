@@ -734,7 +734,7 @@ def browser_image() -> str:
     """
     inputs = [
         ROOT / "requirements/dev.txt",
-        ROOT / "requirements/stewardship-browser.txt",
+        ROOT / "requirements/browser.txt",
         ROOT / "tests/stewardship/browser/package-lock.json",
     ]
     digest = hashlib.sha256(BROWSER_IMAGE_BASE.encode())
@@ -754,9 +754,9 @@ def browser_image() -> str:
             f"FROM {BROWSER_IMAGE_BASE}\n"
             "RUN apt-get update && apt-get install -y --no-install-recommends"
             " fonts-dejavu-core && rm -rf /var/lib/apt/lists/*\n"
-            "COPY dev.txt stewardship-browser.txt /opt/req/\n"
+            "COPY dev.txt browser.txt /opt/req/\n"
             "RUN pip install --break-system-packages --no-cache-dir"
-            " -r /opt/req/dev.txt -r /opt/req/stewardship-browser.txt\n"
+            " -r /opt/req/dev.txt -r /opt/req/browser.txt\n"
             "ADD axe-core.tgz /opt/axe/\n"
             "RUN mkdir -p /opt/node_modules"
             " && mv /opt/axe/package /opt/node_modules/axe-core\n"

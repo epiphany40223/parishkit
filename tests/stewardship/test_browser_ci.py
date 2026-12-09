@@ -735,7 +735,7 @@ def test_browser_jobs_run_in_the_pinned_playwright_image():
     version = re.search(r":v([\d.]+)-", image).group(1)
     # The development container mounts only some requirements files, not this
     # one; every checkout-based run (the sharded suite) still checks the pin.
-    pin_file = ROOT / "requirements/stewardship-browser.txt"
+    pin_file = ROOT / "requirements/browser.txt"
     if pin_file.exists():
         assert f"\nplaywright=={version}\n" in pin_file.read_text()
     assert job["container"]["options"] == "--ipc=host"
@@ -1677,7 +1677,7 @@ def test_the_firefox_reflection_workaround_goes_with_playwright_1_66():
     1.66, fail until both copies (and this test) are removed, after a Firefox
     run without them. The files are read as text: Sync never imports
     Stewardship test code."""
-    pin_file = ROOT / "requirements/stewardship-browser.txt"
+    pin_file = ROOT / "requirements/browser.txt"
     if not pin_file.exists():  # the development container mounts no pin file
         pytest.skip("no browser pin file in this checkout")
     major, minor = re.search(

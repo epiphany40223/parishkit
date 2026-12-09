@@ -265,7 +265,7 @@ Its consumer-acknowledgement integration already rejects ciphertext SELECT grant
 
 ## Browser component validation
 
-Install test-only Python inputs from `requirements/stewardship-browser.txt`, run
+Install test-only Python inputs from `requirements/browser.txt`, run
 `npm ci --ignore-scripts --prefix tests/stewardship/browser`, then
 `python -m playwright install chromium firefox webkit` (on Linux, include
 `--with-deps`). Run `PARISHKIT_RUN_BROWSER_TESTS=1 python -m pytest
