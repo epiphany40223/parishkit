@@ -95,6 +95,25 @@ def test_overview_has_no_sideways_scroll_on_a_phone(page, component_origin):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+# Each Review work half's label as drawn: innerText applies text-transform,
+# so it reads the case a sighted reader sees.
+KICKERS = """() => [...document.querySelectorAll('.review-work-kicker')].map(el => {
+  const style = getComputedStyle(el);
+  return [el.innerText, style.textTransform, style.letterSpacing];
+})"""
+
+
+def test_review_work_halves_are_labelled_in_sentence_case(page, component_origin):
+    """Review work's One at a time and In bulk labels are sentence case, with
+    no uppercase or extra letter-spacing (the Administrator, 2026-12-09)."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(component_origin + REVIEW_HOME_PATH)
+    assert page.evaluate(KICKERS) == [
+        ["One at a time", "none", "normal"],
+        ["In bulk", "none", "normal"],
+    ]
+
+
 # Home in other states: the warning count line, a Review work split, and a
 # first campaign held by campaign work.
 STATES = [PATH, HEALTH_PATH, REVIEW_HOME_PATH, HOME_HELD]
