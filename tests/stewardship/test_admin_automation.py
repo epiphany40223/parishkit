@@ -215,6 +215,34 @@ def test_a_post_redirected_to_sign_in_is_an_unknown_outcome(monkeypatch, admits)
     assert [method for method, _ in sent] == ["post"]
 
 
+def test_an_unknown_campaign_a_view_leaves_uncaught_is_not_available(monkeypatch):
+    """``admin_changes.NotAvailable`` (an unknown campaign, which Send to the
+    rest's review can raise) reaches the adapter because the dispatcher
+    re-raises what a view leaves uncaught; even from a POST it is
+    ``not_available`` (exit 1), not ``outcome_unknown``."""
+    from parishkit.automation import errors
+    from parishkit.automation.dispatch import Dispatcher
+    from parishkit.stewardship.admin_changes import NotAvailable
+
+    adapter, _, _ = landing_adapter(monkeypatch, admits=True)
+    dispatcher = object.__new__(Dispatcher)
+    dispatcher.namespace, dispatcher.host = "admin", "campaign.example.org"
+    dispatcher.build = lambda method, path, **options: (method, path)
+
+    def send(request):
+        """The view's uncaught refusal, as ``Dispatcher.send`` re-raises it."""
+        raise NotAvailable("No such campaign.")
+
+    dispatcher.send = send
+    for method, sent in (("get", False), ("post", True)):
+        with pytest.raises(NotAvailable) as missing:
+            dispatcher.dispatch(
+                method, "delivery_control", data={"action": "rest_preview"}
+            )
+        assert adapter.classify(missing.value, sent=sent) == "not_available"
+    assert adapter.exit_of("not_available") == errors.REFUSED
+
+
 def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
     """``notice-error`` and ``notice-info`` give the levels, a plain
     ``notice`` is a warning (the portal's default kind), and the summary

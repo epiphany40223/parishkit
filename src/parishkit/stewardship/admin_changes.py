@@ -1,4 +1,4 @@
-"""Schedule change logic the pages share, and the change commands' admission.
+"""Schedule change logic the pages share.
 
 The ``schedule preview``, ``schedule confirm`` and ``config request
 cancel`` commands were retired by #2780 in favour of ``pk-admin
@@ -11,15 +11,14 @@ get``/``post`` on Dates and mail schedules and Change status. What stays:
   through, with ``form_data`` binding such a document to the page's forms
   (also New and Edit scheduled email's and Campaign settings' live
   end-date check) and ``checked_rule``, a repeat rule's check (#1808);
-- ``InvalidChange``, ``FieldProblem`` and ``_admit_change``, which the
-  remaining per-page commands share until #2780 retires them.
+- ``InvalidChange``, which lists the field problems a change document
+  has, and ``NotAvailable``, an unknown campaign.
 """
 
 from datetime import date
 
 from django.http import QueryDict
 
-from .admin_reads import NotAvailable
 from .campaigns.recurrence import RULE_ERRORS, canonical_rule, expand
 
 # The window's members. The overlap acknowledgement was retired (#2293):
@@ -42,37 +41,17 @@ REPEAT_LIMIT = 30
 LABEL = "_label"
 
 
-class FieldProblem(dict):
-    """One problem in an error's ``fields``, with what the refusal log may keep.
-
-    In the error document it is the plain ``{"field", "code", "message"}``
-    dict. The refusal log (#1403; admin-automation spec, Refusal entry)
-    records a problem's field name only from one of these, and only its
-    ``logged`` name: a server-owned name in the identifier shape, such as
-    ``window-start_date`` or ``schedules-time``, never a key or id the
-    caller sent. ``unexpected`` marks a problem about a key or id the caller
-    sent that the command does not have; the log counts those
-    (``unexpected_fields``) and never names them. A plain dict problem
-    gives the log only its code.
-    """
-
-    def __init__(self, problem, *, logged=None, unexpected=False):
-        """Keep the document's problem and the refusal log's view of it."""
-        super().__init__(problem)
-        self.logged = logged
-        self.unexpected = unexpected
+class NotAvailable(Exception):
+    """The campaign a change names does not exist (``review_change``)."""
 
 
-def unexpected_problem(field, message):
-    """An ``invalid`` problem about a key or id the caller sent that the
-    command does not have; the refusal log counts it and never names it."""
-    return FieldProblem(
-        {"field": field, "code": "invalid", "message": message}, unexpected=True
-    )
+def problem(field, message, code="invalid"):
+    """One field problem: ``{"field", "code", "message"}``."""
+    return {"field": field, "code": code, "message": message}
 
 
 class InvalidChange(ValueError):
-    """The change is not valid; nothing changed (``invalid``, exit 1).
+    """The change is not valid; nothing changed.
 
     ``fields`` lists each problem as ``{"field", "code", "message"}``:
     ``code`` is the closed ``web.contracts.ErrorCode`` value (``required``
@@ -84,7 +63,7 @@ class InvalidChange(ValueError):
     """
 
     def __init__(self, fields):
-        """Keep the field problems the error document lists."""
+        """Keep the field problems."""
         super().__init__("The change is not valid.")
         self.fields = fields
 
@@ -177,7 +156,7 @@ def form_data(changes, previous, campaign, *, editable, base_digest, end_only=Fa
     if set(named) - saved:
         raise InvalidChange(
             [
-                unexpected_problem(
+                problem(
                     f"schedules.{identifier}",
                     "No saved schedule of this campaign has this id.",
                 )
@@ -238,14 +217,7 @@ def weekday_problems(named, added):
         (entry.get(LABEL, f"new{offset}"), entry) for offset, entry in enumerate(added)
     ]
     problems = [
-        FieldProblem(
-            {
-                "field": f"schedules.{identifier}.weekday",
-                "code": "invalid",
-                "message": NO_WEEKDAY,
-            },
-            logged="schedules-weekday",
-        )
+        problem(f"schedules.{identifier}.weekday", NO_WEEKDAY)
         for identifier, entry in labelled
         if entry.get("weekday") is not None
     ]
@@ -253,36 +225,23 @@ def weekday_problems(named, added):
         raise InvalidChange(problems)
 
 
-def _problem(field, item, logged=None):
-    """One field problem: the closed error code and the page's message.
+def _problem(field, item):
+    """One form problem: the closed error code and the page's message.
 
     Django's ``required`` is ``ErrorCode.REQUIRED``; every other form
-    error is ``ErrorCode.INVALID``. ``logged`` is the server-owned name the
-    refusal log may record for it (see ``FieldProblem``), if any.
+    error is ``ErrorCode.INVALID``.
     """
     from .web.contracts import ErrorCode
 
     code = ErrorCode.REQUIRED if item["code"] == "required" else ErrorCode.INVALID
-    return FieldProblem(
-        {"field": field, "code": code.value, "message": str(item["message"])},
-        logged=logged,
-    )
+    return problem(field, str(item["message"]), code.value)
 
 
-def form_problems(prefix, errors, logged):
+def form_problems(prefix, errors):
     """Each problem of one form's ``errors``, at ``prefix.<name>`` (or
-    ``prefix`` for the form as a whole), one per message.
-
-    ``logged`` is the server-owned name the refusal log records in place of
-    ``prefix``, which may hold a row's id: the field's name is the form's
-    own, so ``logged-<name>`` names it without the id.
-    """
+    ``prefix`` for the form as a whole), one per message."""
     return [
-        _problem(
-            prefix if name == "__all__" else f"{prefix}.{name}",
-            item,
-            logged if name == "__all__" else f"{logged}-{name}",
-        )
+        _problem(prefix if name == "__all__" else f"{prefix}.{name}", item)
         for name, messages in errors.get_json_data().items()
         for item in messages
     ]
@@ -290,47 +249,14 @@ def form_problems(prefix, errors, logged):
 
 def field_errors(window, schedules, identifiers):
     """Every problem the page's forms found, with the page's messages."""
-    # A schedule row's identifier is its id or the change's own label, so
-    # the refusal log names its fields as "schedules-<name>" without it.
-    problems = form_problems("window", window.errors, "window")
+    problems = form_problems("window", window.errors)
     for index, form in enumerate(schedules.forms):
-        problems += form_problems(
-            f"schedules.{identifiers[index]}", form.errors, "schedules"
-        )
+        problems += form_problems(f"schedules.{identifiers[index]}", form.errors)
     problems.extend(
-        _problem("schedules", item, "schedules")
+        _problem("schedules", item)
         for item in schedules.non_form_errors().get_json_data()
     )
     return problems
-
-
-def _admit_change(caller, service, *, read_only=False, capability=None):
-    """The page's admission of a change, recording activity as its post does.
-
-    A session that ended since the command was admitted is exit 5
-    (``session_ended``), not the page's signed-out refusal. ``read_only``
-    checks the same capability but renews nothing: a prompting command runs
-    it before any lookup or prompt (#1339, #1341), so a session whose user
-    lacks the capability is ``denied`` before anything is read, and the
-    action admits again as its post does. ``capability`` is the one the
-    command's page needs (``CONFIGURE``, an Administrator's, by default).
-    """
-    from .accounts.admin_editing import principal
-    from .accounts.automation_sessions import SessionUnusable
-    from .accounts.policy import Capability
-    from .accounts.sessions import authenticated_admin
-
-    try:
-        return principal(
-            caller,
-            service,
-            read_only=read_only,
-            capability=capability or Capability.CONFIGURE,
-        )
-    except PermissionError:
-        if authenticated_admin(caller, store=service.store, read_only=True) is None:
-            raise SessionUnusable("session_ended") from None
-        raise
 
 
 def review_change(service, actor, target, parsed, *, expected_version):

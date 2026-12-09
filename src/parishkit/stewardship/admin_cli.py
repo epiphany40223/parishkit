@@ -712,7 +712,7 @@ def classify(error, *, admitted_process, changed, committed=False):
     from .accounts.authority import AuthorityChanging
     from .accounts.automation_tokens import SessionUnusable
     from .accounts.limiting import LimiterUnavailable
-    from .admin_reads import NotAvailable, Unavailable
+    from .admin_changes import NotAvailable
     from .observability import _guard_refusal
     from .startup_interlock import StartupBusy
 
@@ -724,23 +724,12 @@ def classify(error, *, admitted_process, changed, committed=False):
 
     if committed and not isinstance(error, (SessionUnusable, PairingNotFinished)):
         return "outcome_unknown"
-    if getattr(error, "command_code", None) in COMMAND_CODES:
-        # A page's refusal a command marked with its code and reason (a
-        # delivery resolution's ``stale_version``).
-        return error.command_code
     if isinstance(error, StartupBusy):
         return "busy"
-    # A configuration change activating, or a restore under review, is as
-    # temporary as an outage: nothing was read, retry.
+    # A configuration change activating is as temporary as an outage:
+    # nothing was read, retry.
     if isinstance(
-        error,
-        (
-            LimiterUnavailable,
-            RedisError,
-            OperationalError,
-            AuthorityChanging,
-            Unavailable,
-        ),
+        error, (LimiterUnavailable, RedisError, OperationalError, AuthorityChanging)
     ):
         return "unavailable"
     if isinstance(error, DatabaseError) and not _guard_refusal(error):
@@ -755,6 +744,9 @@ def classify(error, *, admitted_process, changed, committed=False):
         return error.code
     if isinstance(error, StaleRecordError):
         return "stale_version"
+    # An unknown campaign (``admin_changes.review_change``, which Send to the
+    # rest runs): a view that leaves it uncaught reaches here through the
+    # generic verbs' dispatch, which re-raises a view's exception.
     if isinstance(error, NotAvailable):
         return "not_available"
     # A missing row says nothing changed only for a command that cannot
@@ -766,10 +758,6 @@ def classify(error, *, admitted_process, changed, committed=False):
     if isinstance(error, (ValueError, ConfigError)):
         return "invalid"
     return "outcome_unknown" if changed else "internal"
-
-
-# The codes a command may mark a page's refusal with (``command_code``).
-COMMAND_CODES = frozenset({"invalid", "stale_version", "not_available"})
 
 
 # The codes an unexpected error ends as. Their documents say only that much,
@@ -898,46 +886,29 @@ def refusal_record(spec, error, code, *, actor_id=None, admitted=True):
 
     It is found as the page finds it (``web.refusal_log``), so both read
     alike in the system logs: an exit-1 refusal has the error's own closed
-    reason (``web.refusals.reason_of``), else ``unexpected_fields`` when a
-    problem names a key or id the caller sent that the command does not
-    have, else ``unclassified`` with its class name; its code, then each
-    field problem's code; and the global mode, read only after admission.
-
-    ``fields`` is an allow-list: only a ``admin_changes.FieldProblem``'s
-    server-owned ``logged`` name is recorded, never a problem's ``field``,
-    which may hold a key, an id or a sheet name the caller sent. An
-    ``unexpected`` problem is only counted (``unexpected_count``), as the
-    page counts submitted names its form does not have. An exit-2 refusal
-    has its code as its reason and nothing else. ``spec`` is None when no
-    command was chosen. See the admin-automation spec, Refusal entry.
+    reason (``web.refusals.reason_of``), else ``unclassified`` with its
+    class name; its code; and the global mode, read only after admission.
+    An exit-2 refusal has its code as its reason and nothing else. ``spec``
+    is None when no command was chosen. See the admin-automation spec,
+    Refusal entry.
     """
     from .audit.refusals import RefusalRecord
 
     command = spec.name if spec is not None else None
     if EXIT_CODES[code] == 2:
         return RefusalRecord(reason=code, command=command)
-    from .admin_changes import FieldProblem
     from .web.refusal_log import current_mode
     from .web.refusals import UserFacing, reason_of
 
-    problems = [
-        item for item in getattr(error, "fields", None) or () if isinstance(item, dict)
-    ]
-    marked = [item for item in problems if isinstance(item, FieldProblem)]
-    unexpected = sum(1 for item in marked if item.unexpected)
     # Only a shared refusal carries closed setting values, as on the page.
     shared = error if isinstance(error, UserFacing) else None
     return RefusalRecord(
-        reason=(
-            reason_of(error) or ("unexpected_fields" if unexpected else "unclassified")
-        ),
+        reason=reason_of(error) or "unclassified",
         actor_id=actor_id,
         command=command,
-        fields=tuple(item.logged for item in marked if item.logged),
-        codes=(code, *(item.get("code") for item in problems)),
+        codes=(code,),
         expected=getattr(shared, "expected", None),
         actual=getattr(shared, "actual", None),
-        unexpected_count=unexpected or None,
         mode=current_mode() if admitted else None,
         error=error,
     )
@@ -1044,9 +1015,7 @@ def run(args, *, stdin, stdout, stderr):
     with correlation() as correlation_id:
 
         def emit(result, *, final):
-            """Print one successful document; a read model prints its projection."""
-            if hasattr(result, "to_document"):
-                result = result.to_document()
+            """Print one successful document."""
             output = document(
                 spec.name,
                 correlation_id,
@@ -1129,21 +1098,6 @@ def run(args, *, stdin, stdout, stderr):
                 session=session_block(context.get("session")),
             )
             output["error"] = {"code": code, "message": MESSAGES[code]}
-            if code == "invalid" and getattr(error, "fields", None):
-                # The page's own messages for each field it refused.
-                output["error"]["fields"] = error.fields
-            if code in COMMAND_CODES and getattr(error, "command_reason", None):
-                # The page's closed reason code for its refusal (#1755).
-                output["error"]["reason"] = error.command_reason
-            if code in COMMAND_CODES and getattr(error, "command_message", None):
-                # The page's own words for that refusal, where they say more
-                # than the code's (a stopped send's resend, #531).
-                output["error"]["message"] = str(error.command_message)
-            if code == "outcome_unknown" and context.get("request_id"):
-                # The request the command may have recorded, fixed before it
-                # acted, so the operator can read it (its status page) or
-                # repeat with it (--request-key).
-                output["error"]["request_id"] = context["request_id"]
             print(json.dumps(output, sort_keys=True), file=stdout, flush=True)
             return EXIT_CODES[code]
 

@@ -63,8 +63,7 @@ class ArchiveRefusal(ValueError):
 
     ``problems`` are ``{"code", "sheet", "cell", "rule"}`` as the reader
     words them (a cell's place, never its value); ``more`` counts problems
-    cut off. ``fields`` is the same list in the command line's error-field
-    shape.
+    cut off.
     """
 
     def __init__(self, problems, more=0):
@@ -72,18 +71,6 @@ class ArchiveRefusal(ValueError):
         super().__init__("The campaign archive is refused.")
         self.problems = [dict(problem) for problem in problems]
         self.more = more
-
-    @property
-    def fields(self):
-        """The problems as ``{"field", "code", "message"}``."""
-        return [
-            {
-                "field": place(problem) or "file",
-                "code": problem["code"],
-                "message": problem["rule"],
-            }
-            for problem in self.problems
-        ]
 
 
 def place(problem):

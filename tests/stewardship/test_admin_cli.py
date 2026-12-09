@@ -23,7 +23,7 @@ from parishkit.stewardship.accounts.automation_sessions import (
     SessionUnusable,
     command_event_type,
 )
-from parishkit.stewardship.admin_reads import NotAvailable, Unavailable
+from parishkit.stewardship.admin_changes import NotAvailable
 from parishkit.stewardship.startup_interlock import StartupBusy
 from parishkit.stewardship.storage import StaleRecordError
 
@@ -268,14 +268,12 @@ def test_the_preamble_is_read_once_and_nothing_after_it():
         (ConfigError("domain"), True, False, "invalid"),
         (RuntimeError("boom"), True, True, "outcome_unknown"),
         (RuntimeError("boom"), True, False, "internal"),
-        # Read refusals (PR 3): a restore under review or an activating
-        # configuration is temporary; an unknown task or campaign is not
-        # available; a watch past its limit times out.
-        (Unavailable("restore"), True, False, "unavailable"),
+        # An activating configuration is temporary.
         (AuthorityChanging("activating"), True, False, "unavailable"),
         (AuthorityChanging("activating"), False, False, "unavailable"),
-        (NotAvailable("no task"), True, False, "not_available"),
         (ObjectDoesNotExist("gone"), True, False, "not_available"),
+        # An unknown campaign is not available even from a post.
+        (NotAvailable("no campaign"), True, True, "not_available"),
         # From a command that may have changed something, a missing row is
         # no proof that nothing changed.
         (ObjectDoesNotExist("gone"), True, True, "outcome_unknown"),

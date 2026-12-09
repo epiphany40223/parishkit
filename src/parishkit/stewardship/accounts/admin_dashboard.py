@@ -26,16 +26,14 @@ from .campaign_wizard import invitation_revision
 from .policy import Capability, allows
 
 
-def observe(actor, store, *, home=False):
-    """Read the home summary in one read-only snapshot, for the page and the CLI.
+def observe(actor, store):
+    """Read Home's summary in one read-only snapshot.
 
     Returns ``(configuration, summary, now)``, or None while a restore is
     under review. A read-only snapshot, not the writers' work lock: the
     dashboard only observes, and must not wait behind a source promotion or
     installer. ``now`` is read inside the snapshot, so the page's chrome can
-    reuse it instead of another clock query. ``home`` adds what only the
-    Home page shows (such as its Review work panel); the command
-    line's status read leaves it out rather than read and drop it.
+    reuse it instead of another clock query.
     """
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.work_locks import read_transaction
@@ -54,11 +52,16 @@ def observe(actor, store, *, home=False):
                 "active_configuration"
             ).get(pk=config.current_campaign_id)
         now = database_now()
-        return config, summary(actor, config, now, home=home), now
+        return config, summary(actor, config, now), now
 
 
-def summary(actor, configuration, now, *, home=False):
-    """Read under the caller's work lock, which pins source/configuration promotion."""
+def summary(actor, configuration, now):
+    """Home's figures, read under the caller's work lock or read snapshot.
+
+    The lock or snapshot pins source and configuration promotion. Only what
+    Home shows is read; the retired status command's extra figures went
+    with it (#2780).
+    """
     campaign = configuration.current_campaign
     refreshed_at = promoted_at()
     result = {
@@ -90,7 +93,7 @@ def summary(actor, configuration, now, *, home=False):
         )
 
         result["first_campaign"] = first_campaign_offer(configuration)
-    if home and campaign is not None:
+    if campaign is not None:
         # The campaign panel's days left (#1673): the snapshot's clock and
         # the campaign's own dates, so no query.
         result["campaign_facts"] = campaign_facts(campaign, now)
@@ -111,28 +114,20 @@ def summary(actor, configuration, now, *, home=False):
             # saved in the past 24 hours, in the mode the system is in now
             # (Testing responses while testing). A filter on this statement, so
             # it adds no query; the submission index on (family, mode,
-            # submitted_at) serves it. Home only: the command line's status
-            # read leaves it out.
-            recent = {}
-            if home:
-                responded = Submission.objects.filter(
-                    family=OuterRef("pk"),
-                    mode="test" if configuration.mode == "testing" else "live",
-                    submitted_at__gte=now - timedelta(hours=24),
-                )
-                recent["recent"] = Count("id", filter=Q(Exists(responded)))
+            # submitted_at) serves it.
+            responded = Submission.objects.filter(
+                family=OuterRef("pk"),
+                mode="test" if configuration.mode == "testing" else "live",
+                submitted_at__gte=now - timedelta(hours=24),
+            )
             # Home's one response population (#1673) is the campaign
             # Families, the rule's ``portal_eligible`` rows: "eligible" and
-            # "eligible_responded" (#2331). The command line's status read
-            # also reports "active"; it counts the same rule's Families, as
-            # the Go live page's "active" does, so one key names one set.
-            # (The row's ``active`` column is ParishSoft's active flag OR the
-            # rule, so it also holds Families the rule does not select.)
+            # "eligible_responded" (#2331). (The row's ``active`` column is
+            # ParishSoft's active flag OR the rule, so it also holds Families
+            # the rule does not select.)
             counts = FamilyCampaign.objects.filter(campaign=campaign).aggregate(
-                **recent,
-                active=Count("id", filter=Q(portal_eligible=True)),
+                recent=Count("id", filter=Q(Exists(responded))),
                 eligible=Count("id", filter=Q(portal_eligible=True)),
-                responded=Count("id", filter=Q(first_live_submission_id__isnull=False)),
                 eligible_responded=Count(
                     "id",
                     filter=Q(
@@ -140,19 +135,14 @@ def summary(actor, configuration, now, *, home=False):
                     ),
                 ),
             )
-            counts["participation"] = Percentage(
-                counts["eligible_responded"], counts["eligible"]
-            )
             result["families"] = counts
-            if home:
-                result["family_tiles"] = family_tiles(
-                    counts,
-                    recent=counts["recent"],
-                    testing=configuration.mode == "testing",
-                )
+            result["family_tiles"] = family_tiles(
+                counts,
+                recent=counts["recent"],
+                testing=configuration.mode == "testing",
+            )
         if (
-            home
-            and campaign.state == "draft"
+            campaign.state == "draft"
             and configuration.mode == "testing"
             and allows(actor, Capability.CONFIGURE)
         ):
@@ -168,31 +158,7 @@ def summary(actor, configuration, now, *, home=False):
                 configuration, revision=result["test_email"]
             )
             result["setup_next"] = campaign_wizard.resume(wizard) if wizard else None
-        # Home no longer shows the count (#1673): Data to fix in ParishSoft
-        # and the Family directory's "Can't be reached" preset carry it, and
-        # the command line's status read still reports it.
-        if (
-            not home
-            and campaign.state in {"draft", "scheduled", "active"}
-            and allows(actor, Capability.FAMILY_CODES)
-        ):
-            result["unreachable"] = unreachable_families(campaign.pk)
     if allows(actor, Capability.CONFIGURE):
-        from .backup_destination import offsite_status
-
-        kinds = {
-            record["values"]["kind"]
-            for record in configuration.active_configuration.canonical_document[
-                "sections"
-            ].get("integrations", [])
-        }
-        # Read copy outcomes only when off-site copies are set up, and only
-        # for the command line: Home leaves the off-site line to System
-        # health's Backups panel and problem count (#1673).
-        if "backup" not in kinds:
-            result["offsite_unset"] = True
-        elif not home:
-            result["offsite"] = offsite_status()
         from .integration_credentials import STOPPED, unfinished_switches
         from .integration_forms import LABELS
 
@@ -213,7 +179,7 @@ def summary(actor, configuration, now, *, home=False):
         # A hold exists only after a restore, which leaves its id on the
         # runtime row already loaded; a deployment never restored skips the
         # query, so Home's query budget is unchanged for it.
-        if home and campaign is not None and configuration.restore_id is not None:
+        if campaign is not None and configuration.restore_id is not None:
             from parishkit.stewardship.campaigns.restore_review import (
                 undecided_emails,
             )
@@ -221,8 +187,7 @@ def summary(actor, configuration, now, *, home=False):
             # Held emails a restore left undecided at release (#757) are
             # never sent, and a held invitation keeps its Family's
             # reminders back, so Home links to Held emails until each is
-            # decided. One count, of emails (two restores can hold one), on
-            # Home only: the command line's status read leaves it out.
+            # decided. One count, of emails (two restores can hold one).
             result["held_emails"] = undecided_emails(campaign.pk)
     if allows(actor, Capability.SYSTEM_LOGS):
         from parishkit.stewardship.system_health import BLOCKS_PAGE, home_problems
@@ -241,7 +206,7 @@ def summary(actor, configuration, now, *, home=False):
             if any(problem.severity == "error" for problem in result["health_problems"])
             else "warning"
         )
-    elif home:
+    else:
         # Without System health, Home's one ParishSoft line says the data
         # may be out of date while the latest full refresh failed or is late
         # (not while a Family send merely holds it), as the refresh block
@@ -255,7 +220,7 @@ def summary(actor, configuration, now, *, home=False):
                 and not status.catching_up
             )
         )
-    if home and campaign is not None and "administrator" in actor.roles:
+    if campaign is not None and "administrator" in actor.roles:
         from .review_work import read_flags
 
         # Home's Review work panel: the panels Staff and Ministry leaders see
@@ -276,33 +241,17 @@ def summary(actor, configuration, now, *, home=False):
         # Every Administrator's dashboard shows an expansion of who may sign
         # in until an Administrator acknowledges it.
         result["security_events"] = open_events(actor)
-        if home:
-            from .automation_sessions import pending_count
+        from .automation_sessions import pending_count
 
-            # Automation notices (ADM-11) stay counted on each
-            # Administrator's Home until that Administrator acknowledges
-            # them; the list itself is on Automation access (#1673). The
-            # command line's status read counts them itself.
-            result["automation_pending"] = pending_count(actor)
+        # Automation notices (ADM-11) stay counted on each Administrator's
+        # Home until that Administrator acknowledges them; the list itself
+        # is on Automation access (#1673).
+        result["automation_pending"] = pending_count(actor)
     if allows(actor, Capability.BACKGROUND_WORK):
-        failed = TaskRun.objects.filter(
+        # Home counts them in one line linking Background work (#1673).
+        result["failed_tasks"] = TaskRun.objects.filter(
             state="failed", updated_at__gte=now - timedelta(hours=24)
-        )
-        if home:
-            # Home counts them in one line linking Background work (#1673).
-            result["failed_tasks"] = failed.count()
-        else:
-            # Imported here like the other optional sections above: jobs.views
-            # loads the task API's view stack, which only this list needs.
-            from parishkit.stewardship.jobs.views import TASK_NAMES
-
-            result["recent_failures"] = [
-                # The plain task name; the internal type stays in the logs.
-                {**task, "name": TASK_NAMES.get(task["task_type"], task["task_type"])}
-                for task in failed.order_by("-updated_at", "-id").values(
-                    "id", "task_type", "updated_at"
-                )[:5]
-            ]
+        ).count()
     return result
 
 
