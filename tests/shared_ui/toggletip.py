@@ -525,7 +525,8 @@ def check_a_tap_with_no_click_closes(browser):
 def check_a_press_on_the_note_closes_unless_selecting(browser):
     """A click on the note's words closes it, and a drag that selects some of
     them keeps it open (Stewardship's rule, both products: #2727). Its link
-    still goes where it goes, by a click or by a tap with no click."""
+    still goes where it goes; its click (not a press with no click) closes
+    the note too."""
     with opened(browser) as page:
         toggle(page, "search").click()
         page.locator("#search-tip").click()
@@ -539,9 +540,22 @@ def check_a_press_on_the_note_closes_unless_selecting(browser):
         page.mouse.up()
         assert page.evaluate("!getSelection().isCollapsed")
         assert is_open(page, "search")
-        # With words selected, a click on them is selecting too.
+        # With words selected, a press with no click on them leaves it open.
+        # A click on them closes it when the selection is gone as the click
+        # comes, as Stewardship's does. Chromium and WebKit clear it only
+        # after the click, so there the first click keeps it open and the
+        # next one closes it.
         page.evaluate(TAP, ["#search-tip", PRESS, True])
         assert is_open(page, "search")
+        page.evaluate("""() => document.addEventListener('click', () => {
+            window.selected = !getSelection().isCollapsed;
+        }, {capture: true, once: true})""")
+        page.mouse.click(at["x"] + at["width"] / 2, middle)
+        assert is_open(page, "search") is page.evaluate("window.selected")
+        if is_open(page, "search"):
+            page.mouse.click(at["x"] + at["width"] / 2, middle)
+        assert not is_open(page, "search")
+        toggle(page, "search").click()
         page.evaluate("getSelection().removeAllRanges()")
         page.evaluate(TAP, ["#search-tip", PRESS, True])
         assert not is_open(page, "search")
@@ -551,11 +565,14 @@ def check_a_press_on_the_note_closes_unless_selecting(browser):
         assert is_open(page, "total")
         page.locator("#total-link").click()
         until(page, "location.hash === '#main'")
+        assert not is_open(page, "total")
 
 
-def check_focus_moving_on_closes(browser):
-    """Focus in the note's link keeps it open; Escape there returns to the
-    button; focus on another control closes it and takes nothing back."""
+def check_focus_moving_on_keeps_it_open(browser):
+    """Focus moving on leaves the note open, as Stewardship's does (#2610):
+    Escape closes it, and returns focus to the button only from the tip; it
+    reaches nothing else unless focus is in another layer (a dialog opened
+    since). A press outside still closes it and leaves focus where it went."""
     with opened(browser) as page:
         toggle(page, "total").click()
         page.locator("#total-link").focus()
@@ -566,22 +583,37 @@ def check_focus_moving_on_closes(browser):
         page.keyboard.press("Enter")
         assert is_open(page, "total")
         page.locator("#search").focus()
+        assert is_open(page, "total")
+        # With focus moved on in the note's own layer (the page), Escape
+        # closes the note alone and leaves focus where it is; with nothing
+        # open, the next one is the page's.
+        page.evaluate("""() => document.addEventListener('keydown',
+            (event) => { window.escaped = event.key; })""")
+        page.keyboard.press("Escape")
         assert not is_open(page, "total")
         assert focused(page) == "search"
-        # A box around the tip taking focus (a press on the words may give
-        # it to one) is not moving on; Escape still closes.
+        assert page.evaluate("window.escaped") is None
+        page.keyboard.press("Escape")
+        assert page.evaluate("window.escaped") == "Escape"
+        # A dialog opened while a note is open still closes on Escape.
         toggle(page, "sender").click()
-        page.locator("#main").focus()
+        page.evaluate("document.getElementById('dialog').showModal()")
         assert is_open(page, "sender")
         page.keyboard.press("Escape")
         assert not is_open(page, "sender")
-        assert focused(page) == "sender-tip"
+        assert not page.evaluate("document.getElementById('dialog').open")
+        toggle(page, "sender").click()
+        page.locator("#main").focus()
+        assert is_open(page, "sender")
+        page.locator("#search").click()
+        assert not is_open(page, "sender")
+        assert focused(page) == "search"
 
 
 def check_tab_goes_into_the_note_and_out(browser):
     """Real keys: Tab from the button reaches the note's link and Shift+Tab
-    comes back, both leaving it open; Tab past it, or Shift+Tab before it,
-    closes it and focus goes on; with no link, the next Tab closes it."""
+    comes back; Tab past it, or Shift+Tab before it, moves focus on; none of
+    them closes it (#2610). Escape then closes it and leaves focus there."""
     with opened(browser) as page:
         toggle(page, "total").focus()
         page.keyboard.press("Enter")
@@ -592,19 +624,27 @@ def check_tab_goes_into_the_note_and_out(browser):
             assert is_open(page, "total")
         tab(page)
         assert focused(page) == "table"
+        assert is_open(page, "total")
+        page.keyboard.press("Escape")
         assert not is_open(page, "total")
+        assert focused(page) == "table"
         # Backwards, out of the button.
         toggle(page, "total").focus()
         page.keyboard.press("Enter")
         tab(page, back=True)
         assert focused(page) == "search"
+        assert is_open(page, "total")
+        page.keyboard.press("Escape")
         assert not is_open(page, "total")
         # Nothing to reach in the note.
         toggle(page, "sender").focus()
         page.keyboard.press("Enter")
         tab(page)
         assert focused(page) == "sender"
+        assert is_open(page, "sender")
+        page.keyboard.press("Escape")
         assert not is_open(page, "sender")
+        assert focused(page) == "sender"
         # Closed, its link is not in the way.
         toggle(page, "total").focus()
         tab(page)
@@ -625,8 +665,8 @@ def check_focus_in_a_note_that_closes_itself(browser):
 
 def check_a_panel_opened_from_the_note(browser):
     """A panel (a stub of a help panel) that the note's link opens takes
-    focus, which closes the note; closed by one Escape, it gives focus back by
-    the spec's rule, to the note's button."""
+    focus, and the link's activation closes the note; closed by one Escape,
+    the panel gives focus back by the spec's rule, to the note's button."""
     with opened(browser) as page:
         page.evaluate("""() => {
             const panel = document.createElement('section');
@@ -784,6 +824,23 @@ def check_in_a_modal_dialog(browser):
             toggle(page, "sender").click()
             assert page.locator("body > [data-tip-said]").count() == 1
             assert heard(page)[-1] == "Shown as the From name."
+
+
+def check_escape_in_a_dialog_with_focus_moved_on(browser):
+    """In a modal dialog, with focus moved on from the note to a field in
+    the same dialog, Escape closes the note alone: the dialog stays open and
+    focus stays on the field. The next Escape is the dialog's."""
+    with opened(browser) as page:
+        page.evaluate("document.getElementById('dialog').showModal()")
+        toggle(page, "limit").click()
+        page.locator("#limit").focus()
+        assert is_open(page, "limit")
+        page.keyboard.press("Escape")
+        assert not is_open(page, "limit")
+        assert page.evaluate("document.getElementById('dialog').open")
+        assert focused(page) == "limit"
+        page.keyboard.press("Escape")
+        assert not page.evaluate("document.getElementById('dialog').open")
 
 
 def check_the_live_region_is_there_before_the_words(browser):
@@ -974,7 +1031,7 @@ CHECKS = (
     check_a_drag_or_a_scrolling_finger_keeps_it_open,
     check_a_tap_with_no_click_closes,
     check_a_press_on_the_note_closes_unless_selecting,
-    check_focus_moving_on_closes,
+    check_focus_moving_on_keeps_it_open,
     check_tab_goes_into_the_note_and_out,
     check_focus_in_a_note_that_closes_itself,
     check_a_panel_opened_from_the_note,
@@ -984,6 +1041,7 @@ CHECKS = (
     check_right_to_left,
     check_it_follows_its_button,
     check_in_a_modal_dialog,
+    check_escape_in_a_dialog_with_focus_moved_on,
     check_the_live_region_is_there_before_the_words,
     check_many_and_later_tips,
     check_loading_it_twice_changes_nothing,

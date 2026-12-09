@@ -37,7 +37,7 @@
   // The open tip, {button, note}, or null.
   let open = null;
   // What a press in the note may be on instead of the note's words: a link
-  // or control there does what it does, and the note stays open for it.
+  // or control there. The press is left to it; its click closes the note.
   const CONTROLS = "a[href], button, input, select, textarea, summary, label, [tabindex], [contenteditable]";
 
   // Whether the press under way began outside the open tip, or on its note.
@@ -71,8 +71,17 @@
    * opens, so the region is already in the page when it is written to.
    */
   function moveRegion(button) {
-    const home = button.closest("dialog[open], [aria-modal='true']") || document.body;
+    const home = layerOf(button);
     if (said.parentNode !== home) home.append(said);
+  }
+
+  /**
+   * The layer ``node`` is in: the open dialog (or other modal) around it,
+   * or else the page's body. Escape belongs to the top layer, so where focus
+   * is decides what it closes.
+   */
+  function layerOf(node) {
+    return (node instanceof Element && node.closest("dialog[open], [aria-modal='true']")) || document.body;
   }
 
   /** Says ``text`` once, or (with "") says nothing more. */
@@ -158,6 +167,15 @@
 
   document.addEventListener("click", function (event) {
     const button = buttonOf(event);
+    // A click in the note that no press closed closes it: one on a link or
+    // control there (a target, so its own listeners ran first, and what it
+    // opened, such as a help panel, is not left under the note), or one on
+    // its words with no text selected as it comes, which covers a browser
+    // that clears a selection before the click of the press that ended it
+    // (Chromium and WebKit clear it after, so the next click closes it).
+    // A drag that selects words and ends outside the note clicks the box
+    // around both, not the note, so the note stays open.
+    if (!button && open && clickedNote(event.target)) close();
     if (!button) return;
     const note = document.getElementById(button.getAttribute("aria-controls"));
     if (!note) return;
@@ -183,6 +201,15 @@
     const control = node.closest(CONTROLS);
     // A note that is itself focusable (a tabindex) is still the note.
     return !control || control === open.note || !open.note.contains(control);
+  }
+
+  /**
+   * Whether a click at ``node`` in the open note closes it: one on a link
+   * or control there, or one on its words with no text selected.
+   */
+  function clickedNote(node) {
+    return node instanceof Node && open.note.contains(node)
+      && (!onNote(node) || document.getSelection().isCollapsed);
   }
 
   /** Forgets the press under way. */
@@ -224,21 +251,27 @@
     if (event.isPrimary) forgetPress();
   }, true);
 
-  // Focus moving on closes the note, so it never covers the control in use
-  // (WCAG 2.2, 2.4.11). A press on the note's words may focus a box around
-  // the tip, which is not moving on.
+  // Focus moving on (Tab past the note) leaves it open (Administrator,
+  // 2026-12-05, #2610): it opened on a press, not on focus, and stays until
+  // its button, Escape or a press closes it.
   document.addEventListener("focusin", function (event) {
-    if (open && !within(event.target) && !event.target.contains(open.button)) close();
     const button = buttonOf(event);
     if (button) moveRegion(button);
   });
 
-  // Escape closes the note and nothing else: not a dialog or a panel around
-  // it (unless that listens in the capture phase too, which none may).
+  // Escape closes the note, and focus goes to its button only from the tip;
+  // focus moved on elsewhere stays where it is. With focus in the note's
+  // own layer (the page, or the modal dialog the note is in), the key closes
+  // nothing else: not that dialog or a panel around the note (unless it
+  // listens in the capture phase too, which none may). With focus in
+  // another layer, such as a modal dialog opened while the note was open,
+  // the key goes on as well, so that dialog still closes on it.
   document.addEventListener("keydown", function (event) {
     if (!open || event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    close(true);
+    if (layerOf(document.activeElement) === layerOf(open.button)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    close(within(document.activeElement));
   }, true);
 })();
