@@ -63,6 +63,8 @@ import math
 import signal
 from dataclasses import dataclass
 
+from .output import shown
+
 # The signals a tool handles by counting them (R-PROC-2).
 INTERRUPTS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
 
@@ -253,6 +255,33 @@ class Result:
 
     ended: Ended
     output: bytes | None
+
+
+def status(result):
+    """A call's exit status, or None if it was stopped (at its limit, or
+    for writing too much, R-PROC-22): then it gave no answer."""
+    ended = result.ended
+    return None if ended.timed_out or ended.overflowed else ended.status
+
+
+def said(result, program):
+    """What ``program``'s end said, for a refusal: a timeout, or its
+    status and its output, shown bounded."""
+    if result.ended.timed_out:
+        return "it did not finish within its limit"
+    if result.ended.overflowed:
+        return "it wrote more output than its limit, so it was stopped"
+    wrote = (result.output or b"").decode("utf-8", "replace").strip()
+    return f"{program} exited with status {result.ended.status}" + (
+        f": {shown(wrote)}" if wrote else ""
+    )
+
+
+def program_answer(result, program):
+    """A lookup's answer, read one way whatever the program (Podman,
+    getent, systemctl; R-REF-10): its status (None if it was stopped)
+    and what its end said, for a refusal."""
+    return status(result), said(result, program)
 
 
 class Syscalls:

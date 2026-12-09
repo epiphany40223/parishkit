@@ -51,7 +51,7 @@ Podman of the tests' harness.
 import posixpath
 import re
 
-from . import paths
+from . import paths, supervise
 from .locks import HOLD
 from .output import shown
 from .state import by_digest
@@ -264,31 +264,9 @@ def _podman(what, *arguments):
     return Call(what, (str(paths.PODMAN), *arguments), CALL_LIMIT, GRACE)
 
 
-def _status(result):
-    """A call's exit status, or None if it was stopped (at its limit, or
-    for writing too much, R-PROC-22): then it gave no answer."""
-    ended = result.ended
-    return None if ended.timed_out or ended.overflowed else ended.status
-
-
-def answer(result, program):
-    """A lookup's answer by another program than Podman (``preflight``'s
-    getent and systemctl), read as Podman's are: its status (None if it
-    was stopped) and what its end said, for a refusal."""
-    return _status(result), _said(result, program)
-
-
-def _said(result, program="podman"):
-    """What a program's end said, for a refusal: a timeout, or its status
-    and its output, shown bounded."""
-    if result.ended.timed_out:
-        return "it did not finish within its limit"
-    if result.ended.overflowed:
-        return "it wrote more output than its limit, so it was stopped"
-    said = (result.output or b"").decode("utf-8", "replace").strip()
-    return f"{program} exited with status {result.ended.status}" + (
-        f": {shown(said)}" if said else ""
-    )
+def _said(result):
+    """What Podman's end said, for a refusal (``supervise.said``)."""
+    return supervise.said(result, "podman")
 
 
 def name_taken(result, one_off):
@@ -298,7 +276,7 @@ def name_taken(result, one_off):
     not this run's, so it is never removed (R-OTH-1). A terminal call's
     output went to the terminal, not to ``result``, so it never shows."""
     said = f'the container name "{one_off}" is already in use'.encode()
-    return _status(result) == FAILED and said in (result.output or b"")
+    return supervise.status(result) == FAILED and said in (result.output or b"")
 
 
 def exists(run, one_off):
@@ -309,7 +287,7 @@ def exists(run, one_off):
             f"looking for a container named {one_off}", "container", "exists", one_off
         )
     )
-    status = _status(result)
+    status = supervise.status(result)
     if status == EXISTS:
         return True
     if status == ABSENT:
@@ -328,7 +306,7 @@ def volume_exists(run, volume):
     result = run(
         _podman(f"looking for the volume {volume}", "volume", "exists", volume)
     )
-    status = _status(result)
+    status = supervise.status(result)
     if status not in (EXISTS, ABSENT):
         raise OneOffError(
             f"Could not tell whether the volume {volume} exists ({_said(result)})."
@@ -347,7 +325,7 @@ def listing(run):
             *("--format", "{{.Names}}"),
         )
     )
-    if _status(result) != 0:
+    if supervise.status(result) != 0:
         raise OneOffError(
             f"Could not list the one-off containers ({_said(result)}), so "
             "nothing was run."
@@ -399,7 +377,7 @@ def remove(run, one_off):
     Podman's 1, as removed. Anything else raises ``OneOffError``, naming
     it."""
     result = run(removal(one_off))
-    if _status(result) not in (0, ABSENT):
+    if supervise.status(result) not in (0, ABSENT):
         raise OneOffError(
             f"Could not remove the one-off container {one_off} ({_said(result)})."
         )

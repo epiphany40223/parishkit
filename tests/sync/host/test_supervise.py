@@ -1163,3 +1163,31 @@ def test_a_ctrl_c_at_a_terminal_call_in_cleanup_sets_the_status_only(fake, super
     assert failed == []
     assert results == [-INT, 0]
     assert supervisor.exit_status() == 130
+
+
+# A program's answer, read one way whatever the program (R-REF-10).
+
+NO_END = "it did not finish within its limit"
+TOO_MUCH = "it wrote more output than its limit, so it was stopped"
+
+
+@pytest.mark.parametrize(
+    ("ended", "output", "status", "said"),
+    [
+        (Ended(0, 1.0), b"", 0, "getent exited with status 0"),
+        (Ended(2, 1.0), None, 2, "getent exited with status 2"),
+        (Ended(1, 1.0), b" no\x1bpe \n", 1, "getent exited with status 1: no\\x1bpe"),
+        (Ended(-9, 1.0), b"\xff", -9, "getent exited with status -9: �"),
+        # Stopped at its limit, or for writing too much: no answer,
+        # whatever status the stop left.
+        (Ended(0, 5.0, timed_out=True), b"x", None, NO_END),
+        (Ended(0, 1.0, overflowed=True), b"x", None, TOO_MUCH),
+    ],
+)
+def test_a_programs_answer_is_its_status_and_what_its_end_said(
+    ended, output, status, said
+):
+    result = supervise.Result(ended, output)
+    assert supervise.status(result) == status
+    assert supervise.said(result, "getent") == said
+    assert supervise.program_answer(result, "getent") == (status, said)

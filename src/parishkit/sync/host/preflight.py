@@ -39,7 +39,7 @@ import stat
 
 from . import durable, oneoff, paths, state
 from .output import shown
-from .supervise import OUTPUT_LIMIT, Call
+from .supervise import OUTPUT_LIMIT, Call, program_answer
 
 # The one system the installer supports (B-17): os-release's ID and
 # VERSION_ID, and the kernel's names for its machine.
@@ -218,7 +218,7 @@ def jobs(look, limit):
     result = look(
         _lookup("listing systemd's jobs", *listing, limit=limit, grace=JOBS_GRACE)
     )
-    status, said = oneoff.answer(result, "systemctl")
+    status, said = program_answer(result, "systemctl")
     text = _text(result)
     rows = [line.split() for line in text.splitlines() if line.strip()]
     if text.strip() == NO_JOBS:
@@ -301,7 +301,7 @@ def entry(look, database, key):
     nothing after it. Anything else proves nothing either way.
     """
     result = look(_lookup(f"looking up {database} {key}", paths.GETENT, database, key))
-    status, said = oneoff.answer(result, "getent")
+    status, said = program_answer(result, "getent")
     if status == NO_ENTRY:
         return None
     line, _, more = _text(result).partition("\n")
@@ -353,7 +353,7 @@ def listing(look, database):
     """
     kind = KINDS[database]
     result = look(_lookup(f"listing the {kind}s", paths.GETENT, database))
-    status, _ = oneoff.answer(result, "getent")
+    status, _ = program_answer(result, "getent")
     entries = [line.split(":") for line in _text(result).splitlines()]
     if status is None:
         bound = f"listed more than {OUTPUT_LIMIT // 2**20} MiB"
