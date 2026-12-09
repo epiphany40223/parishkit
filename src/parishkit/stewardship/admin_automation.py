@@ -387,6 +387,11 @@ MARKUP = Markup(
     # beside it wins.
     notice_classes={
         "notice-error": "error",
+        # The family's notices (the shell's page-wide notices, #2663, and the
+        # converted pages) name their level in the family's words.
+        "notice-danger": "error",
+        "notice-success": "success",
+        "notice-warning": "warning",
         "notice-info": "info",
         "notice": "warning",
     },
