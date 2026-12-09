@@ -2273,7 +2273,7 @@ def read_health(store):
         facts = _facts()
         inputs = shared_inputs(configuration, facts, now)
         processes, missing = inputs["processes"], inputs["missing"]
-        refresh = full_refresh_status(refresh_schedule(configuration), now)
+        refresh = full_refresh_status(refresh_schedule(configuration), now, notice=True)
         refused_at, refused_counts, refused_attempt = _refused(refresh.succeeded_at)
         drop_acceptance, accept_actor = _drop_acceptance(refused_attempt)
         backup_at, key_matches, backup_bytes, backup_version = _backup(configuration)

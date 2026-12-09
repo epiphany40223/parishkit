@@ -24,7 +24,7 @@
   the action row below stays put. The page's announcer sits outside the region so an in-place answer never replaces it; the button
   says nothing itself (data-in-place-spoken), since that announcer reads out the region's new state. Outside the stepper the page is unchanged.{% endcomment %}<p class="visually-hidden" role="status" data-live-announcer="campaign-load"></p>
 <div id="refresh-run" class="campaign-load" data-in-place-region data-keep-height>
-{% include 'stewardship/campaign-load-status.html' with load=wizard.load_view load_task=wizard.load_task stages=wizard.load_stages progress=wizard.load_progress families=wizard.families as_of=full_refresh.data_as_of %}
+{% include 'stewardship/campaign-load-status.html' with load=wizard.load_view load_task=wizard.load_task stages=wizard.load_stages progress=wizard.load_progress notice=wizard.load_notice families=wizard.families as_of=full_refresh.data_as_of %}
 {% translate "Load the campaign's ParishSoft data" as load_label %}{% translate "Try again" as again_label %}<div class="campaign-load-action">{% if wizard.load == 'offer' or wizard.load == 'failed' %}<form method="post" action="{% url 'admin:source_refresh' %}#refresh-run" data-in-place="refresh-request" data-in-place-only="campaign-step-actions" data-in-place-spoken>
   {% csrf_token %}<input type="hidden" name="request_key" value="{{ request_key }}">
   {% button type="submit" data-campaign-load-start %}{% if wizard.load == 'failed' %}{% translate "Try again" %}{% else %}{% translate "Load the campaign's ParishSoft data" %}{% endif %}{% endbutton %}
