@@ -492,6 +492,8 @@ def emit(
     source_acceptance_lapsed: UUID | None = None,
     source_contact_coverage: tuple | None = None,
     source_shift: tuple | None = None,
+    source_reread: tuple | None = None,
+    source_reread_stop: tuple | None = None,
     source_organizations: dict | None = None,
     source_unlisted_giving: dict | None = None,
     drive_failure: str | None = None,
@@ -530,6 +532,16 @@ def emit(
     only with ``SOURCE_PROVIDER_FAILED`` (#2911); a dangling reference's
     adds the record it names, (kind, numeric source ID)
     (``source.canonical.RECORD_KINDS``).
+    ``source_reread`` is (check, collection, re-read n, of m) for one
+    collection read again in place because its scan shifted (#2910;
+    ``parishsoft_source.CoherentParishSoftClient._read_whole``): the same
+    closed check word (or None) and collection name as ``source_shift``,
+    and two small whole numbers, only with ``SOURCE_PROVIDER_FAILED``, for
+    the same reason. ``source_reread_stop`` is (check, collection, stop,
+    re-reads made) for a shifted scan that was not read again: the same
+    closed words, a closed stop word (``parishsoft_source.REREAD_STOPS``)
+    and a small whole number, only with ``SOURCE_PROVIDER_FAILED``; a time
+    stop also gives ``limit_seconds`` and ``elapsed_seconds``.
     ``source_organizations`` is a load's counts for a ParishSoft key that
     reaches several organizations (#1554), exactly its evidence
     (``source.loading.valid_organizations``: closed collection names and
@@ -600,6 +612,15 @@ def emit(
         event is not Event.SOURCE_PROVIDER_FAILED or not _safe_shift(source_shift)
     ):
         raise ValueError("A source shift must be its closed check and collection.")
+    if source_reread is not None and (
+        event is not Event.SOURCE_PROVIDER_FAILED or not _safe_reread(source_reread)
+    ):
+        raise ValueError("A source re-read must be its collection and re-read count.")
+    if source_reread_stop is not None and (
+        event is not Event.SOURCE_PROVIDER_FAILED
+        or not _safe_reread_stop(source_reread_stop)
+    ):
+        raise ValueError("A re-read stop must be its collection, reason and count.")
     if source_organizations is not None and (
         event is not Event.TASK_STARTED or not _safe_organizations(source_organizations)
     ):
@@ -683,6 +704,8 @@ def emit(
                 "source_acceptance_lapsed": source_acceptance_lapsed,
                 "source_contact_coverage": source_contact_coverage,
                 "source_shift": source_shift,
+                "source_reread": source_reread,
+                "source_reread_stop": source_reread_stop,
                 "source_organizations": source_organizations,
                 "source_unlisted_giving": source_unlisted_giving,
                 "drive_failure": drive_failure,
@@ -865,6 +888,45 @@ def _safe_shift(value):
             and type(value[3]) is int
             and 1 <= value[3] < 2**63
         )
+    )
+
+
+def _safe_shifted(check, collection):
+    """A re-read's check (closed word or None) and collection (closed word)."""
+    from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
+
+    # Type checks first: an unhashable value must be refused, not raise.
+    return (
+        (check is None or type(check) is str and check in SHIFT_CHECKS)
+        and type(collection) is str
+        and collection in SOURCE_COLLECTIONS
+    )
+
+
+def _safe_reread(value):
+    """A shifted collection's re-read: (check, collection, n, m), 1 <= n <= m <= 10."""
+    return (
+        type(value) is tuple
+        and len(value) == 4
+        and _safe_shifted(value[0], value[1])
+        and type(value[2]) is int
+        and type(value[3]) is int
+        and 1 <= value[2] <= value[3] <= 10
+    )
+
+
+def _safe_reread_stop(value):
+    """A shifted collection not read again: (check, collection, stop, 0..10)."""
+    from parishkit.parishsoft_source import REREAD_STOPS
+
+    return (
+        type(value) is tuple
+        and len(value) == 4
+        and _safe_shifted(value[0], value[1])
+        and type(value[2]) is str
+        and value[2] in REREAD_STOPS
+        and type(value[3]) is int
+        and 0 <= value[3] <= 10
     )
 
 
@@ -1173,6 +1235,38 @@ class SafeJsonFormatter(JsonLogFormatter):
                     strict=False,
                 )
                 if value is not None
+            }
+        if (
+            record.msg is Event.SOURCE_PROVIDER_FAILED
+            and isinstance(context, dict)
+            and _safe_reread(context.get("source_reread"))
+        ):
+            # One collection's data changed while it was being read, and it
+            # is read again whole (#2910): the same failure word the refresh
+            # logs once its retries are spent, so one search finds both, and
+            # the same check and collection words as its source_shift (#2911).
+            check, collection, reread, rereads = context["source_reread"]
+            safe.extra["source_reread"] = {
+                "failure": "shifted_scan",
+                **({} if check is None else {"check": check}),
+                "collection": collection,
+                "reread": reread,
+                "of": rereads,
+            }
+        if (
+            record.msg is Event.SOURCE_PROVIDER_FAILED
+            and isinstance(context, dict)
+            and _safe_reread_stop(context.get("source_reread_stop"))
+        ):
+            # A shifted collection that was not read again, and why (#2910);
+            # a time stop's limit and elapsed seconds are logged above.
+            check, collection, stop, rereads = context["source_reread_stop"]
+            safe.extra["source_reread_stop"] = {
+                "failure": "shifted_scan",
+                **({} if check is None else {"check": check}),
+                "collection": collection,
+                "stopped": stop,
+                "rereads": rereads,
             }
         if (
             record.msg is Event.TASK_STARTED

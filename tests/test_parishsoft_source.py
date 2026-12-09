@@ -1,13 +1,17 @@
 """Coherent shared-loader contract tests using wholly synthetic provider responses."""
 
 import json
+import logging
+import time
 
 import pytest
 from test_parishsoft import Session
 
+from parishkit import parishsoft_source
 from parishkit.parishsoft import ParishSoftConfig, load_families_and_members
 from parishkit.parishsoft_pagination import (
     IncompleteSourceCollection,
+    ShiftedSourceScan,
     SourceLoadBudgetExceeded,
 )
 from parishkit.parishsoft_source import (
@@ -464,15 +468,265 @@ def test_every_paged_endpoint_names_its_collection():
     ],
 )
 def test_a_shifted_read_is_stamped_with_its_collection(
-    tmp_path, method, endpoint, pages, collection
+    tmp_path, pauses, method, endpoint, pages, collection
 ):
-    """The client names the collection a shifted scan was reading (#2911)."""
-    from parishkit.parishsoft_pagination import ShiftedSourceScan
+    """The client names the collection a shifted scan was reading (#2911).
 
-    client = initialized(tmp_path, pages)
+    The scan shifts on its first read and on each of its 3 re-reads
+    (#2910), so the last scan's own error is raised, stamped, and every
+    re-read report carries the same check and collection.
+    """
+    client, reports = reporting(tmp_path, pages * 4)
     read = client.post_paginated if method == "post" else client.get_paginated
     options = {"limit": 1} if method == "get" else {}
     with pytest.raises(ShiftedSourceScan) as raised:
         read(endpoint, **options)
     assert raised.value.collection == collection
     assert raised.value.check is not None
+    shifted = (raised.value.check, collection)
+    assert reports == [
+        *[(*shifted, n, 3) for n in (1, 2, 3)],
+        (*shifted, 3, 3, {"stop": "collection_cap"}),
+    ]
+
+
+# A Family search whose total moves between its two pages (#2910), and a
+# clean, complete scan of the same collection.
+SHIFTED_FAMILIES = [[family(1, total=2)], [family(2, total=3, row=2)]]
+# The check word and collection its re-read reports carry (#2911).
+FAMILIES_SHIFTED = ("total_changed", "families")
+CLEAN_FAMILIES = [
+    [family(1, total=2) | {"lastName": "Clean"}, family(2, total=2, row=2)],
+    [],
+]
+
+
+@pytest.fixture
+def pauses(monkeypatch):
+    """Record each re-read's pause instead of sleeping."""
+    waited = []
+    monkeypatch.setattr(parishsoft_source, "_pause", waited.append)
+    return waited
+
+
+def reporting(tmp_path, values, **options):
+    """An initialized client whose re-read reports are recorded in order.
+
+    A re-read is recorded as (check, collection, n, m); a stop as (check,
+    collection, re-reads made, m, its stop keywords).
+    """
+    reports = []
+    client = initialized(
+        tmp_path,
+        values,
+        on_shift_reread=lambda *report, **stopped: reports.append(
+            (*report, stopped) if stopped else report
+        ),
+        **options,
+    )
+    return client, reports
+
+
+def size(values):
+    """The bytes the fake Session's responses for ``values`` count."""
+    return sum(len(json.dumps(value).encode()) for value in values)
+
+
+def family_positions(client):
+    """The ``pageNumber`` of every Family search request, in order."""
+    return [call[2]["json"]["pageNumber"] for call in client.session.calls[1:]]
+
+
+@pytest.mark.parametrize("shifts", [1, 2])
+def test_a_shifted_collection_is_read_again_whole_from_its_first_page(
+    tmp_path, pauses, shifts
+):
+    """#2910: only a clean, complete re-read is kept; a shifted scan never is."""
+    client, reports = reporting(tmp_path, [*SHIFTED_FAMILIES * shifts, *CLEAN_FAMILIES])
+    assert client.post_paginated("families/search") == CLEAN_FAMILIES[0]
+    # Every scan starts again at page 1; nothing resumes mid-collection.
+    assert family_positions(client) == [1, 2] * (shifts + 1)
+    assert reports == [(*FAMILIES_SHIFTED, n, 3) for n in range(1, shifts + 1)]
+    assert pauses == [2.0, 5.0][:shifts]
+    assert client.shift_rereads == {"families": shifts}
+    assert not client.session.responses
+
+
+def test_a_clean_first_read_makes_no_extra_request(tmp_path, pauses):
+    """No shift, no re-read: the request count is the collection's pages."""
+    client, reports = reporting(tmp_path, CLEAN_FAMILIES)
+    assert client.post_paginated("families/search") == CLEAN_FAMILIES[0]
+    assert client.request_count == 1 + len(CLEAN_FAMILIES)
+    assert reports == pauses == [] and client.shift_rereads == {}
+
+
+def test_a_collection_that_keeps_shifting_raises_after_three_rereads(tmp_path, pauses):
+    """The scan's own error ends the read, so the refresh's retries apply.
+
+    The request bound for one collection is its pages times four (one read
+    and three re-reads).
+    """
+    client, reports = reporting(tmp_path, SHIFTED_FAMILIES * 4)
+    with pytest.raises(ShiftedSourceScan, match="total changed"):
+        client.post_paginated("families/search")
+    assert client.request_count == 1 + 4 * len(SHIFTED_FAMILIES)
+    assert reports == [
+        *[(*FAMILIES_SHIFTED, n, 3) for n in (1, 2, 3)],
+        (*FAMILIES_SHIFTED, 3, 3, {"stop": "collection_cap"}),
+    ]
+    assert pauses == [2.0, 5.0, 10.0]
+    assert client.shift_rereads == {"families": 3}
+
+
+def test_a_shifted_zero_origin_search_probes_again(tmp_path, pauses):
+    """A total that moves between the two probes restarts from the probe."""
+    client, reports = reporting(
+        tmp_path,
+        [[member(1, total=2)], [member(2, total=3, row=2)], [member()], []],
+    )
+    assert client.post_paginated("members/search") == [member()]
+    assert [call[2]["json"]["startRowIndex"] for call in client.session.calls[1:]] == [
+        0,
+        1,
+        0,
+        1,
+    ]
+    assert reports == [("total_changed", "members", 1, 3)]
+
+
+def test_other_failures_are_never_read_again(tmp_path, pauses):
+    """Malformed data fails at once, with no report and no pause."""
+    client, reports = reporting(tmp_path, [[{"familyDUID": 1}]])
+    with pytest.raises(IncompleteSourceCollection, match="total is unavailable"):
+        client.post_paginated("families/search")
+    assert client.request_count == 2
+    assert reports == pauses == []
+
+
+def test_a_reread_that_would_pass_the_request_bound_is_not_started(tmp_path, pauses):
+    """The retryable shift is raised, not the never-retried request bound.
+
+    One more read is costed as the shifted scan's own 2 requests: with 3
+    made (the organization and the scan), a bound of 4 cannot fit it.
+    """
+    client, reports = reporting(
+        tmp_path, [*SHIFTED_FAMILIES, *CLEAN_FAMILIES], maximum_requests=4
+    )
+    with pytest.raises(ShiftedSourceScan):
+        client.post_paginated("families/search")
+    assert client.request_count == 3
+    assert reports == [(*FAMILIES_SHIFTED, 0, 3, {"stop": "requests"})]
+    assert pauses == [] and client.shift_rereads == {}
+    # A bound that fits the estimate re-reads; the bound itself still applies
+    # to a re-read that turns out longer than the shifted scan.
+    longer = [[family(1, total=2)], [family(2, total=2, row=2)], []]
+    client, reports = reporting(
+        tmp_path, [*SHIFTED_FAMILIES, *longer], maximum_requests=5
+    )
+    with pytest.raises(IncompleteSourceCollection, match="request bound") as error:
+        client.post_paginated("families/search")
+    assert not isinstance(error.value, ShiftedSourceScan)
+    assert reports == [(*FAMILIES_SHIFTED, 1, 3)]
+
+
+def test_a_reread_that_would_pass_the_byte_bound_is_not_started(tmp_path, pauses):
+    """One more read is costed as the shifted scan's bytes (#2910)."""
+    organization = size([[{"organizationID": 5}]])
+    scan = size(SHIFTED_FAMILIES)
+    client, reports = reporting(
+        tmp_path,
+        [*SHIFTED_FAMILIES, *SHIFTED_FAMILIES],
+        maximum_bytes=organization + 2 * scan - 1,
+    )
+    with pytest.raises(ShiftedSourceScan):
+        client.post_paginated("families/search")
+    assert reports == [(*FAMILIES_SHIFTED, 0, 3, {"stop": "bytes"})]
+    assert pauses == [] and client.request_count == 3
+    # One byte more fits the estimate, so the collection is read again.
+    client, reports = reporting(
+        tmp_path,
+        [*SHIFTED_FAMILIES, *SHIFTED_FAMILIES],
+        maximum_bytes=organization + 2 * scan,
+    )
+    with pytest.raises(ShiftedSourceScan):
+        client.post_paginated("families/search")
+    assert reports == [
+        (*FAMILIES_SHIFTED, 1, 3),
+        (*FAMILIES_SHIFTED, 1, 3, {"stop": "bytes"}),
+    ]
+
+
+def test_a_shift_with_no_time_left_is_not_read_again(tmp_path, pauses):
+    """Out of time after a shift: no pause, the shift raised, the stop logged.
+
+    The first pause is 2 seconds and one second is left. The stop names the
+    load's time limit and the time it ran (every timeout logs both).
+    """
+    client, reports = reporting(tmp_path, SHIFTED_FAMILIES)
+    client.deadline = time.monotonic() + 1
+    with pytest.raises(ShiftedSourceScan):
+        client.post_paginated("families/search")
+    ((check, collection, made, rereads, stopped),) = reports
+    assert (check, collection, made, rereads) == (*FAMILIES_SHIFTED, 0, 3)
+    assert stopped["stop"] == "time" and stopped["limit_seconds"] == 900
+    assert 898 <= stopped["elapsed_seconds"] <= 899
+    assert pauses == [] and client.shift_rereads == {}
+
+
+def test_the_load_bound_caps_rereads_and_their_count(tmp_path, pauses, monkeypatch):
+    """A load re-reads at most its bound, and "of m" says what is left of it."""
+    monkeypatch.setattr(parishsoft_source, "MAXIMUM_LOAD_SHIFT_REREADS", 2)
+    client, reports = reporting(
+        tmp_path,
+        [
+            *SHIFTED_FAMILIES,
+            *CLEAN_FAMILIES,
+            *SHIFTED_FAMILIES * 2,
+            *SHIFTED_FAMILIES,
+        ],
+    )
+    client.post_paginated("families/search")
+    for _ in range(2):
+        with pytest.raises(ShiftedSourceScan):
+            client.post_paginated("families/search")
+    assert reports == [
+        (*FAMILIES_SHIFTED, 1, 2),
+        (*FAMILIES_SHIFTED, 1, 1),
+        (*FAMILIES_SHIFTED, 1, 1, {"stop": "load_cap"}),
+        (*FAMILIES_SHIFTED, 0, 0, {"stop": "load_cap"}),
+    ]
+    assert client.shift_rereads == {"families": 2} and not client.session.responses
+
+
+def test_a_reread_is_logged_at_warning_without_a_reporter(tmp_path, pauses, caplog):
+    """Shared callers with no hook still see which collection was read again."""
+    client = initialized(tmp_path, [*SHIFTED_FAMILIES, *CLEAN_FAMILIES])
+    with caplog.at_level(logging.WARNING, logger="parishkit.parishsoft_source"):
+        client.post_paginated("families/search")
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING
+    assert "families changed while it was being read (total_changed)" in (
+        record.getMessage()
+    )
+    assert "re-read 1 of 3" in record.getMessage()
+    # A stop is logged too, with a time stop's limit and elapsed seconds.
+    caplog.clear()
+    client = initialized(tmp_path, SHIFTED_FAMILIES)
+    client.deadline = time.monotonic() + 1
+    with (
+        caplog.at_level(logging.WARNING, logger="parishkit.parishsoft_source"),
+        pytest.raises(ShiftedSourceScan),
+    ):
+        client.post_paginated("families/search")
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING
+    assert "(total_changed); not reading it again (stopped: time after 0 re-reads" in (
+        record.getMessage()
+    )
+    assert "limit_seconds 900, elapsed_seconds " in record.getMessage()
+
+
+def test_the_reread_hook_must_be_callable(tmp_path):
+    """A hook that cannot be called is refused when the client is made."""
+    with pytest.raises(ValueError):
+        source(tmp_path, on_shift_reread="not callable")
