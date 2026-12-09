@@ -256,6 +256,34 @@ def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
     assert not errors["note"]
 
 
+def test_the_family_notices_give_their_levels():
+    """The shell's page-wide notices (#2663) and converted pages draw the
+    family's notices, whose level classes are ``notice-danger``,
+    ``notice-warning``, ``notice-info`` and ``notice-success``; their title,
+    body and action parts are not notices of their own."""
+    from parishkit.automation.extract import extract
+
+    html = """<main>
+<aside class="notice notice-danger page-notice"><div class="notice-body">
+<p class="notice-title">Debug logging is on in Production</p></div></aside>
+<aside class="notice notice-warning notice-slim page-notice">
+<div class="notice-body"><p class="notice-title">Testing mode</p></div>
+<a class="notice-action" href="/admin/">Open</a></aside>
+<p class="notice notice-info">Updating.</p>
+<p class="notice notice-success">Saved.</p></main>"""
+    document = extract(
+        html,
+        markup=admin_automation.MARKUP,
+        resolve_link=lambda href: {"page": "index", "args": {}, "query": {}},
+    )
+    assert [notice["level"] for notice in document["notices"]] == [
+        "error",
+        "warning",
+        "info",
+        "success",
+    ]
+
+
 def test_a_route_that_reveals_a_secret_is_always_excluded(monkeypatch):
     """A route named as returning a secret is refused for reads and posts
     and listed as excluded, even when declared free of personal data: no

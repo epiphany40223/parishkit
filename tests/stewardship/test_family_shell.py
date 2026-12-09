@@ -20,7 +20,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.web.security import login_denial
 
-from .test_converted_pages import CONVERTED, TEMPLATES
+from .test_converted_pages import CONVERTED_GROUPS, TEMPLATES
 from .test_design_tokens import contrast
 from .test_stewardship_accent import (
     COLORS,
@@ -31,6 +31,10 @@ from .test_stewardship_accent import (
     SURFACES,
     read,
 )
+
+# The converted Family and public pages (#2633); the converted Admin pages
+# stand on admin-page.html instead.
+CONVERTED = CONVERTED_GROUPS["family"]
 
 SHEET = read(STATIC / "stewardship-family.css")
 FORM_SHEET = read(STATIC / "stewardship-family-form.css")

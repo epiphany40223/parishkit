@@ -9,6 +9,10 @@ from .conftest import NOW
 from .keyboard import tab_to_next
 from .waits import eventually, hidden, recorded, visible
 
+# A classic Admin page (admin-base.html, ui-v1.css) for the checks of
+# ui-v1.css's own components; Home is a converted page since #2757.
+CLASSIC_PAGE = "/logs"
+
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
@@ -530,10 +534,13 @@ HEADING_SIZES = """() => {
 
 
 def test_section_and_card_headings_take_the_heading_tokens(page, component_origin):
-    """Every section and card heading is drawn at its heading token (#732)."""
+    """Every section and card heading is drawn at its heading token (#732).
+
+    The tokens are ui-v1.css's, so a classic page carries the probe; a
+    converted page (Home since #2757) takes the family's sizes instead."""
     from parishkit.stewardship.web.design_tokens import HEADINGS
 
-    page.goto(component_origin + "/home")
+    page.goto(component_origin + CLASSIC_PAGE)
     sizes = page.evaluate(HEADING_SIZES)
     rem = sizes.pop("root")
     expected = {
@@ -549,13 +556,17 @@ def test_section_and_card_headings_take_the_heading_tokens(page, component_origi
 
 
 def test_session_dialog_is_the_shared_dialog_card(page, component_origin):
-    """The inactivity warning has the panel corners and a section heading."""
+    """The inactivity warning has the panel corners and a section heading.
+    The corners are the classic --radius, which the bridge gives the
+    family's value since every Admin page stands in the shell (#2662)."""
     from playwright.sync_api import expect
 
-    from parishkit.stewardship.web.design_tokens import HEADINGS, RADII
+    from parishkit.stewardship.web.design_tokens import HEADINGS
+
+    from ..test_classic_bridge import BLOCKS, block
 
     page.clock.install(time=NOW)
-    page.goto(component_origin + "/home")
+    page.goto(component_origin + CLASSIC_PAGE)
     page.clock.fast_forward(56 * 60 * 1000)
     dialog = page.locator("dialog.session-dialog")
     expect(dialog).to_be_visible()
@@ -566,8 +577,65 @@ def test_session_dialog_is_the_shared_dialog_card(page, component_origin):
     heading = dialog.locator("h2:visible").first.evaluate(
         "(el) => parseFloat(getComputedStyle(el).fontSize)"
     )
-    assert abs(radius - float(RADII["radius"][:-3]) * rem) <= 0.5
+    assert abs(radius - float(block(BLOCKS["light"])["radius"][:-2])) <= 0.5
     assert abs(heading - float(HEADINGS["heading-2"][:-3]) * rem) <= 0.5
+
+
+# A converted page's inactivity warning in the family look: the panel's
+# corners, surface and text, and a section heading (#2757).
+CONVERTED_DIALOG = """(dialog) => {
+    const root = getComputedStyle(document.documentElement);
+    const probe = document.createElement('span');
+    document.body.append(probe);
+    const token = (name) => {
+        probe.style.color = `var(${name})`;
+        return getComputedStyle(probe).color;
+    };
+    const style = getComputedStyle(dialog);
+    const heading = getComputedStyle(dialog.querySelector('h2'));
+    const result = {
+        radius: parseFloat(style.borderTopLeftRadius),
+        radiusToken: parseFloat(root.getPropertyValue('--radius-lg')),
+        background: style.backgroundColor, surface: token('--surface'),
+        color: style.color, text: token('--text'),
+        countdown: getComputedStyle(
+            dialog.querySelector('.session-dialog-countdown')).color,
+        warning: token('--warning'),
+        error: getComputedStyle(dialog.querySelector('.session-dialog-error')).color,
+        danger: token('--danger'),
+        heading: parseFloat(heading.fontSize),
+        headingToken: parseFloat(root.getPropertyValue('--text-xl'))
+            * parseFloat(root.fontSize),
+    };
+    probe.remove();
+    return result;
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_converted_pages_session_dialog_is_the_family_dialog(
+    page, component_origin, scheme
+):
+    """On a converted page, which loads no ui-v1.css, the warning still has
+    an opaque surface, the family's text and status colours and corners, and
+    a section heading, in both schemes (session-v1.css's classic tokens are absent)."""
+    from playwright.sync_api import expect
+
+    page.emulate_media(color_scheme=scheme)
+    page.clock.install(time=NOW)
+    page.goto(component_origin + "/home")
+    page.clock.fast_forward(56 * 60 * 1000)
+    dialog = page.locator("dialog.session-dialog")
+    expect(dialog).to_be_visible()
+    found = dialog.evaluate(CONVERTED_DIALOG)
+    assert found["background"] == found["surface"] != "rgba(0, 0, 0, 0)", found
+    assert found["color"] == found["text"], found
+    # The countdown and the error line take the family's status colours,
+    # not session-v1.css's missing classic ones.
+    assert found["countdown"] == found["warning"], found
+    assert found["error"] == found["danger"], found
+    assert abs(found["radius"] - found["radiusToken"]) <= 0.5, found
+    assert abs(found["heading"] - found["headingToken"]) <= 0.5, found
 
 
 def test_admin_dialog_defers_to_activity_in_another_tab(page, component_origin):
@@ -1006,7 +1074,8 @@ def test_setup_step_bar_links_open_steps_and_explains_the_rest(
 
 
 def test_admin_sidebar_and_breadcrumbs_mark_the_current_page(page, component_origin):
-    """Desktop shows the open sidebar; narrow screens collapse it behind Menu."""
+    """Desktop shows the sidebar beside the page; narrow screens put it in
+    the drawer behind the top bar's Menu button (#2662)."""
     from playwright.sync_api import expect
 
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -1015,7 +1084,8 @@ def test_admin_sidebar_and_breadcrumbs_mark_the_current_page(page, component_ori
     current = sidebar.locator('a[aria-current="page"]')
     visible(current)
     assert current.inner_text() == "Ministries"
-    expect(sidebar.get_by_text("Menu")).to_be_hidden()
+    menu = page.get_by_role("button", name="Menu")
+    expect(menu).to_be_hidden()
     trail = page.get_by_role("navigation", name="Breadcrumb")
     visible(trail.get_by_role("link", name="Home"))
     assert trail.locator('[aria-current="page"]').inner_text() == "Ministries"
@@ -1025,34 +1095,27 @@ def test_admin_sidebar_and_breadcrumbs_mark_the_current_page(page, component_ori
     assert side["x"] + side["width"] <= main["x"] + 1
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
-    menu = sidebar.get_by_text("Menu")
     visible(menu)
-    # The script collapses the menu on narrow screens once it has run.
+    # The drawer is closed until the Admin opens it.
     expect(current).to_be_hidden()
     menu.click()
     visible(current)
 
 
 @pytest.mark.parametrize("width", [320, 1280])
-def test_admin_sidebar_groups_are_labelled_disclosures_set_apart_from_links(
+def test_admin_sidebar_groups_are_headings_that_name_their_lists(
     page, component_origin, axe_source, width
 ):
-    """Group titles are disclosure summaries that name their link groups."""
+    """Group titles are small headings that name their link groups (#2662;
+    they no longer collapse)."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + "/admin-navigation")
+    toggle = page.get_by_role("button", name="Menu")
+    if toggle.is_visible():
+        toggle.click()
     sidebar = page.get_by_role("navigation", name="Administration")
-    menu = sidebar.locator("details[data-admin-menu]")
-    if not menu.evaluate("details => details.open"):
-        sidebar.get_by_text("Menu", exact=True).click()
-    # The title is the summary itself, not a heading inside it (some screen
-    # readers then drop the summary's disclosure role).
-    titles = sidebar.locator("details[data-menu-group] > summary")
-    assert titles.all_inner_texts() == [
-        "CAMPAIGN SETUP",
-        "PARISH DATA",
-        "SYSTEM",
-    ]
-    assert sidebar.get_by_role("heading").count() == 0
+    titles = sidebar.get_by_role("heading", level=2)
+    assert titles.all_inner_texts() == ["Campaign setup", "Parish data", "System"]
     for name, links in (
         ("Campaign setup", ["Campaign settings", "Dates and mail schedules"]),
         ("Parish data", ["Parish settings", "Ministries"]),
@@ -1068,24 +1131,22 @@ def test_admin_sidebar_groups_are_labelled_disclosures_set_apart_from_links(
             list(names),
         )
 
-    # Titles are smaller, uppercase and bold; links are normal weight, and
-    # the current page is bolder still.
+    # Titles are smaller and muted, set apart from the links; the current
+    # page is bolder than the other links.
     link = sidebar.get_by_role("link", name="Campaign settings")
-    title = style(titles, "fontSize", "textTransform", "fontWeight")
-    link_size, link_weight = style(link, "fontSize", "fontWeight")
-    assert title[1:] == ["uppercase", "700"]
-    assert float(title[0][:-2]) < float(link_size[:-2])
-    assert link_weight == "400"
+    title_size, title_colour = style(titles, "fontSize", "color")
+    link_size, link_weight, link_colour = style(link, "fontSize", "fontWeight", "color")
+    assert float(title_size[:-2]) < float(link_size[:-2])
+    assert title_colour != link_colour
     current = sidebar.locator('a[aria-current="page"]')
-    assert style(current, "fontWeight") == ["650"]
-    # Every group after the first has a divider above it.
-    sections = sidebar.locator(".admin-section")
-    widths = sections.evaluate_all(
-        "nodes => nodes.map(node => getComputedStyle(node).borderTopWidth)"
+    assert int(style(current, "fontWeight")[0]) > int(link_weight)
+    # Each group after the first is spaced from the one before.
+    groups = sidebar.locator(".nav-group")
+    gaps = groups.evaluate_all(
+        "nodes => nodes.slice(1)"
+        ".map(node => parseFloat(getComputedStyle(node).marginTop))"
     )
-    assert widths == ["0px", "1px", "1px"]
-    # Links sit indented under their group's title.
-    assert link.bounding_box()["x"] > titles.first.bounding_box()["x"]
+    assert gaps and all(gap > 0 for gap in gaps)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []
 
@@ -1140,7 +1201,7 @@ def test_go_live_steps_wrap_without_overflow(page, component_origin, axe_source,
 
 @pytest.mark.parametrize("width", [390, 1280])
 def test_menu_sign_out_is_a_keyboard_reachable_csrf_post(page, component_origin, width):
-    """Sign out ends the menu; on phones it sits behind the Menu disclosure."""
+    """Sign out ends the sidebar; on phones it is in the drawer (#2662)."""
     from playwright.sync_api import expect
 
     page.route(
@@ -1149,12 +1210,13 @@ def test_menu_sign_out_is_a_keyboard_reachable_csrf_post(page, component_origin,
     )
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + "/home")
-    menu = page.get_by_role("navigation", name="Administration")
-    button = menu.get_by_role("button", name="Sign out", exact=True)
+    sidebar = page.locator("#sidebar")
+    button = sidebar.get_by_role("button", name="Sign out", exact=True)
     if width < 900:
-        # Narrow screens collapse the menu until the Admin opens it.
-        expect(page.locator("[data-admin-menu]")).to_have_js_property("open", False)
-        menu.locator("details[data-admin-menu] > summary").click()
+        # The drawer is closed until the Admin opens it.
+        toggle = page.get_by_role("button", name="Menu")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        toggle.click()
     visible(button)
     assert page.get_by_role("button", name="Sign out", exact=True).count() == 1
     assert page.get_by_text("Stewardship and census").count() == 0

@@ -199,6 +199,12 @@ a:hover { text-decoration-thickness: .15em; }
    only when its notice is shown, and adds no height while empty. */
 .site-header > [role=status] { order: 11; flex: 1 0 100%; }
 .site-header > [role=status] .notice { margin-block: .75rem 0; }
+/* The same counts at the top of a classic page in the shell (#2662), until
+   they become compact notices (A1b): the pills on one row, the warning on a
+   row of its own below them. */
+.admin-status { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; }
+.admin-status > [role=status] { order: 1; flex: 1 0 100%; }
+.admin-status > [role=status] .notice { margin-block: .25rem .75rem; }
 .site-header > .help { font-size: .875rem; }
 [data-background-indicator], [data-presence-indicator] { display: inline-block; min-height: 44px; margin-block: .25rem; padding: .6rem .9rem; line-height: 1.4; border: 1px solid var(--border); border-radius: 999px; background: var(--paper-soft); color: var(--ink); font-size: .875rem; font-weight: 550; text-decoration: none; }
 [data-background-indicator]:hover, [data-presence-indicator]:hover { border-color: var(--accent); color: var(--accent-strong); }
@@ -431,29 +437,6 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
 .panel > :last-child, .notice > :last-child { margin-bottom: 0; }
 /* A card inside a card is a flat inset rather than a second floating layer. */
 .panel .panel { background: var(--paper-soft); box-shadow: none; }
-.empty-state { text-align: center; background: transparent; border-style: dashed; border-color: var(--control-border); box-shadow: none; color: var(--muted); }
-/* Overview pages (ui-conventions "Overview pages", #1673). Home's Needs attention row: short
-   count lines side by side, wrapping onto more lines and stacking on a phone. */
-.home-alerts { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; margin: 0 0 .5rem; padding: 0; }
-:where(.admin-body) .home-alerts > li.notice { flex: 1 1 20rem; margin: 0; padding: .35rem .85rem; line-height: 1.4; }
-/* Home's panels, count lines and tiles are tighter than a form page's, so the overview fits a
-   laptop window (1366 x 768) without scrolling, with room to spare in Linux's wider fonts
-   (DejaVu Sans), where the count lines wrap onto more lines than in macOS's (#1673). */
-:where(.admin-body) .panel.home-panel { padding: .75rem 1.25rem; margin-block: .5rem; }
-.home-participation { margin-top: .4rem; }
-.home-participation .stat-tiles { margin-bottom: .5rem; }
-.home-participation .stat-tiles:last-child { margin-bottom: 0; }
-.home-participation .stat-tile { padding: .4rem .85rem; gap: .1rem; }
-.home-participation-foot { margin: 0; }
-/* The campaign panel's fact strip: one key/value row (label above value), wrapping. */
-.home-facts { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0; }
-.home-facts > div { display: flex; flex-direction: column; }
-.home-facts dt { font-size: .85rem; font-weight: 600; color: var(--muted); }
-.home-facts dd { margin: 0; font-weight: 600; }
-/* A panel heading with its "See the page" link on the same line. */
-.home-panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; margin-bottom: .5rem; }
-.home-panel-head > h2, .home-panel-links { margin: 0; }
-.home-next-steps > h2 { margin-block: 0 .4rem; }
 /* Link cards (components/link-cards.html): a grid of cards, each one link whose text reads the
    page's name, then its count large and what it means. Each card is two short lines, so a row
    of three stays compact even in Linux's wider fonts (#1673): the name above what the count
@@ -485,19 +468,18 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
 .link-card-off, .link-card > a:not(:has(> .link-card-count)) { column-gap: 0; }
 /* My review work (#1690) is an overview page, so all five stream panels fit a laptop window
    (1366 x 768) without scrolling: each is one row, the stream's name beside its cards, as
-   tight as Home's panels; on a narrow window the cards wrap under the name. On Admin Home the
-   streams are h3 groups inside one panel, laid out the same way. A stream has up to four cards
-   besides the rare Not seen in ParishSoft (#2101), so its cards take 12rem columns, four on a
-   row in a laptop window, where a longer stage name may take two lines (the ui-conventions
-   exception for these panels). The panels keep tight vertical padding and gaps so that all five,
-   with Pledges greyed and its reason under each card, still fit with room to spare. */
+   tight as an overview's panels; on a narrow window the cards wrap under the name. A stream
+   has up to four cards besides the rare Not seen in ParishSoft (#2101), so its cards take 12rem
+   columns, four on a row in a laptop window, where a longer stage name may take two lines (the
+   ui-conventions exception for these panels). The panels keep tight vertical padding and gaps
+   so that all five, with Pledges greyed and its reason under each card, still fit with room to
+   spare. */
 :where(.admin-body) .panel.review-work { padding: .5rem 1.25rem; margin-block: .375rem; }
-.review-work, .review-work-stream { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; }
-.review-work > h2, .review-work-stream > h3 { flex: 0 0 10rem; margin: 0; }
-.review-work > .link-cards, .review-work-stream > .link-cards { flex: 1 1 32rem; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
-.review-work-stream + .review-work-stream { margin-top: .75rem; }
+.review-work { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; }
+.review-work > h2 { flex: 0 0 10rem; margin: 0; }
+.review-work > .link-cards { flex: 1 1 32rem; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
 /* Review one at a time beside the tables (review-work-split.html, #2123, R52 Part W): the One
-   at a time pane, a vertical rule with "or", then the In bulk stream groups. The pane's text
+   at a time pane, a vertical rule with "or", then the In bulk stream panels. The pane's text
    sits at its top and its button is centred in the height left below it (margin-block: auto,
    with no justify-content, and no flex gap, which auto margins would leave out of the centring),
    so it reads as the panel's main action. The split is a container,
@@ -534,8 +516,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
   .review-work-or { flex-direction: column; }
   .review-work-or::before, .review-work-or::after { width: 1px; height: auto; }
   .review-work-tables { flex: 1 1 auto; }
-  .review-work-wizard ~ .review-work-tables :is(.review-work > h2, .review-work-stream > h3) { flex-basis: 7.5rem; font-size: var(--heading-3); }
-  .review-work-wizard ~ .review-work-tables :is(.review-work, .review-work-stream) > .link-cards { flex-basis: 20rem; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); }
+  .review-work-wizard ~ .review-work-tables .review-work > h2 { flex-basis: 7.5rem; font-size: var(--heading-3); }
+  .review-work-wizard ~ .review-work-tables .review-work > .link-cards { flex-basis: 20rem; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); }
   .review-work-wizard ~ .review-work-tables :is(.link-card > a, .link-card.link-card-off) { column-gap: .5rem; padding-inline: .6rem; }
   .review-work-wizard ~ .review-work-tables .link-card :is(.link-card-label, .link-card-note) { overflow-wrap: break-word; }
   .review-work-wizard ~ .review-work-tables .link-card-count { white-space: nowrap; }
@@ -576,23 +558,6 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
    to one height. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; list-style: none; margin: 0 0 1.25rem; padding: 0; }
 .stat-tile { display: flex; flex-direction: column; gap: .2rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--paper-soft); }
-/* The Campaign comparison's Compare on day (#1018): a short day field with
-   its button beside it, wrapping under it on the narrowest phones. A <p>,
-   not a <div>, so the desktop rule that stacks a form's short fields into
-   columns leaves it alone. */
-.compare-day-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .25rem 0; }
-.compare-day-row > * { margin: 0; }
-.compare-day .compare-day-row input { width: 7rem; }
-/* The Campaign comparison's pledge distribution (#1221): every year's pane
-   sits in the same grid cell, so the section is as tall as the tallest
-   year's and choosing another year in its selector moves nothing on the
-   page. Only the chosen pane is visible; the others keep their layout
-   (so their charts are drawn to the panel's width) but are hidden from
-   sight, focus and assistive technology. */
-.band-panes { display: grid; }
-.band-panes > [data-pane] { grid-area: 1 / 1; min-width: 0; }
-.band-panes > [data-pane]:not([data-shown]) { visibility: hidden; }
-.band-year select { width: auto; max-width: 100%; }
 .stat-label { font-weight: 600; }
 /* Every value's line is 2.1rem tall (#1537), whatever its size. A tile drawn by the component
    (data-stat) keeps its value on one line, drawn smaller when it is long (StatTile.fit), so a
@@ -612,8 +577,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
 .stat-value-long { font-size: 1.25rem; }
 .stat-value-longest { font-size: 1rem; }
 /* On a phone even one tile per column of two is too narrow for a one-line value, so every
-   .stat-tiles row stacks, those still drawn by hand (home, campaign comparison, financial
-   report, ministry follow-up) as well as the component's. */
+   .stat-tiles row stacks, those still drawn by hand (financial report, ministry follow-up)
+   as well as the component's. */
 @media (max-width: 40rem) { .stat-tiles, .stat-tiles:has(> [data-stat]) { grid-template-columns: 1fr; } }
 /* A stacked tile can still be narrower than 12.5rem, its values' design width, when the window
    is very narrow and the text large (320px at 150%, #1667): a one-line value then made its tile
@@ -701,7 +666,7 @@ label + .help, label + .helptext, .label-row + .help, .label-row + .helptext { m
 /* A sentence that another one replaces in place (a status region's swap)
    keeps the room of both: each is drawn over an invisible copy of the
    other, so the swap never moves what follows, however the reader's fonts
-   wrap them (Home's Create the campaign reason, #1619). */
+   wrap them (#1619; Copy command's copied label). */
 .sized-text { display: grid; }
 .sized-text > * { grid-area: 1 / 1; }
 .sized-text > [aria-hidden=true] { visibility: hidden; }
@@ -1072,9 +1037,10 @@ button[data-clear-unavailable][aria-disabled=true], button[data-clear-unavailabl
    segments, hidden; it shows only while the read the reader started from
    that choice is under way (ui-v1.js marks it data-busy-working, and the
    region it re-reads is aria-busy), so nothing moves when it appears or
-   goes. The choice may sit inside that region (the Response dashboard)
-   or outside it, in a node each answer redraws (Financial stewardship's,
-   beside its filters), so the rule asks only that some region is busy. */
+   goes. The choice may sit inside that region or outside it, in a node
+   each answer redraws (Financial stewardship's, beside its filters), so
+   the rule asks only that some region is busy. A converted page (the
+   Response dashboard, #2759) has its own rule in stewardship-reports.css. */
 [data-busy-control] > .spinner { align-self: center; visibility: hidden; }
 :root:has([aria-busy="true"]) [data-busy-control][data-busy-working] > .spinner { visibility: visible; }
 .live-done { color: var(--accent-strong); }
@@ -1749,7 +1715,8 @@ section.filter-panel > h2 { margin: 0; padding-block: .6rem; font-size: 1rem; li
    its field, so opening it moves nothing. A .short field (a date) is
    narrower. At phone width each field takes its own row: one column. A
    textarea marked .compact takes the height its rows give rather than the
-   theme's tall minimum. */
+   theme's tall minimum, and its field's whole width (its form's 60rem cap
+   bounds it), as its fieldset's legend does (#1014). */
 .field-row { display: flex; flex-wrap: wrap; align-items: start; gap: .5rem 1rem; margin-block: .75rem; }
 .field-row > div { position: relative; flex: 0 1 16rem; min-width: 12rem; }
 .field-row > div.short { flex-basis: 12rem; }
@@ -1757,7 +1724,7 @@ section.filter-panel > h2 { margin: 0; padding-block: .6rem; font-size: 1rem; li
 .field-row > div.field-time { flex-basis: 14rem; }
 .field-row > div > label, .field-row > div > .label-row { display: flex; align-items: center; min-height: 1.75rem; margin: 0 0 .25rem; }
 @media (max-width: 40rem) { .field-row > div { flex-basis: 100%; } }
-textarea.compact { min-height: 0; }
+textarea.compact { min-height: 0; max-width: none; }
 
 /* Progress */
 progress { width: 100%; height: .85rem; appearance: none; border: 0; border-radius: 999px; background: var(--progress-track); color: var(--accent); accent-color: var(--accent); overflow: hidden; }
@@ -2056,7 +2023,9 @@ main:has(> #family-actions > .family-nav) > .flow::after { content: ""; display:
 /* Pages whose button row is pinned to the screen's bottom (the Family
    form's steps, #2063, and the Admin review wizard) have no site footer
    (ui-conventions "Site footer"): the row must end at the screen's bottom
-   at the page's end too, and a footer below it would lift it there. */
+   at the page's end too, and a footer below it would lift it there. In the
+   Admin shell (#2662) the footer is the page's foot, not the body's child,
+   so stewardship-admin.css hides it there. */
 body:has(.family-nav, .review-wizard-nav-bottom) > .site-footer { display: none; }
 #family-actions > .family-nav { margin: 0 auto; width: 100%; max-width: 42rem; }
 /* Step bars (ui-conventions "Step bars", #1402): the Family step bar and the

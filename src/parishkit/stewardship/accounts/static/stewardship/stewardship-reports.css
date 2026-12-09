@@ -1,0 +1,232 @@
+/*
+ * The Reports pages on a converted Admin page (#2759, step A5 of #2420):
+ * the Response dashboard and Campaign comparison, redrawn from family
+ * tokens.
+ *
+ * Only a converted page links it, from its own head block, after
+ * chart-v1.css; no classic page loads it, so it may name the classes of
+ * the shared component templates (stat-tiles.html, chart.html,
+ * segmented-choice.html, table-navigator.html, the sort headings,
+ * export-actions.html, toggletip.html, spinner.html and the About panel),
+ * which keep their markup and their classic look on classic pages.
+ * stewardship-admin.css cannot hold these: the bridge imports it on every
+ * classic page, and it names no classic class.
+ *
+ * The first part draws those shared partials where these pages need more
+ * than stewardship-parts.css, which admin-page.html links first, gives
+ * them; rules the two would share byte for byte are only there, and the
+ * ones that differ merge with it later (#2804). The second part is the
+ * Reports pages' own layout.
+ * Behaviour stays in ui-v1.js, chart-v1.js and live-status-v1.js, through
+ * data attributes.
+ * Specification: docs/specs/stewardship/ui/spec.md; the Reports pages'
+ * rules in docs/specs/stewardship/ui-conventions/spec.md ("Stat tiles",
+ * "Charts", "Admin tables").
+ */
+
+/* ==== Shared partials ===================================================== */
+
+/* ---- About this page ({% aboutpage %}), until help topics replace it ---- */
+
+details.about-page > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+details.about-page > summary::-webkit-details-marker { display: none; }
+details.about-page > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+details.about-page[open] > summary::before { transform: rotate(45deg); }
+
+/* ---- The "i" toggletip (toggletip.html; ui-v1.js opens and places it) --- */
+
+.toggletip-button { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: italic 700 var(--text-sm) / 1 var(--font); cursor: pointer; }
+.toggletip-button:hover, .toggletip-button[aria-expanded="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
+.toggletip-bubble { position: fixed; z-index: 20; display: block; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--text-md); font-weight: 400; line-height: 1.4; white-space: normal; }
+
+/* ---- Stat tiles (stat-tiles.html; ui-conventions "Stat tiles") ---------- */
+
+/* A row of cards, each its label, a one-line value and its explanation; a
+   row's tiles stretch to one height, so their share bars line up. Every
+   value's line is 2.1rem tall whatever its size (as on classic pages, #1537), so a value that changes in
+   place moves nothing (UI-R-011). A row's columns are at least 12.5rem,
+   wide enough for its longest value. */
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0 0 var(--s4); padding: 0; list-style: none; }
+.stat-tiles:last-child { margin-bottom: 0; }
+.stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
+.stat-value { font-size: var(--text-2xl); font-weight: 650; line-height: 2.1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat-value-long { font-size: var(--text-xl); }
+/* 1rem, as on classic pages: 17 characters at 1rem fit the 12.5rem tile
+   in Linux's wide DejaVu font, and a larger size does not. */
+.stat-value-longest { font-size: 1rem; }
+.stat-detail { font-size: var(--text-sm); color: var(--text-muted); }
+/* On a phone the tiles stack, and a value shrinks with the room left for
+   it so it never widens the page: the room is the window less the page's,
+   the panel's and the tile's gutters and borders (6rem and 4px) and 20px
+   for a scrollbar, and each size's divisor is the 12.5rem tile's 10.5rem
+   of room over that size. 12px, not a rem, keeps a value legible at
+   extreme text sizes without outgrowing the room. */
+@media (max-width: 40rem) {
+  .stat-tiles { grid-template-columns: minmax(0, 1fr); }
+  .stat-value { font-size: clamp(12px, (100vw - 6rem - 24px) / 7, var(--text-2xl)); }
+  .stat-value-long { font-size: clamp(12px, (100vw - 6rem - 24px) / 8.4, var(--text-xl)); }
+  .stat-value-longest { font-size: clamp(12px, (100vw - 6rem - 24px) / 10.5, 1rem); }
+}
+/* Balanced lines (#1537): a row of four or five tiles never leaves one
+   alone on a line, so four go 4 or 2 + 2 across and five go 5 or 3 + 2.
+   As in ui-v1.css, whose comment explains the arithmetic: each track's
+   minimum is 12.5rem while the whole row fits on one line, and otherwise
+   a half or a third of the row ("(W - 100%) * 100000" is huge until the
+   row is W wide); five whose third is under 12.5rem stack. W is the row's
+   width with every tile at 12.5rem and the gaps (.75rem each). */
+@media (min-width: 40.0625rem) {
+  .stat-tiles:has(> [data-stat]:nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(clamp(12.5rem, (52.25rem - 100%) * 100000, (100% - .75rem) / 2), 1fr)); }
+  .stat-tiles:has(> [data-stat]:nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(clamp(12.5rem, (65.5rem - 100%) * 100000, (100% - 1.5rem) / 3), min(100%, (39rem - 100%) * 100000)), 1fr)); }
+}
+/* An unknown value's "—" keeps its toggletip inside the value's line,
+   so a value that becomes unknown in place moves nothing. */
+.stat-value .toggletip { vertical-align: top; margin-top: .3rem; line-height: 1; }
+/* The share bar sits at the tile's foot. Its empty track has a control
+   edge (3:1), so a short bar still reads as part of a whole. */
+.stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
+.stat-bar progress { display: block; width: 100%; height: .625rem; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); overflow: hidden; appearance: none; }
+.stat-bar progress::-webkit-progress-bar { background: var(--surface-sunken); }
+.stat-bar progress::-webkit-progress-value { background: var(--accent); }
+.stat-bar progress::-moz-progress-bar { background: var(--accent); }
+
+/* ---- A binary choice (segmented-choice.html) ----------------------------- */
+
+/* The family's segmented look on links or small POST forms. Each segment
+   keeps one weight, so choosing one changes only colours (no layout shift,
+   UI-R-011). The busy spinner keeps its room and shows only while the read
+   this pair started is under way (ui-v1.js, data-busy-working). */
+.segmented-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0; }
+.segmented-choice-label { font-size: var(--text-md); font-weight: 600; }
+.segmented-choice-options { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.segmented-choice-options form { display: contents; }
+/* On a phone a segment that wraps fills its own line, so the pair reads as
+   two choices rather than a broken pill. */
+.segmented-choice-options :is(a, button) { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); font-weight: 600; text-decoration: none; cursor: pointer; }
+.segmented-choice-options :is(a, button):hover { color: var(--text); }
+.segmented-choice-options :is(a, button)[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.segmented-choice-options :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+[data-busy-control] > .spinner { visibility: hidden; color: var(--accent-text); }
+:root:has([aria-busy="true"]) [data-busy-control][data-busy-working] > .spinner { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+/* The notice live-status-v1.js adds when the figures' polling fails keeps
+   its gap from what stands above it, as ui-v1.css gives it on a classic
+   page. */
+.live-status-problem { margin-top: var(--s2); }
+
+/* ---- The table navigator and sort headings (table-navigator.html) ------- */
+
+.table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
+.table-nav .table-count { margin: 0; }
+.table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.table-nav-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+.table-nav label { display: inline-flex; align-items: center; gap: var(--s2); color: var(--text); font-weight: 500; }
+/* :where, so the select's own rule below keeps the arrow's room. */
+.table-nav :where(select, input[type=number]) { min-height: var(--control-h-sm); padding: 0 var(--s2); border: 1px solid var(--border-control); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font: inherit; }
+/* The family's select arrow (parishkit.css .select). */
+.table-nav select { appearance: none; padding-inline-end: var(--s8); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat; }
+.table-nav input[type=number] { width: 4.5rem; }
+.table-nav :is(select, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+/* Previous and Next: links in the family's small button look, or the
+   greyed word where there is no such page. */
+.table-nav-controls > a, .table-nav-disabled { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding: 0 var(--s3); border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); color: var(--text); font-weight: 500; text-decoration: none; }
+.table-nav-controls > a:hover { background: var(--surface-hover); }
+.table-nav-disabled { border-color: var(--border); background: var(--surface-sunken); color: var(--text-subtle); }
+.table-nav .btn { min-height: var(--control-h-sm); padding: 0 var(--s3); font-size: var(--text-sm); }
+
+th .sort-form { display: inline; margin: 0; }
+th .sort-link { display: inline-flex; align-items: center; gap: var(--s1); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+th .sort-link:hover, th .sort-link:focus-visible { color: var(--text); text-decoration: underline; }
+th[aria-sort] .sort-link { color: var(--text); }
+.sort-indicator { font-size: .7em; }
+th:not([aria-sort]) .sort-indicator { opacity: .5; }
+
+/* ---- Export actions (export-actions.html) -------------------------------- */
+
+.export-actions { margin: 0; }
+/* The status line after the row (ui-v1.js writes it) keeps two lines'
+   room, three on a phone, so a message that wraps moves nothing (#757,
+   UI-R-011); a refusal reads as an error. */
+.export-status { margin-top: var(--s2); }
+.export-status.reserve-lines-wrap { min-height: 2lh; }
+@media (max-width: 40rem) { .export-status.reserve-lines-wrap { min-height: 3lh; } }
+.export-status.error { color: var(--danger); font-weight: 600; }
+
+/* ---- Charts (chart.html; chart-v1.css draws the figure) ------------------ */
+
+/* chart-v1.css colours its summary and the tooltip with the classic tokens,
+   which a converted page does not declare. */
+.chart-summary { color: var(--text-muted); font-size: var(--text-sm); }
+#vg-tooltip-element { border-color: var(--border); background-color: var(--surface); color: var(--text); font-family: var(--font); }
+#vg-tooltip-element table tr td.key { color: var(--text-muted); }
+/* A chart that cannot be drawn shows its summary, which the family hides
+   with !important while the chart draws its values (chart-v1.css). */
+.chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
+details.chart-table { margin-top: var(--s3); }
+/* Exact values and the data notes open like About this page: a chevron,
+   not the browser's own marker. */
+:is(details.chart-table, details.comparison-notes) > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; list-style: none; cursor: pointer; }
+:is(details.chart-table, details.comparison-notes) > summary::-webkit-details-marker { display: none; }
+:is(details.chart-table, details.comparison-notes) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.chart-table, details.comparison-notes)[open] > summary::before { transform: rotate(45deg); }
+details.chart-table > summary { color: var(--accent-text); font-size: var(--text-md); font-weight: 600; }
+.chart-table .table-scroll { overflow-x: auto; margin-top: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); font-size: var(--text-sm); color: var(--text-muted); }
+
+/* The classic tables chart.html draws: the family's table look. */
+.data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
+.data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+
+/* ==== The Reports pages ==================================================== */
+
+/* Each figure region's parts, evenly spaced. The figures status is a live
+   region with nothing shown until newer figures are being prepared (its
+   follow-up link stays hidden), so it adds no room then. */
+[data-in-place-region] > * + * { margin-top: var(--s4); }
+[data-in-place-region] > .figures-status:not(:has(> :not([hidden]))) { margin-top: 0; }
+.panel-body > .figures-status:has(> :not([hidden])) { margin-bottom: var(--s3); }
+.page .section { margin-top: var(--s6); }
+.section > .panel + .panel, .section > .help + .panel { margin-top: var(--s3); }
+.section > h2 + p { margin-top: 0; }
+.panel-body > :last-child { margin-bottom: 0; }
+
+/* A table: rows are short, numbers and dates never wrap, and a wide table
+   scrolls inside its own box (UI-R-030); the caption names it. */
+:is(.table, .data-table) caption { padding: var(--s2) var(--s4); font-weight: 600; text-align: start; }
+/* Campaign comparison's wide tables: narrower side padding and a year
+   that never wraps, so rows stay one line and more columns fit 1366 px. */
+#comparison-report .table :is(th, td) { padding-inline: var(--s3); }
+#comparison-report .table tbody th { white-space: nowrap; }
+.table-wrap + .help { margin-top: var(--s2); }
+
+/* Testing view with no rehearsal: a quiet empty state. */
+.empty-state { border-style: dashed; background: transparent; color: var(--text-muted); text-align: center; }
+
+/* Campaign comparison's Compare on day (#1018): a short day field with its
+   button beside it, wrapping under it on the narrowest phones. */
+.compare-day .field { margin-bottom: var(--s4); }
+.compare-day-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+.compare-day-row .input { width: 7rem; }
+
+/* Pledge distribution (#1221): every year's pane sits in the same grid
+   cell, so the section is as tall as the tallest year's and choosing
+   another moves nothing; only the chosen pane is visible. */
+.band-year { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.band-year .select { width: auto; min-width: 8rem; }
+.band-panes { display: grid; }
+.band-panes > [data-pane] { grid-area: 1 / 1; min-width: 0; }
+.band-panes > [data-pane]:not([data-shown]) { visibility: hidden; }
+.band-pane > .panel { margin-bottom: var(--s3); }
+
+/* The download row, then the data notes, closed by default and last. */
+.export-pane { margin-top: var(--s4); }
+.export-pane > .notice { margin-bottom: var(--s2); }
+details.comparison-notes > summary { font-size: var(--text-lg); font-weight: 600; }
+details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }
+details.comparison-notes dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
+details.comparison-notes dt { font-weight: 600; color: var(--text-muted); }
+details.comparison-notes dd { margin: 0; }
+@media (max-width: 40rem) {
+  details.comparison-notes dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  details.comparison-notes dd { margin-bottom: var(--s2); }
+}

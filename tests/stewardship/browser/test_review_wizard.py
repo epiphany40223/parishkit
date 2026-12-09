@@ -27,7 +27,7 @@ from .review_work_components import HOME_PATH, PATH
 from .test_charts import assert_clean, watch
 from .test_family_response import expect
 from .test_table_sorting import MARK, MARKED
-from .waits import focused, has_attribute, has_text, hidden, visible
+from .waits import eventually, focused, has_attribute, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -260,6 +260,16 @@ def test_the_navigation_rows_keep_their_place_on_every_page(
     expect(page.locator("[data-review-family]")).to_have_text("")
     bottom = page.locator('[data-review-nav="bottom"]').bounding_box()
     assert abs(bottom["y"] + bottom["height"] - 700) <= 1
+    # At the page's end too: nothing under the row (no footer, no room)
+    # lifts it off the screen's bottom (#2354, #2662).
+    assert page.evaluate("document.documentElement.scrollHeight > innerHeight")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    eventually(
+        page,
+        "Math.round(innerHeight - document.querySelector("
+        "'[data-review-nav=\"bottom\"]').getBoundingClientRect().bottom)",
+        0,
+    )
     page.goto(last)
     top = page.locator('[data-review-nav="top"]')
     expect(top.get_by_role("button", name="Next")).to_have_count(0)

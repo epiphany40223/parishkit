@@ -26,18 +26,19 @@ decides by a page's base template:
 |---|---|---|
 | `admin-page.html` | A converted Admin page | ParishKit UI conventions and this spec |
 | `family-base.html` | A Family portal or public page, once converted | ParishKit UI conventions and this spec |
-| `admin-base.html` | A classic Admin page | [UX conventions](../ui-conventions/spec.md), for the page's body |
+| `admin-base.html` | A classic Admin page | The shell: ParishKit UI conventions and this spec; the page's body: [UX conventions](../ui-conventions/spec.md) |
 | `base.html` | A Family portal or public page not yet converted | [UX conventions](../ui-conventions/spec.md) |
 
 - `admin-page.html` is built
-  ([#2615](https://github.com/epiphany40223/parishkit/issues/2615)) and no
-  page uses it yet. `family-base.html` carries the Family and public pages
-  that work without JavaScript: sign-in, the Family refusals
-  (`family-denied.html`; `denied.html` is the Admin portal's), the
-  campaign's availability, maintenance, Open form refused, a hosted file
-  that is gone, and About this site, Privacy policy and Terms of use
-  ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)), and the
-  Family form, whose chrome, fields and confirmations are the family's
+  ([#2615](https://github.com/epiphany40223/parishkit/issues/2615)); the
+  pages on it are listed, group by group, in the converted-pages test
+  (`tests/stewardship/test_converted_pages.py`). `family-base.html` carries
+  the Family and public pages that work without JavaScript: sign-in, the
+  Family refusals (`family-denied.html`; `denied.html` is the Admin
+  portal's), the campaign's availability, maintenance, Open form refused, a
+  hosted file that is gone, and About this site, Privacy policy and Terms of
+  use ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)), and
+  the Family form, whose chrome, fields and confirmations are the family's
   ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)), with
   its Member pages grouped in family panels
   ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)) under a
@@ -47,10 +48,22 @@ decides by a page's base template:
   its Family information page, in family panels
   ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)). Until
   a page converts, it is classic.
-- **The Admin shell is one shell.** Once the [new shell](#shells) ships, it
-  frames every Admin page, and this spec governs it around a classic body
-  too. The [UX conventions](../ui-conventions/spec.md) still govern the
-  body: its layout, its components and its look.
+- **Shared partials keep one markup.** A partial that classic and
+  converted pages both draw (the Family hub's sections, row dialogs, link
+  cards, the binary choice, the toggletip, the export row, the About
+  panel) keeps its classic classes. On a converted page
+  `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
+  the family look from family tokens; a classic page never loads that
+  sheet. Its breadcrumbs are the family's. A partial that only converted
+  pages draw may use the family's markup instead, and a converted group's
+  own layout is in a page sheet of its own (`stewardship-*.css`) that only
+  converted pages link.
+- **The Admin shell is one shell.** The [new shell](#shells) frames every
+  Admin page
+  ([#2662](https://github.com/epiphany40223/parishkit/issues/2662)), and
+  this spec governs it around a classic body too. The
+  [UX conventions](../ui-conventions/spec.md) still govern the body: its
+  layout, its components and its look.
   - From the same release, the family's shared tokens (type, neutrals,
     corner radii, accent and focus ring) also colour a classic body, in
     place of the serif type, gold and focus ring of
@@ -103,7 +116,17 @@ audiences under [help](#help).
   ([the shell](../../ui-conventions/spec.md#the-shell),
   [UI-R-007](../../ui-conventions/spec.md#pages-and-navigation)), with
   Stewardship's own parts: Find a Family at its top, to-review counts beside
-  the review entries, and Help and the person's role in the sidebar's foot.
+  the review entries, and Help and the person's name and role in the
+  sidebar's foot. The name reads "Last, First MI." (the middle name's
+  initial and a period), or "Last, First" with no middle name, taken from
+  the user's one Name on the Users page, whose help line asks for "Last,
+  First" (for example, Smith, Ann M.); a Name with no comma is shown as entered, and with no Name the
+  person's email address is shown (Administrator, 2026-12-05,
+  [#2678](https://github.com/epiphany40223/parishkit/pull/2678)). It costs
+  one read per page. Its page-wide notices, the standing banners and the
+  status counts, are compact notices at the page column's top
+  ([admin portal](../admin-portal/spec.md#navigation-and-home),
+  [#2663](https://github.com/epiphany40223/parishkit/issues/2663)).
   A page's heading and its Help control share one line, with the page's
   data line beneath.
 - **Family:** a header with the parish's identity, the step bar, and a
@@ -128,7 +151,11 @@ pages need neither help form.
 - **No page has both forms.** An Admin page, classic or converted, keeps its
   "About this page" panel, under
   [page help](../ui-conventions/spec.md#page-help), until its help topic
-  replaces it.
+  replaces it. On a converted page the heading's line holds the Help
+  slot, so the panel is the first thing under the page header (only a
+  refused form's error summary may come between) instead of sitting
+  beside the heading
+  ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
 - **Two audiences, two voices** (Administrator, 2026-12-02,
   [#2420](https://github.com/epiphany40223/parishkit/issues/2420)):
 
@@ -388,4 +415,5 @@ it has a row here.
 | [UI-R-011](../../ui-conventions/spec.md#controls-and-saving) | Paging a mail message's attempt history may move what follows it; the line under a review row's stage has no reserved space | The page's reading order; row height | Existing exceptions, 2026-10-11 ([#1015](https://github.com/epiphany40223/parishkit/issues/1015)) and 2026-10-21 ([#1905](https://github.com/epiphany40223/parishkit/pull/1905)), in [no layout shift](../ui-conventions/spec.md#no-layout-shift) |
 | [UI-R-005](../../ui-conventions/spec.md#pages-and-navigation) | A share method's short label in a table carries its full label as a bare `title`, which is also its accessible name | A toggletip on every chip would add a control per method for little gain | Existing exception, 2026-10-25 ([#2198](https://github.com/epiphany40223/parishkit/issues/2198)), in [short labels](../ui-conventions/spec.md#short-labels-in-tables) |
 | [UI-R-017](../../ui-conventions/spec.md#controls-and-saving) | A multi-line secret (the service-account key) is a visible text area ([secret fields](../ui-conventions/spec.md#secret-fields)) | Browsers cannot mask a text area in a standard way | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
+| [Family components](../../ui-conventions/spec.md#family-components) (Notices: at most one action) | The Admin shell's critical-problems notice (`#critical-events`) keeps two buttons, View these events in System logs and Acknowledge, each problem's link to its System health tile, and its help line; its general System health link shows only when a listed problem links no tile of its own ([admin portal](../admin-portal/spec.md#navigation-and-home)) | Both buttons act on the same list of events, and each is needed where the Administrator first sees it | Approved, 2026-12-05 ([#2678](https://github.com/epiphany40223/parishkit/pull/2678), [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) |
 | [UI-R-014](../../ui-conventions/spec.md#controls-and-saving) | The hidden Advanced panel of an editor with [Basic and Advanced modes](../ui-conventions/spec.md#basic-and-advanced-modes) is still sent | Its fields carry the configuration the server validates | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |

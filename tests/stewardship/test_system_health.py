@@ -3097,7 +3097,10 @@ def test_a_problem_that_blocks_the_page_keeps_its_own_line_on_home(kind):
     assert f"level-icon-{severity}" in line
     word = {"warning": "Warning", "error": "Error"}[severity]
     assert f'<span class="status-word">{word}</span>' in line
-    assert ("notice-error" in line) is (severity == "error")
+    # The family notice for its level (#2757): danger for an error.
+    look = {"warning": "notice-warning", "error": "notice-danger"}
+    assert look[severity] in line
+    assert all(other not in line for other in set(look.values()) - {look[severity]})
     assert "System health cannot be shown" in line
     assert "<a " not in line
 
@@ -3181,8 +3184,9 @@ def home_page(dashboard):
 
 
 def test_home_counts_problems_in_one_line_linking_system_health():
-    """Home shows only the count of System health problems, in the error
-    look when any is an error, linking System health (#1673); a viewer who
+    """Home shows only the count of System health problems, in the danger
+    notice when any is an error, else the warning one (#2757), linking
+    System health (#1673); a viewer who
     may not open System health gets the one ParishSoft line instead, and
     neither sees the problem sentences, the refresh block or the off-site
     line, which System health carries."""
@@ -3198,14 +3202,14 @@ def test_home_counts_problems_in_one_line_linking_system_health():
     )
     admin = home_page({"health_problems": problems, "health_severity": "warning"})
     line = re.search(r"<li [^>]*data-home-health>.*?</li>", admin, re.S).group(0)
-    assert 'class="notice" data-home-health' in line
+    assert 'class="notice notice-warning" data-home-health' in line
     assert "2 system problems." in line
     assert 'href="/admin/system/health/">See System health</a>' in line
     assert "The most recent full ParishSoft reload" not in admin
     assert "ParishSoft data may be out of date" not in admin
     assert '<span class="status-word">Warning</span>' in line
     errors = home_page({"health_problems": problems[:1], "health_severity": "error"})
-    assert 'class="notice notice-error" data-home-health' in errors
+    assert 'class="notice notice-danger" data-home-health' in errors
     assert "1 system problem." in errors
 
 

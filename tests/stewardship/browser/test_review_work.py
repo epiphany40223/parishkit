@@ -114,7 +114,7 @@ def test_cards_do_not_move_on_hover_or_focus(page, component_origin):
 
 
 # The menu's count beside Review in bulk (not the Step 2 button's link).
-BULK_BADGE = 'nav a[href="/admin/reports/ministries/"] .admin-menu-count'
+BULK_BADGE = 'nav a[href="/admin/reports/ministries/"] .nav-todo'
 # Each of a leader's Step 2 choices' box, and each Step 1 download button's.
 CHOICES = """() => [...document.querySelectorAll('[data-leader-choice]')].map(card => {
   const r = card.getBoundingClientRect();

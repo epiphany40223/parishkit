@@ -1467,6 +1467,34 @@ problem's entries, as
 [health problems on Home and in the banner](#health-problems-on-home-and-in-the-banner)
 describes.
 
+These banners, and the background, presence and "Not sure it arrived"
+counts, are the shell's page-wide notices: they stand at the top of the
+page column, above the page's own content (on a classic page, above its
+classic body), on every Admin page
+([#2663](https://github.com/epiphany40223/parishkit/issues/2663)). Each
+banner is the family's compact notice
+([family components](../../ui-conventions/spec.md#family-components)): an
+icon and its title; a short banner reads as one line with at most one
+action at its end, and a longer one keeps its paragraphs, list, links and
+forms in its body, in the warning style for
+what was a warning and the danger style for what was an error. Each stays a labelled landmark, never an alert, so it is
+not announced again on every page. The two counts are small links on one
+line, and the "Not sure it arrived" warning is a compact notice inside its
+polite live region. Their wording, conditions, links and forms are
+unchanged, and Acknowledge still acts in place.
+
+The critical-problems banner is the compact notices' one recorded
+[exception](../ui/spec.md#exceptions) to their single action
+(Administrator, 2026-12-05,
+[#2678](https://github.com/epiphany40223/parishkit/pull/2678)): it keeps
+two buttons, View these events in System logs and Acknowledge, each
+problem's "See *tile* in System health" link
+([banner events and problems](#health-problems-on-home-and-in-the-banner))
+and its help line. Its general "See what needs attention now in System
+health" link is left out when every listed problem links its own tile,
+and shown when any does not, so the banner always offers a way to System
+health.
+
 ### JavaScript requirement
 
 This general rule lives in the [UX conventions](../ui-conventions/spec.md#javascript-requirement),
@@ -1690,8 +1718,8 @@ Notes on the groups:
 - Mail and the Family portal sit together, so pausing mail
   ([live delivery pause](#live-delivery-pause)) and closing the portal
   ([Family portal maintenance](#family-portal-maintenance)) are side by side.
-  The header's background, delivery and presence counts stay as shortcuts to
-  their entries.
+  The background, delivery and presence counts at the top of every page
+  stay as shortcuts to their entries.
 - [Portal user management](#portal-user-management) is one **Users** entry
   with one table of users (#952). Each review started on it returns to it.
 - Each group's root URL (`/admin/campaign/`, `/admin/mail/`,
@@ -1706,20 +1734,23 @@ Notes on the groups:
   which has its own stepper: nothing else works yet, so this is the one
   exception to a stable menu shape.
 
-The menu always ends with **Sign out**, set apart from the groups, on every
-signed-in Admin page (including during initial setup). It is a POST form with
-the Admin CSRF token to the logout route, styled like a menu entry, because
-logout is CSRF-protected. While the Administrator owns a
+The sidebar always ends with **Sign out**, at its foot under Appearance, on
+every signed-in Admin page (including during initial setup). It is a POST
+form with the Admin CSRF token to the logout route, because logout is
+CSRF-protected. While the Administrator owns a
 setup attempt it first asks, as the
 [Bootstrap and first-Admin wizard](#bootstrap-and-first-admin-wizard)
 section says; Sign out stays in the menu. Pages carry no product footer.
 
-Every Admin page's header, sign-in and setup included, ends with the
-**Appearance** switch at its top right, which chooses the portal's light or
-dark scheme for this browser
-([colour scheme](../ui-conventions/spec.md#colour-scheme)).
+Every signed-in Admin page, setup included, has the **Appearance** switch at
+the sidebar's foot, which chooses the portal's light or dark scheme for this
+browser ([colour scheme](../ui-conventions/spec.md#colour-scheme)). Sign-in
+has the shell's bare form, with no sidebar and no switch; a saved choice
+still applies there. The sidebar, its top bar and drawer are the family's
+shared shell ([shells](../ui/spec.md#shells),
+[#2662](https://github.com/epiphany40223/parishkit/issues/2662)).
 
-The shared header holds a **Find a Family** search box (#561) for
+The sidebar holds a **Find a Family** search box (#561), at its top, for
 Administrators and Staff only; Ministry leaders get none, since they cannot
 open the [Campaign Family directory](../reports/spec.md#campaign-family-directory). It uses the
 directory's search query (the Family name with its heads of household, DUID
@@ -1765,26 +1796,25 @@ says "Couldn't search. Refresh the page or sign in again."
 Entries use the same capability checks as the pages they open, and a group
 with no entry for the viewer's role is omitted; the menu is not the security
 boundary. The entry for the current page, or for the nearest ancestor page
-listed in the menu, is marked `aria-current="page"` and its group is
-highlighted. On wide screens the sidebar is a sticky column that scrolls on
-its own when it is taller than the window; on narrow screens it collapses
-behind a Menu disclosure.
+listed in the menu, is marked `aria-current="page"`. At 60rem and wider the
+sidebar is a sticky column that scrolls on its own when it is taller than the
+window; narrower, it is the shell's drawer, opened by the top bar's Menu
+button.
 
-Each group is collapsible: a native `<details>` disclosure whose `<summary>`
-text is the group's title, styled as a small muted label with a divider above
-every group after the first and the group's entries indented beneath it. The
-entry list is labelled by the summary (`aria-labelledby`). The title is not a
-heading inside the summary, because some screen readers then drop the
-summary's disclosure role or its heading. A browser test confirms each
-summary exposes its name and its expanded or collapsed state, and a manual
-VoiceOver and NVDA check confirms both are announced. The summary is a keyboard control (Enter or
-Space toggles it) and shows an arrow for its state.
-Groups start open. Each browser remembers which groups an Admin collapsed (only
-the group key and its open or closed state, in browser storage, as the
-[About panel](../ui-conventions/spec.md#page-help) does); with nothing stored, every group starts
-open. The group holding the current page always opens, so the
-`aria-current` entry is never hidden. Collapsing is the reader's choice and
-does not change the menu's shape.
+Each group is a small heading over its list of entries, which the heading
+names (`aria-labelledby`). Each group collapses from its heading through
+the shell's shared opt-in
+([UI-R-008](../../ui-conventions/spec.md#pages-and-navigation), "Collapsible
+groups" in [the shell](../../ui-conventions/spec.md#the-shell)), keyed by the
+group's key under `pk-nav-collapsed:stewardship`, as
+[decision 14](#navigation-decisions) keeps
+([#2662](https://github.com/epiphany40223/parishkit/issues/2662),
+[#2685](https://github.com/epiphany40223/parishkit/issues/2685)). Every group
+starts open, each browser remembers the groups an Admin collapsed, and the
+group holding the current page always starts open. Groups remembered by the
+classic menu, before the shell, start open once. The groups are set before
+the menu's scroll position is restored, so the restored entry sits where it
+was.
 
 The menu keeps its scroll position when an Admin follows one of its links
 (#620), so the entry just clicked stays at the same height on screen, under
@@ -1794,21 +1824,17 @@ on screen, under one key in the tab's session storage. The next page reads
 the value once and removes it, and only if the value names that page does it
 scroll the menu so the same link (or, failing that, the current entry) sits
 at the same height. Matching the link's position, not the menu's scroll
-offset, holds when the page itself was scrolled or a group above the link
-opened or closed. One case cannot be matched: after a click with the page
-scrolled down, the new page's menu starts a header's height lower and still
-reaches past the window's bottom, so an entry near the menu's end, where the
-menu cannot scroll further, can land up to a header's height lower, possibly
-below the window. The restore runs after the remembered groups are set and
-before the page content is parsed, so the menu is in place before the first
-paint where the browser allows. A modified click that opens another tab or
+offset, holds when the menu's shape above the link changed (a count
+appeared). An entry near the menu's end, where the menu cannot scroll
+further, can land lower than it was. The restore runs before the page
+content is parsed, so the menu is in place before the first paint where the
+browser allows. A modified click that opens another tab or
 window, an unavailable entry and Sign out save nothing. When nothing usable
 was saved (a reload, a new tab, a link from elsewhere), or the saved height
 cannot be reached, the current page's entry is scrolled into the menu's
-visible part only if it is outside it, and never by scrolling the page. On
-narrow screens, where the menu is the Menu disclosure and not a scroll area,
-nothing more happens. Blocked storage loses only this convenience, as it
-loses the remembered collapsed groups. The position is never sent to the
+visible part only if it is outside it, and never by scrolling the page.
+Below 60rem the menu is the closed drawer: its position is set the same way,
+out of sight. Blocked storage loses only this convenience. The position is never sent to the
 server: a cookie or query string would leak interface state into requests
 and URLs, and making the portal a single-page app was rejected as far
 larger.
@@ -1821,12 +1847,11 @@ role may open but that is unavailable right now is greyed out: an `<a>`
 without `href`, with `role="link"`, `aria-disabled="true"` and
 `tabindex="0"`, so keyboard users reach it in tab order and activating it
 does nothing. Its reason (for example "Available in Production mode" or "No
-current campaign") appears in a small tip when the pointer rests on the
-entry, when the entry has keyboard focus, and when it is tapped on a touch or
-narrow screen; the tip stays while the pointer is over it or the entry keeps
-focus, and Escape, or a tap elsewhere, dismisses it. The reason is also the
-entry's accessible description (`aria-describedby`), so screen readers
-announce it with the entry. The reason names what to do when there
+current campaign") shows in view under its name, in smaller grey text
+([UI-R-013](../../ui-conventions/spec.md#controls-and-saving);
+[#2662](https://github.com/epiphany40223/parishkit/issues/2662)). The reason
+is also the entry's accessible description (`aria-describedby`), so screen
+readers announce it with the entry. The reason names what to do when there
 is something to do. An unavailable entry's page, opened directly, shows the
 same reason and a way forward
 ([unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages)),
@@ -1852,8 +1877,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
 2. **Needs attention**: one compact row of short count lines, each linking
    the page that lists the items, left out when there is nothing to count.
    "N system problems" links [System health](#system-health) (for those who
-   may open it; the error look when any problem is an error, else the
-   warning look); "N background tasks failed in the past 24 hours" links
+   may open it; the danger notice when any problem is an error, else the
+   warning notice); "N background tasks failed in the past 24 hours" links
    Background work filtered to failed tasks (Administrators); "N
    automation notices to acknowledge" links the notices on
    [Automation access](../admin-automation/spec.md) (each
@@ -1865,7 +1890,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    switching, because it stops that integration. Each line that reports a
    problem (system problems, failed tasks, out-of-date data, an unfinished
    key switch) shows its state word and icon; the notices and held-email
-   lines are plain notices. **Exception:** while the configured backup key
+   lines are information notices, with no state word or icon (#2757).
+   **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
    problem is not counted: Home keeps its own sentence line ("The backup
    key could not be checked: …"), with no link, and the count line for any
@@ -1886,8 +1912,25 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ([review pipeline, role views](../review-pipeline/spec.md#role-views)).
 6. **Next steps**, drawn as
    [link cards](../ui-conventions/spec.md#overview-pages).
-7. The **Ministry catalog changes** notice, when there is one: detail, so
+7. **Getting started**: the campaign year's three parts, as the help
+   centre's [getting-started guide](../ui/spec.md#help) names them (before,
+   during and after the campaign), each with a line on what is done in it.
+   The part the current campaign is in by its state is marked "You are
+   here" (a draft or scheduled campaign is before, an active one during, a
+   closed or archived one after); with no current campaign, or a state in
+   no certain part, none is marked. Its heading row links the
+   getting-started guide (the help centre) once the help centre exists
+   ([#2757](https://github.com/epiphany40223/parishkit/issues/2757)).
+8. The **Ministry catalog changes** notice, when there is one: detail, so
    it comes after the overview.
+
+Home is the first [converted page](../ui/spec.md#which-pages-this-governs)
+([#2757](https://github.com/epiphany40223/parishkit/issues/2757)): the
+regions above are family panels, the Needs attention lines family notices
+(danger for an error, warning for a warning, information for work waiting
+for a decision), and the tiles and cards are drawn from family tokens.
+Every count on Home reads with its words in the singular, the plural and,
+where a zero is shown, at zero.
 
 What left Home in #1673, and where it stays: the problem sentences and the
 off-site backup line are on System health (its tiles and its Backups
@@ -1915,8 +1958,9 @@ Staff and Ministry leader forms (their Next steps, and a leader's My
 Ministries panel and Today line) were removed in
 [#1726](https://github.com/epiphany40223/parishkit/issues/1726).
 
-Home is a starting point, not only a status page. Its heading is "Home"; the
-parish name and the current campaign's name and state are its data line.
+Home is a starting point, not only a status page. Its heading is "Home",
+with no data line: the sidebar names the parish, and the campaign panel's
+heading and status name the current campaign and its state (#2757).
 Home shows a short **Next steps** grid of link cards chosen by the
 campaign's state (the Response dashboard is linked from the campaign panel
 instead, so it is not repeated here):
@@ -1981,7 +2025,7 @@ preparation in progress; "Mail paused" is
 Production with live mail paused, in any state not closed, or a Testing
 draft with Testing email paused
 ([Pause and resume in Testing](#pause-and-resume-in-testing)). Sent mail
-problems are the emails that may not have arrived (the header's "Not sure
+problems are the emails that may not have arrived (the page top's "Not sure
 it arrived — review needed" counts), and the card links Sent mail filtered
 to the operating mode's, counted as "N may not have arrived", or plain Sent
 mail while that mode has none. When the other mode has some, the card adds
@@ -2128,7 +2172,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 
 | Page | Name | Reached from | Roles | Current names | Current URL | New URL | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home; parish and campaign shown as the data line. For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
+| `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home, with no data line (#2757). For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
 | `configuration_request` | Change status | Settings page the change came from (else Home) | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) |  |
 | `configuration_request_cancel` | Change status | Change status | Administrator | (new, #2808) | `/admin/changes/<request>/cancellation/` (POST only) | (same) | The Cancel this change dialog posts here ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
@@ -2173,7 +2217,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `report_email_edit` | _report name_ | Report emails | Administrator | (new, #1786) | `/admin/mail/report-emails/<report>/` | (same) | Object-named (exception). [New and Edit report email](../report-emails/spec.md#new-and-edit-report-email). |
 | `report_email_send` | _report name and date_ | Report emails | Administrator, Staff (when every block allows) | (new, #1786) | `/admin/mail/report-emails/sends/<send>/` | (same) | Object-named (exception). A [saved copy](../report-emails/spec.md#saved-copies). Drawn from its snapshot as web components since [#1946](https://github.com/epiphany40223/parishkit/issues/1946), with the email as it was sent in a disclosure. |
 | `report_email_send_item` | Saved request | _report name and date_ (the saved copy) | Administrator, Staff (when every block allows) | (new, #1946) | `/admin/mail/report-emails/sends/<send>/items/<item>/` | (same) | One request a [saved copy](../report-emails/spec.md#saved-copies) listed; links the live Additional information request while it exists. |
-| `presence` | Families on the form now | Menu: Families on the form now | Administrator | (same) | `/admin/mail/presence/` | (same) | The header's count is still polled at `/admin/presence?format=count` (decision 8); any other read of that address is 404. |
+| `presence` | Families on the form now | Menu: Families on the form now | Administrator | (same) | `/admin/mail/presence/` | (same) | The page top's count is still polled at `/admin/presence?format=count` (decision 8); any other read of that address is 404. |
 | `held_emails` | Held emails | Reached from: Home | Administrator | (new, #757) | `/admin/mail/held-emails/` | (same) | Not a menu entry: Home links to it while a held email is undecided. Its trail is Home › Mail and Family portal. See [restore release](#restore-release). |
 | `response_dashboard` | Response dashboard | Menu: Response dashboard | Administrator, Staff | (same); Participation and campaign statistics | `/admin/reports/responses/` | (same) | Absorbed Participation ([#1537](https://github.com/epiphany40223/parishkit/issues/1537)): `/admin/reports/participation/` and its `exact-exports/` form action are gone, with no redirect (#864); the export form posts to `responses/exports/`. |
 | `reports` | Response dashboard | Menu: Response dashboard | Administrator, Staff | (redirects) Participation and campaign statistics; 'Campaign reports' only when no campaign exists; Campaign reports | `/admin/reports/` | (same) | Not a group root: redirects to the Response dashboard, or to Ministry requests for a viewer who may not open it (a Ministry leader). |
@@ -2805,10 +2849,16 @@ migration 0074), in either mode, so one wide image also keeps a
 this upload changes it. The setup wizard's Parish logo step keeps the
 one-image upload.
 
-The header on both portals draws the menu logo beside the parish name
+The Family portal's header draws the menu logo beside the parish name
 within 16rem × 4rem (256 × 64 CSS pixels), at its own shape and never
 enlarged; on a narrow screen it takes at most half the window's width,
-and the name wraps beside it. The image carries its drawn size, so its
+and the name wraps beside it. The Admin portal draws it in the shared
+shell's brand box at the sidebar's top: as tall as the parish's initial
+mark (2.25rem, 36 CSS pixels) and from square up to twice as wide, a wider
+logo scaled down to fit
+([shells](../ui/spec.md#shells),
+[#2662](https://github.com/epiphany40223/parishkit/issues/2662)). On both,
+the image carries its drawn size, so its
 whole box is reserved before the file arrives and nothing moves when it
 does ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). A
 menu logo stored before slice 2 keeps its stored size until a new upload.
@@ -6613,7 +6663,7 @@ points to Sent mail; until that email is resolved there, the test waits.
 
 Families can be chosen by name
 ([#531](https://github.com/epiphany40223/parishkit/issues/531)). Above the
-Family IDs box, a **Find a Family to add** search box runs the header's
+Family IDs box, a **Find a Family to add** search box runs the sidebar's
 [Find a Family](#admin-navigation) search (the same route, query, permission
 checks, audit, pause in typing, 2-character minimum and keyboard use) and
 lists its first 8 matches in place, each with its name, DUID and envelope
@@ -6635,7 +6685,7 @@ when more match, it says to type more of the name. Adding never checks or
 sends anything: the Administrator still selects **Check these Families**,
 reviews and confirms as before. The search box sits outside the region that
 Check replaces, so a review never clears it. The search reaches the route as
-the header's does, with one extra field that asks for these Add results
+the sidebar's does, with one extra field that asks for these Add results
 instead of Timeline links; the route refuses any other field.
 Choosing rows in the Campaign Family directory instead (the issue's other
 option) is not built: the search reaches the same Families from the page

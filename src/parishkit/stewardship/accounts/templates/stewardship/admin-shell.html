@@ -7,18 +7,32 @@
   class ui-v1.css names.
 
   It holds what admin-navigation.html, find-family.html and
-  admin-appearance.html hold today, with the same hooks: the menu's entries
+  admin-appearance.html held, with the same hooks: the menu's entries
   with their counts, an unavailable entry greyed in place with its reason,
   now in view below it; Find a Family; the Appearance radios, which
   admin-gate-v1.js checks and keeps; and Sign out. Help and the account show
   when admin_chrome gives them.
+
+  Each menu group collapses from its heading (UI-R-008, #2685): the shared
+  nav-groups.js puts a button in the heading and remembers the groups an
+  Admin collapsed in this browser under pk-nav-collapsed:stewardship, keyed
+  by the group's key. It loads without defer right after the menu, so the
+  groups are set before the page below is parsed, and before
+  admin-menu-state-v1.js restores the menu's scroll position.
+
+  admin-menu-state-v1.js loads without defer right after the sidebar, so it
+  restores the menu's scroll position (#620) once the menu is parsed and
+  before the page content is, avoiding a visible jump. It must not move to
+  the head (the menu does not exist yet there) or be deferred (the page
+  would show first and then jump). Sign out's setup dialog
+  (setup-signout-dialog.html) is drawn by the base, outside the shell.
 {% endcomment %}<header class="topbar">
   {% button type="button" class="icon-button" data-nav-toggle aria-expanded=False aria-controls="sidebar" %}<svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-menu"/></svg><span class="visually-hidden">{% translate "Menu" %}</span>{% endbutton %}
   <span class="brand-name">{% firstof parish_branding.name admin_chrome.parish_name _("Parish campaign") %}</span>
 </header>
 <aside class="sidebar" id="sidebar" aria-label="{% translate 'Sidebar' %}">
   <a class="sidebar-brand" href="{% firstof admin_chrome.home_url admin_chrome.setup_url %}">
-    {% if parish_branding.menu %}<img class="brand-logo" src="{{ parish_branding.menu }}" alt="">{% else %}<span class="brand-mark" aria-hidden="true">{% firstof parish_branding.name admin_chrome.parish_name "S" as mark %}{{ mark|slice:":1"|upper }}</span>{% endif %}
+    {% if parish_branding.menu %}<img class="brand-logo" src="{{ parish_branding.menu }}" alt=""{% if parish_branding.menu_width %} width="{{ parish_branding.menu_width }}" height="{{ parish_branding.menu_height }}"{% endif %}>{% else %}<span class="brand-mark" aria-hidden="true">{% firstof parish_branding.name admin_chrome.parish_name "S" as mark %}{{ mark|slice:":1"|upper }}</span>{% endif %}
     <span><span class="brand-name">{% firstof parish_branding.name admin_chrome.parish_name _("Parish campaign") %}</span><span class="brand-product">{% translate "Stewardship" %}</span></span>
   </a>
   {% if admin_chrome.find_family %}<div class="find" data-find-family>
@@ -30,14 +44,14 @@
     <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-find-family-status></p>
     <div id="find-family-results" data-find-family-results hidden></div>
   </div>{% endif %}
-  <nav class="nav" aria-label="{% translate 'Administration' %}">
+  <nav class="nav" aria-label="{% translate 'Administration' %}" data-nav-collapse="stewardship">
     {% if admin_chrome.setup_pending %}
     <ul><li><a href="{{ admin_chrome.setup_url }}" aria-current="page">{% translate "Initial setup" %}</a></li></ul>
     {% elif not admin_chrome.home_in_review %}
     <ul><li><a href="{{ admin_chrome.home_url }}"{% if admin_chrome.home_current %} aria-current="page"{% endif %}>{{ admin_chrome.home_label|default:_("Home") }}</a></li></ul>
     {% endif %}
     {% if not admin_chrome.setup_pending %}{% for section in admin_chrome.sections %}
-    <div class="nav-group">
+    <div class="nav-group" data-nav-group="{{ section.key }}">
       <h2 class="nav-heading" id="nav-{{ section.key }}">{{ section.label }}</h2>
       <ul aria-labelledby="nav-{{ section.key }}">
         {% for item in section.items %}<li>{% if item.url %}<a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}>{{ item.label }}{% if item.count %} <span class="nav-todo" aria-hidden="true" title="{% blocktranslate with words=item.count_words count=item.count|number %}{{ words }}: {{ count }}{% endblocktranslate %}">{{ item.count|number }}</span><span class="visually-hidden">({% blocktranslate with words=item.count_words count=item.count|number %}{{ words }}: {{ count }}{% endblocktranslate %})</span>{% endif %}</a>{% else %}<a role="link" aria-disabled="true" tabindex="0" aria-describedby="nav-reason-{{ item.name }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}><span><span class="nav-label">{{ item.label }}</span><span class="nav-reason" id="nav-reason-{{ item.name }}">{{ item.reason }}</span></span></a>{% endif %}</li>{% endfor %}
@@ -45,6 +59,7 @@
     </div>
     {% endfor %}{% endif %}
   </nav>
+  <script src="{% static 'parishkit/nav-groups.js' %}"></script>
   {% if admin_chrome.help_url %}<nav class="nav-foot" aria-label="{% translate 'Help' %}"><ul><li><a href="{{ admin_chrome.help_url }}"{% if admin_chrome.help_current %} aria-current="page"{% endif %}>{% translate "Help" %}</a></li></ul></nav>{% endif %}
   <div class="appearance">
     <fieldset>
@@ -57,8 +72,8 @@
     </fieldset>
   </div>
   <div class="account">
-    {% if admin_chrome.account %}<span class="avatar" aria-hidden="true">{{ admin_chrome.account.name|slice:":1"|upper }}</span><span><span class="account-name">{{ admin_chrome.account.name }}</span><span class="account-role">{{ admin_chrome.account.role }}</span></span>{% endif %}
+    {% if admin_chrome.account %}<span class="avatar" aria-hidden="true">{{ admin_chrome.account.initial }}</span><span><span class="account-name">{{ admin_chrome.account.name }}</span><span class="account-role">{{ admin_chrome.account.role }}</span></span>{% endif %}
     <form class="account-signout" method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="link" class="button-small" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-signout"/></svg>{% translate "Sign out" %}{% endbutton %}</form>
   </div>
 </aside>
-{% if admin_chrome.setup_attempt %}{% include 'stewardship/setup-signout-dialog.html' %}{% endif %}
+<script src="{% static 'stewardship/admin-menu-state-v1.js' %}"></script>

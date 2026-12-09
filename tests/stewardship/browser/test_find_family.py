@@ -1,10 +1,11 @@
-"""The header's Find a Family box in real browsers (#561, NAV-19).
+"""The sidebar's Find a Family box in real browsers (#561, NAV-19).
 
 The page is ``find_family_components.py``; each test answers the box's
 search route itself, so it can count the requests and read what they post.
 Load (one request after a pause, none for one character), privacy (a POST
 body, never a URL) and the keyboard path through the results are checked on
-Chromium and WebKit.
+Chromium and WebKit. Since #2662 the box is at the top of the shell's
+sidebar, in the drawer below 60rem.
 """
 
 import json
@@ -96,7 +97,11 @@ def _late(seen):
 
 
 def _box(page):
-    """The search field, its results region and its live status."""
+    """The search field, its results region and its live status, with the
+    drawer opened below 60rem."""
+    toggle = page.get_by_role("button", name="Menu")
+    if toggle.is_visible() and toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
     field = page.get_by_role("searchbox", name="Find a Family")
     return (
         field,
@@ -379,8 +384,9 @@ def test_a_page_restored_from_history_closes_the_results(page, component_origin)
     hidden(results)
 
 
-def test_the_header_fits_a_tablet_with_a_long_parish_name(page, component_origin):
-    """Name, box and pills wrap inside a 768 px window; results stay inside."""
+def test_the_box_fits_a_tablet_with_a_long_parish_name(page, component_origin):
+    """In a 768 px window the box is in the drawer, at least 200 px wide,
+    and its results stay inside the window."""
     _answer(page)
     page.set_viewport_size({"width": 768, "height": 900})
     page.goto(component_origin + LONG)

@@ -197,13 +197,11 @@ def test_workspace_navigation_exact_chart_and_safe_filters(http_scenario, monkey
         assert b"sort=date_desc" in page_one and b"inactive=" not in page_one
         _, page_two = read(browser, path + options + "&page=2")
         assert b'rel="prev"' in page_two and b'rel="next"' in page_two
-        # Table dates use the compact parish style ("Oct 31, 2054").
-        days_one = [
-            int(day) for day in re.findall(rb"<td>Oct (\d+), 2054</td>", page_one)
-        ]
-        days_two = [
-            int(day) for day in re.findall(rb"<td>Oct (\d+), 2054</td>", page_two)
-        ]
+        # Table dates use the compact parish style ("Oct 31, 2054"), on one
+        # line (#2759).
+        day_cell = rb'<td class="nowrap">Oct (\d+), 2054</td>'
+        days_one = [int(day) for day in re.findall(day_cell, page_one)]
+        days_two = [int(day) for day in re.findall(day_cell, page_two)]
         assert len(days_one) == len(days_two) == 2
         assert days_one + days_two == sorted(days_one + days_two, reverse=True)
         # Every column heading sorts on the server; the date heading is the
