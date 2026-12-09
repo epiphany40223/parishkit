@@ -113,6 +113,9 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
         assert "classic-bridge" not in text
     if name in CONVERTED:
         text = text.replace("{% static 'parishkit/icons.svg' %}", "")
+    if name == "admin-shell.html":
+        # The sidebar loads the shared menu groups' script (UI-R-008, #2685).
+        text = text.replace("{% static 'parishkit/nav-groups.js' %}", "")
     # The shared shell (#2627) is loaded by the Admin bases alone, and
     # Stewardship's own copy of its drawer is gone.
     assert "admin-shell.js" not in text
@@ -195,6 +198,7 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/parishkit/parishkit.css",
         "/static/parishkit/fallback-light.css",
         "/static/parishkit/shell.css",
+        "/static/parishkit/nav-groups.css",
         "/static/stewardship/stewardship-accent.css",
         "/static/stewardship/stewardship-admin.css",
     ]

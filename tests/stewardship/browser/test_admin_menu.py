@@ -6,7 +6,8 @@ and Pause and resume mail (first in Mail and Family portal) are greyed out;
 the groups' tests use a Testing draft's menu on Pages and emails (``PATH``).
 The menu is the shared shell's sidebar (#2662): an unavailable entry's
 reason is in view under its name (admin-portal spec, "Stable menu shape"),
-and each group is a heading that names its list (spec, "Menu groups"). The
+and each group is a heading that names its list and collapses from a
+button in it (spec, "Menu groups"; UI-R-008). The
 rendered markup and its ARIA are also checked without a browser in
 ``test_admin_navigation.py``.
 """
@@ -118,9 +119,7 @@ def test_the_reason_never_moves_anything(browser_engine, component_origin):
 
 def test_each_group_is_a_heading_that_names_its_list(page, component_origin):
     """The groups are headings, in menu order; each names its list, so a
-    screen reader says which group an entry is in; nothing collapses."""
-    from playwright.sync_api import expect
-
+    screen reader says which group an entry is in."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + PATH)
     sidebar = _sidebar(page)
@@ -131,8 +130,67 @@ def test_each_group_is_a_heading_that_names_its_list(page, component_origin):
     ]
     mail = sidebar.get_by_role("list", name="Mail and Family portal")
     visible(mail.get_by_role("link", name="Sent mail"))
-    expect(sidebar.locator("details, summary")).to_have_count(0)
     visible(sidebar.locator('a[aria-current="page"]'))
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_groups_collapse_and_each_browser_remembers_them(page, component_origin, width):
+    """Each group collapses from a button in its heading (UI-R-008, decision
+    14 kept): every group starts open, a collapsed one stays collapsed on the
+    next page, the group holding the current page always starts open (its
+    remembered state kept), and opening a group again forgets it. The drawer
+    below 60rem behaves the same."""
+    from playwright.sync_api import expect
+
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + PATH)
+    sidebar = _sidebar(page)
+    # Every group starts open, its heading still a heading.
+    toggles = sidebar.locator("h2 > button[data-nav-group-toggle]")
+    assert toggles.count() == sidebar.get_by_role("heading", level=2).count() > 2
+    for index in range(toggles.count()):
+        expect(toggles.nth(index)).to_have_attribute("aria-expanded", "true")
+    campaign = sidebar.get_by_role("button", name="Campaign setup")
+    mail = sidebar.get_by_role("button", name="Mail and Family portal")
+    # The current page, Pages and emails, is in Campaign setup.
+    visible(
+        sidebar.get_by_role("list", name="Campaign setup").locator(
+            'a[aria-current="page"]'
+        )
+    )
+    # Collapsing moves the button nowhere.
+    top = mail.bounding_box()["y"]
+    mail.click()
+    expect(mail).to_have_attribute("aria-expanded", "false")
+    hidden(sidebar.get_by_role("link", name="Sent mail"))
+    assert abs(mail.bounding_box()["y"] - top) < 1
+    campaign.click()
+    expect(campaign).to_have_attribute("aria-expanded", "false")
+    stored = page.evaluate(
+        "JSON.parse(localStorage.getItem('pk-nav-collapsed:stewardship'))"
+    )
+    assert stored == {"campaign": True, "mail": True}
+    # On the next page Mail and Family portal stays collapsed; Campaign
+    # setup, which holds the current page, starts open and is still
+    # remembered as collapsed.
+    page.reload()
+    sidebar = _sidebar(page)
+    campaign = sidebar.get_by_role("button", name="Campaign setup")
+    mail = sidebar.get_by_role("button", name="Mail and Family portal")
+    expect(mail).to_have_attribute("aria-expanded", "false")
+    expect(campaign).to_have_attribute("aria-expanded", "true")
+    visible(sidebar.locator('a[aria-current="page"]'))
+    assert page.evaluate(
+        "JSON.parse(localStorage.getItem('pk-nav-collapsed:stewardship'))"
+    ) == {"campaign": True, "mail": True}
+    # Opening a group again forgets it; the key goes with the last one.
+    mail.click()
+    expect(mail).to_have_attribute("aria-expanded", "true")
+    visible(sidebar.get_by_role("link", name="Sent mail"))
+    campaign.click()
+    campaign.click()
+    assert page.evaluate("localStorage.getItem('pk-nav-collapsed:stewardship')") is None
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_open_counts_read_with_their_entry(page, component_origin):

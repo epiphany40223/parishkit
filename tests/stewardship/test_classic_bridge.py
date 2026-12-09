@@ -110,6 +110,11 @@ IMPORTS = [
     "@import",
     'url("../parishkit/shell.css")',
     "layer(shell);",
+    # The collapsible menu groups (UI-R-008), in the family's layer, where
+    # their print rule's !important meets the family's [hidden] rule.
+    "@import",
+    'url("../parishkit/nav-groups.css")',
+    "layer(parishkit);",
     "@import",
     'url("stewardship-accent.css")',
     "layer(stewardship);",

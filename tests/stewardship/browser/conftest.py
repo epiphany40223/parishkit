@@ -2404,6 +2404,9 @@ def component_responses():
         ("comfortable.css", "text/css"),
         ("shell.css", "text/css"),
         ("shell.js", "application/javascript"),
+        # The collapsible menu groups (UI-R-008), which the sidebar opts into.
+        ("nav-groups.css", "text/css"),
+        ("nav-groups.js", "application/javascript"),
         ("theme.js", "application/javascript"),
         ("icons.svg", "image/svg+xml"),
     ):

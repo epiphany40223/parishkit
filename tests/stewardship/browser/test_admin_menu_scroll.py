@@ -15,7 +15,7 @@ import json
 import pytest
 
 from .menu_components import PATH
-from .waits import visible
+from .waits import hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -125,6 +125,28 @@ def test_the_entry_stays_in_place_when_the_page_was_scrolled(page, component_ori
     # The new page's menu is scrolled and the entry sits where it was,
     # halfway down: a fresh load would bring it in at the menu's bottom.
     assert page.locator("#sidebar").evaluate("nav => nav.scrollTop") > 0
+    _assert_kept(page, top)
+
+
+def test_the_entry_stays_in_place_after_collapsed_groups_are_set(
+    page, component_origin
+):
+    """Groups that collapse on the new page are set before the restore
+    (nav-groups.js runs right after the menu, before the scroll script).
+
+    Campaign setup, above the entry, is stored collapsed but starts open on
+    Pages and emails, which it holds; on System logs it collapses.
+    """
+    sidebar = _wide(page, component_origin)
+    page.evaluate(
+        "localStorage.setItem('pk-nav-collapsed:stewardship',"
+        " JSON.stringify({campaign: true, mail: true}))"
+    )
+    page.reload()
+    visible(sidebar.get_by_role("link", name="Pages and emails"))
+    hidden(sidebar.get_by_role("link", name="Sent mail"))
+    top = _follow(page, sidebar)
+    hidden(sidebar.get_by_role("link", name="Pages and emails"))
     _assert_kept(page, top)
 
 

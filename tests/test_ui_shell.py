@@ -368,6 +368,8 @@ def test_stewardship_loads_it():
         "parishkit/parishkit.css",
         "parishkit/fallback-light.css",
         "parishkit/shell.css",
+        # Stewardship opts into the collapsible menu groups (UI-R-008).
+        "parishkit/nav-groups.css",
         "stewardship/stewardship-accent.css",
         "stewardship/stewardship-admin.css",
     ]
@@ -376,6 +378,13 @@ def test_stewardship_loads_it():
         assert base.count(name) == 1, name
     shell = (templates / "admin-shell.html").read_text(encoding="utf-8")
     assert shell.count("data-nav-toggle aria-expanded=False") == 1
+    # The menu opts in, and nav-groups.js loads without defer right after it.
+    assert '<nav class="nav" ' in shell and 'data-nav-collapse="stewardship"' in shell
+    assert 'data-nav-group="{{ section.key }}"' in shell
+    nav_groups = "<script src=\"{% static 'parishkit/nav-groups.js' %}\"></script>"
+    assert shell.count(nav_groups) == 1
+    assert shell.index("</nav>") < shell.index(nav_groups)
+    assert shell.index(nav_groups) < shell.index("'stewardship/admin-menu-state-v1.js'")
     linking = [
         path.name
         for path in sorted(PRODUCTS["stewardship"].rglob("*"))

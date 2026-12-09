@@ -29,6 +29,12 @@
 @import url("../parishkit/parishkit.css") layer(parishkit);
 @import url("../parishkit/fallback-light.css") layer(parishkit);
 @import url("../parishkit/shell.css") layer(shell);
+/* The collapsible menu groups (UI-R-008), an opt-in part of the shell. In
+   the family's layer: its print rule shows a collapsed list with an
+   !important that must meet the family's [hidden] rule in the same layer
+   (an earlier layer's !important wins), and it names data attributes only,
+   so no shell rule it could outrank shares its subjects. */
+@import url("../parishkit/nav-groups.css") layer(parishkit);
 @import url("stewardship-accent.css") layer(stewardship);
 @import url("stewardship-admin.css") layer(stewardship);
 

@@ -1774,10 +1774,19 @@ window; narrower, it is the shell's drawer, opened by the top bar's Menu
 button.
 
 Each group is a small heading over its list of entries, which the heading
-names (`aria-labelledby`). Groups do not collapse: the approved mockups
-(2026-12-03) show plain headings, which replaces
-[decision 14](#navigation-decisions)
-([#2662](https://github.com/epiphany40223/parishkit/issues/2662)).
+names (`aria-labelledby`). Each group collapses from its heading through
+the shell's shared opt-in
+([UI-R-008](../../ui-conventions/spec.md#pages-and-navigation), "Collapsible
+groups" in [the shell](../../ui-conventions/spec.md#the-shell)), keyed by the
+group's key under `pk-nav-collapsed:stewardship`, as
+[decision 14](#navigation-decisions) keeps
+([#2662](https://github.com/epiphany40223/parishkit/issues/2662),
+[#2685](https://github.com/epiphany40223/parishkit/issues/2685)). Every group
+starts open, each browser remembers the groups an Admin collapsed, and the
+group holding the current page always starts open. Groups remembered by the
+classic menu, before the shell, start open once. The groups are set before
+the menu's scroll position is restored, so the restored entry sits where it
+was.
 
 The menu keeps its scroll position when an Admin follows one of its links
 (#620), so the entry just clicked stays at the same height on screen, under
