@@ -19,6 +19,8 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
 import ast
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -549,16 +551,36 @@ def test_decide_diffs_against_the_map_commit(tmp_path):
     assert qs.decide(root, tmp_path / "none", 14, Tools([]))[0] is None
 
 
+def fake_decisions(monkeypatch, strict, refined, own=None):
+    """Make ``main``'s ``decide_shadow`` return these decisions.
+
+    The own-diff decision is ``own``, or one that runs the whole group,
+    and only when ``main`` asks for it. Returns the list of ``own`` flags
+    ``main`` passed.
+    """
+    asked = []
+    mine = own or {
+        "strict": (None, "own strict"),
+        "refined": (None, "own why"),
+        "base": "b" * 40,
+        "seconds": 0.0,
+    }
+
+    def decide(root, directory, count, tool=None, own=False, base_ref=None):
+        """Answer like decide_shadow, recording whether own was asked."""
+        asked.append(own)
+        return strict, refined, None, mine if own else None
+
+    monkeypatch.setattr(qs, "decide_shadow", decide)
+    return asked
+
+
 @pytest.mark.parametrize("found", [True, False])
 def test_main_writes_outputs(tmp_path, monkeypatch, capsys, found):
     """The step output says subset only when a selection file was written."""
     selection = {"schema": 1, "tests": [], "known": [], "files": [], "sql_rules": False}
     verdict = (selection, "why") if found else (None, "no")
-    monkeypatch.setattr(
-        qs,
-        "decide_both",
-        lambda root, directory, count, tool=None: (verdict, verdict, None),
-    )
+    fake_decisions(monkeypatch, verdict, verdict)
     output, summary = tmp_path / "output", tmp_path / "summary"
     path = tmp_path / "selection.json"
     arguments = ["--count", "14", "--map-directory", str(tmp_path / "maps")]
@@ -1011,6 +1033,277 @@ def test_decide_both_shares_git_calls_and_traces_deletions(tmp_path):
     assert doubt[0] == doubt[1] and doubt[0][0] is None and doubt[2] is None
 
 
+# A test merge checkout (#2844 step 2): real git, so the own diff's base,
+# renames and deletions behave as in CI. Only git runs; gh is faked.
+GIT_ENV = {
+    "PATH": os.environ["PATH"],
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.invalid",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.invalid",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
+FORMS = "src/parishkit/stewardship/forms.py"
+WORKFLOW = ".github/workflows/ci.yml"
+# Two functions, so main's module-level line at the top and a pull
+# request's change to f's body merge without a conflict.
+FORMS_TEXT = "def g():\n    return 0\n\n\ndef f():\n    return 1\n"
+
+
+def git(cwd, *args):
+    """Run git quietly in ``cwd``; return its stripped stdout."""
+    return subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True, env=GIT_ENV
+    ).stdout.strip()
+
+
+def commit_files(root, files, message):
+    """Write ``files`` (path: text, or None to delete) and commit them."""
+    for path, text in files.items():
+        if text is None:
+            (root / path).unlink()
+        else:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--allow-empty", "-m", message)
+    return git(root, "rev-parse", "HEAD")
+
+
+def pull_request(tmp_path, main_files, pr_files):
+    """Return ``(root, map commit, base)`` for a pull request test merge.
+
+    The map commit holds the mapped files; main then commits
+    ``main_files`` (its changes since the map) and the pull request,
+    branched from the map commit, ``pr_files`` (none: its head is the map
+    commit, already in main). HEAD is a detached two-parent merge with
+    main's tip, ``base``, first, like GitHub's ``refs/pull/N/merge``.
+    """
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    root = tmp_path / "repo"
+    root.mkdir(parents=True)
+    git(root, "init", "-q", "-b", "main")
+    mapped = commit_files(
+        root,
+        {
+            FORMS: FORMS_TEXT,
+            WORKFLOW: "on: push\n",
+            FACTORY: "X = 1\n",
+            f"{DB}/test_b.py": "from tests.stewardship.campaign_factory import X\n",
+        },
+        "map",
+    )
+    git(root, "checkout", "-q", "-b", "pr")
+    head = commit_files(root, pr_files, "pr") if pr_files else mapped
+    git(root, "checkout", "-q", "main")
+    base = commit_files(root, main_files, "main")
+    if head == mapped:
+        # git merge has nothing to do for an ancestor; GitHub still makes
+        # a merge commit, with the base's tree.
+        merge = git(
+            root, "commit-tree", "HEAD^{tree}", "-p", base, "-p", head, "-m", "m"
+        )
+    else:
+        git(root, "merge", "-q", "--no-ff", "--no-edit", "pr")
+        merge = git(root, "rev-parse", "HEAD")
+    git(root, "checkout", "-q", "--detach", merge)
+    return root, mapped, base
+
+
+class RepoTools(Tools):
+    """Tools whose git answers come from a real repository (never a fetch)."""
+
+    def __call__(self, root, *command, timeout=None):
+        """Run git for real; fake gh, the map commit's fetch and failures."""
+        failing = any(command[: len(part)] == part for part in self.fail)
+        if command[0] != "git" or command[1] == "fetch" or failing:
+            return super().__call__(root, *command, timeout=timeout)
+        self.calls.append(command)
+        result = subprocess.run(
+            command, cwd=root, capture_output=True, text=True, env=GIT_ENV
+        )
+        return None if result.returncode else result.stdout.splitlines()
+
+
+def own_decisions(tmp_path, main_files, pr_files, base_ref=None):
+    """Run ``decide_shadow`` with the own-diff decision on a test merge."""
+    root, mapped, base = pull_request(tmp_path, main_files, pr_files)
+    row = {**run(7), "headSha": mapped}
+    tools = RepoTools([row], maps={"7": MAP})
+    strict, refined, found, own = qs.decide_shadow(
+        root, tmp_path / "maps", 14, tools, own=True, base_ref=base_ref
+    )
+    return refined, own, base, tools
+
+
+def test_own_base_is_the_test_merges_base_parent():
+    """Only a two-parent HEAD has an own diff; its first parent is the base."""
+    calls = []
+    for answer, expected in (
+        (["m" * 40 + " " + "b" * 40 + " " + "h" * 40], "b" * 40),
+        (["h" * 40 + " " + "p" * 40], None),
+        (["m b h", "extra"], None),
+        (None, None),
+    ):
+
+        def tool(root, *command, answer=answer):
+            """Answer git rev-list with this case's lines."""
+            calls.append(command)
+            return answer
+
+        assert qs.own_base(ROOT, tool) == expected
+    assert set(calls) == {("git", "rev-list", "--parents", "-n", "1", "HEAD")}
+
+
+def test_own_diff_leaves_out_mains_changes_since_the_map(tmp_path):
+    """An always-run file main changed since the map forces the map-commit
+    decision, never the own-diff one; and the own diff is made last."""
+    refined, own, base, tools = own_decisions(
+        tmp_path,
+        {WORKFLOW: "on: [push]\n"},
+        {FORMS: FORMS_TEXT.replace("return 1", "return 2")},
+    )
+    assert refined[0] is None and f"{WORKFLOW} always runs every test" in refined[1]
+    assert own["base"] == base
+    assert own["strict"][0]["tests"] == own["refined"][0]["tests"] == [TESTS[0]]
+    assert f"own diff from {base[:12]}: 1 mapped tests" in own["refined"][1]
+    assert own["seconds"] >= 0
+    assert ("git", "show", f"{base}:{FORMS}") in tools.calls
+    names = [call[:2] for call in tools.calls]
+    assert names.index(("git", "log")) < names.index(("git", "rev-list"))
+
+
+def test_own_diff_judges_only_the_pull_requests_change_to_a_file(tmp_path):
+    """main's module-level change to a file is not the pull request's: the
+    own diff compares the base's version, which already has it."""
+    refined, own, base, tools = own_decisions(
+        tmp_path,
+        {FORMS: "LIMIT = 3\n\n\n" + FORMS_TEXT},
+        {FORMS: FORMS_TEXT.replace("return 1", "return 2")},
+    )
+    assert refined[0] is None and "changes code outside function bodies" in refined[1]
+    assert own["refined"][0]["tests"] == [TESTS[0]]
+    # The pull request's own module-level change still runs the whole group.
+    refined, own, base, tools = own_decisions(
+        tmp_path / "own", {}, {FORMS: "LIMIT = 3\n\n\n" + FORMS_TEXT}
+    )
+    assert own["refined"][0] is None
+    assert "outside function bodies" in own["refined"][1]
+
+
+@pytest.mark.parametrize(
+    "pr_files,strict,refined",
+    [
+        # A rename lists both paths; the mapped old one is gone.
+        (
+            {FORMS: None, FORMS.replace("forms", "forms2"): FORMS_TEXT},
+            f"{FORMS} was added or deleted since the pull request's base",
+            f"{FORMS} was added or deleted since the pull request's base",
+        ),
+        # A deleted test helper cannot be traced (its importers are gone).
+        (
+            {FACTORY: None},
+            f"{FACTORY} has no coverage record",
+            f"cannot trace which test modules import {FACTORY}",
+        ),
+        # A pull request whose head is already in main has an empty own diff,
+        # which, as any empty diff, runs the whole group.
+        ({}, "the diff lists no paths", "the diff lists no paths"),
+    ],
+)
+def test_own_diff_keeps_every_doubt(tmp_path, pr_files, strict, refined):
+    """Renames, deletions and an empty own diff run the whole group."""
+    _, own, base, _ = own_decisions(tmp_path, {WORKFLOW: "on: [push]\n"}, pr_files)
+    assert own["strict"][0] is None and strict in own["strict"][1]
+    assert own["refined"][0] is None and refined in own["refined"][1]
+    assert own["base"] == base
+
+
+def test_own_diff_needs_a_test_merge_and_a_map(tmp_path):
+    """No test merge, a failed diff or no map: the own diff runs everything."""
+    change = {FORMS: FORMS_TEXT.replace("return 1", "return 2")}
+    root, mapped, base = pull_request(tmp_path, {}, change)
+    row = {**run(7), "headSha": mapped}
+    merge = git(root, "rev-parse", "HEAD")
+    git(root, "checkout", "-q", "--detach", base)
+    tools = RepoTools([row], maps={"7": MAP})
+    own = qs.decide_shadow(root, tmp_path / "maps", 14, tools, own=True)[3]
+    assert own["base"] is None and own["refined"] == own["strict"]
+    assert "HEAD is not a pull request test merge commit" in own["refined"][1]
+    git(root, "checkout", "-q", "--detach", merge)
+    failing = ("git", "diff", "--name-only", "--no-renames", base)
+    tools = RepoTools([row], fail=[failing], maps={"7": MAP})
+    strict, refined, found, own = qs.decide_shadow(
+        root, tmp_path / "again", 14, tools, own=True
+    )
+    assert refined[0] is not None, "the map-commit diff still works"
+    assert own["refined"][0] is None and own["refined"] == own["strict"]
+    assert (
+        f"cannot diff the pull request's own changes from {base}" in (own["refined"][1])
+    )
+    no_map = qs.decide_shadow(root, tmp_path / "none", 14, RepoTools([]), own=True)
+    assert no_map[3]["refined"] == no_map[1] and no_map[3]["base"] is None
+    # Without own, nothing extra is asked of git.
+    tools = RepoTools([row], maps={"7": MAP})
+    assert qs.decide_shadow(root, tmp_path / "off", 14, tools)[3] is None
+    assert not [call for call in tools.calls if call[:2] == ("git", "rev-list")]
+
+
+@pytest.mark.parametrize("base_ref", ["pr/parent", "release"])
+def test_own_diff_is_all_when_the_base_is_not_main(tmp_path, base_ref):
+    """A pull request stacked on another branch has a base parent no main
+    or nightly run tested, so its own decision is all (and no git asked)."""
+    change = {FORMS: FORMS_TEXT.replace("return 1", "return 2")}
+    refined, own, _, tools = own_decisions(tmp_path, {}, change, base_ref)
+    assert refined[0] is not None, "the map-commit decision is unchanged"
+    assert own["strict"] == own["refined"] == (None, "base is not main")
+    assert own["base"] is None
+    assert not [call for call in tools.calls if call[:2] == ("git", "rev-list")]
+    # main, or no base ref at all, makes the own decision as before.
+    for ref in ("main", ""):
+        _, own, base, _ = own_decisions(tmp_path / f"r{ref}", {}, change, ref)
+        assert own["base"] == base and own["refined"][0] is not None
+
+
+def test_own_diff_error_keeps_the_map_commit_decision(tmp_path, monkeypatch):
+    """An exception in the own pass becomes an own 'all' decision naming
+    only its type, so the map-commit decision is still returned."""
+
+    def broken(root, tool):
+        """Fail the way an unexpected bug would, with a path in the text."""
+        raise RuntimeError("/home/runner/work/secret/path")
+
+    monkeypatch.setattr(qs, "own_base", broken)
+    change = {FORMS: FORMS_TEXT.replace("return 1", "return 2")}
+    refined, own, _, _ = own_decisions(tmp_path, {}, change)
+    assert refined[0] is not None and refined[0]["tests"] == [TESTS[0]]
+    assert own["strict"] == own["refined"] == (None, "own diff error: RuntimeError")
+    assert own["base"] is None and own["seconds"] >= 0
+    line = qs.own_message(qs.shadow_report((None, "s"), refined, 14, 1.0, None, own))
+    assert line.startswith("CI_DATABASE_SHADOW_OWN all: own diff error: RuntimeError")
+    assert "secret" not in line
+
+
+def test_main_passes_the_pull_requests_base_ref(tmp_path, monkeypatch):
+    """main hands GITHUB_BASE_REF to decide_shadow for the own decision."""
+    seen = []
+
+    def decide(root, directory, count, tool=None, own=False, base_ref=None):
+        """Record the base ref and answer all."""
+        seen.append(base_ref)
+        return (None, "s"), (None, "r"), None, None
+
+    monkeypatch.setattr(qs, "decide_shadow", decide)
+    monkeypatch.setenv("GITHUB_BASE_REF", "pr/parent")
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    monkeypatch.delenv("GITHUB_BASE_REF")
+    (tmp_path / "again").mkdir()
+    assert qs.main(shadow_arguments(tmp_path / "again", "--shadow")) == 0
+    assert seen == ["pr/parent", None]
+
+
 def test_shadow_report_sizes_the_selection_against_the_whole_group():
     """Counts, files, estimated seconds and a job estimate, never below the
     carriers that run the non-database baseline."""
@@ -1041,6 +1334,55 @@ def test_shadow_report_sizes_the_selection_against_the_whole_group():
     report = qs.shadow_report((None, "x"), (None, "no map"), 29, 1, None)
     assert report["decision"] == "all" and "whole" not in report
     assert qs.shadow_message(report) == "CI_DATABASE_SHADOW all: no map; selector 1 s"
+    assert report["own"] is None and qs.own_message(report) is None
+
+
+def test_shadow_report_describes_the_own_diff_decision_beside_it():
+    """The own-diff decision (#2844 step 2) is sized like the map-commit
+    one, under "own", and logged as its own CI_DATABASE_SHADOW_OWN line;
+    the map-commit report and line are what they were."""
+    known = [f"{DB}/test_{n % 40}.py::test_{n}" for n in range(400)]
+    selection = {
+        "schema": 1,
+        "tests": known[:5],
+        "known": known,
+        "files": [],
+        "sql_rules": False,
+    }
+    found = {"run": "7", "commit": "a" * 40, "age_hours": 5.0}
+    own = {
+        "strict": (None, "own strict why"),
+        "refined": (selection, "own why"),
+        "base": "b" * 40,
+        "seconds": 1.6,
+    }
+    before = qs.shadow_report((None, "s"), (None, "drift"), 29, 3, found)
+    report = qs.shadow_report((None, "s"), (None, "drift"), 29, 3, found, own)
+    assert {key: value for key, value in report.items() if key != "own"} == {
+        key: value for key, value in before.items() if key != "own"
+    }
+    assert report["own"]["decision"] == "subset"
+    assert report["own"]["strict"] == {"decision": "all", "reason": "own strict why"}
+    assert report["own"]["base"] == "b" * 40
+    assert report["own"]["elapsed_seconds"] == 1.6
+    each = qs.estimated_seconds(known[0])
+    assert report["own"]["selected"] == {"tests": 5, "files": 5, "seconds": 5 * each}
+    assert report["own"]["would_jobs"] == 2
+    assert qs.shadow_message(report) == (
+        "CI_DATABASE_SHADOW all: drift; selector 3 s, map commit 5 h old"
+    )
+    assert qs.own_message(report) == (
+        "CI_DATABASE_SHADOW_OWN subset: 5 of 400 known tests in 5 of 40 files, "
+        f"about {5 * each} of {400 * each:,} estimated seconds, about 2 of 11 "
+        "jobs; strict rules: all; own diff added 2 s"
+    )
+    own["refined"] = (None, "map from run 7, own diff from b: x always runs")
+    report = qs.shadow_report((None, "s"), (None, "drift"), 29, 3, found, own)
+    assert qs.own_message(report) == (
+        "CI_DATABASE_SHADOW_OWN all: map from run 7, own diff from b: x always "
+        "runs; own diff added 2 s"
+    )
+    assert json.loads(json.dumps(report)) == report
 
 
 def shadow_arguments(tmp_path, *extra):
@@ -1072,18 +1414,14 @@ SELECTION = {
 
 
 def test_shadow_main_reports_without_applying(tmp_path, monkeypatch):
-    """--shadow writes the report and database_shadow, never a selection."""
-    monkeypatch.setattr(
-        qs,
-        "decide_both",
-        lambda root, directory, count, tool=None: (
-            (None, "strict"),
-            (SELECTION, "why"),
-            None,
-        ),
-    )
+    """--shadow writes the report and database_shadow, never a selection,
+    and asks for the own-diff decision (#2844 step 2) too."""
+    asked = fake_decisions(monkeypatch, (None, "strict"), (SELECTION, "why"))
     assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
-    assert (tmp_path / "output").read_text() == "database_shadow=subset\n"
+    assert asked == [True]
+    assert (tmp_path / "output").read_text() == (
+        "database_shadow=subset\ndatabase_shadow_own=all\n"
+    )
     assert not (tmp_path / "selection.json").exists()
     report = json.loads((tmp_path / "shadow" / qs.SHADOW_REPORT).read_text())
     assert report["decision"] == "subset" and report["strict"]["decision"] == "all"
@@ -1092,25 +1430,50 @@ def test_shadow_main_reports_without_applying(tmp_path, monkeypatch):
     )
     summary = (tmp_path / "summary").read_text()
     assert "CI_DATABASE_SHADOW subset: 1 of 3 known tests" in summary
+    assert "CI_DATABASE_SHADOW_OWN all: own why; own diff added 0 s" in summary
     assert "every database test still runs" in summary
+    assert report["own"]["decision"] == "all"
+    assert not (tmp_path / "shadow" / qs.SHADOW_OWN_SELECTION).exists()
+
+
+def test_shadow_main_keeps_the_own_diff_selection(tmp_path, monkeypatch, capsys):
+    """An own-diff subset writes its selection beside the map-commit one's
+    (none here) and logs its line after the CI_DATABASE_SHADOW line."""
+    own = {
+        "strict": (None, "own strict"),
+        "refined": (SELECTION, "own why"),
+        "base": "b" * 40,
+        "seconds": 0.4,
+    }
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own)
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    assert (tmp_path / "output").read_text() == (
+        "database_shadow=all\ndatabase_shadow_own=subset\n"
+    )
+    shadow = tmp_path / "shadow"
+    assert not (shadow / qs.SHADOW_SELECTION).exists()
+    assert json.loads((shadow / qs.SHADOW_OWN_SELECTION).read_text()) == SELECTION
+    report = json.loads((shadow / qs.SHADOW_REPORT).read_text())
+    assert report["own"]["base"] == "b" * 40
+    lines = capsys.readouterr().out.splitlines()
+    first = next(n for n, line in enumerate(lines) if line.startswith("CI_DATABASE_"))
+    assert lines[first].startswith("CI_DATABASE_SHADOW all: drift")
+    assert lines[first + 1].startswith("CI_DATABASE_SHADOW_OWN subset: 1 of 3 known")
 
 
 @pytest.mark.parametrize("refine,expected", [(False, "all"), (True, "subset")])
 def test_enabled_main_applies_strict_or_refined_rules(
     tmp_path, monkeypatch, refine, expected
 ):
-    """Without --shadow the strict rules apply, or the refined with --refine."""
-    monkeypatch.setattr(
-        qs,
-        "decide_both",
-        lambda root, directory, count, tool=None: (
-            (None, "strict"),
-            (SELECTION, "why"),
-            None,
-        ),
-    )
+    """Without --shadow the strict rules apply, or the refined with --refine;
+    no own-diff decision is made, so an affected dispatch is unchanged."""
+    asked = fake_decisions(monkeypatch, (None, "strict"), (SELECTION, "why"))
     extra = ["--refine"] if refine else []
     assert qs.main(shadow_arguments(tmp_path, *extra)) == 0
+    assert asked == [False]
+    report = json.loads((tmp_path / "shadow" / qs.SHADOW_REPORT).read_text())
+    assert report["own"] is None
+    assert qs.SHADOW_OWN_LINE not in (tmp_path / "summary").read_text()
     assert (tmp_path / "output").read_text() == (
         f"database_selection={expected}\ndatabase_shadow=subset\n"
     )
@@ -1124,21 +1487,15 @@ def test_shadow_runs_get_a_short_budget(tmp_path, monkeypatch, shadow):
     budgets = []
     monkeypatch.setattr(qs, "bounded", lambda tool, budget: budgets.append(budget))
     monkeypatch.setattr(qs, "SHADOW_BUDGET_SECONDS", 0)
-    monkeypatch.setattr(
-        qs,
-        "decide_both",
-        lambda root, directory, count, tool=None: (
-            (None, "no map"),
-            (None, "no map"),
-            None,
-        ),
-    )
+    fake_decisions(monkeypatch, (None, "no map"), (None, "no map"))
     extra = ["--shadow"] if shadow else []
     assert qs.main(shadow_arguments(tmp_path, *extra)) == 0
     assert budgets == [0 if shadow else qs.BUDGET_SECONDS]
     summary = (tmp_path / "summary").read_text()
     skipped = "CI_DATABASE_SHADOW all: shadow skipped: its 0 s budget was spent"
     assert (skipped in summary) is shadow
+    own = "CI_DATABASE_SHADOW_OWN all: shadow skipped: its 0 s budget was spent"
+    assert (own in summary) is shadow
 
 
 def test_main_refuses_incomplete_arguments(capsys):
@@ -1182,6 +1539,43 @@ def test_misses_name_failures_outside_the_shadow_selection(tmp_path):
     assert "no shadow selection" in qs.report_misses(partitions, tmp_path / "x")[0]
 
 
+def test_misses_compare_the_own_diff_selection_too(tmp_path, capsys):
+    """--own-selection adds the own-diff selection's misses (#2844 step 2),
+    with their own tokens, and a count line in the summary for each."""
+    partitions = tmp_path / "partitions"
+    write_failures(partitions, 1, [TESTS[1], TESTS[2]])
+    own = tmp_path / "own.json"
+    own.write_text(json.dumps({**SELECTION, "tests": [TESTS[1]]}))
+    summary = tmp_path / "summary"
+    # The map-commit decision ran all, so the artifact has its report but
+    # no selection: that is said plainly, not as a fault.
+    (tmp_path / qs.SHADOW_REPORT).write_text("{}")
+    missing = tmp_path / qs.SHADOW_SELECTION
+    arguments = ["--misses", str(partitions), "--shadow-selection", str(missing)]
+    arguments += ["--own-selection", str(own), "--summary", str(summary)]
+    assert qs.main(arguments) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "CI_DATABASE_SHADOW misses: decision was all"
+    assert out[1:] == [
+        f"CI_DATABASE_SHADOW_OWN_MISS {TESTS[2]}",
+        "CI_DATABASE_SHADOW_OWN misses: 1 of 2 failed database tests fall outside "
+        "the own-diff selection (would-be misses: explain each before enabling)",
+    ]
+    assert summary.read_text().splitlines() == [out[0], out[-1]]
+    # The other way round: the own-diff decision ran all.
+    own.unlink()
+    missing.write_text(json.dumps(SELECTION))
+    assert qs.report_misses(partitions, own, qs.SHADOW_OWN_LINE, "own-diff") == [
+        "CI_DATABASE_SHADOW_OWN misses: decision was all"
+    ]
+    # Without the report beside it (a failed download), the error is kept.
+    (tmp_path / qs.SHADOW_REPORT).unlink()
+    assert (
+        "no own-diff selection to compare"
+        in qs.report_misses(partitions, own, qs.SHADOW_OWN_LINE, "own-diff")[0]
+    )
+
+
 def test_database_shards_record_failed_tests_beside_the_receipt(tmp_path):
     """The database run's failure sidecar is what failed_tests reads."""
     progress = object.__new__(Progress)
@@ -1213,15 +1607,20 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
     assert keep["with"]["name"] == "stewardship-database-shadow"
     assert keep["with"]["path"] == "${{ runner.temp }}/database-shadow/"
     assert keep["continue-on-error"] is True
-    assert jobs["validate"]["outputs"]["database_shadow"] == (
-        "${{ steps.select.outputs.database_shadow }}"
-    )
+    for name in ("database_shadow", "database_shadow_own"):
+        assert jobs["validate"]["outputs"][name] == (
+            f"${{{{ steps.select.outputs.{name} }}}}"
+        )
     shard = {
         step.get("name"): step for step in jobs["stewardship-postgresql-shard"]["steps"]
     }
     names = list(shard)
     measure = names.index("Measure isolated database partitions")
-    condition = "${{ failure() && needs.validate.outputs.database_shadow == 'subset' }}"
+    # Either shadow decision's subset is worth comparing (#2844 step 2).
+    condition = (
+        "${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || "
+        "needs.validate.outputs.database_shadow_own == 'subset') }}"
+    )
     download = shard["Download the shadow database selection"]
     compare = shard["Compare failures with the shadow selection"]
     for step in (download, compare):
@@ -1234,3 +1633,5 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
     )
     assert '--misses "$RUNNER_TEMP/stewardship-partitions"' in compare["run"]
     assert f"$RUNNER_TEMP/database-shadow/{qs.SHADOW_SELECTION}" in compare["run"]
+    own = f'--own-selection "$RUNNER_TEMP/database-shadow/{qs.SHADOW_OWN_SELECTION}"'
+    assert own in compare["run"]
