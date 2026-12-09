@@ -93,12 +93,16 @@ fieldset.choice-pair:has(input[aria-invalid="true"]) > .choice-pair-options { bo
 fieldset.choice-pair > .help { margin-top: var(--s1); }
 .field-error-line { width: 0; min-width: 100%; }
 
-/* ---- The "i" toggletip (ui-v1.js places its bubble) ---------------------- */
+/* ---- The "i" toggletip ----------------------------------------------------
+   The shared toggletip (parishkit/toggletip.js and toggletip.css, which
+   admin-page.html links before this sheet; UI-R-005, #2728) opens, places
+   and closes the note. These rules keep the look the converted pages had
+   before it: the "i" in the accent colour in a ring. */
 
 .toggletip { display: inline-block; vertical-align: middle; }
-.toggletip-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; margin: 0; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 700; line-height: 1; cursor: pointer; }
-.toggletip-button:hover, .toggletip-button[aria-expanded="true"] { background: var(--accent-soft); }
-.toggletip-bubble { position: fixed; inset: auto; z-index: 30; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-sm); font-weight: 400; line-height: 1.45; box-shadow: var(--shadow-pop); }
+.tip-toggle { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; margin: 0; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 700; line-height: 1; cursor: pointer; }
+.tip-toggle:hover, .tip-toggle[aria-expanded="true"] { background: var(--accent-soft); }
+.tip-note { position: fixed; inset: auto; z-index: 30; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-sm); font-weight: 400; line-height: 1.45; box-shadow: var(--shadow-pop); }
 /* The tip an unavailable control shows on hover, focus or a tap
    (admin-menu-v1.js); hidden until it is shown. */
 .admin-tip { display: none; position: fixed; z-index: 30; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }

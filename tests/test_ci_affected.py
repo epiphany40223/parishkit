@@ -777,6 +777,18 @@ def test_a_family_layer_change_runs_both_products(cached_closure):
             assert decision["compose"] is True, path
 
 
+@pytest.mark.parametrize("name", ["toggletip.js", "toggletip.css"])
+def test_the_shared_toggletip_runs_stewardships_browser_group(name, cached_closure):
+    """Stewardship's pages run the shared toggletip and keep no copy of their
+    own (#2728), so Stewardship Production depends on it: a change to its
+    script or sheet runs Stewardship's browser group, not only Sync's."""
+    path = f"src/parishkit/ui/static/parishkit/{name}"
+    assert (ROOT / path).is_file()
+    decision = affected.decide_paths([path], ROOT)
+    assert decision["stewardship"] is True
+    assert decision["browser"] is True
+
+
 def test_a_shared_component_check_change_runs_both_products(cached_closure):
     """tests/shared_ui (#2610) holds component checks both products' browser
     jobs run, so a change to any of its files, its page included, runs both.

@@ -370,6 +370,8 @@ def test_stewardship_loads_it():
         "parishkit/shell.css",
         # Stewardship opts into the collapsible menu groups (UI-R-008).
         "parishkit/nav-groups.css",
+        # The shared toggletip's sheet, for a converted page's tips (#2728).
+        "parishkit/toggletip.css",
         "stewardship/stewardship-accent.css",
         "stewardship/stewardship-admin.css",
         "stewardship/stewardship-parts.css",

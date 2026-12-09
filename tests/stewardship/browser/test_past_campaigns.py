@@ -444,7 +444,7 @@ def test_review_is_unavailable_without_a_campaign_year(page, component_origin):
 def test_the_provenance_tip_opens_from_the_keyboard(page, component_origin):
     """Each Campaign Families count explains where it was counted from."""
     page.goto(component_origin + PAGE)
-    button = page.locator("#table .toggletip-button").first
+    button = page.locator("#table .tip-toggle").first
     button.focus()
     page.keyboard.press("Enter")
     bubble = page.locator("#provenance-2026")

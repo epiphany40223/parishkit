@@ -152,7 +152,7 @@
       // the same way, and the fields are described by its bubble, never by
       // the button's "More information".
       const noteNode = scope.querySelector("[data-browser-zone-note]");
-      const note = noteNode?.querySelector(".toggletip-bubble") || noteNode;
+      const note = noteNode?.querySelector(".tip-note") || noteNode;
       const gateHint = scope.querySelector("[data-complete-hint]");
       input.value = known ? zone : "";
       scope.querySelectorAll("[data-browser-zone-name]").forEach((node) => {
@@ -10350,155 +10350,11 @@
   if (backgroundIndicator) headerPolls.push(window.setInterval(refreshBackground, 30000));
 })();
 
-// Toggletips on Admin pages: a small "i" button beside a label that shows or
-// hides one short help bubble on click, tap, Enter or Space. Never on hover:
-// touch screens have none, and hover bubbles vanish while someone is reading
-// them. The Family form uses the shared ParishKit toggletip instead (#2648).
-// Markup (components/toggletip.html renders it on the server):
-//   <span class="toggletip">
-//     <button type="button" class="toggletip-button" aria-expanded="false"
-//       aria-controls="ID" aria-label="More information"
-//       aria-describedby="LABEL-ID">i</button>
-//     <span class="toggletip-bubble" id="ID" hidden>Help text</span>
-//   </span>
-// The bubble follows its button in the document, so screen readers reach it
-// next; on screen it floats over the page beside its button and never moves
-// anything. The button's name is generic on purpose: naming it after its label
-// ("More about Phone") would make it a second match for that label's text,
-// both for voice control and for tests that find fields by label. Its
-// description (the label, when given an id) says which field it explains.
-// Document-level listeners serve every toggletip, including ones page
-// scripts add later. Only one bubble is open at a time; Escape, a click or
-// tap elsewhere or a click or tap on the bubble itself closes it. Without
-// JavaScript the bubble stays hidden and the button does nothing, so keep
-// anything essential in visible text.
+// The "i" toggletip is the family's shared script (parishkit/toggletip.js,
+// UI-R-005), which every Admin base loads beside this one (#2728); its
+// markup is components/toggletip.html. What follows here are other
+// controls'.
 (() => {
-  function close(tip, returnFocus = false) {
-    tip.classList.remove("toggletip-open");
-    tip.querySelector(".toggletip-button").setAttribute("aria-expanded", "false");
-    tip.querySelector(".toggletip-bubble").hidden = true;
-    if (returnFocus) tip.querySelector(".toggletip-button").focus();
-  }
-  function place(tip) {
-    // Put the bubble under its button, or above it when only there it
-    // fits, aligned with the button's start and kept inside the viewport
-    // (its CSS max-width already fits a phone). ui-v1.css fixes every
-    // bubble to the viewport, so it sits outside every box's flow and
-    // overflow: opening it never moves a control, grows a field or a
-    // table's .table-scroll box, or scrolls anything (#1289). Rerun on
-    // scroll and resize, since a fixed bubble does not move with its
-    // button by itself.
-    const bubble = tip.querySelector(".toggletip-bubble");
-    const anchor = tip.querySelector(".toggletip-button").getBoundingClientRect();
-    const edge = 8, gap = 6, box = bubble.getBoundingClientRect();
-    const width = document.documentElement.clientWidth;
-    const height = document.documentElement.clientHeight;
-    const start = getComputedStyle(bubble).direction === "rtl" ? anchor.right - box.width : anchor.left;
-    const below = anchor.bottom + gap, above = anchor.top - gap - box.height;
-    const fitsBelow = below + box.height <= height - edge;
-    bubble.style.left = Math.max(edge, Math.min(start, width - edge - box.width)) + "px";
-    bubble.style.top = (fitsBelow || above < edge ? below : above) + "px";
-  }
-  function scrolledOut(tip) {
-    // Whether the tip's button has left its .table-scroll box's visible
-    // area. Fixed to the viewport, the bubble would otherwise stay drawn
-    // over the page, pointing at a button the box no longer shows.
-    const box = tip.closest(".table-scroll")?.getBoundingClientRect();
-    if (!box) return false;
-    const anchor = tip.querySelector(".toggletip-button").getBoundingClientRect();
-    return anchor.right <= box.left || anchor.left >= box.right
-      || anchor.bottom <= box.top || anchor.top >= box.bottom;
-  }
-  function follow() {
-    // Keep an open bubble with its button as the page or a table's box
-    // scrolls, and as the window changes size; close it once the box
-    // scrolls its button out of view.
-    const tip = document.querySelector(".toggletip-open");
-    if (!tip) return;
-    if (scrolledOut(tip)) close(tip);
-    else place(tip);
-  }
-  document.addEventListener("scroll", follow, true);
-  window.addEventListener("resize", follow);
-  function open(tip) {
-    document.querySelectorAll(".toggletip-open").forEach((other) => close(other));
-    tip.classList.add("toggletip-open");
-    tip.querySelector(".toggletip-button").setAttribute("aria-expanded", "true");
-    tip.querySelector(".toggletip-bubble").hidden = false;
-    place(tip);
-  }
-  function inBubbleTap(event) {
-    // A click or tap on the open bubble itself closes it, as in the usual
-    // toggletip pattern (Inclusive Components): the bubble holds only plain
-    // text, and since it floats it may cover the next field or "i", so a tap
-    // on it is how someone gets to what lies underneath (#1289). A drag that
-    // selects some of its text (to copy it) keeps it open. Focus stays put:
-    // the bubble itself is not focusable. The pointer listeners below apply
-    // the same rule as a press ends (iOS sends no click for the tap); this
-    // covers a click that no press closed, such as one on its selected text.
-    return Boolean(event.target.closest?.(".toggletip-bubble"))
-      && document.getSelection().isCollapsed;
-  }
-  document.addEventListener("click", (event) => {
-    const button = event.target.closest?.(".toggletip-button");
-    const openTip = document.querySelector(".toggletip-open");
-    if (button) {
-      const tip = button.closest(".toggletip");
-      if (tip === openTip) close(tip);
-      else open(tip);
-    } else if (openTip && (!openTip.contains(event.target) || inBubbleTap(event))) {
-      close(openTip);
-    }
-  });
-  // A press outside every open tip closes them as it ends, and so does a
-  // press on an open bubble (inBubbleTap's rule) (#2706). The click
-  // listener above cannot see either on iPhone and iPad Safari: a tap on
-  // plain text, the page's background or the bubble sends no click to the
-  // document, so only taps on links and controls closed a bubble there.
-  // Pointer events reach the document for every tap, as in the shared
-  // toggletip of parishkit.ui (UI-R-005). Closing as the press ends, not as
-  // it starts, leaves the bubble open for a finger that scrolls the page or
-  // long-presses to select (the browser cancels that press, so no pointerup
-  // follows), and a drag that selects the bubble's text ends with the
-  // selection not collapsed. Only the primary pointer counts, so a second
-  // finger cannot close it, and of a mouse only its main button: a right
-  // click opens a context menu, and a middle click opens a link in a new
-  // tab, and neither sends a click. A press closed here leaves nothing open
-  // for its click, so nothing toggles twice. Focus stays where the press
-  // puts it, and the press goes on to what it is on; a press on a tip's own
-  // button is the click listener's.
-  let pressedOutside = false;
-  let pressedBubble = null;
-  function forgetPress() {
-    pressedOutside = false;
-    pressedBubble = null;
-  }
-  // A touch or pen contact reports button 0 too.
-  const counts = (event) => event.isPrimary && event.button === 0;
-  document.addEventListener("pointerdown", (event) => {
-    if (!counts(event)) return;
-    const openTips = [...document.querySelectorAll(".toggletip-open")];
-    pressedOutside = openTips.length > 0 && !openTips.some((tip) => tip.contains(event.target));
-    pressedBubble = openTips.map((tip) => tip.querySelector(".toggletip-bubble"))
-      .find((bubble) => bubble.contains(event.target)) || null;
-  }, true);
-  document.addEventListener("pointerup", (event) => {
-    if (!counts(event)) return;
-    if (pressedOutside) {
-      document.querySelectorAll(".toggletip-open").forEach((tip) => close(tip));
-    } else if (pressedBubble && !pressedBubble.hidden && pressedBubble.contains(event.target)
-        && document.getSelection().isCollapsed) {
-      close(pressedBubble.closest(".toggletip"));
-    }
-    forgetPress();
-  }, true);
-  document.addEventListener("pointercancel", (event) => {
-    if (event.isPrimary) forgetPress();
-  }, true);
-  document.addEventListener("keydown", (event) => {
-    const openTip = document.querySelector(".toggletip-open");
-    if (event.key === "Escape" && openTip) close(openTip, openTip.contains(document.activeElement));
-  });
   // A step bar segment whose step cannot open yet (stepper-steps.html,
   // #1402) is focusable but has no address. Clicking or tapping it only
   // focuses it, so its floating tooltip shows why it is unavailable: Safari
@@ -10565,7 +10421,8 @@
     root.querySelectorAll?.(".review-table .clamped").forEach((cell) => {
       const value = cell.querySelector(".value-clamp");
       const more = cell.querySelector(".cell-more");
-      if (!value || !more || more.classList.contains("toggletip-open")) return;
+      // An open Show all stays as it is (its button carries the state).
+      if (!value || !more || more.querySelector("[aria-expanded='true']")) return;
       more.classList.toggle("cell-more-unneeded", value.scrollHeight <= value.clientHeight + 1);
     });
   };

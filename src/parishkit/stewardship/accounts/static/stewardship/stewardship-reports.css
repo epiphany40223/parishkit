@@ -33,11 +33,11 @@ details.about-page > summary::-webkit-details-marker { display: none; }
 details.about-page > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
 details.about-page[open] > summary::before { transform: rotate(45deg); }
 
-/* ---- The "i" toggletip (toggletip.html; ui-v1.js opens and places it) --- */
+/* ---- The "i" toggletip (toggletip.html; the shared toggletip.js) ------- */
 
-.toggletip-button { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: italic 700 var(--text-sm) / 1 var(--font); cursor: pointer; }
-.toggletip-button:hover, .toggletip-button[aria-expanded="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
-.toggletip-bubble { position: fixed; z-index: 20; display: block; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--text-md); font-weight: 400; line-height: 1.4; white-space: normal; }
+.tip-toggle { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: italic 700 var(--text-sm) / 1 var(--font); cursor: pointer; }
+.tip-toggle:hover, .tip-toggle[aria-expanded="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
+.tip-note { position: fixed; z-index: 20; display: block; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--text-md); font-weight: 400; line-height: 1.4; white-space: normal; }
 
 /* ---- Stat tiles (stat-tiles.html; ui-conventions "Stat tiles") ---------- */
 

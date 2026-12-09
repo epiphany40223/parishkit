@@ -233,7 +233,7 @@ def test_aria_states_are_spelled_out(value, expected):
             "link-button button-small btn btn-quiet btn-sm",
         ),
         ('class="health-toggle"', "health-toggle"),
-        ('variant="link" class="toggletip-button"', "link-button toggletip-button"),
+        ('variant="link" class="tip-toggle"', "link-button tip-toggle"),
     ],
 )
 def test_the_family_classes_follow_the_classic_ones(arguments, expected):

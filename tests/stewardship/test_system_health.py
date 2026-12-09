@@ -939,8 +939,8 @@ def test_both_mail_senders_read_as_one_line_while_they_agree():
 
 
 def tip_texts(body):
-    """The text of every toggletip bubble in ``body``."""
-    return re.findall(r'class="toggletip-bubble" id="[^"]+" hidden>([^<]*)<', body)
+    """The text of every toggletip note in ``body``."""
+    return re.findall(r'class="tip-note" id="[^"]+" hidden>([^<]*)<', body)
 
 
 def test_missing_family_links_are_named_in_place_of_held_planning():

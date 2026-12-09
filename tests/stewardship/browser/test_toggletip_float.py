@@ -50,15 +50,15 @@ CASES = {
     # A setup form's field help (accounts/field_tips.py) in a .label-row. The
     # ParishSoft connection form has only the key's tip since the expected
     # organization ID field was removed (#1554).
-    "label-row": ("/setup-credential", ".label-row .toggletip-button", 1),
+    "label-row": ("/setup-credential", ".label-row .tip-toggle", 1),
     # A follow-up edit form's short fields share a .field-row (#1014):
     # Outcome and How.
-    "field-row": ("/followup-item", ".field-row .label-row .toggletip-button", 2),
+    "field-row": ("/followup-item", ".field-row .label-row .tip-toggle", 2),
     # A report table's column headings (#932): Pledged and Contributed.
-    "table-heading": ("/financial-report", "th .toggletip-button", 2),
+    "table-heading": ("/financial-report", "th .tip-toggle", 2),
     # The Family directory's filter bar (#957, #1158): at least Email
     # availability, Campaign mail can reach and Include mailing columns.
-    "filter-bar": ("/family-directory", ".filter-bar .toggletip-button:visible", 3),
+    "filter-bar": ("/family-directory", ".filter-bar .tip-toggle:visible", 3),
 }
 
 
@@ -110,7 +110,7 @@ def test_toggletip_flips_above_when_there_is_no_room_below(
         "() => { const room = document.createElement('div');"
         " room.style.height = '20rem'; document.querySelector('main').prepend(room); }"
     )
-    button = page.locator(".label-row .toggletip-button").first
+    button = page.locator(".label-row .tip-toggle").first
     tip = button.get_attribute("aria-controls")
     # End the window just under the button, leaving no room below it.
     bottom = page.evaluate(
@@ -136,7 +136,7 @@ def test_right_edge_toggletip_adds_no_sideways_scroll(page, component_origin):
     """
     page.set_viewport_size({"width": 320, "height": 900})
     page.goto(component_origin + "/system-health")
-    buttons = page.locator(".toggletip-button:visible")
+    buttons = page.locator(".tip-toggle:visible")
     assert buttons.count() >= 1
     for index in range(buttons.count()):
         button = buttons.nth(index)

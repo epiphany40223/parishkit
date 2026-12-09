@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from django.template.loader import render_to_string
+from shared_ui.toggletip import contract_problems
 
 from parishkit.stewardship.accounts.admin_dashboard import family_tiles
 from parishkit.stewardship.campaigns.domain import Money, Percentage
@@ -167,7 +168,9 @@ def test_a_long_value_is_drawn_smaller_on_its_one_line(value, fit):
 
 def test_the_include_gives_an_unknown_value_its_toggletip():
     """The dash is followed, inside the value, by a toggletip holding the
-    reason; a row without a heading takes its label."""
+    reason; a row without a heading takes its label. The shared script says
+    the reason as the tip opens, so the button is described by the tile's
+    label, never by the reason (UI-R-005, #2728)."""
     html = render(
         [tile("pledges", "Pledges", None, unknown_reason="Not added up yet.")],
         tiles_label="Headline figures",
@@ -176,10 +179,17 @@ def test_the_include_gives_an_unknown_value_its_toggletip():
     assert '<span class="stat-value">— <span class="toggletip">' in html
     assert 'aria-controls="stat-headline-figures-pledges-tip"' in html
     assert (
-        '<span class="toggletip-bubble" id="stat-headline-figures-pledges-tip" hidden>'
-        in html
+        '<span class="tip-note" id="stat-headline-figures-pledges-tip" hidden>' in html
     )
     assert "Not added up yet." in html
+    label = "stat-headline-figures-pledges-label"
+    assert f'<span class="stat-label" id="{label}">Pledges</span>' in html
+    assert html.count("aria-describedby") == 1
+    assert f'aria-describedby="{label}"' in html
+    assert contract_problems(html) == []
+    # A known value has no tip, so its label needs no id.
+    known = render([tile("pledges", "Pledges", 5)], tiles_label="Headline figures")
+    assert '<span class="stat-label">Pledges</span>' in known
 
 
 def test_no_template_draws_stat_tiles_by_hand():

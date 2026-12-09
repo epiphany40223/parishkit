@@ -20,7 +20,9 @@ Until a page is on a new base its own content keeps its look, so only the
 bases may name the family layer, the new sheets and the bridge. Both Admin
 bases stand in the family's shared shell (#2627): the converted one links
 the family's sheets, and the classic one (#2662) loads them through the
-bridge, round a classic body. Both keep the shell's markup contract.
+bridge, round a classic body. Both keep the shell's markup contract. Both
+run the family's shared toggletip script (#2728); only the converted one
+links its sheet, so a classic page's tips keep Stewardship's look.
 """
 
 import importlib.util
@@ -299,6 +301,10 @@ def test_a_classic_page_loads_the_bridge_then_its_classic_sheets():
         "/static/stewardship/admin-gate-v1.js",
     ]
     assert ("/static/parishkit/shell.js", " defer") in scripts
+    # The shared toggletip's script (#2728), as ui-v1.js no longer has one;
+    # its sheet stays out, so ui-v1.css draws a classic page's tips.
+    assert ("/static/parishkit/toggletip.js", " defer") in scripts
+    assert "toggletip.css" not in html
     assert html.index("admin-gate-v1.js") < html.index("classic-bridge.css")
     assert '<html lang="en" class="admin-document js-required">' in html
     # The page's own content stands in the one classic body, in main.
@@ -337,6 +343,7 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/parishkit/fallback-light.css",
         "/static/parishkit/shell.css",
         "/static/parishkit/nav-groups.css",
+        "/static/parishkit/toggletip.css",
         "/static/stewardship/stewardship-accent.css",
         "/static/stewardship/stewardship-admin.css",
         "/static/stewardship/stewardship-parts.css",
@@ -347,6 +354,8 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/stewardship/admin-gate-v1.js",
     ]
     assert ("/static/parishkit/shell.js", " defer") in scripts
+    # The shared toggletip (#2728), as ui-v1.js no longer has one.
+    assert ("/static/parishkit/toggletip.js", " defer") in scripts
     assert html.index("admin-gate-v1.js") < html.index("parishkit.css")
     assert html.count("<script") == len(scripts)
     assert "<style" not in html and not re.search(r"\s(style|on\w+)=", html)

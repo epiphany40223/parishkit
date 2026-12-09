@@ -1,10 +1,11 @@
 """Move long Admin field help into a click-to-open toggletip beside the label.
 
 A field whose help runs past about one line gets an "i" button beside its label
-(components/toggletip.html; behavior in ui-v1.js) that opens the full text, and
-keeps only an optional one-line hint visible under the label for what Admins
-need every time, such as a format. The input stays described by the full text
-(``aria-describedby`` also names the hidden bubble, which assistive technology
+(components/toggletip.html; behavior in the shared parishkit/toggletip.js) that
+opens the full text, and keeps only an optional one-line hint visible under the
+label for what Admins need every time, such as a format. The input stays
+described by the full text
+(``aria-describedby`` also names the hidden note, which assistive technology
 reads even while it is closed), so screen-reader users lose nothing.
 
 Fields that already use their own template keep their help visible: their
