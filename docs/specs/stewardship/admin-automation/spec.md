@@ -374,9 +374,9 @@ fake `docker` on `PATH`, covering file creation and modes, session selection,
 the preamble and input forwarding, the terminal refusal for a streamed
 file, and the `--out` file checks.
 
-The wrapper starts, stops and waits for its processes as the proposed
-[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
-asks, with the two departures below. It refuses to start (exit 2, before
+The wrapper starts, stops and waits for its processes as the
+[process-safety spec](../../process-safety/spec.md) asks, with the two
+departures below. It refuses to start (exit 2, before
 anything runs) when HUP, INT, QUIT, TERM or CHLD was ignored at its start,
 as under `nohup` or as a non-interactive script's background job, since a
 shell can neither trap nor reset such a signal: on Linux it reads them from
@@ -399,7 +399,8 @@ until #2780 retired `export fetch`.)
   the wrapper traps HUP, INT, QUIT and TERM and stops each of its jobs
   itself: it finds the job's processes by walking its tree from the job's
   `$!` with pgrep, sends TERM, waits up to 5 seconds, sends KILL to what is
-  left and waits for the job (PS-R-011, PS-R-013, PS-R-015). The watch's
+  left (saying so on standard error and in its log, PS-R-014) and waits for
+  the job (PS-R-011, PS-R-013, PS-R-015). The watch's
   docker client and the stop command still run in sessions of their own
   where `setsid -w` works ([watching progress](#watching-progress)).
 - **No time limit of its own on the run (departs from PS-R-012).** The
@@ -1393,9 +1394,9 @@ when:
   and every value the stop or the wrapper refused to signal, go to
   standard error and to the wrapper's own log (`SESSION_DIR/pk-admin.log`,
   owner-only, appended; `--log-file` or `PK_ADMIN_LOG_FILE` overrides it),
-  as PS-R-014 and PS-R-007 of the proposed
-  [process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
-  ask; a log that cannot be written changes nothing else. The watch's docker
+  as PS-R-014 and PS-R-007 of the
+  [process-safety spec](../../process-safety/spec.md) ask; a log that
+  cannot be written changes nothing else. The watch's docker
   client and the stop command run in their own sessions (`setsid -w`, where
   it works), so the terminal's SIGINT, on which `docker compose` exits at
   once, cannot cut that document or a second Ctrl-C the stop off. It then
@@ -1848,8 +1849,8 @@ retired (#2779).
   wrapper stops the writer's key reader (`head`, found by walking the
   input writer's process tree while the writer is still a running job,
   never by a PID kept in a file, which could name a process already reaped:
-  PS-R-009 and PS-R-011 of the proposed
-  [process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670);
+  PS-R-009 and PS-R-011 of the
+  [process-safety spec](../../process-safety/spec.md#signalling);
   so the wrapper needs pgrep, and without it every command but
   `exports clean` is refused with exit 2 before anything starts), keeps
   echo off, says that the command ended and that what is pasted is
@@ -2018,8 +2019,8 @@ refused. Passive checks (`record=False`, as in a preview or before
 sealing a key) never refuse for a missing `--yes`. Either refusal exits 4 with
 `confirmation_required` and changes nothing.
 
-Waits for a person have no time limit, and PS-R-012 of the proposed
-[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+Waits for a person have no time limit, and PS-R-012 of the
+[process-safety spec](../../process-safety/spec.md#limits-stopping-and-reaping)
 asks that this spec say why: the prompt's answer line, and at a terminal the
 key's paste and the reading of what is still pasted to Ctrl-D ([secret
 replacement](#secret-replacement)). They happen only when standard input is

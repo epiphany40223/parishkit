@@ -2973,7 +2973,7 @@ Production set can send nothing (see the runbook's
 [Scripted replacement and drill restore](../../../guides/stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)).
 
 `pk-restore` records one exception to PS-R-003 of the
-[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+[process-safety spec](../../process-safety/spec.md#starting-programs)
 (a signal is never set to "ignore";
 [#2671](https://github.com/epiphany40223/parishkit/issues/2671)): the `tee`
 that copies its output to the run's log starts with HUP, INT, TERM and PIPE
@@ -3344,9 +3344,9 @@ exceptions to the durable entry, which go to the process log only:
   meet the same limit and delay the refused answer again (see
   [Admin input refusals](#admin-input-refusals)).
 
-Process safety follows ParishKit's process-safety rules, proposed in
-[#2638](https://github.com/epiphany40223/parishkit/issues/2638) (the
-`PS-R-…` IDs are theirs), with three recorded exceptions
+Process safety follows ParishKit's
+[process-safety rules](../../process-safety/spec.md) (the `PS-R-…` IDs are
+theirs), with three recorded exceptions
 ([#2671](https://github.com/epiphany40223/parishkit/issues/2671)):
 
 - **Short-lived helpers are killed at once.** The helper processes
@@ -3407,7 +3407,7 @@ time, followed by the `backup_dump_failed` refusal. For now that line is
 in the process log only: a durable entry needs `backup_dump` among the
 timeout kinds the database's context check admits, which a forward
 migration adds later
-([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+([#2889](https://github.com/epiphany40223/parishkit/issues/2889)).
 Anything that limits a whole backup run, such as the scripted upgrade's
 pre-upgrade backup, must allow more than
 `backup.BACKUP_RUN_MIN_OUTER_SECONDS`, so the backup's own stop and its
@@ -3439,8 +3439,9 @@ A new write path therefore needs a forward migration that extends the list.
 
 The pre-flight tool, `tools/stewardship-preflight.py`, is a recorded
 exception to the process-safety rule that every timeout leaves a persistent
-record (PS-R-014 in ParishKit's process-safety rules, proposed in
-[#2638](https://github.com/epiphany40223/parishkit/issues/2638)). It is a
+record (PS-R-014 in ParishKit's
+[process-safety rules](../../process-safety/spec.md#limits-stopping-and-reaping)).
+It is a
 developer tool that a person runs at a terminal, not part of a deployment,
 and it keeps no log file: its record of a stopped call (what, the limit
 and the elapsed time) is its terminal output only, as its
