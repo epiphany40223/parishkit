@@ -45,12 +45,14 @@ INFORMATION_SORTING = Sorting(
     "newest",
 )
 # What each date filter says when the server refuses it at its field
-# (#1332). The page no longer has date fields (#1888), so only pk-admin's
-# --start and --end reach these; they name those options. The end's message
-# covers both its own date and its order after the start.
+# (#1332). The page has no date fields (#1888), and #2780 retired the
+# command options that set them, but a retained export's recorded filters
+# (``InformationQuery.retained``) and an old page address may still carry
+# them, so they are still checked. The end's message covers both its own
+# date and its order after the start.
 FIELD_MESSAGES = {
-    "start": _("Enter --start as a whole date, or leave it out."),
-    "end": _("Enter --end as a date no earlier than --start, or leave it out."),
+    "start": _("Enter the start date as a whole date, or leave it out."),
+    "end": _("Enter an end date no earlier than the start date, or leave it out."),
 }
 
 

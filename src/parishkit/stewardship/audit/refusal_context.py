@@ -19,8 +19,8 @@ import re
 # resolved page name such as ``admin:campaign_create``, a formset field such
 # as ``slots-0-time``, a Django error code such as ``invalid_choice``.
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_:-]{0,63}")
-# A pk-admin catalog name, such as ``export create``: the shape SQL checks
-# for every ``command`` key.
+# A pk-admin command's name, such as ``whoami``: the shape SQL checks for
+# every ``command`` key.
 COMMAND = re.compile(r"[a-z][a-z-]*( [a-z][a-z-]*){0,3}")
 COMMAND_LIMIT = 64
 # An expected or actual setting value: enum words, IANA zone names, counts,

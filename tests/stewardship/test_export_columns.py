@@ -42,7 +42,6 @@ from parishkit.stewardship.audit import log_reads
 from parishkit.stewardship.reports import (
     family_test_names,
     limitations,
-    ministry_roster_views,
     pdf_design,
     pledge_review_views,
 )
@@ -83,7 +82,6 @@ from .test_ministry_followup_exports import document as followup_requests
 from .test_participation_rendering import document as participation
 from .test_participation_rendering import summary as participation_summary
 from .test_pledge_review import pledge_row
-from .test_roster import roster_row
 from .test_timeline_exports import document as timeline
 
 # The export worker's report kinds, each with the cases below that render
@@ -423,21 +421,6 @@ def case_census_changes(monkeypatch):
     seen = pdf_capture(
         monkeypatch,
         lambda: census_pdf(result, zone, parish="P", campaign="C", as_of=SUBMITTED),
-    )
-    return headers[0], headers, sheets, seen["table"], labels
-
-
-def case_ministry_roster(monkeypatch):
-    """The roster list's file (#528)."""
-    zone = ZoneInfo("America/Chicago")
-    rows = [roster_row()]
-    headers = csv_headers(ministry_roster_views.roster_csv(rows, zone))
-    sheets, labels = xlsx_headers(ministry_roster_views.roster_xlsx(rows, zone))
-    seen = pdf_capture(
-        monkeypatch,
-        lambda: ministry_roster_views.roster_pdf(
-            rows, zone, parish="P", campaign="C", as_of=SUBMITTED
-        ),
     )
     return headers[0], headers, sheets, seen["table"], labels
 

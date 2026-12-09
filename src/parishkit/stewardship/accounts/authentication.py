@@ -779,7 +779,7 @@ def index(request):
         if landing:
             observed = review_work.observe(principal, service.store, page=True)
         else:
-            observed = observe(principal, service.store, home=True)
+            observed = observe(principal, service.store)
         if observed is None:
             return denial(status=503, retry=5)
         config, data, now = observed

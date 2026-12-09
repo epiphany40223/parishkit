@@ -141,24 +141,6 @@ def test_active_campaign_steps_and_counts(response_service, google):
     assert "Today:" not in html
 
 
-def test_status_read_leaves_the_home_only_values_out(response_service):
-    """The command line's status read computes neither the 24-hour count nor
-    the test email."""
-    harness = setup(response_service)
-    principal = actor(harness, ("administrator",), ())
-    configuration = SystemConfiguration.objects.select_related(
-        "active_configuration"
-    ).get()
-    configuration.current_campaign = harness.campaign
-    now = database_now()
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        status = summary(principal, configuration, now)
-        home = summary(principal, configuration, now, home=True)
-    assert "recent" not in status["families"] and "recent" in home["families"]
-    # An active campaign admits no test email from Home.
-    assert "test_email" not in home
-
-
 def test_campaign_families_with_a_response_leave_out_a_family_that_left(
     response_service,
 ):
@@ -184,14 +166,14 @@ def test_campaign_families_with_a_response_leave_out_a_family_that_left(
         active=False, portal_eligible=False, version=F("version") + 1
     )
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        home = summary(principal, configuration, database_now(), home=True)
+        home = summary(principal, configuration, database_now())
     families = home["families"]
     assert families["eligible_responded"] == before - 1
+    # The Family that left keeps its response.
     assert (
-        families["responded"]
-        == rows.filter(first_live_submission_id__isnull=False).count()
+        rows.filter(first_live_submission_id__isnull=False).count()
+        == families["eligible_responded"] + 1
     )
-    assert families["responded"] == families["eligible_responded"] + 1
     tile = next(t for t in home["family_tiles"] if t.key == "responded")
     assert tile.text == str(before - 1)
 
@@ -247,11 +229,10 @@ def test_home_and_go_live_count_the_rules_families_as_the_dashboard_does(
     ).get()
     configuration.current_campaign = harness.campaign
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        home = summary(principal, configuration, database_now(), home=True)
+        home = summary(principal, configuration, database_now())
         dashboard = calculate_statistics(capture_statistics(harness.campaign.pk))
     families = home["families"]
     tiles = {tile.key: tile for tile in home["family_tiles"]}
-    assert families["active"] == dashboard.active.families
     assert families["eligible"] == dashboard.active.families == 1
     assert page(harness)["active_total"] == dashboard.active.families
     assert tiles["active"].text == str(dashboard.active.families)

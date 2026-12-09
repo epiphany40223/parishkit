@@ -1412,8 +1412,8 @@ def test_open_counts_read_once_per_request_and_only_for_offered_entries(
                 | {"assignee": "any", "presence": "current"}
             )
             assert statements[0]["viewer"] == actor.identity
-            # The roster count runs its page's selection (roster_rows) only
-            # past go-live, for Administrators and Staff.
+            # The roster count runs Ministry requests' To enter by hand
+            # selection only past go-live, for Administrators and Staff.
             assert statements[0]["roster"] is (
                 role != "ministry_leader" and campaign.state != "draft"
             )

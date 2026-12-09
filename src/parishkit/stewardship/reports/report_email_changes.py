@@ -1,7 +1,7 @@
 """Pause, Resume, Delete, Skip and Unskip sends of a report email (#1786).
 
-The Report emails page's row actions and ``pk-admin report-email
-preview``/``confirm`` build the same change here (report-emails spec,
+The Report emails page's row actions build their change here
+(report-emails spec,
 "Pause and resume", "Delete a report email", "Skip and unskip sends"):
 each is an
 ordinary campaign configuration change to the report's ``report`` schedule

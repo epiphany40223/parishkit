@@ -3,9 +3,11 @@
 Since #2779, ``pages``, ``get``, ``post`` and ``help`` are the generic
 interface: ``main`` hands them to ``admin_automation``, Stewardship's
 session adapter for the shared ``parishkit.automation`` command line, which
-runs the Admin portal's own views in process. Only the session commands are
-left here; #2780 retired every per-page command, and ``sessions`` and
-``commands`` are deprecated. No new command is added.
+runs the Admin portal's own views in process. Only the session commands
+(``login start``, ``login wait``, ``logout`` and ``whoami``) are left here;
+#2780 retired every per-page command, the deprecated ``sessions`` (its page
+is Automation access) and the ``commands`` catalog. No new command is
+added.
 
 An operator, script or AI assistant on the deployment host runs Admin
 commands as the named Administrator who approved an automation session in the
@@ -23,22 +25,13 @@ Every command:
 - prints exactly one JSON document (``pk-admin/1``) to standard output, and
   writes warnings and structured logs to standard error;
 - exits with the specification's codes (0 done, 1 refused, 2 usage or
-  admission, 3 unavailable, 4 confirmation not given, 5 no usable session or
-  pairing not finished, 6 outcome unknown, 7 a watch stopped before its
-  read finished: ``watch_timeout`` at ``--timeout``, ``watch_interrupted``
-  on SIGINT).
+  admission, 3 unavailable, 5 no usable session or pairing not finished,
+  6 outcome unknown). The generic verbs add their own (4 confirmation not
+  given, 7 a watch stopped), from the shared package.
 
-With ``--watch SECONDS``, a progress read prints one document per poll
-(newline-delimited JSON, ``final`` false until the last) and stops at a
-terminal state (exit 0), at ``--timeout`` or SIGINT (exit 7, with the last
-state), when the session ends (exit 5) or on an outage (exit 3). Through the
-host wrapper, Ctrl-C ends only the client: ``docker exec`` forwards no
-signal, so the watch in the container runs on (#598).
-
-The session commands (``login start``, ``login wait``, ``logout``,
-``whoami``, ``sessions`` and ``commands``) came first (PR 2). Every
-per-page command that followed was retired by #2780 in favour of ``pk-admin
-get``/``post`` on its page. The last of them (``export create``, ``export
+The session commands came first (PR 2). Every per-page command that
+followed was retired by #2780 in favour of ``pk-admin get``/``post`` on its
+page. The last of them (``export create``, ``export
 information``, ``export ministry``, ``export exact create``, ``export
 census``, the ``report`` reads and ``history list``) offered only what no
 page does, and went with no replacement by the Administrator's decision of
@@ -65,14 +58,9 @@ PREAMBLE_TAG = "pk-admin-session/1"
 PREAMBLE_LIMIT = 256
 POLL_SECONDS = 2
 PAIRING_WAIT_SECONDS = 600
-# --watch: seconds between polls (the specification's minimum is two; at
-# most five minutes, so a poll always lands well inside the command
-# session's 60-minute idle limit), the default and maximum time a watch
-# runs (the progress page's three-hour give-up limit), and how often a
-# watch records activity on its command session.
-WATCH_MINIMUM = 2
-WATCH_MAXIMUM = 300
-WATCH_TIMEOUT = 3 * 60 * 60
+# How often a generic ``get --watch`` records activity on its command
+# session (``admin_automation.watch_wait``), so the session's 60-minute
+# idle limit holds.
 HEARTBEAT_SECONDS = 60
 
 
@@ -82,33 +70,6 @@ class UsageError(Exception):
 
 class CredentialMismatch(ConfigError):
     """A keyring this process loaded differs from the running web's (exit 2)."""
-
-
-class WatchTimeout(Exception):
-    """A ``--watch`` reached its ``--timeout`` before a terminal state (exit 7)."""
-
-    code = "watch_timeout"
-
-    def __init__(self, model):
-        """Keep the last read (None before the first), which the document shows."""
-        super().__init__("The watch stopped.")
-        self.model = model
-
-
-class WatchInterrupted(WatchTimeout):
-    """SIGINT stopped a ``--watch`` before a terminal state (exit 7).
-
-    Run in the container directly, Ctrl-C delivers it; through the host
-    wrapper it does not, since ``docker exec`` forwards no signal (#598).
-    """
-
-    code = "watch_interrupted"
-
-
-class ConfirmationRequired(Exception):
-    """The confirmation was not given at the prompt; nothing changed (exit 4)."""
-
-    code = "confirmation_required"
 
 
 class PairingNotFinished(Exception):
@@ -135,26 +96,20 @@ MESSAGES = {
     "unavailable": "A service is temporarily unavailable; nothing changed. Retry.",
     "busy": "Offline maintenance is in progress; nothing changed. Retry.",
     "internal": "An unexpected error stopped the read; retry once, then report it.",
-    "confirmation_required": "The confirmation was not given; nothing changed.",
     "session_missing": "No automation session has this secret; pair again.",
     "session_ended": "This automation session has ended; pair again.",
     "pairing_pending": "The pairing is not approved yet; run login wait again.",
     "pairing_expired": "The pairing expired before it was approved; start again.",
     "outcome_unknown": "The outcome is unknown; read the status before retrying.",
-    "partial": "The command was done in part; read the status before retrying.",
-    "watch_timeout": "The watch timed out; the last state is shown.",
-    "watch_interrupted": "The watch was stopped; the last state is shown.",
 }
 EXIT_CODES = {
     **dict.fromkeys(("denied", "invalid", "stale_version", "not_available"), 1),
     **dict.fromkeys(("usage", "configuration", "credential_mismatch"), 2),
     **dict.fromkeys(("unavailable", "busy", "internal"), 3),
-    "confirmation_required": 4,
     **dict.fromkeys(
         ("session_missing", "session_ended", "pairing_pending", "pairing_expired"), 5
     ),
-    **dict.fromkeys(("outcome_unknown", "partial"), 6),
-    **dict.fromkeys(("watch_timeout", "watch_interrupted"), 7),
+    "outcome_unknown": 6,
 }
 
 
@@ -171,10 +126,12 @@ class Preamble:
 
 @dataclass(frozen=True)
 class CommandSpec:
-    """One command's catalog entry and handler.
+    """One session command: its name, help line, handler and options.
 
     ``scope`` is the session scope it needs: ``none`` before a session exists
     (pairing), ``read_only`` for any session, ``full`` for a full-scope one.
+    ``changes_state`` says whether it may commit a change, which decides
+    how an unexpected failure is classified.
     """
 
     name: str
@@ -182,26 +139,7 @@ class CommandSpec:
     handler: object
     scope: str
     changes_state: bool
-    result_fields: tuple
-    pr: int
     options: tuple = ()
-    # A privileged command: it needs a full-scope automation session and is
-    # reported with the automation_fresh_gate event and notice. The name is
-    # historical: no sign-in age is checked any more (#1547).
-    fresh_gated: bool = False
-    prompts: bool = False
-    request_key: bool = False
-    expected_version: bool = False
-    # Whether --watch repeats this read until it reaches a terminal state.
-    watch: bool = False
-    # For a watch: the parsed argument naming the one record it follows (a
-    # UUID), logged with a watch timeout (#807); None when it follows no
-    # single record.
-    watch_subject: str | None = None
-    # The audit event a state-changing command records: by default its own
-    # admin_cmd_<area>_<verb> type; the session commands record the session
-    # events instead, and pairing records none until approval.
-    audit_event: str | None = "default"
 
 
 @dataclass
@@ -236,7 +174,7 @@ def iso(value):
 def read_preamble(stream):
     """Read exactly the first line of standard input and parse it.
 
-    Nothing after it is read here; later prompts and inputs read the same
+    Nothing after it is read here; the generic verbs' inputs read the same
     stream. A malformed line is a usage error that names no part of it.
     """
     from .accounts.automation_tokens import SECRET_PATTERN, valid_digest
@@ -634,87 +572,6 @@ def whoami(args, preamble, runtime, context):
     return document
 
 
-def sessions(args, preamble, runtime, context):
-    """List this Administrator's sessions, as Automation access orders them.
-
-    Live sessions only unless ``--include-ended``, which adds those that
-    ended in the last 30 days; ``--sort`` takes the page's own tokens
-    (``OWN_SORTING``, newest approval first by default), and an unknown
-    token is refused as invalid (#621).
-    """
-    from .accounts.automation_sessions import OWN_SORTING, database_now, own_sessions
-
-    caller = context["caller"]
-    sort = OWN_SORTING.parse({} if args.sort is None else {"sort": args.sort})
-    rows = own_sessions(
-        caller.principal.identity, database_now(), include_ended=args.include_ended
-    )
-    return {
-        "sessions": [
-            {
-                "id": str(row["id"]),
-                "label": row["label"],
-                "scope": row["scope"],
-                "approved_at": iso(row["created_at"]),
-                "expires_at": iso(row["expires_at"]),
-                "last_used_at": iso(row["last_used_at"]),
-                "live": bool(row["live"]),
-                "ended_at": iso(row["ended_at"]),
-                "end_reason": row["end_reason"],
-                "current": row["id"] == caller.automation_session_id,
-            }
-            for row in OWN_SORTING.sort_rows(rows, sort)
-        ]
-    }
-
-
-def commands(args, preamble, runtime, context):
-    """Print the machine-readable catalog of every command."""
-    return {"commands": catalog()}
-
-
-# The answer read at a prompt: one line of at most this many bytes.
-ANSWER_LIMIT = 256
-
-
-def confirm(context, summary, *, typed="yes"):
-    """Ask for the confirmation the page asks for, or take ``--yes``.
-
-    ``summary`` is the preview's lines (campaign, counts, what cannot be
-    undone), written to standard error with the question; never secrets or
-    Family data. The answer is one line read from standard input after the
-    preamble; anything but ``typed`` (``yes``, or the page's typed value such
-    as ``Production``), or end of input, raises ``ConfirmationRequired``
-    (exit 4) and nothing changes. ``--yes`` answers it, as a person typing
-    the value would. The structured log records which (``confirmation``:
-    ``prompt`` or ``yes``); the audit trail does not. Call it before the
-    action's transaction opens: no lock may be held while a person reads
-    the summary and types. Through the host
-    wrapper, a command's answer comes from a terminal only: without one its
-    input ends after the preamble and the prompt fails at once.
-    """
-    from .observability import Event, emit
-
-    stderr = context["stderr"]
-    if context["yes"]:
-        emit(Event.TASK_STARTED, confirmation="yes")
-        return
-    for line in summary:
-        print(line, file=stderr)
-    print(f"Type {typed} to continue: ", end="", file=stderr, flush=True)
-    raw = context["stdin"].readline(ANSWER_LIMIT + 1)
-    try:
-        # Only the line ending and surrounding ASCII spaces are trimmed; the
-        # value is then compared exactly.
-        answer = raw.decode("utf-8").rstrip("\r\n").strip(" ")
-    except UnicodeDecodeError:
-        answer = None
-    if len(raw) > ANSWER_LIMIT or answer != typed:
-        print("", file=stderr)
-        raise ConfirmationRequired("The confirmation was not given.")
-    emit(Event.TASK_STARTED, confirmation="prompt")
-
-
 def _pairing_options(parser):
     """Options of ``login start``; the wrapper passes the same ones."""
     parser.add_argument("--name", required=True, help="the session file's name")
@@ -724,20 +581,6 @@ def _pairing_options(parser):
     )
     parser.add_argument("--scope", required=True, choices=("read-only", "full"))
     parser.add_argument("--days", type=int, default=30, help="1 to 30 (default 30)")
-
-
-def _sessions_options(parser):
-    """Options of ``sessions``: Automation access's filter and sort (#621)."""
-    parser.add_argument(
-        "--include-ended",
-        action="store_true",
-        help="also list sessions that ended in the last 30 days",
-    )
-    parser.add_argument(
-        "--sort",
-        help="label, scope, created, expires, used or ended; "
-        "--sort=-NAME (with =) reverses it (default -created)",
-    )
 
 
 def _wait_options(parser):
@@ -758,10 +601,7 @@ COMMANDS = (
         login_start,
         "none",
         True,
-        ("user_code", "approve_url", "expires_at"),
-        2,
         options=(_pairing_options,),
-        audit_event=None,
     ),
     CommandSpec(
         "login wait",
@@ -769,10 +609,7 @@ COMMANDS = (
         login_wait,
         "none",
         True,
-        ("id", "name", "label", "principal_email", "scope", "expires_at"),
-        2,
         options=(_wait_options,),
-        audit_event=None,
     ),
     CommandSpec(
         "logout",
@@ -780,9 +617,6 @@ COMMANDS = (
         logout,
         "read_only",
         True,
-        ("ended", "end_reason"),
-        2,
-        audit_event="automation_session_ended",
     ),
     CommandSpec(
         "whoami",
@@ -790,35 +624,6 @@ COMMANDS = (
         whoami,
         "read_only",
         False,
-        (
-            "id",
-            "label",
-            "principal_email",
-            "roles",
-            "scope",
-            "expires_at",
-            "last_used_at",
-        ),
-        2,
-    ),
-    CommandSpec(
-        "sessions",
-        "List this Administrator's automation sessions.",
-        sessions,
-        "read_only",
-        False,
-        ("sessions",),
-        2,
-        options=(_sessions_options,),
-    ),
-    CommandSpec(
-        "commands",
-        "Print the machine-readable command catalog.",
-        commands,
-        "none",
-        False,
-        ("commands",),
-        2,
     ),
 )
 
@@ -875,68 +680,7 @@ def build_parser():
         )
         for add in spec.options:
             add(command)
-        if spec.prompts:
-            command.add_argument(
-                "--yes",
-                action="store_true",
-                help="answer the confirmation prompt (required with a - input)",
-            )
     return parser
-
-
-def catalog():
-    """Each command with its scope, flags, options and result fields.
-
-    Generated from the subparser tree, so a command cannot be added without
-    appearing here; a test keeps it complete.
-    """
-    parser = build_parser()
-    entries = []
-    for spec in COMMANDS:
-        command = parser
-        for word in spec.name.split(" "):
-            action = next(
-                item
-                for item in command._actions
-                if isinstance(item, argparse._SubParsersAction)
-            )
-            command = action.choices[word]
-        options = [
-            {
-                "name": max(item.option_strings, key=len),
-                "required": bool(item.required),
-                "takes_value": item.nargs != 0,
-                "choices": list(item.choices) if item.choices else None,
-            }
-            for item in command._actions
-            if item.option_strings and item.dest != "help"
-        ]
-        arguments = [
-            item.metavar or item.dest
-            for item in command._actions
-            if not item.option_strings
-            and not isinstance(item, argparse._SubParsersAction)
-        ]
-        entries.append(
-            {
-                "name": spec.name,
-                "scope": spec.scope,
-                "changes_state": spec.changes_state,
-                "fresh_gated": spec.fresh_gated,
-                "prompts": spec.prompts,
-                "request_key": spec.request_key,
-                "expected_version": spec.expected_version,
-                "audit_event": command_event_type(spec.name)
-                if spec.audit_event == "default" and spec.changes_state
-                else (None if spec.audit_event == "default" else spec.audit_event),
-                "options": options,
-                "arguments": arguments,
-                "watch": spec.watch,
-                "result_fields": list(spec.result_fields),
-                "pr": spec.pr,
-            }
-        )
-    return entries
 
 
 def command_event_type(name):
@@ -968,7 +712,7 @@ def classify(error, *, admitted_process, changed, committed=False):
     from .accounts.authority import AuthorityChanging
     from .accounts.automation_tokens import SessionUnusable
     from .accounts.limiting import LimiterUnavailable
-    from .admin_reads import NotAvailable, Unavailable
+    from .admin_changes import NotAvailable
     from .observability import _guard_refusal
     from .startup_interlock import StartupBusy
 
@@ -980,25 +724,12 @@ def classify(error, *, admitted_process, changed, committed=False):
 
     if committed and not isinstance(error, (SessionUnusable, PairingNotFinished)):
         return "outcome_unknown"
-    if isinstance(error, (WatchTimeout, ConfirmationRequired)):
-        return error.code
-    if getattr(error, "command_code", None) in COMMAND_CODES:
-        # A page's refusal a command marked with its code and reason (a
-        # delivery resolution's ``stale_version``).
-        return error.command_code
     if isinstance(error, StartupBusy):
         return "busy"
-    # A configuration change activating, or a restore under review, is as
-    # temporary as an outage: nothing was read, retry.
+    # A configuration change activating is as temporary as an outage:
+    # nothing was read, retry.
     if isinstance(
-        error,
-        (
-            LimiterUnavailable,
-            RedisError,
-            OperationalError,
-            AuthorityChanging,
-            Unavailable,
-        ),
+        error, (LimiterUnavailable, RedisError, OperationalError, AuthorityChanging)
     ):
         return "unavailable"
     if isinstance(error, DatabaseError) and not _guard_refusal(error):
@@ -1013,6 +744,9 @@ def classify(error, *, admitted_process, changed, committed=False):
         return error.code
     if isinstance(error, StaleRecordError):
         return "stale_version"
+    # An unknown campaign (``admin_changes.review_change``, which Send to the
+    # rest runs): a view that leaves it uncaught reaches here through the
+    # generic verbs' dispatch, which re-raises a view's exception.
     if isinstance(error, NotAvailable):
         return "not_available"
     # A missing row says nothing changed only for a command that cannot
@@ -1024,10 +758,6 @@ def classify(error, *, admitted_process, changed, committed=False):
     if isinstance(error, (ValueError, ConfigError)):
         return "invalid"
     return "outcome_unknown" if changed else "internal"
-
-
-# The codes a command may mark a page's refusal with (``command_code``).
-COMMAND_CODES = frozenset({"invalid", "stale_version", "not_available"})
 
 
 # The codes an unexpected error ends as. Their documents say only that much,
@@ -1156,46 +886,29 @@ def refusal_record(spec, error, code, *, actor_id=None, admitted=True):
 
     It is found as the page finds it (``web.refusal_log``), so both read
     alike in the system logs: an exit-1 refusal has the error's own closed
-    reason (``web.refusals.reason_of``), else ``unexpected_fields`` when a
-    problem names a key or id the caller sent that the command does not
-    have, else ``unclassified`` with its class name; its code, then each
-    field problem's code; and the global mode, read only after admission.
-
-    ``fields`` is an allow-list: only a ``admin_changes.FieldProblem``'s
-    server-owned ``logged`` name is recorded, never a problem's ``field``,
-    which may hold a key, an id or a sheet name the caller sent. An
-    ``unexpected`` problem is only counted (``unexpected_count``), as the
-    page counts submitted names its form does not have. An exit-2 refusal
-    has its code as its reason and nothing else. ``spec`` is None when no
-    command was chosen. See the admin-automation spec, Refusal entry.
+    reason (``web.refusals.reason_of``), else ``unclassified`` with its
+    class name; its code; and the global mode, read only after admission.
+    An exit-2 refusal has its code as its reason and nothing else. ``spec``
+    is None when no command was chosen. See the admin-automation spec,
+    Refusal entry.
     """
     from .audit.refusals import RefusalRecord
 
     command = spec.name if spec is not None else None
     if EXIT_CODES[code] == 2:
         return RefusalRecord(reason=code, command=command)
-    from .admin_changes import FieldProblem
     from .web.refusal_log import current_mode
     from .web.refusals import UserFacing, reason_of
 
-    problems = [
-        item for item in getattr(error, "fields", None) or () if isinstance(item, dict)
-    ]
-    marked = [item for item in problems if isinstance(item, FieldProblem)]
-    unexpected = sum(1 for item in marked if item.unexpected)
     # Only a shared refusal carries closed setting values, as on the page.
     shared = error if isinstance(error, UserFacing) else None
     return RefusalRecord(
-        reason=(
-            reason_of(error) or ("unexpected_fields" if unexpected else "unclassified")
-        ),
+        reason=reason_of(error) or "unclassified",
         actor_id=actor_id,
         command=command,
-        fields=tuple(item.logged for item in marked if item.logged),
-        codes=(code, *(item.get("code") for item in problems)),
+        codes=(code,),
         expected=getattr(shared, "expected", None),
         actual=getattr(shared, "actual", None),
-        unexpected_count=unexpected or None,
         mode=current_mode() if admitted else None,
         error=error,
     )
@@ -1302,9 +1015,7 @@ def run(args, *, stdin, stdout, stderr):
     with correlation() as correlation_id:
 
         def emit(result, *, final):
-            """Print one successful document; a read model prints its projection."""
-            if hasattr(result, "to_document"):
-                result = result.to_document()
+            """Print one successful document."""
             output = document(
                 spec.name,
                 correlation_id,
@@ -1315,30 +1026,11 @@ def run(args, *, stdin, stdout, stderr):
             )
             print(json.dumps(output, sort_keys=True), file=stdout, flush=True)
 
-        # "audit": only the first read of a --watch records the page's view.
-        context = {
-            "final": True,
-            "audit": True,
-            "stdin": stdin,
-            "stdout": stdout,
-            "stderr": stderr,
-            "yes": bool(getattr(args, "yes", False)),
-        }
+        context = {"final": True, "stdin": stdin, "stdout": stdout, "stderr": stderr}
         admitted_process = False
         caller = None
         try:
             preamble = read_preamble(stdin)
-            if spec.name == "commands":
-                result = commands(args, preamble, None, context)
-                print(
-                    json.dumps(
-                        document(spec.name, correlation_id, ok=True, result=result),
-                        sort_keys=True,
-                    ),
-                    file=stdout,
-                    flush=True,
-                )
-                return 0
             configuration = load_deployment(args.config)
             with ADMISSION(configuration) as runtime:
                 admitted_process = True
@@ -1348,10 +1040,7 @@ def run(args, *, stdin, stdout, stderr):
                         context["caller"] = caller
                         context["session"] = caller.automation_session
                     try:
-                        if getattr(args, "watch", None) is not None:
-                            result = watch(spec, args, preamble, runtime, context, emit)
-                        else:
-                            result = spec.handler(args, preamble, runtime, context)
+                        result = spec.handler(args, preamble, runtime, context)
                     finally:
                         if caller is not None:
                             from .accounts.automation_sessions import (
@@ -1409,82 +1098,8 @@ def run(args, *, stdin, stdout, stderr):
                 session=session_block(context.get("session")),
             )
             output["error"] = {"code": code, "message": MESSAGES[code]}
-            if code == "invalid" and getattr(error, "fields", None):
-                # The page's own messages for each field it refused.
-                output["error"]["fields"] = error.fields
-            if code in COMMAND_CODES and getattr(error, "command_reason", None):
-                # The page's closed reason code for its refusal (#1755).
-                output["error"]["reason"] = error.command_reason
-            if code in COMMAND_CODES and getattr(error, "command_message", None):
-                # The page's own words for that refusal, where they say more
-                # than the code's (a stopped send's resend, #531).
-                output["error"]["message"] = str(error.command_message)
-            if code == "outcome_unknown" and context.get("request_id"):
-                # The request the command may have recorded, fixed before it
-                # acted, so the operator can read it (its status page) or
-                # repeat with it (--request-key).
-                output["error"]["request_id"] = context["request_id"]
-            if isinstance(error, WatchTimeout) and error.model is not None:
-                # The last state read, as the specification asks.
-                output["result"] = error.model.to_document()
             print(json.dumps(output, sort_keys=True), file=stdout, flush=True)
             return EXIT_CODES[code]
-
-
-def watch(spec, args, preamble, runtime, context, emit):
-    """Repeat a passive read every ``--watch`` seconds until it is terminal.
-
-    Each poll admits the command again through its command session, so a
-    session that ended, expired or changed role stops the watch (exit 5).
-    Only the first read records the page's view event. Every document but
-    the last is printed here with ``final`` false; the caller prints the
-    last one. The database connection is closed between polls, and the
-    command session gets a heartbeat at most once a minute so its idle limit
-    holds. Past ``--timeout`` the watch logs what it waited for, the limit
-    and the elapsed time, and stops with ``watch_timeout`` (exit 7) and the
-    last state; SIGINT stops it the same way with ``watch_interrupted``.
-    """
-    from django.db import connection
-
-    from .accounts.automation_sessions import heartbeat
-    from .observability import Event
-    from .observability import emit as log
-
-    started = beat = time.monotonic()
-    model = None
-    try:
-        while True:
-            model = spec.handler(args, preamble, runtime, context)
-            context["audit"] = False
-            if model.terminal:
-                return model
-            elapsed = time.monotonic() - started
-            if elapsed >= args.timeout:
-                log(
-                    Event.TASK_TIMED_OUT,
-                    level=logging.WARNING,
-                    timeout="automation_watch",
-                    limit_seconds=int(args.timeout),
-                    elapsed_seconds=int(elapsed),
-                    # Which command, and which record, the watch followed.
-                    watched_command=spec.name,
-                    subject_id=(
-                        getattr(args, spec.watch_subject)
-                        if spec.watch_subject
-                        else None
-                    ),
-                )
-                raise WatchTimeout(model)
-            emit(model, final=False)
-            connection.close()
-            time.sleep(min(args.watch, max(0.0, args.timeout - elapsed)))
-            if time.monotonic() - beat >= HEARTBEAT_SECONDS:
-                heartbeat(context["caller"].portal_session)
-                beat = time.monotonic()
-    except KeyboardInterrupt:
-        # SIGINT ends a watch like a timeout: a final document with the last
-        # state, no traceback; the command session is still closed.
-        raise WatchInterrupted(model) from None
 
 
 def admit_session(spec, preamble, runtime, stderr, context):
@@ -1558,30 +1173,6 @@ def main(argv=None, *, stdin=None, stdout=None, stderr=None):
             raise UsageError("A command is required.")
         if args.command_name == "login wait" and not 1 <= args.timeout <= 600:
             raise UsageError("The timeout is 1 to 600 seconds.")
-        if hasattr(args, "watch"):
-            # --timeout belongs to --watch; alone it would silently do nothing.
-            if args.watch is None:
-                if args.timeout is not None:
-                    raise UsageError("--timeout needs --watch.")
-            else:
-                if args.timeout is None:
-                    args.timeout = WATCH_TIMEOUT
-                if not (
-                    WATCH_MINIMUM <= args.watch <= WATCH_MAXIMUM
-                    and 1 <= args.timeout <= WATCH_TIMEOUT
-                ):
-                    raise UsageError("The watch interval or timeout is out of range.")
-        spec = BY_NAME[args.command_name]
-        if (
-            spec.prompts
-            and not args.yes
-            and any(
-                value == "-" or (isinstance(value, list) and "-" in value)
-                for value in vars(args).values()
-            )
-        ):
-            # Standard input cannot carry both the input and the answer.
-            raise UsageError("A prompting command reading - needs --yes.")
     except UsageError as error:
         # The refusal's line comes first; its document names no command,
         # and neither does the line (#1403).

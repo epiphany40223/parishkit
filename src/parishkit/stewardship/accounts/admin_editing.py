@@ -348,9 +348,8 @@ def confirm_intent(
     """Admit one exact intent; identical retries return the original receipt.
 
     ``caller`` is the page's request or an ``AdminCaller`` (an automation
-    session's ``post``, or a remaining per-page command); ``link`` is the
-    page an expired preview sends the Administrator back to (None from a
-    per-page command). The
+    session's ``post``); ``link`` is the page an expired preview sends the
+    Administrator back to, or None for none. The
     recheck under the work transaction tests the same capability the page
     admitted with, so the two cannot diverge if the capability matrix
     changes. `attach(request, extra)` records an editor's companion rows from

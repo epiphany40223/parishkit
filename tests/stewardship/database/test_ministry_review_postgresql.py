@@ -363,14 +363,17 @@ def test_a_leader_edits_only_into_a_ministry_they_lead(response_service):
     join = withdraw_leave(harness)
     decide(harness, both, "edit", join, fields={"value": ["4"]})
     assert join.reviewed_ministry_duid == 4
-    # The roster rows list the Ministry to enter: the edited one.
-    from parishkit.stewardship.reports.ministry_roster_views import roster_rows
+    # Ministry requests' To enter by hand row names the Ministry to enter:
+    # the edited one.
+    from parishkit.stewardship.reports.ministry_contacts import current_ministry
+    from parishkit.stewardship.reports.ministry_worklist import WorklistQuery, read_rows
 
     staff = actor(harness, {"staff"}, ())
     with task_login(ServiceRole.WEB, exact=True, reconnect=True), transaction.atomic():
-        rows, _ = roster_rows(harness.campaign.pk, staff, "all")
+        rows = read_rows(harness.campaign.pk, WorklistQuery(), staff)["rows"]
     (row,) = [found for found in rows if found["id"] == str(join.pk)]
-    assert (row["ministry_duid"], row["ministry_name"]) == (4, "Choir")
+    assert row["stage"] == "to_enter_by_hand"
+    assert (current_ministry(row), row["reviewed_ministry_name"]) == (4, "Choir")
 
 
 # The rule before the reviewed Family form (#1705): forms drawn before

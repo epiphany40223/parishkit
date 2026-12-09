@@ -105,7 +105,7 @@ def _pending():
 def read_refresh_page(service):
     """What the confirmation page shows: what is pending and the latest refresh.
 
-    The page and ``pk-admin refresh status`` (ADM-11 PR 6a) both read this.
+    The page reads this.
     It returns the editable configuration too, which the page displays.
     """
     configuration = editable_configuration(service)
@@ -179,9 +179,9 @@ def _request(request, service, actor):
 def request_manual_refresh(caller, service, actor, key):
     """Record one manual full refresh command under ``key``; return its receipt.
 
-    The page's POST and ``pk-admin refresh start`` (ADM-11 PR 6a) both call
-    this. ``caller`` is the request or an ``AdminCaller``. The Administrator
-    is rechecked under the domain's work-order lock, even on a repeat.
+    The page's POST calls this. ``caller`` is the request or an
+    ``AdminCaller``. The Administrator is rechecked under the domain's
+    work-order lock, even on a repeat.
     """
     denied = []
 

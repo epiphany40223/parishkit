@@ -6,7 +6,7 @@ this adapter, as the Stewardship admin-automation spec's "Generic
 interface" and "In-process dispatch" say:
 
 - **Sessions.** Each invocation reads the wrapper's preamble, admits its
-  process exactly as the per-page commands do (``admin_cli.ADMISSION``:
+  process exactly as the session commands do (``admin_cli.ADMISSION``:
   the web profile, the web's SQL login and signing keyring), then admits
   the automation session through ``AdminCaller.from_automation``, which
   opens a command session; the command session ends at exit, after its
@@ -833,7 +833,7 @@ class StewardshipAdapter(SessionAdapter):
         )
 
     def refused(self, invocation, error, code, command):
-        """Record a refusal the command made itself, as the per-page commands do.
+        """Record a refusal the command made itself, as the session commands do.
 
         Exit 1 and 2 only (``record_command_refusal`` ignores the rest); the
         actor is the session's Administrator. It never raises.

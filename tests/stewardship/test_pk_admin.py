@@ -375,10 +375,10 @@ def test_a_dash_input_forwards_standard_input_after_the_preamble(host):
 
 
 def test_an_interactive_run_with_no_input_never_waits_on_the_terminal(host):
-    """A terminal is not forwarded to a command that does not prompt.
+    """A terminal is not forwarded to a command with no ``-`` input.
 
-    ``whoami`` does not prompt, so an interactive run with nothing typed
-    must finish at once rather than wait for end of input.
+    ``whoami`` reads nothing after the preamble, so an interactive run with
+    nothing typed must finish at once rather than wait for end of input.
     """
     host.answer({"ok": True})
     host.session()
@@ -1111,90 +1111,6 @@ def test_the_wrapper_never_traces_the_secret(host):
     assert ("a" * 43).encode() not in result.stderr
 
 
-def prompting(tmp_path):
-    """A copy of the wrapper whose PROMPTING list also names ``test act``."""
-    text = WRAPPER.read_text()
-    assert text.count('PROMPTING="') == 1
-    copy = tmp_path / "pk-admin-prompting"
-    copy.write_text(text.replace('PROMPTING="', 'PROMPTING="test_act ', 1))
-    copy.chmod(0o755)
-    return copy
-
-
-def run_at_terminal(host, wrapper, typed=None, **extra):
-    """Run ``test act`` with a terminal as standard input, typing ``typed``."""
-    controller, terminal = pty.openpty()
-    try:
-        process = subprocess.Popen(
-            [str(wrapper), "test", "act"],
-            env={**host.environment, **extra},
-            stdin=terminal,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        if typed is not None:
-            os.write(controller, typed)
-        process.communicate(timeout=20)
-    finally:
-        os.close(terminal)
-        os.close(controller)
-    return process.returncode
-
-
-def test_a_prompting_command_gets_one_typed_answer_line(host, tmp_path):
-    """From a terminal: the preamble, then exactly the line typed, then EOF."""
-    host.answer({"ok": True})
-    host.session()
-    assert run_at_terminal(host, prompting(tmp_path), b"yes\nmore\n") == 0
-    preamble = f"pk-admin-session/1 {'a' * 43} {host_digest()}\n".encode()
-    assert host.stdin() == preamble + b"yes\n"
-
-
-def test_the_wrapper_never_waits_for_an_answer_no_longer_needed(host, tmp_path):
-    """A command that ends before its prompt: the wrapper ends too, untyped."""
-    host.answer({"ok": False, "error": {"code": "denied"}}, status=1)
-    host.session()
-    assert run_at_terminal(host, prompting(tmp_path), FAKE_DOCKER_LINES="1") == 1
-    preamble = f"pk-admin-session/1 {'a' * 43} {host_digest()}\n".encode()
-    assert host.stdin() == preamble
-
-
-# Prompting commands that accept only --yes, by catalog name, so the wrapper
-# never forwards a terminal's answer to them. The last, ``config request
-# cancel`` (#944), was retired in favour of pk-admin post (#2780).
-YES_ONLY = frozenset()
-
-
-def test_the_prompting_list_names_every_prompting_command():
-    """PROMPTING is the catalog's prompting commands, less the --yes-only ones.
-
-    Each entry is the command's full name joined by ``_``; the wrapper matches
-    the first two or three words, so a prompting command missing from the
-    list could never be answered at a terminal, and a read command sharing
-    only its first word is not mistaken for it. #2780 retired the last
-    prompting commands, so the list is empty.
-    """
-    from parishkit.stewardship import admin_cli
-
-    [listed] = re.findall(r'^PROMPTING="([^"]*)"$', WRAPPER.read_text(), re.M)
-    prompting = {
-        "_".join(spec.name.split())
-        for spec in admin_cli.COMMANDS
-        if spec.prompts and spec.name not in YES_ONLY
-    }
-    assert set(listed.split()) == prompting == set()
-    # The privileged exports and Past campaigns' Apply and Remove went with
-    # #2780: their pages' forms need --yes.
-    assert "history_confirm" not in prompting
-    assert "export_financial" not in prompting
-    # Retired in favour of pk-admin post (#2780): never listed again.
-    assert "files_delete" not in prompting and "system_backup-now" not in prompting
-    assert "portal_maintenance_set" not in prompting
-    # The census, follow-up, worklist and Pledges commands went with #2780.
-    assert "census_resolve" not in prompting and "followup_bulk" not in prompting
-    assert "portal_maintenance" not in prompting
-
-
 # The export directory: where a relative --out FILE goes, and what the
 # retired ``export fetch`` (#2780) wrote, which ``exports clean`` deletes.
 EXPORT_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
@@ -1243,10 +1159,11 @@ def test_an_export_directory_that_cannot_be_printed_is_refused(host, tmp_path, n
     assert not directory.exists()
 
 
-def test_an_interrupted_prompt_leaves_no_writer_at_the_terminal(host, tmp_path):
-    """Ctrl-C while a command waits at its prompt: the wrapper stops its input
-    writer by name, so nothing is left reading the terminal (and swallowing
-    the next line typed) even where pgrep cannot walk the process tree."""
+def test_an_interrupted_input_leaves_no_writer_at_the_terminal(host, tmp_path):
+    """Ctrl-C while a command waits for a ``FIELD=-`` value typed at the
+    terminal: the wrapper stops its input writer by name, so nothing is left
+    reading the terminal (and swallowing the next line typed) even where
+    pgrep cannot walk the process tree."""
     import signal
     import time
 
@@ -1256,8 +1173,8 @@ def test_an_interrupted_prompt_leaves_no_writer_at_the_terminal(host, tmp_path):
     pgrep = tmp_path / "bin" / "pgrep"
     pgrep.write_text("#!/bin/sh\nexit 1\n")
     pgrep.chmod(0o755)
-    # A command that reads the preamble, marks that it now waits at its
-    # prompt, then waits for the answer line: the test interrupts only once
+    # A command that reads the preamble, marks that it now waits for its
+    # input, then waits for the typed line: the test interrupts only once
     # that mark exists, never after a guessed delay (#2077).
     ready = tmp_path / "docker" / "ready"
     (tmp_path / "bin" / "docker").write_text(
@@ -1268,7 +1185,7 @@ def test_an_interrupted_prompt_leaves_no_writer_at_the_terminal(host, tmp_path):
     controller, terminal = pty.openpty()
     try:
         process = subprocess.Popen(
-            [str(prompting(tmp_path)), "test", "act"],
+            [str(WRAPPER), "post", "p", "--form", "f", "note=-"],
             env={**host.environment, "FAKE_DOCKER_READY": str(ready)},
             stdin=terminal,
             stdout=subprocess.PIPE,
@@ -1277,10 +1194,10 @@ def test_an_interrupted_prompt_leaves_no_writer_at_the_terminal(host, tmp_path):
         )
         deadline = time.monotonic() + 20
         while not ready.exists():
-            assert time.monotonic() < deadline, "the command never reached its prompt"
+            assert time.monotonic() < deadline, "the command never read its preamble"
             if process.poll() is not None:
                 errors = process.communicate()[1]
-                pytest.fail(f"the wrapper ended before the prompt: {errors!r}")
+                pytest.fail(f"the wrapper ended before its input: {errors!r}")
             time.sleep(0.05)
         os.killpg(process.pid, signal.SIGINT)
         _, errors = process.communicate(timeout=20)
@@ -2031,7 +1948,8 @@ def test_the_header_documents_the_generic_interface():
         "post PAGE --form ID [--arg ARG=VALUE ...]",
         "[FIELD=VALUE ...] [FIELD=@PATH ...] [--secret FIELD=PATH|-]",
         "post --from FILE --form ID",
-        "deprecated and removed by #2780",
+        "pk-admin [--session NAME] whoami",
+        "#2780\n#       retired every per-page command",
     ):
         assert text in header, text
 
