@@ -718,3 +718,17 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
             ],
         },
     }
+    # The parish-wide line's read model totals both, with the breakdown.
+    from parishkit.stewardship.reports.money import MoneyAmount
+    from parishkit.stewardship.reports.unattributed_giving import (
+        read_unattributed_giving,
+    )
+
+    start = day.replace(month=1, day=1)
+    totals = read_unattributed_giving(
+        GivingPeriod(start, start.replace(month=12, day=31), (9,))
+    )
+    assert totals.contribution.overall.total == MoneyAmount(12025)
+    assert totals.contribution.overall.unlisted == MoneyAmount(10025)
+    assert totals.contribution.overall.anonymous == MoneyAmount(2000)
+    assert totals.pledge.overall.record_count == 0

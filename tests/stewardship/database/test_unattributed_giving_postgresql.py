@@ -1,18 +1,23 @@
 """Giving no current Family holds, stored with each snapshot (#2922, 0223).
 
-The ``unattributed`` collection is staged, validated and promoted like the
-Family pledges and contributions; its SQL guards, its relationship check and
-the frozen file's DO block are checked here. Compaction and setup disposal
-reach it through ``ENTITY_MODELS`` and are covered by their own suites.
+The ``unattributed`` collection is staged, validated, promoted and read back
+like the Family pledges and contributions; its SQL guards, its relationship
+check, the read model's totals and refusals, and the frozen file's DO block
+are checked here. Compaction and setup disposal reach it through
+``ENTITY_MODELS`` and are covered by their own suites.
 """
 
 import re
+from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
 
+from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports.money import MoneyAmount
+from parishkit.stewardship.reports.unattributed_giving import read_unattributed_giving
 from parishkit.stewardship.source.canonical import (
     InvalidSourcePayload,
     canonical_payload,
@@ -23,8 +28,10 @@ from parishkit.stewardship.source.version_models import (
     SnapshotUnattributed,
     SourceUnattributed,
 )
+from parishkit.stewardship.source.windows import GivingPeriod
 
 from .source_builders import source_corpus
+from .test_background_grants_postgresql import task_login
 from .test_source_snapshots_postgresql import (  # noqa: F401
     prepared,
     publish,
@@ -37,6 +44,7 @@ ROOT = Path(__file__).resolve().parents[3]
 MIGRATIONS = ROOT / "src/parishkit/stewardship/schema/migrations"
 FROZEN = MIGRATIONS / "0223_unattributed_giving.sql"
 EARLIER_EVIDENCE = FROZEN.with_name("0044_corpus_evidence_from_snapshot.sql")
+PERIOD = GivingPeriod(date(2026, 1, 1), date(2026, 12, 31), (4,))
 
 
 def gift(amount, *, kind="contribution", reason="anonymous", day="2026-03-01"):
@@ -58,18 +66,36 @@ def corpus_with(**records):
 
 
 def test_unattributed_giving_is_staged_promoted_and_read_back():
-    """It promotes with the snapshot, counted and digested with the rest."""
+    """It promotes with the snapshot, counted and digested with the rest,
+    and the read model totals it per kind and reason."""
     corpus = corpus_with(
         **{
             "contribution:7": gift("10.00"),
             "contribution:8": gift("2.50", reason="unlisted"),
             "pledge:9": gift("120.00", kind="pledge", day="2026-01-01"),
+            "contribution:10": gift("99.00", day="2025-12-31"),
         }
     )
     snapshot, claim = prepared(corpus)
-    assert snapshot.counts["unattributed"] == 3
+    assert snapshot.counts["unattributed"] == 4
+    # Not truth until it promotes.
+    assert read_unattributed_giving(PERIOD) is None
     publish(snapshot, claim)
     assert reconstruct_snapshot()["unattributed"] == corpus["unattributed"]
+    totals = read_unattributed_giving(PERIOD)
+    assert totals.snapshot_id == snapshot.pk
+    contributions = totals.contribution.overall
+    assert contributions.total == MoneyAmount(1250)
+    assert contributions.anonymous == MoneyAmount(1000)
+    assert contributions.unlisted == MoneyAmount(250)
+    assert totals.contribution.funds["4"].record_count == 2
+    assert totals.pledge.overall.total == MoneyAmount(12000)
+    # The same snapshot by id, and the contribution period cut at a date.
+    cut = read_unattributed_giving(
+        PERIOD, through=date(2026, 2, 1), snapshot_id=snapshot.pk
+    )
+    assert cut.contribution.overall.record_count == 0
+    assert cut.pledge.overall.record_count == 1
 
 
 def test_an_unchanged_record_reuses_its_payload_version():
@@ -88,6 +114,49 @@ def test_a_record_naming_a_fund_outside_the_snapshot_is_refused():
     corpus = corpus_with(**{"contribution:7": {**gift("1.00"), "fund_key": "5"}})
     with pytest.raises(InvalidSourcePayload, match="unresolved relationship"):
         prepared(corpus)
+
+
+def test_the_read_model_is_unavailable_without_a_whole_current_collection():
+    """No snapshot, one recorded before the collection existed, or one
+    missing a record reads as unavailable, never zero."""
+    assert read_unattributed_giving(PERIOD) is None
+    snapshot, claim = prepared()
+    publish(snapshot, claim)
+    assert read_unattributed_giving(PERIOD).contribution.overall.total == (
+        MoneyAmount(1000)
+    )
+    with transaction.atomic(), connection.cursor() as cursor:
+        # Superuser test edits, with the guards off: a snapshot promoted
+        # before migration 0223 has no unattributed count.
+        cursor.execute("SET LOCAL session_replication_role = replica")
+        cursor.execute(
+            "UPDATE stewardship_source_snapshot SET counts=counts-'unattributed' "
+            "WHERE id=%s",
+            [snapshot.pk],
+        )
+        assert read_unattributed_giving(PERIOD) is None
+        transaction.set_rollback(True)
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL session_replication_role = replica")
+        cursor.execute(
+            "DELETE FROM stewardship_snapshot_unattributed WHERE snapshot_id=%s",
+            [snapshot.pk],
+        )
+        assert read_unattributed_giving(PERIOD) is None
+        transaction.set_rollback(True)
+    assert read_unattributed_giving(PERIOD, snapshot_id=uuid4()) is None
+
+
+def test_the_web_login_reads_the_totals():
+    """Web holds SELECT on both tables and the snapshot columns it needs."""
+    snapshot, claim = prepared()
+    publish(snapshot, claim)
+    with (
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+        transaction.atomic(),
+    ):
+        totals = read_unattributed_giving(PERIOD)
+    assert totals.contribution.overall.anonymous == MoneyAmount(1000)
 
 
 def insert_payload(cursor, payload, **columns):
