@@ -440,11 +440,6 @@ exceptions until they are fixed, not compliance.
   that may run on a developer's machine are every other test file that does
   not carry the `container_only` marker: a marked file missing from the
   list, or one the gate cannot read, is left out, never run. Known gaps:
-  - The backup's `pg_dump` timeout is recorded in the process log only, not
-    yet as a durable entry (PS-R-014): that needs its timeout kind admitted
-    by the database's context check, which is a forward migration
-    ([observability and health](../stewardship/operations/spec.md#observability-and-health);
-    [#2889](https://github.com/epiphany40223/parishkit/issues/2889)).
   - The release-evidence tool,
     [`tools/stewardship-ops/release_evidence.py`](../../../tools/stewardship-ops/release_evidence.py),
     empties its signal mask, catches HUP, INT and TERM and sets CHLD to its

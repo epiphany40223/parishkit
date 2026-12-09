@@ -310,6 +310,39 @@ def test_rows_show_only_reviewed_fields_with_short_scalar_values():
     assert record["details"] == [] and record["campaign_id"] is not None
 
 
+def test_a_backup_dump_timeout_shows_what_its_limit_and_how_long_it_ran():
+    """The backup's pg_dump stop reads in System logs as recorded (#2889)."""
+    row = operational_row(
+        {
+            "id": uuid4(),
+            "created_at": NOW,
+            "level": "WARNING",
+            "event": "task_timed_out",
+            "schema": "timeout",
+            "actor_id": None,
+            "correlation_id": uuid4(),
+            "context": {
+                "what": "backup_dump",
+                "limit_seconds": 7200,
+                "elapsed_seconds": 7215,
+            },
+        }
+    )
+    assert row["details"] == [
+        ("elapsed_seconds", "7215"),
+        ("limit_seconds", "7200"),
+        ("what", "backup_dump"),
+    ]
+    assert [str(label) for label, _ in row["detail_rows"]] == [
+        "Elapsed seconds",
+        "Limit seconds",
+        "What",
+    ]
+    assert "time limit" in str(row["description"])
+    # The fields list it, so it is not a serious entry "without detail".
+    assert row["summary"] is None
+
+
 def test_merge_orders_the_union_by_time_then_identifier_in_both_directions():
     """Each source's first rows merge into exactly the union's first rows."""
     low, high = UUID(int=1), UUID(int=2)

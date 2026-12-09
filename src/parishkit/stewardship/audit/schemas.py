@@ -968,6 +968,9 @@ TIMEOUT_KINDS = frozenset(
         # The go-live public web address check's DNS helper killed at its
         # five-second limit (#2671 H2; origin_check, frozen migration 0219).
         "origin_check",
+        # The backup's pg_dump stopped at its time limit (#2889, #2671 H6;
+        # backup.DUMP_SECONDS, frozen migration 0221).
+        "backup_dump",
     }
 )
 # The helper processes a deadline can kill (#293), by their entry point;

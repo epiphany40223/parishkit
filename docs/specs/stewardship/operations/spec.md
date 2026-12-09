@@ -3401,13 +3401,18 @@ it as `compare-log.jsonl`.
 
 The backup stops `pg_dump` at two hours (`backup.DUMP_SECONDS`) the same
 way: TERM, the ten-second grace, KILL and a reap of at most five seconds.
-`pg_dump`'s standard input is `/dev/null`. The stop is logged as a
-`task_timed_out` line naming `backup_dump`, the limit and the elapsed
-time, followed by the `backup_dump_failed` refusal. For now that line is
-in the process log only: a durable entry needs `backup_dump` among the
-timeout kinds the database's context check admits, which a forward
-migration adds later
-([#2889](https://github.com/epiphany40223/parishkit/issues/2889)).
+`pg_dump`'s standard input is `/dev/null`. The stop is recorded as a
+`task_timed_out` WARNING naming `backup_dump`, the limit and the elapsed
+time, followed by the `backup_dump_failed` refusal. The record goes to the
+process log and, as a durable entry System logs shows, to the operational
+log, written under the backup login, which may append timeout entries
+(frozen migration 0221 admits `backup_dump` in the timeout context;
+[#2889](https://github.com/epiphany40223/parishkit/issues/2889)). The
+durable write is best effort, like every timeout entry: on a database
+without 0221 (a scheduled backup while a users swap is pending, or a
+pre-upgrade backup before `migrate`) or one that cannot be reached, the
+process log says the write failed, and the refusal and the non-zero exit
+follow unchanged.
 Anything that limits a whole backup run, such as the scripted upgrade's
 pre-upgrade backup, must allow more than
 `backup.BACKUP_RUN_MIN_OUTER_SECONDS`, so the backup's own stop and its
