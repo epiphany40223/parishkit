@@ -1,5 +1,5 @@
 {% load i18n stewardship %}
-{% comment %}Header status indicators; the sidebar is admin-navigation.html.{% endcomment %}
+{% comment %}Status indicators, at the top of a classic page in the shell (admin-base.html, #2662); the sidebar is admin-shell.html.{% endcomment %}
 {% if admin_chrome.background %}
 <a href="{% url 'admin:background' %}" data-background-indicator data-background-url="{% url 'admin:background_counts' %}"><span>{% translate "Background work:" %} <span data-background-total>{{ admin_chrome.background.total|number }}</span> ({% translate "running:" %} <span data-background-running>{{ admin_chrome.background.running|number }}</span>)</span>{% translate "Background work: unavailable" as background_unavailable %}{% translate "Open the list to retry." as background_retry %}<span class="pill-size" aria-hidden="true">{{ background_unavailable }}</span><span data-background-unavailable title="{{ background_unavailable }}. {{ background_retry }}" hidden>{{ background_unavailable }}<span class="visually-hidden">{{ background_retry }}</span></span></a>
 {% endif %}

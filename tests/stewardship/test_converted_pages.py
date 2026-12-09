@@ -9,10 +9,11 @@ No test sees an earlier version of the list, so "only grows" is a review
 rule: a change that removes a page or lowers ``COUNT`` is refused in review.
 The tests only hold the list to the pages that are on a new base.
 
-Until a page is on a new base nothing it loads changes, so only the bases may
-name the family layer and the new sheets, and nothing loads the bridge. The
-Admin base stands in the family's shared shell (#2627) and keeps its markup
-contract.
+Until a page is on a new base its own content keeps its look, so only the
+bases may name the family layer, the new sheets and the bridge. Both Admin
+bases stand in the family's shared shell (#2627): the converted one links
+the family's sheets, and the classic one (#2662) loads them through the
+bridge, round a classic body. Both keep the shell's markup contract.
 """
 
 import importlib.util
@@ -31,6 +32,7 @@ from parishkit.stewardship.settings import base as settings
 from .test_button_guard import ALL_TEMPLATES, TEMPLATES
 
 NEW_BASES = {"admin-page.html", "family-base.html"}
+ADMIN_BASES = {"admin-base.html", "admin-page.html", "admin-shell.html"}
 # The Family and public pages that work without JavaScript (#2633, F1).
 CONVERTED = (
     "family-login.html",
@@ -97,38 +99,74 @@ def test_the_scan_follows_a_chain_of_bases():
     }
     assert on_new_base(tree) == {"a.html", "b.html"}
     real = parents()
-    assert real["admin-base.html"] == {"base.html"} and len(real) > 80
+    assert "admin-base.html" not in real and real["family.html"] == {"base.html"}
+    assert len(real) > 80
 
 
 @pytest.mark.parametrize("name", ALL_TEMPLATES)
 def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
-    """No classic page gains a stylesheet or the shell; no page the bridge.
-    A converted page may name the family's icon sprite (#2633)."""
+    """No classic page gains a stylesheet; only the classic Admin base loads
+    the bridge, and only the Admin bases the shell. A converted page may name
+    the family's icon sprite (#2633)."""
     text = source(name)
-    assert "classic-bridge" not in text
+    if name != "admin-base.html":
+        assert "classic-bridge" not in text
     if name in CONVERTED:
         text = text.replace("{% static 'parishkit/icons.svg' %}", "")
-    # The shared shell (#2627) is loaded by the Admin base alone, and
+    if name == "admin-shell.html":
+        # The sidebar loads the shared menu groups' script (UI-R-008, #2685).
+        text = text.replace("{% static 'parishkit/nav-groups.js' %}", "")
+    # The shared shell (#2627) is loaded by the Admin bases alone, and
     # Stewardship's own copy of its drawer is gone.
     assert "admin-shell.js" not in text
-    if name != "admin-page.html":
+    if name not in ADMIN_BASES:
         assert "parishkit/shell." not in text
-    if name not in NEW_BASES:
+        assert "admin-shell.html" not in text
+    if name not in NEW_BASES | {"admin-base.html"}:
         for asset in ("parishkit/", "stewardship-accent", "stewardship-admin"):
             if name != "admin-shell.html" or not asset.startswith("parishkit"):
                 assert asset not in text, asset
-        assert "admin-shell.html" not in text
 
 
-def test_a_classic_page_loads_what_it_did():
-    """base.html's stylesheets and the classic gate, in their order."""
+def test_a_family_page_loads_what_it_did():
+    """base.html, now the Family and public pages' alone, loads the classic
+    sheet and scripts and no Admin gate."""
     links = re.findall(r"{% static '([^']+)' %}", source("base.html"))
     assert links == [
         "stewardship/ui-v1.css",
         "stewardship/date-format-v1.js",
         "stewardship/ui-v1.js",
-        "stewardship/stepper-v1.css",
     ]
+
+
+CLASSIC_PAGE = (
+    "{% extends 'stewardship/admin-base.html' %}"
+    '{% block head %}<link rel="stylesheet" href="/static/stewardship/page.css">'
+    "{% endblock %}{% block content %}<h1>Test page</h1>{% endblock %}"
+)
+
+
+def test_a_classic_page_loads_the_bridge_then_its_classic_sheets():
+    """The bridge first (it imports the family layer, the shell and
+    Stewardship's sheets in layers), then ui-v1.css and the page's own
+    sheets, unlayered; the gate script before both, the rest deferred."""
+    html = engines["django"].from_string(CLASSIC_PAGE).render({})
+    assert re.findall(r'<link rel="stylesheet" href="([^"]+)">', html) == [
+        "/static/stewardship/classic-bridge.css",
+        "/static/stewardship/ui-v1.css",
+        "/static/stewardship/page.css",
+    ]
+    scripts = re.findall(r'<script src="([^"]+)"( defer)?></script>', html)
+    assert [src for src, defer in scripts if not defer] == [
+        "/static/stewardship/admin-gate-v1.js",
+    ]
+    assert ("/static/parishkit/shell.js", " defer") in scripts
+    assert html.index("admin-gate-v1.js") < html.index("classic-bridge.css")
+    assert '<html lang="en" class="admin-document js-required">' in html
+    # The page's own content stands in the one classic body, in main.
+    body = html.split('<div class="classic-body">')[1]
+    assert html.index('id="main"') < html.index('<div class="classic-body">')
+    assert body.index("<h1>Test page</h1>") < body.index('<div class="page-foot">')
 
 
 def test_the_shared_app_is_installed_for_its_static_files_only():
@@ -160,6 +198,7 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/parishkit/parishkit.css",
         "/static/parishkit/fallback-light.css",
         "/static/parishkit/shell.css",
+        "/static/parishkit/nav-groups.css",
         "/static/stewardship/stewardship-accent.css",
         "/static/stewardship/stewardship-admin.css",
     ]
@@ -176,9 +215,10 @@ def test_the_base_links_the_family_layer_before_the_products():
     assert "data-theme" not in html and "ui-v1.css" not in html
 
 
-def test_signed_out_the_base_draws_no_sidebar():
+@pytest.mark.parametrize("page", [PAGE, CLASSIC_PAGE], ids=["converted", "classic"])
+def test_signed_out_the_base_draws_no_sidebar(page):
     """Without the Admin chrome there is one column and the JavaScript panel."""
-    html = engines["django"].from_string(PAGE).render({})
+    html = engines["django"].from_string(page).render({})
     assert 'class="shell shell-bare"' in html and 'id="sidebar"' not in html
     assert "The Admin portal needs JavaScript." in html
 
@@ -220,7 +260,8 @@ def test_the_shell_draws_each_kind_of_entry():
     assert '<span class="account-name">morgan</span>' in html
 
 
-def test_the_page_keeps_the_shared_shells_markup_contract():
+@pytest.mark.parametrize("page", [PAGE, CLASSIC_PAGE], ids=["converted", "classic"])
+def test_the_page_keeps_the_shared_shells_markup_contract(page):
     """The hooks the shared shell.js reads (UI conventions, "The shell";
     #2627): one data-shell; the skip link, .pk-skip-link, before it and
     leading to main; one menu button whose aria-controls names the sidebar.
@@ -229,15 +270,15 @@ def test_the_page_keeps_the_shared_shells_markup_contract():
     chrome = {"home_url": "/admin/", "sections": []} | dict.fromkeys(
         ("server_now", "idle_deadline", "absolute_deadline"), now
     )
-    html = engines["django"].from_string(PAGE).render({"admin_chrome": chrome})
+    html = engines["django"].from_string(page).render({"admin_chrome": chrome})
     # The shared checker (one copy for every product; tests/shared_ui).
     assert contract_problems(html) == []
     # Stewardship's own: one skip link, to main; the menu button names the
-    # sidebar; no element keeps the old .skip class.
+    # sidebar; no element keeps the old .skip or classic .skip-link class.
     elements = Elements(html).found
     skips = [attrs for _, attrs in elements if "data-skip-link" in attrs]
     assert [attrs["href"] for attrs in skips] == ["#main"]
     (toggle,) = [attrs for _, attrs in elements if "data-nav-toggle" in attrs]
     assert toggle["aria-controls"] == "sidebar"
     classes = {name for _, attrs in elements for name in attrs.get("class", "").split()}
-    assert "skip" not in classes
+    assert not classes & {"skip", "skip-link"}

@@ -102,6 +102,14 @@ def test_toggletip_flips_above_when_there_is_no_room_below(
     """A button near the window's bottom opens its bubble above it."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + "/setup-credential")
+    # Room above the button for the key's tall bubble: in the shell (#2662)
+    # a wide window has no header over the page, and the form starts too
+    # near the top for it. Its height is set from script: the page's CSP
+    # refuses inline style attributes.
+    page.evaluate(
+        "() => { const room = document.createElement('div');"
+        " room.style.height = '20rem'; document.querySelector('main').prepend(room); }"
+    )
     button = page.locator(".label-row .toggletip-button").first
     tip = button.get_attribute("aria-controls")
     # End the window just under the button, leaving no room below it.

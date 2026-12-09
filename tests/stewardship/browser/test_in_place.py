@@ -132,7 +132,8 @@ def test_successful_swap_keeps_a_summary_drawn_outside_the_regions(
     (outside every region) stays through a successful in-place save: only a
     refusal replaces it."""
     page.goto(component_origin + FORM + "?error=1")
-    outside = page.locator("main > [data-error-summary]")
+    # The top of the page's own content: the classic body (#2662).
+    outside = page.locator("main .classic-body > [data-error-summary]")
     visible(outside)
     page.locator("#save").click()
     has_text(page.locator("#saved-count"), "Saved 1 times")

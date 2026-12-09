@@ -96,16 +96,22 @@ def test_family_templates_are_not_gated():
     assert {name: pages[name] for name in SHARED_PAGES} == dict.fromkeys(
         SHARED_PAGES, SHARED_BASE
     )
-    # Only the gated base and the full pages wrap the root <html> element, and
-    # the converted pages' bases: the Admin one (#2615), which gates on the
-    # family's own JavaScript panel (test_converted_pages.py), and the
-    # Family one (#2633), which needs no script.
+    # Only the bases wrap the root <html> element: the gated Admin base, the
+    # Family base before conversion, the converted pages' Admin base (#2615),
+    # which gates on the family's own JavaScript panel
+    # (test_converted_pages.py), and the converted Family base (#2633), which
+    # needs no script.
     roots = {
         path.name
         for path in TEMPLATES.rglob("*.html")
         if "<html" in path.read_text(encoding="utf-8")
     }
-    assert roots == {"base.html", "admin-page.html", "family-base.html"}
+    assert roots == {
+        "base.html",
+        "admin-base.html",
+        "admin-page.html",
+        "family-base.html",
+    }
     assert "js-required" not in (TEMPLATES / "base.html").read_text()
     assert "js-required" not in (TEMPLATES / "family-base.html").read_text()
 
@@ -116,7 +122,7 @@ def _gated(html):
         '<html lang="en" class="admin-document js-required">' in html,
         '<script src="/static/stewardship/admin-gate-v1.js"></script>' in html,
         # hidden keeps the panel out of a page whose stylesheet failed.
-        '<div class="js-required-panel" hidden>' in html,
+        '<div class="js-required-panel classic-body" hidden>' in html,
         *(part in html for part in PANEL),
     )
     assert all(parts) or not any(parts), parts
@@ -158,7 +164,7 @@ def test_rendered_admin_page_is_gated_and_family_page_is_not():
     assert html.count("<h1") == 1
     head, body = html.split("<body", 1)
     assert "admin-gate-v1.js" in head and "admin-gate-v1.js" not in body
-    assert body.index("js-required-panel") < body.index('class="site-header"')
+    assert body.index("js-required-panel") < body.index('class="shell')
     # The content security policy forbids inline script and style.
     assert not re.search(r"<script(?![^>]*\bsrc=)", html)
     assert "style=" not in html
@@ -177,6 +183,12 @@ def test_gate_script_and_stylesheet_rules():
     # !important outranks the stylesheet's [hidden] rule while the class is on.
     assert "[hidden] { display: none !important; }" in css
     assert "html.js-required .js-required-panel { display: block !important;" in css
+    # The family layer's [hidden] rule is layered !important, which beats any
+    # unlayered one, so the bridge shows the panel from an earlier layer
+    # (#2662).
+    bridge = (STATIC / "classic-bridge.css").read_text(encoding="utf-8")
+    first = bridge.split("@layer classic-first {")[1].split("\n}")[0]
+    assert "html.js-required .js-required-panel { display: block !important; }" in first
 
 
 def test_gate_script_stays_small():

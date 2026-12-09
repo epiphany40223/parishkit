@@ -363,7 +363,13 @@ CONFIRM = {
 
 MARKUP = Markup(
     form_id_field="action",
-    menu_class="admin-sidebar",
+    # The shared shell's sidebar menu (admin-shell.html, #2662): its groups
+    # are headed lists, not <details>.
+    menu_class="nav",
+    menu_group_class="nav-group",
+    # The shell's page foot, inside main, holds the site footer's links to
+    # the public information pages: the site's, not the page's.
+    chrome_class="page-foot",
     unavailable_class="disabled-control",
     prerequisite_attributes=frozenset({"data-missing-hint"}),
     show_when_attribute="data-show-when",

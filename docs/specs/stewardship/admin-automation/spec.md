@@ -2281,7 +2281,10 @@ what it needs to run an Admin view without HTTP:
 - **Markers.** The shared components' attributes for the meanings
   `AUTO-R-017` lists:
   - a form without an `id`: its hidden `action` field names it;
-  - the menu: the `admin-sidebar` element, on the home page;
+  - the menu: the shared shell's sidebar `nav` element, on the home page,
+    its groups the `nav-group` elements, each named by its heading;
+  - the page's own chrome inside `main`, left out of a document's links and
+    forms: the shell's `page-foot`, which holds the site footer;
   - an action unavailable without a form: the `disabled-control`
     component (its disabled control's `aria-describedby` gives the
     reason);

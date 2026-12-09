@@ -357,9 +357,10 @@ def test_stewardship_loads_it():
     """Stewardship's Admin base loads the shell as "The shell" says (step 3
     of #2627): shell.css linked after the family layer and before
     Stewardship's sheets, shell.js with defer, and the markup contract's
-    hooks; no other Stewardship file links it, and its own drawer script is
-    gone (tests/stewardship/test_converted_pages.py checks the rendered
-    page)."""
+    hooks; only its classic Admin base also loads it (#2662: shell.js
+    linked, shell.css imported by classic-bridge.css), and its own drawer
+    script is gone (tests/stewardship/test_converted_pages.py checks the
+    rendered pages)."""
     templates = PRODUCTS["stewardship"] / "accounts/templates/stewardship"
     base = (templates / "admin-page.html").read_text(encoding="utf-8")
     links = re.findall(r"rel=\"stylesheet\" href=\"{% static '([^']+)' %}\"", base)
@@ -367,6 +368,8 @@ def test_stewardship_loads_it():
         "parishkit/parishkit.css",
         "parishkit/fallback-light.css",
         "parishkit/shell.css",
+        # Stewardship opts into the collapsible menu groups (UI-R-008).
+        "parishkit/nav-groups.css",
         "stewardship/stewardship-accent.css",
         "stewardship/stewardship-admin.css",
     ]
@@ -375,6 +378,13 @@ def test_stewardship_loads_it():
         assert base.count(name) == 1, name
     shell = (templates / "admin-shell.html").read_text(encoding="utf-8")
     assert shell.count("data-nav-toggle aria-expanded=False") == 1
+    # The menu opts in, and nav-groups.js loads without defer right after it.
+    assert '<nav class="nav" ' in shell and 'data-nav-collapse="stewardship"' in shell
+    assert 'data-nav-group="{{ section.key }}"' in shell
+    nav_groups = "<script src=\"{% static 'parishkit/nav-groups.js' %}\"></script>"
+    assert shell.count(nav_groups) == 1
+    assert shell.index("</nav>") < shell.index(nav_groups)
+    assert shell.index(nav_groups) < shell.index("'stewardship/admin-menu-state-v1.js'")
     linking = [
         path.name
         for path in sorted(PRODUCTS["stewardship"].rglob("*"))
@@ -382,5 +392,9 @@ def test_stewardship_loads_it():
         and path.is_file()
         and "{% static 'parishkit/shell." in path.read_text(encoding="utf-8")
     ]
-    assert linking == ["admin-page.html"]
+    assert linking == ["admin-base.html", "admin-page.html"]
+    bridge = PRODUCTS["stewardship"] / "accounts/static/stewardship/classic-bridge.css"
+    assert '@import url("../parishkit/shell.css") layer(shell);' in bridge.read_text(
+        encoding="utf-8"
+    )
     assert not list(PRODUCTS["stewardship"].rglob("admin-shell.js"))

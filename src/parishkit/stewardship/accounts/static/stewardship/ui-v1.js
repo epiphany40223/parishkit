@@ -3,19 +3,6 @@
 // Progressive enhancement only: never store answers or credentials in browser
 // storage, and never convert date-only campaign buckets into browser dates.
 (() => {
-  // The Admin sidebar menu is open in the markup. Collapse it on narrow
-  // screens, where it sits above the page content, and keep it open on wide
-  // screens, where its toggle is hidden.
-  const adminMenu = document.querySelector("[data-admin-menu]");
-  if (adminMenu && typeof window.matchMedia === "function") {
-    const wide = window.matchMedia("(min-width: 60rem)");
-    const syncMenu = () => { adminMenu.open = wide.matches; };
-    syncMenu();
-    // Older Safari only offers the deprecated addListener on media queries.
-    if (typeof wide.addEventListener === "function") wide.addEventListener("change", syncMenu);
-    else if (typeof wide.addListener === "function") wide.addListener(syncMenu);
-  }
-
   // "About this page" panels ({% aboutpage %} in templatetags/stewardship.py)
   // start closed so the page's data comes first (#227). Each browser
   // remembers, per page type, whether an Admin opened one. Only an "open"
@@ -3638,7 +3625,13 @@
         .map((id) => squeeze(parsed.getElementById(id)?.textContent)).find(Boolean);
       return reason || refusalText(status, "");
     }
-    const node = parsed.querySelector("main [role=alert], main [role=status], main .notice-error");
+    // The page's own notice, not the Admin chrome's ahead of it: the counts
+    // at the page's top (.admin-status, #2662), the standing banners and the
+    // stepper's load notices (all marked data-admin-chrome), and the session
+    // dialog hold a notice or a role="status"/"alert" of their own. A hidden
+    // notice says nothing either. Chrome that is not marked would still win.
+    const node = [...parsed.querySelectorAll("main [role=alert], main [role=status], main .notice-error")]
+      .find((found) => !found.closest(".admin-status, [data-admin-chrome], dialog, [hidden]"));
     const sentence = node && (node.matches("p") ? node : node.querySelector("p") || node);
     return twoSentences(sentence?.textContent) || refusalText(status, "");
   };

@@ -2404,6 +2404,9 @@ def component_responses():
         ("comfortable.css", "text/css"),
         ("shell.css", "text/css"),
         ("shell.js", "application/javascript"),
+        # The collapsible menu groups (UI-R-008), which the sidebar opts into.
+        ("nav-groups.css", "text/css"),
+        ("nav-groups.js", "application/javascript"),
         ("theme.js", "application/javascript"),
         ("icons.svg", "image/svg+xml"),
     ):
@@ -2609,9 +2612,31 @@ def component_origin(component_responses):
         thread.join(timeout=5)
 
 
+# Every axe.run skips axe's stylesheet preload. The preload reads an
+# @import's address as written and resolves it against the page, not the
+# sheet that imports it, so on a classic Admin page (classic-bridge.css
+# imports the family layer and the shell, #2662) it fetches addresses that
+# answer 404 and injects an inline <style> that the CSP refuses: errors the
+# tests' error checks would blame on the page. Two axe rules use the
+# preload: css-orientation-lock (the CSSOM) and no-autoplay-audio (media).
+# The first is experimental, so it never runs under the tests' tags, and the
+# app has no audio or video, so turning the preload off loses no rule the
+# suite runs.
+AXE_WITHOUT_PRELOAD = """
+;(() => {
+  const run = axe.run.bind(axe);
+  axe.run = (context = document, options = {}, callback) => (
+    typeof options === "function"
+      ? run(context, {preload: false}, options)
+      : run(context, {preload: false, ...options}, callback));
+})();
+"""
+
+
 @pytest.fixture(scope="module")
 def axe_source():
-    """Pinned test-only accessibility scanner, not a browser-delivered dependency."""
+    """Pinned test-only accessibility scanner, not a browser-delivered
+    dependency, with its stylesheet preload off (AXE_WITHOUT_PRELOAD)."""
     path = Path(__file__).parent / "node_modules/axe-core/axe.min.js"
     assert path.is_file(), "Run npm ci --prefix tests/stewardship/browser."
-    return path.read_text()
+    return path.read_text() + AXE_WITHOUT_PRELOAD

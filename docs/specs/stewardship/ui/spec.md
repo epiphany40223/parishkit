@@ -26,7 +26,7 @@ decides by a page's base template:
 |---|---|---|
 | `admin-page.html` | A converted Admin page | ParishKit UI conventions and this spec |
 | `family-base.html` | A Family portal or public page, once converted | ParishKit UI conventions and this spec |
-| `admin-base.html` | A classic Admin page | [UX conventions](../ui-conventions/spec.md), for the page's body |
+| `admin-base.html` | A classic Admin page | The shell: ParishKit UI conventions and this spec; the page's body: [UX conventions](../ui-conventions/spec.md) |
 | `base.html` | A Family portal or public page not yet converted | [UX conventions](../ui-conventions/spec.md) |
 
 - `admin-page.html` is built
@@ -38,10 +38,12 @@ decides by a page's base template:
   that is gone, and About this site, Privacy policy and Terms of use
   ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)). The
   Family form is still classic. Until a page converts, it is classic.
-- **The Admin shell is one shell.** Once the [new shell](#shells) ships, it
-  frames every Admin page, and this spec governs it around a classic body
-  too. The [UX conventions](../ui-conventions/spec.md) still govern the
-  body: its layout, its components and its look.
+- **The Admin shell is one shell.** The [new shell](#shells) frames every
+  Admin page
+  ([#2662](https://github.com/epiphany40223/parishkit/issues/2662)), and
+  this spec governs it around a classic body too. The
+  [UX conventions](../ui-conventions/spec.md) still govern the body: its
+  layout, its components and its look.
   - From the same release, the family's shared tokens (type, neutrals,
     corner radii, accent and focus ring) also colour a classic body, in
     place of the serif type, gold and focus ring of
