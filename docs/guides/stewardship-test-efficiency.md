@@ -464,11 +464,62 @@ two-minute budget (`SHADOW_BUDGET_SECONDS`) rather than six; a spent budget
 reports `all: shadow skipped: ...`, and a failed artifact upload never fails
 `validate`.
 
+The selector also makes a second, own-diff decision from the same map,
+under the same rules, but from the pull request's own changes alone (#2844
+step 2). The diff from the map's commit above also counts everything merged
+to `main` since the map, so one `ALWAYS_RUN` or unmapped merge forced the
+whole group on every later pull request until a newer map existed: 10 of
+the first 18 shadow decisions were forced that way. The own diff is the test
+merge commit against its first parent, the base branch head it was merged
+onto. That lists exactly the paths the pull request's merge base to head
+lists, less any path `main` already changed the same way, is inside
+`validate`'s two-commit checkout, and is the diff that decided the
+`postgresql` group runs at all. A mapped file's change is judged against
+the base parent's version, so a module-level change `main` made since the
+map is not taken for the pull request's. The step logs it as a
+`CI_DATABASE_SHADOW_OWN subset: ...` or `CI_DATABASE_SHADOW_OWN all: reason`
+line right after the other, in the job summary too, and `pr-ready` prints
+it next to the other. The report's `own` entry holds its decision, sizes,
+base commit and extra seconds, and a narrowed own-diff selection is kept as
+`database-shadow-own-selection.json`. It is made only on pull requests,
+after the other decision, so it cannot change that decision or take its
+share of the two-minute budget first, and an `affected` dispatch makes
+neither its call nor its time.
+
+The own-diff decision's safety rests on `main`'s changes since the map
+having been tested where they landed: every merge to `main` runs the full
+suite on its push, and nightly and release evidence run every test without
+a selection. Tests added since the map are unknown to it and always run.
+The gap is an interaction the stale map cannot show: a test that reaches the
+pull request's changed file only through code `main` changed since the map
+(a new call, or a new import), so the map does not tie that test to the
+file. The diff from the map's commit selects that test, or runs everything,
+because the code `main` changed is in its diff; the own diff does not. A
+miss like that would still surface at the next full run, never in release
+evidence, and the maps are rebuilt by every full run, so the window is the
+map's age. Until the shadow data shows such interactions are rare enough, the
+own-diff decision is measured only, and a failing shard checks it for
+would-be misses as it checks the other.
+
+Two more gaps break the premise that the base parent was tested. A pull
+request stacked on another pull request's branch has that branch's head as
+its first parent, and no `main` or nightly run tested its unmerged changes;
+so when the pull request's base branch (`GITHUB_BASE_REF`) is not `main`,
+the own-diff decision is `all: base is not main` and stacked pull requests
+stay out of the data. And a `main` commit whose push run has not finished,
+or failed, was not tested where it landed either; a pull request based on
+it relies on that run (or the next full run) to catch what it broke. An
+unexpected error in the own-diff pass becomes `all: own diff error: <type>`,
+so the other decision's outputs, report and artifact are still written.
+
 Database shards record each failed test beside their receipt
-(`tests.json.failed`). When a shard fails and the shadow selection was a
-subset, the shard compares its failures with that selection and logs a
-`CI_DATABASE_SHADOW_MISS nodeid` line for each failure the selection would
-have skipped, plus a count in the job summary. Every such would-be miss
+(`tests.json.failed`). When a shard fails and either shadow selection was a
+subset, the shard compares its failures with each selection and logs a
+`CI_DATABASE_SHADOW_MISS nodeid` line (`CI_DATABASE_SHADOW_OWN_MISS` for
+the own-diff selection) for each failure the selection would have skipped,
+plus a count per selection in the job summary; a selection whose decision
+was `all` has no file, and its line says `misses: decision was all`. Every
+such would-be miss
 needs an explanation (a flaky test, or a selector gap to fix with a rule
 and a regression test in `test_quality_select.py`) before pull requests
 apply a selection. A test the map did not know counts as selected.
@@ -909,9 +960,10 @@ report only: the aggregates, Stewardship's three and `sync` (#2814), judge
 their own jobs' skips, and a run without one of them (such as a run from
 before `sync` existed) is not ready; `sync-podman`, which no aggregate
 gates, may skip with Sync's jobs. It reports the browser engines and the
-`ci: all-engines` label without judging them, and the
-[shadow database selection](#shadow-selection-on-pull-requests) line,
-which never changes the verdict while every database test still runs.
+`ci: all-engines` label without judging them, and the two
+[shadow database selection](#shadow-selection-on-pull-requests) lines (from
+the map's commit and from the pull request's own diff), which never change
+the verdict while every database test still runs.
 Reviews and `gh pr merge --match-head-commit` stay manual. It never merges,
 dispatches, cancels or edits.
 
