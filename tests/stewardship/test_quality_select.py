@@ -1,4 +1,20 @@
-"""Coverage-map database test selection runs the whole group on any doubt."""
+"""Coverage-map database test selection runs the whole group on any doubt.
+
+One test here runs a real tool past its limit, which stops a real child, so
+the whole module runs only isolated (tests/conftest.py, PS-R-018).
+"""
+
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
+import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
 
 import ast
 import importlib.util
@@ -14,6 +30,8 @@ from coverage import CoverageData
 
 from parishkit.stewardship import quality_select as qs
 from parishkit.stewardship.quality_pytest import Progress, failures_path
+
+pytestmark = pytest.mark.container_only
 
 ROOT = Path(__file__).resolve().parents[2]
 DB = "tests/stewardship/database"
@@ -552,7 +570,6 @@ def test_main_writes_outputs(tmp_path, monkeypatch, capsys, found):
     assert ("whole group" in summary.read_text()) is not found
 
 
-@pytest.mark.container_only
 def test_tool_failures_are_logged_not_raised(tmp_path, capsys, monkeypatch):
     """A missing tool, a failure or a time-limit stop returns None and says why.
 

@@ -3,13 +3,26 @@ program (#2838).
 
 smoke.sh runs the real ``timeout`` with ``--kill-after``, so each test here
 can reach a real kill: PS-R-017's isolated-only case. The module is marked
-``container_only`` whole (tests/conftest.py, #2743), so these tests, and any
-added here later, run only on Linux with ``PARISHKIT_CONTAINER_TESTS=1``, as
-in a test container or CI. tests/test_container_only.py and
+``container_only`` whole and listed in tests/conftest.py (#2743, #2890), so
+these tests, and any added here later, run only on Linux with
+``PARISHKIT_CONTAINER_TESTS=1``, as in a test container or CI; elsewhere the
+file is not even imported. tests/test_container_only.py and
 tests/sync/test_isolation_gates.py check the mark. No test here reaches
 a container runtime: it is ``false`` or a stand-in script. smoke.sh's static
 checks stay in test_image.py.
 """
+
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
+import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
 
 import re
 import stat

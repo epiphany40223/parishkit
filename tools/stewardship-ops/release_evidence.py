@@ -269,6 +269,17 @@ DOCS_TESTS = (
     "tests/stewardship/test_ops_scripts.py",
     "tests/stewardship/test_local_script.py",
 )
+# The DOCS_TESTS on tests/conftest.py's container_only list
+# (ContainerOnlyGate.FILES; test_release_evidence.py keeps the two in step).
+# Where isolated() fails, as on a releaser's Mac, that gate refuses a listed
+# file named on the command line (PS-R-018, #2890), so docs_checks leaves
+# these out there and only release.yml runs them.
+DOCS_CONTAINER_ONLY = frozenset(
+    {
+        "tests/stewardship/test_ops_scripts.py",
+        "tests/stewardship/test_local_script.py",
+    }
+)
 
 
 # The Django settings each product's tests run under.
@@ -1442,6 +1453,7 @@ def docs_checks(checkout, python):
     release.sh's shell limit, which can stop only a process group whose
     leader it has not reaped, pytest's children could outlive it (#2671 B4).
     Both get child_env()'s environment, as recheck's checks do (#2839).
+    Where isolated() fails, the tests leave out DOCS_CONTAINER_ONLY.
     Returns what ran; raises RuntimeError when a check fails or cannot run,
     TimedOut past a limit.
     """
@@ -1461,7 +1473,19 @@ def docs_checks(checkout, python):
     files = listed.stdout.splitlines()
     if listed.returncode or not files:
         raise RuntimeError(f"no Markdown files listed in {checkout}")
-    log(f"documentation checks: Markdown lint and {' '.join(DOCS_TESTS)}")
+    tests = [
+        test for test in DOCS_TESTS if isolated() or test not in DOCS_CONTAINER_ONLY
+    ]
+    # pytest with no paths runs the whole tests tree (testpaths), container-
+    # only scripts included, so an empty list must never reach it.
+    if not tests:
+        raise RuntimeError("no documentation tests left to run here")
+    log(f"documentation checks: Markdown lint and {' '.join(tests)}")
+    if len(tests) < len(DOCS_TESTS):
+        log(
+            "left out here, as container_only (release.yml runs them): "
+            + " ".join(test for test in DOCS_TESTS if test not in tests)
+        )
     checks = (
         (
             "Markdown lint",
@@ -1480,7 +1504,7 @@ def docs_checks(checkout, python):
             "documentation tests",
             DOCS_TESTS_SECONDS,
             [
-                *(python, "-m", "pytest", *DOCS_TESTS),
+                *(python, "-m", "pytest", *tests),
                 *("--ds=parishkit.stewardship.settings.test", "-p", "no:cacheprovider"),
                 "-q",
             ],

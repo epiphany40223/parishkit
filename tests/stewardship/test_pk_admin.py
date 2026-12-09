@@ -19,16 +19,26 @@ even when its standard error is a hung-up terminal; a failed stop is
 reported; other commands are never signalled there.
 """
 
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
+import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
+
 import contextlib
 import hashlib
 import hmac
 import json
-import os
 import pty
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest

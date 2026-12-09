@@ -168,6 +168,8 @@ def collection(root, target, *options, timeout):
 
     ``options`` are extra pytest options, such as ``--require-no-skips``.
     The IDs come back sorted, and a duplicate or empty collection fails.
+    So does one that left out a ``container_only`` file under ``target``
+    which the manifest names (``missing_container_only``).
     """
     started = time.monotonic()
     try:
@@ -231,7 +233,45 @@ def collection(root, target, *options, timeout):
     ):
         raise ValueError("Invalid test collection")
     partition(nodes, 1, 1)
+    if missing := missing_container_only(result.stdout, target, nodes):
+        raise ValueError(
+            "The collection left out container_only test files, or held "
+            "none of their tests: "
+            + ", ".join(missing)
+            + " (lost PARISHKIT_CONTAINER_TESTS=1 on Linux, or a module-level "
+            "skip such as importorskip)"
+        )
     return sorted(nodes)
+
+
+def missing_container_only(output, target, nodes):
+    """The listed ``container_only`` files under ``target`` that a
+    collection's ``nodes`` hold no test of (PS-R-018, #2890).
+
+    tests/conftest.py's ``--collection-manifest`` prints the listed files
+    of the run's product as one ``PARISHKIT_CONTAINER_ONLY_FILES=`` line.
+    Outside a test container its gate leaves those files out before import,
+    so a CI collection that lost the gate's variable would silently hold
+    none of them; a missing or malformed line fails too. (A rootdir that
+    does not hold the listed files makes the collector itself fail, rather
+    than print an empty list.)
+    """
+    prefix = "PARISHKIT_CONTAINER_ONLY_FILES="
+    lines = [
+        line[len(prefix) :] for line in output.splitlines() if line.startswith(prefix)
+    ]
+    if len(lines) != 1:
+        raise ValueError("Missing unique container_only file list")
+    files = json.loads(lines[0])
+    if not isinstance(files, list) or any(not isinstance(f, str) for f in files):
+        raise ValueError("Invalid container_only file list")
+    held = {node.split("::", 1)[0] for node in nodes}
+    return [
+        name
+        for name in files
+        if (name == target or name.startswith(target.rstrip("/") + "/"))
+        and name not in held
+    ]
 
 
 def database_collection(root):

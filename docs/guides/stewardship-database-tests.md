@@ -128,8 +128,14 @@ tmpfs-only storage below. Never point two shards at the same PostgreSQL cluster,
 even with different database names, because roles are cluster-wide.
 
 For example, map PostgreSQL ports `55440` through `55443` and Valkey ports
-`56381` through `56384`. After every service is ready, run one command per
-terminal, substituting the index and that pair's two ports:
+`56381` through `56384`. Run the `shard` and `combine` commands below in a
+Linux test container with `PARISHKIT_CONTAINER_TESTS=1`, not on a
+developer's machine: the whole-suite collection must hold the
+container-only test files, which the gate in `tests/conftest.py` leaves
+out anywhere else, so the runner refuses that collection there
+([PS-R-018](../specs/process-safety/spec.md#tests)). After every service is
+ready, run one command per terminal, substituting the index and that
+pair's two ports:
 
 ```sh
 PARISHKIT_TEST_POSTGRES_PORT=55440 PARISHKIT_TEST_VALKEY_PORT=56381 \

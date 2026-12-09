@@ -431,23 +431,20 @@ exceptions until they are fixed, not compliance.
   `pk-admin`'s exceptions under its
   [host command line](../stewardship/admin-automation/spec.md#host-command-line);
   `parishkit.child_start.start_child`, through which package code outside
-  Sync starts every child (PS-R-003). Known gaps:
+  Sync starts every child (PS-R-003); and the test gate shared with Sync,
+  `ContainerOnlyGate` in [`tests/conftest.py`](../../../tests/conftest.py)
+  (PS-R-017, PS-R-018;
+  [#2743](https://github.com/epiphany40223/parishkit/issues/2743),
+  [#2890](https://github.com/epiphany40223/parishkit/issues/2890)). Its
+  explicit list names the files that may run only isolated, so the files
+  that may run on a developer's machine are every other test file that does
+  not carry the `container_only` marker: a marked file missing from the
+  list, or one the gate cannot read, is left out, never run. Known gaps:
   - The backup's `pg_dump` timeout is recorded in the process log only, not
     yet as a durable entry (PS-R-014): that needs its timeout kind admitted
     by the database's context check, which is a forward migration
     ([observability and health](../stewardship/operations/spec.md#observability-and-health);
     [#2889](https://github.com/epiphany40223/parishkit/issues/2889)).
-  - The isolated-only tests carry the `container_only` marker
-    (`ContainerOnlyGate` in [`tests/conftest.py`](../../../tests/conftest.py),
-    [#2743](https://github.com/epiphany40223/parishkit/issues/2743)), which
-    skips them before anything starts unless the run is on Linux with
-    `PARISHKIT_CONTAINER_TESTS=1`; a run that refuses skips leaves them out
-    instead, and a GitHub Actions run that would is refused. That is not
-    all of PS-R-018's gate: on a developer's machine their files are still
-    imported and collected (the traceability test's collect-only run
-    imports them), no fail-closed list names the files that may run there,
-    and a file named on the command line is not refused before import
-    (PS-R-018; [#2890](https://github.com/epiphany40223/parishkit/issues/2890)).
   - The release-evidence tool,
     [`tools/stewardship-ops/release_evidence.py`](../../../tools/stewardship-ops/release_evidence.py),
     empties its signal mask, catches HUP, INT and TERM and sets CHLD to its
