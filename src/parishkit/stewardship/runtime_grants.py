@@ -898,6 +898,12 @@ CLOSURE_TABLES = {
     # Family send stops (0208, #531), which web records and every Family
     # mail planner and dispatcher reads.
     SEND_STOP_TABLE: ("stewardship_campaigns", "0022_family_send_stop"),
+    # The giving no current Family holds (0223, #2922): the worker stages
+    # and compacts it, web reads it for parish-wide totals.
+    **dict.fromkeys(
+        ("stewardship_source_unattributed", "stewardship_snapshot_unattributed"),
+        ("stewardship_source", "0011_unattributed_giving"),
+    ),
 }
 
 

@@ -55,4 +55,14 @@ def source_corpus(name="Synthetic"):
         "fund": {"4": {"name": "Synthetic Fund"}},
         "pledge": {"5": {"family_key": "1", "fund_key": "4", "amount": "100.00"}},
         "contribution": {"6": {"family_key": "1", "fund_key": "4", "amount": "25.00"}},
+        # An anonymous gift, which no current Family holds (#2922).
+        "unattributed": {
+            "contribution:7": {
+                "kind": "contribution",
+                "fund_key": "4",
+                "amount": "10.00",
+                "effective_date": "2026-01-15",
+                "reason": "anonymous",
+            }
+        },
     }

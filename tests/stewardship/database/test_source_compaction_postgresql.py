@@ -97,9 +97,10 @@ def cleanup(**kwargs):
 def test_compaction_preserves_manifests_anchors_current_and_shared_payloads(history):
     """Only a redundant old corpus and its newly unreferenced content disappear."""
     result = cleanup()
+    # One membership row per collection of the synthetic corpus.
     assert (result.snapshot_count, result.membership_count, result.payload_count) == (
         1,
-        9,
+        len(ENTITY_MODELS),
         1,
     )
     assert SourceSnapshot.objects.count() == 3
@@ -122,7 +123,11 @@ def test_compaction_preserves_manifests_anchors_current_and_shared_payloads(hist
     context = AuditContext.objects.get(event__subject_id=result.marked.pk).context
     assert context == {"count": 0, "version": 3, "outcome": "succeeded"}
     context = AuditContext.objects.get(event__subject_id=result.reclaimed.pk).context
-    assert context == {"count": 9, "version": 3, "outcome": "succeeded"}
+    assert context == {
+        "count": len(ENTITY_MODELS),
+        "version": 3,
+        "outcome": "succeeded",
+    }
     assert again.reclaimed is None
     assert result.marked.recent_cutoff == result.marked.cutoff_at - RECENT_RETENTION
 
@@ -310,7 +315,7 @@ def test_worker_login_compacts_without_the_global_work_lock(history, monkeypatch
             result = compact_source(claim, admit=permit)
         finally:
             release_source(claim)
-    assert (result.snapshot_count, result.membership_count) == (1, 9)
+    assert (result.snapshot_count, result.membership_count) == (1, len(ENTITY_MODELS))
     assert probed and not any(probed)
 
 
@@ -470,7 +475,7 @@ def test_deletion_chunks_never_hold_the_task_or_lease_row(history, monkeypatch):
         release_source(claim)
     assert (result.snapshot_count, result.membership_count, result.payload_count) == (
         1,
-        9,
+        len(ENTITY_MODELS),
         1,
     )
     assert observed == [("_reclaim_memberships", True), ("_reclaim_payloads", True)]
@@ -491,7 +496,7 @@ def test_spent_budget_marks_now_and_the_next_run_reclaims(history):
     again = cleanup()
     assert (again.snapshot_count, again.membership_count, again.payload_count) == (
         0,
-        9,
+        len(ENTITY_MODELS),
         1,
     )
 

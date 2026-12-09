@@ -82,6 +82,11 @@ CHANGE_NAMES = {
     "fund": ("%(count)s fund", "%(count)s funds"),
     "pledge": ("%(count)s pledge", "%(count)s pledges"),
     "contribution": ("%(count)s contribution", "%(count)s contributions"),
+    # Giving no current Family holds (#2922).
+    "unattributed": (
+        "%(count)s gift or pledge not attached to a current Family",
+        "%(count)s gifts or pledges not attached to a current Family",
+    ),
 }
 
 

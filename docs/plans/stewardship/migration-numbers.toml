@@ -62,3 +62,9 @@ number = 222
 issue = 2911
 branch = "pr/shifted-scan-reason"
 status = "reserved"
+
+[[reservation]]
+number = 223
+issue = 2922
+branch = "pr/unattributed-giving-totals"
+status = "reserved"

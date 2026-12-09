@@ -97,7 +97,10 @@ def test_corpus_has_separate_canonical_contacts_addresses_and_all_collections():
         "fund",
         "pledge",
         "contribution",
+        "unattributed",
     }
+    # The giving load fills the giving collections, never core normalization.
+    assert corpus["unattributed"] == {}
     assert corpus["family"]["1"]["lastName"] == "Example"
     assert "eMailAddress" not in corpus["family"]["1"]
     assert "emailAddress" not in corpus["member"]["3"]

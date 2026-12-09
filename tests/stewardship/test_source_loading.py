@@ -354,6 +354,64 @@ def test_invalid_loss_threshold_is_not_coerced(value):
         )
 
 
+def test_a_baseline_from_before_unattributed_giving_is_still_compared():
+    """#2922: a snapshot promoted before the unattributed collection existed
+    has no count for it; its other counts still bound the drop."""
+    before = counts(family=100)
+    del before["unattributed"]
+    validate_count_trend(counts(family=80), previous_full_counts=before)
+    with pytest.raises(DestructiveSourceChange, match="count loss"):
+        validate_count_trend(counts(family=70), previous_full_counts=before)
+
+
+def test_a_load_must_count_its_unattributed_giving():
+    """This load's own counts are never missing a collection, even a new one."""
+    now = counts()
+    del now["unattributed"]
+    with pytest.raises(InvalidSourcePayload, match="evidence"):
+        validate_count_trend(now, previous_full_counts=counts())
+
+
+def test_unattributed_giving_is_loaded_and_counted_beside_family_giving(tmp_path):
+    """#2922: every anonymous or unlisted in-period record is in the corpus's
+    unattributed collection, counted for staging; the Family collections and
+    the capped evidence are as before."""
+    client = client_factory(
+        tmp_path,
+        [
+            *provider_pages(),
+            page([pledge(), pledge(2, familyID=None, memberID=None)]),
+            page(
+                [
+                    contribution(memberId=1),
+                    contribution(4711, familyId=999, memberId=None),
+                ]
+            ),
+        ],
+    )
+    result = load_full_source(client, window=window(), as_of=TODAY)
+    assert result.corpus["unattributed"] == {
+        "pledge:2": {
+            "kind": "pledge",
+            "fund_key": "9",
+            "amount": "1200.00",
+            "effective_date": "2026-01-01",
+            "reason": "anonymous",
+        },
+        "contribution:4711": {
+            "kind": "contribution",
+            "fund_key": "9",
+            "amount": "100.25",
+            "effective_date": "2026-08-01",
+            "reason": "unlisted",
+        },
+    }
+    assert result.counts["unattributed"] == 2
+    assert result.counts["pledge"] == result.counts["contribution"] == 1
+    assert result.evidence["anonymous_pledges"] == 1
+    assert result.evidence[UNLISTED_GIVING_KEY] == unlisted(ORPHAN)
+
+
 @pytest.mark.parametrize("value", [{}, counts(member=True), counts(family=-1)])
 def test_incomplete_count_evidence_cannot_establish_a_comparison(value):
     """Unknown and zero are not interchangeable during source validation."""
