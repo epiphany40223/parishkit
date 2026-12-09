@@ -125,8 +125,8 @@ def test_only_one_toggletip_is_open_at_a_time(page, component_origin):
     box = button.bounding_box()
     middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     # The first note floats and, depending on the engine's line breaks, may
-    # cover the next "i" (#1289). A press on a note keeps it open (the
-    # shared toggletip's rule), so a press elsewhere closes it first then.
+    # cover the next "i" (#1289). A press on a note closes it without
+    # reaching what is under it, so a press elsewhere closes it first then.
     covered = page.evaluate(
         "([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('.tip-note'))",
         list(middle),
@@ -140,19 +140,22 @@ def test_only_one_toggletip_is_open_at_a_time(page, component_origin):
     expect(button).to_have_attribute("aria-expanded", "true")
 
 
-def test_a_press_on_the_note_keeps_it_and_selecting_works(page, component_origin):
-    """The shared toggletip's rule (#2610): a press on the open note keeps it
-    open, so its words can be read and selected; a press elsewhere closes it.
-    (The classic toggletip closed on a tap on its bubble; #1289.)"""
+def test_a_press_on_the_note_closes_it_unless_selecting(page, component_origin):
+    """A press on the open note closes it, as Stewardship's bubble always did
+    (#1289) and the shared toggletip now does (#2727; ParishKit UI
+    conventions, Family components); selecting its words keeps it open, and
+    a press elsewhere closes it."""
     begin(page, component_origin, paged_form(), None)
     tip = phone_tip(page)
     button, bubble = tip.locator(".tip-toggle"), tip.locator(".tip-note")
     button.click()
     visible(bubble)
     bubble.click()
-    expect(bubble).to_be_visible()
-    expect(button).to_have_attribute("aria-expanded", "true")
+    expect(bubble).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
     # Dragging across the text to copy it selects it, and the note stays.
+    button.click()
+    visible(bubble)
     box = bubble.bounding_box()
     middle = box["y"] + box["height"] / 2
     page.mouse.move(box["x"] + 12, middle)
@@ -178,6 +181,9 @@ TAP = """([target, types, init]) => {
     }
 }"""
 PRESS = ["pointerdown", "pointerup"]
+# Plain text outside every tip: the open page's heading. The Family form is
+# on the family layer (#2648), whose pages each lead with an h1.
+OUTSIDE = "[data-page]:not([hidden]) h1"
 
 
 def tap(page, target, types, **init):
@@ -198,17 +204,17 @@ def test_tap_outside_closes_it_without_a_click(page, component_origin):
     """
     begin(page, component_origin, paged_form(), None)
     tip = phone_tip(page)
-    button, bubble = tip.locator("button"), tip.locator(".toggletip-bubble")
+    button, bubble = tip.locator(".tip-toggle"), tip.locator(".tip-note")
     button.click()
     visible(bubble)
     button.focus()
     # The pointerup after the cancel is what proves the cancel is heard:
     # without the pointercancel listener it would close the bubble.
-    tap(page, "h2", ["pointerdown", "pointercancel", "pointerup"])
+    tap(page, OUTSIDE, ["pointerdown", "pointercancel", "pointerup"])
     expect(bubble).to_be_visible()
-    tap(page, "h2", PRESS, isPrimary=False)
+    tap(page, OUTSIDE, PRESS, isPrimary=False)
     expect(bubble).to_be_visible()
-    tap(page, "h2", PRESS)
+    tap(page, OUTSIDE, PRESS)
     expect(bubble).to_be_hidden()
     expect(button).to_have_attribute("aria-expanded", "false")
     expect(button).to_be_focused()
@@ -232,7 +238,7 @@ def test_tap_outside_closes_it_without_a_click(page, component_origin):
     # A real tap outside, on the page's plain text, closes it too.
     button.click()
     visible(bubble)
-    page.locator("h2").first.click()
+    page.locator(OUTSIDE).click()
     expect(bubble).to_be_hidden()
 
 
@@ -247,16 +253,16 @@ def test_presses_that_keep_it_open(page, component_origin):
     """
     begin(page, component_origin, paged_form(), None)
     tip = phone_tip(page)
-    button, bubble = tip.locator("button"), tip.locator(".toggletip-bubble")
+    button, bubble = tip.locator(".tip-toggle"), tip.locator(".tip-note")
     on_bubble = f"#{bubble.get_attribute('id')}"
     button.click()
     visible(bubble)
-    tap(page, "h2", ["pointerdown"])
-    tap(page, "h2", PRESS, isPrimary=False)
+    tap(page, OUTSIDE, ["pointerdown"])
+    tap(page, OUTSIDE, PRESS, isPrimary=False)
     expect(bubble).to_be_visible()
-    tap(page, "h2", ["pointercancel"])
+    tap(page, OUTSIDE, ["pointercancel"])
     for number, name in ((1, "middle"), (2, "right")):
-        for target in ("h2", on_bubble):
+        for target in (OUTSIDE, on_bubble):
             tap(page, target, PRESS, button=number)
             expect(bubble).to_be_visible()
         # Real presses, by coordinates so nothing scrolls: on the page's
@@ -268,10 +274,10 @@ def test_presses_that_keep_it_open(page, component_origin):
         expect(bubble).to_be_visible()
         expect(button).to_have_attribute("aria-expanded", "true")
     tap(page, on_bubble, ["pointerdown"])
-    tap(page, "h2", ["pointerup"])
+    tap(page, OUTSIDE, ["pointerup"])
     expect(bubble).to_be_visible()
     # The main button, by contrast, closes it.
-    tap(page, "h2", PRESS)
+    tap(page, OUTSIDE, PRESS)
     expect(bubble).to_be_hidden()
 
 
