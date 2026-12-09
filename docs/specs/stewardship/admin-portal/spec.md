@@ -12480,6 +12480,22 @@ might be held back:
   from the current data's load, counts only
   ([#1554](https://github.com/epiphany40223/parishkit/issues/1554)). It is
   information, not a problem: the other organizations' data is left out.
+- **Giving that names a Family or Member no longer in ParishSoft's lists**
+  ([giving that names an unlisted Family](../data/spec.md#giving-that-names-an-unlisted-family),
+  [#2921](https://github.com/epiphany40223/parishkit/issues/2921)): a static
+  information notice, drawn with the page and only while the current data's
+  load recorded at least one such record, "Gifts and pledges naming a Family
+  or Member no longer in ParishSoft's lists (N): not attached to any
+  Family, like anonymous gifts.", then one list item per described record
+  in staff terms, since staff cannot see ParishSoft's record ids: "Gift of
+  $1,250.00 to Home Together on July 1, 2026, naming Family DUID 999" or
+  "Pledge to Offertory starting January 1, 2027, naming Member DUID 34"
+  (the parish date format; a fund ParishSoft gave no name is "an unnamed
+  fund", never its ID).
+  At most 20 of each kind are listed, and a line says so when there are
+  more. It is information, not a problem: the gift is still parish income,
+  attached to no Family. Only Administrators see the page, so the amounts
+  are shown; the worker log carries numbers and dates only.
 - **A refused organization** (`source_tenant_mismatch`): no button. The
   tile's problem says to stop and check with the parish before changing
   anything, and the panel links the

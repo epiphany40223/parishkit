@@ -494,6 +494,27 @@ one:
   Member or Ministry. Find it in ParishSoft (the debug log names the
   check), fix it there, and use **Refresh now**.
 
+  A pledge or gift naming a Family or Member ParishSoft no longer lists
+  (typically a Family that left the parish and was removed from
+  ParishSoft's Family list) no longer causes this with a key that reaches
+  one organization
+  ([#2921](https://github.com/epiphany40223/parishkit/issues/2921)): the
+  refresh succeeds and the record is attached to no Family, like an
+  anonymous gift. System health's ParishSoft refresh panel then says
+  "Gifts and pledges naming a Family or Member no longer in ParishSoft's
+  lists (N): not attached to any Family, like anonymous gifts." and lists
+  each by date, fund, amount (gifts) and the Family or Member DUID it
+  names, which staff can look up in ParishSoft. Nothing needs fixing: the
+  gift is still parish income. If staff find it belongs to a current
+  Family, attaching it to that Family in ParishSoft attaches it here at
+  the next refresh. Operators can match the records with the worker's
+  WARNING line (`docker compose ... logs worker | grep
+  source_unlisted_giving`), which carries each record's ParishSoft record
+  id, date, fund ID and DUIDs, never a name or amount. With a key that
+  reaches several organizations such a record still fails the refresh as
+  `shifted_scan`, since it could be another parish's; correct it in
+  ParishSoft.
+
   If full refreshes keep failing with `shifted_scan`, look for a WARNING
   `source_provider_failed` line carrying
   `source_contact_coverage`

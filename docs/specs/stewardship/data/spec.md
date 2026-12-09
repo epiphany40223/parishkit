@@ -997,8 +997,11 @@ organizations and that ParishKit drops all but the configured one). The rules:
   (read only for kept Ministry types; every roster Member must be loaded),
   WorkGroup memberships (read only for kept WorkGroups; with a key that
   reaches several organizations every No-reminders WorkGroup Family must be
-  in the full load's Families), and giving (every giving Family must be
-  loaded, as before). Every kept Member's Family must be loaded. A loaded
+  in the full load's Families), and giving (with such a key every giving
+  Family and Member must be loaded, as before; with a key that reaches one
+  organization see
+  [Giving that names an unlisted Family](#giving-that-names-an-unlisted-family)).
+  Every kept Member's Family must be loaded. A loaded
   Family whose Members were all another organization's is kept, as the
   request returned it, and only counted in the log.
 - **People in more than one parish** appear only through the configured
@@ -1057,6 +1060,55 @@ compared, matched or used to choose an organization.
 - **A key that stops reaching the organization** fails the load as the
   tenant mismatch the organization check already reports; the name shown
   stays the last one recorded.
+
+#### Giving that names an unlisted Family
+
+A full load reads the campaign's in-period pledges and contributions after
+its Families and Members. A pledge or contribution that names a Family or
+Member the load does not hold is handled by how many organizations the
+ParishSoft key reaches
+([#2921](https://github.com/epiphany40223/parishkit/issues/2921)):
+
+- **A key that reaches one organization.** The record is most likely a gift
+  from a Family that has left the parish and was removed from ParishSoft's
+  Family list (or a Family merged into another). It is still parish income,
+  but it is attached to no Family: like an anonymous gift (one that names
+  no Family or Member), it is not stored as any Family's giving, and the
+  load goes on. Before #2921 such a record failed every refresh as a
+  dangling reference (a `shifted_scan`, retried until the retries ran out),
+  so one long-standing gift blocked all ParishSoft data, the setup wizard's
+  load included. A Family created between the Family read and the giving
+  read is handled the same way for one refresh, and its gift is attached on
+  the next. Parish-wide totals that include giving attached to no Family
+  are a separate follow-up.
+  A record that names a listed Family and a Member ParishSoft no longer
+  lists stays that Family's: the record's own Family DUID is the household,
+  so a removed Member does not take the Family's gift out of its totals.
+- **A key that reaches several organizations.** The record fails the load
+  as a dangling reference, as before: it could be another parish's
+  ([ParishSoft organization scope](#parishsoft-organization-scope)).
+- **Unchanged either way.** A record whose Family and Member are both
+  loaded but name different Families still fails the load as invalid data,
+  and so do malformed references.
+
+**Evidence.** The load's evidence records these records under
+`unlisted_giving`, only when there is at least one (a load with none
+records nothing new): per kind (`pledge`, `contribution`) how many, and the
+first 20 described, each by its ParishSoft record id, its date (a pledge's
+start date), its fund ID and name, the Family and Member DUIDs it names
+(either may be absent) and, for a contribution, its amount. No schema
+change: the evidence is part of the existing cursor.
+
+**Log.** The worker logs one WARNING `task_started` line per load carrying
+`source_unlisted_giving`: the counts and, for each described record, its
+record id, date, fund ID and DUIDs. Numbers and dates only: never a fund
+name or an amount. No System log entry is written.
+
+**Page.** Staff cannot see ParishSoft's record ids, so System health's
+[ParishSoft refresh panel](../admin-portal/spec.md#parishsoft-refresh-panel)
+names each described record in staff terms (a gift's amount, fund and
+date, a pledge's fund and start date, and the Family or Member DUID it
+names), read from the current snapshot's evidence.
 
 ### Campaign daily report facts
 
