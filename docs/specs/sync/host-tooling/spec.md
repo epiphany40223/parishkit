@@ -645,7 +645,9 @@ install.
   `to_image`, the release it goes to; each release matches its version as
   in `state.json`. It may have `rollback_from` (a release),
   `rollback_backup` (text, not empty) and `restored` (true or false), and
-  any other field unchecked. As a release reads a record a newer one wrote
+  any other field unchecked. A first install's record with
+  `rollback_from` or `rollback_backup` is refused: a first install is no
+  rollback, and no run could finish or go back from such a change. As a release reads a record a newer one wrote
   (a rollback finishing an upgrade), one that adds a field the run
   finishing the change must honour also makes the record one an older
   release refuses. A first install writes its record before it places
@@ -931,6 +933,122 @@ which the refusal says how to remove.
 It takes the intent lock, then the deployment lock, both exclusively
 (see [Locks](#locks)); a held call's holder keeps the deployment lock
 alone.
+
+Under the locks, and before any change, it checks what the host holds
+(task 7.1b). Every refusal here says "nothing was changed" (R-REF-12).
+The install log, its directory and the lock files are not changes, for
+R-REF-12 or for R-REF-15: they are made before the confirmation, and a
+refused run leaves them. The tests' harness (`refused`, in
+`tests/sync/host/test_installer_state.py`) holds every refusal before a
+change to this, in this task and later ones: no program run but the
+lookups below, unheld; no file written but those (nothing else in the
+log's directory, and the log only appended to); the words said.
+
+- **State.** `state.json` and the record are read as the host command
+  reads them (R-REF-1, R-REF-3). With `state.json` missing, the marks of
+  an installation (R-REF-2) are also:
+  - every entry of `/etc/containers/systemd` whose name matches the
+    units' pattern, `parishkit-sync[a-z0-9-]*\.(container|volume|network)`
+    (`state.UNIT`, its one definition, which R-OTH-13 uses too), so a
+    unit another release shipped counts; a directory there that cannot
+    be listed counts as a mark itself;
+  - Sync's data volume, by its directory
+    (`/var/lib/containers/storage/volumes/parishkit-sync-data`, which is
+    there without Podman) or, when `/usr/bin/podman` is present, by
+    `podman volume exists` (0 or 1, R-REF-10, which covers storage kept
+    elsewhere). Either one counts. Any other answer from Podman refuses.
+    Podman is asked only when nothing else has settled it: not when a
+    mark that is a path, or the record, already refuses the run. So
+    with a damaged record and a volume only Podman knows, the refusal
+    is the damaged record's, and the volume is caught on the next run,
+    once the record is moved aside. Podman may create its own storage
+    (`/var/lib/containers/storage` and its database) on its first call,
+    so on a host where it never ran the lookup itself can make that
+    directory. That is Podman's own side effect, not a change of the
+    run's and not a mark (the volume's directory is not made by it);
+    the tests' fake does not model it, and task 8.1 checks it on real
+    Ubuntu.
+- **A first install's record beside units and the volume is still a
+  first install while held.** On a first install the record and the
+  hold (task 7.4) come before any unit or the volume (task 7.3), and
+  the hold is lifted only once `state.json` names the release
+  (R-DUR-16). So an interrupted one that has a unit or the volume
+  always has its record and its hold, and that installer is run again.
+  While held, Podman is not asked about the volume: its answer could
+  change nothing. A first install's record that is not held beside a
+  unit or the volume is a first install that finished, cut between the
+  hold's lifting and the record's removal: Sync has run since, and
+  `state.json` was lost later. The marks then count and Podman is
+  asked, as with no record, and the refusal is R-REF-2's (put
+  `state.json` back), never a first install over a live database. The
+  record alone, not held, is a first install cut before its hold: it
+  goes on.
+- **One-offs.** While any one-off exists the run refuses, naming each
+  one's removal (R-LCK-12's first look; `podman ps`, only when Podman is
+  present). A one-off's name is said whole, on the terminal and in the
+  log: with a seven-digit process ID it is as long as a setup code, and
+  the log's scrubbing leaves a name of the one-offs' exact pattern alone.
+- **An unfinished change** (R-REF-4). Without `--rollback`, only the
+  installer of the record's `to_release` goes on. If the record has
+  `rollback_backup` and no `restored`, that installer too needs
+  `--rollback` again, and the refusal names the recorded backup. A
+  recorded path that a message cannot give exactly (longer than 200
+  characters, or with a part the output's scrubbing would escape or
+  take for a setup code) is never given cut or scrubbed: the command
+  says `--rollback RECORDED_BACKUP` and that the record holds the path
+  as `rollback_backup`, in every message that names this run (the ways
+  out while held too), so the way out works for every path `--rollback`
+  takes. A
+  different backup given with `--rollback` is accepted: `restored` unset
+  means the restore may be partial, and a whole restore over a partial
+  one is safe. Task 7.6 tightens this with the kept copy's same-content
+  check and the retry (R-REF-6). Whether the image is the record's
+  `to_image` is checked in task 7.2, after `release.json` is read; that
+  is after the confirmation, so its refusal says "nothing of the
+  portal's was changed", not "nothing was changed".
+- **`--rollback` while a change is unfinished** is allowed to finish an
+  unfinished rollback (this release is the one it goes to), to go back
+  to the release the change came from, or to one older than the release
+  it goes to. It is refused after a first install's change, which has
+  nothing to go back to, and for any other release. A rehearsal is
+  never compared with a release, so nothing is older than a change to
+  one. The bash compared such a change's version; this is stricter, and
+  the refusal never names a rehearsal as a release to go back to. Every
+  message names a rehearsal in words ("a rehearsal", "the rehearsal's
+  own installer"), never its literal where a release's name goes.
+- **Release order** (R-REF-5), with no change unfinished. Versions
+  compare as numbers. A release older than the installed one needs
+  `--rollback`; an equal or newer one refuses it, as does a host with no
+  release installed or with a rehearsal, which is never compared.
+- **`--rollback`'s backup** (R-REF-6, its checks). The path must be
+  absolute and plain (no `.`, `..` or empty part), printable, and at
+  most 4096 characters; a relative path is refused, never read against
+  the working directory. Root reads the file, so its directory must be
+  reached by `Durable.walk_trusted`, as `backup DIR`'s own directory is;
+  otherwise the refusal says to copy the backup into a directory of
+  root's alone (`sudo install -d -m 0700 /var/backups/parishkit-sync`).
+  The file is opened there with no link followed and must be a regular
+  file that starts with SQLite's header, root's and writable by neither
+  its group nor others: the restore reads it by its path later, and
+  another account must not be able to rewrite it meanwhile. That refusal
+  too says to make root's own copy (`sudo install -m 0600 -o root -g
+  root`). Its size is kept for the disk check. The snapshot itself
+  passes.
+- **Ways out while held** (R-REF-13). One function (`installer.ways_out`)
+  builds the note from the record, or from `state.json` and this
+  installer's release when there is no record, and it is added to
+  whatever ends the run failing under the locks: a refusal, an
+  interrupt, or anything unexpected. It names each installer as its
+  file, `parishkit-sync-install-X.Y.Z.pyz`, and its release's page
+  (`…/releases/tag/sync-vX.Y.Z`, the tag prefix being
+  `tools/release_tags.py`'s, which a test holds `state.TAG` to), never a
+  download command, and says to check the file against `SHA256SUMS`
+  first. With no record and a newer release installed, it names this
+  installer with `--rollback BACKUP`, as the release order requires.
+  Every refusal of `state.json` or the record itself (`state.OwnWays`,
+  a `state.Refused`: lost, or damaged) names its own ways and gets no
+  note, since the note would be built from the file refused; any other
+  `state.Refused` gets it.
 
 Holder mode is reachable by anyone who may run the installer, as root,
 and checks what the host command's does, before it starts anything,

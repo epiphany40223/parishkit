@@ -104,10 +104,11 @@ def advice(source):
 REPO = Path(__file__).resolve().parents[3]
 
 
-def ready(record=None):
+def ready(record=None, log_dir=True):
     """An installed fake host with the installer in /root (root's 0700),
-    root's 0644, and ``record`` as the unfinished change's, if given."""
-    host = installed()
+    root's 0644, and ``record`` as the unfinished change's, if given;
+    without the install log's directory unless ``log_dir``."""
+    host = installed(log_dir)
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
     if record is not None:
@@ -882,14 +883,14 @@ def test_the_run_gets_the_launcher_of_the_path_the_trust_check_proved(
 ):
     seen = []
 
-    def perform(self, options):
-        seen.append((self.launcher, options))
+    def perform(self, options, release):
+        seen.append((self.launcher, options, release))
         return 0
 
     monkeypatch.setattr(os, "getcwd", lambda: "/root")
     monkeypatch.setattr(tool.Installer, "perform", perform)
     assert installer_run(host, "--yes", zipapp=f"./{ZIPAPP.name}")[0] == 0
-    assert seen == [(LAUNCHER, {"yes": True})]
+    assert seen == [(LAUNCHER, {"yes": True}, RELEASE)]
 
 
 def test_the_built_zipapp_carries_the_installer():

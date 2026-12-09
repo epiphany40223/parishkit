@@ -17,7 +17,10 @@ L drives both against the fake host:
    each tool extends with its own) in its own words, an interrupt with
    its signal, and anything unexpected naming the step it stopped
    (``Run.step``); a call that could not be watched, or a group that
-   would not empty, the supervisor has said already. Each ends the run
+   would not empty, the supervisor has said already. To any of these a
+   tool may add a note of its own (``Run.failed``, ``Run.note``: the
+   installer's ways out while Sync is held), which is then said also
+   where the supervisor has spoken. Each ends the run
    with status 1, or 128 plus the signal, as ``Supervisor.exit_status``
    decides.
 4. Cleanup, every step tried (R-PROC-9, ``Run.cleanup_steps``, the
@@ -109,17 +112,20 @@ class Run:
         try:
             status = self.go(*arguments)
         except self.REFUSALS as refusal:
-            self.say(str(refusal))
+            self.failed(str(refusal), refusal)
         except Interrupted as interrupt:
-            self.say(f"Stopped by signal {interrupt.signum}; cleaning up.")
-        except (Unwatched, Unfinished):
-            pass  # the supervisor has said what; the status is 1
+            self.failed(
+                f"Stopped by signal {interrupt.signum}; cleaning up.", interrupt
+            )
+        except (Unwatched, Unfinished) as ending:
+            # The supervisor has said what; the status is 1.
+            self.failed("", ending)
         except Exception as error:
             # Anything else (a program that could not be started, its output
             # file that could not be made or read back) is said, naming the
             # step it stopped, so it reaches the install log; cleanup and the
             # repeat below still run, and the status is 1.
-            self.say(f"Stopped: {self.step} failed ({error}).")
+            self.failed(f"Stopped: {self.step} failed ({error}).", error)
         finally:
             for _, error in self.supervisor.cleanup(self.cleanup_steps()):
                 self.say(f"A step of the cleanup failed: {error}")
@@ -135,6 +141,20 @@ class Run:
     def go(self, *arguments):
         """The tool's flow; return its exit status."""
         raise NotImplementedError
+
+    def failed(self, text, ending):
+        """Say what ended the flow failing (``ending``, the exception) and,
+        in the same message, what the tool adds to every failure
+        (``note``); with neither, nothing is said."""
+        said = " ".join(part for part in (text, self.note(ending)) if part)
+        if said:
+            self.say(said)
+
+    def note(self, ending):
+        """What a tool adds to whatever ended its run failing: nothing,
+        unless a tool says otherwise (the installer, while Sync is held,
+        names the ways out, R-REF-13)."""
+        return ""
 
     def cleanup_steps(self):
         """Cleanup's steps, in order (R-PROC-9): the locks last."""

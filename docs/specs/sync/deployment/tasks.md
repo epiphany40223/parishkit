@@ -636,7 +636,7 @@ CI pin tests updated.
       intent lock;
     - after the locks, the run ends for now, saying nothing was changed,
       until 7.1b, 7.1c and 7.2 on add the rest.
-  - [ ] 7.1b **State, release order and the unfinished change** (about
+  - [x] 7.1b **State, release order and the unfinished change** (about
     1,600; needs 7.1a): the marks (B-5: the data volume's directory, and
     `podman volume exists` when Podman is there, either counting, a
     failed lookup refusing; B-7: every unit in the quadlet directory
@@ -646,7 +646,14 @@ CI pin tests updated.
     directory (B-22), B-23, the ways out while held (B-29), the
     one-offs' first look (R-LCK-12), and the "nothing was changed"
     harness every later refusal test uses. R-REF-2 (marks), R-REF-4, 5,
-    6 (backup checks), R-REF-12, 13. Tier L.
+    6 (backup checks), R-REF-12, 13. Tier L. As built
+    ([The installer](../host-tooling/spec.md#the-installer)): the marks
+    count only with `state.json` missing, and neither they nor
+    Podman's answer count beside a valid first install's record while
+    held (not held, they do: that install finished); a different backup
+    with `--rollback` finishes an unrestored rollback (7.6 tightens
+    it); a refusal of `state.json` or the record names its own ways;
+    7.2's `to_image` refusal says "nothing of the portal's was changed".
   - [ ] 7.1c **Preflight, the confirmation and the sweep** (about 1,500;
     needs 7.1b): B-9's full order (the spec says the log, its directory
     and the lock files are no change for R-REF-12 and R-REF-15), the
@@ -673,11 +680,22 @@ CI pin tests updated.
   files it writes atomically in `paths`' table; the keyring's temporary
   is a directory, outside the file sweep, so 7.3 says how its leftover is
   removed, by exact name, no link followed), R-OTH-10, 13, 14, 18. Tier L.
+  On a first install, 7.4's record and hold come before any of 7.3's
+  units or the volume (B-6): they are marks of an installation
+  (R-REF-2), and only the record, while held, keeps an interrupted first
+  install one its installer may run again.
 - [ ] 7.4 **A change, part 1** (about 1,400; needs 7.3): the start hold,
   the record, the snapshot and its swap, the barriers, `migrate`,
   `state.json`, `collectstatic`. R-DUR-4 to 6, 8 to 11, 14 (its use), 15,
   16, R-OTH-16, 19, R-LCK-12 (the second look). A first install writes its
   record before it places the hold ([State files](../host-tooling/spec.md#state-files)).
+  On a first install they come before 7.3's units and the volume (see
+  7.3, B-6).
+  Before the record is written, the snapshot is swapped in, or the
+  advice to "restore the snapshot taken before it began" (`unfinished`,
+  `ways_out`) checks the snapshot's `.for` file: a run stopped between
+  a record written first and the swap would leave an earlier change's
+  snapshot, and the advice would restore older data (7.1b review N-2).
   The snapshot's `.new` copy, its `.for` file and the swap marker, which
   only an upgrade or rollback makes, join `state.NEVER_FIRST` (R-REF-2).
   Tier L.

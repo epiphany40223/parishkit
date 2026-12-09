@@ -176,6 +176,9 @@ DENIED = (
 SHARED = 0o077
 # The example of a dedicated backup directory that refusals suggest.
 EXAMPLE = paths.BACKUP_EXAMPLE
+# The command that makes it, as every refusal that suggests it gives it
+# (``HOW``, and the installer's for ``--rollback``'s backup, B-22).
+MAKE_EXAMPLE = f"sudo install -d -m 0700 {EXAMPLE}"
 
 # The largest copy root makes, in bytes (2 GiB, as the refusal says): the
 # disk budget's 1 GB for the portal's database (the deployment spec's
@@ -196,7 +199,7 @@ HOW = (
     "system's directories and Sync's own, and every directory above it "
     "root's and writable by no one else (not a shared one, such as the "
     "system's temporary directory), with no link on the way. "
-    f"Make one, for example: sudo install -d -m 0700 {EXAMPLE}"
+    f"Make one, for example: {MAKE_EXAMPLE}"
 )
 
 

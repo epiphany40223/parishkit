@@ -56,7 +56,7 @@ class FakeHost(FakeFilesystem):
     was given. A reboot (``reboots``) gives new FakeHosts with the same
     user ID and the wall clock's reading, as a real host's wall clock does
     not go back across a reboot; the monotonic clock, the tokens and the
-    programs start again. Podman's containers and images are kept, as a
+    programs start again. Podman's containers, images and volumes are kept, as a
     real host keeps them in ``/var/lib/containers``: an image pulled stays
     pulled, and a container stays, even one whose ``--rm`` never ran (its
     client was killed), but none runs, as Podman marks each Exited at
@@ -82,6 +82,7 @@ class FakeHost(FakeFilesystem):
         rebooted = type(self)(uid=self.uid)
         rebooted.wall = Clock(self.wall.now, self.wall.step)
         rebooted.podman.images = set(self.podman.images)
+        rebooted.podman.volumes = set(self.podman.volumes)
         rebooted.podman.containers = {
             name: Container(container.image, running=False)
             for name, container in self.podman.containers.items()
