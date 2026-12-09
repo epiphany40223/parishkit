@@ -298,6 +298,21 @@ def test_a_menu_of_headed_groups_reads_like_one_of_disclosures():
     assert [len(group["entries"]) for group in plain["menu"]] == [3]
 
 
+def test_the_pages_chrome_inside_main_is_not_read():
+    """The shared shell puts its page foot (the site footer) inside main; its
+    links and forms are the site's, so a product names its class and they are
+    left out, while the same markup without that class is read."""
+    html = """<main><h1>Mail queue</h1><p><a href="/admin/mail/sent/">Sent mail</a></p>
+<div class="foot"><footer><a href="/about/">About this site</a>
+<form method="post"><button type="submit">Feedback</button></form></footer></div></main>"""
+    markup = Markup(chrome_class="foot")
+    document = extract(html, markup=markup, resolve_link=resolve)
+    assert [link.get("page") for link in document["links"]] == ["admin_mail_sent"]
+    assert document["forms"] == []
+    plain = extract(html, markup=Markup(), resolve_link=resolve)
+    assert len(plain["links"]) == 2 and len(plain["forms"]) == 1
+
+
 def test_the_parser_closes_implied_elements_and_ignores_stray_end_tags():
     """List items, cells and paragraphs end as an HTML parser ends them."""
     root = parse("<ul><li>one<li>two</ul></span><p>a<div>b</div>")

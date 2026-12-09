@@ -130,6 +130,10 @@ class Markup:
     - ``menu_group_class``: the class of a menu group drawn as a headed
       list rather than a ``<details>`` (the shared shell's sidebar), named
       by its first heading.
+    - ``chrome_class``: the class of the page's own chrome drawn inside
+      the main region (the shared shell's page foot, which holds the site
+      footer): its links and forms are the site's, not the page's, so they
+      are left out of the document.
     - ``unavailable_kind_attribute``: on an unavailable control, its kind,
       ``prerequisite`` (the person resolves it on the page; never blocks)
       or ``server`` (the server refuses the action now).
@@ -174,6 +178,7 @@ class Markup:
     form_id_field: str | None = None
     menu_class: str | None = None
     menu_group_class: str | None = None
+    chrome_class: str | None = None
     unavailable_kind_attribute: str | None = None
     unavailable_class: str | None = None
     prerequisite_attributes: frozenset = frozenset()
@@ -1102,13 +1107,18 @@ def extract(html, *, markup, resolve_link, menu=False):
         for node in page.root.iter()
         if markup.menu_class and markup.menu_class in node.classes()
     ]
+    chrome = {
+        node
+        for node in page.main.iter()
+        if markup.chrome_class and markup.chrome_class in node.classes()
+    }
     members = {
         "title": page.title(),
         "notices": page.notices(),
         "live": page.live(),
         "tables": page.tables(),
-        "links": page.links(page.main, exclude=rows | set(menu_nodes)),
-        "forms": page.forms(page.main, exclude=rows),
+        "links": page.links(page.main, exclude=rows | set(menu_nodes) | chrome),
+        "forms": page.forms(page.main, exclude=rows | chrome),
     }
     outputs = page.outputs(page.main)
     if outputs:
