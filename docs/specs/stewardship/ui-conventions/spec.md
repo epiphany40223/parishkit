@@ -1325,12 +1325,13 @@ on a complete-gate hint keeps its one line's height while empty instead of
 hiding it (#959); a field that a choice makes inapplicable stays in
 place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
-fields](#conditional-fields)); each Admin status pill at the top of the page
+fields](#conditional-fields)); each Admin status count at the top of the page
 (Background work, Families on the form now; in the header before
-[#2662](https://github.com/epiphany40223/parishkit/issues/2662)) always
+[#2662](https://github.com/epiphany40223/parishkit/issues/2662), a small
+link since [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) always
 reserves the size of its short failure text ("Background work:
 unavailable", "Families on the form: unavailable"), so a failed poll swaps
-the pill's text for it without moving the page; the "Open the list to
+the count's text for it without moving the page; the "Open the list to
 retry." hint is visually
 hidden at the end of the link, so its accessible name starts with the
 visible words, and is also in the tooltip (#1643).
@@ -4380,7 +4381,9 @@ without scrolling.
   (its word, icon and colour): the error look when any counted problem is
   an error, else the warning look. A line that counts work waiting for
   someone's decision rather than a problem (notices to acknowledge, held
-  emails) is a plain notice, with no state word or icon. The lines sit
+  emails) is a plain notice, with no state word or icon (on a converted
+  page, the family's information notice:
+  [Home page](../admin-portal/spec.md#home-page)). The lines sit
   together in one compact row under the page heading, wrapping on a phone,
   and are left out when there is nothing to count. They are page-load
   state, not an in-place change, so they reserve no space.
@@ -4430,8 +4433,10 @@ without scrolling.
 
 **Why.** The Administrator, 2026-10-18, on Home: "This should be more of an
 overview dashboard (with links to more detailed information) rather than
-detailed information itself." **Shared code.** `components/link-cards.html`
-and `.link-cards` in `ui-v1.css`; `.home-alerts` for the count lines.
+detailed information itself." **Shared code.** `components/link-cards.html`,
+drawn by `.link-cards` in `ui-v1.css` on a classic page and in
+`stewardship-overview.css` on a converted one; `.home-alerts` (in
+`stewardship-overview.css`) for Home's count lines.
 **Precedent.** Admin Home
 ([#1673](https://github.com/epiphany40223/parishkit/issues/1673); see
 [Home page](../admin-portal/spec.md#home-page)).

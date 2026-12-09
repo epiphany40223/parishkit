@@ -667,7 +667,9 @@ def test_native_queue_detail_and_edit_without_assignment(response_service, googl
             assert search(browser, route, invalid)[0].status_code == 400
         assert search(browser, route, {"stage": "history"})[0].status_code == 200
         _, hidden = search(browser, route, {"ministry": "4"})
-        assert b"@example.org" not in hidden
+        # No Member's address in the page; the sidebar's foot names the
+        # signed-in person, by address when they have no Name (#2663).
+        assert b"@example.org" not in hidden.split(b'<main class="main"')[1]
         detail = reverse("admin:ministry_followup_item", args=[join.pk])
         update = reverse("admin:ministry_followup_update", args=[join.pk])
         response, body = get(browser, detail)

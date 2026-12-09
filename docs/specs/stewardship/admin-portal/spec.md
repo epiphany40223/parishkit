@@ -1467,6 +1467,34 @@ problem's entries, as
 [health problems on Home and in the banner](#health-problems-on-home-and-in-the-banner)
 describes.
 
+These banners, and the background, presence and "Not sure it arrived"
+counts, are the shell's page-wide notices: they stand at the top of the
+page column, above the page's own content (on a classic page, above its
+classic body), on every Admin page
+([#2663](https://github.com/epiphany40223/parishkit/issues/2663)). Each
+banner is the family's compact notice
+([family components](../../ui-conventions/spec.md#family-components)): an
+icon and its title; a short banner reads as one line with at most one
+action at its end, and a longer one keeps its paragraphs, list, links and
+forms in its body, in the warning style for
+what was a warning and the danger style for what was an error. Each stays a labelled landmark, never an alert, so it is
+not announced again on every page. The two counts are small links on one
+line, and the "Not sure it arrived" warning is a compact notice inside its
+polite live region. Their wording, conditions, links and forms are
+unchanged, and Acknowledge still acts in place.
+
+The critical-problems banner is the compact notices' one recorded
+[exception](../ui/spec.md#exceptions) to their single action
+(Administrator, 2026-12-05,
+[#2678](https://github.com/epiphany40223/parishkit/pull/2678)): it keeps
+two buttons, View these events in System logs and Acknowledge, each
+problem's "See *tile* in System health" link
+([banner events and problems](#health-problems-on-home-and-in-the-banner))
+and its help line. Its general "See what needs attention now in System
+health" link is left out when every listed problem links its own tile,
+and shown when any does not, so the banner always offers a way to System
+health.
+
 ### JavaScript requirement
 
 This general rule lives in the [UX conventions](../ui-conventions/spec.md#javascript-requirement),
@@ -1849,8 +1877,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
 2. **Needs attention**: one compact row of short count lines, each linking
    the page that lists the items, left out when there is nothing to count.
    "N system problems" links [System health](#system-health) (for those who
-   may open it; the error look when any problem is an error, else the
-   warning look); "N background tasks failed in the past 24 hours" links
+   may open it; the danger notice when any problem is an error, else the
+   warning notice); "N background tasks failed in the past 24 hours" links
    Background work filtered to failed tasks (Administrators); "N
    automation notices to acknowledge" links the notices on
    [Automation access](../admin-automation/spec.md) (each
@@ -1862,7 +1890,8 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    switching, because it stops that integration. Each line that reports a
    problem (system problems, failed tasks, out-of-date data, an unfinished
    key switch) shows its state word and icon; the notices and held-email
-   lines are plain notices. **Exception:** while the configured backup key
+   lines are information notices, with no state word or icon (#2757).
+   **Exception:** while the configured backup key
    cannot be read, System health cannot be shown (it answers 503), so that
    problem is not counted: Home keeps its own sentence line ("The backup
    key could not be checked: …"), with no link, and the count line for any
@@ -1883,8 +1912,25 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ([review pipeline, role views](../review-pipeline/spec.md#role-views)).
 6. **Next steps**, drawn as
    [link cards](../ui-conventions/spec.md#overview-pages).
-7. The **Ministry catalog changes** notice, when there is one: detail, so
+7. **Getting started**: the campaign year's three parts, as the help
+   centre's [getting-started guide](../ui/spec.md#help) names them (before,
+   during and after the campaign), each with a line on what is done in it.
+   The part the current campaign is in by its state is marked "You are
+   here" (a draft or scheduled campaign is before, an active one during, a
+   closed or archived one after); with no current campaign, or a state in
+   no certain part, none is marked. Its heading row links the
+   getting-started guide (the help centre) once the help centre exists
+   ([#2757](https://github.com/epiphany40223/parishkit/issues/2757)).
+8. The **Ministry catalog changes** notice, when there is one: detail, so
    it comes after the overview.
+
+Home is the first [converted page](../ui/spec.md#which-pages-this-governs)
+([#2757](https://github.com/epiphany40223/parishkit/issues/2757)): the
+regions above are family panels, the Needs attention lines family notices
+(danger for an error, warning for a warning, information for work waiting
+for a decision), and the tiles and cards are drawn from family tokens.
+Every count on Home reads with its words in the singular, the plural and,
+where a zero is shown, at zero.
 
 What left Home in #1673, and where it stays: the problem sentences and the
 off-site backup line are on System health (its tiles and its Backups
@@ -1912,8 +1958,9 @@ Staff and Ministry leader forms (their Next steps, and a leader's My
 Ministries panel and Today line) were removed in
 [#1726](https://github.com/epiphany40223/parishkit/issues/1726).
 
-Home is a starting point, not only a status page. Its heading is "Home"; the
-parish name and the current campaign's name and state are its data line.
+Home is a starting point, not only a status page. Its heading is "Home",
+with no data line: the sidebar names the parish, and the campaign panel's
+heading and status name the current campaign and its state (#2757).
 Home shows a short **Next steps** grid of link cards chosen by the
 campaign's state (the Response dashboard is linked from the campaign panel
 instead, so it is not repeated here):
@@ -2125,7 +2172,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 
 | Page | Name | Reached from | Roles | Current names | Current URL | New URL | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home; parish and campaign shown as the data line. For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
+| `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home, with no data line (#2757). For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
 | `configuration_request` | Change status | Settings page the change came from (else Home) | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) |  |
 | `configuration_request_cancel` | Change status | Change status | Administrator | (new, #2808) | `/admin/changes/<request>/cancellation/` (POST only) | (same) | The Cancel this change dialog posts here ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |

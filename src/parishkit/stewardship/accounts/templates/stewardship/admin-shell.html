@@ -72,7 +72,7 @@
     </fieldset>
   </div>
   <div class="account">
-    {% if admin_chrome.account %}<span class="avatar" aria-hidden="true">{{ admin_chrome.account.name|slice:":1"|upper }}</span><span><span class="account-name">{{ admin_chrome.account.name }}</span><span class="account-role">{{ admin_chrome.account.role }}</span></span>{% endif %}
+    {% if admin_chrome.account %}<span class="avatar" aria-hidden="true">{{ admin_chrome.account.initial }}</span><span><span class="account-name">{{ admin_chrome.account.name }}</span><span class="account-role">{{ admin_chrome.account.role }}</span></span>{% endif %}
     <form class="account-signout" method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="link" class="button-small" %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-signout"/></svg>{% translate "Sign out" %}{% endbutton %}</form>
   </div>
 </aside>
