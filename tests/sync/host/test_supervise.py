@@ -862,6 +862,21 @@ def test_after_cleanup_signals_act_again(supervisor, fake):
     assert fake.kinds("spawn") == []
 
 
+def test_a_check_raises_only_once_a_signal_acts(supervisor, fake):
+    # What a bounded copy calls between its chunks (N6 of the 6.2
+    # independent review): nothing before a signal, nothing during
+    # cleanup, where signals only count (R-PROC-9), and the first signal
+    # once one acts.
+    supervisor.check()
+    supervisor.interrupts.handle(signal.SIGTERM)
+    assert supervisor.cleanup([supervisor.check]) == []
+    supervisor.interrupts.handle(signal.SIGINT)
+    with pytest.raises(Interrupted) as raised:
+        supervisor.check()
+    assert raised.value.signum == signal.SIGTERM
+    assert fake.kinds("spawn") == []
+
+
 # Exit statuses and calls.
 
 

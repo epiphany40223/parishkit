@@ -135,6 +135,15 @@ ALLOWED = {
     # One-off containers: pure logic over the run it is given; it reads a
     # program's name from its path.
     "oneoff": set(words("import:posixpath posixpath.basename")),
+    # Backups and restores: pure logic over durable and the run it is
+    # given; it reads a path's form and a stat result's type.
+    "backup": set(
+        words(
+            "import:posixpath posixpath.basename posixpath.normpath "
+            "import:stat stat.S_ISDIR stat.S_ISREG "
+            "contextlib.suppress import:contextlib"
+        )
+    ),
     # The host command's entry point: the only module (with the
     # installer's, 7.1) that builds the real machine; it reads its own
     # arguments, and the environment for its holder mode only.
@@ -152,12 +161,15 @@ ALLOWED = {
             ".fs_append .fs_close .fs_create .fs_flock .fs_flush .fs_fsync "
             ".fs_link .fs_list .fs_lstat .fs_mkdir .fs_open_lock .fs_open_read "
             ".fs_read .fs_rename .fs_unlink .fs_write "
+            ".fs_fstat .fs_link_open .fs_list_dir .fs_mkdir_at .fs_open_dir "
+            ".fs_open_read_at .fs_rmdir_at .fs_stat_at .fs_unlink_at "
+            ".fs_create_at .fs_pread .fs_tmpfile_at "
             "contextlib.suppress import:contextlib import:stat stat.S_ISREG"
         )
     ),
     # The real filesystem adapter: the only module that writes, renames,
     # links, removes, or changes modes or owners on the host, or takes a
-    # lock.
+    # lock. It names /proc/self/fd only to link an open file itself.
     "host": set(
         words(
             ".mkdir .open .rename .rmdir .unlink contextlib.suppress "
@@ -171,7 +183,7 @@ ALLOWED = {
             "import:secrets import:time os.geteuid os.listdir os.lstat "
             "secrets.token_hex stat.S_ISLNK time.monotonic time.time "
             "open os.O_TMPFILE os.SEEK_SET os.dup2 os.getpid "
-            "os.lseek os.set_inheritable"
+            "os.lseek os.pread os.set_inheritable os.stat path:/proc"
         )
     ),
     # The only module that spawns, signals, waits or reaps. It reads /proc

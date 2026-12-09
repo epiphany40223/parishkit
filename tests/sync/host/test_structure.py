@@ -243,6 +243,22 @@ DURABLE_CALLS = {
     "leftovers": "found = disk.leftovers(p)\n",
     "remove_leftover": "disk.remove_leftover(p)\n",
     "close": "log.close()\n",
+    "open_read": "fd = disk.open_read(p)\n",
+    "open_trusted": "fd = disk.open_trusted(p)\n",
+    "walk_trusted": "fd, walked = disk.walk_trusted(p)\n",
+    "fstat": "found = disk.fstat(fd)\n",
+    "open_dir_at": "fd = disk.open_dir_at(fd, 'x')\n",
+    "make_dir_at": "fd = disk.make_dir_at(fd, 'x', 0o700, 1, 1)\n",
+    "open_read_at": "fd = disk.open_read_at(fd, 'x')\n",
+    "read_open": "data = disk.read_open(fd, 16)\n",
+    "pread": "data = disk.pread(fd, 16, 0)\n",
+    "make_private_at": "fd, name = disk.make_private_at(fd, 'x')\n",
+    "copy_open": "n = disk.copy_open(fd, fd, 16, limit=1, what='x')\n",
+    "flush_open": "disk.flush_open('the backup', 'x', fd)\n",
+    "link_new": "name = disk.link_new(fd, fd, ['y'])\n",
+    "unlink_at": "disk.unlink_at(fd, 'x')\n",
+    "remove_dir_at": "disk.remove_dir_at(fd, 'x')\n",
+    "list_dir": "found = disk.list_dir(fd)\n",
 }
 
 

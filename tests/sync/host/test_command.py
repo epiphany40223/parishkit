@@ -709,14 +709,20 @@ def test_a_usage_mistake_runs_nothing(host, supervisor, arguments, status):
 
 
 def test_the_commands_are_those_the_deployment_spec_lists():
-    # setup, recover, the key commands and migrate; 6.2 adds backup.
+    # setup, recover, the key commands and migrate, then backup (6.2),
+    # whose one-off is backup.backup_call's, never command_call's.
     listed = ("setup", "recover", "create-key", "rotate-key", "delete-key")
-    assert tool.COMMANDS == (*listed, "migrate")  # noqa: SIM300
-    assert set(tool.COMMANDS) >= tool.KEY_COMMANDS | tool.OFFLINE | tool.PROMPTING
+    assert tool.COMMANDS == (*listed, "migrate", "backup")  # noqa: SIM300
+    assert tool.RUNS == (*listed, "migrate")  # noqa: SIM300
+    # The backup's own flow is named apart from the list's order.
+    assert tool.BACKUP == "backup" and tool.BACKUP in tool.COMMANDS
+    assert set(tool.RUNS) >= tool.KEY_COMMANDS | tool.OFFLINE | tool.PROMPTING
+    with pytest.raises(ValueError, match="'backup' is not a command run so"):
+        tool.command_call("x", LEFT, IMAGE, "backup", ("/parishkit/x",))
 
 
 @pytest.mark.parametrize(
-    "name", ["serve", "backup", "shell", "dbshell", "runserver", "flush", "x"]
+    "name", ["serve", "restore", "shell", "dbshell", "runserver", "flush", "x"]
 )
 def test_a_command_not_on_the_list_never_reaches_sync(host, supervisor, name):
     # Defence in depth for a command run as root: an unknown name is a
@@ -1049,7 +1055,7 @@ def test_hold_mode_pins_the_image_to_the_installed_one(host):
     assert NOT_HELD in said
 
 
-@pytest.mark.parametrize("command", tool.COMMANDS)
+@pytest.mark.parametrize("command", tool.RUNS)
 def test_hold_mode_accepts_every_call_the_flow_holds(host, command):
     # Each command's one-off (its network, its keyring's mode, a terminal
     # for a prompting one), with Sync's own arguments, and its removal
@@ -1076,7 +1082,7 @@ def test_the_flows_shapes_cover_each_network_keyring_and_terminal():
         )
         for call in (
             tool.command_call("x", LEFT, IMAGE, command, ()).argv
-            for command in tool.COMMANDS
+            for command in tool.RUNS
         )
     }
     assert shapes == {

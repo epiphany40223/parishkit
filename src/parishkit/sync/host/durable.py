@@ -51,12 +51,36 @@ through here (R-DUR-2). What it provides:
   ``remove_leftover`` removes one only if its name has that form and it
   is a regular file, no link followed. ``state.sweep`` uses them over
   ``paths``' table.
+- **The walk** (R-OTH-11): ``open_trusted`` reaches a directory from
+  ``/`` one component at a time, each opened relative to the one before
+  with no link followed (``fs_open_dir``) and required to be root's and
+  writable by nobody else, and returns its descriptor. What is done under
+  it (a backup's working directory, its copy, the link that publishes
+  it) is then done relative to descriptors (the ``…_at`` methods), never
+  by a path the primitives would resolve again, so a link planted on the
+  way is never followed. A file in a directory someone else can write is
+  opened by its name once; after that only its descriptor is used.
+  ``link_new`` links an open file itself (``fs_link_open``), never a
+  name, and then checks that the new name is that file (device and
+  inode, ``fs_stat_at``), removing it if not.
+- **A root copy** (R-OTH-10, R-OTH-11): no file the image's user made is
+  ever given to root. ``make_private_at`` makes a new file of root's,
+  0600, with no name (``O_TMPFILE``, ``fs_tmpfile_at``) in a directory
+  open at a descriptor, or, where the filesystem cannot, at a name root
+  chose there (``fs_create_at``); ``copy_open`` copies at most a given
+  number of bytes into it from another descriptor, within a limit; and
+  ``pread`` reads it back from the start (``fs_pread``).
+- **Interrupts**: a bounded copy or comparison calls ``stop``, when
+  given, between its chunks, so a signal ends it promptly and its
+  cleanup runs as after any failure (R-PROC-2).
 """
 
 import contextlib
 import errno
 import re
 import stat
+
+from . import paths as layout
 
 # How many temporary names an atomic write tries before giving up: each is
 # fresh randomness, so a clash means something else is making them.
@@ -94,6 +118,17 @@ LEFTOVER = re.compile(
 # otherwise: root's, readable by root alone.
 ROOT = 0
 PRIVATE = 0o600
+
+# The mode bits that let a group or others add, remove or rename an entry
+# of a directory. A directory the walk passes through must have neither;
+# a sticky bit does not make up for them, since it still lets an entry's
+# owner (the image's user, for its working directory) rename that entry.
+OTHERS_WRITE = 0o022
+
+# What making a file with no name (O_TMPFILE) fails with where the
+# filesystem cannot (EOPNOTSUPP) or the kernel predates it (EISDIR: it
+# reads the flag as O_DIRECTORY): only these fall back to a named file.
+NO_TMPFILE = frozenset({errno.EOPNOTSUPP, errno.EISDIR})
 
 
 class Filesystem:
@@ -221,6 +256,91 @@ class Filesystem:
         described as itself, never followed (``lstat``)."""
         raise NotImplementedError
 
+    # The walk's primitives (R-OTH-11): each acts on a directory through a
+    # descriptor ``fs_open_dir`` gave (``at``), on a single name in it, and
+    # follows no link, so nothing on the way is resolved again by path.
+
+    def fs_open_dir(self, at, name):
+        """Open the directory ``name`` in the directory open at ``at``,
+        with no link followed, and return its descriptor; with ``at``
+        None, ``name`` must be ``/``, where every walk starts.
+
+        A link raises ``OSError`` (``ELOOP``), anything else that is not a
+        directory ``ENOTDIR``, nothing there ``FileNotFoundError``.
+        """
+        raise NotImplementedError
+
+    def fs_fstat(self, fd):
+        """Return what an open descriptor is, as an ``os.stat_result``."""
+        raise NotImplementedError
+
+    def fs_mkdir_at(self, at, name, mode, uid, gid):
+        """Make the directory ``name`` in the directory open at ``at``,
+        setting its owner and then its mode exactly (an inherited setgid
+        bit cleared), and return a descriptor of it, opened with no link
+        followed. If anything fails, the new directory is removed."""
+        raise NotImplementedError
+
+    def fs_open_read_at(self, at, name):
+        """Open the regular file ``name`` in the directory open at ``at``
+        for reading and return its descriptor: a link raises ``ELOOP``,
+        anything else that is not a regular file ``NOT_REGULAR``."""
+        raise NotImplementedError
+
+    def fs_tmpfile_at(self, at, mode, uid, gid):
+        """Make a new regular file with no name (``O_TMPFILE``) on the
+        filesystem of the directory open at ``at``, open for reading and
+        writing, its owner and then its mode set through the descriptor,
+        and return that descriptor. It can be given a name later
+        (``fs_link_open``); closed with none, it is gone. A filesystem or
+        kernel that cannot make one raises ``EOPNOTSUPP`` or ``EISDIR``
+        (a kernel older than ``O_TMPFILE`` reads it as ``O_DIRECTORY``)."""
+        raise NotImplementedError
+
+    def fs_create_at(self, at, name, mode, uid, gid):
+        """Create the regular file ``name`` in the directory open at
+        ``at``, exclusively (anything there, a link included, raises
+        ``FileExistsError``), open for reading and writing, its owner and
+        then its mode set before any content; return its descriptor. If
+        setting them fails, the new file is removed."""
+        raise NotImplementedError
+
+    def fs_pread(self, fd, size, offset):
+        """Read up to ``size`` bytes from ``offset`` of an open file
+        (``pread``), leaving its position as it was."""
+        raise NotImplementedError
+
+    def fs_link_open(self, fd, to_at, to_name):
+        """Give the file open at ``fd`` a new name, ``to_name``, in the
+        directory open at ``to_at``: the very file the descriptor holds,
+        whatever any name reaches now, so a name changed after the file
+        was opened cannot change what is linked. Anything at ``to_name``,
+        a link included, raises ``FileExistsError``; a file with no name
+        left (removed since it was opened) ``FileNotFoundError``."""
+        raise NotImplementedError
+
+    def fs_stat_at(self, at, name):
+        """What the name ``name`` in the directory open at ``at`` is, no
+        link followed (a link is described as itself), as an
+        ``os.stat_result``; nothing there raises ``FileNotFoundError``."""
+        raise NotImplementedError
+
+    def fs_unlink_at(self, at, name):
+        """Remove the name ``name`` (not a directory's) from the directory
+        open at ``at``."""
+        raise NotImplementedError
+
+    def fs_rmdir_at(self, at, name):
+        """Remove the empty directory ``name`` from the directory open at
+        ``at``: a link or other file raises ``ENOTDIR``, a directory with
+        anything in it ``ENOTEMPTY``."""
+        raise NotImplementedError
+
+    def fs_list_dir(self, fd):
+        """Return the names in the directory open at ``fd``, in no
+        particular order."""
+        raise NotImplementedError
+
 
 class NotFlushed(Exception):
     """A named flush failed: the run stops, saying what was not flushed."""
@@ -234,6 +354,29 @@ class NotFlushed(Exception):
         self.failed = failed
         self.error = error
         self.unflushed = tuple(unflushed)
+
+
+class Untrusted(Exception):
+    """A walk refuses a path (R-OTH-11): ``component`` is the directory on
+    the way found wanting (the path itself, if the path's form is), and
+    ``why`` says what is wrong with it."""
+
+    def __init__(self, path, component, why):
+        super().__init__(f"{component} {why}")
+        self.path = path
+        self.component = component
+        self.why = why
+
+
+class Mislinked(Exception):
+    """A new name ``link_new`` made did not reach the file it linked
+    (R-OTH-11): ``name`` was that name, and ``removed`` says whether it
+    was removed again and its directory flushed."""
+
+    def __init__(self, name, removed):
+        super().__init__(f"{name} is not the file linked")
+        self.name = name
+        self.removed = removed
 
 
 class TimedOut(Exception):
@@ -278,13 +421,18 @@ class Durable:
     """Durable writes over an injected ``Filesystem``.
 
     ``token`` returns a fresh random string for each temporary name;
-    ``clock`` returns monotonic seconds, for bounded copies.
+    ``clock`` returns monotonic seconds, for bounded copies. ``stop``, if
+    given, is called between a bounded copy's or comparison's chunks and
+    raises to end it at once (the host command gives the supervisor's
+    ``check``, so HUP, INT or TERM ends a long copy promptly, R-PROC-2);
+    whatever it raises goes through the copy's cleanup as any failure.
     """
 
-    def __init__(self, fs, token, clock):
+    def __init__(self, fs, token, clock, stop=None):
         self.fs = fs
         self._token = token
         self._clock = clock
+        self._stop = stop
 
     def write(self, path, data, mode=PRIVATE, uid=ROOT, gid=ROOT):
         """Replace ``path``'s content with ``data`` atomically (R-DUR-1).
@@ -368,18 +516,22 @@ class Durable:
         (a holder's copy of it keeps it), and the file stays (R-LCK-6)."""
         self.fs.fs_close(fd)
 
-    def copy_bounded(self, source, target, limit, what, chunk=CHUNK):
+    def copy_bounded(
+        self, source, target, limit, what, chunk=CHUNK, mode=PRIVATE, uid=ROOT, gid=ROOT
+    ):
         """Copy ``source`` into ``target``, a new file, within ``limit``.
 
-        ``target`` is created exclusively, root's 0600, filled in chunks
-        with the clock checked after each one, and flushed; renaming it
-        and flushing its directory is the caller's transaction. On any
-        failure, the limit included, ``target`` is removed.
+        ``target`` is created exclusively, root's 0600 unless the owner and
+        mode are given (set as it is made), filled in chunks
+        with the clock and ``stop`` checked after each one, and flushed;
+        renaming it and flushing its directory is the caller's transaction.
+        On any failure, the limit or an interrupt included, ``target`` is
+        removed.
         """
         start = self._clock()
         reader = self.fs.fs_open_read(source)
         try:
-            fd = self.fs.fs_create(target, PRIVATE, ROOT, ROOT)
+            fd = self.fs.fs_create(target, mode, uid, gid)
             try:
                 self._fill(
                     fd, self._chunks(reader, chunk, start, limit, what), target, what
@@ -415,6 +567,11 @@ class Durable:
             for reader in readers:
                 with contextlib.suppress(OSError):
                     self.fs.fs_close(reader)
+
+    def open_read(self, path):
+        """Open a regular file for reading, no link followed; return its
+        descriptor (``read_open`` reads it, ``close`` closes it)."""
+        return self.fs.fs_open_read(path)
 
     def lstat(self, path):
         """What is at ``path``, no link followed (``FileNotFoundError`` if
@@ -460,6 +617,207 @@ class Durable:
         link raises ``ELOOP``, anything else not a directory ``ENOTDIR``,
         nothing there ``FileNotFoundError``."""
         return sorted(self.fs.fs_list(path))
+
+    def open_trusted(self, path):
+        """Open the directory ``path`` by walking to it from ``/``
+        (``walk_trusted``), and return its descriptor."""
+        return self.walk_trusted(path)[0]
+
+    def walk_trusted(self, path):
+        """Open the directory ``path`` by walking to it from ``/``, and
+        return its descriptor and the names walked below ``/``, as a
+        tuple (what a caller compares with a directory it refuses, rather
+        than a string); raise ``Untrusted`` naming the first component
+        that is not a directory root may trust (R-OTH-11).
+
+        ``path`` must be absolute and plain (no ``..``, and ``/`` its only
+        root). Each component, ``/`` first, is opened relative to the one
+        before, with no link followed (``fs_open_dir``), and must belong
+        to root and be writable by no group or others (``OTHERS_WRITE``;
+        a sticky bit does not count). So a link at any component is
+        refused, never followed, and only root can rename or replace
+        anything on the way: what the descriptor names, and every name
+        under it that only root can change, stays what was checked.
+        """
+        # The root alone, never "//" (which POSIX leaves to the system).
+        if len(path.root) != 1 or ".." in path.parts:
+            raise Untrusted(path, path, "is not an absolute path with no '..' in it")
+        # Each directory on the way, the root first: the parents, top down.
+        reached = [*reversed(path.parents), path] if path.parts[1:] else [path]
+        fd = None
+        walked = []
+        try:
+            for index, directory in enumerate(reached):
+                name = path.root if index == 0 else directory.name
+                try:
+                    child = self.fs.fs_open_dir(fd, name)
+                except OSError as error:
+                    raise Untrusted(path, directory, _unopened(error)) from error
+                parent, fd = fd, child
+                if parent is not None:
+                    self.fs.fs_close(parent)
+                    walked.append(name)
+                self._trusted(fd, path, directory)
+        except BaseException:
+            if fd is not None:
+                with contextlib.suppress(OSError):
+                    self.fs.fs_close(fd)
+            raise
+        return fd, tuple(walked)
+
+    def _trusted(self, fd, path, directory):
+        """Raise ``Untrusted`` unless the directory open at ``fd`` is
+        root's and writable by no group or others."""
+        found = self.fs.fs_fstat(fd)
+        if found.st_uid != ROOT:
+            raise Untrusted(
+                path, directory, f"belongs to user {found.st_uid}, not root"
+            )
+        if found.st_mode & OTHERS_WRITE:
+            mode = found.st_mode & 0o7777
+            raise Untrusted(
+                path, directory, f"is writable by others than root (mode {mode:04o})"
+            )
+
+    def fstat(self, fd):
+        """What an open descriptor is (``os.stat_result``)."""
+        return self.fs.fs_fstat(fd)
+
+    def open_dir_at(self, at, name):
+        """Open the directory ``name`` in the one open at ``at``, no link
+        followed; return its descriptor."""
+        return self.fs.fs_open_dir(at, _component(name))
+
+    def make_dir_at(self, at, name, mode, uid, gid):
+        """Make the directory ``name`` in the one open at ``at``, with its
+        owner and mode set as it is made; return a descriptor of it."""
+        return self.fs.fs_mkdir_at(at, _component(name), mode, uid, gid)
+
+    def open_read_at(self, at, name):
+        """Open the regular file ``name`` in the directory open at ``at``
+        for reading, no link followed; return its descriptor."""
+        return self.fs.fs_open_read_at(at, _component(name))
+
+    def read_open(self, fd, size):
+        """Read up to ``size`` bytes from an open descriptor."""
+        return self.fs.fs_read(fd, size)
+
+    def pread(self, fd, size, offset):
+        """Read up to ``size`` bytes from ``offset`` of an open file."""
+        return self.fs.fs_pread(fd, size, offset)
+
+    def make_private_at(self, at, fallback):
+        """Make a new file of root's, 0600, open for reading and writing,
+        in the directory open at ``at``; return its descriptor and the name
+        it has there, None for none (R-OTH-10).
+
+        It is made with no name (``fs_tmpfile_at``), so nothing but this
+        descriptor reaches it until it is linked. Only where the
+        filesystem or kernel cannot (``NO_TMPFILE``) is it made
+        exclusively at ``fallback``, a name the caller chose in a
+        directory only root can change; the caller removes that name on
+        every path. Any other failure is raised as it is.
+        """
+        try:
+            return self.fs.fs_tmpfile_at(at, PRIVATE, ROOT, ROOT), None
+        except OSError as error:
+            if error.errno not in NO_TMPFILE:
+                raise
+        fallback = _component(fallback)
+        return self.fs.fs_create_at(at, fallback, PRIVATE, ROOT, ROOT), fallback
+
+    def copy_open(self, source, target, size, limit, what, chunk=CHUNK):
+        """Copy at most ``size`` bytes from the open file ``source`` to
+        the open file ``target``, in chunks, within ``limit`` (R-DUR-20,
+        ``TimedOut``), ``stop`` checked between them; return how many were
+        copied, fewer if ``source`` ended first.
+
+        Nothing past ``size`` is read, however long ``source`` grows
+        meanwhile, so a writer that never stops cannot make the copy fill
+        its filesystem or outrun its limit. Flushing ``target`` is the
+        caller's.
+        """
+        start = self._clock()
+        copied = 0
+        while copied < size:
+            data = self._read(source, min(chunk, size - copied), start, limit, what)
+            if not data:
+                break
+            self.fs.fs_write(target, data)
+            copied += len(data)
+        return copied
+
+    def flush_open(self, barrier, what, fd):
+        """Flush an open file or directory for ``barrier``; a failure is
+        ``NotFlushed``, naming ``what``."""
+        try:
+            self.fs.fs_fsync(fd)
+        except OSError as error:
+            raise NotFlushed(barrier, what, error, [what]) from error
+
+    def link_new(self, fd, to_at, names):
+        """Link the file open at ``fd`` to the first of ``names`` free in
+        the directory open at ``to_at``; return the name it got. A name
+        taken by anything, a link included, is passed over, never
+        replaced (R-DUR-22); with every one taken, ``FileExistsError``.
+        Any other failure is raised as it is.
+
+        The link is bound to the file held twice (R-OTH-11): it is made
+        from the descriptor, never from a name someone else could change
+        (``fs_link_open``), and the new name is then looked at, no link
+        followed, and must be that file, by device and inode. If it is
+        not (a primitive that resolved a name after all), it is removed,
+        its directory flushed, and ``Mislinked`` raised.
+        """
+        names = [_component(candidate) for candidate in names]
+        held = self.fs.fs_fstat(fd)
+        for candidate in names:
+            try:
+                self.fs.fs_link_open(fd, to_at, candidate)
+            except FileExistsError:
+                continue
+            self._linked(held, to_at, candidate)
+            return candidate
+        raise FileExistsError(errno.EEXIST, "every name is taken")
+
+    def _linked(self, held, to_at, name):
+        """Raise ``Mislinked`` unless ``name`` in the directory open at
+        ``to_at`` is the file ``held`` describes, removing it first (and
+        flushing its directory) if it is not."""
+        try:
+            found = self.fs.fs_stat_at(to_at, name)
+        except OSError:
+            found = None
+        if found is not None and (found.st_dev, found.st_ino) == (
+            held.st_dev,
+            held.st_ino,
+        ):
+            return
+        removed = True
+        try:
+            with contextlib.suppress(FileNotFoundError):
+                self.fs.fs_unlink_at(to_at, name)
+            self.fs.fs_fsync(to_at)
+        except OSError:
+            removed = False
+        raise Mislinked(name, removed)
+
+    def unlink_at(self, at, name):
+        """Remove the name ``name`` (not a directory's) from the directory
+        open at ``at``."""
+        self.fs.fs_unlink_at(at, _component(name))
+
+    def remove_dir_at(self, at, name):
+        """Remove the empty directory ``name`` from the one open at ``at``."""
+        self.fs.fs_rmdir_at(at, _component(name))
+
+    def list_dir(self, fd):
+        """The names in the directory open at ``fd``, sorted."""
+        return sorted(self.fs.fs_list_dir(fd))
+
+    def close(self, fd):
+        """Close a descriptor."""
+        self.fs.fs_close(fd)
 
     def leftovers(self, path):
         """The leftovers a power cut mid-write of ``path`` may have left
@@ -538,6 +896,9 @@ class Durable:
         included, stops the copy or comparison."""
         data = self.fs.fs_read(reader, size)
         self._check(start, limit, what)
+        # An interrupt ends the copy here, between chunks (R-PROC-2).
+        if self._stop is not None:
+            self._stop()
         return data
 
     def _check(self, start, limit, what):
@@ -554,6 +915,27 @@ class Durable:
         """
         with contextlib.suppress(OSError):
             self.fs.fs_unlink(path)
+
+
+def _component(name):
+    """``name``, refused (``ValueError``) unless it is one plain name in a
+    directory: not empty, ``.`` or ``..``, and with no ``/`` or NUL, so
+    a call relative to a descriptor can never reach outside it."""
+    if name in ("", ".", "..") or str(layout.ROOT) in name or "\0" in name:
+        raise ValueError(f"{name!r} is not a name in a directory")
+    return name
+
+
+def _unopened(error):
+    """Why a walk could not open a component, in words: a link, something
+    that is not a directory, nothing there, or the system's error."""
+    if error.errno == errno.ELOOP:
+        return "is a link, which is never followed"
+    if error.errno == errno.ENOTDIR:
+        return "is not a directory"
+    if error.errno == errno.ENOENT:
+        return "does not exist"
+    return f"could not be opened ({error.strerror or error})"
 
 
 def leftover_of(name):

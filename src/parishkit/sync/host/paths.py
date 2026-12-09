@@ -12,6 +12,9 @@ Each later pull request adds the paths its flow uses.
 
 from pathlib import PurePosixPath
 
+# The root, where every walk to a directory starts (R-OTH-11).
+ROOT = PurePosixPath("/")
+
 # Sync's state on the host: which release the database is, and the
 # records of an unfinished change.
 STATE_DIR = PurePosixPath("/var/lib/parishkit-sync")
@@ -23,6 +26,17 @@ SNAPSHOT = STATE_DIR / "snapshot.sqlite3"
 HOLD = STATE_DIR / "hold"
 PENDING = STATE_DIR / "pending"
 ROLLBACK_DIR = STATE_DIR / "rollback"
+# Where the installer's restore one-off reads the copy it restores: a
+# directory root makes for it, root's with the image's group, and the copy
+# inside, which the image's user may read but neither write nor change
+# (the host-tooling spec's Backup and restore). A fixed name, so a run
+# killed outright leaves nothing a later run cannot find by name.
+RESTORING = STATE_DIR / "restoring"
+RESTORE_COPY = RESTORING / "sync.sqlite3"
+# The dedicated backup directory the host command's messages suggest for
+# ``backup DIR`` (root:root, 0700, holding nothing but backups): an
+# example only, as DIR is always the administrator's choice.
+BACKUP_EXAMPLE = PurePosixPath("/var/backups/parishkit-sync")
 
 # The installer's log, which every message also reaches (setup codes
 # scrubbed).
@@ -63,6 +77,12 @@ IMAGE_DATA = PurePosixPath("/parishkit/sync")
 IMAGE_STATIC = IMAGE_DATA / "static"
 IMAGE_SYNC_YAML = PurePosixPath("/parishkit/config/sync.yaml")
 IMAGE_TMP = PurePosixPath("/tmp")
+# Where a backup's one-off writes its copy (its working directory,
+# mounted read-write), and where the restore one-off reads the copy it
+# restores (``RESTORING``, mounted read-only): each the file ``sync.sqlite3``
+# there, a fixed name, so no caller chooses a path inside the image.
+IMAGE_BACKUP = PurePosixPath("/parishkit/backup")
+IMAGE_RESTORE = PurePosixPath("/parishkit/restore")
 
 # The host command, and where the image keeps the host files the installer
 # copies out after verifying it.

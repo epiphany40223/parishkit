@@ -155,6 +155,7 @@ structural tests enforce.
 | `release` | `release.json`, cosign and its pin, verification, pulls |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
+| `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool |
@@ -405,19 +406,55 @@ appending, write, `fsync`, close, flush by name, `rename`, `link`,
 `unlink`, `mkdir`, open for reading, read, open a lock file, lock one
 with a single try that never waits (`flock` with `LOCK_NB`, for
 [Locks](#locks)), list a directory (no link followed) and `lstat` (for
-R-DUR-26's sweep and the state files' checks). Owner and mode are set
-inside the primitives that create a file or directory, before anything
-else can use it, so there is no separate `chown` or `chmod`. Only the
-real host's adapter calls the operating system, and nothing else in the
-package names those calls.
+R-DUR-26's sweep and the state files' checks). For the walk below, and
+for work under a directory the image's user can write, it has
+descriptor-relative ones too: open a directory in another (`/` to
+start), `fstat`, make a directory in another (returning its
+descriptor), open a file in a directory for reading, make a file with
+no name in a directory (`O_TMPFILE`, read-write, `fs_tmpfile_at`),
+create a file exclusively in a directory, read-write (`fs_create_at`,
+where `O_TMPFILE` cannot be used), read an open file at an offset
+(`pread`, `fs_pread`), `link` an open file itself to a new name in a
+directory (`fs_link_open`), `lstat` a name in a directory
+(`fs_stat_at`), `unlink` and `rmdir` a name in a directory, and list a
+directory through its descriptor. Owner and mode are set inside the
+primitives that create a file or directory, before anything else can
+use it, so there is no separate `chown` or `chmod`, and no file is ever
+given to another owner after it is made: the backup copy the image's
+user wrote is copied into a file root makes, never taken (R-OTH-10, see
+[Backup and restore](#backup-and-restore)). Only the real host's
+adapter calls the operating system, and nothing else in the package
+names those calls.
 
 No primitive follows a link at a path's last component (`O_NOFOLLOW`),
 but a link at an earlier component is followed, so every primitive rests
 on a precondition: every ancestor of a path is root's and not writable by
 others. A path under a directory the image's user can write (the data
 volume, backups; R-OTH-11) is reached by walking from a trusted directory
-one component at a time, with `dir_fd` and `O_NOFOLLOW | O_DIRECTORY` at
-each (task 6.2), never through the primitives as they are. The same
+one component at a time, never through the path primitives.
+`Durable.open_trusted` is that walk (`Durable.walk_trusted` also returns
+the names it walked below `/`, which a caller compares with the
+directories it refuses, never as a string): it starts at `/` and opens
+each component relative to the one before with `O_NOFOLLOW | O_DIRECTORY`,
+so a link at any component is refused (`ELOOP`), never followed; each
+directory it opens must be root's and not writable by its group or
+others, a sticky bit notwithstanding (`durable.OTHERS_WRITE`), or it
+raises `durable.Untrusted` naming that component. Only root can then
+rename or replace anything on the way, so the descriptor it returns, and
+every name under it that only root can change, stays what was checked;
+work below it uses the descriptor-relative primitives. A name in a
+directory someone else can write (a backup's working directory) may
+change at any moment, so it is resolved once, by opening it with no
+link followed, and everything after is bound to that descriptor, the
+link that publishes the file included: `fs_link_open` links the open
+file itself (on the real host, `linkat` of `/proc/self/fd/N` with
+`AT_SYMLINK_FOLLOW`, which follows the kernel's link to the open file;
+`AT_EMPTY_PATH` would link the descriptor directly, but Python's
+`os.link` cannot pass that flag), never a name. The new name is then
+looked at with no link followed and must be that file by device and
+inode; if not, it is removed, its directory flushed, and
+`durable.Mislinked` raised. Either binding alone would do; both are
+kept, so a primitive that resolved a name after all is caught. The same
 precondition keeps the install log's link-count check from being raced:
 only root can remove the log's other name between its open and the
 check.
@@ -441,12 +478,25 @@ It provides:
   rollback copy's, which is kept instead (R-DUR-13). A flush of a local
   file is not given a time limit, as one cannot be enforced inside the
   process; copies and comparisons of database files are done in chunks
-  against a deadline (R-DUR-20).
+  against a deadline (R-DUR-20). Between chunks they also call the
+  supervisor's check, which a host command's `durable` is given, so HUP,
+  INT or TERM ends a copy after the chunk in hand and its cleanup runs as
+  after any failure (R-PROC-2).
 - **The install log** (`/var/log/parishkit-sync/install.log`): opened for
   appending only through `durable` (root's 0600, no link followed);
   `output` writes through it.
-- **Publishing without replacing:** `link` to a name that must not exist
-  (a backup's), refusing whatever is there.
+- **Publishing without replacing:** `link` of an open file to a name
+  that must not exist (a backup's), refusing whatever is there, in a
+  directory open at a descriptor (`Durable.link_new`, which takes the
+  first of a list of names that is free and checks the name it made is
+  the file held).
+- **A root copy of an open file:** a new file of root's, 0600, in a
+  directory open at a descriptor, with no name or, where `O_TMPFILE`
+  cannot be used, at a name the caller chose (`Durable.make_private_at`);
+  at most a given number of bytes copied into it from another descriptor
+  within a limit (`Durable.copy_open`); and its bytes read back
+  (`Durable.pread`). The backup publishes such a copy, never the image's
+  user's file ([Backup and restore](#backup-and-restore)).
 - **Transactions:** the snapshot swap and the rollback copy's staging are
   written as explicit sequences of the steps above (R-DUR-7, R-DUR-8), so
   the order is in one place and its tests read like the requirement.
@@ -620,11 +670,14 @@ the usage status (2), nothing run:
   shared it joins it), and reading changes nothing.
 - **Its program** must be `/usr/bin/podman` (`paths.PODMAN`), and its
   call exactly one the flow holds (`command.flow_holds`): `oneoff.removal`'s
-  `rm --force` of one one-off by its name, or a one-off's `run` that
+  `rm --force` of one one-off by its name, a one-off's `run` that
   starts with what the flow's own builder (`command.command_call`) writes
   for the one-off it names, the installed image and one of the commands
-  below, followed only by Sync's own arguments, which go to Sync inside
-  the one-off, never to Podman. So its name is a one-off's; it has
+  below but `backup`, followed only by Sync's own arguments, which go to
+  Sync inside the one-off, never to Podman, or a backup's one-off,
+  exactly as `backup.backup_call` writes it for the one-off it names, the
+  installed image and that one-off's own working directory, with no
+  other argument (see [Backup and restore](#backup-and-restore)). So its name is a one-off's; it has
   `oneoff.run_call`'s required and hardening flags, in that order;
   Sync's network (`none` for `create-key`); Sync's mounts, the keyring
   read-write only for a key command; `--interactive --tty`, together, only
@@ -652,8 +705,8 @@ and when the tool is killed the holder's parent changes; the locks are
 the positive proof.
 
 It runs only the Sync commands the deployment spec lists (`setup`,
-`recover`, `create-key`, `rotate-key`, `delete-key`, `migrate`; `backup`
-joins them with its own flow, 6.2): any other name is a usage mistake,
+`recover`, `create-key`, `rotate-key`, `delete-key`, `migrate`, and
+`backup`, which has its own flow): any other name is a usage mistake,
 refused before any lock, log line or Podman call, as a defence in depth
 for a command run as root.
 
@@ -687,7 +740,9 @@ The one-off runs the installed digest (R-OTH-7) with the smoke test's
 hardening (R-OTH-4), on Sync's network (`create-key`: none), with the
 data and static volumes, `sync.yaml` read-only, and the keyring
 (`/etc/parishkit-sync/keys`) mounted at its own path and passed as
-`--keyring-dir`, read-write for the key commands only. `rotate-key` and
+`--keyring-dir`, read-write for the key commands only. A backup's and a
+restore's one-offs are the exceptions: they mount no keyring and no
+static volume (see [Backup and restore](#backup-and-restore)). `rotate-key` and
 `delete-key`, which ask the administrator to confirm, are terminal calls
 (R-PROC-7); every other command's output is read back once it ends and
 passed to the terminal as it is, never to the install log (R-OTH-3). The
@@ -709,6 +764,240 @@ with 1. Anything else that fails (a program that cannot be started, its
 output file that cannot be made or read back) is said, naming the step
 it stopped, so it reaches the install log, and the run exits with 1 once
 cleanup has run.
+
+## Backup and restore
+
+`backup DIR` (the host command's own flow, module `backup`) writes an
+online copy of Sync's database to a new file in DIR; the restore is the
+installer's (7.6, R-OTH-12), and only its one-off and staging live here.
+The rules below are the PM's decision of 2026-12-08. That day the PM
+also changed how the copy becomes root's (after the second local
+review): root publishes a copy of its own, made in DIR, never the image's
+user's file given to root, since an owner change revokes no descriptor
+or shared mapping that user opened earlier (see Publishing below).
+
+**DIR.** An absolute path to an existing directory, with no `.`, `..` or
+empty part, and no `:` or `,` (which Podman's `--volume` reads as
+separators). DIR and every directory above it, from `/`, must be root's
+and not writable by its group or others; a sticky world-writable
+directory such as `/tmp` is refused too. The reason: Podman resolves the
+one-off's `--volume` source by its path, after the tool's checks, so
+anyone who could rename the working directory in DIR (a sticky bit lets
+its owner, the image's user, do that) could put a link in its place and
+get a read-write mount of whatever the link names. The tool walks to DIR
+from `/` (`Durable.walk_trusted`, see [Durability](#durability)), a link
+at any component refused, and works through DIR's descriptor from then
+on.
+
+DIR must also be a dedicated backup directory (the PM's decision of
+2026-12-08, after the independent review). Root publishes there a file
+whose bytes others can shape (the portal's forms, synced data, log
+lines), so DIR must never be a directory another program reads as root:
+`backup /etc/logrotate.d` would otherwise have logrotate read a stanza
+stored in the database, and a backup's names in
+`/var/lib/parishkit-sync/restoring` would block the installer's
+rollback. So, checked through DIR's descriptor once after the walk and
+before the working directory is made (`backup.open_directory`):
+
+- DIR itself is `root:root` with no permission bits for its group or
+  others (mode 0700, a sticky or setgid bit aside); the directories above
+  it keep the rule above;
+- DIR holds nothing but names this command makes: `sync-STAMP.sqlite3`
+  and `sync-STAMP-N.sqlite3`, the same with `.recovery` before
+  `.sqlite3`, working directories `.parishkit-sync-backup.PID-TOKEN`
+  and root's temporary copy beside one (`.tmp` after it). Empty is fine;
+  anything else is refused, naming the first such entry (sorted);
+- DIR is not Sync's state directory `/var/lib/parishkit-sync` or under
+  it, and, as belt and braces, not `/etc`, `/usr`, `/boot`, `/proc`,
+  `/sys`, `/dev`, `/run` or `/var/spool` or under one of them. The names
+  the walk opened are compared with these, never a string, so
+  `/etcetera` is not `/etc`.
+
+A refusal names the offending directory and why, and suggests making a
+dedicated directory: `sudo install -d -m 0700 /var/backups/parishkit-sync`
+(`paths.BACKUP_EXAMPLE`). DIR must be on a
+local Linux filesystem that keeps owners and hard links; a filesystem
+that refuses the working directory's owner says so. While a backup runs,
+DIR's filesystem holds two copies of the database, the image's user's
+and root's, so it needs about twice the backup's size free; a backup
+that runs out of space (`ENOSPC`, `EDQUOT`) publishes nothing and says
+so, naming that need, and says to remove the image's user's copy it
+leaves promptly, naming it: until then DIR's filesystem stays full, and
+if Sync's data is on that filesystem too, the portal cannot write.
+
+**The working directory.** `.parishkit-sync-backup.PID-TOKEN` in DIR,
+named for the one-off (the dot keeps it out of plain listings, and the
+name clear of the setup-code scrubber's 43-character match). It is made
+10001:10001 0700 as it is created, through DIR's descriptor, and its own
+descriptor is kept, with its device and inode, and DIR is flushed at
+once, so a copy later left in it survives a power cut with its
+directory. Before the one-off runs, and again before root reads what
+the one-off wrote, the tool checks through a descriptor that it is still
+the directory made: its name, opened again from DIR's descriptor with
+no link followed, must have the device and inode it was made with (so it
+is the kept descriptor's directory too), be owned 10001:10001 and have
+mode exactly 0700 (R-OTH-11). Other backups' working directories and
+temporary copies found in DIR (from a backup killed outright, or one
+running now) are named and left alone. Once the working directory is
+removed, DIR is flushed, so a power cut does not bring it back.
+
+**The one-off.** `backup.backup_call` is the only builder of its call:
+the hardened `run` of `oneoff.run_call` (R-OTH-4) for the one-off's name
+and the installed image, with no network, Sync's data volume,
+`sync.yaml` read-only and the working directory at `/parishkit/backup`
+read-write, running `parishkit-sync backup /parishkit/backup/sync.sqlite3`.
+It mounts no keyring and no static volume, and the caller's arguments
+never reach it: `backup` takes exactly one argument, DIR, and anything
+else is a usage mistake. Hold mode (`command.flow_holds`) accepts a
+backup's call only when it equals what `backup_call` writes for the
+one-off it names, the installed image and that one-off's own working
+directory (`backup.mounted_work` reads the directory from the call).
+`backup_call` refuses any whose name is not the one-off's, and checks
+the directory on the host (`backup.work_problem`, S1 of the independent
+review): its parent is walked to from `/` and must be a dedicated
+backup directory by the rules for DIR above, and the working directory,
+opened from the parent's descriptor with no link followed, must be
+10001:10001 with mode exactly 0700, looked at through its own
+descriptor. A look that fails (`fstat` with an `OSError`) is a refusal
+like any other: hold mode's usage refusal, status 2, never a traceback.
+So a held call cannot carry another path, mount or
+argument, nor a directory of the right name anywhere else. The flow
+builds its call the same way, after its own checks. Its limit is 30
+minutes.
+
+Sync's `backup PATH` (`parishkit.sync.dbcopy`) uses SQLite's online
+backup API in one step, so the copy is one consistent moment of the
+live database with the write-ahead log's committed pages, made one file
+(`journal_mode` DELETE) and checked with `quick_check`. PATH must not
+exist (`O_EXCL | O_NOFOLLOW`); a copy that fails is removed.
+
+**Publishing** (R-DUR-21, R-DUR-22, R-OTH-10, R-OTH-11). Any process of
+the image's user can change any name in the working directory, or write
+the copy, at any moment, so the copy's name is resolved once: it is
+opened from the working directory's descriptor with no link followed,
+and only that descriptor is read after. It must be a regular file with one name, owned
+by 10001 (so root never reads, through a link that user left, a file the
+user could not read itself). Root copies it into DIR's filesystem, whose
+reserved blocks root may use, so its size is bounded too: no more than 2
+GiB (`backup.LARGEST`, the [disk budget](../deployment/spec.md#disk-budget)'s
+1 GB for the portal's database with as much again as margin). That cap
+alone bounds what root writes. A sparse copy is not refused: a file's
+blocks (`st_blocks`) are no sure sign of a hole, as ZFS counts a write's
+blocks only when its transaction group commits, seconds later (`fsync`
+does not hasten that), and btrfs or ZFS compression can shrink a real
+copy as far, so such a check could refuse a real backup.
+
+**A known bound.** A database over 2 GiB cannot be backed up with this
+command: the refusal says so, with the database's size and the limit
+("The database is N bytes …; backups are limited to 2 GiB (2147483648
+bytes) …"), and nothing is backed up. A database over the disk budget's
+1 GB but within 2 GiB is backed up, though its copies are larger than the
+budget counts (DIR needs twice its size free while the backup runs, and
+the installer's copies of it, 7.6, are as large).
+
+The copy is never made root's: giving the image's user's file to root
+would leave any descriptor or shared writable mapping that user opened
+earlier able to write the published backup, and a hard link it made
+before the change would give the backup a second name. Instead root
+makes a new file of its own in DIR, through DIR's descriptor, root's
+0600: with no name (`O_TMPFILE`), or, only where the filesystem or
+kernel cannot make one (`EOPNOTSUPP`, `EISDIR`), exclusively at
+`.parishkit-sync-backup.PID-TOKEN.tmp`, the working directory's name
+with `.tmp` after it, which is removed on every path (one a power cut
+leaves is named by the next backup, as a working directory is). Root
+`fstat`s the image's user's copy through its descriptor, copies into its
+own file exactly that many bytes and no more (`Durable.copy_open`, so a
+writer that never stops cannot fill DIR's filesystem), within 30
+minutes (R-DUR-20), and `fstat`s it again: a size that
+changed either way (fewer bytes read, or another size after) refuses
+the backup, nothing published. SQLite's header is then checked in
+root's own copy, by reading its first bytes back (`pread`); no file is
+ever opened with SQLite as root on the host (`quick_check` runs in the
+one-off). Root's copy is flushed, then linked from its descriptor into
+DIR under the first free name of `sync-STAMP.sqlite3`,
+`sync-STAMP-2.sqlite3` up to `-100` (STAMP the backup's start,
+`%Y%m%dT%H%M%SZ`), never over anything; the new name must then be that
+file by device and inode, or it is removed and the backup refused (see
+[Durability](#durability)). Its temporary name, if it has one, is
+removed (it was flushed into DIR before the link); if that removal
+fails, the published name stays and the message names the temporary as
+a second name of the backup, to remove. The file must
+then have exactly one name (two when its temporary could not be
+removed): root made it with none, in a directory
+only root can change, so another name is refused, the new name removed
+and the image's user's copy left as below. Root's copy is flushed again
+after the link, so its new link count is on the disk on any filesystem
+(ext4 and XFS carry it with the directory's flush), then DIR is flushed,
+before "Backed up" is said; either flush failing names the published
+file and says not to rely on it.
+
+**What root's copy proves.** Only that the published file cannot be
+reached through anything the image's user held: no descriptor, mapping
+or link of that user's names it. It does not prove the content
+untampered: the image's user may write its copy while root reads it, and
+a write that keeps the size is not seen. That is acceptable, and the
+copy must never be read as more, because the image's user is the
+portal's own user and can write the live database directly; a backup
+whose bytes it shaped gives it nothing it lacks. The size check stops an
+unbounded copy, not tampering, and the header check refuses a file that
+is not SQLite's, nothing more.
+
+**Kept copies.** Once root's copy is flushed, any failure to publish it
+(all names taken, a link that failed or reached another file, DIR not
+flushed before the link) keeps it: it is linked from its descriptor
+under the first free `sync-STAMP.recovery.sqlite3` (or `-2` to `-100`
+before `.recovery`), it and DIR are flushed, and the message names that
+file, root's 0600, and its temporary name too if that could not be
+removed. DIR not flushed after the publishing link names the
+published file, saying not to rely on it. Before root's copy is flushed
+(DIR's filesystem full, root's copy not made, not filled or not
+flushed), or when it cannot be kept so, the image's user's copy is left
+in the working directory, and the message says plainly that this path is
+unverified and may not be the backup: no name the image's user can
+change is ever said to hold the checked copy. A copy refused (not a
+plain file, a size that changed, not SQLite's) is not kept. The working
+directory is removed, its files by name, once the one-off is gone and
+nothing is left in it; one the one-off may still use is left and named.
+Removing by name there is safe: `unlink` and `rmdir` act on the name
+alone, in a directory only the image's user and root can change, and
+follow no link. The rest of what the image's user can write is touched
+only through descriptors as above; the keyring (10001's) is listed by
+its path, whose components are all root's, and never read.
+
+**The keys.** A backup holds no master key. After publishing, the
+command lists the key IDs from the keyring's file names (`ID.key`) on
+the host side, never a key's contents; an empty or unreadable keyring is
+a warning and status 1, since the backup's credentials could not be read.
+
+**The restore's one-off** (`backup.restore_call`, for the installer,
+7.6). The installer stages its copy at
+`/var/lib/parishkit-sync/restoring/sync.sqlite3` (`backup.stage_restore`:
+SQLite's header checked first; the directory `root:10001` 0750, the copy
+`root:10001` 0440, made so and flushed with its directory, the copy
+bounded by the deadline), then runs a one-off with no network, the data volume,
+`sync.yaml` read-only and the staging directory at `/parishkit/restore`
+read-only, running `parishkit-sync restore
+/parishkit/restore/sync.sqlite3`, with no keyring. Sync's `restore`
+opens the copy read-only and immutable and refuses it unless it passes
+`quick_check` and holds Sync's tables and core migrations (an empty or
+foreign SQLite file would pass SQLite's own checks and empty the live
+database); it puts the live database in DELETE mode, copies with the
+backup API, puts it back in WAL mode (refusing, after the copy, if SQLite
+does not answer `wal`) and checks it, so a copy with another page size
+restores. SQLite cannot leave WAL mode while another connection has the
+database open: it says the database is locked, or keeps WAL mode and
+returns that without raising. A database already in DELETE mode leaves
+it whoever has it open, so the restore then takes an exclusive lock and
+lets it go at once, never waiting (busy timeout 0): a connection reading
+or writing holds a lock and is found; one open but idle in DELETE mode
+holds none and cannot be seen, and the copy's writes then take SQLite's
+locks as any writer's would. Any of these refuses ("the live database
+is in use; stop the portal") before writing anything, so a portal left
+running never has a copy written under it.
+The staging is root's and not writable by the image's user, so the host
+works there by path. `backup.clear_restoring` removes the staging
+by those names only. The host command's hold mode refuses a restore's
+call; the installer's (7.1) accepts it.
 
 ## Testing
 
@@ -1219,7 +1508,14 @@ makes unnecessary, kept so its number is not reused.
 - **R-OTH-9** apt runs in the C locale with bounded lock waits, and its
   failures are reported with its own words.
 - **R-OTH-10** What the tools make is root's and not writable by others;
-  the keyring is 10001:10001 0700 and its keys are never read.
+  the keyring is 10001:10001 0700 and its keys are never read. The
+  exceptions are the image's user's own: a backup's working directory
+  (10001:10001 0700, removed once the copy is published) and the
+  restore's staging (`root:10001`, 0750, its copy 0440, read-only to the
+  one-off). No file the tools did not make is ever given to root: a
+  backup is root's own copy of what the image's user wrote, which proves
+  only that the published file is out of that user's reach, not that its
+  content is untampered ([Backup and restore](#backup-and-restore)).
 - **R-OTH-11** Where the image's user can write, root re-checks before it
   acts and never follows a planted link.
 - **R-OTH-12** Only the installer restores; a non-Sync file is refused

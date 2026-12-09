@@ -36,6 +36,12 @@ def test_timestamps_are_utc():
     assert output.timestamp(NOON + 0.9) == "2026-12-04T12:00:00Z"
 
 
+def test_a_backups_stamp_is_utc_to_the_second_with_no_colon():
+    # The host-tooling spec's backup names: sync-%Y%m%dT%H%M%SZ.sqlite3.
+    assert output.stamp(NOON) == "20261204T120000Z"
+    assert output.stamp(NOON + 0.9) == "20261204T120000Z"
+
+
 @pytest.mark.django_db
 def test_a_real_setup_code_has_the_scrubbed_shape():
     # Ties SETUP_CODE to the codes Sync really issues.

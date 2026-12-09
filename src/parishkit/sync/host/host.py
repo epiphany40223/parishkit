@@ -38,6 +38,9 @@ from .durable import (
 from .supervise import OUTPUT_LIMIT, Result
 
 NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+# A new file root reads back what it wrote to (a backup's root copy, where
+# O_TMPFILE is not available).
+NEW_READ_WRITE = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 APPEND = (
     os.O_WRONLY
     | os.O_APPEND
@@ -251,6 +254,125 @@ class Disk(Filesystem):
     def fs_lstat(self, path):
         return os.lstat(path)
 
+    # The walk's primitives: each acts through a directory's descriptor on
+    # one name in it, with no link followed (R-OTH-11).
+
+    def fs_open_dir(self, at, name):
+        """Open one directory, no link followed: ``/`` when ``at`` is None
+        (the walk's start), else ``name`` in the directory open at ``at``.
+        Linux refuses a link opened with ``O_DIRECTORY | O_NOFOLLOW`` as
+        not a directory; that is said as ``ELOOP``, as everywhere else."""
+        if at is None:
+            if name != str(paths.ROOT):
+                raise ValueError(f"a walk starts at {paths.ROOT}, not {name!r}")
+            return os.open(paths.ROOT, DIRECTORY)
+        try:
+            return os.open(name, DIRECTORY, dir_fd=at)
+        except NotADirectoryError:
+            if stat.S_ISLNK(os.stat(name, dir_fd=at, follow_symlinks=False).st_mode):
+                raise refusal(errno.ELOOP, name) from None
+            raise
+
+    def fs_fstat(self, fd):
+        return os.fstat(fd)
+
+    def fs_mkdir_at(self, at, name, mode, uid, gid):
+        """Make a directory its maker's alone (0700) in the one open at
+        ``at``, open it with no link followed, then set its owner and,
+        exactly, its mode through that descriptor; return it. If any of
+        that fails, the new directory is removed."""
+        os.mkdir(name, 0o700, dir_fd=at)
+        try:
+            fd = os.open(name, DIRECTORY, dir_fd=at)
+            try:
+                os.fchown(fd, uid, gid)
+                os.fchmod(fd, mode)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+                raise
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.rmdir(name, dir_fd=at)
+            raise
+        return fd
+
+    def fs_open_read_at(self, at, name):
+        """Open a regular file in the directory open at ``at`` for
+        reading, with no link followed."""
+        fd = os.open(name, READ, dir_fd=at)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise refusal(NOT_REGULAR, name)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            raise
+        return fd
+
+    def fs_tmpfile_at(self, at, mode, uid, gid):
+        """``O_TMPFILE`` in the directory open at ``at`` (``openat`` of
+        ``.``), read-write and linkable (no ``O_EXCL``), made with no
+        permissions, then given its owner and mode through the
+        descriptor; closed on any failure, which leaves nothing behind.
+        A filesystem without it says ``EOPNOTSUPP``, a kernel older than
+        it ``EISDIR``, as the primitive says."""
+        fd = os.open(".", os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0, dir_fd=at)
+        try:
+            os.fchown(fd, uid, gid)
+            os.fchmod(fd, mode)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            raise
+        return fd
+
+    def fs_create_at(self, at, name, mode, uid, gid):
+        """Create a new file read-write in the directory open at ``at``,
+        exclusively and with no link followed, with no permissions; then
+        set its owner and mode on the descriptor (``chown`` first: it
+        clears setuid and setgid bits). If either fails, the new file is
+        removed."""
+        fd = os.open(name, NEW_READ_WRITE, 0, dir_fd=at)
+        try:
+            os.fchown(fd, uid, gid)
+            os.fchmod(fd, mode)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            with contextlib.suppress(OSError):
+                os.unlink(name, dir_fd=at)
+            raise
+        return fd
+
+    def fs_pread(self, fd, size, offset):
+        return os.pread(fd, size, offset)
+
+    def fs_link_open(self, fd, to_at, to_name):
+        """Link the open file itself: ``linkat`` with ``AT_SYMLINK_FOLLOW``
+        (``follow_symlinks=True``) of ``/proc/self/fd/N`` follows the
+        kernel's link to the open file, never a name in a directory, as
+        ``open(2)`` documents for ``O_TMPFILE``; a file made so, with no
+        name yet, is linked the same way. ``AT_EMPTY_PATH`` would link the
+        descriptor directly, but Python's ``os.link`` cannot pass that
+        flag; ``/proc`` is mounted wherever the tools run. A file whose
+        last name was removed raises ``ENOENT``, as the primitive says."""
+        os.link(f"/proc/self/fd/{fd}", to_name, dst_dir_fd=to_at, follow_symlinks=True)
+
+    def fs_stat_at(self, at, name):
+        return os.stat(name, dir_fd=at, follow_symlinks=False)
+
+    def fs_unlink_at(self, at, name):
+        os.unlink(name, dir_fd=at)
+
+    def fs_rmdir_at(self, at, name):
+        os.rmdir(name, dir_fd=at)
+
+    def fs_list_dir(self, fd):
+        """List a directory through its descriptor (``os.listdir`` reads a
+        duplicate of it, so ``fd`` stays as it was)."""
+        return os.listdir(fd)
+
 
 class Host(Disk):
     """The real machine, as the flows reach it (the host-tooling spec's
@@ -310,9 +432,11 @@ class Host(Disk):
         """The process's effective user ID."""
         return os.geteuid()
 
-    def durable(self):
-        """``durable`` over this host, with its tokens and clock."""
-        return Durable(self, self.token, self.clock)
+    def durable(self, stop=None):
+        """``durable`` over this host, with its tokens and clock, and
+        ``stop`` (the supervisor's ``check``) between a bounded copy's
+        chunks."""
+        return Durable(self, self.token, self.clock, stop)
 
 
 def read_all(fd, limit=OUTPUT_LIMIT):

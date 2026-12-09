@@ -29,6 +29,7 @@ and the guard holds every test that uses it to starting nothing.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from parishkit.sync.host.supervise import Ended, Result
@@ -62,7 +63,10 @@ class Outcome:
     ``supervise.OUTPUT_LIMIT``), or ``raises`` (what its call raises instead of ending:
     an interrupt, a call that could not be watched). For ``run``,
     ``leaves`` keeps the container after its client ends (the client was
-    killed, and conmon keeps the container running)."""
+    killed, and conmon keeps the container running), and ``acts``, given
+    the container's options and command, does what the container does to
+    the host before it ends (writes a backup into a mounted directory),
+    through the fake host's harness, as another program would."""
 
     status: int = 0
     output: bytes = b""
@@ -70,6 +74,7 @@ class Outcome:
     overflowed: bool = False
     raises: BaseException | None = None
     leaves: bool = False
+    acts: Callable[[dict, tuple], None] | None = None
 
 
 @dataclass
@@ -156,6 +161,8 @@ class FakePodman:
         self.started.append((name, image, options, command, call.terminal))
         self.containers[name] = Container(image)
         outcome = self.outcomes.pop(0) if self.outcomes else Outcome()
+        if outcome.acts is not None:
+            outcome.acts(options, command)
         if outcome.raises is None and not outcome.leaves:
             if options.get("--rm"):
                 del self.containers[name]
