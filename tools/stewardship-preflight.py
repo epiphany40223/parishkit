@@ -192,11 +192,26 @@ def held() -> Iterator[None]:
 
 
 def handle_signals() -> None:
-    """Catch HUP, INT and TERM, and set SIGCHLD to its default (PS-R-003).
+    """Catch HUP, INT and TERM; every other signal to its default (PS-R-003).
 
     Each call runs in a session of its own, so a terminal's Ctrl-C or
     hangup reaches only this tool; the handler is what stops the call.
+
+    A signal blocked or ignored when this tool started (under ``nohup``, or
+    as a shell's background job) would be inherited by every call it runs,
+    which then could not be stopped by it. So the mask is emptied, and
+    every ignored signal is set back to its default, except SIGPIPE and
+    SIGXFSZ, which Python ignores for itself and Popen resets in each child.
+    SIGCHLD goes to its default whatever it was, so no child is reaped
+    behind this tool's back. This runs once, in ``entry`` before ``main``,
+    on the main thread (#2671 H10; the package's ``start_child`` does the same
+    per child, but this tool does not import the package).
     """
+    signal.pthread_sigmask(signal.SIG_SETMASK, set())
+    python_own = {signal.SIGPIPE, signal.SIGXFSZ}
+    for signum in signal.valid_signals() - python_own:
+        if signal.getsignal(signum) == signal.SIG_IGN:
+            signal.signal(signum, signal.SIG_DFL)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, on_signal)

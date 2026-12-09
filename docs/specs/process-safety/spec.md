@@ -412,10 +412,12 @@ rule exactly, where a clause here relaxes it, is written in Python.
 
 ## How the products meet these rules
 
-The code below predates these rules. Its known gaps are exceptions until
-they are fixed, not compliance, and are tracked in
-[#2671](https://github.com/epiphany40223/parishkit/issues/2671), which
-audits the rest.
+The code below predates these rules.
+[#2671](https://github.com/epiphany40223/parishkit/issues/2671) audited
+Stewardship's code and `pk-cron-runner` against them and fixed what it
+found, or recorded it as an exception in the product's own spec. Gaps it
+left open are listed here, each with the issue that tracks it; they are
+exceptions until they are fixed, not compliance.
 
 - **Stewardship:** the operator scripts' helpers in
   [`tools/stewardship-ops/lib.sh`](../../../tools/stewardship-ops/lib.sh)
@@ -424,15 +426,17 @@ audits the rest.
   see the [operator script guide](../../guides/stewardship-operator-scripts.md#settings-and-safety))
   and their tests, `tests/stewardship/test_ops_pid_checks.py`
   ([#2562](https://github.com/epiphany40223/parishkit/issues/2562)); the
-  services' timeout records in
-  [observability and health](../stewardship/operations/spec.md#observability-and-health).
-  Known gaps:
-  - The `#!/bin/sh` scripts do not detect a signal ignored at their start
-    ([shell scripts](#shell-scripts)).
-  - `pk-admin`'s interrupt handler sets PIPE to "ignore" before it starts
-    the stopper, which inherits it (PS-R-003). It keeps no persistent log,
-    so its abandoned 10- and 5-second waits and its refused values are
-    only on standard error (PS-R-007, PS-R-014).
+  services' timeout records, and Stewardship's recorded exceptions, in
+  [observability and health](../stewardship/operations/spec.md#observability-and-health);
+  `pk-admin`'s exceptions under its
+  [host command line](../stewardship/admin-automation/spec.md#host-command-line);
+  `parishkit.child_start.start_child`, through which package code outside
+  Sync starts every child (PS-R-003). Known gaps:
+  - The backup's `pg_dump` timeout is recorded in the process log only, not
+    yet as a durable entry (PS-R-014): that needs its timeout kind admitted
+    by the database's context check, which is a forward migration
+    ([observability and health](../stewardship/operations/spec.md#observability-and-health);
+    [#2889](https://github.com/epiphany40223/parishkit/issues/2889)).
   - The isolated-only tests carry the `container_only` marker
     (`ContainerOnlyGate` in [`tests/conftest.py`](../../../tests/conftest.py),
     [#2743](https://github.com/epiphany40223/parishkit/issues/2743)), which
@@ -443,13 +447,19 @@ audits the rest.
     imported and collected (the traceability test's collect-only run
     imports them), no fail-closed list names the files that may run there,
     and a file named on the command line is not refused before import
-    (PS-R-018).
-- **pk-cron-runner** ([spec](../pk-cron-runner/spec.md)). Known gaps: its
-  default timeout waits indefinitely, and its final wait has no limit
-  (PS-R-012); after a failed `killpg` it falls back to signalling the bare
-  PID (PS-R-015); after TERM to the group, its timed wait reaps the
-  leader, so a member that ignores TERM never gets KILL (PS-R-013). Sync's
-  job runner takes its process-tree timeout handling from this code.
+    (PS-R-018; [#2890](https://github.com/epiphany40223/parishkit/issues/2890)).
+  - The release-evidence tool,
+    [`tools/stewardship-ops/release_evidence.py`](../../../tools/stewardship-ops/release_evidence.py),
+    empties its signal mask, catches HUP, INT and TERM and sets CHLD to its
+    default, but leaves any other signal that was ignored at its start (such
+    as QUIT) ignored, so its children inherit it (PS-R-003;
+    [#2891](https://github.com/epiphany40223/parishkit/issues/2891)).
+- **pk-cron-runner:** its
+  [process teardown](../pk-cron-runner/spec.md#process-teardown-_terminate_process-_signal_handlers)
+  (bounded job timeouts, TERM, a grace and KILL to the group before the
+  leader is reaped, no bare-PID fallback, HUP, INT and TERM handled). No
+  known gaps. Sync's job runner takes its process-tree timeout handling
+  from this code.
 - **Sync:** the host tools' process and signal requirements (`R-PROC-…`)
   in the [host-tooling spec](../sync/host-tooling/spec.md#process-and-signal-safety),
   which are stricter (pidfds, `posix_spawn`, constructed environments), and

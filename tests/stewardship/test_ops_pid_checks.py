@@ -738,14 +738,15 @@ walkers = pytest.mark.parametrize("name,shell", WALKERS)
 def walker(name):
     """The functions that stop a process tree, under the script's options,
     with the test's directory as the work directory dash's job list needs.
-    pk-admin's refusals also go to its own log, here ``pk-admin.log`` in the
-    test's directory (ADMIN_LOG)."""
+    pk-admin's refusals and KILL records also go to its own log, here
+    ``pk-admin.log`` in the test's directory (ADMIN_LOG)."""
     text = TEXTS[name]
     options = "set -eu\n" if name == "pk-admin" else "set -euo pipefail\n"
     if name == "pk-admin":
         options += "log_file=$TMPDIR/pk-admin.log\n"
         options += function(text, "log_line") + function(text, "notice")
-    return options + "work=$TMPDIR\n" + function(text, "refused_pid") + block(text)
+    own = function(text, "refused_pid") + function(text, "killed_after_grace")
+    return options + "work=$TMPDIR\n" + own + block(text)
 
 
 # One line of pk-admin's own log: the time, the wrapper's process ID, the text.
@@ -1212,10 +1213,12 @@ def test_a_job_that_ends_on_term_gets_no_kill(tmp_path, name, shell):
 @walkers
 def test_a_job_that_ignores_term_gets_kill_after_the_grace(tmp_path, name, shell):
     """TERM to the tree and the job; the whole grace (STOP_GRACE tenths of a
-    second); KILL to the tree, walked again, and the job; then the wait."""
+    second); KILL to the tree, walked again, and the job; then the wait.
+    The KILL is recorded first, with what and the grace it outlived (the time
+    waited), on standard error and in pk-admin's log (PS-R-013, PS-R-014)."""
     children = {A: f"{B}\n", "running": f"{A}\n", "stubborn": f"{A}\n"}
     outcome = stop_a(tmp_path, name, shell, children)
-    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    assert outcome.result.returncode == 0
     signals = [f"kill -s {s} {pid}" for s in ("TERM", "KILL") for pid in (B, A)]
     assert outcome.kills == signals
     first_kill = outcome.calls.index(f"kill -s KILL {B}")
@@ -1223,6 +1226,32 @@ def test_a_job_that_ignores_term_gets_kill_after_the_grace(tmp_path, name, shell
     [grace] = re.findall(r"^STOP_GRACE=(\d+)$", block(TEXTS[name]), re.M)
     assert sleeps == ["sleep 0.1"] * int(grace)
     assert not [c for c in outcome.calls[first_kill:] if c.startswith("sleep")]
+    assert outcome.calls[-1] == f"wait {A}"
+    record = (
+        f"its still running after TERM and the {int(grace) // 10} s grace; sending KILL"
+    )
+    assert outcome.result.stderr == f"{name}: {record}\n"
+    assert admin_log(tmp_path) == ([record] if name == "pk-admin" else [])
+
+
+@walkers
+def test_a_job_that_ends_during_the_kill_record_gets_no_kill(tmp_path, name, shell):
+    """The KILL's record runs subshells, long enough under dash for the job
+    to end and be reaped, so the job is checked again after it: here it ends
+    during the record and its tree is neither walked nor sent KILL, nor is
+    the job itself (PS-R-009)."""
+    children = {A: f"{B}\n", "running": f"{A}\n", "stubborn": f"{A}\n"}
+    # The record ends the job (as its natural end might, meanwhile).
+    body = walker(name) + (
+        'killed_after_grace() { printf \'record %s\\n\' "$1" >>"$CALLS"; '
+        ': >"$CHILDREN/running"; }\n'
+        f"stop_job {A} its\n"
+    )
+    outcome = run(tmp_path, shell, body, children=children)
+    assert outcome.result.returncode == 0
+    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (B, A)]
+    after = outcome.calls[outcome.calls.index("record its") + 1 :]
+    assert not [c for c in after if c.startswith(("pgrep", "kill"))]
     assert outcome.calls[-1] == f"wait {A}"
 
 

@@ -27,6 +27,8 @@ import sys
 import time
 from contextlib import suppress
 
+from parishkit.child_start import start_child
+
 from .deployment import LOCAL_PUBLIC_ORIGIN, DeploymentProfile, _origin
 from .provider_checks import (
     ProviderCheckDrainFailure,
@@ -46,21 +48,24 @@ COMMAND = (sys.executable, "-I", "-m", f"parishkit.stewardship.{HELPER}")
 def _run_helper(payload):
     """The helper's ``(returncode, stdout)``, or None when it gave no answer.
 
-    The helper gets only ``payload`` on stdin, an empty environment and no
-    inherited descriptors; its stderr is discarded. However the exchange ends,
-    the helper is killed and reaped (``stop_helper``) before its pipes close;
-    past the deadline the kill is then recorded. A helper that cannot be
-    reaped is a drain failure: it is not signalled again, and the check is
-    simply not verified. Recording never raises. An exception other than the
-    deadline or an OSError (a Gunicorn worker timeout's SystemExit, Ctrl-C)
-    still propagates, as it did from ``subprocess.run``, but only after the
-    helper is gone (PS-R-015, PS-R-016).
+    The helper gets only ``payload`` on stdin, an empty environment, no
+    inherited descriptors, and an empty signal mask with every signal at its
+    default (``start_child``, PS-R-003; its refusal on a thread when SIGCHLD
+    is ignored is an OSError, so the check is then not verified); its stderr
+    is discarded. However the exchange ends, the helper is killed and reaped
+    (``stop_helper``) before its pipes close; past the deadline the kill is
+    then recorded. A helper that cannot be reaped is a drain failure: it is
+    not signalled again, and the check is simply not verified. Recording
+    never raises. An exception other than the deadline or an OSError (a
+    Gunicorn worker timeout's SystemExit, Ctrl-C) still propagates, as it
+    did from ``subprocess.run``, but only after the helper is gone
+    (PS-R-015, PS-R-016).
     """
     on_timeout = helper_timeout_recorder(
         HELPER, what=TIMEOUT_NAME, seconds=LIMIT_SECONDS
     )
     try:
-        process = subprocess.Popen(
+        process = start_child(
             list(COMMAND),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

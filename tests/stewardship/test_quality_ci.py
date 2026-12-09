@@ -2820,7 +2820,7 @@ def test_collection_error_is_visible(repository, monkeypatch, capsys):
             [], 2, stdout="collection failed\n", stderr="missing test dependency\n"
         )
     )
-    monkeypatch.setattr(ci.subprocess, "run", run)
+    monkeypatch.setattr(ci.quality_process, "run", run)
     with pytest.raises(subprocess.CalledProcessError):
         ci.database_collection(repository)
     assert "missing test dependency" in capsys.readouterr().err
@@ -2834,7 +2834,7 @@ def test_collection_timeout_says_what_stopped(repository, monkeypatch, capsys):
     error = ci.subprocess.TimeoutExpired(
         ["pytest"], 300, output="partial collection", stderr=b"slow import"
     )
-    monkeypatch.setattr(ci.subprocess, "run", Mock(side_effect=error))
+    monkeypatch.setattr(ci.quality_process, "run", Mock(side_effect=error))
     monkeypatch.setattr(ci, "baseline_collection", REAL_BASELINE_COLLECTION)
     with pytest.raises(ci.subprocess.TimeoutExpired):
         ci.baseline_collection(repository)
@@ -2847,6 +2847,21 @@ def test_collection_timeout_says_what_stopped(repository, monkeypatch, capsys):
     assert ci.main(command) == 2
     assert "(TimeoutExpired)" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_collection_runs_under_the_shared_group_stop(repository, monkeypatch):
+    """PS-R-004, PS-R-013 (#2671): the collector runs through
+    quality_process.run (a session of its own; at its limit TERM to the
+    group, a grace, then KILL), never subprocess.run, whose timeout KILLs
+    the pytest process alone."""
+    node = f"{ci.DATABASE_TESTS}/test_x.py::test_x"
+    manifest = f"PARISHKIT_TEST_NODEIDS={json.dumps([node])}\n"
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, manifest, ""))
+    monkeypatch.setattr(ci.quality_process, "run", run)
+    monkeypatch.setattr(ci.subprocess, "run", Mock(side_effect=AssertionError))
+    assert ci.database_collection(repository) == [node]
+    assert run.call_args.kwargs["timeout"] == 120
+    assert "check" not in run.call_args.kwargs
 
 
 @pytest.mark.parametrize(

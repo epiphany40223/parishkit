@@ -509,8 +509,14 @@ Likely secrets are scrubbed in three places:
   CRITICAL only if `notify_success`.
 - **Child processes**: each job runs in its own session/process group, with the
   runner's environment plus `job.env` and stdin from `/dev/null`, in `job.cwd`
-  if set. Their effects (Google
-  Group changes, etc.) are the responsibility of the invoked tools.
+  if set. It starts through `parishkit.child_start.start_child`, so it gets an
+  empty signal mask and every signal at its default whatever the runner
+  inherited ([PS-R-003](../process-safety/spec.md#starting-programs)). In the
+  rare case that the runner inherited a blocked signal, or an ignored one
+  that `Popen` does not reset, `start_child` runs the command through a small
+  wrapper, so a command that cannot be run is then a failed job (status 127)
+  rather than a spawn failure. Their effects (Google Group changes, etc.) are
+  the responsibility of the invoked tools.
 - **No external-service writes** by the runner itself.
 
 ## 7. Failure modes & exit codes
