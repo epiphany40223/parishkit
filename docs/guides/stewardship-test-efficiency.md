@@ -212,7 +212,7 @@ Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
 (WebKit in three shards, Firefox and Chromium in two; each shard is its own
 job and pytest process, and WebKit's start first) in Stewardship's pinned
 Playwright image, with the same Python pins
-(`requirements/stewardship-browser.txt`, which is therefore infrastructure
+(`requirements/browser.txt`, which is therefore infrastructure
 to the classifier) and an equal `axe-core` pin in Sync's own
 `package.json` (`tests/test_browser_pins.py`, which both products' runs
 collect). It is a separate job so that `sync-tests` needs no browser.

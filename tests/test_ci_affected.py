@@ -157,8 +157,9 @@ def test_stewardship_output_names_quality_paths_groups():
         ("docs/specs/stewardship/spec.md", "stewardship"),
         ("docs/plans/stewardship/overall.md", "stewardship"),
         ("docs/guides/stewardship-test-efficiency.md", "stewardship"),
-        # Both products' browser jobs install it (#2458).
-        ("requirements/stewardship-browser.txt", "infrastructure"),
+        # Both products' browser jobs install it (#2458, #2463).
+        ("requirements/browser.in", "infrastructure"),
+        ("requirements/browser.txt", "infrastructure"),
         ("scripts/pk-stewardship/pk-stewardship", "stewardship"),
         ("tools/stewardship-ops/release_evidence.py", "stewardship"),
         ("src/parishkit/config.py", "shared"),
@@ -569,8 +570,9 @@ SYNC_CLASSES = [
     ("tests/shared_ui/toggletip.py", True, True, True),
     # A deleted Sync module's importers cannot be traced.
     ("tests/sync/gone.py", True, True, True),
-    # Infrastructure.
+    # Infrastructure, the browser pins both products install included.
     ("pyproject.toml", True, True, True),
+    ("requirements/browser.txt", True, True, True),
     ("requirements.txt", True, True, True),
     (".github/workflows/ci.yml", True, True, True),
     ("tools/ci/affected.py", True, True, True),
@@ -1189,7 +1191,7 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     names = list(steps)
     install = steps["Install browser test dependencies"]
     assert install["env"] == {"ENGINE": "${{ matrix.run.engine }}"}
-    assert "-r requirements/stewardship-browser.txt" in install["run"]
+    assert "-r requirements/browser.txt" in install["run"]
     assert "npm ci --ignore-scripts --prefix tests/sync/browser" in install["run"]
     assert 'python -m playwright install "$ENGINE"' in install["run"]
     node = next(

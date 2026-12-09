@@ -100,8 +100,9 @@ OWNED = {
         "docs/specs/stewardship/*",
         "docs/plans/stewardship/*",
         "docs/guides/stewardship-*",
-        # requirements/stewardship-browser.* is not listed: Sync's
-        # sync-browser job installs it too (#2458), so it is infrastructure.
+        # requirements/browser.* is not listed here or under Sync: both
+        # products' browser jobs install it (#2458, renamed in #2463), so
+        # it is infrastructure.
         "scripts/pk-stewardship/*",
         "tools/stewardship-*",
     ),
