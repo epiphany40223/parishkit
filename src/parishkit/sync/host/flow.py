@@ -155,9 +155,15 @@ class Run:
 
     def held_run(self, call):
         """Run a call, as the step in hand, under a lock holder that keeps
-        the locks this run holds (R-LCK-8)."""
+        the locks ``holder_keeps`` names (R-LCK-8)."""
         self.step = call.what
-        return self.host.run(self.locks.held(call, self.launcher, *self.held))
+        kept = self.holder_keeps()
+        return self.host.run(self.locks.held(call, self.launcher, *kept))
+
+    def holder_keeps(self):
+        """The locks a held call's holder keeps: all this run holds,
+        unless a tool says otherwise."""
+        return self.held
 
     def release(self):
         """Cleanup's last step: let the locks go (a holder still running

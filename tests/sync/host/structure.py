@@ -157,6 +157,18 @@ ALLOWED = {
             "os.environ posixpath.realpath sys.argv"
         )
     ),
+    # The installer's entry point: with the host command's, the only
+    # module that builds the real machine; it reads its own arguments and
+    # path (made absolute against the working directory, for its trust
+    # check), and the environment for its holder mode only. shlex quotes
+    # the refused file's path in the refusal's commands.
+    "installer": set(
+        words(
+            "import:os import:parishkit.sync.host.host "
+            "import:parishkit.sync.host.syscalls import:posixpath import:sys "
+            "os.environ posixpath.abspath sys.argv import:shlex shlex.quote"
+        )
+    ),
     # Pure logic over the injected filesystem: the only module that calls
     # its primitives (R-DUR-2).
     "durable": set(
