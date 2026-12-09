@@ -1948,7 +1948,8 @@ def test_the_header_documents_the_generic_interface():
         "post PAGE --form ID [--arg ARG=VALUE ...]",
         "[FIELD=VALUE ...] [FIELD=@PATH ...] [--secret FIELD=PATH|-]",
         "post --from FILE --form ID",
-        "deprecated and removed by #2780",
+        "pk-admin [--session NAME] whoami",
+        "#2780\n#       retired every per-page command",
     ):
         assert text in header, text
 

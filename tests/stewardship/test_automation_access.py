@@ -139,12 +139,11 @@ def test_ended_at_is_the_revocation_else_a_passed_deadline():
     assert sessions.ended_at(lapsed, NOW) is None
 
 
-def test_own_sessions_are_live_only_unless_ended_are_included(monkeypatch):
-    """The page's box and ``pk-admin sessions --include-ended`` share this."""
+def test_own_sessions_list_live_and_ended_with_their_ending(monkeypatch):
+    """Automation access's ended table reads every session, each with its
+    ``ended_at`` (#2780 retired ``pk-admin sessions``' live-only list)."""
     monkeypatch.setattr(sessions, "sessions_of", lambda principal, now: OWN_ROWS)
-    live = sessions.own_sessions(ME, NOW, include_ended=False)
-    assert [row["label"] for row in live] == ["alpha"]
-    every = sessions.own_sessions(ME, NOW, include_ended=True)
+    every = sessions.own_sessions(ME, NOW)
     assert [row["label"] for row in every] == ["alpha", "gamma", "delta"]
     assert every[2]["ended_at"] == NOW - timedelta(days=2)
 

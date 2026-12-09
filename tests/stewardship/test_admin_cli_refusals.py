@@ -84,8 +84,6 @@ def run_refused(monkeypatch, error, *, actor=ACTOR, load=None):
         handler=handler,
         scope="none",
         changes_state=False,
-        result_fields=(),
-        pr=0,
     )
     monkeypatch.setitem(admin_cli.BY_NAME, "probe", spec)
     monkeypatch.delenv("PARISHKIT_DEBUG_LOGGING", raising=False)

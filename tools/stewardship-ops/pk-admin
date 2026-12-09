@@ -44,9 +44,10 @@
 #       a page that shows personal data is read only this way. --watch
 #       re-reads a page that updates itself every SECONDS (2 to 300) until
 #       it settles or --timeout passes (default and most, 3 hours).
-#   pk-admin [--session NAME] AREA VERB [OPTIONS]
-#       Any other command, for example `whoami`, `sessions` or `commands`.
-#       The per-page commands are deprecated and removed by #2780; use the
+#   pk-admin [--session NAME] whoami
+#       Show the session and its Administrator's current roles. #2780
+#       retired every per-page command, `sessions` (read the
+#       `automation_access` page) and the `commands` catalog; use the
 #       generic interface above.
 #   pk-admin exports clean
 #       Delete every file the retired `export fetch` left (and any

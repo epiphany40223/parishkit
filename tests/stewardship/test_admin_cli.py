@@ -1,6 +1,6 @@
 """``pk-stewardship admin``'s command shape, documents and refusals (ADM-11).
 
-Pure tests: the subparser tree and its catalog, the preamble, usage errors
+Pure tests: the subparser tree, the preamble, usage errors
 as documents, the exception-to-exit mapping in the specification's order and
 the audit event type each command would record. The commands against a real
 database are in database/test_admin_cli_postgresql.py.
@@ -38,56 +38,29 @@ from .admin_cli_helpers.cli import (
 SOURCE = Path(admin_cli.__file__).parent
 
 
-def test_the_catalog_lists_every_command_with_its_flags():
-    """Generated from the subparser tree: names, scopes, options and fields."""
-    entries = {entry["name"]: entry for entry in admin_cli.catalog()}
-    assert set(entries) == {spec.name for spec in admin_cli.COMMANDS}
-    session = {"login start", "login wait", "logout", "whoami", "sessions", "commands"}
+def test_only_the_session_commands_are_left():
+    """Each command has the wrapper's two options; the pairing options are
+    the specification's."""
     # Every per-page command is retired (#2780): those a page does through
-    # pk-admin get and post, and the last ones, which offered only what no
-    # page does, with no replacement (Administrator, 2026-12-07).
-    assert set(entries) == session
-    for entry in entries.values():
-        names = {option["name"] for option in entry["options"]}
-        assert {"--config", "--session-stdin"} <= names
-        name = entry["name"]
-        assert entry["pr"] == 2, name
-        # No command left is privileged, prompts or streams a file.
-        assert not entry["fresh_gated"] and not entry["prompts"], name
-        assert "--yes" not in names and "streams" not in entry, name
-    # Every read-only entry records no command event: changes_state and
-    # audit_event agree (the --names exception went with its command, #2780).
-    assert not {
-        name
-        for name, entry in entries.items()
-        if not entry["changes_state"]
-        and (entry["audit_event"] or "").startswith("admin_cmd_")
-    }
-    start = {option["name"]: option for option in entries["login start"]["options"]}
-    assert start["--scope"]["choices"] == ["read-only", "full"]
-    assert start["--label"]["required"] and not start["--days"]["required"]
-    assert entries["login start"]["scope"] == "none"
-    # The catalog needs no session at all.
-    assert entries["commands"]["scope"] == "none"
-    assert entries["logout"]["audit_event"] == "automation_session_ended"
-    assert entries["whoami"]["result_fields"][:2] == ["id", "label"]
-
-
-def test_every_state_change_has_a_registered_described_event():
-    """Each admin_cmd_* type is an audit Action with a log description."""
-    from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
-    from parishkit.stewardship.audit.schemas import Action
-
-    # No command left records an admin_cmd_* event of its own: the session
-    # commands record the session events (#2780).
-    events = [
-        entry["audit_event"]
-        for entry in admin_cli.catalog()
-        if (entry["audit_event"] or "").startswith("admin_cmd_")
-    ]
-    assert events == []
-    for event in ("automation_session_ended",):
-        assert Action(event) and event in DESCRIPTIONS, event
+    # pk-admin get and post, the last ones, which offered only what no page
+    # does, with no replacement (Administrator, 2026-12-07), and the
+    # deprecated ``sessions`` and ``commands`` catalog.
+    assert set(admin_cli.BY_NAME) == {"login start", "login wait", "logout", "whoami"}
+    parser = admin_cli.build_parser()
+    for spec in admin_cli.COMMANDS:
+        args = parser.parse_args(
+            [*spec.name.split(), "--config", "x", "--session-stdin"]
+            + (
+                ["--name", "n", "--label", "l", "--expect-email", "a@b.c"]
+                + ["--scope", "full"]
+                if spec.name == "login start"
+                else []
+            )
+        )
+        assert args.command_name == spec.name and args.session_stdin
+    assert admin_cli.BY_NAME["login start"].scope == "none"
+    assert admin_cli.BY_NAME["logout"].changes_state
+    assert not admin_cli.BY_NAME["whoami"].changes_state
 
 
 # The event types of commands retired by #2780 whose events may already be
@@ -178,9 +151,7 @@ def test_a_retired_commands_events_stay_described():
     from parishkit.stewardship.audit.log_descriptions import DESCRIPTIONS
     from parishkit.stewardship.audit.schemas import Action
 
-    catalogued = {entry["audit_event"] for entry in admin_cli.catalog()}
     for event in RETIRED_EVENTS:
-        assert event not in catalogued, event
         assert Action(event) and event in DESCRIPTIONS, event
 
 
@@ -195,14 +166,6 @@ def test_every_command_maps_to_a_valid_audit_event_type():
     )
 
 
-def test_commands_needs_no_database_and_prints_one_document():
-    """The catalog is printed from the parser; nothing is admitted."""
-    code, document = run(["commands", "--config", "x", "--session-stdin"])
-    assert code == 0 and document["ok"] and document["schema"] == "pk-admin/1"
-    assert document["command"] == "commands" and document["session"] is None
-    assert len(document["result"]["commands"]) == len(admin_cli.COMMANDS)
-
-
 @pytest.mark.parametrize(
     "argv",
     [
@@ -213,6 +176,9 @@ def test_commands_needs_no_database_and_prints_one_document():
         ["login", "start", "--config", "x", "--session-stdin"],
         ["login", "wait", "--config", "x", "--session-stdin", "--timeout", "601"],
         ["unknown", "--config", "x", "--session-stdin"],
+        # The deprecated catalog and session list, retired by #2780.
+        ["commands", "--config", "x", "--session-stdin"],
+        ["sessions", "--config", "x", "--session-stdin"],
         # Retired by #2780 with no replacement: an unknown command now.
         ["export", "create", "--config", "x", "--session-stdin"],
         ["report", "census", "--config", "x", "--session-stdin"],
@@ -266,13 +232,13 @@ def test_usage_errors_are_documents_that_name_no_value(argv):
 )
 def test_a_malformed_preamble_is_a_usage_error(preamble):
     """The first line must be exactly the tagged secret and host digest."""
-    code, document = run(["commands", "--config", "x", "--session-stdin"], preamble)
+    code, document = run(["whoami", "--config", "x", "--session-stdin"], preamble)
     assert code == 2 and document["error"]["code"] == "usage"
     assert SECRET not in json.dumps(document)
 
 
 def test_the_preamble_is_read_once_and_nothing_after_it():
-    """Later lines stay on the stream for prompts and inputs."""
+    """Later lines stay on the stream for the generic verbs' inputs."""
     stream = io.BytesIO(PREAMBLE + b"next line\n")
     preamble = admin_cli.read_preamble(stream)
     assert preamble.host_digest == HOST and SECRET not in repr(preamble)
@@ -511,8 +477,6 @@ def run_failing(monkeypatch, handler, *, changes_state=False, load=None, written
         handler=handler,
         scope="none",
         changes_state=changes_state,
-        result_fields=(),
-        pr=0,
     )
     monkeypatch.setitem(admin_cli.BY_NAME, "probe", spec)
     # Debug logging adds detail (and the traceback) the tests compare against.
@@ -811,8 +775,7 @@ def fresh_environment():
 @pytest.mark.parametrize(
     "mode,preamble,argv,expected",
     [
-        ("real", PREAMBLE, ["commands"], (0, None)),
-        ("real", b"malformed\n", ["commands"], (2, "usage")),
+        ("real", b"malformed\n", ["whoami"], (2, "usage")),
         # Admission fails on the missing configuration file: exit 2, mapped
         # without loading any model.
         ("real", PREAMBLE, ["whoami"], (2, "configuration")),
@@ -840,20 +803,15 @@ def fresh_environment():
         # Past load_deployment: every session command reaches the signing
         # keyring check inside configure_admin_process, never "internal".
         ("stub", PREAMBLE, ["whoami"], (2, "configuration")),
-        ("stub", PREAMBLE, ["sessions"], (2, "configuration")),
         ("stub", PREAMBLE, ["logout"], (2, "configuration")),
         ("stub", PREAMBLE, ["login", "wait", "--name", "ops"], (2, "configuration")),
-        # A change command and a report read, which parse and reach
-        # admission the same way.
     ],
     ids=[
-        "commands",
         "malformed-preamble",
         "missing-configuration",
         "real-configuration-whoami",
         "real-configuration-login-start",
         "admitted-whoami",
-        "admitted-sessions",
         "admitted-logout",
         "admitted-login-wait",
     ],
@@ -863,7 +821,7 @@ def test_the_command_line_runs_before_django_is_set_up(
 ):
     """The wrapper runs each command in a fresh process with no Django settings.
 
-    The preamble, the catalog, the exit-code mapping and admission up to
+    The preamble, the parser, the exit-code mapping and admission up to
     configure_admin_process all run before Django is set up, so none of
     them may import a model.
     """
@@ -1002,7 +960,6 @@ def pre_setup_imports():
         "main",
         "run",
         "read_preamble",
-        "catalog",
         "command_event_type",
     ):
         # Only the function's own direct imports: nested blocks run later.

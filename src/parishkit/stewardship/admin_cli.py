@@ -3,9 +3,11 @@
 Since #2779, ``pages``, ``get``, ``post`` and ``help`` are the generic
 interface: ``main`` hands them to ``admin_automation``, Stewardship's
 session adapter for the shared ``parishkit.automation`` command line, which
-runs the Admin portal's own views in process. Only the session commands are
-left here; #2780 retired every per-page command, and ``sessions`` and
-``commands`` are deprecated. No new command is added.
+runs the Admin portal's own views in process. Only the session commands
+(``login start``, ``login wait``, ``logout`` and ``whoami``) are left here;
+#2780 retired every per-page command, the deprecated ``sessions`` (its page
+is Automation access) and the ``commands`` catalog. No new command is
+added.
 
 An operator, script or AI assistant on the deployment host runs Admin
 commands as the named Administrator who approved an automation session in the
@@ -27,10 +29,9 @@ Every command:
   6 outcome unknown). The generic verbs add their own (4 confirmation not
   given, 7 a watch stopped), from the shared package.
 
-The session commands (``login start``, ``login wait``, ``logout``,
-``whoami``, ``sessions`` and ``commands``) came first (PR 2). Every
-per-page command that followed was retired by #2780 in favour of ``pk-admin
-get``/``post`` on its page. The last of them (``export create``, ``export
+The session commands came first (PR 2). Every per-page command that
+followed was retired by #2780 in favour of ``pk-admin get``/``post`` on its
+page. The last of them (``export create``, ``export
 information``, ``export ministry``, ``export exact create``, ``export
 census``, the ``report`` reads and ``history list``) offered only what no
 page does, and went with no replacement by the Administrator's decision of
@@ -125,10 +126,12 @@ class Preamble:
 
 @dataclass(frozen=True)
 class CommandSpec:
-    """One command's catalog entry and handler.
+    """One session command: its name, help line, handler and options.
 
     ``scope`` is the session scope it needs: ``none`` before a session exists
     (pairing), ``read_only`` for any session, ``full`` for a full-scope one.
+    ``changes_state`` says whether it may commit a change, which decides
+    how an unexpected failure is classified.
     """
 
     name: str
@@ -136,19 +139,7 @@ class CommandSpec:
     handler: object
     scope: str
     changes_state: bool
-    result_fields: tuple
-    pr: int
     options: tuple = ()
-    # A privileged command: it needs a full-scope automation session and is
-    # reported with the automation_fresh_gate event and notice. The name is
-    # historical: no sign-in age is checked any more (#1547).
-    fresh_gated: bool = False
-    request_key: bool = False
-    expected_version: bool = False
-    # The audit event a state-changing command records: by default its own
-    # admin_cmd_<area>_<verb> type; the session commands record the session
-    # events instead, and pairing records none until approval.
-    audit_event: str | None = "default"
 
 
 @dataclass
@@ -581,45 +572,6 @@ def whoami(args, preamble, runtime, context):
     return document
 
 
-def sessions(args, preamble, runtime, context):
-    """List this Administrator's sessions, as Automation access orders them.
-
-    Live sessions only unless ``--include-ended``, which adds those that
-    ended in the last 30 days; ``--sort`` takes the page's own tokens
-    (``OWN_SORTING``, newest approval first by default), and an unknown
-    token is refused as invalid (#621).
-    """
-    from .accounts.automation_sessions import OWN_SORTING, database_now, own_sessions
-
-    caller = context["caller"]
-    sort = OWN_SORTING.parse({} if args.sort is None else {"sort": args.sort})
-    rows = own_sessions(
-        caller.principal.identity, database_now(), include_ended=args.include_ended
-    )
-    return {
-        "sessions": [
-            {
-                "id": str(row["id"]),
-                "label": row["label"],
-                "scope": row["scope"],
-                "approved_at": iso(row["created_at"]),
-                "expires_at": iso(row["expires_at"]),
-                "last_used_at": iso(row["last_used_at"]),
-                "live": bool(row["live"]),
-                "ended_at": iso(row["ended_at"]),
-                "end_reason": row["end_reason"],
-                "current": row["id"] == caller.automation_session_id,
-            }
-            for row in OWN_SORTING.sort_rows(rows, sort)
-        ]
-    }
-
-
-def commands(args, preamble, runtime, context):
-    """Print the machine-readable catalog of every command."""
-    return {"commands": catalog()}
-
-
 def _pairing_options(parser):
     """Options of ``login start``; the wrapper passes the same ones."""
     parser.add_argument("--name", required=True, help="the session file's name")
@@ -629,20 +581,6 @@ def _pairing_options(parser):
     )
     parser.add_argument("--scope", required=True, choices=("read-only", "full"))
     parser.add_argument("--days", type=int, default=30, help="1 to 30 (default 30)")
-
-
-def _sessions_options(parser):
-    """Options of ``sessions``: Automation access's filter and sort (#621)."""
-    parser.add_argument(
-        "--include-ended",
-        action="store_true",
-        help="also list sessions that ended in the last 30 days",
-    )
-    parser.add_argument(
-        "--sort",
-        help="label, scope, created, expires, used or ended; "
-        "--sort=-NAME (with =) reverses it (default -created)",
-    )
 
 
 def _wait_options(parser):
@@ -663,10 +601,7 @@ COMMANDS = (
         login_start,
         "none",
         True,
-        ("user_code", "approve_url", "expires_at"),
-        2,
         options=(_pairing_options,),
-        audit_event=None,
     ),
     CommandSpec(
         "login wait",
@@ -674,10 +609,7 @@ COMMANDS = (
         login_wait,
         "none",
         True,
-        ("id", "name", "label", "principal_email", "scope", "expires_at"),
-        2,
         options=(_wait_options,),
-        audit_event=None,
     ),
     CommandSpec(
         "logout",
@@ -685,9 +617,6 @@ COMMANDS = (
         logout,
         "read_only",
         True,
-        ("ended", "end_reason"),
-        2,
-        audit_event="automation_session_ended",
     ),
     CommandSpec(
         "whoami",
@@ -695,35 +624,6 @@ COMMANDS = (
         whoami,
         "read_only",
         False,
-        (
-            "id",
-            "label",
-            "principal_email",
-            "roles",
-            "scope",
-            "expires_at",
-            "last_used_at",
-        ),
-        2,
-    ),
-    CommandSpec(
-        "sessions",
-        "List this Administrator's automation sessions.",
-        sessions,
-        "read_only",
-        False,
-        ("sessions",),
-        2,
-        options=(_sessions_options,),
-    ),
-    CommandSpec(
-        "commands",
-        "Print the machine-readable command catalog.",
-        commands,
-        "none",
-        False,
-        ("commands",),
-        2,
     ),
 )
 
@@ -781,61 +681,6 @@ def build_parser():
         for add in spec.options:
             add(command)
     return parser
-
-
-def catalog():
-    """Each command with its scope, flags, options and result fields.
-
-    Generated from the subparser tree, so a command cannot be added without
-    appearing here; a test keeps it complete.
-    """
-    parser = build_parser()
-    entries = []
-    for spec in COMMANDS:
-        command = parser
-        for word in spec.name.split(" "):
-            action = next(
-                item
-                for item in command._actions
-                if isinstance(item, argparse._SubParsersAction)
-            )
-            command = action.choices[word]
-        options = [
-            {
-                "name": max(item.option_strings, key=len),
-                "required": bool(item.required),
-                "takes_value": item.nargs != 0,
-                "choices": list(item.choices) if item.choices else None,
-            }
-            for item in command._actions
-            if item.option_strings and item.dest != "help"
-        ]
-        arguments = [
-            item.metavar or item.dest
-            for item in command._actions
-            if not item.option_strings
-            and not isinstance(item, argparse._SubParsersAction)
-        ]
-        entries.append(
-            {
-                "name": spec.name,
-                "scope": spec.scope,
-                "changes_state": spec.changes_state,
-                "fresh_gated": spec.fresh_gated,
-                "prompts": False,
-                "request_key": spec.request_key,
-                "expected_version": spec.expected_version,
-                "audit_event": command_event_type(spec.name)
-                if spec.audit_event == "default" and spec.changes_state
-                else (None if spec.audit_event == "default" else spec.audit_event),
-                "options": options,
-                "arguments": arguments,
-                "watch": False,
-                "result_fields": list(spec.result_fields),
-                "pr": spec.pr,
-            }
-        )
-    return entries
 
 
 def command_event_type(name):
@@ -1217,17 +1062,6 @@ def run(args, *, stdin, stdout, stderr):
         caller = None
         try:
             preamble = read_preamble(stdin)
-            if spec.name == "commands":
-                result = commands(args, preamble, None, context)
-                print(
-                    json.dumps(
-                        document(spec.name, correlation_id, ok=True, result=result),
-                        sort_keys=True,
-                    ),
-                    file=stdout,
-                    flush=True,
-                )
-                return 0
             configuration = load_deployment(args.config)
             with ADMISSION(configuration) as runtime:
                 admitted_process = True
