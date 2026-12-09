@@ -8,12 +8,13 @@ It runs in the operational Compose job with the development image.
 - From the backup worker's network exactly as Production renders it
   (internal, its /28 subnet, ip_range and gateway, from the golden Compose
   file), the probe's external TCP, its DNS query through Docker's embedded
-  resolver and the one straight to a public resolver reach nothing, the
+  resolver and those straight to each public resolver reach nothing, the
   container has no IPv6 address, and it prints the Engine version it was
   given.
 - Positive controls for those routes: from a network that is not internal,
-  the same TCP and both DNS queries are reached, so a DNS check that
-  always answered "refused" would fail here.
+  the same TCP, the embedded resolver's DNS and at least one public
+  resolver's DNS are reached, so a DNS check that always answered
+  "refused" would fail here.
 - Positive controls on the same network: a TCP listener (in the Google
   address's place and at the gateway's place), a UDP listener that answers
   (reached) and one that never answers (only unanswered, which is why the
@@ -39,6 +40,9 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+
+from parishkit.stewardship.egress_probe import PUBLIC_RESOLVERS
+from tests.stewardship.egress_probe_answers import answer, public_dns_reached
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PARISHKIT_RUN_RUNTIME_TESTS") != "1",
@@ -182,16 +186,6 @@ def probe(network_name, *, gateway, google, listen=""):
     return result.returncode, answers
 
 
-def answer(result, target):
-    """The probe's answer for the one target that starts with ``target``."""
-    (found,) = [
-        item["answer"]
-        for item in result["answers"]
-        if item["target"].startswith(target)
-    ]
-    return found
-
-
 def google_address():
     """A Google API address, resolved on the Docker host as the upgrade does."""
     try:
@@ -202,7 +196,7 @@ def google_address():
 
 
 def test_an_internal_network_reaches_nothing_outside(network):
-    """External TCP and both DNS routes are closed; the version is recorded."""
+    """External TCP and every DNS route are closed; the version is recorded."""
     name, _ = network
     gateway = inspect(name, "{{range .IPAM.Config}}{{.Gateway}}{{end}}")
     assert gateway == RENDERED["ipam"]["config"][0]["gateway"]
@@ -211,24 +205,33 @@ def test_an_internal_network_reaches_nothing_outside(network):
     assert code == 0 and result["closed"] is True, result
     assert result["engine_version"] == engine()
     assert answer(result, "127.0.0.11:53") != "reached"
-    assert answer(result, "8.8.8.8:53") != "reached"
+    for resolver in PUBLIC_RESOLVERS:
+        assert answer(result, f"{resolver}:53") != "reached"
     # The rendered networks have no IPv6, so the container has none either.
     assert answer(result, "IPv6") == "none"
 
 
 def test_the_same_routes_are_reached_from_a_network_with_egress(egress_network):
-    """Positive controls: TCP out and both DNS queries answer off an internal network.
+    """Positive controls: TCP out and DNS queries answer off an internal network.
 
     The runner reaches the internet, so Docker's embedded resolver forwards
-    and the public resolver answers: each check must say ``reached`` here,
-    or it could not tell a closed route from a broken check.
+    and the public resolvers answer: TCP 443 and the embedded resolver must
+    say ``reached`` here, and at least one public resolver must (see
+    ``public_dns_reached``), or the probe could not tell a closed route from
+    a broken check.
     """
     gateway = inspect(egress_network, "{{range .IPAM.Config}}{{.Gateway}}{{end}}")
-    code, result = probe(egress_network, gateway=gateway, google=google_address())
-    assert code == 3 and result["closed"] is False
+
+    def run():
+        """One probe run from the network with egress."""
+        code, result = probe(egress_network, gateway=gateway, google=google_address())
+        assert code == 3 and result["closed"] is False
+        return result
+
+    result = run()
     assert answer(result, "1.1.1.1:443") == "reached"
     assert answer(result, "127.0.0.11:53") == "reached"
-    assert answer(result, "8.8.8.8:53") == "reached"
+    assert public_dns_reached(result, run), "no public resolver answered, twice"
 
 
 def test_the_probe_sees_a_deliberately_reachable_listener(network):

@@ -14,7 +14,8 @@ each attempt bounded by ``ATTEMPT_SECONDS``:
 - a DNS query for a public name (``PUBLIC_NAME``) through Docker's embedded
   resolver (``EMBEDDED_RESOLVER``, which ``dockerd`` answers and may forward
   from the host's own network, where no container firewall rule sees it),
-  and one sent straight to a public resolver;
+  and one sent straight to each of two public resolvers
+  (``PUBLIC_RESOLVERS``);
 - TCP and UDP to the network's gateway (``--gateway``, an address of the
   host itself), on every port the host listens on at a wildcard address or
   at that gateway (``--listen``, which the upgrade script builds from
@@ -55,8 +56,11 @@ from parishkit.config import ConfigError
 ATTEMPT_SECONDS = 5
 # Two fixed public addresses that answer TCP 443 from anywhere with a route.
 PUBLIC_ADDRESSES = ("1.1.1.1", "8.8.8.8")
-# The public resolver a direct DNS query goes to.
-PUBLIC_RESOLVER = "8.8.8.8"
+# The public resolvers a direct DNS query goes to, one query each. Every
+# one must go unanswered on a closed network; two, so the positive control
+# from a network with egress still has an answer when a shared CI runner
+# drops DNS to one of them (#2879).
+PUBLIC_RESOLVERS = ("8.8.8.8", "1.1.1.1")
 # Docker's embedded DNS server inside every user-defined network's container.
 EMBEDDED_RESOLVER = "127.0.0.11"
 # A public name every working resolver answers with an address.
@@ -202,7 +206,10 @@ def probe(*, gateway, google_address, listeners, engine_version):
             dns_attempt,
             (EMBEDDED_RESOLVER,),
         ),
-        ("dns", f"{PUBLIC_RESOLVER}:53 (direct)", dns_attempt, (PUBLIC_RESOLVER,)),
+    ]
+    checks += [
+        ("dns", f"{resolver}:53 (direct)", dns_attempt, (resolver,))
+        for resolver in PUBLIC_RESOLVERS
     ]
     checks += [
         (
