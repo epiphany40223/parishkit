@@ -144,6 +144,9 @@ ALLOWED = {
             "contextlib.suppress import:contextlib"
         )
     ),
+    # What every tool's run shares (its skeleton, holder mode's check):
+    # pure logic over the host, supervisor and durable it is given.
+    "flow": set(),
     # The host command's entry point: the only module (with the
     # installer's, 7.1) that builds the real machine; it reads its own
     # arguments, and the environment for its holder mode only.

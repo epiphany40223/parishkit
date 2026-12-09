@@ -74,8 +74,8 @@ TOOLS: dict[str, Tool] = {
     "parishkit-sync": Tool(
         "parishkit-sync",
         (
-            *("backup", "command", "durable", "host", "locks", "oneoff", "output"),
-            *("paths", "state", "supervise", "syscalls"),
+            *("backup", "command", "durable", "flow", "host", "locks", "oneoff"),
+            *("output", "paths", "state", "supervise", "syscalls"),
         ),
         "command",
     ),
