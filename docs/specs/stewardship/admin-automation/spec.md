@@ -1587,10 +1587,15 @@ operator's terminal: event `admin_command_failed`, schema `failure`, under the
 invocation's correlation ID. Its context holds only closed values: `failure`
 is `admin_command` (`internal`: nothing changed) or
 `admin_command_outcome_unknown` (`outcome_unknown`: a change may have been
-made), `failure_kind` is the category, and `command` is the verb and the
-page's URL name, both closed values (`post delivery_control`; a session
-command gives its own name, such as `whoami`). It never holds exception
-text, the exception's type, arguments, the
+made), `failure_kind` is the category, `command` is the verb (`get` or
+`post`) and `page` is the page's URL name (`delivery_control`), a key of
+its own (#2892), kept only when it names a registered Admin page; a
+session command gives its own name as `command` (such as `whoami`) and
+has no `page`. Python checks both against their closed lists, and the
+database their shapes (see the
+[allow-list](../operations/spec.md#admin-input-refusals)). System logs reads
+the two together as typed: `command: post delivery_control`. It never holds
+exception text, the exception's type, arguments, the
 session, the actor or personal data. It is written while admission still
 holds the startup lease, after the command's own connection is closed, on a
 private short-lived connection with the web login and short connect,
@@ -1620,10 +1625,19 @@ capability denial is a refusal after admission.
   view that refused writes its own entry, exactly as for the page, with
   its `route`, `codes`, `fields`, `reason`, level and allow-list, the
   session's Administrator as actor and the invocation's correlation; the
-  dispatcher writes no second one. A scope denial (a read-only session
-  refused a `post`) is the seam's refusal inside the view, recorded the
-  same way. An exit-1 refusal before the Administrator is known (no
-  session, or refused before admission) has its line only. A session
+  dispatcher writes no second one. An exit-1 refusal the command line
+  makes itself after admission, before the view runs (a read-only session
+  refused a `post` before anything is sent, or a redirect to sign-in for a
+  session that is still usable), has the dispatcher's own entry, with the
+  same actor and correlation, and `command` (the verb) and `page` (the
+  page's URL name, when registered) in place of `route` (#2892). Before
+  #2892 this entry held the verb and the page in one `command` value
+  (`get index`), so only pages whose names contain `_` lost it; those
+  older entries remain and read as before. System logs search matches each
+  value on its own, so typed text such as `get index` finds only the older
+  entries; a search for the page name (`index`) finds both. An exit-1
+  refusal before the Administrator is known (no session, or refused before
+  admission) has its line only. A session
   command's own refusal has its own entry, with `command` in place of
   `route`.
 - **Exit 2** never writes a durable entry, wherever it is raised: a usage
@@ -1638,14 +1652,16 @@ Every exit-1 and exit-2 refusal first writes one structured
 keys: exit 1 at the entry's level, naming the actor when one is known,
 even when the durable write cannot be made; exit 2 with reason `usage`
 (INFO), `configuration` or `credential_mismatch` (WARNING), never the
-arguments and never an actor, with `command` (the verb and page, when
-known). Other exits are not input refusals and are not
+arguments and never an actor, with `command` (the verb) and `page` (the
+page, when it is a registered one). Other exits are not input refusals and
+are not
 recorded as one. A refused automation session (exit 5) is recorded by
 `automation_session_refused`
 ([audit attribution](#audit-attribution)), not by
 this entry.
 
-A session command's own entry names the session's
+The command line's own entry (a session command's, or a generic verb's)
+names the session's
 Administrator as actor, as for
 [audit attribution](#audit-attribution), and the invocation's correlation.
 It is written on the same kind of private

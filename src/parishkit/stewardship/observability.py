@@ -633,6 +633,14 @@ def emit(
         raise ValueError("A refusal context belongs only to a refused input.")
     if refusal is not None and not is_clean(refusal):
         raise ValueError("A refusal context must be its own cleaned values.")
+    if refusal is not None and "page" in refusal:
+        # ``is_clean`` checks only the page's shape; the line, like the
+        # entry, names only a registered Admin page (#2892). Imported
+        # here: audit.schemas imports this module.
+        from parishkit.stewardship.audit.schemas import registered_page
+
+        if not registered_page(refusal["page"]):
+            raise ValueError("A refusal's page must be a registered Admin page.")
     if actor_id is not None and not isinstance(actor_id, UUID):
         raise ValueError("A refused user is named by their internal UUID.")
     if reason is not None and (

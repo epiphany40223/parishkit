@@ -3580,8 +3580,11 @@ redacted:
 
 - `route`, the resolved page name (such as `admin:campaign_create`), never
   the path or query, with `method` and `status`; or, from the command line,
-  `command`, its catalog name. Every entry carries exactly one of `route`
-  and `command`;
+  `command`, its catalog name or a generic verb (`get`, `post`). Every entry
+  carries exactly one of `route` and `command`;
+- `page`, only with a generic verb's `command` (#2892): the Admin page's URL
+  name (such as `delivery_control`), kept only when it is a registered
+  page, never a name as typed;
 - `form` and `fields`, server-owned form and field names, at most 10.
   `form` is the first refused form's class name in lowercase snake form
   (`CampaignForm` is `campaign_form`). `fields` comes from the form's own
@@ -3622,7 +3625,11 @@ Identifier values (`route`, `method`, `form`, `fields`, `codes`, `reason`,
 `exception_class`) match `^[a-z][a-z0-9_:-]{0,63}$`; `method` is stored in
 lowercase. `command` is a catalog name, at most 64 characters matching
 `^[a-z][a-z-]*( [a-z][a-z-]*){0,3}$` (such as `login wait`), the same
-shape `admin_command_failed` accepts. Python holds the closed sets, as it
+shape `admin_command_failed` accepts. `page` matches
+`^[a-z][a-z0-9_]{0,63}$`, and the database refuses it unless `command` is
+`pages`, `get`, `post` or `help`; `admin_command_failed` holds its
+`command` and `page` by the same rules (frozen migration 0220). An
+action's `page` is unrelated: a page number. Python holds the closed sets, as it
 does for `failure_kind`, so a new reason code needs no migration. The
 entry's correlation is the request's. Its actor is the signed-in user's
 internal `PortalUser` id, never an address; this is the one operational

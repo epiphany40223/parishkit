@@ -59,7 +59,7 @@ from parishkit.stewardship.observability import (
 
 from .log_contract import enforce
 from .refusal_context import WARNING_REASONS, clean, complete
-from .schemas import ContextKind
+from .schemas import ContextKind, registered_page
 
 # Durable entries per actor and level in one window.
 CAP = 30
@@ -128,7 +128,8 @@ class RefusalRecord:
     ``actor_id`` is the signed-in user's ``PortalUser`` id, or None for an
     anonymous request (which gets the process-log line only). Exactly one of
     ``route`` (the resolved page name) and ``command`` (the pk-admin command's
-    name) is expected. ``error`` is the refusing exception, or only its
+    name, or a generic verb with its registered ``page``, #2892) is
+    expected. ``error`` is the refusing exception, or only its
     class, if any: it is never recorded, only used for the level and, for
     an unclassified refusal, its class name. Every other value is checked
     and dropped when it is not on the allow-list (``refusal_context.clean``).
@@ -138,6 +139,7 @@ class RefusalRecord:
     actor_id: UUID | None = None
     route: str | None = None
     command: str | None = None
+    page: str | None = None
     method: str | None = None
     status: int | None = None
     form: str | None = None
@@ -155,6 +157,8 @@ class RefusalRecord:
             {
                 "route": self.route,
                 "command": self.command,
+                # Only a registered page: clean() checks just its shape.
+                "page": registered_page(self.page),
                 "method": self.method.lower() if type(self.method) is str else None,
                 "status": self.status,
                 "form": self.form,

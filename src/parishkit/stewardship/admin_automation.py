@@ -608,7 +608,7 @@ class StewardshipAdapter(SessionAdapter):
                     # An unexpected failure leaves its durable entry while
                     # the web login is still admitted (#617); never raises.
                     admin_cli.record_failure(
-                        SimpleNamespace(name=self._command(args)),
+                        self._spec(args.verb, getattr(args, "page", None)),
                         error,
                         changed=state.get("sent", False),
                         committed=False,
@@ -645,9 +645,19 @@ class StewardshipAdapter(SessionAdapter):
             )
 
     @staticmethod
-    def _command(args):
-        """The closed command name logs record: the verb and the page."""
-        return f"{args.verb} {getattr(args, 'page', None) or ''}".strip()
+    def _spec(verb, page):
+        """What the failure and refusal entries record of one invocation.
+
+        The verb is the entry's ``command`` and the page its own ``page``
+        (#2892): the catalog's word shape admits no ``_``, and an entry
+        must never hold a name the caller typed, so a page that is not a
+        registered Admin page name (``audit.schemas.registered_page``) is
+        left out and the entry names the verb alone. It never raises, since
+        its callers record a failure that must keep its own outcome.
+        """
+        from .audit.schemas import registered_page
+
+        return SimpleNamespace(name=verb, page=registered_page(page))
 
     @staticmethod
     def _install_web_runtime(runtime):
@@ -836,10 +846,13 @@ class StewardshipAdapter(SessionAdapter):
         """Record a refusal the command made itself, as the session commands do.
 
         Exit 1 and 2 only (``record_command_refusal`` ignores the rest); the
-        actor is the session's Administrator. It never raises.
+        actor is the session's Administrator. It never raises. ``command``
+        is the shared code's "verb page" text, recorded as the verb and its
+        registered page (``_spec``).
         """
         from . import admin_cli
 
+        verb, _, page = command.partition(" ")
         caller = invocation.state["caller"]
         context = {"actor_id": caller.principal.identity}
         if code not in admin_cli.EXIT_CODES:
@@ -847,7 +860,7 @@ class StewardshipAdapter(SessionAdapter):
             # Stewardship code.
             code = {2: "usage", 1: "denied"}.get(self.exit_of(code), code)
         admin_cli.record_command_refusal(
-            SimpleNamespace(name=command),
+            self._spec(verb, page or None),
             error,
             context,
             admitted=True,

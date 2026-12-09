@@ -374,6 +374,21 @@ def _next(context):
     return ""
 
 
+def _command_line(context):
+    """An Admin command-line entry's command as typed, or None.
+
+    ``command`` is a catalog name (a closed word list) or a generic verb,
+    whose page is its own ``page`` key (#2892): ``post delivery_control``
+    reads as the operator typed it, the page by its URL name, as the
+    generic interface names it.
+    """
+    command = context.get("command")
+    if type(command) is not str:
+        return None
+    page = context.get("page")
+    return f"{command} {page}" if type(page) is str else command
+
+
 def _failure(context):
     """What failed (``failure``) and what happens next."""
     failure = context.get("failure")
@@ -382,9 +397,8 @@ def _failure(context):
         return None
     parts = [str(text)]
     facts = []
-    # An Admin command-line command's catalog name, a closed word list.
-    command = context.get("command")
-    if type(command) is str:
+    command = _command_line(context)
+    if command is not None:
         facts.append(_("command: %(command)s") % {"command": command})
     status = _int(context, "status")
     if status is not None:
@@ -460,8 +474,8 @@ def _place(context):
     names it (``admin_navigation.PAGES``); a page with no title there is
     "An Admin page" rather than its internal name.
     """
-    command = context.get("command")
-    if type(command) is str:
+    command = _command_line(context)
+    if command is not None:
         return _("pk-admin %(command)s") % {"command": command}
     # Imported here: navigation loads the URL configuration's modules,
     # which this module must not need at import time.

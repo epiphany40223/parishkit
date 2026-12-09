@@ -23,6 +23,14 @@ IDENTIFIER = re.compile(r"[a-z][a-z0-9_:-]{0,63}")
 # every ``command`` key.
 COMMAND = re.compile(r"[a-z][a-z-]*( [a-z][a-z-]*){0,3}")
 COMMAND_LIMIT = 64
+# The generic interface's verbs (``parishkit.automation.cli.VERBS``, #2779),
+# which a log entry records as its ``command``, with the Admin page they
+# named as a separate ``page`` (#2892).
+GENERIC_VERBS = frozenset({"pages", "get", "post", "help"})
+# A ``page``: an ``admin:`` route's URL name without its namespace, such as
+# ``delivery_control``; the shape SQL checks. The code that builds an entry
+# keeps only a registered name (``audit.schemas.admin_pages``).
+PAGE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 # An expected or actual setting value: enum words, IANA zone names, counts,
 # sizes, content types and versions; never an ``@``.
 SETTING = re.compile(r"[A-Za-z0-9_+./-]{1,64}")
@@ -160,6 +168,7 @@ SETTING_REASONS = frozenset({"campaign_zone_not_parish", "image_too_large"})
 KEYS = (
     "route",
     "command",
+    "page",
     "method",
     "status",
     "form",
@@ -209,7 +218,8 @@ def clean(values):
     ``unexpected_count`` only with ``unexpected_fields`` and the expected
     and actual values only with a reason in ``SETTING_REASONS``. When both a
     route and a command are given, both are dropped: the caller is wrong,
-    and an entry must name exactly one (``complete``).
+    and an entry must name exactly one (``complete``). A ``page`` stays only
+    with a generic verb's ``command`` (#2892).
     """
     if type(values) is not dict:
         return {}
@@ -257,6 +267,9 @@ def clean(values):
                 found[key] = value
     if found["route"] is not None and found["command"] is not None:
         found["route"] = found["command"] = None
+    page = values.get("page")
+    if found["command"] in GENERIC_VERBS and type(page) is str and PAGE.fullmatch(page):
+        found["page"] = page
     return {key: found[key] for key in KEYS if found.get(key) is not None}
 
 

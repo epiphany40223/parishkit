@@ -52,6 +52,11 @@ from uuid import uuid4
 
 from parishkit.config import ConfigError
 
+# The generic interface's verbs (#2779), which ``main`` hands to
+# ``admin_automation``; no per-page command may take these names. The
+# refusal context holds them, since log entries record them (#2892).
+from parishkit.stewardship.audit.refusal_context import GENERIC_VERBS
+
 SCHEMA = "pk-admin/1"
 PREAMBLE_TAG = "pk-admin-session/1"
 # The preamble is one line of at most 128 bytes plus the host digest.
@@ -801,7 +806,8 @@ def failure_context(spec, error, *, changed, committed):
     Only a failure that ends as ``internal`` or ``outcome_unknown``
     (``TRACED_CODES``, classified as ``run`` does after admission) has one.
     It holds closed values only: the ``FAILURE_WORDS`` word, the
-    ``failure_kind`` category and the command's catalog name; never
+    ``failure_kind`` category and the command's catalog name, or a generic
+    verb with the registered page it named (``spec.page``, #2892); never
     exception text, arguments, the session or personal data.
     """
     from .audit.schemas import ContextKind, sanitize
@@ -810,14 +816,14 @@ def failure_context(spec, error, *, changed, committed):
     code = classify(error, admitted_process=True, changed=changed, committed=committed)
     if code not in TRACED_CODES:
         return None
-    return sanitize(
-        ContextKind.FAILURE,
-        {
-            "failure": FAILURE_WORDS[code],
-            "failure_kind": failure_kind_of(error),
-            "command": spec.name,
-        },
-    )
+    context = {
+        "failure": FAILURE_WORDS[code],
+        "failure_kind": failure_kind_of(error),
+        "command": spec.name,
+    }
+    if getattr(spec, "page", None) is not None:
+        context["page"] = spec.page
+    return sanitize(ContextKind.FAILURE, context)
 
 
 def write_failure(context):
@@ -889,14 +895,16 @@ def refusal_record(spec, error, code, *, actor_id=None, admitted=True):
     reason (``web.refusals.reason_of``), else ``unclassified`` with its
     class name; its code; and the global mode, read only after admission.
     An exit-2 refusal has its code as its reason and nothing else. ``spec``
-    is None when no command was chosen. See the admin-automation spec,
-    Refusal entry.
+    is None when no command was chosen; a generic verb's ``spec`` also
+    names its registered page (``spec.page``, #2892), which both kinds
+    record. See the admin-automation spec, Refusal entry.
     """
     from .audit.refusals import RefusalRecord
 
     command = spec.name if spec is not None else None
+    page = getattr(spec, "page", None)
     if EXIT_CODES[code] == 2:
-        return RefusalRecord(reason=code, command=command)
+        return RefusalRecord(reason=code, command=command, page=page)
     from .web.refusal_log import current_mode
     from .web.refusals import UserFacing, reason_of
 
@@ -906,6 +914,7 @@ def refusal_record(spec, error, code, *, actor_id=None, admitted=True):
         reason=reason_of(error) or "unclassified",
         actor_id=actor_id,
         command=command,
+        page=page,
         codes=(code,),
         expected=getattr(shared, "expected", None),
         actual=getattr(shared, "actual", None),
@@ -1134,10 +1143,6 @@ def admit_session(spec, preamble, runtime, stderr, context):
 
 # Replaced in tests, which assemble Django and Valkey themselves.
 ADMISSION = admitted
-
-# The generic interface's verbs (#2779), which ``main`` hands to
-# ``admin_automation``; no per-page command may take these names.
-GENERIC_VERBS = frozenset({"pages", "get", "post", "help"})
 
 
 def _limit_core_dumps():
