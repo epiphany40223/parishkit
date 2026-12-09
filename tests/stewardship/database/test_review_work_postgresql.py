@@ -635,5 +635,8 @@ def test_a_leader_of_no_ministry_in_the_campaign_is_told_plainly(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(browser, "/admin/")
     assert response.status_code == 200
-    assert b"<p>Nothing is waiting for you to review.</p>" in body
+    assert (
+        b'<p data-help-topic="start-page" data-help-section="leader-nothing">'
+        b"Nothing is waiting for you to review.</p>"
+    ) in body
     assert b"leader-step" not in body and b"data-review-stream" not in body
