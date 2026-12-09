@@ -633,8 +633,11 @@ anything around it. (The `href` is the product's address of the sprite.)
   [#1289](https://github.com/epiphany40223/parishkit/issues/1289);
   Administrator, 2026-12-05,
   [decision](https://github.com/epiphany40223/parishkit/issues/2610#issuecomment-7447205804)).
-  Stewardship keeps its own copy of the code until it moves to this one
-  ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)).
+  Stewardship runs this code on every page with a tip and keeps no copy
+  of its own
+  ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)); its
+  pages keep Stewardship's look on this markup until the family's look
+  comes ([Stewardship UI](../stewardship/ui/spec.md#prototypes)).
 
 ```html
 <div class="tip-line">
