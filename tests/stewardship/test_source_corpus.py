@@ -217,8 +217,15 @@ def test_member_family_reference_must_be_exact_and_retained(reference, error):
     """No dangling or coerced relationship may enter staging."""
     data = source()
     data.members[3]["familyDUID"] = reference
-    with pytest.raises(error):
+    with pytest.raises(error) as raised:
         normalize_core(data, as_of=TODAY)
+    if error is SourceReferenceSkew:
+        # Its check, collection and the Member to look up are logged (#2911).
+        assert (raised.value.check, raised.value.collection) == (
+            "dangling_reference",
+            "members",
+        )
+        assert raised.value.record == ("member", 3)
 
 
 @pytest.mark.parametrize("value", [True, "5", -1])
@@ -238,13 +245,23 @@ def test_duplicate_or_dangling_roster_records_fail_before_staging():
     with pytest.raises(InvalidSourcePayload, match="repeats"):
         normalize_core(data, as_of=TODAY)
     rows[:] = [{"memberId": 99}]
-    with pytest.raises(SourceReferenceSkew, match="no retained Member"):
+    with pytest.raises(SourceReferenceSkew, match="no retained Member") as raised:
         normalize_core(data, as_of=TODAY)
+    assert (raised.value.check, raised.value.collection) == (
+        "dangling_reference",
+        "ministry_roster",
+    )
+    assert raised.value.record == ("roster_member", 99)
     # A roster naming a Ministry the catalog read never returned.
     data = source()
     data.ministry_type_memberships[99] = data.ministry_type_memberships.pop(4)
-    with pytest.raises(SourceReferenceSkew, match="no retained Ministry"):
+    with pytest.raises(SourceReferenceSkew, match="no retained Ministry") as raised:
         normalize_core(data, as_of=TODAY)
+    assert (raised.value.check, raised.value.collection) == (
+        "dangling_reference",
+        "ministry_roster",
+    )
+    assert raised.value.record == ("ministry", 99)
 
 
 @pytest.mark.parametrize("changes", [{"endDate": "2026-09-10"}, {"trained": True}])

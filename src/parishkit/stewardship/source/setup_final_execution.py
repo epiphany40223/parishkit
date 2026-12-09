@@ -20,6 +20,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 from .failures import (
     ReadFailure,
     classify_read_failure,
+    emit_shift,
     failure_context,
     record_load_budget,
 )
@@ -166,3 +167,7 @@ def _failed(execution, error, claim, *, store):
                 ),
             )
             transaction.on_commit(execution.control.finished.set)
+        # Which check a shifted final load failed (with a short contact
+        # list's counts), in the worker's log too (#2911), once the failure
+        # is recorded.
+        emit_shift(decision, result.run_id)

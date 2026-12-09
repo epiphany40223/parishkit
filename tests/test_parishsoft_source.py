@@ -404,3 +404,75 @@ def test_organization_records_are_bounded_and_may_be_empty_for_the_lookup():
     for bad in ([], {}, [{"organizationID": 1}, {"organizationID": 1}], [[]]):
         with pytest.raises(IncompleteSourceCollection):
             organization_records(bad)
+
+
+def test_every_paged_endpoint_names_its_collection():
+    """Each POST contract and GET pattern has a closed collection name (#2911)."""
+    from parishkit.parishsoft_pagination import SOURCE_COLLECTIONS
+    from parishkit.parishsoft_source import (
+        COLLECTIONS,
+        GET_CONTRACTS,
+        POST_CONTRACTS,
+        collection_name,
+    )
+
+    patterns = [pattern for pattern, _name in COLLECTIONS]
+    assert set(patterns) == set(POST_CONTRACTS) | {
+        pattern for pattern, _contract, _identity in GET_CONTRACTS
+    }
+    assert {name for _pattern, name in COLLECTIONS} == SOURCE_COLLECTIONS
+    assert collection_name("ministry/12/minister/list") == "ministry_roster"
+    assert collection_name("families/workgroup/7/list") == (
+        "family_workgroup_memberships"
+    )
+    assert collection_name("organizations/search") is None
+
+
+@pytest.mark.parametrize(
+    ("method", "endpoint", "pages", "collection"),
+    [
+        (
+            "post",
+            "families/search",
+            [[family(1, total=2)], [family(2, total=3, row=2)]],
+            "families",
+        ),
+        (
+            "post",
+            "members/search",
+            [[member(1, total=1)], [member(1, total=2)]],
+            "members",
+        ),
+        (
+            "get",
+            "offering/contributiondetail/list",
+            [
+                page([{"contributionID": 1}], size=1, total=2),
+                page([{"contributionID": 2}], position=2, size=1, total=3),
+            ],
+            "contributions",
+        ),
+        (
+            "get",
+            "ministry/4/minister/list",
+            [
+                page([{"memberId": 1}], size=1, total=2),
+                page([{"memberId": 1}], position=2, size=1, total=2),
+            ],
+            "ministry_roster",
+        ),
+    ],
+)
+def test_a_shifted_read_is_stamped_with_its_collection(
+    tmp_path, method, endpoint, pages, collection
+):
+    """The client names the collection a shifted scan was reading (#2911)."""
+    from parishkit.parishsoft_pagination import ShiftedSourceScan
+
+    client = initialized(tmp_path, pages)
+    read = client.post_paginated if method == "post" else client.get_paginated
+    options = {"limit": 1} if method == "get" else {}
+    with pytest.raises(ShiftedSourceScan) as raised:
+        read(endpoint, **options)
+    assert raised.value.collection == collection
+    assert raised.value.check is not None

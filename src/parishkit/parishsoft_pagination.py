@@ -12,6 +12,47 @@ class IncompleteSourceCollection(ValueError):
     """A bounded read cannot prove a complete, continuous source collection."""
 
 
+# Which consistency check found a shifted read (#2911), as a closed word an
+# operator can log and act on. The first four are this module's own page
+# checks; the rest are raised by a caller after the pages were read: a
+# contact list that came back cut short, a record that names one an earlier
+# collection never returned, and a gift that came back different from two
+# overlapping queries.
+SHIFT_CHECKS = frozenset(
+    {
+        # An identity already seen on an earlier page.
+        "repeated_identity",
+        # The collection's declared total moved between pages or probes.
+        "total_changed",
+        # A row's position number was not the next one.
+        "order_discontinuous",
+        # The scan ended with fewer or more rows than its unchanged total.
+        "count_mismatch",
+        "contact_list_short",
+        "dangling_reference",
+        "giving_changed",
+    }
+)
+# Which ParishSoft collection shifted (#2911): the shared loader's progress
+# names (``parishsoft.load_families_and_members``), closed so they can be
+# logged.
+SOURCE_COLLECTIONS = frozenset(
+    {
+        "families",
+        "members",
+        "member_contactinfos",
+        "family_workgroups",
+        "family_workgroup_memberships",
+        "member_workgroups",
+        "member_workgroup_memberships",
+        "ministry_types",
+        "ministry_roster",
+        "pledges",
+        "contributions",
+    }
+)
+
+
 class ShiftedSourceScan(IncompleteSourceCollection):
     """The collection moved while its pages were read; a fresh scan may succeed.
 
@@ -20,7 +61,22 @@ class ShiftedSourceScan(IncompleteSourceCollection):
     pages while another is skipped. Such a scan is still rejected, since it
     cannot prove completeness, but it is transient: callers may retry the
     whole read instead of treating the provider data as invalid.
+
+    ``check`` names the consistency check that failed (``SHIFT_CHECKS``) and
+    ``collection`` the collection it failed on (``SOURCE_COLLECTIONS``), so
+    the failure can be logged as more than "shifted" (#2911). Either may be
+    None (a caller that does not know it); a reader that stamps the
+    collection later sets the attribute. The message is never logged.
     """
+
+    def __init__(self, message, *, check=None, collection=None):
+        if check is not None and check not in SHIFT_CHECKS:
+            raise ValueError("Unknown source shift check.")
+        if collection is not None and collection not in SOURCE_COLLECTIONS:
+            raise ValueError("Unknown source collection.")
+        super().__init__(message)
+        self.check = check
+        self.collection = collection
 
 
 class SourceLoadBudgetExceeded(IncompleteSourceCollection):
@@ -84,7 +140,10 @@ class _Collection:
             if identity in self.identities and not repeat:
                 if identity not in page:
                     # Seen on an earlier page: the scan shifted between pages.
-                    raise ShiftedSourceScan("Source collection repeats an identity.")
+                    raise ShiftedSourceScan(
+                        "Source collection repeats an identity.",
+                        check="repeated_identity",
+                    )
                 raise IncompleteSourceCollection(
                     "Source collection repeats an identity."
                 )
@@ -93,7 +152,9 @@ class _Collection:
                 if type(total) is not int or not 1 <= total <= self.maximum:
                     raise IncompleteSourceCollection("Source total is unavailable.")
                 if self.expected_total is not None and total != self.expected_total:
-                    raise ShiftedSourceScan("Source total changed during read.")
+                    raise ShiftedSourceScan(
+                        "Source total changed during read.", check="total_changed"
+                    )
                 self.expected_total = total
             if self.contract.ordinal_field is not None:
                 ordinal = row.get(self.contract.ordinal_field)
@@ -104,7 +165,10 @@ class _Collection:
                         raise IncompleteSourceCollection("Source first row is missing.")
                     self.ordinal_origin = ordinal
                 if ordinal != self.received + self.ordinal_origin:
-                    raise ShiftedSourceScan("Source row order is discontinuous.")
+                    raise ShiftedSourceScan(
+                        "Source row order is discontinuous.",
+                        check="order_discontinuous",
+                    )
             self.received += 1
             if repeat:
                 continue
@@ -115,7 +179,10 @@ class _Collection:
     def finish(self):
         """An empty next page is not sufficient if a declared total remains unmet."""
         if self.expected_total is not None and self.expected_total != self.received:
-            raise ShiftedSourceScan("Source collection does not match its total.")
+            raise ShiftedSourceScan(
+                "Source collection does not match its total.",
+                check="count_mismatch",
+            )
         return self.rows
 
 
@@ -179,7 +246,9 @@ def _probe(first, second, *, size, collection):
         # The embedded total moved between the two probe requests: the
         # collection changed mid-read, so this is a retryable shifted scan
         # rather than an ambiguous probe.
-        raise ShiftedSourceScan("Source total changed during read.")
+        raise ShiftedSourceScan(
+            "Source total changed during read.", check="total_changed"
+        )
     first_ids = [collection.identify(row) for row in first]
     second_ids = [collection.identify(row) for row in second]
     if len(set(second_ids)) != len(second_ids):
@@ -260,7 +329,9 @@ def read_pages(
                 collection.expected_total is not None
                 and collection.expected_total != total
             ):
-                raise ShiftedSourceScan("Source total changed during read.")
+                raise ShiftedSourceScan(
+                    "Source total changed during read.", check="total_changed"
+                )
             collection.expected_total = total
         else:
             rows = _array(response, page_size)

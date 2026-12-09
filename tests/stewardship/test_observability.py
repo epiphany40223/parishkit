@@ -130,6 +130,67 @@ def test_contact_list_coverage_is_logged_only_as_named_counts(caplog):
             emit(event, source_contact_coverage=value)
 
 
+def test_a_shifted_read_logs_only_its_closed_check_and_collection(caplog):
+    """#2911: a shifted read's line names its check and collection, nothing else."""
+    with caplog.at_level(logging.DEBUG):
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            source_shift=("total_changed", "contributions"),
+        )
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            source_shift=("dangling_reference", None),
+        )
+    first, second = (
+        json.loads(SafeJsonFormatter().format(record))["extra"]
+        for record in caplog.records[-2:]
+    )
+    assert first["source_shift"] == {
+        "check": "total_changed",
+        "collection": "contributions",
+    }
+    assert second["source_shift"] == {"check": "dangling_reference"}
+    for event, value in (
+        (Event.SOURCE_DESTRUCTIVE_CHANGE, ("total_changed", "members")),
+        (Event.SOURCE_PROVIDER_FAILED, ("Total changed", "members")),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", "gifts")),
+        (Event.SOURCE_PROVIDER_FAILED, (None, None)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed",)),
+        (Event.SOURCE_PROVIDER_FAILED, ["total_changed", "members"]),
+    ):
+        with pytest.raises(ValueError):
+            emit(event, source_shift=value)
+
+
+def test_a_dangling_reference_logs_its_record_kind_and_id(caplog):
+    """#2911: a dangling reference's line adds the record it names, a closed
+    kind and a positive ID, and nothing else; no other check carries one."""
+    with caplog.at_level(logging.DEBUG):
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            source_shift=("dangling_reference", "contributions", "contribution", 9),
+        )
+    extra = json.loads(SafeJsonFormatter().format(caplog.records[-1]))["extra"]
+    assert extra["source_shift"] == {
+        "check": "dangling_reference",
+        "collection": "contributions",
+        "record_kind": "contribution",
+        "record": 9,
+    }
+    for value in (
+        ("total_changed", "contributions", "contribution", 9),
+        ("dangling_reference", "contributions", "gift", 9),
+        ("dangling_reference", "contributions", "contribution", 0),
+        ("dangling_reference", "contributions", "contribution", "9"),
+        ("dangling_reference", "contributions", "contribution"),
+    ):
+        with pytest.raises(ValueError):
+            emit(Event.SOURCE_PROVIDER_FAILED, source_shift=value)
+
+
 def test_other_organization_counts_are_logged_only_as_named_counts(caplog):
     """#1554: a key reaching several organizations logs counts, nothing else."""
     counts = {

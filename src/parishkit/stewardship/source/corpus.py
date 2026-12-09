@@ -293,7 +293,11 @@ def normalize_core(source, *, as_of, families=None):
     for identifier, raw in _entries(source.members, "memberDUID"):
         family_id = _id(raw.get("familyDUID"))
         if family_id not in grouped:
-            raise SourceReferenceSkew("Source Member has no retained Family.")
+            raise SourceReferenceSkew(
+                "Source Member has no retained Family.",
+                collection="members",
+                record=("member", _id(identifier)),
+            )
         contact = source.member_contactinfos.get(identifier, {})
         if type(contact) is not dict:
             raise InvalidSourcePayload("Source Member contact information is invalid.")
@@ -439,7 +443,11 @@ def _ministries(corpus, source, as_of):
         )
     for identifier, group in source.ministry_type_memberships.items():
         if str(_id(identifier)) not in corpus["ministry"]:
-            raise SourceReferenceSkew("Source roster has no retained Ministry.")
+            raise SourceReferenceSkew(
+                "Source roster has no retained Ministry.",
+                collection="ministry_roster",
+                record=("ministry", _id(identifier)),
+            )
         if type(group) is not dict or type(group.get("membership")) is not list:
             raise InvalidSourcePayload("Source roster membership is not a collection.")
         for row in group["membership"]:
@@ -447,7 +455,11 @@ def _ministries(corpus, source, as_of):
                 raise InvalidSourcePayload("Source roster entry is not a record.")
             member_id = _id(row.get("memberDUID", row.get("memberId")))
             if str(member_id) not in corpus["member"]:
-                raise SourceReferenceSkew("Source roster has no retained Member.")
+                raise SourceReferenceSkew(
+                    "Source roster has no retained Member.",
+                    collection="ministry_roster",
+                    record=("roster_member", member_id),
+                )
             values = _fields(
                 row,
                 (

@@ -491,6 +491,7 @@ def emit(
     source_drop_acceptance: UUID | None = None,
     source_acceptance_lapsed: UUID | None = None,
     source_contact_coverage: tuple | None = None,
+    source_shift: tuple | None = None,
     source_organizations: dict | None = None,
     source_unlisted_giving: dict | None = None,
     drive_failure: str | None = None,
@@ -524,6 +525,11 @@ def emit(
     ``source_contact_coverage`` is a full refresh's contact list counts
     refused as cut short (``source.loading.ShortContactList``), only with
     ``SOURCE_PROVIDER_FAILED``, which carries it for the same reason.
+    ``source_shift`` is a shifted read's (check, collection), closed words
+    (``parishsoft_pagination.SHIFT_CHECKS``, ``SOURCE_COLLECTIONS``) or None,
+    only with ``SOURCE_PROVIDER_FAILED`` (#2911); a dangling reference's
+    adds the record it names, (kind, numeric source ID)
+    (``source.canonical.RECORD_KINDS``).
     ``source_organizations`` is a load's counts for a ParishSoft key that
     reaches several organizations (#1554), exactly its evidence
     (``source.loading.valid_organizations``: closed collection names and
@@ -590,6 +596,10 @@ def emit(
         or not _safe_coverage(source_contact_coverage)
     ):
         raise ValueError("Contact list coverage must be its named counts.")
+    if source_shift is not None and (
+        event is not Event.SOURCE_PROVIDER_FAILED or not _safe_shift(source_shift)
+    ):
+        raise ValueError("A source shift must be its closed check and collection.")
     if source_organizations is not None and (
         event is not Event.TASK_STARTED or not _safe_organizations(source_organizations)
     ):
@@ -672,6 +682,7 @@ def emit(
                 "source_drop_acceptance": source_drop_acceptance,
                 "source_acceptance_lapsed": source_acceptance_lapsed,
                 "source_contact_coverage": source_contact_coverage,
+                "source_shift": source_shift,
                 "source_organizations": source_organizations,
                 "source_unlisted_giving": source_unlisted_giving,
                 "drive_failure": drive_failure,
@@ -828,6 +839,32 @@ def _safe_coverage(value):
         type(value) is tuple
         and len(value) == len(CONTACT_COVERAGE_FIELDS)
         and all(type(item) is int and item >= 0 for item in value)
+    )
+
+
+def _safe_shift(value):
+    """A shifted read's (check, collection): closed words, at least one set.
+
+    A dangling reference's may add (kind, ID), the record it names
+    (#2911): a closed kind and a positive integer, never a name.
+    """
+    from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
+
+    from .source.canonical import RECORD_KINDS
+
+    return (
+        type(value) is tuple
+        and len(value) in (2, 4)
+        and value[:2] != (None, None)
+        and (value[0] is None or value[0] in SHIFT_CHECKS)
+        and (value[1] is None or value[1] in SOURCE_COLLECTIONS)
+        and (
+            len(value) == 2
+            or value[0] == "dangling_reference"
+            and value[2] in RECORD_KINDS
+            and type(value[3]) is int
+            and 1 <= value[3] < 2**63
+        )
     )
 
 
@@ -1123,6 +1160,20 @@ class SafeJsonFormatter(JsonLogFormatter):
                     strict=True,
                 )
             )
+        if (
+            record.msg is Event.SOURCE_PROVIDER_FAILED
+            and isinstance(context, dict)
+            and _safe_shift(context.get("source_shift"))
+        ):
+            safe.extra["source_shift"] = {
+                key: value
+                for key, value in zip(
+                    ("check", "collection", "record_kind", "record"),
+                    context["source_shift"],
+                    strict=False,
+                )
+                if value is not None
+            }
         if (
             record.msg is Event.TASK_STARTED
             and isinstance(context, dict)

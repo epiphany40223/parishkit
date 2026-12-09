@@ -10,9 +10,11 @@ import re
 from enum import StrEnum
 from uuid import UUID
 
+from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
 from parishkit.stewardship.audit import refusal_context
 from parishkit.stewardship.jobs.operational_content import IncidentKind
 from parishkit.stewardship.observability import FailureKind
+from parishkit.stewardship.source.canonical import RECORD_KINDS
 
 
 class ContextKind(StrEnum):
@@ -593,7 +595,13 @@ FIELDS = {
     # snapshot involved; ``count`` how many failed together. ``command`` is an
     # Admin command-line command's catalog name (#617) or a generic verb
     # (``get``, ``post``), and ``page``, only with a generic verb, the
-    # registered Admin page it named (#2892; ``admin_pages``).
+    # registered Admin page it named (#2892; ``admin_pages``). ``shift`` and
+    # ``collection``, only with ``shifted_scan``, name the consistency check
+    # that found ParishSoft's data changing mid-read and the collection it
+    # was reading (#2911; ``SHIFT_CHECKS``, ``SOURCE_COLLECTIONS``), and,
+    # only with ``dangling_reference`` and always together, ``record_kind``
+    # and ``record``, the record it names as a closed kind and its numeric
+    # ParishSoft ID (``source.canonical.RECORD_KINDS``), never a name.
     ContextKind.FAILURE: {
         "failure",
         "failure_kind",
@@ -610,6 +618,10 @@ FIELDS = {
         "outcome",
         "command",
         "page",
+        "shift",
+        "collection",
+        "record_kind",
+        "record",
     },
     # An operational incident that ended (#633), written by the database when
     # it resolves; mirrored in stewardship_safe_context_v1. ``log_id`` is the
@@ -1091,6 +1103,29 @@ def sanitize(kind, values):
                 and command in refusal_context.GENERIC_VERBS
                 and type(value) is str
                 and value in admin_pages()
+            )
+            safe[key] = value
+        elif key in {"shift", "collection"} and kind is ContextKind.FAILURE:
+            # A shifted read's check and collection (#2911), closed words
+            # (mirrored in stewardship_safe_context_v1), only on that failure.
+            valid = (
+                type(value) is str
+                and value in (SHIFT_CHECKS if key == "shift" else SOURCE_COLLECTIONS)
+                and values.get("failure") == "shifted_scan"
+            )
+            safe[key] = value
+        elif key in {"record_kind", "record"} and kind is ContextKind.FAILURE:
+            # The record a dangling reference names (#2911): a closed kind
+            # and a positive ParishSoft ID, both or neither, only on that
+            # check (mirrored in stewardship_safe_context_v1).
+            valid = (
+                values.get("shift") == "dangling_reference"
+                and {"record_kind", "record"} <= values.keys()
+                and (
+                    type(value) is str and value in RECORD_KINDS
+                    if key == "record_kind"
+                    else type(value) is int and 1 <= value <= 2**63 - 1
+                )
             )
             safe[key] = value
         elif key == "failure_kind":
