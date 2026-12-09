@@ -1805,11 +1805,12 @@ details.log-more-filters { margin-block: .75rem 0; }
 details.log-more-filters > .filter-bar { margin-top: .5rem; }
 /* System logs' cross-link icons (#1065): the row-action icon buttons'
    height and look, a little narrower, in five fixed slots (related, actor,
-   subject, campaign, task) so each kind lines up down the column and an
-   absent icon leaves its slot empty. The slots are three across and two
-   down (#2280: five across left too little width for the table to fit at
-   1280 px), each kind in its own cell, so the column keeps one width; a
-   row is two icons tall only when it has a campaign or task icon. */
+   subject, campaign, and task or change: no entry has both, #2874) so
+   each kind lines up down the column and an absent icon leaves its slot
+   empty. The slots are three across and two down (#2280: five across left
+   too little width for the table to fit at 1280 px), each kind in its own
+   cell, so the column keeps one width; a row is two icons tall only when
+   it has a campaign, task or change icon. */
 .log-link-slots { display: grid; grid-template-columns: repeat(3, 2.25rem); gap: .25rem; }
 /* A form slot lays its button out as a flex item, not on a text line whose
    baseline would drop it below the task link beside it. */
@@ -1818,7 +1819,7 @@ details.log-more-filters > .filter-bar { margin-top: .5rem; }
 .log-link-actor { grid-area: 1 / 2; }
 .log-link-subject { grid-area: 1 / 3; }
 .log-link-campaign { grid-area: 2 / 1; }
-.log-link-task { grid-area: 2 / 2; }
+.log-link-task, .log-link-change { grid-area: 2 / 2; }
 .data-table .log-link-slots .icon-button { width: 2.25rem; margin: 0; }
 details.inline-help { margin: .35rem 0 0; padding: 0; border: 0; background: none; font-size: .875rem; }
 details.inline-help[open] { padding-bottom: 0; }

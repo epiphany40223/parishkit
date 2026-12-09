@@ -18,7 +18,7 @@ from django.views.decorators.http import require_http_methods
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.authentication import runtime
 from parishkit.stewardship.accounts.limiting import LimiterUnavailable
-from parishkit.stewardship.accounts.policy import Capability
+from parishkit.stewardship.accounts.policy import Capability, allows
 from parishkit.stewardship.accounts.role_refusal import SHARED_REFUSALS, require
 from parishkit.stewardship.accounts.role_refusal import response as role_response
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -230,6 +230,13 @@ def logs(request):
             context |= error_context(refusal, field_ids(refusal.query), FIELD_LINES) | {
                 "filter_sizes": refusal_sizes(refusal)
             }
+        # A live end-date change's entries open its Change status (#2874),
+        # which needs the configuration capability. Only Administrators read
+        # System logs (Capability.SYSTEM_LOGS) and every one of them holds
+        # it today, so this check is defence in depth, as System health's
+        # actions check both: a reader without it is offered no link that
+        # would be refused.
+        context["open_changes"] = allows(actor, Capability.CONFIGURE)
         response = render(request, "stewardship/logs.html", context)
         with transaction.atomic():
             current = _principal(request, service.store, final=True)

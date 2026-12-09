@@ -1163,6 +1163,26 @@ def task_subject(row):
     )
 
 
+# Entries whose subject is a live end-date change (a configuration request),
+# which Change status opens for any Administrator (#2874).
+CHANGE_EVENTS = frozenset(
+    {
+        Action.CAMPAIGN_END_DATE_REQUESTED.value,
+        Action.CAMPAIGN_END_DATE_CANCELLED.value,
+    }
+)
+
+
+def change_subject(row):
+    """Whether the entry's subject is a live end-date change, with its page.
+
+    Its row then opens the change's Change status (#2874), where an
+    Administrator can cancel another Administrator's stuck change. It
+    shares the task link's slot: no entry is both.
+    """
+    return bool(row["subject_id"] and row["event"] in CHANGE_EVENTS)
+
+
 def merge(operational, audit, *, oldest=False):
     """Order both sources' rows as one log: by time, then identifier.
 

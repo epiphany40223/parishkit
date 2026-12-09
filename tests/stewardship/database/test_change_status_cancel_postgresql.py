@@ -19,6 +19,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.configuration_installation import (
     DatabaseMaterializer,
 )
+from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import CampaignConfigurationAbort
 
@@ -240,11 +241,16 @@ def test_a_change_not_started_offers_no_cancel(auth_service, google):
     assert not AuditEvent.objects.filter(event_type=EVENT).exists()
 
 
-def test_another_administrators_change_is_not_found(auth_service, google, monkeypatch):
-    """Change status shows only the reader's own changes, and so does its
-    Cancel: another Administrator's post for a stuck change is not found,
-    and nothing is journaled or recorded."""
-    store = auth_service.store
+def other_administrator(
+    store, google, email="other@example.org", roles=("administrator",)
+):
+    """Sign in a second account (an Administrator unless ``roles`` says
+    otherwise), after adding their login rule.
+
+    The synthetic Google account is the first Administrator's again
+    afterwards, for the next sign-in.
+    """
+    first = dict(google[0])
     change(
         store,
         store.active(),
@@ -253,15 +259,158 @@ def test_another_administrators_change_is_not_found(auth_service, google, monkey
             {
                 "operation": "add",
                 "section": "login_rules",
-                **address("other@example.org"),
+                **address(email, roles=roles),
             }
         ],
     )
-    browser, request_id, _ = requested_change(store, monkeypatch=monkeypatch)
-    google[0]["email"] = "other@example.org"
-    google[0]["sub"] = "synthetic-other-subject"
+    google[0]["email"] = email
+    google[0]["sub"] = f"synthetic-subject-{email}"
     other, _ = signed_in()
-    assert cancel(other, request_id, "Not mine").status_code == 404
+    google[0].update(first)
+    return other
+
+
+def test_another_administrators_stuck_change_is_cancelled(
+    auth_service, google, monkeypatch
+):
+    """Another Administrator opens a stuck change from System logs and
+    cancels it on Change status, which names who made it (#2874). The abort
+    journal and the page's event name the one who cancelled; the request,
+    their subject, keeps the one who made it. The installer then restores
+    the previous settings, and the maker's own page says Not applied with
+    the reason."""
+    store = auth_service.store
+    other = other_administrator(store, google)
+    browser, request_id, campaign = requested_change(store, monkeypatch=monkeypatch)
+    before = store.active()
+    author = ConfigurationChangeRequest.objects.get(pk=request_id).actor_id
+    [requested_event] = AuditEvent.objects.filter(
+        event_type="campaign_end_date_requested"
+    )
+    assert requested_event.actor_id == author
+
+    # System logs opens the change for the other Administrator.
+    logs = other.get(reverse("admin:logs")).content.decode()
+    change_page = reverse("admin:configuration_request", args=[request_id])
+    assert f'href="{change_page}"' in logs and "Open this change" in logs
+
+    page = status_page(other, request_id)
+    assert OFFER in page and 'id="change-cancel"' in page
+    assert "Applying this change…" in page and "Made by:" in page
+    # It stands under System logs, which opened it.
+    logs_url = reverse("admin:logs")
+    assert f'<a href="{logs_url}">Return to System logs</a>' in page
+    # The maker's own page says nothing of a maker, and returns to the
+    # settings page the change was confirmed on.
+    own = status_page(browser, request_id)
+    assert "Made by:" not in own and "Return to System logs" not in own
+    settings = reverse("admin:campaign_settings")
+    assert f'<a href="{settings}">Return to Campaign settings</a>' in own
+
+    reason = "Its maker is away; keep the date."
+    done = cancel(other, request_id, reason)
+    assert done.status_code == 302, done.content
+    assert journal_reason(request_id) == reason
+    abort = CampaignConfigurationAbort.objects.get()
+    [event] = AuditEvent.objects.filter(event_type=EVENT)
+    assert event.actor_id == abort.actor_id != author
+    assert (event.subject_id, event.campaign_reference) == (request_id, campaign.pk)
+    assert ConfigurationChangeRequest.objects.get(pk=request_id).actor_id == author
+    assert f"Cancellation recorded, with the reason “{reason}”" in status_page(
+        browser, request_id
+    )
+
+    settled = drain(store)[request_id]
+    assert (settled.state, settled.failure_code) == ("failed", "invalid_candidate")
+    coherent(store)
+    assert store.active() == before
+    campaign.refresh_from_db()
+    assert campaign.active_configuration.end_date.isoformat() == "2054-10-31"
+    page = status_page(browser, request_id)
+    assert f"An Administrator cancelled this change: {reason}" in page
+    assert "Not applied" in status_page(other, request_id)
+
+
+def test_another_administrators_other_change_is_not_found(
+    auth_service, google, monkeypatch
+):
+    """Only a live end-date change is opened for another Administrator: any
+    other change of theirs is not found, on Change status and its Cancel,
+    as before (#2874)."""
+    store = auth_service.store
+    other = other_administrator(store, google)
+    _, request_id, _ = requested_change(store, monkeypatch=monkeypatch)
+    author = ConfigurationChangeRequest.objects.get(pk=request_id).actor_id
+    rule = change(
+        store,
+        store.active(),
+        author,
+        [
+            {
+                "operation": "add",
+                "section": "login_rules",
+                **address("third@example.org"),
+            }
+        ],
+    )
+    url = reverse("admin:configuration_request", args=[rule.request_id])
+    assert other.get(url).status_code == 404
+    assert cancel(other, rule.request_id, "Not an end date").status_code == 404
     assert not CampaignConfigurationAbort.objects.exists()
     assert not AuditEvent.objects.filter(event_type=EVENT).exists()
-    assert OFFER in status_page(browser, request_id)
+
+
+def test_a_second_canceller_with_the_same_reason_is_a_stale_page(
+    auth_service, google, monkeypatch
+):
+    """Once one Administrator's cancellation is recorded, another
+    Administrator giving the same reason is refused as a stale page, not
+    told a cancellation was recorded that does not name them; the first
+    Administrator's repeat still records nothing new (#2874)."""
+    store = auth_service.store
+    other = other_administrator(store, google)
+    browser, request_id, _ = requested_change(store, monkeypatch=monkeypatch)
+    reason = "Keep the date."
+    assert cancel(browser, request_id, reason).status_code == 302
+    first = CampaignConfigurationAbort.objects.get()
+
+    status, code, message, _ = refusal(cancel(other, request_id, reason))
+    assert (status, code) == (409, "stale_version")
+    assert message.startswith("This change can no longer be cancelled")
+    # The maker's own repeat is the same cancellation: nothing new.
+    assert cancel(browser, request_id, reason).status_code == 302
+    assert CampaignConfigurationAbort.objects.get() == first
+    [event] = AuditEvent.objects.filter(event_type=EVENT)
+    assert event.actor_id == first.actor_id
+
+
+def test_another_administrators_change_not_started_is_a_stale_page(
+    auth_service, google
+):
+    """Another Administrator's change the installer has not picked up yet
+    (staged) is refused as a stale page, as the reader's own is (#2874)."""
+    store = auth_service.store
+    other = other_administrator(store, google)
+    _, request_id, _ = requested_change(store)
+    assert OFFER not in status_page(other, request_id)
+    assert refusal(cancel(other, request_id, "Too early"))[:2] == (
+        409,
+        "stale_version",
+    )
+    assert not CampaignConfigurationAbort.objects.exists()
+    assert not AuditEvent.objects.filter(event_type=EVENT).exists()
+
+
+def test_staff_cannot_open_or_cancel_another_administrators_change(
+    auth_service, google, monkeypatch
+):
+    """Staff, without the configuration capability, are refused another
+    Administrator's stuck change on Change status and its Cancel (#2874)."""
+    store = auth_service.store
+    staff = other_administrator(store, google, "staff@example.org", ("staff",))
+    _, request_id, _ = requested_change(store, monkeypatch=monkeypatch)
+    url = reverse("admin:configuration_request", args=[request_id])
+    assert staff.get(url).status_code == 403
+    assert cancel(staff, request_id, "Not mine to cancel").status_code == 403
+    assert not CampaignConfigurationAbort.objects.exists()
+    assert not AuditEvent.objects.filter(event_type=EVENT).exists()

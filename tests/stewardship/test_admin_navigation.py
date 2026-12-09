@@ -483,6 +483,18 @@ def test_change_origins_accept_only_registered_admin_pages(path):
     assert navigation.change_origin(request, request_id) is None
 
 
+def test_another_administrators_change_stands_under_system_logs():
+    """Another Administrator's change, which only System logs links to,
+    returns there, even when this session remembers an origin (#2874)."""
+    request_id = uuid4()
+    editor = reverse("admin:campaign_settings")
+    request = SimpleNamespace(
+        session={navigation.ORIGINS_KEY: {str(request_id): editor}}
+    )
+    assert navigation.change_origin(request, request_id, others=True) == ("logs", {})
+    assert navigation.change_origin(request, request_id) == ("campaign_settings", {})
+
+
 def test_change_origins_need_a_session():
     """Requests without a session (scripts, tests) neither store nor read."""
     request = SimpleNamespace(path="/admin/users")
