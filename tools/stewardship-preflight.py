@@ -191,21 +191,15 @@ def held() -> Iterator[None]:
             raise_interrupt()
 
 
-def handle_signals() -> None:
-    """Catch HUP, INT and TERM; every other signal to its default (PS-R-003).
-
-    Each call runs in a session of its own, so a terminal's Ctrl-C or
-    hangup reaches only this tool; the handler is what stops the call.
+def reset_signals() -> None:
+    """Empty the signal mask and set every ignored signal to its default.
 
     A signal blocked or ignored when this tool started (under ``nohup``, or
     as a shell's background job) would be inherited by every call it runs,
-    which then could not be stopped by it. So the mask is emptied, and
-    every ignored signal is set back to its default, except SIGPIPE and
-    SIGXFSZ, which Python ignores for itself and Popen resets in each child.
-    SIGCHLD goes to its default whatever it was, so no child is reaped
-    behind this tool's back. This runs once, in ``entry`` before ``main``,
-    on the main thread (#2671 H10; the package's ``start_child`` does the same
-    per child, but this tool does not import the package).
+    which then could not be stopped by it (PS-R-003). SIGPIPE and SIGXFSZ
+    are left alone: Python ignores them for itself and Popen resets them in
+    each child. SIGCHLD goes to its default whatever it was, so no child is
+    reaped behind this tool's back.
     """
     signal.pthread_sigmask(signal.SIG_SETMASK, set())
     python_own = {signal.SIGPIPE, signal.SIGXFSZ}
@@ -213,6 +207,20 @@ def handle_signals() -> None:
         if signal.getsignal(signum) == signal.SIG_IGN:
             signal.signal(signum, signal.SIG_DFL)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+
+
+def handle_signals() -> None:
+    """Catch HUP, INT and TERM; every other signal to its default (PS-R-003).
+
+    Each call runs in a session of its own, so a terminal's Ctrl-C or
+    hangup reaches only this tool; the handler is what stops the call.
+
+    reset_signals() runs first, so a caught signal ignored at start still
+    ends with its handler. This runs once, in ``entry`` before ``main``, on
+    the main thread (#2671 H10; the package's ``start_child`` does the same
+    per child, but this tool does not import the package).
+    """
+    reset_signals()
     for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, on_signal)
 
