@@ -22,7 +22,7 @@ from .menu_components import (
 )
 from .test_family_maintenance import AXE
 from .test_family_response import expect
-from .waits import eventually
+from .waits import eventually, styled
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -62,7 +62,12 @@ def test_a_late_logo_does_not_shift_the_page(page, component_origin, page_name, 
     held = []
     page.route(f"**{logo}", lambda route: held.append(route))
     page.set_viewport_size({"width": width, "height": 800})
+    # The held logo keeps "load" from firing, so the page is opened only to
+    # DOMContentLoaded, which on a page without a deferred script (the
+    # Family denial page) does not wait for the stylesheets: wait for them
+    # too, or "before" can be the unstyled page (#2884).
     page.goto(component_origin + path, wait_until="domcontentloaded")
+    styled(page)
     eventually(page, "() => document.fonts.status === 'loaded'")
     eventually(page, "() => !document.querySelector('.brand img').complete")
     assert len(held) == 1
