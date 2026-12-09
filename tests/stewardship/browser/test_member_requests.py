@@ -5,7 +5,15 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from .test_family_response import expect, form_payload, member_field, review, show
+from .test_family_response import (
+    answer,
+    expect,
+    form_payload,
+    household,
+    member_field,
+    review,
+    show,
+)
 from .test_member_census import start
 
 pytestmark = pytest.mark.parametrize(
@@ -74,11 +82,11 @@ def test_terminal_confirmation_skips_ordinary_fields_review_back_and_submit(
     page.on("pageerror", lambda error: errors.append(str(error)))
     start(page, component_origin, submit=capture(submitted))
     show(page, page.locator("#member-3-email")).fill("invalid and discarded")
-    page.once("dialog", lambda dialog: dialog.dismiss())
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
-    expect(page.get_by_label("Household status")).to_have_value("current")
-    page.once("dialog", lambda dialog: dialog.accept())
-    show(page, page.get_by_label("Household status")).select_option("deceased_status")
+    household(page, "moved_household")
+    answer(page, yes=False)
+    expect(page.locator("#member-3-confirmed-current")).to_be_checked()
+    household(page, "deceased_status")
+    answer(page)
     expect(page.locator("#member-3-email")).to_have_count(0)
     show(page, page.get_by_label("Death date (optional)")).fill("2026-01-01")
     assert_accessible(page, axe_source)
@@ -121,11 +129,11 @@ def test_proposed_add_edit_remove_and_submit_are_tab_only(
     ).to_be_visible()
     page.get_by_role("button", name="Back to edit").click()
     show(page, page.locator(f"#member-{identity}-first_name")).fill("Corrected")
-    page.once("dialog", lambda dialog: dialog.accept())
     show(
         page,
         page.get_by_role("button", name="Remove proposed member", include_hidden=True),
     ).click()
+    answer(page)
     expect(page.locator(f"#member-{identity}-first_name")).to_have_count(0)
     replacement = fill_new(page)
     assert replacement != identity
@@ -156,8 +164,8 @@ def test_terminal_request_stale_competition_requires_choice(page, component_orig
         ) if len(submitted) == 1 else route.fulfill(json={"accepted": True})
 
     start(page, component_origin, submit=submit)
-    page.once("dialog", lambda dialog: dialog.accept())
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
+    household(page, "moved_household")
+    answer(page)
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     group = page.locator('[data-conflict="members.3.request"]')
@@ -167,7 +175,7 @@ def test_terminal_request_stale_competition_requires_choice(page, component_orig
     review(page)
     assert len(submitted) == 1
     group.get_by_role("button", name="Use the updated response", exact=False).click()
-    expect(page.get_by_label("Household status")).to_have_value("deceased_status")
+    expect(page.locator("#member-3-confirmed-deceased_status")).to_be_checked()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(
@@ -222,8 +230,8 @@ def test_death_date_error_maps_to_control_and_future_is_inline(page, component_o
         )
 
     start(page, component_origin, submit=submit)
-    page.once("dialog", lambda dialog: dialog.accept())
-    show(page, page.get_by_label("Household status")).select_option("deceased_status")
+    household(page, "deceased_status")
+    answer(page)
     show(page, page.get_by_label("Death date (optional)")).fill("2026-09-14")
     assert not review(page)
     expect(page.locator("#member-3-death_date-inline-error")).to_contain_text("future")
@@ -304,14 +312,14 @@ def test_terminal_toggle_and_review_back_preserve_hidden_field_conflict(
     expect(
         show(page, page.locator('[data-conflict="members.3.first_name"]'))
     ).to_be_visible()
-    page.once("dialog", lambda dialog: dialog.accept())
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
+    household(page, "moved_household")
+    answer(page)
     review(page)
     expect(
         show(page, page.locator(".family-step", has_text="Review and submit"))
     ).to_be_visible()
     page.get_by_role("button", name="Back to edit").click()
-    show(page, page.get_by_label("Household status")).select_option("current")
+    household(page, "current")
     group = page.locator('[data-conflict="members.3.first_name"]')
     expect(group).to_be_visible()
     expect(page.locator("#member-3-first_name")).to_be_disabled()
@@ -331,27 +339,27 @@ def test_proposed_member_shows_no_parish_record_taglines(
 ):
     """A new person has no parish record to compare with (#1675).
 
-    Neither its page nor Review marks its fields "Changed from parish records"
-    or "Not available in parish records"; an existing Member's edit still is.
+    Neither its page nor Review marks its fields Updated (#2648) or "Not
+    available in parish records"; an existing Member's edit still is.
     """
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(color_scheme=scheme)
     start(page, component_origin)
-    show(page, page.locator("#member-3-nickname")).fill("Al")
+    show(page, page.locator("#member-3-middle_name")).fill("Al")
     identity = fill_new(page)
     show(page, page.locator(f"#member-{identity}-email")).fill("new@example.org")
     section = page.locator(f"#member-section-{identity}")
-    for text in ["Changed from parish records", "Not available in parish records"]:
-        expect(section.get_by_text(text)).to_have_count(0)
-    expect(page.locator("#member-3-nickname-status")).to_have_text(
-        "Changed from parish records."
+    expect(section.get_by_text("Not available in parish records")).to_have_count(0)
+    expect(section.locator(".family-updated")).to_have_count(0)
+    expect(page.locator("#member-3-middle_name-status")).to_have_text(
+        "Updated from parish records"
     )
     review(page)
     panels = page.locator("section.panel")
     added = panels.filter(has=page.get_by_role("heading", name="New Household"))
     expect(added.get_by_text("new@example.org")).to_be_visible()
-    expect(added.get_by_text("Changed from parish records")).to_have_count(0)
+    expect(added.locator(".family-updated")).to_have_count(0)
     expect(added.locator("dd.changed")).to_have_count(0)
     existing = panels.filter(has=page.get_by_role("heading", name="Alex Sample"))
-    expect(existing.get_by_text("— Changed from parish records")).to_have_count(1)
+    expect(existing.locator("dd .family-updated")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

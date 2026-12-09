@@ -13,8 +13,14 @@
  * short sign-in, refusal and status pages; body.fam-page is a header row
  * and a reading column, for the long public pages.
  *
- * Old phones: no light-dark(), color-mix() or range media query here
- * (Safari before 16.4 ignores them); every colour is a family token, which
+ * The pages follow the device's light or dark scheme through the family
+ * tokens, with no switch (#2754, F5); a printed page is light.
+ *
+ * Old phones: no color-mix() or range media query here (Safari before 16.4
+ * ignores them), and light-dark() only as light-dark(transparent, ...),
+ * whose light value its @supports not (color: light-dark(...)) block sets
+ * again, so the background stays transparent, as on the light page such a
+ * browser shows; every other colour is a family token, which
  * fallback-light.css and stewardship-accent.css give a light value there.
  * test_family_shell.py checks it.
  */
@@ -52,6 +58,17 @@ html { background: var(--surface-subtle); }
 .brand img { flex: none; max-width: min(16rem, 50vw); height: auto; }
 .brand img:not([width]) { max-height: 4rem; }
 .brand:has(img) { min-height: 4rem; }
+
+/* An uploaded image (the parish's logo, an image in its own content) was
+   drawn for light pages and emails: in the dark scheme a light plate behind
+   its transparent parts keeps a dark logo visible, as the Admin shell's
+   logo has (stewardship-admin.css). It adds no size. */
+.brand img, .fam-main img { background: light-dark(transparent, var(--text)); }
+/* Its light value, for a browser without light-dark() (UI-B-001,
+   test_browser_floor.py), as the Admin logo's plate has. */
+@supports not (color: light-dark(#000, #fff)) {
+  .brand img, .fam-main img { background: transparent; }
+}
 
 /* ---- Card pages: sign-in, refusals and status pages -------------------- */
 
@@ -117,6 +134,9 @@ html { background: var(--surface-subtle); }
 /* ---- Print ------------------------------------------------------------- */
 
 @media print {
+  /* Paper is light whatever the device's scheme: dark tokens' pale text
+     would print grey on white. */
+  :root { color-scheme: light; }
   html, .fam { background: none; }
   .skip, .site-footer { display: none; }
   .fam-card .fam-frame { border: 0; margin-block: 0; }

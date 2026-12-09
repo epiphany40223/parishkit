@@ -5,12 +5,13 @@ choice saved, every Admin page,
 including sign-in and a setup step, draws from the dark tokens in
 ``web/design_tokens.py``: no visible element keeps a light surface or the
 light ink, and the page has no colour-contrast violation. The Family portal
-stays light (its converted pages pin the family layer's light values,
-#2633), and so does an email sample preview (a light card). Since the
-shell came over every Admin page (#2662), a classic page draws in the
-tokens the bridge gives it (``classic-bridge.css``: the family's values) and
-the page's backdrop is the family's, on the root element. The Appearance
-switch at the sidebar's foot overrides the device in place, is remembered by
+follows the device on its own (#2754; ``test_family_dark.py`` and
+``test_family_shell.py`` check its pages), never the Admin choice; an email
+sample preview stays light (a light card). Since the shell came over every
+Admin page (#2662), a classic page draws in the tokens the bridge gives it
+(``classic-bridge.css``: the family's values) and the page's backdrop is the
+family's, on the root element. The Appearance switch at the sidebar's foot
+overrides the device in place, is remembered by
 the browser, applies before the body is parsed and reaches other tabs; it
 works from the keyboard. The token values and their contrast are
 unit-tested in ``tests/stewardship/test_design_tokens.py`` and
@@ -181,24 +182,67 @@ def test_admin_page_stays_light_when_the_system_is_light(page, component_origin)
     assert page_colour(page) == rgb(BRIDGED["page"])
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("path", ["/family-login", "/family"])
-def test_family_page_stays_light_in_the_dark_scheme(page, component_origin, path):
-    """The Family portal is not part of the dark scheme yet: the form on the
-    classic tokens, the converted pages on the family layer's light ones
-    (the Stewardship UI spec's exception to UI-V-001, #2633)."""
-    page.emulate_media(color_scheme="dark")
+def test_family_page_follows_the_device(page, component_origin, path, scheme):
+    """The Family portal follows the device's scheme, with no switch
+    (#2754; the Stewardship UI spec's exception to UI-V-001): its pages, the
+    form included, take that scheme's family tokens, native controls too,
+    and in dark no visible element keeps a light surface or light text."""
+    page.emulate_media(color_scheme=scheme)
     page.goto(component_origin + path)
     visible(page.locator("main"))
-    body = page.locator("body")
-    page_colour, ink = (
-        (COLORS["page"], COLORS["ink"])
-        if path == "/family"
-        else (FAMILY_COLORS["light"]["surface-subtle"], FAMILY_COLORS["light"]["text"])
+    assert family_colours(page) == family_colours_of(scheme)
+    # Nothing pins a scheme, so the browser's own controls follow it too.
+    assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == (
+        "light dark"
     )
-    assert body.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
-        page_colour
+    if scheme == "dark":
+        assert family_leftovers(page) == []
+
+
+def test_printed_family_page_is_light(page, component_origin):
+    """Paper is light: a dark device prints a Family page in the light
+    tokens (#2754)."""
+    page.emulate_media(color_scheme="dark", media="print")
+    page.goto(component_origin + "/family-login")
+    visible(page.locator("main"))
+    assert family_colours(page)[1] == rgb(FAMILY_COLORS["light"]["text"])
+
+
+def family_colours(page):
+    """The Family page's background and text colour, as drawn."""
+    return page.locator("body").evaluate(
+        "el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]"
     )
-    assert body.evaluate("el => getComputedStyle(el).color") == rgb(ink)
+
+
+def family_colours_of(scheme):
+    """The Family page's background and text colour in ``scheme``."""
+    colors = FAMILY_COLORS[scheme]
+    return [rgb(colors["surface-subtle"]), rgb(colors["text"])]
+
+
+# The family's light surfaces and text colours, which nothing visible keeps
+# in the dark scheme.
+FAMILY_LIGHT_SURFACES = {
+    rgb(FAMILY_COLORS["light"][name])
+    for name in ("surface", "surface-subtle", "surface-sunken", "surface-hover")
+    + ("accent-soft",)
+}
+FAMILY_LIGHT_TEXT = {
+    rgb(FAMILY_COLORS["light"][name])
+    for name in ("text", "text-muted", "text-subtle", "accent-text")
+}
+
+
+def family_leftovers(page):
+    """Visible elements still drawn in a family light surface or text colour."""
+    return [
+        (element, background, color)
+        for element, background, color in page.evaluate(COLOURS)
+        if background in FAMILY_LIGHT_SURFACES or color in FAMILY_LIGHT_TEXT
+    ]
 
 
 def printed_light(page):
@@ -352,8 +396,9 @@ def test_another_open_tab_follows_a_change(page, component_origin):
 
 
 def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
-    """The Family portal shares the browser's storage but never the scheme,
-    and a printed Admin page stays light whatever was chosen."""
+    """The Family portal shares the browser's storage but never the Admin
+    choice: on a light device its pages stay light (#2754: they follow the
+    device), and a printed Admin page stays light whatever was chosen."""
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + "/home")
     choose(page, "dark")
@@ -362,7 +407,7 @@ def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
     assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
     page.goto(component_origin + "/family")
     visible(page.locator("main"))
-    assert page_colour(page) == rgb(COLORS["page"])
+    assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
     page.emulate_media(color_scheme="light", media="print")
     for path in ("/home", "/logs"):
         page.goto(component_origin + path)

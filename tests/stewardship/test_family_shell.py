@@ -4,9 +4,11 @@
 JavaScript on the ParishKit family layer at its comfortable size (UI-V-004),
 with Stewardship's accent and ``stewardship-family.css``. It loads no Admin
 code and no script of its own (the Stewardship UI spec's exception to
-UI-R-001), and it stays light until the Family dark scheme ships (its
-exception to UI-V-001 to UI-V-003). The browser checks are in
-``browser/test_family_shell.py``.
+UI-R-001), and it follows the device's light or dark scheme with no switch
+(#2754; its exception to UI-V-001 to UI-V-003). The Family form
+(``family.html``, #2648) is on the same base with scripts and a sheet of its own
+(``stewardship-family-form.css``). The browser checks are in
+``browser/test_family_shell.py`` and the Family form's browser tests.
 """
 
 import inspect
@@ -19,13 +21,34 @@ from django.template.loader import render_to_string
 from parishkit.stewardship.web.security import login_denial
 
 from .test_converted_pages import CONVERTED_GROUPS, TEMPLATES
-from .test_stewardship_accent import DECLARED, FAMILY, NAMES, STATIC, read
+from .test_design_tokens import contrast
+from .test_stewardship_accent import (
+    COLORS,
+    DECLARED,
+    FAMILY,
+    NAMES,
+    STATIC,
+    SURFACES,
+    read,
+)
 
 # The converted Family and public pages (#2633); the converted Admin pages
 # stand on admin-page.html instead.
 CONVERTED = CONVERTED_GROUPS["family"]
 
 SHEET = read(STATIC / "stewardship-family.css")
+FORM_SHEET = read(STATIC / "stewardship-family-form.css")
+SHEETS = {"stewardship-family.css": SHEET, "stewardship-family-form.css": FORM_SHEET}
+# What the Family form loads (#2648): the old-browser check first, then the
+# helpers family-v1.js calls, the shared toggletip and the session timers.
+FORM_SCRIPTS = [
+    "stewardship/family-support-v1.js",
+    "stewardship/date-format-v1.js",
+    "stewardship/phone-v1.js",
+    "parishkit/toggletip.js",
+    "stewardship/family-session-v1.js",
+    "stewardship/family-v1.js",
+]
 PAGE = (
     "{% extends 'stewardship/family-base.html' %}"
     "{% block content %}<h1>Test page</h1>{% endblock %}"
@@ -38,6 +61,13 @@ BRANDING = {
         "menu_height": 64,
     }
 }
+# light-dark() whose light half is transparent and dark half a token.
+TRANSPARENT_LIGHT = re.compile(r"light-dark\(transparent, var\(--[\w-]+\)\)")
+# The @supports test whose block gives those light values again (UI-B-001).
+LIGHT_VALUES_TEST = "@supports not (color: light-dark(#000, #fff))"
+# A text colour, and a background, a rule draws in a family token.
+TEXT = re.compile(r"(?<![\w-])color:\s*var\(--([\w-]+)\)")
+BACKGROUND = re.compile(r"(?<![\w-])background:\s*var\(--([\w-]+)\)")
 HEADER = re.compile(r'<header class="site-header fam-header">.*?</header>', re.S)
 
 
@@ -48,7 +78,8 @@ def render(text, context=None):
 
 def test_the_base_links_the_family_layer_then_the_products():
     """UI-S-001: links in cascade order, no inline code; no Admin sheet or
-    script; the comfortable size on and the light scheme pinned."""
+    script; the comfortable size on and no scheme pinned, so the page
+    follows the device (#2754)."""
     html = render(PAGE)
     assert re.findall(r'<link rel="stylesheet" href="([^"]+)">', html) == [
         "/static/parishkit/parishkit.css",
@@ -59,7 +90,8 @@ def test_the_base_links_the_family_layer_then_the_products():
     ]
     assert "<script" not in html and "<style" not in html
     assert not re.search(r"\s(style|on\w+)=", html)
-    assert '<html lang="en" data-density="comfortable" data-theme="light">' in html
+    assert '<html lang="en" data-density="comfortable">' in html
+    assert "data-theme" not in html
     for admin in ("ui-v1", "date-format", "admin-gate", "theme.js", "js-required"):
         assert admin not in html, admin
     assert '<body class="fam fam-card">' in html
@@ -69,7 +101,12 @@ def test_the_base_links_the_family_layer_then_the_products():
 def test_the_long_pages_use_the_page_look():
     """About, Privacy policy and Terms of use; every other page is a card."""
     pages = {name for name in CONVERTED if "{% block layout %}page" in source(name)}
-    assert pages == {"public-about.html", "public-privacy.html", "public-terms.html"}
+    assert pages == {
+        "public-about.html",
+        "public-privacy.html",
+        "public-terms.html",
+        "family.html",
+    }
 
 
 def source(name):
@@ -80,15 +117,15 @@ def source(name):
 @pytest.mark.parametrize("name", CONVERTED)
 def test_a_converted_page_needs_no_script(name):
     """UI-R-001's Family exception: only the sign-in page loads a script, for
-    a prefill it can do without; no page loads Admin code."""
+    a prefill it can do without, and the Family form its own (which says,
+    without script, that it needs it); no page loads Admin code."""
     text = source(name)
-    scripts = re.findall(r"<script\b[^>]*>", text)
-    assert scripts == (
-        ["<script src=\"{% static 'stewardship/family-login-v1.js' %}\" defer>"]
-        if name == "family-login.html"
-        else []
-    )
-    assert "ui-v1" not in text and "date-format" not in text
+    scripts = re.findall(r"<script src=\"{% static '([^']+)' %}\" defer>", text)
+    assert len(scripts) == text.count("<script")
+    expected = {"family-login.html": ["stewardship/family-login-v1.js"]}
+    assert scripts == expected.get(name, FORM_SCRIPTS if name == "family.html" else [])
+    assert "ui-v1" not in text
+    assert ("date-format" in text) == (name == "family.html")
 
 
 def test_the_parish_header_is_the_same_on_sign_in_and_a_refusal():
@@ -123,21 +160,47 @@ def test_family_and_admin_refusals_take_their_own_base():
     assert 'href="/admin/login"' in admin
 
 
-def test_the_sheet_reads_only_tokens_that_exist():
+@pytest.mark.parametrize("name", SHEETS)
+def test_the_sheet_reads_only_tokens_that_exist(name):
     """No custom property of its own (so no size of its own either: UI-V-004
     keeps those in comfortable.css), no fallback, no literal colour (see
     test_literal_colours.py): family and accent tokens only."""
-    assert DECLARED.findall(SHEET) == []
+    sheet = SHEETS[name]
+    assert DECLARED.findall(sheet) == []
     known = {name for name, _ in DECLARED.findall(FAMILY)} | set(NAMES)
-    assert not re.findall(r"var\(--[\w-]+\s*,", SHEET)
-    assert set(re.findall(r"var\(--([\w-]+)\)", SHEET)) <= known
+    assert not re.findall(r"var\(--[\w-]+\s*,", sheet)
+    assert set(re.findall(r"var\(--([\w-]+)\)", sheet)) <= known
 
 
-def test_the_sheet_works_on_old_phones():
+@pytest.mark.parametrize("name", SHEETS)
+def test_the_sheet_works_on_old_phones(name):
     """Phones without light-dark() (iOS before 17.5) still get every colour
     through fallback-light.css, so the sheet uses nothing newer of its own:
-    no light-dark(), no color-mix() (Safari 16.2), no range media query
-    (Safari 16.4)."""
-    assert "light-dark(" not in SHEET and "color-mix(" not in SHEET
-    for query in re.findall(r"@media([^{]+){", SHEET):
+    no color-mix() (Safari 16.2), no range media query (Safari 16.4), and
+    light-dark() only with a transparent light half: such a browser cannot
+    use it, so the background stays transparent, as on the light page it
+    then shows (the dark scheme's image plate, #2754); the @supports test
+    that sets that light value again for the browser floor is allowed too."""
+    sheet = SHEETS[name]
+    assert "color-mix(" not in sheet
+    rest = TRANSPARENT_LIGHT.sub("", sheet.replace(LIGHT_VALUES_TEST, ""))
+    assert "light-dark(" not in rest
+    for query in re.findall(r"@media([^{]+){", sheet):
         assert not re.search(r"[<>]", query), query
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_sheets_text_meets_aa_in_both_schemes(scheme):
+    """UI-A-001 in both schemes (#2754): each text colour the Family sheets
+    set is 4.5:1 on the background its rule sets, or, where it sets none, on
+    every surface a Family page draws (the page, the card and a sunken box).
+    test_stewardship_accent.py checks the accent; axe checks the drawn pages
+    (browser/test_family_dark.py)."""
+    colors = COLORS[scheme]
+    low = []
+    for body in re.findall(r"{([^{}]*)}", "".join(SHEETS.values())):
+        for text in TEXT.findall(body):
+            for ground in BACKGROUND.findall(body) or SURFACES:
+                if contrast(text, ground, colors) < 4.5:
+                    low.append((text, ground))
+    assert low == []

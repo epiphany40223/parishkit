@@ -47,6 +47,8 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
         "stewardship-accent.css",
         "stewardship-admin.css",
         "stewardship-family.css",
+        "stewardship-family-form.css",
+        "family-session-v1.js",
     ):
         path = tmp_path / "stewardship" / name
         assert path.is_file()

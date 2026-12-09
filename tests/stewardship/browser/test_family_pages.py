@@ -14,6 +14,7 @@ from .test_family_ministry import begin, ministry_form
 from .test_family_response import (
     expect,
     locked,
+    member_field,
     review,
     show,
     unseen,
@@ -61,8 +62,9 @@ def paged_form():
 
 
 def step_text(page):
-    """The visible "Step N of M: Title" line."""
-    return page.locator(".family-step").inner_text()
+    """The "Step N of M: Title" line: the title is for screen readers only
+    (the page's h1 shows it, #2648), so read its text, not its drawing."""
+    return page.locator(".family-step").text_content()
 
 
 def next_page(page):
@@ -89,9 +91,8 @@ def test_pages_navigate_with_buttons_steps_and_browser_history(
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     begin(page, component_origin, paged_form(), None)
-    expect(
-        page.get_by_role("heading", name="The Squyres Family", level=2)
-    ).to_be_visible()
+    # The Family's name leads the context line, not a heading (#2648).
+    expect(page.locator(".fam-context .family-name")).to_have_text("The Squyres Family")
     titles = page.locator("[data-step-link]").evaluate_all(
         "rows => rows.map(row => row.textContent)"
     )
@@ -101,9 +102,11 @@ def test_pages_navigate_with_buttons_steps_and_browser_history(
     page.evaluate(axe_source)
     for index, title in enumerate(titles):
         assert step_text(page) == f"Step {index + 1} of {total}: {title}"
-        heading = page.get_by_role("heading", name=title, level=3)
+        # The page's subject is its one h1 (#2648).
+        heading = page.get_by_role("heading", name=title, level=1)
         expect(heading).to_be_visible()
         expect(heading).to_be_focused()
+        expect(page.get_by_role("heading", level=1)).to_have_count(1)
         assert page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
         )
@@ -152,7 +155,8 @@ def test_next_checks_only_the_current_page(page, component_origin):
     begin(page, component_origin, paged_form(), None)
     next_page(page)
     next_page(page)
-    first = page.locator('input[id$="-first_name"]').first
+    # The first name is under the Member card's Change details (#2668).
+    first = show(page, page.locator('input[id$="-first_name"]').first)
     expect(first).to_be_visible()
     first.fill("")
     next_page(page)
@@ -162,7 +166,7 @@ def test_next_checks_only_the_current_page(page, component_origin):
     first.fill("Alex")
     next_page(page)
     expect(
-        page.get_by_role("heading", name="Financial stewardship", level=3)
+        page.get_by_role("heading", name="Financial stewardship", level=1)
     ).to_be_visible()
 
 
@@ -262,7 +266,7 @@ def test_ministry_rows_state_each_choice_once(page, component_origin):
     body = page.locator("main").inner_text()
     assert "These are requests" not in body and "wishes to stop" not in body
     choir.get_by_label("Stop participating in this ministry").check()
-    page.get_by_text("Click here to join more ministries", exact=True).click()
+    page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     expect(
         page.locator(".ministry-joining li", has_text="Food pantry").first
@@ -293,7 +297,7 @@ def test_new_member_page_title_follows_the_typed_name(page, component_origin):
     expect(first).to_be_visible()
     first.fill("Jamie")
     key = first.evaluate("e => e.closest('[data-page]').dataset.page")
-    expect(page.get_by_role("heading", name="Jamie", level=3)).to_be_visible()
+    expect(page.get_by_role("heading", name="Jamie", level=1)).to_be_visible()
     assert step_text(page).endswith(": Jamie")
     link = page.locator(f'[data-step-link="{key}"]')
     expect(link).to_have_text("Jamie")
@@ -328,10 +332,10 @@ def test_enter_in_a_field_moves_to_the_next_page_not_review(page, component_orig
     begin(page, component_origin, paged_form(), None)
     next_page(page)
     next_page(page)
-    first = page.locator('input[id$="-first_name"]').first
+    first = show(page, page.locator('input[id$="-first_name"]').first)
     first.press("Enter")
     expect(
-        page.get_by_role("heading", name="Financial stewardship", level=3)
+        page.get_by_role("heading", name="Financial stewardship", level=1)
     ).to_be_visible()
     assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
 
@@ -348,7 +352,7 @@ def test_enter_on_the_last_page_opens_review(page, component_origin):
     begin(page, component_origin, form, None)
     assert visit_every_page(page)
     expect(
-        page.get_by_role("heading", name="Financial stewardship", level=3)
+        page.get_by_role("heading", name="Financial stewardship", level=1)
     ).to_be_visible()
     pledge = page.get_by_label("Annual pledge in dollars")
     pledge.fill("0")
@@ -497,7 +501,7 @@ def test_review_needs_every_page_even_from_browser_history(
     expect(note).to_contain_text("Please go through each page")
     assert step_text(page).endswith(": Additional information")
     # The note also describes the focused heading, as the alert may be missed.
-    heading = page.locator("h3:focus")
+    heading = page.locator("h1:focus")
     expect(heading).to_have_attribute(
         "aria-describedby", re.compile("family-nav-error")
     )
@@ -514,21 +518,23 @@ def test_welcome_page_has_no_duplicate_heading_or_session_deadline(
     form = paged_form()
     form["content"]["welcome"] = "<h2>Welcome to the renewal</h2><p>Hello.</p>"
     begin(page, component_origin, form, None)
-    welcome = page.get_by_role("heading", name="Welcome", exact=True, level=3)
-    expect(welcome).to_have_class("visually-hidden")
+    welcome = page.get_by_role("heading", name="Welcome", exact=True, level=1)
+    expect(welcome).to_have_class(re.compile(r"\bvisually-hidden\b"))
     expect(page.get_by_text("Session deadline")).to_have_count(0)
     expect(page.locator(".family-submitted")).to_have_count(0)
 
 
 def test_returning_family_sees_when_they_last_submitted(page, component_origin):
-    """The welcome page tells a returning Family their last submission time."""
+    """The welcome page tells a returning Family their last submission time,
+    in the browser's own time zone (#2681; the test browser is in Los
+    Angeles), not the campaign's (the server's words, EDT here)."""
     form = paged_form()
     form["last_submitted_at"] = "2026-09-28T11:15:00+00:00"
     form["last_submitted_display"] = "September 28, 2026 at 7:15 AM EDT"
     begin(page, component_origin, form, None)
     banner = page.locator(".family-submitted")
     expect(banner).to_have_text(
-        "You last submitted your renewal on September 28, 2026 at 7:15 AM EDT. "
+        "You last submitted your renewal on September 28, 2026 at 4:15 AM PDT. "
         "You can review, change and submit again as many times as you like; "
         "your most recent submission is the one we use."
     )
@@ -572,11 +578,11 @@ def test_sign_in_and_next_show_the_top_of_the_page(page, component_origin, width
         next_page(page)
         assert viewport_top(page) == 0
         focused = page.evaluate("document.activeElement.tagName")
-        assert focused == "H3"
+        assert focused == "H1"
         expect(page.get_by_role("heading", level=1)).to_be_in_viewport()
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     page.go_back()
-    expect(page.locator("[data-page]:not([hidden]) h3")).to_be_focused()
+    expect(page.locator("[data-page]:not([hidden]) h1")).to_be_focused()
     assert viewport_top(page) == 0
 
 
@@ -650,7 +656,7 @@ def test_optional_closing_page_sits_between_financial_and_additional(
     assert page.evaluate(AXE) == []
     next_page(page)
     expect(
-        page.get_by_role("heading", name="Additional information", level=3)
+        page.get_by_role("heading", name="Additional information", level=1)
     ).to_be_visible()
 
 
@@ -747,9 +753,9 @@ def test_blocked_next_says_which_question_needs_an_answer(
         assert width in ("0px", "1px"), (selector, width)
     group = page.locator("fieldset.choice-group")
     # The outline's second pixel is drawn inside, so it moves nothing (#2598).
-    expect(group).to_have_css("border-top-color", "rgb(180, 35, 24)")
+    expect(group).to_have_css("border-top-color", "rgb(180, 32, 32)")
     expect(group).to_have_css("border-top-width", "1px")
-    expect(group).to_have_css("box-shadow", "rgb(180, 35, 24) 0px 0px 0px 1px inset")
+    expect(group).to_have_css("box-shadow", "rgb(180, 32, 32) 0px 0px 0px 1px inset")
     # Fixing the answer moves on.
     page.locator('#financial-section input[id^="financial-option-"]').first.check()
     next_page(page)
@@ -795,7 +801,7 @@ def test_blocked_review_opens_a_question_on_another_page(page, component_origin)
     expect(focused).to_have_id(re.compile(r"-first_name$"))
     expect(page.locator(f"#{focused.get_attribute('id')}-inline-error")).to_be_visible()
     assert unseen(page.locator("[data-nav-error]"))
-    title = page.locator(f'[data-page="{key}"] h3').inner_text()
+    title = page.locator(f'[data-page="{key}"] h1').inner_text()
     expect(focused).to_have_accessible_description(
         re.compile(f"“First name” on the “{re.escape(title)}” page")
     )
@@ -809,13 +815,12 @@ FIRST_CONTROL = """page => {
 }"""
 
 
-@pytest.mark.parametrize("census", [True, False])
-def test_member_page_first_control_fits_a_phone(page, component_origin, census):
-    """#292: at 390x844 the first Member control shows without scrolling."""
+def first_member_page(page, component_origin, form):
+    """Open the first Member's page at 390x844 with the default Member and
+    Ministry texts, and return its key."""
     from parishkit.stewardship.accounts.content_defaults import PAGES
 
     page.set_viewport_size({"width": 390, "height": 844})
-    form = paged_form() if census else ministry_form(census=False)
     form["content"]["member_census"] = PAGES["member_census"]
     form["content"]["ministry"] = PAGES["ministry"]
     begin(page, component_origin, form, None)
@@ -823,10 +828,59 @@ def test_member_page_first_control_fits_a_phone(page, component_origin, census):
         "data-step-link"
     )
     show(page, page.locator(f'[data-page="{key}"]'))
+    return key
+
+
+def test_ministry_page_first_control_fits_a_phone(page, component_origin):
+    """#292: at 390x844 a Ministry-only Member page's first control shows
+    without scrolling."""
+    key = first_member_page(page, component_origin, ministry_form(census=False))
     found = page.locator(f'[data-page="{key}"]').evaluate(FIRST_CONTROL)
     # Visible without scrolling: above the sticky navigation, and so also
     # within the 844 px viewport.
     assert found["top"] < found["visible"] <= 844, found
+
+
+# The All correct answer's whole box, and the sticky navigation's top.
+ALL_CORRECT = """page => {
+  const box = page.querySelector('[id$="-card-ok"]').closest('label')
+    .getBoundingClientRect();
+  const nav = document.querySelector('.family-nav').getBoundingClientRect();
+  return {bottom: box.bottom, visible: nav.top};
+}"""
+
+# Fields outside the card's usual facts, each listed with its mark (#2668).
+MARKS = [
+    ("nickname", {"value": "Al", "changed": True}),
+    ("work_phone", {"value": "(202) 555-0199", "conflict": True}),
+]
+
+
+@pytest.mark.parametrize("marked", [0, 1, 2])
+def test_member_card_answers_fit_a_phone(page, component_origin, marked):
+    """#292: at 390x844 the summary card's All correct answer shows whole
+    without scrolling, with 0, 1 or 2 marked facts in the card.
+
+    The parish's Ministry text sits just above the Ministry participation
+    panel it describes, not above the card (option (a), Administrator,
+    2026-12-05, on #2680), and shows once in the form.
+    """
+    form = paged_form()
+    for name, values in MARKS[:marked]:
+        member_field(form, name).update(values)
+    key = first_member_page(page, component_origin, form)
+    member = page.locator(f'[data-page="{key}"]')
+    expect(member.locator(".member-facts dt")).to_have_count(6 + marked)
+    found = member.evaluate(ALL_CORRECT)
+    # The answer's bottom edge is above the sticky navigation, and so also
+    # within the 844 px viewport.
+    assert found["bottom"] <= found["visible"] <= 844, found
+    intro = page.locator(".content-block", has_text="Every talent is a gift from God")
+    expect(intro).to_have_count(1)
+    assert intro.evaluate(
+        "e => e.closest('[data-page]') === document.querySelector("
+        f"'[data-page=\"{key}\"]') && e.nextElementSibling.matches('.ministry-panel')"
+    )
 
 
 def test_ministry_choice_labels_wrap_on_a_phone(page, component_origin):
@@ -859,12 +913,12 @@ def test_review_lists_continuing_ministries_one_per_line(page, component_origin)
 
 
 WELCOME_ORDER = """() => {
-  const tag = e => e.matches('p.notice[role=status]')
+  const tag = e => e.matches('.notice[role=status]')
       && e.textContent.startsWith('Testing mode') ? 'banner'
     : e.matches('.family-submitted') ? 'notice'
-    : e.matches('#family-flow > h2') ? 'family'
+    : e.matches('#family-flow > .fam-context') ? 'family'
     : e.matches('[data-page=intro] img.family-page-icon') ? 'icon'
-    : e.matches('[data-page=intro] h3:not(.visually-hidden)') ? 'welcome' : null;
+    : e.matches('[data-page=intro] h1:not(.visually-hidden)') ? 'welcome' : null;
   return [...document.querySelectorAll('main *')].filter(e => e.getClientRects().length)
     .map(tag).filter(Boolean);
 }"""
@@ -901,7 +955,7 @@ def test_welcome_order_banner_notice_family_icon(
     assert page.evaluate(WELCOME_ORDER) == expected
     # The focused Welcome heading is described by the notice, so screen
     # readers hear it even though it sits above the focus.
-    welcome_heading = page.locator('[data-page="intro"] h3')
+    welcome_heading = page.locator('[data-page="intro"] h1')
     if submitted:
         expect(welcome_heading).to_have_attribute(
             "aria-describedby", "family-last-submitted"
@@ -952,7 +1006,13 @@ def test_parish_text_page_links_open_in_a_new_tab(page, component_origin):
 BUTTON_ROW = """() => {
   const nav = [...document.querySelectorAll('.family-nav')]
     .find(n => n.checkVisibility());
-  const bar = nav.getBoundingClientRect();
+  // The bar spans the window; its slots are placed in its content box, the
+  // form's column (#2648).
+  const style = getComputedStyle(nav), outer = nav.getBoundingClientRect();
+  const bar = {left: outer.left + parseFloat(style.paddingLeft),
+    right: outer.right - parseFloat(style.paddingRight),
+    top: outer.top + parseFloat(style.paddingTop), width: 0};
+  bar.width = bar.right - bar.left;
   return {width: Math.round(bar.width), buttons: [...nav.querySelectorAll('button')]
     .filter(b => b.checkVisibility()).map(b => {
       const box = b.getBoundingClientRect();
@@ -1062,19 +1122,26 @@ def test_button_row_keeps_back_left_action_centered_next_right(
 
 # The visible bar's box, the window's height, the page's scroll range and the
 # bottom of the content above the bar (the flow's last visible box), and
-# whether the bar spans the flow's column (#2063).
+# whether the bar's buttons keep to the flow's column (#2063, #2648).
 BAR_PLACE = """() => {
   const bar = [...document.querySelectorAll('.family-nav')]
     .find(n => n.checkVisibility()).getBoundingClientRect();
   const flow = document.querySelector('main > .flow');
   const boxes = [...flow.querySelectorAll('*')].filter(e => e.checkVisibility()
     && !e.closest('.visually-hidden')).map(e => e.getBoundingClientRect());
-  const column = flow.getBoundingClientRect();
+  // The bar spans the window (#2648); its buttons keep to the flow's column:
+  // the two content boxes (inside their padding) line up.
+  const inner = (element, box) => { const style = getComputedStyle(element);
+    return [box.left + parseFloat(style.paddingLeft),
+      box.right - parseFloat(style.paddingRight)]; };
+  const nav = [...document.querySelectorAll('.family-nav')]
+    .find(n => n.checkVisibility());
+  const [barLeft, barRight] = inner(nav, bar);
+  const [left, right] = inner(flow, flow.getBoundingClientRect());
   return {top: bar.top, bottom: bar.bottom, view: innerHeight,
     scroll: document.documentElement.scrollHeight - innerHeight,
     content: Math.max(...boxes.map(box => box.bottom)),
-    column: Math.abs(bar.left - column.left) < 1
-      && Math.abs(bar.right - column.right) < 1};
+    column: Math.abs(barLeft - left) < 1 && Math.abs(barRight - right) < 1};
 }"""
 
 
@@ -1092,7 +1159,7 @@ def test_button_row_is_always_at_the_bottom_of_the_screen(
     """
     page.set_viewport_size({"width": width, "height": 900})
     begin(page, component_origin, paged_form(), None)
-    expect(page.get_by_role("heading", name="Welcome", level=3)).to_be_focused()
+    expect(page.get_by_role("heading", name="Welcome", level=1)).to_be_focused()
     for height in (900, 2000):
         page.set_viewport_size({"width": width, "height": height})
         place = page.evaluate(BAR_PLACE)
@@ -1108,8 +1175,13 @@ def test_button_row_is_always_at_the_bottom_of_the_screen(
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     assert review(page)
     expect(page.get_by_role("button", name="Back to edit")).to_be_visible()
-    assert page.evaluate(BAR_PLACE)["scroll"] > 900
-    for where in ("0", "document.documentElement.scrollHeight / 2", "1e6"):
+    # Review is taller than the screen by more than half a window (its
+    # sections' Edit buttons share their heading rows since #2681). The
+    # middle is taken of the scroll range, not of the page, so the top, the
+    # middle and the end below are three different places at every width.
+    assert page.evaluate(BAR_PLACE)["scroll"] > 450
+    middle = "(document.documentElement.scrollHeight - innerHeight) / 2"
+    for where in ("0", middle, "1e6"):
         page.evaluate(f"window.scrollTo(0, {where})")
         place = page.evaluate(BAR_PLACE)
         assert abs(place["bottom"] - place["view"]) < 1, (where, place)

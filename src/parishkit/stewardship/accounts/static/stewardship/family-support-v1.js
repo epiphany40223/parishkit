@@ -62,11 +62,22 @@
       !!element && typeof element.replaceChildren === "function",
       !!window.crypto && typeof window.crypto.randomUUID === "function",
       typeof window.fetch === "function",
-      typeof window.URL === "function"
+      typeof window.URL === "function",
+      // The form asks its questions in a native <dialog> (#2648). Every
+      // browser with the APIs above has it; named here so a later change
+      // to that list cannot drop it unnoticed.
+      typeof window.HTMLDialogElement === "function" &&
+        "showModal" in window.HTMLDialogElement.prototype
     ];
     for (var i = 0; i < required.length; i++) {
       if (!required[i]) {
         notice.hidden = false;
+        // A browser this old may not parse family-v1.js either, so nothing
+        // else would reveal the page's fallback heading; show it here so the
+        // notice page still has its one h1 (family-v1.js's frame() hides it
+        // again if the form does draw).
+        var title = document.getElementById("family-title");
+        if (title) title.hidden = false;
         return;
       }
     }

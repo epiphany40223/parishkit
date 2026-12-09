@@ -14,7 +14,7 @@ import pytest
 from ..test_financial_answers import CHECK, OTHER
 from .test_family_financial import final_submit, financial_form
 from .test_family_ministry import begin
-from .test_family_response import expect, show
+from .test_family_response import answer, expect, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -269,15 +269,15 @@ def test_household_status_keeps_the_page_still(phone, component_origin):
     form = form_payload()
     form["content"]["member_census"] = "<p>Please check each person.</p>" * 30
     start(page, component_origin, form=form)
-    status = show(page, page.get_by_label("Household status"))
-    expect(status).to_be_visible()
-    page.on("dialog", lambda dialog: dialog.accept())
+    moved = show(page, page.locator("#member-3-confirmed-moved_household"))
+    expect(moved).to_be_visible()
     stays_put(
         page,
-        page.get_by_label("Household status"),
-        lambda: status.select_option("moved_household"),
+        page.locator("#member-3-confirmed-moved_household"),
+        # The form asks first, in its dialog (#2648); focus then returns.
+        lambda: (moved.click(), answer(page)),
     )
-    expect(page.get_by_label("Household status")).to_have_value("moved_household")
+    expect(page.locator("#member-3-confirmed-moved_household")).to_be_checked()
 
 
 def test_add_member_opens_the_new_page_at_its_top(phone, component_origin):

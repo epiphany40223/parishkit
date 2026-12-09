@@ -72,6 +72,8 @@ CONVERTED_GROUPS = {
         "public-about.html",
         "public-privacy.html",
         "public-terms.html",
+        # F2: the Family form (#2648).
+        "family.html",
     ),
     # A2a: My review work and Review one at a time (#2756).
     "leader": (
@@ -133,6 +135,14 @@ BASE_SHEETS = {"stewardship-accent.css", "stewardship-admin.css"}
 CONVERTED_SHEETS = {
     path.name for path in STATIC.glob("stewardship-*.css")
 } - BASE_SHEETS
+# The one colour construct such a sheet may hold: the dark scheme's plate
+# behind an uploaded image, light-dark() with a transparent light half, and
+# the @supports test whose block gives its light value (#2754, UI-B-001;
+# test_family_shell.py holds stewardship-family.css to that shape).
+IMAGE_PLATE = re.compile(
+    r"light-dark\(transparent, var\(--[\w-]+\)\)"
+    r"|@supports not \(color: light-dark\(#000, #fff\)\)"
+)
 
 COMMENT = re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}|{#.*?#}", re.S)
 EXTENDS = re.compile(r"{%\s*extends\s+(.+?)\s*%}")
@@ -185,7 +195,9 @@ def test_the_scan_follows_a_chain_of_bases():
     }
     assert on_new_base(tree) == {"a.html", "b.html"}
     real = parents()
-    assert "admin-base.html" not in real and real["family.html"] == {"base.html"}
+    # A template that picks its parent as it renders names both.
+    assert "admin-base.html" not in real
+    assert real["error.html"] == {"admin-base.html", "base.html"}
     assert len(real) > 80
 
 
@@ -195,12 +207,14 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
     the bridge, and only the Admin bases the shell. Only the converted base
     links the shared partials' sheet (#2756); a converted page may link a
     page sheet of its own (CONVERTED_SHEETS) and, with the partials only it
-    draws, name the family's icons (as #2633's Family pages do)."""
+    draws, name the family's icons (as #2633's Family pages do) and the
+    shared toggletip (#2648)."""
     text = source(name)
     if name != "admin-base.html":
         assert "classic-bridge" not in text
     if name in CONVERTED:
-        text = text.replace("{% static 'parishkit/icons.svg' %}", "")
+        for shared in ("icons.svg", "toggletip.css", "toggletip.js"):
+            text = text.replace("{% static 'parishkit/" + shared + "' %}", "")
     if name == "admin-shell.html":
         # The sidebar loads the shared menu groups' script (UI-R-008, #2685).
         text = text.replace("{% static 'parishkit/nav-groups.js' %}", "")
@@ -252,7 +266,8 @@ def test_the_groups_list_each_page_once():
 
 
 def test_a_family_page_loads_what_it_did():
-    """base.html, now the Family and public pages' alone, loads the classic
+    """base.html, now only the non-Admin error and availability pages'
+    (the Family form moved to family-base.html, #2648), loads the classic
     sheet and scripts and no Admin gate."""
     links = re.findall(r"{% static '([^']+)' %}", source("base.html"))
     assert links == [
@@ -414,8 +429,9 @@ def test_the_page_keeps_the_shared_shells_markup_contract(page):
 def test_a_converted_pages_sheet_reads_only_family_tokens(sheet):
     """UI-B-001 and the product layer contract: no colour, no fallback, no
     light-dark() needing one, and no token of its own; only the family's,
-    the shell's and the accent's tokens (#2756)."""
-    css = read(STATIC / sheet)
+    the shell's and the accent's tokens (#2756). The image plate (#2754)
+    is the one light-dark() allowed."""
+    css = IMAGE_PLATE.sub("", read(STATIC / sheet))
     assert DECLARED.findall(css) == []
     assert not re.findall(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", css)
     assert not re.findall(r"var\(--[\w-]+\s*,", css)

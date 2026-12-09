@@ -55,6 +55,11 @@ def test_a_form_load_during_maintenance_offers_a_retry(page, component_origin, t
     expect(message).not_to_contain_text("answers")
     retry = page.get_by_role("button", name="Try again")
     expect(retry).to_be_visible()
+    # The screen keeps exactly one h1, the campaign's name (#2648).
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        page.locator(".fam-campaign").inner_text()
+    )
     retry.click()
     expect(page.locator("[data-step-link]").first).to_be_attached()
     assert len(attempts) == 2

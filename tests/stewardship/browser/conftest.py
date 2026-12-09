@@ -2372,6 +2372,7 @@ def component_responses():
         ("date-format-v1.js", "application/javascript"),
         ("family-v1.js", "application/javascript"),
         ("family-support-v1.js", "application/javascript"),
+        ("family-session-v1.js", "application/javascript"),
         ("family-login-v1.js", "application/javascript"),
         ("digest-v1.js", "application/javascript"),
         ("report-v1.js", "application/javascript"),
@@ -2417,6 +2418,8 @@ def component_responses():
         ("nav-groups.js", "application/javascript"),
         ("theme.js", "application/javascript"),
         ("icons.svg", "image/svg+xml"),
+        ("toggletip.css", "text/css"),
+        ("toggletip.js", "application/javascript"),
     ):
         asset = f"parishkit/{filename}"
         responses[f"/static/{asset}"] = (kind, Path(finders.find(asset)).read_text())

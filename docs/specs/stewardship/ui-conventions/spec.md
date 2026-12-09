@@ -4024,9 +4024,11 @@ never shows the other scheme or the wrong choice first. When the browser
 refuses storage (a private window, blocked site data), the choice lasts
 only for the page it was made on.
 
+The [Family portal](#family-portal) follows the device on its own, with no
+switch and never the Admin choice, as the
+[Stewardship UI spec](../ui/spec.md#colour-scheme-of-family-pages) says.
 Everything else stays light:
 
-- the [Family portal](#family-portal);
 - a printed Admin page;
 - emails, which keep the light tokens and rely on the
   [email button](#shared-visual-style) to survive a mail program's inverted
@@ -4078,8 +4080,7 @@ Appearance choice.
 
 **Why.** Administrators who work in a dark desktop get a portal that
 matches it, without a second stylesheet that would drift from the first.
-Parishioners are the larger and less technical audience and have not asked
-for dark, so the Family portal is left as it is. **Shared code.**
+**Shared code.**
 `DARK_COLORS` in `web/design_tokens.py` is declared by `ui-v1.css` for
 an `admin-document` root (set by `admin-base.html`) with
 `data-theme="dark"`. `admin-gate-v1.js` sets `data-theme` in the head from
@@ -6672,10 +6673,10 @@ copies is up to the people who downloaded them (the Administrator,
 JavaScript gate (where its flow needs script, a browser below the
 [browser floor](../../ui-conventions/spec.md#supported-browsers) gets a
 plain notice rather than a broken page), and keeps every link it has emailed
-working. It shares the theme and design tokens with the Admin portal but
-keeps its own spacing and stays light (no
-[dark colour scheme](#colour-scheme)), and the Admin-only conventions above
-(in-place controls, the JavaScript gate, Admin tables) do not apply to it. **Why.** Families use
+working. It follows the device's colour scheme with no switch
+([Stewardship UI spec](../ui/spec.md#colour-scheme-of-family-pages)), and
+the Admin-only conventions above (in-place controls, the JavaScript gate,
+Admin tables) do not apply to it. **Why.** Families use
 whatever device and browser they have, and an emailed link cannot be
 re-sent. **Shared code.** `family-v1.js`, `ui-v1.css`, `web/design_tokens.py`.
 **Precedent.** #466, #565, #864. The Family flow's own behavior is in the

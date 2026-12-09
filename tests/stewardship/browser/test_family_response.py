@@ -48,6 +48,18 @@ def advance(page, *, required=True):
     return moved
 
 
+def answer(page, *, yes=True):
+    """Answer the form's question in its dialog (#2648), as a Family would.
+
+    The form asks in a native <dialog>, not window.confirm: ``yes`` chooses
+    its confirming button, otherwise the safe one. The dialog then closes.
+    """
+    dialog = page.locator("#family-dialog")
+    expect(dialog).to_be_visible()
+    dialog.locator("[data-dialog-yes]" if yes else "[data-dialog-no]").click()
+    expect(dialog).to_be_hidden()
+
+
 def locked(link):
     """Whether a step-bar segment is not yet available (#330)."""
     return link.get_attribute("aria-disabled") == "true"
@@ -69,7 +81,36 @@ def show(page, locator):
         while locked(link):
             advance(page)
         link.dispatch_event("click")
+    reveal(page, locator)
     return locator
+
+
+def reveal(page, locator):
+    """Show a Member field hidden behind its card or More name fields (#2668).
+
+    As a Family would: choose the card's Change details, then open More
+    name fields, when ``locator`` is inside either while they are closed.
+    """
+    closed = locator.first.evaluate(
+        """e => ({
+          card: e.closest('[data-member-details][hidden]')?.dataset.memberDetails || '',
+          more: e.closest('details.more-names:not([open])')?.id || ''})"""
+    )
+    if closed["card"]:
+        page.locator(f"#member-{closed['card']}-card-edit").check()
+    if closed["more"]:
+        page.locator(f"#{closed['more']} > summary").click()
+
+
+def household(page, value, member="3"):
+    """Answer a Member's household question (#2668) by its radio button.
+
+    ``value`` is the request it makes: "current", "moved_household" or
+    "deceased_status". Moved out and died then ask in the form's dialog.
+    """
+    radio = show(page, page.locator(f"#member-{member}-confirmed-{value}"))
+    radio.click()
+    return radio
 
 
 def visit_every_page(page, *, required=True):
@@ -657,9 +698,16 @@ def test_form_load_failure_offers_a_retry(page, component_origin, testing):
     retry = page.get_by_role("button", name="Try again")
     expect(retry).to_be_visible()
     expect(page.locator("#family-flow-message")).to_contain_text("could not be loaded")
+    # The screen still has exactly one h1, the campaign's name (#2648)...
+    title = page.get_by_role("heading", level=1)
+    expect(title).to_have_count(1)
+    expect(title).to_have_text(page.locator(".fam-campaign").inner_text())
     retry.click()
     expect(page.locator("[data-step-link]").first).to_be_attached()
     expect(page.locator("#family-entry")).to_be_hidden()
+    # ...and the loaded form's first page brings its own instead.
+    expect(title).to_have_count(1)
+    expect(title).to_have_text("Welcome")
     assert len(attempts) == 2
 
 
@@ -679,6 +727,10 @@ def test_session_timeout_shows_one_notice_under_the_testing_banner(
     expect(links).to_have_attribute("href", "/")
     expect(page.locator("#family-flow-message")).to_be_hidden()
     assert page.locator("#session-warning").is_hidden()
+    # The emptied screen keeps exactly one h1, the campaign's name (#2648).
+    title = page.get_by_role("heading", level=1)
+    expect(title).to_have_count(1)
+    expect(title).to_have_text(page.locator(".fam-campaign").inner_text())
     banner = page.get_by_text("Testing mode:", exact=False)
     if testing:
         # The Testing banner comes before (above) the session notice.
@@ -689,7 +741,6 @@ def test_session_timeout_shows_one_notice_under_the_testing_banner(
         )
         assert banner.bounding_box()["y"] < notice.bounding_box()["y"]
         # ...and above the page title, as in the Admin portal.
-        title = page.locator("main h1").first
         assert banner.bounding_box()["y"] < title.bounding_box()["y"]
     else:
         expect(banner).to_have_count(0)

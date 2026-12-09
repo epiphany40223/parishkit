@@ -25,7 +25,9 @@ ALL_TEMPLATES = sorted(
 )
 
 RAW_ALLOWED = {
-    # The Family form is unchanged until the Family slice of #732.
+    # The Family form's Try again and its own Cancel and sign out, which
+    # family-v1.js finds by id and hides or moves; both take the family's
+    # classes directly (#2648).
     "family.html": 2,
     # The toggletip is itself a shared component with its own round style.
     "components/toggletip.html": 1,
@@ -252,8 +254,10 @@ def test_no_classic_sheet_or_script_knows_a_family_button_class():
         for path in static.glob(pattern)
         # The revamp's sheets: the bridge, and every stewardship-*.css, which
         # only the new bases and converted pages load (#2756;
-        # test_converted_pages.py holds classic pages to that).
-        if path.name != "classic-bridge.css"
+        # test_converted_pages.py holds classic pages to that), and the
+        # Family form's script, which only the converted family.html loads
+        # (#2648).
+        if path.name not in {"classic-bridge.css", "family-v1.js"}
         and not path.name.startswith("stewardship-")
     ]
     assert len(files) > 20

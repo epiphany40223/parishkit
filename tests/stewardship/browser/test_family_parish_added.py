@@ -79,15 +79,21 @@ def test_a_parish_added_value_is_in_its_field_with_a_badge(
     assert (
         badge.get_attribute("id") in nickname.get_attribute("aria-describedby").split()
     )
-    # Directly under the field, with only its status line between them.
+    # Directly under the field, with only its one line between them, which
+    # holds its error or its status (#2668).
     assert box(badge)[1] >= box(nickname)[1] + box(nickname)[3]
-    assert (
-        badge.evaluate("node => node.previousElementSibling.id")
-        == nickname.get_attribute("id") + "-status"
+    assert badge.evaluate(
+        "(node, id) => node.previousElementSibling.contains("
+        "document.getElementById(id + '-status'))",
+        nickname.get_attribute("id"),
     )
     # Only fields drawn with an added value carry a badge.
     assert page.locator(".parish-added").count() == 2
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    # Scanned at the page's end, where the sticky button row covers no
+    # control; elsewhere axe counts whatever field the window ends on, under
+    # the row, as an obscured target (as test_family_field_errors does).
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     assert axe_violations(page, axe_source) == []
 
     # Typing changes nothing about the badge: same place under the field
