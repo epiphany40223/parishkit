@@ -313,6 +313,22 @@ def exists(run, one_off):
     )
 
 
+def volume_exists(run, volume):
+    """Whether Podman has a volume named ``volume``: its 0 or 1 only
+    (R-REF-10); anything else raises ``OneOffError``. A lookup, which
+    changes nothing: the installer's, for Sync's data volume as a mark
+    of an installation (R-REF-2, B-5)."""
+    result = run(
+        _podman(f"looking for the volume {volume}", "volume", "exists", volume)
+    )
+    status = _status(result)
+    if status not in (EXISTS, ABSENT):
+        raise OneOffError(
+            f"Could not tell whether the volume {volume} exists ({_said(result)})."
+        )
+    return status == EXISTS
+
+
 def listing(run):
     """The names of every one-off there is, running or not (R-LCK-12), as
     Podman lists them by the prefix. A failed listing, or one that lists

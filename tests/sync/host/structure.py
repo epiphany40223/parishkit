@@ -161,12 +161,14 @@ ALLOWED = {
     # module that builds the real machine; it reads its own arguments and
     # path (made absolute against the working directory, for its trust
     # check), and the environment for its holder mode only. shlex quotes
-    # the refused file's path in the refusal's commands.
+    # the refused file's path in the refusal's commands, and a recorded
+    # backup's in the ways out; --rollback's path is read for its form.
     "installer": set(
         words(
             "import:os import:parishkit.sync.host.host "
             "import:parishkit.sync.host.syscalls import:posixpath import:sys "
-            "os.environ posixpath.abspath sys.argv import:shlex shlex.quote"
+            "os.environ posixpath.abspath sys.argv import:shlex shlex.quote "
+            "posixpath.normpath"
         )
     ),
     # Pure logic over the injected filesystem: the only module that calls

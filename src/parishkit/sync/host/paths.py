@@ -70,6 +70,11 @@ PYTHON = PurePosixPath("/usr/bin/python3")
 CONFIG_DIR = PurePosixPath("/etc/parishkit-sync")
 SYNC_YAML = CONFIG_DIR / "sync.yaml"
 KEYRING = CONFIG_DIR / "keys"
+# Where Sync's units are installed (quadlet's directory), and where
+# Podman keeps its named volumes, each a directory of the volume's name:
+# what shows an installation when state.json is missing (R-REF-2).
+QUADLET_DIR = PurePosixPath("/etc/containers/systemd")
+VOLUMES_DIR = PurePosixPath("/var/lib/containers/storage/volumes")
 
 # Inside Sync's image (deploy/sync/Dockerfile): where its unit mounts the
 # data and static volumes and the bootstrap file, and its private /tmp.

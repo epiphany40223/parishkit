@@ -9,9 +9,9 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (task 7.1a; 7.1b and 7.1c add the state checks,
-preflight, the confirmation and the sweep before any change, and 7.2 to
-7.6 the change itself):
+The run, in order (tasks 7.1a and 7.1b; 7.1c adds preflight, the
+confirmation and the sweep before any change, and 7.2 to 7.6 the change
+itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
    or ``-h``/``--help`` alone; each at most once, as ``--opt VALUE`` or
@@ -43,9 +43,55 @@ preflight, the confirmation and the sweep before any change, and 7.2 to
    install log, then the locks (R-LCK-1 to 4): the intent lock, then the
    deployment lock, both exclusive (``locks.Locks.for_installer``),
    waiting a bounded time for a running host command.
-4. Then, for now, the end: until 7.1b and 7.1c add the checks and 7.2
-   on the change, the run refuses there, saying nothing was changed
+4. The host's state, under the locks (``Installer.read_state``):
+   ``state.json`` (R-REF-1) and the unfinished change's record
+   (R-REF-3), read as the host command reads them. A missing
+   ``state.json`` on a host that holds an installation is refused, never
+   taken for a first install (R-REF-2, ``state.installed_state``), and
+   only then do the installer's own marks count: every unit in
+   the quadlet directory (``state.installed_units``, B-7) and Sync's
+   data volume, by its directory where Podman keeps volumes and, when
+   Podman is installed, by ``podman volume exists`` (either one counts;
+   a lookup that fails refuses, B-5). A first install's record beside
+   units and the volume is still a first install while Sync is held
+   (B-6): on a first install, 7.4's record and hold come before any of
+   7.3's units or the volume, so an interrupted one always has its
+   record and its hold, and that installer is run again. Not held, the
+   marks count: that first install finished, and ``state.json`` is lost.
+5. The one-offs' first look (R-LCK-12, ``Installer.check_one_offs``):
+   while any exists the run refuses, naming each one's removal. Without
+   Podman there is none, and nothing is run.
+6. The unfinished change and the release order
+   (``Installer.check_change``). While a change is unfinished, only the
+   run that finishes it goes on (``unfinished``, R-REF-4, B-8: its
+   release is the record's ``to_release``, and a rollback whose backup
+   is not restored yet needs ``--rollback`` with that backup again), or
+   an allowed ``--rollback`` (``rollback_during``, B-23). Otherwise no
+   release older than the installed one installs without ``--rollback``,
+   and ``--rollback`` only goes back from a newer release
+   (``release_order``, R-REF-5); versions are compared as numbers.
+   Whether the image is the record's ``to_image`` is 7.2's to check,
+   once ``release.json`` is read: that is after the confirmation and
+   apt, so its refusal says "nothing of the portal's was changed", not
+   "nothing was changed" (R-REF-12).
+7. ``--rollback``'s backup (``rollback_file``, R-REF-6's checks, B-22):
+   an absolute, plain path, its directory walked to from ``/``
+   (``Durable.open_trusted``), the file opened there with no link
+   followed, a regular file that starts with SQLite's header, root's
+   and writable by neither its group nor others (the restore reads it
+   by its path later); its size is kept for the disk check. The retry's
+   kept copy is 7.6's.
+8. Then, for now, the end: until 7.1c adds the rest of the checks and
+   7.2 on the change, the run refuses there, saying nothing was changed
    (``NOT_YET``).
+
+Every refusal up to the confirmation comes before any change of the
+run's own, and says "nothing was changed" (R-REF-12); the install log
+and the lock files are no change (B-9). While Sync is held, whatever
+ends the run failing also names the ways out (``ways_out``, R-REF-13,
+B-29), but for the refusals of ``state.json`` or the record themselves
+(``state.OwnWays``), which name their own; any other ``state.Refused``
+gets them.
 
 Holder mode (5.5): ``hold`` arguments run ``locks.Holder`` with the
 environment ``main`` reads (the only place it reads it, R-OTH-17), its
@@ -101,11 +147,42 @@ HOST = re.compile(
 # holder has the deployment lock shared at 3, which this refuses (B-4).
 INHERITED = ((FIRST_LOCK, paths.DEPLOYMENT_LOCK, True),)
 
-# Where the run ends until later tasks give it the rest (7.1b, 7.1c, then
-# the change, 7.2 to 7.6).
+# Where the run ends until later tasks give it the rest (7.1c, then the
+# change, 7.2 to 7.6).
 NOT_YET = (
-    "This installer ends here: its checks of the host and the change "
-    "itself are not written yet (#2225). Nothing was changed."
+    "This installer ends here: the rest of its checks of the host and the "
+    "change itself are not written yet (#2225). Nothing was changed."
+)
+
+# A release's page, this and then its tag (``state.TAG`` and its version),
+# which lists its installer's file: a message names the file and this
+# page, never a command that downloads it (B-29).
+RELEASE_PAGE = "https://github.com/epiphany40223/parishkit/releases/tag/"
+# What the ways out say of every installer they name (B-29).
+CHECK = (
+    "Before running an installer, check its file against its release's "
+    "SHA256SUMS, as the install guide says."
+)
+# The longest path --rollback takes: Linux's own bound (PATH_MAX).
+PATH_LIMIT = 4096
+# How a backup becomes one root may read: root's own copy, in a directory
+# of root's alone (B-22).
+COPY_BACKUP = (
+    f"Make root's own copy of the backup in a directory of root's alone "
+    f"(for example: {backup.MAKE_EXAMPLE} && sudo install -m 0600 -o root "
+    f"-g root BACKUP {backup.EXAMPLE}) and give --rollback that copy."
+)
+# How a message gives the backup an unfinished rollback recorded when it
+# cannot give its path exactly (``again``), and where that path is. Not
+# BACKUP, which the same messages use for a backup of the reader's choice.
+RECORDED = "RECORDED_BACKUP"
+WHERE_RECORDED = (
+    f", {RECORDED} being the backup's path, which is too long or too like a "
+    f"setup code to give here: {paths.CHANGING} holds it as rollback_backup"
+)
+NO_REHEARSAL = (
+    "There is no going back to the rehearsal it came from: --rollback goes "
+    "back to a release, not to a rehearsal."
 )
 
 # An image by digest that stands in for any, to find where a restore's
@@ -291,7 +368,7 @@ def run(arguments, host, supervisor, zipapp, release, terminal=None, errors=None
         out.say(untrusted(refusal, release))
         return 1
     installer = Installer(host, supervisor, launcher(path), terminal, errors)
-    return installer.perform(options)
+    return installer.perform(options, release)
 
 
 def parse(arguments):
@@ -496,17 +573,490 @@ def launcher(path):
     return (str(paths.PYTHON), "-IS", str(path))
 
 
+def numbers(release):
+    """A release's version as numbers (``sync-vX.Y.Z`` gives X, Y, Z), so
+    releases compare as versions do: 0.10.0 is above 0.9.0 (R-REF-5)."""
+    return tuple(int(part) for part in release.removeprefix(state.TAG).split("."))
+
+
+def older(release, than):
+    """Whether ``release`` is older than the release ``than``; never than
+    a rehearsal, which is not compared with a release."""
+    return than != state.REHEARSAL and numbers(release) < numbers(than)
+
+
+def installer_of(release, options=""):
+    """How a message names the installer of ``release`` and the
+    ``options`` to give it: its file and its release's page, never a
+    command that downloads it (B-29). A rehearsal has no published
+    installer."""
+    if release == state.REHEARSAL:
+        return f"the rehearsal's own installer{options}"
+    name = file_name(release.removeprefix(state.TAG))
+    return f"{name}{options} ({RELEASE_PAGE}{release})"
+
+
+def named(release):
+    """How a message names the release at either end of a change: a
+    rehearsal in words, never its literal where a release's name goes."""
+    return "a rehearsal" if release == state.REHEARSAL else release
+
+
+def rerun(release, options="", then=": "):
+    """The words that say to run ``release``'s installer again with
+    ``options``, naming it (``installer_of``) after ``then``; a
+    rehearsal's own, which has no file or page to name."""
+    if release == state.REHEARSAL:
+        return "run the rehearsal's own installer again" + (
+            f", with{options}" if options else ""
+        )
+    return f"run {release}'s installer again{then}{installer_of(release, options)}"
+
+
+def printed(path):
+    """Whether a message can give ``path`` exactly: ``output.shown``
+    would not cut, escape or scrub it (nor the log's scrubbing after it).
+    One it would change is never given as a path to use."""
+    return output.shown(path) == path
+
+
+def again(record):
+    """The options, beyond its release's installer, that finish the
+    unfinished change ``record`` (B-8): a rollback whose backup is not
+    restored yet needs ``--rollback`` with that backup again; any other
+    change needs none. A backup whose path no message can give exactly
+    (``printed``) is given as ``RECORDED``, never as a different path:
+    ``finish`` says where it is."""
+    if "rollback_backup" not in record or record.get("restored"):
+        return ""
+    path = record["rollback_backup"]
+    return f" --rollback {shlex.quote(path) if printed(path) else RECORDED}"
+
+
+def finish(record, then=": "):
+    """The words that say how to finish the unfinished change ``record``:
+    its release's installer run again (``rerun``) with ``again``'s
+    options, and where to find the backup when they could not give its
+    path (``WHERE_RECORDED``). While Sync is held this is the one way out
+    that needs no other backup (R-REF-13), so the command it gives must
+    work for every path ``rollback_file`` accepts."""
+    more = again(record)
+    where = WHERE_RECORDED if more and not printed(record["rollback_backup"]) else ""
+    return rerun(record["to_release"], more, then) + where
+
+
+def ways_out(store, release):
+    """The ways out while Sync is held, for whatever ended a run failing
+    (R-REF-13, B-29); empty when Sync is not held.
+
+    Built from the unfinished change's record: its release's installer
+    run again (with ``--rollback`` and its backup again, ``again``), or,
+    unless it is a first install or came from a rehearsal, going back to
+    the release it came from with a backup, of which the snapshot taken
+    before the change is one. With no record the database was not
+    changed yet, and ``state.json`` and this installer's ``release``
+    name the two installers that may go on, since nothing says which
+    one's run placed the hold. Each of these says to check an
+    installer's file against ``SHA256SUMS`` first (``CHECK``). With
+    neither, nothing says which release the database is: the way is to
+    ask for help (R-REF-2). It reads
+    only, and never raises: a file it cannot read gives fixed words (the
+    refusal of that file itself names its own ways, ``state.OwnWays``).
+    """
+    if not state.held(store):
+        return ""
+    held = (
+        f"Sync is held stopped ({paths.HOLD} exists) because a change of "
+        "release did not finish, and stays stopped, also across a reboot, "
+        "until the change is finished or rolled back"
+    )
+    try:
+        record = state.read_record(store)
+        try:
+            installed = state.read_state(store)
+        except FileNotFoundError:
+            installed = None
+    except (state.Refused, OSError):
+        return (
+            f"{held}. {paths.STATE} or {paths.CHANGING} cannot be read: run "
+            "the installer again, which names the ways out."
+        )
+    if record is not None:
+        origin = record["from_release"]
+        back = "."
+        if origin == state.REHEARSAL:
+            back = f". {NO_REHEARSAL}"
+        elif origin is not None:
+            back = (
+                f", or go back to {origin} with a backup of the database taken "
+                f"while it ran (the snapshot taken before the change, "
+                f"{paths.SNAPSHOT}, is one): "
+                f"{installer_of(origin, ' --rollback BACKUP')}."
+            )
+        return f"{held}: {finish(record, ', ')}{back} {CHECK}"
+    if installed is None:
+        return (
+            f"{held}. Neither {paths.STATE} nor {paths.CHANGING} is there to "
+            "say which release the database is: stop here and ask for help: "
+            f"{state.HELP}"
+        )
+    if installed["release"] != release:
+        # An older installer goes on only with --rollback (R-REF-5): the
+        # note must not name the very run ``release_order`` refuses.
+        back = " --rollback BACKUP" if older(release, installed["release"]) else ""
+        return (
+            f"{held}. The database was not changed yet: run the installer of "
+            f"either release again, {installer_of(release, back)} or "
+            f"{installer_of(installed['release'])}. {CHECK}"
+        )
+    return f"{held}: run this installer again, {installer_of(release)}. {CHECK}"
+
+
+def unfinished(record, release):
+    """Refuse (``Refusal``) unless the run of ``release``'s installer,
+    without ``--rollback``, is the one that finishes the unfinished
+    change ``record`` (R-REF-4, B-8).
+
+    An earlier run began to change the database and stopped before
+    ``state.json`` named the new release, so the database may belong to
+    neither. The run that finishes it is the installer of the record's
+    ``to_release``; for a rollback whose backup is not restored yet,
+    only with ``--rollback`` again (``again``), so this run, given none,
+    is refused too. The refusal names that run, and the way back to the
+    release the change came from: its installer with ``--rollback`` and
+    the snapshot taken before the change began (none for a first
+    install, or a change from a rehearsal).
+    """
+    to, origin = record["to_release"], record["from_release"]
+    more = again(record)
+    if to == release and not more:
+        return
+    if "rollback_backup" in record:
+        path = record["rollback_backup"]
+        restoring = path if printed(path) else "the backup its record names"
+        what = f"Going back from {named(origin)} to {named(to)} (restoring {restoring})"
+    elif origin is None:
+        what = f"The first install of {named(to)}"
+    else:
+        what = f"The change from {named(origin)} to {named(to)}"
+    back = ""
+    if origin == state.REHEARSAL:
+        back = f" {NO_REHEARSAL}"
+    elif origin is not None:
+        snapshot = f" --rollback {paths.SNAPSHOT}"
+        back = (
+            f" To go back to {origin} instead, restore the snapshot taken "
+            f"before it began: {installer_of(origin, snapshot)}."
+        )
+    raise Refusal(
+        f"{what} has not finished: an earlier run stopped after it began to "
+        "change the database, which may now belong to neither release. "
+        f"Nothing was changed. To finish it, {finish(record)}.{back}"
+    )
+
+
+def rollback_during(record, release):
+    """Refuse (``Refusal``) a ``--rollback`` to ``release`` while the
+    change ``record`` is unfinished, unless it is an allowed one (R-REF-4,
+    B-23, the bash reference's rules).
+
+    Allowed: finishing an unfinished rollback (``release`` is the release
+    that rollback goes to), going back to the release the change came
+    from, or to one older than the release it goes to. Anything else
+    (the target of a forward change, a release newer than it) is no
+    rollback, and is refused so that what ``state.json`` will record as
+    the release gone back from stays true. A first install's change has
+    nothing to go back to. A rehearsal is never compared with a release,
+    so no release is older than a change to one (the bash compared its
+    version; the spec records the difference), and the refusal never
+    names a rehearsal as a release to go back to or to be older than.
+    """
+    to, origin = record["to_release"], record["from_release"]
+    if origin is None:
+        raise Refusal(
+            "--rollback goes back to an earlier release, but the unfinished "
+            f"change is the first install (of {named(to)}), so there is "
+            "nothing to go back to. Nothing was changed. Without --rollback, "
+            f"{rerun(to)}."
+        )
+    if release == to and "rollback_backup" in record:
+        return
+    if release == origin:
+        return
+    if older(release, to):
+        return
+    came = f"{release} is not the release it came from ({origin})"
+    back = f" To go back to {origin}: {installer_of(origin, ' --rollback BACKUP')}."
+    if origin == state.REHEARSAL:
+        came, back = "it came from a rehearsal", f" {NO_REHEARSAL}"
+    than = f"{release} is not older than {to}"
+    if to == state.REHEARSAL:
+        than = "a rehearsal, which it goes to, is never compared with a release"
+    raise Refusal(
+        f"--rollback with {release} while the change from {named(origin)} to "
+        f"{named(to)} is unfinished: {came}, and {than}. Nothing was changed. "
+        f"To finish the change, {finish(record)}.{back}"
+    )
+
+
+def release_order(installed, release, rolling_back):
+    """Refuse (``Refusal``) a downgrade, or a ``--rollback`` that is none,
+    with no change unfinished (R-REF-5, B-23).
+
+    ``installed`` is ``state.json``'s fields (None on a first install),
+    ``rolling_back`` whether ``--rollback`` was given. An older release's
+    code would run on a database the installed, newer one has changed,
+    which its ``migrate`` cannot undo: the one way back is ``--rollback
+    BACKUP``. An equal release is a run again, a newer one an upgrade,
+    and neither takes ``--rollback``, nor does a host with no release
+    installed or with a rehearsal, which is never compared with a
+    release. Versions compare as numbers (``numbers``).
+    """
+    current = None if installed is None else installed["release"]
+    if current is None or current == state.REHEARSAL:
+        if not rolling_back:
+            return
+        found = (
+            "no release is installed here"
+            if current is None
+            else "the portal installed here is a rehearsal, which is never "
+            "compared with a release"
+        )
+        raise Refusal(
+            "--rollback goes back from an installed release to an older one, "
+            f"but {found}. Nothing was changed. Run the installer without "
+            "--rollback."
+        )
+    downgrade = older(release, current)
+    if rolling_back and not downgrade:
+        raise Refusal(
+            f"--rollback goes back to a release older than the installed "
+            f"{current}, which {release} is not. Nothing was changed. Run the "
+            "installer without --rollback."
+        )
+    if downgrade and not rolling_back:
+        raise Refusal(
+            f"{release} is older than the installed {current}, and its code "
+            f"cannot run on the database {current} has changed. Nothing was "
+            f"changed. To go back to {release}, give a backup of the database "
+            f"taken while {release} ran (sudo {paths.HOST_COMMAND.name} backup "
+            f"DIR makes one; {paths.SNAPSHOT} is one if it was taken when "
+            f"{current} replaced {release}): --rollback BACKUP restores it "
+            f"first. To run {current}'s installer again instead: "
+            f"{installer_of(current)}."
+        )
+
+
+def rollback_file(store, given):
+    """``--rollback``'s backup ``given``, checked before any change
+    (R-REF-6's backup checks, B-22): its path and its size in bytes (for
+    the disk check); ``Refusal`` says what is wrong.
+
+    The path must be absolute and plain (no ``.``, ``..`` or empty part,
+    no trailing ``/``), printable and at most ``PATH_LIMIT`` characters:
+    a relative one is refused, never read against whatever directory the
+    run was started in. Root reads this file, so its directory is walked
+    to from ``/`` (``Durable.open_trusted``: no link, each directory
+    root's and writable by no one else, R-OTH-11), as the backups
+    ``backup DIR`` makes already are; otherwise another account could
+    swap the file after this check, and the refusal says to copy it into
+    a root-only directory. The file is opened in that directory with no
+    link followed, and must be a regular file that starts with SQLite's
+    header (an empty one would restore as an empty database), root's and
+    writable by no one else: a file root moved there, or copied keeping
+    its owner or mode, another account could still rewrite between this
+    check and the restore, which reads it by its path. Whether it
+    is Sync's database is the restore's own check (R-OTH-12). The
+    snapshot itself passes: Sync's state directory is such a directory.
+    """
+    said = output.shown(given)
+    root = str(paths.ROOT)
+    plain = given.startswith(root) and not given.startswith(root * 2)
+    plain = plain and given != root and posixpath.normpath(given) == given
+    if not plain or not given.isprintable() or len(given) > PATH_LIMIT:
+        raise Refusal(
+            f"--rollback takes the backup's absolute, plain path (no '.' or "
+            f"'..' or empty part, no control character, at most {PATH_LIMIT} "
+            f"characters), not {said}: a relative path would be read against "
+            "whatever directory this was started in. Nothing was changed."
+        )
+    path = paths.ROOT / given
+    try:
+        directory = store.open_trusted(path.parent)
+    except durable.Untrusted as refusal:
+        raise Refusal(
+            f"--rollback's backup {said} is not in a directory only root can "
+            f"change: {output.shown(str(refusal.component))} {refusal.why}. "
+            "Root reads the backup, so every directory on the way to it must "
+            "be root's and writable by no one else, with no link on the way. "
+            f"Nothing was changed. {COPY_BACKUP}"
+        ) from None
+    try:
+        try:
+            fd = store.open_read_at(directory, path.name)
+        except OSError as error:
+            why = UNOPENED.get(error.errno, f"cannot be opened ({error.strerror})")
+            raise Refusal(
+                f"--rollback's backup {said} {why}: it must be a plain file, a "
+                "backup of Sync's database. Nothing was changed."
+            ) from None
+        try:
+            found = store.fstat(fd)
+            header = store.read_open(fd, len(backup.HEADER))
+        finally:
+            store.close(fd)
+    finally:
+        store.close(directory)
+    if found.st_uid != durable.ROOT or found.st_mode & durable.OTHERS_WRITE:
+        raise Refusal(
+            f"--rollback's backup {said} is user {found.st_uid}'s with mode "
+            f"{found.st_mode & 0o7777:04o}: it must be root's and writable by "
+            "no one else, or another account could change it after this "
+            f"check. Nothing was changed. {COPY_BACKUP}"
+        )
+    if header != backup.HEADER:
+        what = "is not an SQLite database" if found.st_size else "is empty"
+        raise Refusal(
+            f"--rollback's backup {said} {what}, so it is no backup of Sync's "
+            "database. Nothing was changed."
+        )
+    return path, found.st_size
+
+
 class Installer(flow.Run):
-    """One installer's run (``flow.Run``): the locks it holds."""
+    """One installer's run (``flow.Run``): the locks it holds, the
+    release it installs, and what its checks found."""
 
     REFUSALS = (Refusal, *flow.Run.REFUSALS)
 
-    def go(self, options):
-        """Take the locks, then (for now) end, nothing changed; later
-        tasks add the checks and the change before that end."""
+    # The release this run installs (``sync-vX.Y.Z``), once ``go`` has
+    # it, and ``--rollback``'s backup once checked: its path and size.
+    target = rollback_backup = None
+
+    def go(self, options, version):
+        """Take the locks and check the host (the module's steps 3 to 7),
+        then (for now) end, nothing changed; later tasks add the rest of
+        the checks and the change before that end."""
+        self.target = f"{state.TAG}{version}"
         self.step = "taking the locks"
         self.held = self.locks.for_installer()
+        self.step = "reading the host's state"
+        installed, record = self.read_state()
+        self.check_one_offs()
+        self.step = "checking the release against the host's"
+        given = options.get("rollback")
+        self.rollback_backup = self.check_change(installed, record, given)
         raise Refusal(NOT_YET)
+
+    def note(self, ending):
+        """The ways out, added to whatever ended the run failing while
+        Sync is held (R-REF-13, B-29): only under the locks (before them
+        another run may be changing the state this reads), and never to
+        a ``state.OwnWays``: a refusal of ``state.json`` or the record
+        itself, lost or damaged, names its own ways, and the note would
+        be built from the very file that is refused. Any other
+        ``state.Refused`` (a directory at the hold's name) gets it."""
+        if not self.held or isinstance(ending, state.OwnWays):
+            return ""
+        return ways_out(self.store, self.target)
+
+    def podman(self):
+        """Whether Podman is installed: anything at its path. Without it
+        (a first install, which installs it later) it has no container
+        or volume to find, so no lookup is run."""
+        return state.present(self.store, paths.PODMAN)
+
+    def look(self, lookup, *arguments):
+        """A lookup of Podman's, unheld, before any change (``oneoff``'s,
+        given a run): one whose answer is not a documented one refuses,
+        saying what Podman said, and that nothing was changed (R-REF-10,
+        R-REF-12)."""
+        try:
+            return lookup(self.plain_run, *arguments)
+        except oneoff.OneOffError as error:
+            raise Refusal(f"{error} Nothing was changed.") from None
+
+    def read_state(self):
+        """``state.json``'s fields (None on a host with no installation)
+        and the unfinished change's record (None if there is none), each
+        refused if damaged (R-REF-1, R-REF-3).
+
+        With ``state.json`` missing, and only then, the installer's own
+        marks of an installation count (R-REF-2): Sync's units
+        (B-7), and its data volume, by its directory where Podman keeps
+        volumes and, when Podman is installed, by ``podman volume
+        exists``, either one counting (B-5: the directory is there before
+        Podman is and on a host whose Podman was removed; Podman's answer
+        covers storage kept elsewhere). Podman is asked only when
+        nothing else has settled it: not when a mark that is a path, or a
+        damaged record, already refuses the run (R-REF-2's words, never
+        a failed lookup's), and not beside a first install's record
+        while Sync is held, where ``state.installed_state`` counts no
+        mark (B-6). Beside one not held it is asked, as with no record:
+        a volume there means that first install finished. So a
+        damaged record never asks Podman: if the volume is known only
+        to Podman, the refusal is the damaged record's, and the volume
+        is caught on the next run, once the record is moved aside. The
+        run is refused either way.
+        """
+        store = self.store
+        volume = oneoff.DATA_VOLUME
+        marks = [*state.installed_units(store), paths.VOLUMES_DIR / volume]
+        installed = state.installed_state(store, marks)
+        record = state.read_record(store)
+        # A record here is a first install's: any other was refused.
+        settled = record is not None and state.held(store)
+        asked = installed is None and not settled and self.podman()
+        if asked and self.look(oneoff.volume_exists, volume):
+            # Refused, as any other mark is (R-REF-2).
+            state.installed_state(store, marks, [f"the volume {volume}"])
+        return installed, record
+
+    def check_one_offs(self):
+        """The one-offs' first look (R-LCK-12): refuse while any exists.
+
+        This run holds the deployment lock exclusively, so no host
+        command runs: a one-off found now is one a killed run left, which
+        nothing will remove and which may still write the database or
+        the keyring. Each is named with its removal, by its exact name.
+        The second look, just before the database is first changed, is
+        7.4's.
+        """
+        if not self.podman():
+            return
+        left = self.look(oneoff.listing)
+        if left:
+            listed = ", ".join(output.shown(name) for name in left)
+            removals = "; ".join(
+                f"sudo podman rm --force {output.shown(name)}" for name in left
+            )
+            raise Refusal(
+                f"One-off containers of Sync's still exist ({listed}). No host "
+                "command runs now, so nothing will remove them, and they may "
+                "still be writing the database or the keyring. Nothing was "
+                f"changed. Remove each, then run the installer again: {removals}"
+            )
+
+    def check_change(self, installed, record, rollback):
+        """Refuse unless this release may be installed over what the host
+        holds (R-REF-4, R-REF-5), and return ``--rollback``'s backup,
+        checked (``rollback_file``), or None without ``--rollback``.
+
+        With a change unfinished, the record decides (``unfinished``, or
+        ``rollback_during`` for a ``--rollback``); the run it lets
+        through finishes that change or restores a backup, so the
+        release order is not compared. Otherwise ``state.json``'s release
+        does (``release_order``).
+        """
+        if record is None:
+            release_order(installed, self.target, rollback is not None)
+        elif rollback is None:
+            unfinished(record, self.target)
+        else:
+            rollback_during(record, self.target)
+        if rollback is None:
+            return None
+        return rollback_file(self.store, rollback)
 
     def holder_keeps(self):
         """The locks a held call's holder keeps: the deployment lock alone,

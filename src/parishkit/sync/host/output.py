@@ -38,7 +38,16 @@ SHOWN_LIMIT = 200
 # TOKEN_BYTES): 43 characters of the URL-safe base64 alphabet. Anything of
 # that shape standing on its own is scrubbed, whether or not this run saw
 # it printed; a test ties the shape to the real tokens.
-SETUP_CODE = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
+# A one-off container's name (``oneoff.NAME``'s pattern, which a test
+# holds this to) is never taken for one: with a seven-digit process ID it
+# is 43 such characters too, and a refusal that names a leftover one-off
+# and its removal must name it whole, on the terminal and in the log
+# (R-LCK-12, R-PROC-10). It is no secret, and no setup code has its shape.
+ONE_OFF = r"parishkit-sync-run-[1-9][0-9]*-[0-9a-f]{16}"
+_EDGE = r"(?![A-Za-z0-9_-])"
+SETUP_CODE = re.compile(
+    rf"(?<![A-Za-z0-9_-])(?!{ONE_OFF}{_EDGE})[A-Za-z0-9_-]{{43}}{_EDGE}"
+)
 SCRUBBED = "[setup code removed]"
 
 
