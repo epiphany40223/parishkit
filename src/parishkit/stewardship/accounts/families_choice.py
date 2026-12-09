@@ -469,19 +469,3 @@ def locked_words(values):
         data = source()
         groups = data.groups if data is not None else ()
     return describe(rule, groups)
-
-
-def families_post(rule):
-    """The section's posted fields for a stored rule (the CLI's binding).
-
-    A preset is Basic with that preset; an Advanced rule is Advanced with
-    its three conditions, so the page's own form validates it.
-    """
-    if rule["rule"] in PRESET_LABELS:
-        return {MODE: "basic", PRESET: rule["rule"]}
-    return {
-        MODE: "advanced",
-        REGISTERED: "required" if rule["registered"] else "not_required",
-        GROUPS: [str(group["id"]) for group in rule["family_groups"]],
-        STATUSES: list(rule["member_statuses"]),
-    }

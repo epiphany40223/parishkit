@@ -54,7 +54,7 @@ from parishkit.stewardship.reports.export_models import (
     ExportRequest,
 )
 from parishkit.stewardship.reports.export_services import retry_export
-from parishkit.stewardship.reports.response_dashboard import list_counts, read_metrics
+from parishkit.stewardship.reports.response_dashboard import read_metrics
 from parishkit.stewardship.reports.response_metrics import MODES
 from parishkit.stewardship.source.leases import release_source
 from parishkit.stewardship.source.snapshots import promote_snapshot
@@ -480,8 +480,8 @@ def list_links_open_the_directory(harness, google):
     Each list of Families is a directory link preset in a GET (#933; the
     Response dashboard's Lists of Families panel linked them until #1537),
     for an Administrator and for Staff, and the page it opens counts the
-    Families the funnel's list does (``report responses``' lengths); the
-    data-check link (no length there) lists the two problems. Each page's
+    Families the funnel's list does (``list_counts``); the data-check link
+    (no length there) lists the two problems. Each page's
     data-page-address is its own link. A preset with a value outside its
     vocabulary, repeated, or with search text is still refused; a valid sort
     of a column the link does not show opens the page in name order.
@@ -516,12 +516,36 @@ def list_links_open_the_directory(harness, google):
         assert follow_list_links(browser, harness.campaign.pk) == links
 
 
+# The funnel rows (``response_metrics.FamilyResponse``) each list preset
+# should select, by key: the oracle for the lengths the directory pages
+# show. The data-quality list, chosen by the ParishSoft data rather than by
+# the funnel, has none.
+LIST_SELECTIONS = {
+    "submitted": lambda family: family.submitted_at is not None,
+    "started": lambda family: (
+        family.form_opened_at is not None and family.submitted_at is None
+    ),
+    "not-opened": lambda family: (
+        family.invited_at is not None and family.form_opened_at is None
+    ),
+    "more-than-once": lambda family: family.submissions > 1,
+}
+
+
+def list_counts(families):
+    """How many of ``families`` each funnel-chosen list holds, by key."""
+    return {
+        key: sum(1 for family in families if selects(family))
+        for key, selects in LIST_SELECTIONS.items()
+    }
+
+
 def list_links(campaign_id, mode="production"):
     """Each list's directory link (escaped, as a page draws it) and length.
 
-    The lengths are the funnel lists' of ``mode`` (``list_counts``, as
-    ``report responses`` prints them); the data-quality list has none. No
-    link carries a mode: the site's mode decides (#2324).
+    The lengths are the funnel lists' of ``mode`` (``list_counts``); the
+    data-quality list has none. No link carries a mode: the site's mode
+    decides (#2324).
     """
     directory = reverse("admin:family_directory")
     counts = list_counts(read_metrics(campaign_id, mode).families)

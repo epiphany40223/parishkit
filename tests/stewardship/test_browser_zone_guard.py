@@ -125,8 +125,6 @@ SERVER_INSTANTS = {
     # Export stamps ("Downloaded …") in the zone the reader chose.
     "reports/census_changes.py": "export in the chosen zone",
     "reports/limitations.py": "export in the chosen zone",
-    # The roster export stamp is in the chosen zone.
-    "reports/ministry_roster_views.py": "export in the chosen zone",
     # Pledges' PDF (#1686), in the zone the download names.
     "reports/pledge_review_views.py": "export in the chosen zone",
     # The schedule preview's daylight-saving words name the time a shifted

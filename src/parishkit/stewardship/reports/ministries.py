@@ -252,63 +252,6 @@ def unscoped(principal, message):
     return PermissionError(message)
 
 
-def campaign_ids(principal):
-    """Discover only readable, Ministry-enabled campaign identities in scope.
-
-    Labels remain behind the response guard. This same predicate controls both
-    the default redirect and explicit selection, never the global pointer.
-    The scope is the actor's current one in SQL (stewardship_ministry_scope_v1,
-    as the report itself reads it), narrowed by Python's view of the same actor
-    so that neither can widen the other (#389 L3).
-    """
-    if not can_report(principal):
-        raise PermissionError("Ministry report access is unavailable.")
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """WITH scope AS MATERIALIZED (
-                SELECT coalesce(q.s->'operational'='true'::jsonb,false)
-                        AND %s AS operational,
-                    ARRAY(SELECT m.value::bigint FROM jsonb_array_elements_text(
-                        coalesce(q.s->'ministries','[]'::jsonb)) m(value)
-                        WHERE m.value::bigint=ANY(%s::bigint[])) AS ministries
-                FROM (SELECT stewardship_ministry_scope_v1(%s) AS s) q
-            )
-            SELECT c.id FROM stewardship_campaign c
-            CROSS JOIN scope p
-            JOIN stewardship_campaign_configuration cc
-                ON cc.id=c.active_configuration_id
-            LEFT JOIN stewardship_campaign_credentials k ON k.campaign_id=c.id
-            LEFT JOIN stewardship_source_current sc ON sc.singleton
-            JOIN stewardship_source_snapshot ss ON ss.id=CASE
-                WHEN c.state='archived' THEN k.source_snapshot_id
-                ELSE sc.snapshot_id END
-            WHERE c.state IN ('draft','scheduled','active','closed','archived')
-                AND cc.values->'modules' ? 'ministry'
-                AND ss.state='promoted' AND ss.compacted_at IS NULL
-                AND (p.operational OR EXISTS(SELECT 1
-                    FROM jsonb_array_elements_text(cc.values->'ministry_duids') n
-                    WHERE n::bigint BETWEEN 1 AND 2147483647
-                        AND n::bigint=ANY(p.ministries))
-                    -- A Ministry removed from a live campaign keeps its
-                    -- current (not withdrawn) requests in the report, as the
-                    -- report SQL does (#342), by each request's Ministry in
-                    -- force: the one an Edit carried it into (#2331).
-                    OR EXISTS(SELECT 1 FROM stewardship_submission s
-                    JOIN stewardship_ministry_request r ON r.submission_id=s.id
-                    WHERE s.campaign_id=c.id AND s.mode='live'
-                        AND r.state NOT IN ('cancelled','superseded')
-                        AND coalesce(r.reviewed_ministry_duid,r.ministry_duid)
-                            =ANY(p.ministries)))
-            ORDER BY c.created_at DESC,c.id""",
-            [
-                allows(principal, Capability.MINISTRY_REPORT),
-                sorted(value for value in principal.ministries if value < 2**31),
-                principal.identity,
-            ],
-        )
-        return tuple(row[0] for row in cursor.fetchall())
-
-
 def within_principal(principal, capability, operational, ministries):
     """Cross-check SQL's scope against Python's view of the same actor.
 
