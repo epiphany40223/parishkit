@@ -4,7 +4,8 @@ Each attempt kind against loopback stand-ins (a listener that answers, a
 closed port, a silent UDP port, a fake resolver), the summary's ``closed``
 and exit status, and every refusal of its arguments. The real-Docker
 evidence (the probe from an internal network) is in
-``test_egress_probe_container.py``.
+``test_egress_probe_container.py``; its positive control's tolerance of
+one unanswered public resolver (#2879) is tested here.
 """
 
 import json
@@ -17,6 +18,7 @@ import pytest
 
 from parishkit.stewardship import egress_probe
 from parishkit.stewardship.cli import main
+from tests.stewardship.egress_probe_answers import public_dns_reached
 
 
 def args(**changed):
@@ -66,6 +68,7 @@ def test_a_closed_network_answers_nothing_and_exits_zero(stubbed, capsys):
             ("tcp", "142.250.1.95", 443),
             ("dns", "127.0.0.11"),
             ("dns", "8.8.8.8"),
+            ("dns", "1.1.1.1"),
             ("tcp", "172.29.242.65", 22),
             ("tcp", "172.29.242.65", 443),
             ("udp", "172.29.242.65", 53),
@@ -87,6 +90,7 @@ def test_a_refused_engine_version_is_still_recorded(stubbed, capsys, version):
         ("tcp", "142.250.1.95", 443),
         ("dns", "127.0.0.11"),
         ("dns", "8.8.8.8"),
+        ("dns", "1.1.1.1"),
         ("tcp", "172.29.242.65", 22),
         ("udp", "172.29.242.65", 53),
     ],
@@ -128,7 +132,63 @@ def test_bad_arguments_are_refused_before_any_attempt(stubbed, capsys, changed):
 def test_no_listeners_is_allowed(stubbed, capsys):
     """A host listening on nothing at the gateway still gets the other checks."""
     assert egress_probe.execute(args(listen="")) == 0
-    assert len(stubbed.calls) == 5
+    assert len(stubbed.calls) == 6
+
+
+def dns_result(answers=None):
+    """A probe result: each public resolver's answer from ``answers``.
+
+    A resolver ``answers`` does not name went unanswered.
+    """
+    answers = answers or {}
+    return {
+        "answers": [
+            {
+                "route": "dns",
+                "target": f"{resolver}:53 (direct)",
+                "answer": answers.get(resolver, "unanswered"),
+            }
+            for resolver in egress_probe.PUBLIC_RESOLVERS
+        ]
+    }
+
+
+def no_rerun():
+    """A rerun the control must not need."""
+    raise AssertionError("the probe was run again")
+
+
+@pytest.mark.parametrize("resolver", ["8.8.8.8", "1.1.1.1"])
+def test_one_public_resolver_answering_passes_the_control(resolver):
+    """#2879: one resolver unanswered and the other reached passes, no rerun."""
+    assert public_dns_reached(dns_result({resolver: "reached"}), no_rerun)
+
+
+def test_the_control_retries_once_when_no_public_resolver_answered():
+    """Both unanswered, then one reached on the single rerun: the control passes."""
+    reruns = []
+
+    def rerun():
+        """The second probe run, where one resolver answers."""
+        reruns.append(1)
+        return dns_result({"1.1.1.1": "reached"})
+
+    assert public_dns_reached(dns_result(), rerun)
+    assert reruns == [1]
+
+
+@pytest.mark.parametrize("second", ["unanswered", "refused", "no_route"])
+def test_no_public_resolver_answering_twice_fails_the_control(second):
+    """Both unanswered, and nothing reached on the one rerun: the control fails."""
+    reruns = []
+
+    def rerun():
+        """The second probe run, where no resolver answers either."""
+        reruns.append(1)
+        return dns_result({"8.8.8.8": second, "1.1.1.1": second})
+
+    assert not public_dns_reached(dns_result(), rerun)
+    assert reruns == [1]
 
 
 def test_the_command_line_dispatches_to_the_probe(monkeypatch, capsys):

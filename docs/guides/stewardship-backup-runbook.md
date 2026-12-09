@@ -1024,7 +1024,7 @@ the Engine version into the upgrade log and `stewardship-backup.log`:
   resolved;
 - DNS through Docker's embedded resolver (`127.0.0.11`, answered by
   `dockerd` from the host's own network, where no container firewall rule
-  sees it) and straight to a public resolver;
+  sees it) and straight to each of two public resolvers;
 - the network's gateway, which is the host itself: every port the host
   listens on at a wildcard address or at that gateway (`ss -Htlnu`), by TCP
   and by UDP, and TCP 80 and 443 always. Those are Caddy's published
