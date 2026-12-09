@@ -920,19 +920,17 @@ def test_a_current_member_has_no_badge():
 def test_link_pairs_carry_only_the_link_safe_choices():
     """The view's own address keeps the Stage and closed filters other than
     their defaults and the table's choices; the name search never (R38
-    finding 6), nor the retired submitted dates (#1888)."""
+    finding 6)."""
     from parishkit.stewardship.reports.census_changes import CensusQuery
     from parishkit.stewardship.reports.census_worklist import link_pairs
     from parishkit.stewardship.web.review_worklist import page_address
 
     # The default Stage, To review and Conflict (#2331), is left out.
-    plain = CensusQuery(stage="to_review_conflict", search="Smith", zone="UTC")
+    plain = CensusQuery(stage="to_review_conflict", search="Smith")
     assert page_address("/c", link_pairs(plain)) == "/c"
-    to_review = CensusQuery(stage="to_review", zone="UTC")
+    to_review = CensusQuery(stage="to_review")
     assert page_address("/c", link_pairs(to_review)) == "/c?stage=to_review"
-    chosen = CensusQuery(
-        stage="all", route="automatic", start="2054-10-01", zone="UTC", search="Smith"
-    )
+    chosen = CensusQuery(stage="all", route="automatic", search="Smith")
     assert page_address("/c", link_pairs(chosen, {"sort": "-who"})) == (
         "/c?stage=all&route=automatic&sort=-who"
     )

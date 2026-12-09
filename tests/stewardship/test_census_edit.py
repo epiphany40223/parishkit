@@ -9,14 +9,11 @@ from datetime import date
 
 import pytest
 
-from parishkit.stewardship.reports.census_changes import shape
 from parishkit.stewardship.responses.census_review import (
     InvalidEdit,
     edit_limit,
     edited_value,
 )
-
-from .test_census_changes import row
 
 TODAY = date(2054, 10, 6)
 
@@ -78,51 +75,6 @@ def test_the_limit_is_parishsofts_where_it_is_shorter():
     assert edit_limit("home_phone") == 25
     assert edit_limit("gender") is None and edit_limit("birth_date") is None
     assert edit_limit("prefix") is None
-
-
-def test_rows_offer_edit_value_with_the_value_to_publish():
-    """Open Automatic Member rows only, prefilled with the edit when set,
-    else the Family's answer, in the form the Family form shows it."""
-    phone = {"normalized": "+13175550199", "display": "(317) 555-0199"}
-    plain = shape(row(submitted_value=phone))
-    assert plain["edit"] == {
-        "value": "(317) 555-0199",
-        "type": "text",
-        "choices": (),
-        "maxlength": 25,
-        "edited": False,
-    }
-    edited = shape(
-        row(
-            submitted_value=phone,
-            admin_value_set=True,
-            admin_value={"normalized": "+13175550100", "display": "(317) 555-0100"},
-        )
-    )
-    assert edited["edited"] == "(317) 555-0100"
-    assert edited["family_answer"] == "(317) 555-0199"
-    assert edited["edit"]["value"] == "(317) 555-0100" and edited["edit"]["edited"]
-    born = shape(
-        row(
-            field="birth_date", submitted_value="2000-01-02", current_value="2000-01-01"
-        )
-    )
-    assert born["edit"]["type"] == "date" and born["edit"]["maxlength"] is None
-    assert shape(row(field="gender"))["edit"]["choices"] == (
-        "Male",
-        "Female",
-        "Unspecified",
-    )
-    for values in (
-        {"execution": "queued", "decision": "approved"},
-        {"execution": "published", "decision": "approved"},
-        {"handling": "manual", "field": "suffix"},
-        {"entity_kind": "family", "field": "home_address"},
-    ):
-        assert shape(row(**values))["edit"] is None, values
-    # A Conflict and an ignored change may still be edited.
-    assert shape(row(execution="conflict"))["edit"] is not None
-    assert shape(row(decision="ignored"))["edit"] is not None
 
 
 def test_an_edited_address_past_the_guards_size_is_refused():

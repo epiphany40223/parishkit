@@ -540,8 +540,8 @@ def export_file_name(fmt, now):
 def export_body(campaign_id, result, fmt, zone):
     """The filtered list as the chosen file's bytes, times in ``zone``.
 
-    The page's download and ``pk-admin export census`` (#463) both render
-    through here, so their CSV, XLSX and PDF cannot drift. The PDF's page
+    The page's download renders its CSV, XLSX and PDF here alone, so the
+    three cannot drift. The PDF's page
     frame and the XLSX's "Report information" sheet (#926) also name the
     parish, campaign and download time; the PDF dates itself in the
     parish's date format, lent explicitly so the file never depends on the

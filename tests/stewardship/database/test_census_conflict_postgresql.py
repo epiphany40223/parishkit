@@ -3,11 +3,13 @@
 Migration 0108 (``schema/migrations/0108_conflict_resolution.sql``) lets a
 review row accept ParishSoft's current value as the base publication merges
 against ("Use the Family's value anyway", ADM-09.03), approving the change
-and moving it from conflict to pending. These tests run the service and the
-SQL guards as installed, the planner against the accepted base,
-reconciliation and a Family resubmission once the base is stale or belongs
-to an earlier row, the worklist over HTTP, and the file's own DO block
-against the bodies it replaces.
+and moving it from conflict to pending. The worklist's Accept (and Edit) on
+a Conflict records it (``decide_census_changes``); the per-change service
+the retired ``pk-admin census resolve-conflict`` used went with it (#2780).
+These tests run the worklist's service and the SQL guards as installed, the
+planner against the accepted base, reconciliation and a Family resubmission
+once the base is stale or belongs to an earlier row, the worklist over HTTP,
+and the file's own DO block against the bodies it replaces.
 """
 
 import json
@@ -21,17 +23,13 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.accepted_base import with_accepted_base
-from parishkit.stewardship.responses.census_review import (
-    KeyRebound,
-    resolve_census_conflict,
-)
+from parishkit.stewardship.responses.census_review import BulkStale, KeyRebound
 from parishkit.stewardship.responses.models import ProposalReview, ProposedChange
 from parishkit.stewardship.responses.publication import (
     MEMBER_CONTACT_FIELDS,
     Outcome,
     plan_entity,
 )
-from parishkit.stewardship.storage import StaleRecordError
 
 from .test_background_grants_postgresql import task_login
 from .test_census_bulk_review_postgresql import bulk
@@ -62,16 +60,11 @@ def conflicted(row, value="Parish value"):
 
 
 def resolve(harness, actor, proposal, *, version=None, key=None, note=""):
-    """Use the Family's value anyway through the service on the web login."""
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        return resolve_census_conflict(
-            harness.service.store,
-            actor,
-            proposal.pk,
-            expected_version=proposal.version if version is None else version,
-            request_key=key or uuid4(),
-            note=note,
-        )
+    """Use the Family's value anyway: the worklist's Accept on a Conflict,
+    through its service on the web login. Returns the review row."""
+    return review(
+        harness, actor, proposal, "approved", version=version, key=key, note=note
+    )
 
 
 def annotated(row):
@@ -151,6 +144,9 @@ def test_the_planner_merges_against_the_accepted_value(response_service):
     assert outcome(row, "Someone else")[0] is Outcome.CONFLICT
     assert outcome(row, "Requested")[0] is Outcome.ALREADY_IN_PARISHSOFT
     assert outcome(fresh(name), "Parish value")[0] is Outcome.CONFLICT
+    # Back to review returns it to Conflict; Edit there resolves it again
+    # with the reviewer's value.
+    review(harness, admin, fresh(name), "unreviewed")
     edit(harness, admin, fresh(name), "Corrected")
     written, payload = outcome(annotated(name), "Parish value")
     assert written is Outcome.WRITE and payload == {"firstName": "Corrected"}
@@ -185,10 +181,9 @@ def test_a_resolved_conflict_is_planned_confirmed_and_published(world):  # noqa:
 @pytest.mark.parametrize("in_bulk", [False, True])
 def test_undoing_a_resolution_brings_the_conflict_back(response_service, undo, in_bulk):
     """Back to To review or Ignore (one by one or in bulk) on a resolved
-    change puts it back to Conflict and ends the accepted base: neither a
-    plain nor a bulk Approve can then approve it, so nothing publishes over
-    ParishSoft's value, and Use the Family's value anyway can be chosen
-    again, which makes the base count once more."""
+    change puts it back to Conflict and ends the accepted base, so nothing
+    publishes over ParishSoft's value, and Accept (Use the Family's value
+    anyway) can be chosen again, which makes the base count once more."""
     harness, admin, _, _, name = prepared(response_service)
     resolve(harness, admin, conflicted(name))
     resolved = fresh(name)
@@ -203,10 +198,6 @@ def test_undoing_a_resolution_brings_the_conflict_back(response_service, undo, i
         review(harness, admin, undone, "unreviewed", note="Decide again")
         undone = fresh(name)
         assert undone.execution == "conflict"
-    with pytest.raises(ValueError):
-        review(harness, admin, undone, "approved")
-    with pytest.raises(ValueError):
-        bulk(harness, admin, [undone], "approved")
     # Even if it were approved, the planner would see a conflict: the row is
     # in conflict and the undone base no longer counts.
     forged = annotated(undone)
@@ -218,15 +209,6 @@ def test_undoing_a_resolution_brings_the_conflict_back(response_service, undo, i
     assert again.accepted_base and annotated(name).conflict_accepted
     assert (fresh(name).execution, fresh(name).decision) == ("pending", "approved")
     assert outcome(annotated(name), "Parish value")[0] is Outcome.WRITE
-
-
-def test_an_edit_after_a_resolution_keeps_it(response_service):
-    """Edit value keeps the decision, so it keeps the accepted base."""
-    harness, admin, _, _, name = prepared(response_service)
-    resolve(harness, admin, conflicted(name))
-    edit(harness, admin, fresh(name), "Corrected")
-    edited = annotated(name)
-    assert edited.conflict_accepted and edited.execution == "pending"
 
 
 def test_sql_refuses_an_undo_that_leaves_the_change_pending(response_service):
@@ -257,12 +239,11 @@ def test_sql_refuses_an_undo_that_leaves_the_change_pending(response_service):
 
 
 def test_an_edited_value_can_be_used_anyway(response_service):
-    """A Conflict carrying an edit may be resolved; the edit stays."""
+    """Edit on a Conflict resolves it with the reviewer's value, which stays."""
     harness, admin, _, _, name = prepared(response_service)
-    name = conflicted(name)
-    edit(harness, admin, name, "Corrected")
-    resolve(harness, admin, fresh(name))
+    edit(harness, admin, conflicted(name), "Corrected")
     resolved = fresh(name)
+    assert annotated(name).conflict_accepted
     assert (resolved.execution, resolved.decision, resolved.admin_value) == (
         "pending",
         "approved",
@@ -273,17 +254,15 @@ def test_an_edited_value_can_be_used_anyway(response_service):
 def test_only_a_reviewers_conflict_with_a_known_value_is_resolved(
     response_service,
 ):
-    """A Ministry leader never resolves; a stale version, a change not in
-    conflict, a queued one and a conflict whose ParishSoft value is unknown
-    are refused, and nothing is recorded. Staff resolve as an Administrator
-    does, a By hand change too (#1683): it is then To enter by hand."""
+    """A Ministry leader never resolves; a stale version, a queued change and
+    a conflict whose ParishSoft value is unknown are refused, and nothing is
+    recorded. Staff resolve as an Administrator does, a By hand change too
+    (#1683): it is then To enter by hand."""
     harness, admin, staff, home, name = prepared(response_service)
-    with pytest.raises(ValueError):
-        resolve(harness, admin, name)  # pending, not a conflict
     name = conflicted(name)
     with pytest.raises(PermissionError):
         resolve(harness, leader(harness, admin), name)
-    with pytest.raises(StaleRecordError):
+    with pytest.raises(BulkStale):
         resolve(harness, admin, name, version=name.version + 1)
     for statement in (
         "UPDATE stewardship_proposed_change SET execution='queued' WHERE id=%s",

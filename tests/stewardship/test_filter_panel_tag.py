@@ -57,10 +57,9 @@ def test_count_reads_each_report_query_s_own_defaults():
 def test_applied_filters_is_also_the_template_filter():
     """Census changes' empty table and its panel count the same filters (#227).
 
-    "Work to do" is the page's normal list, and the browser zone is not a
-    filter, so neither counts.
+    "Work to do" is the page's normal list, so it does not count.
     """
-    assert applied_filters(CensusQuery(zone="America/Detroit")) == 0
+    assert applied_filters(CensusQuery()) == 0
     assert applied_filters(CensusQuery(status="all")) == 1
     assert applied_filters(CensusQuery(status="all", history="yes")) == 2
     assert (

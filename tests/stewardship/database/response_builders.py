@@ -178,3 +178,42 @@ def earlier_rule(monkeypatch):
     from parishkit.stewardship.responses import baselines
 
     monkeypatch.setattr(baselines, "_shown", lambda *args: (False, None))
+
+
+def follow_up(store, actor, item, *, needed=True, done=False, note=""):
+    """Bring an Additional information request to the follow-up flags given,
+    as the worklist's decisions do (``decide_information``).
+
+    From To review: Accept for follow-up needed, then Handled for done, or
+    Ignore for neither; from To handle, Handled alone. The caller holds the
+    web login. ``note`` goes on the last decision; returns its revision (None
+    when nothing was left to decide).
+    """
+    from parishkit.stewardship.pipeline import Action, Stage
+    from parishkit.stewardship.responses.information import (
+        decide_information,
+        information_stage,
+        latest_revision,
+    )
+
+    item.refresh_from_db()
+    stage = information_stage(item, latest_revision(item.pk)).stage
+    steps = []
+    if stage is Stage.TO_REVIEW:
+        steps.append(Action.ACCEPT if needed else Action.IGNORE)
+    if done:
+        steps.append(Action.HANDLED)
+    campaign = item.submission.campaign_id
+    revision = None
+    for number, action in enumerate(steps, 1):
+        [revision] = decide_information(
+            store,
+            actor,
+            campaign,
+            action,
+            {item.pk: item.version},
+            note=note if number == len(steps) else "",
+            request_key=uuid4(),
+        )
+        item.refresh_from_db()
+    return revision

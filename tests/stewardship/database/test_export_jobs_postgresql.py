@@ -1,5 +1,6 @@
 """Requester scope, pinned input and actual compiled export-worker integration."""
 
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -70,6 +71,24 @@ def request_export(scenario, **options):
     return create_export(store, principal.pk, **(values | options))
 
 
+def retained_png_request(scenario):
+    """A participation export requested as the PNG chart before #2780.
+
+    Nothing requests a PNG now (``create_export`` refuses it), but a request
+    made before then is retained, and still renders and downloads. This
+    makes one through the real allocation (task, pin, Summary snapshot,
+    audit), storing the ``png`` the retired ``pk-admin export create`` did.
+    """
+    original = ExportRequest.objects.create
+
+    def as_png(**fields):
+        """Insert the request as the PNG chart the old request named."""
+        return original(**(fields | {"format": "png"}))
+
+    with patch.object(ExportRequest.objects, "create", as_png):
+        return request_export(scenario)
+
+
 def run_export(scenario, request):
     """Exercise real dispatch ownership, lifetime and compiled renderer."""
     store, _, _, root = scenario
@@ -112,6 +131,8 @@ def test_missing_pin_rolls_back_request_and_task(scenario, monkeypatch):
     "options",
     [
         {"format": "html"},
+        # The PNG chart alone went with the retired export create (#2780).
+        {"format": "png"},
         {"format": ["csv"]},
         {"browser_timezone": "private-invalid-zone"},
         {"request_key": "not-a-uuid"},
@@ -124,13 +145,20 @@ def test_closed_request_contract_precedes_allocation(scenario, options):
     assert not ExportRequest.objects.exists()
 
 
-@pytest.mark.parametrize("format", ["csv", "png", "pdf"])
+@pytest.mark.parametrize("format", ["csv", "xlsx", "pdf", "png"])
 def test_real_worker_publishes_complete_artifact_then_one_use_download(
     scenario, format
 ):
-    """All formats follow the same authorized claim/query/publication path."""
+    """All formats follow the same authorized claim/query/publication path.
+
+    The PNG chart is a retained request's (#2780): nothing requests one now.
+    """
     store, principal, facts, root = scenario
-    request = request_export(scenario, format=format)
+    if format == "png":
+        request = retained_png_request(scenario)
+        assert request.format == "png"
+    else:
+        request = request_export(scenario, format=format)
     assert run_export(scenario, request)
     publication = ExportPublication.objects.get(request=request)
     assert publication.row_count == facts.expected_count
@@ -143,7 +171,12 @@ def test_real_worker_publishes_complete_artifact_then_one_use_download(
     ) as stream:
         value = stream.read()
     assert value.startswith(
-        {"csv": b"Report,", "png": b"\x89PNG", "pdf": b"%PDF"}[format]
+        {
+            "csv": b"Report,",
+            "xlsx": b"PK\x03\x04",
+            "pdf": b"%PDF",
+            "png": b"\x89PNG",
+        }[format]
     )
     if format == "csv":
         # The header block names the population the request pinned (R59 on

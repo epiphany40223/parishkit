@@ -471,10 +471,9 @@ PDF puts the chart between the two tables ([file design](#file-design)). An unav
 the CSV and the word "Unavailable" in the XLSX and PDF, never zero. No
 format carries the campaign or fact-generation UUIDs, source generation
 numbers or the submission cutoff
-([#966](https://github.com/epiphany40223/parishkit/issues/966)); the PNG,
-which only a deprecated command still offers
-([command only (#2780)](../admin-automation/spec.md#generic-interface)),
-is the chart alone.
+([#966](https://github.com/epiphany40223/parishkit/issues/966)). The PNG
+chart alone, which only the retired `export create` offered, is gone with
+it (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)); a PNG export requested before then still renders as before.
 
 The Summary is frozen when the export is requested: the request's own
 transaction reads the statistics and the funnel as the page does (the
@@ -490,9 +489,8 @@ every Population figure unknown and the page's reason, never zero.
 The database admits a capture only for a new participation
 request in the same transaction, from the web, by its requester, and
 requires one on every participation request but a latest-data export's
-handoff, which only a deprecated command makes
-([command only (#2780)](../admin-automation/spec.md#generic-interface)),
-whose files hold the Daily
+handoff (no new latest-data export can be requested since the retired
+`export exact create` (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780))), whose files hold the Daily
 participation section only, as do requests made before this release. The
 capture is cleared when its export ends, like every export's
 ([point-in-time exports](../operations/spec.md#point-in-time-exports)).
@@ -810,8 +808,8 @@ tile keeps one height when the choice changes
 deliverable email counts are not on the page: the Summary's
 [Families by stage](#funnel-stages) row shows the responses, so the
 "Responses and email reach" chart that drew those three counts was removed
-as redundant (Administrator, 2026-10-18); a deprecated command still
-reports all three ([command only (#2780)](../admin-automation/spec.md#generic-interface)). Without an observation every tile reads "—", with a
+as redundant (Administrator, 2026-10-18), and the retired `report
+participation` that still reported them is gone (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Without an observation every tile reads "—", with a
 toggletip saying no ParishSoft data has been loaded yet. A pledge total that
 cannot be added up reads "—" the same way, with the reason for its cause:
 no giving definition for the campaign, an answer whose amount is not known
@@ -861,7 +859,7 @@ cannot drift apart. The
 (no funnel chart is drawn anywhere, neither on the page nor in report
 emails; the daily report dropped its chart in
 [#1370](https://github.com/epiphany40223/parishkit/issues/1370)),
-a deprecated command reports the activity series ([command only (#2780)](../admin-automation/spec.md#generic-interface)), and the
+and the
 directory's [Response filters](#response-filters) list the Families behind
 the counts; the
 [Timeline](#timeline) shows what happened with one Family; and
@@ -960,8 +958,8 @@ is cancelled mid-cleanup, a new epoch can reuse the previous epoch's Testing
 occurrences, so its emails count as invited without appearing in a marker. Interactive and emailed renderings of the series use this
 one result. No Admin page draws it since
 [#1537](https://github.com/epiphany40223/parishkit/issues/1537), which
-retired the activity chart; a deprecated command reports its buckets and
-send markers ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
+retired the activity chart; the retired `report responses`, which reported
+its buckets and send markers, is gone (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 ### Response dashboard
 
@@ -1012,13 +1010,12 @@ heading, and the page sends `Cache-Control: no-store`. Top to bottom:
      can follow its link without a delivered invitation) fills its bar.
      Until an invitation has been delivered the tiles leave out their shares
      and bars and the panel says so in one sentence. The three figures
-     reported beside the funnel are not shown ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
+     reported beside the funnel are not shown.
 
    The page draws no funnel chart and no "Responses and email reach" chart:
    the Families by stage tiles give the funnel's counts and shares and draw
    its bars, and the responses that chart drew are the Submitted tile, so
-   both were removed as redundant (the email reach counts are
-   [command only (#2780)](../admin-automation/spec.md#generic-interface)). The emailed reports have drawn no
+   both were removed as redundant. The emailed reports have drawn no
    funnel chart since
    [#1370](https://github.com/epiphany40223/parishkit/issues/1370), so no
    funnel chart remains anywhere; the Administrator can ask for one back.
@@ -1040,15 +1037,14 @@ heading, and the page sends `Cache-Control: no-store`. Top to bottom:
    been calculated, or other campaign work holds new exports, the buttons are
    shown unavailable with the sentence that says why
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)). The
-   latest-data export is requested only by a deprecated command
-   ([command only (#2780)](../admin-automation/spec.md#generic-interface)); the page no longer offers it.
+   page no longer offers the latest-data export, and no command requests one
+   (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 The page shows counts only, never a Family's name or identifier; the
 directory's [Response filters](#response-filters) list the Families behind
 each count. The Lists of Families panel and the activity chart that the
 earlier Response dashboard showed are gone
-([#1537](https://github.com/epiphany40223/parishkit/issues/1537)); the lists'
-lengths and the activity series are [command only (#2780)](../admin-automation/spec.md#generic-interface).
+([#1537](https://github.com/epiphany40223/parishkit/issues/1537)).
 
 The URL carries only closed choices and the browser's zone. Which
 responses are shown follows the site's mode, never the page
@@ -1076,8 +1072,6 @@ nothing to show; its next view shows the live responses. A
 report emails among them), is refused (400) like any unknown parameter,
 as on the [Timeline](#timeline), with no alias
 ([#864](https://github.com/epiphany40223/parishkit/issues/864)).
-The deprecated `report responses --mode` keeps its Production or Testing
-choice ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
 `scope` is the Families counted choice (`current`, the default, or
 `historical`); `page`, `sort` and `size` are the daily table's; `timezone` is
 the browser's ([participation graph](#participation-graph)). The removed
@@ -1940,8 +1934,9 @@ resolution" report detail left with the digest
 Timeline and the request's history keep the record, and the request page
 no longer names the digest's correction workflow.
 
-The selection itself keeps its submitted-date filters (from, through), which
-only a deprecated command still takes ([command only (#2780)](../admin-automation/spec.md#generic-interface)):
+The selection itself keeps its submitted-date filters (from, through), for
+the exports that captured them; no page or command takes them since the
+retired `export information` and `report information` (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)). They are
 whole days in the given zone, as the
 [Logs screen's date filters](../admin-portal/spec.md#logs) are in the
 browser's, and a date without a known zone is refused, never read in another
@@ -2448,8 +2443,8 @@ removed later, #1676 and
 [#2394](#follow-up-packet-removed)). Rejected: keeping
 two pages with links only (step 1 did that, and two pages still listed the
 same requests), making the summary the base, and a separate leader portal
-(rejected in #533). The host `report ministry` command is unchanged
-(deprecated since #2777).
+(rejected in #533). The host `report ministry` command is retired with no
+replacement (Administrator, 2026-12-07; #2780).
 
 **The review worklist** ([#1684](https://github.com/epiphany40223/parishkit/issues/1684)).
 Ministry requests is the Ministry stream's
@@ -2635,12 +2630,12 @@ migration and #1718 counted and listed an edited request under both
 Ministries.
 The Leaders column added migration 0169 (above). The page's view audit is
 the queue's `ministry_followup_viewed`; it no longer records
-`ministry_report_viewed`, which the host `report ministry` command still
-records.
+`ministry_report_viewed`, which only the retired host `report ministry`
+recorded (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)); older events keep their description.
 
-One Ministry's join or leave list, which only the deprecated host `export
-ministry` command still writes
-([command only (#2780)](../admin-automation/spec.md#generic-interface)), follows the Admin table
+One Ministry's join or leave list, which only the retired host `export
+ministry` wrote (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)) and which an export requested before then still
+renders, follows the Admin table
 [column order](../admin-portal/spec.md#table-column-order), leading with the
 Member: a list's Member DUID has its
 own column next to the Member's name, and a Member added on the form, who has
@@ -2690,9 +2685,9 @@ render; see
 `/admin/reports/ministries/exports/`) answer 404, with no redirect
 ([legacy URLs](../ui-conventions/spec.md#addresses-and-legacy-urls)). Export
 files made from the lists before then stay downloadable for the rest of
-their [download window](../operations/spec.md#point-in-time-exports), and the
-deprecated host `export ministry` command still writes one Ministry's
-join or leave list (command only, #2780).
+their [download window](../operations/spec.md#point-in-time-exports). The
+host `export ministry` command, which wrote one Ministry's join or leave
+list, is retired with no replacement (Administrator, 2026-12-07; #2780).
 
 Neither list nor its export shows a resolved request's **Entered in
 ParishSoft** tick; it is read and set on
@@ -3058,8 +3053,8 @@ table choices, so a reload draws the same view; the name search stays in
 POST bodies, so a reload clears only it, and a link carrying a search is
 refused (R38). The removed Submitted from and Through filter's `start`,
 `end` and `zone`, in a link or a form (a page drawn before #1888), are
-ignored, never refused; the deprecated `report census` and `export
-census` keep their own `--start`, `--end` and `--zone` ([command only (#2780)](../admin-automation/spec.md#generic-interface)).
+ignored, never refused; the retired `report census` and `export census`,
+which kept them, are gone (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)).
 
 The filtered list downloads, from the pane below the table, as CSV, XLSX or
 PDF, every format with the page's values

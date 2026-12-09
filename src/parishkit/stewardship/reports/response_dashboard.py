@@ -1,4 +1,4 @@
-"""The response funnel read of the Response dashboard and ``report responses``.
+"""The response funnel read of the Response dashboard.
 
 The Response dashboard (``reports/responses/``, ``workspace_views.dashboard``,
 #1537) shows the response funnel (``response_metrics``) as it stands at the
@@ -7,19 +7,14 @@ stat tile per stage with its share of Invited. The tiles give every count,
 share and bar, so the page draws no funnel chart; nor does the emailed
 daily report (#1370), so no funnel chart is drawn anywhere. The page reads
 the metrics once; the tiles are a pure function of that one result.
-``report responses`` (the command line) reads the same metrics, with the
-activity buckets at a grain and each list's length, which the page no
-longer shows.
 
 Whose responses the page shows follows the site's mode (#2324,
 ``shown_mode``): for an Administrator in Testing mode, the campaign's active
 rehearsal epoch; Production otherwise, and always for every other reader
-(#477). The page has no choice of its own, and only the command line still
-takes ``--mode`` (Administrators only for Testing). The
-page counts the funnel over its Families counted population
-(``scoped_metrics``). The funnel holds counts only, never a Family's name
-or identifier; the directory's Response filters list the Families behind
-them (#933).
+(#477). The page has no choice of its own. The page counts the funnel over
+its Families counted population (``scoped_metrics``). The funnel holds
+counts only, never a Family's name or identifier; the directory's Response
+filters list the Families behind them (#933).
 """
 
 from collections.abc import Callable
@@ -60,7 +55,7 @@ AUTO = "auto"
 
 @dataclass(frozen=True)
 class FamilyList:
-    """One list of Families behind a funnel count (``report responses``).
+    """One list of Families behind a funnel count.
 
     ``selects`` picks the funnel rows (``response_metrics.FamilyResponse``)
     the list holds, so its length equals the figure it sits behind; None
@@ -74,8 +69,7 @@ class FamilyList:
     selects: Callable | None = None
 
 
-# The lists behind the counts. Their keys name the ``lists`` counts of
-# ``pk-admin report responses``.
+# The lists behind the counts, by key; ``list_counts`` gives their lengths.
 LISTS = {
     "submitted": FamilyList(
         gettext_lazy("Families that submitted"),
@@ -108,7 +102,7 @@ LISTS = {
 
 @dataclass(frozen=True)
 class DashboardQuery:
-    """``report responses``' options: the system mode and the activity grain.
+    """The funnel read's options: the system mode and the activity grain.
 
     Both are closed vocabularies. ``grain`` is ``auto`` unless the reader
     chose one. The Response dashboard page's own options are its

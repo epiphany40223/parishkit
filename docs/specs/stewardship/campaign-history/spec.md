@@ -1205,9 +1205,9 @@ command line prints, so the
 [small-count protection](#pledge-distribution) and the
 [personal data rule](../admin-automation/spec.md#personal-data-on-the-command-line)
 hold there too. #2780 retired `pk-admin history preview`, `confirm` and
-`remove`, `report comparison`, `export comparison` and `export archive`;
-`history list`'s file names and checksums, which no page shows, are
-[command only (#2780)](../admin-automation/spec.md#generic-interface). The
+`remove`, `report comparison`, `export comparison` and `export archive`,
+and `history list`, whose file names and checksums no page shows, is gone
+too (Administrator, 2026-12-07; [#2780](https://github.com/epiphany40223/parishkit/issues/2780)). The
 archive's Download is a privileged action, so its `post` needs `--yes` and
 records the automation session's fresh-gate event, and each imported
 year's row has a Remove form of its own (`past-campaign-remove-YEAR:VERSION`),
@@ -1439,8 +1439,9 @@ linked to #1018 (slice 7 completed part (b)).
    cell carries the count's provenance in a toggletip. The page lists no
    file checksums or removed imports
    ([no Technical details panes](../ui-conventions/spec.md#no-technical-details-panes));
-   `pk-admin history list` prints every import, removed ones included,
-   with its file name and SHA-256 (command only, #2780). Review is unavailable, with the reason and a link to Campaign
+   `pk-admin history list`, which printed every import's file name and
+   SHA-256, is retired with no replacement (#2780; Administrator,
+   2026-12-07). Review is unavailable, with the reason and a link to Campaign
    settings, while the current campaign's year cannot be resolved.
 5. **Charts and day control.** The three day-by-day charts, the final-results
    bars, the pledge-distribution stacked bars and Compare on day.

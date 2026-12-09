@@ -28,10 +28,9 @@ REPORTS = FAMILY_CODE_REPORTS
 def admit_directory(store, user_id, campaign_id, *, mode="production"):
     """The directory export's admission: the codes capability and campaign gates.
 
-    The service's own check, inside its export lock; the command line's
-    repeat of a bound request key runs it too (``admin_family_exports``).
-    ``mode`` is the selection's: Testing rehearsal responses are for
-    Administrators only, as on the page (#933).
+    The service's own check, inside its export lock. ``mode`` is the
+    selection's: Testing rehearsal responses are for Administrators only, as
+    on the page (#933).
     """
     principal = authorize(store, user_id)
     if not allows(principal, Capability.FAMILY_CODES):

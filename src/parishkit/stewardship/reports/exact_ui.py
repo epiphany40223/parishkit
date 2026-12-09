@@ -1,8 +1,9 @@
 """Native requester controls over immutable queued participation calculations.
 
-A latest-data export is requested with ``export exact create`` (the command
-line); the Response dashboard's page offers only the export of the chart
-shown (#1537). Its status page and actions stay here.
+Nothing requests a latest-data export now (#2780 retired the command line
+that did); the Response dashboard's page offers only the export of the
+chart shown (#1537). A retained request's status page and actions stay
+here.
 """
 
 from uuid import UUID, uuid4

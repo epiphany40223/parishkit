@@ -2,8 +2,9 @@
 
 Bulk review adds no schema: each change is reviewed exactly as one is, so
 0096's guard and effect triggers check every review row on its own. These
-tests run the service on the restricted web login and the worklist's bulk
-dialog post over HTTP.
+tests run the worklist's bulk decisions through its service
+(``decide_census_changes``) on the restricted web login; the bulk review
+service the retired ``pk-admin census review`` used went with it (#2780).
 """
 
 from uuid import uuid4
@@ -16,7 +17,7 @@ from parishkit.stewardship.responses.census_review import (
     MAX_BULK,
     BulkStale,
     bulk_key_for,
-    review_census_changes,
+    decide_census_changes,
 )
 from parishkit.stewardship.responses.models import ProposalReview, ProposedChange
 
@@ -26,7 +27,7 @@ from .campaign_builders import change
 from .response_builders import activate_response_service
 from .test_background_grants_postgresql import task_login
 from .test_census_resolution_postgresql import leader
-from .test_census_review_postgresql import fresh, review
+from .test_census_review_postgresql import ACTIONS, fresh, review
 from .test_ministry_responses_postgresql import respond, start
 from .test_policy_postgresql import user
 from .test_publication_plans_postgresql import owner
@@ -70,15 +71,17 @@ def prepared(harness):
 
 
 def bulk(harness, actor, proposals, decision, *, key=None, note="", versions=None):
-    """Review ``proposals`` at once through the service on the web login."""
+    """Record ``decision`` on ``proposals`` at once, as the worklist's bulk
+    bar does, through its service on the web login."""
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        return review_census_changes(
+        return decide_census_changes(
             harness.service.store,
             actor,
+            ACTIONS[decision],
             versions or {row.pk: row.version for row in proposals},
-            decision=decision,
             note=note,
-            bulk_key=key or uuid4(),
+            request_key=key or uuid4(),
+            bulk=True,
         )
 
 

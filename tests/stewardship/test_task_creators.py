@@ -151,10 +151,11 @@ SITES = {
     "reports/directory_exports.py::create_directory_export": site(
         "report_export", WEB, {"reports/directory_export_views.py"}
     ),
-    # The Response dashboard requests no latest-data export (#1537): only
-    # the command line does.
+    # Nothing requests a latest-data export any more: the Response
+    # dashboard stopped (#1537) and #2780 retired export exact create. A
+    # retained request keeps its page (retry below).
     "reports/exact_services.py::create_exact_export": site(
-        "report_exact_export", WEB, {"admin_exact_exports.py"}
+        "report_exact_export", WEB, set()
     ),
     "reports/exact_services.py::retry_exact_export": site(
         "report_exact_export",
@@ -167,7 +168,7 @@ SITES = {
     "reports/export_services.py::create_export": site(
         "report_export",
         WEB,
-        {"admin_exports.py", "reports/export_ui.py"},
+        {"reports/export_ui.py"},
     ),
     "reports/export_services.py::retry_export": site(
         "report_export",
@@ -194,15 +195,12 @@ SITES = {
     "reports/information_exports.py::create_information_export": site(
         "report_export",
         WEB,
-        {
-            "admin_family_exports.py",
-            "reports/information_export_views.py",
-        },
+        {"reports/information_export_views.py"},
     ),
+    # One Ministry's join or leave list: only the retired export ministry
+    # requested it (#2780); a retained one still renders.
     "reports/ministry_exports.py::create_ministry_export": site(
-        "report_export",
-        WEB,
-        {"admin_family_exports.py"},
+        "report_export", WEB, set()
     ),
     "reports/timeline_exports.py::create_timeline_export": site(
         # The Timeline page's export form (ADM-11 PR 8g).

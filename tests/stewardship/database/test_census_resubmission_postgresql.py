@@ -6,8 +6,6 @@ setting is off") compares each census item with the Family's previous
 answer. These tests pin the census cases the rule names.
 """
 
-from uuid import uuid4
-
 import pytest
 from django.db import IntegrityError, transaction
 
@@ -16,12 +14,11 @@ from parishkit.stewardship.pipeline import Decision
 from parishkit.stewardship.reports.census_changes import REOPENED, census_rows
 from parishkit.stewardship.reports.census_worklist import worklist_rows
 from parishkit.stewardship.responses import effective
-from parishkit.stewardship.responses.census_review import resolve_census_conflict
 from parishkit.stewardship.responses.models import ProposedChange
 
 from .test_background_grants_postgresql import task_login
 from .test_census_conflict_postgresql import conflicted
-from .test_census_pipeline_review_postgresql import mark, prepared
+from .test_census_pipeline_review_postgresql import decide, mark, prepared
 from .test_census_review_postgresql import fresh
 from .test_ministry_responses_postgresql import respond, revisit
 from .test_publication_plans_postgresql import owner
@@ -133,15 +130,7 @@ def test_an_answer_over_an_accepted_base_comes_back_as_a_conflict(response_servi
     rather than reopening it silently (#1683)."""
     harness, admin, _, rows = prepared(response_service)
     name = conflicted(rows["first_name"])
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        resolve_census_conflict(
-            harness.service.store,
-            admin,
-            name.pk,
-            expected_version=name.version,
-            request_key=uuid4(),
-            note="",
-        )
+    decide(harness, admin, [name], "accept")
     assert (fresh(name).decision, fresh(name).execution) == ("approved", "pending")
     again(harness)
     earlier, successor = rows_for("first_name")

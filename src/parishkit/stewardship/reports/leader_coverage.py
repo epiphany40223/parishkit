@@ -9,7 +9,7 @@ change summary"). The web login reads no Member, contact or roster record:
   which answers only a live Staff or Administrator Admin session, takes no
   address or Ministry and records its own count-only audit event;
 - ``leader_status`` turns one Ministry's counts into the column's status,
-  without I/O, so the page and ``report ministry`` show the same words.
+  without I/O.
 """
 
 import json

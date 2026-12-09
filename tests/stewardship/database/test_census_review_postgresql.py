@@ -2,9 +2,11 @@
 
 Migration 0096 (``schema/migrations/0096_proposal_review.sql``) adds the
 review history and lets the web login apply exactly what a review row
-records. These tests run the service and the SQL guards as installed, the
-worklist's Review over HTTP, and the file's own DO block against the
-derived guard's previous (0090) body.
+records. These tests run the worklist's decisions through its service
+(``decide_census_changes``) and the SQL guards as installed, and the file's
+own DO block against the derived guard's previous (0090) body. The single
+review service the retired ``pk-admin census review`` used went with it
+(#2780).
 """
 
 from pathlib import Path
@@ -16,9 +18,11 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.responses.census_review import review_census_change
+from parishkit.stewardship.responses.census_review import (
+    BulkStale,
+    decide_census_changes,
+)
 from parishkit.stewardship.responses.models import ProposalReview, ProposedChange
-from parishkit.stewardship.storage import StaleRecordError
 
 from .test_background_grants_postgresql import task_login
 from .test_census_resolution_postgresql import leader, prepared
@@ -39,18 +43,26 @@ ROUTE = "/admin/reports/census/"
 BACK = b"resolve=to_review&amp;"
 
 
+# The review decision each worklist action records on an open change.
+ACTIONS = {"approved": "accept", "ignored": "ignore", "unreviewed": "back_to_review"}
+
+
 def review(harness, actor, proposal, decision, *, version=None, key=None, note=""):
-    """Review through the service on the restricted web login."""
+    """Record ``decision`` on one change as the worklist's row does.
+
+    Accept, Ignore or Back to review through ``decide_census_changes`` on
+    the restricted web login; returns the one review row it recorded.
+    """
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        return review_census_change(
+        [recorded] = decide_census_changes(
             harness.service.store,
             actor,
-            proposal.pk,
-            expected_version=proposal.version if version is None else version,
-            request_key=key or uuid4(),
-            decision=decision,
+            ACTIONS[decision],
+            {proposal.pk: proposal.version if version is None else version},
             note=note,
+            request_key=key or uuid4(),
         )
+        return recorded
 
 
 def fresh(row):
@@ -112,7 +124,7 @@ def test_service_refuses_leaders_stale_and_unchanged_reviews(response_service):
     harness, admin, staff, home, name = prepared(response_service)
     with pytest.raises(PermissionError):
         review(harness, leader(harness, admin), name, "approved")
-    with pytest.raises(StaleRecordError):
+    with pytest.raises(BulkStale):
         review(harness, admin, name, "approved", version=name.version + 1)
     with pytest.raises(ValueError):
         review(harness, admin, name, "unreviewed")
@@ -126,7 +138,6 @@ def test_service_refuses_leaders_stale_and_unchanged_reviews(response_service):
     [
         ("failed", "approved", True),
         ("conflict", "ignored", True),
-        ("conflict", "approved", False),
         ("queued", "ignored", False),
         ("published", "ignored", False),
         ("resolved_upstream", "approved", False),
@@ -136,7 +147,7 @@ def test_only_an_open_change_is_reviewed(
     response_service, execution, decision, allowed
 ):
     """Pending, failed or in conflict only, never queued for publication or
-    final; a conflict is not approved until it is resolved."""
+    final. (Accept on a Conflict resolves it: test_census_conflict_postgresql.)"""
     harness, admin, _, _, name = prepared(response_service)
     owner(
         "UPDATE stewardship_proposed_change SET execution=%s WHERE id=%s",

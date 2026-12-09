@@ -26,7 +26,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.storage import _status, enqueue
 from parishkit.stewardship.responses import publication_tasks as tasks
-from parishkit.stewardship.responses.census_resolution import resolve_census_change
+from parishkit.stewardship.responses.census_review import decide_census_changes
 from parishkit.stewardship.responses.models import (
     ProposalResolution,
     ProposalReview,
@@ -615,23 +615,24 @@ def test_no_review_touches_a_queued_change(world, decision):
     assert proposal(first) == "queued"
 
 
-@pytest.mark.parametrize("action", ["entered", "ignored"])
-def test_no_resolution_touches_a_queued_change(world, action):
+@pytest.mark.parametrize(
+    ("action", "decision"), [("entered", "entered_by_hand"), ("ignored", "ignore")]
+)
+def test_no_resolution_touches_a_queued_change(world, action, decision):
     """Review note 5: a queued change is never resolved by hand either, by
-    the service or, bypassing it, by the resolution guard."""
+    the worklist's service or, bypassing it, by the resolution guard."""
     home = queue_it(world.home)
     with (
         task_login(ServiceRole.WEB, exact=True, reconnect=True),
         pytest.raises(ValueError),
     ):
-        resolve_census_change(
+        decide_census_changes(
             world.store,
             world.staff,
-            home.pk,
-            expected_version=home.version,
-            request_key=uuid4(),
-            action=action,
+            decision,
+            {home.pk: home.version},
             note="",
+            request_key=uuid4(),
         )
     with (
         task_login(ServiceRole.WEB, exact=True, reconnect=True),

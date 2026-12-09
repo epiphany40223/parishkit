@@ -11,8 +11,6 @@ changed grant or setting, and the whole file must install over 0094's body
 transaction that is rolled back.
 """
 
-from uuid import uuid4
-
 import pytest
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
@@ -20,10 +18,10 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.information import InformationQuery, information_page
-from parishkit.stewardship.responses.information import update_information
 from parishkit.stewardship.responses.models import AdditionalInformationItem
 
 from .auth_builders import signed_in
+from .response_builders import follow_up
 from .test_background_grants_postgresql import task_login
 from .test_hide_gone_members_postgresql import SCHEMA_FILES, definition
 from .test_report_workspace_postgresql import read
@@ -62,31 +60,24 @@ def three_states(harness):
     """One Family's three requests, each in a different follow-up state.
 
     Two submissions replace the first request twice, so two are superseded
-    and the last is current. Staff then marks the first completed and the
-    second needed; the current one is left as submitted (not needed).
+    and the last is current. While each was current, Staff marked the first
+    completed (Accept, then Handled) and accepted the second; the current
+    one is left as submitted (not needed). The worklist decides only a
+    current request.
     """
+    actor = PortalUser.objects.get(email="admin@example.org").pk
+
+    def latest():
+        """The Family's current request."""
+        return AdditionalInformationItem.objects.get(disposition="current_actionable")
+
     respond(harness, "First request")
-    for text in ("Second request", "Third request"):
+    for text, completed in (("Second request", True), ("Third request", False)):
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            follow_up(harness.service.store, actor, latest(), done=completed)
         harness, form, answers, _ = revisit(harness)
         answers["additional_information"] = text
         submit(harness, form, answers)
-    first, second, _ = AdditionalInformationItem.objects.order_by(
-        "submission__submitted_at"
-    )
-    actor = PortalUser.objects.get(email="admin@example.org").pk
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        for item, completed in ((first, True), (second, False)):
-            update_information(
-                harness.service.store,
-                actor,
-                item.pk,
-                expected_version=item.version,
-                request_key=uuid4(),
-                follow_up_needed=True,
-                followed_up=completed,
-                confirm_clear=False,
-                notes="",
-            )
     return harness
 
 

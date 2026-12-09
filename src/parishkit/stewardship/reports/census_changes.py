@@ -19,8 +19,8 @@ import csv
 import io
 import json
 from collections import Counter
-from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import datetime
 from types import SimpleNamespace
 
 from django.db import connection
@@ -41,14 +41,12 @@ from parishkit.stewardship.responses.census import (
     address_editor,
 )
 from parishkit.stewardship.responses.census_additions import ADDED_PREFIX
-from parishkit.stewardship.responses.census_resolution import allowed
 from parishkit.stewardship.responses.census_review import (
     ADDRESS_FIELDS,
     FIELDS,
     edit_limit,
     editable,
     resolvable,
-    reviewable,
 )
 from parishkit.stewardship.responses.comparison import (
     ADDRESS_COMPONENTS,
@@ -62,7 +60,6 @@ from parishkit.stewardship.responses.refresh_checks import (
     FINAL_EXECUTIONS,
     check_states,
 )
-from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.source_status import (
     MEMBER_STATUS_HEADING,
     NAME_NOT_RECORDED,
@@ -73,7 +70,6 @@ from parishkit.stewardship.source.source_status import (
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.content import bounded_text
 from parishkit.stewardship.web.contracts import filters
-from parishkit.stewardship.web.dates import UnknownZone, browser_day_start
 from parishkit.stewardship.web.exports import csv_cell
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 
@@ -148,7 +144,6 @@ TERMINAL = {
 STATUS_CHOICES = ("open", *[key for key in STATUSES if key not in HISTORY], "all")
 ROUTES = ("any", "automatic", "by_hand")
 KINDS = ("any", "contact", "moved", "deceased", "new_member")
-EARLIEST, LATEST = date(2000, 1, 1), date(2999, 12, 31)
 # The download's columns: the page's columns, names and order (#932), so
 # Member DUID sits right after Who in every format. ParishSoft status follows
 # Family, blank unless the data no longer has it: the page's badge beside the
@@ -212,13 +207,12 @@ class CensusQuery:
 
     ``stage`` is the review worklist's Stage filter (#1683), which the page
     always sends (To review and Conflict by default, ``OPEN_CHOICE``,
-    #2331); when it is set, ``status`` and
-    ``history`` are not used. ``pk-admin report census`` and ``export
-    census`` still filter by ``status``, whose "open" default is To do and
-    Conflict, plus To review for an Administrator, until #1688 renames
-    them. ``start`` and ``end`` are whole days in ``zone``, as on System
-    logs; only those commands set them, since the page has no date filter
-    (#1888) and drops a stale one unread.
+    #2331); when it is set, ``status`` and ``history`` are not used. Without
+    a Stage they filter by status, whose "open" default is To do and
+    Conflict, plus To review for an Administrator: the live read takes every
+    status and History (``census_change_views``). The page has no date
+    filter (#1888); the view drops a stale one's fields unread
+    (``review_worklist.drop_retired_dates``).
     """
 
     search: str = ""
@@ -227,9 +221,6 @@ class CensusQuery:
     history: str = ""
     route: str = "any"
     kind: str = "any"
-    start: str = ""
-    end: str = ""
-    zone: str = ""
 
     @classmethod
     def parse(cls, parameters):
@@ -248,37 +239,11 @@ class CensusQuery:
             or query.kind not in KINDS
         ):
             raise ValueError("Invalid census change filter.")
-        for value in (query.start, query.end):
-            if not value:
-                continue
-            day = date.fromisoformat(value)
-            if day.isoformat() != value or not EARLIEST <= day <= LATEST:
-                raise ValueError("Invalid census change date filter.")
-        if query.start and query.end and query.start > query.end:
-            raise ValueError("Invalid census change date interval.")
-        if query.zone not in timezone_names():
-            # Days cannot be placed without the CLI's --zone; without days
-            # the zone is unused, so an unknown one is simply dropped.
-            if query.start or query.end:
-                raise UnknownZone("Census change dates need the browser's zone.")
-            query = replace(query, zone="")
         return query
 
     def form_values(self):
         """Values for CSRF-protected re-submission and downloads."""
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
-
-    @property
-    def bounds(self):
-        """The From and Through days as a UTC interval; None where unset."""
-        start, end = (
-            date.fromisoformat(value) if value else None
-            for value in (self.start, self.end)
-        )
-        return (
-            browser_day_start(start, self.zone) if start else None,
-            browser_day_start(end + timedelta(days=1), self.zone) if end else None,
-        )
 
 
 # One row per proposal of this campaign's live responses. Family names come
@@ -610,13 +575,6 @@ def entered_stages(entered):
     return dict(counts)
 
 
-# The Review buttons' form values and the decision each records, in order.
-REVIEW_CHOICES = (
-    ("approve", "approved"),
-    ("ignore_automatic", "ignored"),
-    ("to_review", "unreviewed"),
-)
-
 JSON_COLUMNS = ("baseline_value", "submitted_value", "current_value", "admin_value")
 
 
@@ -851,12 +809,7 @@ def shape_addition(raw):
         # Nothing but its own later step: no review, edit or conflict.
         "family_answer": "",
         "editor": None,
-        "edit": None,
-        "review_actions": [],
-        "resolve_conflict": False,
         "resolvable": False,
-        "can_reopen": False,
-        "can_resolve": state == "open",
     }
 
 
@@ -950,27 +903,6 @@ def member_duid(row):
     if row["entity_kind"] != "member" or not (key.isascii() and key.isdecimal()):
         return None
     return int(key)
-
-
-def edit_control(row):
-    """What a row's Edit value field draws (#528, ADM-09.04).
-
-    The field starts with the value publication would write now: the
-    Administrator's edit when there is one, else the Family's answer, in
-    the form the Family form shows it (a phone's display). A date is a date
-    field, a field with closed choices those choices (no such field is
-    Automatic since gender became By hand, #1603), and anything else text no
-    longer than ParishSoft takes (``census_review.edit_limit``).
-    """
-    definition = FIELDS[row["field"]]
-    value = row["admin_value"] if row["admin_value_set"] else row["submitted_value"]
-    return {
-        "value": browser_value(definition, KnownValue(True, value)) or "",
-        "type": "date" if definition.kind is ValueKind.DATE else "text",
-        "choices": definition.choices,
-        "maxlength": edit_limit(row["field"]),
-        "edited": row["admin_value_set"],
-    }
 
 
 def editor(row):
@@ -1144,11 +1076,8 @@ def shape(row):
         row
     )
     shown["already_held"] = already_held(row, shown["placement"].stage)
-    # What a person may record on this row now (#528): the page offers only
-    # these, and the service and SQL check them again. Reopening an Ignore
-    # is the Administrator's; the page shows it only to them. Reopen of a
-    # terminal change undoes its step (#1840), Staff's too, never on one a
-    # later response replaced.
+    # The row's state, as the review rules read it: what the worklist's Edit
+    # may change, and whether a Conflict can be accepted.
     state = SimpleNamespace(
         handling=row["handling"],
         entity_kind=row["entity_kind"],
@@ -1156,25 +1085,6 @@ def shape(row):
         execution=row["execution"],
         decision=row["decision"],
         current_available=row["current_available"],
-    )
-    shown["can_resolve"] = allowed(state, "entered")
-    shown["can_ignore"] = allowed(state, "ignored")
-    shown["can_reopen"] = allowed(state, "reopened", replaced=bool(row.get("replaced")))
-    # An Administrator's Review of an Automatic row (ADM-09): the form values
-    # (census_change_views.REVIEWS) it may record now, in the page's order.
-    shown["review_actions"] = [
-        action
-        for action, decision in REVIEW_CHOICES
-        if shown["automatic"] and reviewable(state, decision)
-    ]
-    # Use the Family's value anyway (ADM-09.03): on a Conflict an
-    # Administrator may approve over ParishSoft's current value.
-    shown["resolve_conflict"] = shown["automatic"] and resolvable(state)
-    # Edit value (ADM-09.04): on the same rows a Review is offered on. This
-    # is pk-admin's offer, an Automatic change's only, until #1688; the
-    # review worklist's Edit is wider (``editor``, #1683).
-    shown["edit"] = (
-        edit_control(row) if shown["automatic"] and editable(state) else None
     )
     shown["editor"] = editor(row) if editable(state) else None
     # A Conflict can be accepted only against a known ParishSoft value.
@@ -1192,7 +1102,7 @@ def shape(row):
 
 
 def wanted(row, query, *, administrator):
-    """Whether the Stage filter (or pk-admin's status filter) keeps ``row``."""
+    """Whether the Stage filter (or, without one, the status filter) keeps ``row``."""
     if query.stage == NOT_SEEN:
         return row["not_seen"]
     if query.stage == OPEN_CHOICE:
@@ -1214,16 +1124,12 @@ def wanted(row, query, *, administrator):
 
 
 def select(rows, query, *, administrator):
-    """The rows the filters keep, with every change's count by status and stage.
+    """The rows the filters keep, with every change's count by stage.
 
-    ``status_counts`` counts every row of the campaign by status key,
-    whatever the other filters, with the history statuses only when
-    ``history`` is on (zero otherwise): ``report census`` reads it.
     ``stage_counts`` counts, by review stage, the rows the other filters
-    (route, kind, dates and search) keep, for the Stage filter's choices,
-    as every review worklist counts them (#2331).
+    (route, kind and search) keep, for the Stage filter's choices, as every
+    review worklist counts them (#2331).
     """
-    lower, upper = query.bounds
     needle = query.search.casefold()
 
     def matches(row):
@@ -1231,8 +1137,6 @@ def select(rows, query, *, administrator):
         return (
             (query.route == "any" or (query.route == "automatic") == row["automatic"])
             and (query.kind == "any" or query.kind == row["kind"])
-            and (lower is None or row["submitted_at"] >= lower)
-            and (upper is None or row["submitted_at"] < upper)
             and (
                 not needle
                 or needle in (row["family_name"] or "").casefold()
@@ -1243,11 +1147,6 @@ def select(rows, query, *, administrator):
 
     matching = [row for row in rows if matches(row)]
     kept = [row for row in matching if wanted(row, query, administrator=administrator)]
-    # Every status is counted, and history only when it is shown.
-    counts = {key: 0 for key in STATUSES}
-    for row in rows:
-        if row["status"] not in HISTORY or query.history:
-            counts[row["status"]] += 1
     # The Stage filter's counts: the rows the other filters keep, at each
     # stage, so a choice's count is what choosing it lists, as on the
     # other review worklists. With no other filter (the page's default)
@@ -1260,7 +1159,6 @@ def select(rows, query, *, administrator):
             stages[NOT_SEEN] = stages.get(NOT_SEEN, 0) + 1
     return {
         "rows": kept,
-        "status_counts": counts,
         "stage_counts": stages,
         "administrator": administrator,
     }

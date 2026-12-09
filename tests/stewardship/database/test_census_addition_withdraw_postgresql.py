@@ -20,10 +20,7 @@ from parishkit.stewardship.responses.census_additions import (
     AddRefusal,
     resolve_census_additions,
 )
-from parishkit.stewardship.responses.census_review import (
-    WITHDRAWN_BY_ACCEPT,
-    review_census_change,
-)
+from parishkit.stewardship.responses.census_review import WITHDRAWN_BY_ACCEPT
 from parishkit.stewardship.responses.models import open_additions
 
 from .test_background_grants_postgresql import task_login
@@ -119,23 +116,6 @@ def test_accept_edited_withdraws_the_addition(response_service):
     """Edit is Accept with a value: it withdraws the addition too."""
     harness, staff, _, _, addition, asked = added_then_asked(response_service)
     decide(harness, staff, [asked], "edit", value="David")
-    assert actions(addition) == [("withdrawn", WITHDRAWN_BY_ACCEPT)]
-
-
-def test_the_services_approval_withdraws_it_too(response_service):
-    """``review_census_change`` (the retired ``pk-admin census review``'s)
-    approving the Family's change withdraws the addition as the page does."""
-    harness, staff, _, _, addition, asked = added_then_asked(response_service)
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        review_census_change(
-            harness.service.store,
-            staff,
-            asked.pk,
-            expected_version=asked.version,
-            request_key=uuid4(),
-            decision="approved",
-            note="",
-        )
     assert actions(addition) == [("withdrawn", WITHDRAWN_BY_ACCEPT)]
 
 

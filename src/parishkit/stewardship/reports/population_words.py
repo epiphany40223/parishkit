@@ -2,16 +2,17 @@
 
 They are spelled only here; ``reports.participation.SCOPE_LABELS``
 translates them for every page, caption and export. This module imports
-nothing, so pk-admin can build its ``--help`` text from the same words
-before Django's settings are configured.
+nothing (pk-admin's ``export exact create`` built its ``--help`` text from
+these words before Django's settings were configured, until #2780 retired
+it).
 """
 
 
 def gettext_noop(message):
     """Mark ``message`` for translation and return it as is.
 
-    Django's own ``gettext_noop`` reads its settings, which pk-admin's
-    parser runs before; this one has the same name, so message extraction
+    Django's own ``gettext_noop`` reads its settings, which this module
+    does not need; this one has the same name, so message extraction
     still finds the words.
     """
     return message

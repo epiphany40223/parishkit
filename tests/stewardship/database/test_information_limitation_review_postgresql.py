@@ -32,7 +32,6 @@ from parishkit.stewardship.responses.information import (
     decide_information,
     information_stage,
     latest_revision,
-    update_information,
 )
 from parishkit.stewardship.responses.limitation_review import (
     answer_id,
@@ -304,44 +303,6 @@ def test_back_to_review_undoes_handled_with_a_note(live_response_service, google
     assert again.followed_up_at is not None and again.followed_up_at > undone.created_at
 
 
-def test_the_command_line_clear_of_handled_needs_a_note(live_response_service, google):
-    """``information-update``'s clear of a completed follow-up is an undo too.
-
-    With the clearing confirmation but no new notes it is refused as the
-    worklist's undo is, and with new notes it is recorded, To handle or, with
-    follow-up not needed, To review.
-    """
-    harness = live_response_service
-    actor = staff_actor()
-    item = handled_request(harness, actor, "Please call about the choir")
-
-    def clear(notes, needed=True):
-        """The command line's Save clearing the completion."""
-        item.refresh_from_db()
-        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            return update_information(
-                harness.service.store,
-                actor,
-                item.pk,
-                expected_version=item.version,
-                request_key=uuid4(),
-                follow_up_needed=needed,
-                followed_up=False,
-                confirm_clear=True,
-                notes=notes,
-            )
-
-    for notes in ("", "Will call"):
-        with pytest.raises(UndoNeedsNote):
-            clear(notes)
-    assert clear("Marked too soon").review_decision == "accepted"
-    assert stage_of(item.pk) is Stage.TO_HANDLE
-    item.refresh_from_db()
-    decide(harness, actor, Action.HANDLED, item)
-    assert clear("Nothing to do after all", needed=False).review_decision == "none"
-    assert stage_of(item.pk) is Stage.TO_REVIEW
-
-
 def test_migration_0150_check_refuses_the_previous_guard(live_response_service, google):
     """0150's DO block passes as installed and fails on 0126's guard, which
     admitted Handled's undo with no note (the Python service alone refused
@@ -446,52 +407,12 @@ def test_new_revisions_state_a_decision_and_old_ones_read_by_flags(
         )
     assert latest_revision(item.pk).review_decision is None
     assert stage_of(item.pk) is Stage.IGNORED
-    # pk-admin's flags Save keeps that Ignored on a notes-only change and
-    # sends it to To handle when follow-up is needed.
-    item.refresh_from_db()
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        kept = update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            expected_version=item.version,
-            request_key=uuid4(),
-            follow_up_needed=False,
-            followed_up=False,
-            confirm_clear=False,
-            notes="Still nothing",
-        )
-    assert kept.review_decision == "ignored" and stage_of(item.pk) is Stage.IGNORED
     # Out of Ignored with the notes it already has (#1889): no new note is
     # needed, in Python and in SQL (the service's revision passes the guard).
-    item.refresh_from_db()
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        reopened = update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            expected_version=item.version,
-            request_key=uuid4(),
-            follow_up_needed=True,
-            followed_up=False,
-            confirm_clear=False,
-            notes="Still nothing",
-        )
-    assert reopened.review_decision == "accepted"
-    assert stage_of(item.pk) is Stage.TO_HANDLE
-    item.refresh_from_db()
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        needed = update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            expected_version=item.version,
-            request_key=uuid4(),
-            follow_up_needed=True,
-            followed_up=False,
-            confirm_clear=False,
-            notes="Call them",
-        )
+    (reopened,) = decide(harness, actor, Action.BACK_TO_REVIEW, item)
+    assert reopened.review_decision == "none" and reopened.notes == "Nothing to do"
+    assert stage_of(item.pk) is Stage.TO_REVIEW
+    (needed,) = decide(harness, actor, Action.ACCEPT, item, note="Call them")
     assert needed.review_decision == "accepted"
     assert stage_of(item.pk) is Stage.TO_HANDLE
     # The guard ignores only a request To review: a To handle one goes back
@@ -512,19 +433,7 @@ def test_new_revisions_state_a_decision_and_old_ones_read_by_flags(
             notes="",
             review_decision="ignored",
         )
-    item.refresh_from_db()
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        cleared = update_information(
-            harness.service.store,
-            actor,
-            item.pk,
-            expected_version=item.version,
-            request_key=uuid4(),
-            follow_up_needed=False,
-            followed_up=False,
-            confirm_clear=False,
-            notes="",
-        )
+    (cleared,) = decide(harness, actor, Action.BACK_TO_REVIEW, item)
     assert cleared.review_decision == "none"
     assert stage_of(item.pk) is Stage.TO_REVIEW
 

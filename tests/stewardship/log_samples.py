@@ -113,7 +113,7 @@ SAMPLES = {
         {
             "failure": "admin_command",
             "failure_kind": FailureKind.UNEXPECTED,
-            "command": "export create",
+            "command": "login wait",
         },
     ),
     Event.RETRY_REFUSAL_UNRECORDED: (

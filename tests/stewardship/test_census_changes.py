@@ -25,7 +25,6 @@ from parishkit.stewardship.reports.census_changes import (
     shape,
     status,
 )
-from parishkit.stewardship.web.dates import UnknownZone
 
 SUBMITTED = datetime(2054, 10, 5, 14, 30, tzinfo=UTC)
 
@@ -206,11 +205,6 @@ def test_filters_narrow_the_rows():
     found = CensusQuery(status="all", search="7001")
     assert len(ids(select(rows(), found, administrator=True))) == 5
     assert ids(select(rows(), CensusQuery(search="nobody"), administrator=True)) == []
-    # Every change is counted by status, history only when it is shown.
-    counts = select(rows(), every, administrator=True)["status_counts"]
-    assert counts["to_do"] == 2 and counts["superseded"] == 0
-    counts = select(rows(), history, administrator=True)["status_counts"]
-    assert counts["superseded"] == 1
 
 
 def test_stage_counts_count_what_each_stage_choice_lists():
@@ -235,19 +229,6 @@ def test_stage_counts_count_what_each_stage_choice_lists():
     assert sum(narrowed["stage_counts"].values()) == 2
 
 
-def test_dates_are_days_in_the_browser_zone():
-    """From and Through are whole local days; a date needs a known zone."""
-    query = CensusQuery.parse(
-        {"start": "2054-10-05", "end": "2054-10-05", "zone": "America/Chicago"}
-    )
-    assert ids(select(rows(), query, administrator=True))
-    later = CensusQuery.parse({"start": "2054-10-06", "zone": "America/Chicago"})
-    assert ids(select(rows(), later, administrator=True)) == []
-    with pytest.raises(UnknownZone):
-        CensusQuery.parse({"start": "2054-10-05"})
-    assert CensusQuery.parse({"zone": "Nowhere/Zone"}).zone == ""
-
-
 @pytest.mark.parametrize(
     "values",
     [
@@ -255,8 +236,10 @@ def test_dates_are_days_in_the_browser_zone():
         {"route": "api"},
         {"kind": "pledge"},
         {"history": "1"},
-        {"start": "2054-13-01", "zone": "UTC"},
-        {"start": "2054-10-06", "end": "2054-10-05", "zone": "UTC"},
+        # The retired submitted-date filter is no filter now (#1888, #2780):
+        # the view drops a stale one's fields before parsing.
+        {"start": "2054-10-05"},
+        {"zone": "UTC"},
         {"unknown": "x"},
     ],
 )
@@ -520,80 +503,6 @@ def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
         values = [text if name == heading else "" for name in HEADINGS]
         cell = drawn["table"].cells(values)[HEADINGS.index(heading)]
         assert [line.strip() for line in cell] == lines, heading
-
-
-@pytest.mark.parametrize(
-    ("values", "resolve", "reopen"),
-    [
-        # A By-hand change takes the tick only once accepted (#1890): never
-        # To review or in conflict, Accepted or not.
-        ({"handling": "manual", "field": "suffix"}, False, False),
-        ({"handling": "manual", "execution": "conflict"}, False, False),
-        ({"entity_kind": "family", "field": "home_address"}, False, False),
-        (
-            {"handling": "manual", "field": "suffix", "decision": "approved"},
-            True,
-            False,
-        ),
-        (
-            {"handling": "manual", "execution": "conflict", "decision": "approved"},
-            False,
-            False,
-        ),
-        (
-            {"entity_kind": "family", "field": "home_address", "decision": "approved"},
-            True,
-            False,
-        ),
-        # An automatic change is the Administrator's to publish.
-        ({}, False, False),
-        # Ignored: only reopen (offered to Administrators by the page).
-        ({"handling": "manual", "decision": "ignored"}, False, True),
-        # A terminal outcome takes only Reopen, which undoes its step
-        # (#1840), unless a later response replaced it; history and a run
-        # in flight take nothing.
-        ({"handling": "manual", "execution": "resolved_external"}, False, True),
-        ({"execution": "published", "decision": "approved"}, False, True),
-        ({"execution": "resolved_upstream"}, False, True),
-        (
-            {"handling": "manual", "execution": "resolved_external", "replaced": True},
-            False,
-            False,
-        ),
-        ({"execution": "queued", "decision": "approved"}, False, False),
-        ({"handling": "manual", "execution": "superseded"}, False, False),
-    ],
-)
-def test_shape_offers_only_the_actions_the_row_allows(values, resolve, reopen):
-    """The page draws exactly the actions the service would accept."""
-    shown = shape(row(**values))
-    assert (shown["can_resolve"], shown["can_reopen"]) == (resolve, reopen)
-
-
-@pytest.mark.parametrize(
-    ("values", "reviews"),
-    [
-        # To review: approve or ignore it.
-        ({}, ["approve", "ignore_automatic"]),
-        ({"decision": "approved"}, ["ignore_automatic", "to_review"]),
-        ({"decision": "ignored"}, ["approve", "to_review"]),
-        # A failed publication may be approved again; a conflict is resolved
-        # before it is approved.
-        ({"execution": "failed", "decision": "ignored"}, ["approve", "to_review"]),
-        ({"execution": "conflict"}, ["ignore_automatic"]),
-        # Queued for publication, or final: nothing.
-        ({"execution": "queued", "decision": "approved"}, []),
-        ({"execution": "published", "decision": "approved"}, []),
-        ({"execution": "resolved_upstream"}, []),
-        # By-hand rows are reviewed nowhere; they take Record outcome.
-        ({"handling": "manual", "field": "suffix"}, []),
-        ({"entity_kind": "family", "field": "home_address"}, []),
-    ],
-)
-def test_shape_offers_reviews_only_on_open_automatic_rows(values, reviews):
-    """An Automatic row's Review offers exactly what the service accepts
-    (#528, ADM-09): a different decision, while the change is open."""
-    assert shape(row(**values))["review_actions"] == reviews
 
 
 def test_shape_reads_the_latest_resolution():

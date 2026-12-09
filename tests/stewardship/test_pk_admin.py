@@ -8,8 +8,8 @@ directory, exclusive create, the tagged 43-character secret), refusal of
 wider modes, malformed or oversize files and bad names before anything runs,
 session selection, the HMAC host digest and exit 2 without a machine
 identity, the preamble sent exactly once, standard input forwarded only for a
-terminal or a `-` input, which outcomes delete the session file, that a
-streamed file (``export census``) is never written to a terminal, and that
+terminal or a `-` input, which outcomes delete the session file, that an
+``--out`` run shows the command's standard error as it comes, and that
 ``exports clean`` deletes only the files the retired ``export fetch`` left
 (#2780) and interrupted ``--out`` runs' temporary files, in a private export
 directory. An interrupted ``--watch``
@@ -393,95 +393,11 @@ def test_an_interactive_run_with_no_input_never_waits_on_the_terminal(host):
     assert host.stdin() == preamble
 
 
-def test_a_streamed_file_is_never_written_to_a_terminal(host):
-    """``export census`` with a terminal as standard output is refused at once."""
-    host.answer({"ok": True})
-    host.session()
-    controller, terminal = pty.openpty()
-    try:
-        result = subprocess.run(
-            [str(WRAPPER), "export", "census", "--format", "csv"],
-            env=host.environment,
-            stdin=subprocess.DEVNULL,
-            stdout=terminal,
-            stderr=subprocess.PIPE,
-            check=False,
-            timeout=20,
-        )
-    finally:
-        os.close(terminal)
-        os.close(controller)
-    assert result.returncode == 2
-    assert b"redirect standard output to a file" in result.stderr
-    assert host.calls() is None
-
-
-# A stand-in docker for a streaming command: the file's bytes on standard
-# output, then its logs and document on standard error, as the command
-# line writes them. While the command runs it records every byte the
-# wrapper's work directory holds, so a copy of the file would show.
-STREAMING_DOCKER = """#!/usr/bin/env bash
-printf '%s\\n' "$@" > "$FAKE_DOCKER_ARGS"
-cat > "$FAKE_DOCKER_STDIN"
-cat "$FAKE_DOCKER_BODY"
-printf '{"event": "info line"}\\n' >&2
-cat "$FAKE_DOCKER_OUTPUT" >&2
-sleep 0.2
-for path in "$TMPDIR"/pk-admin.*/*; do
-    # Regular files only: a FIFO there (the input writer's) would block.
-    [ -f "$path" ] && [ ! -L "$path" ] && cat "$path"
-done > "$FAKE_DOCKER_WORK"
-exit "${FAKE_DOCKER_STATUS:-0}"
-"""
-
-
-def run_streaming(host, body, document, status=0):
-    """Run ``export census`` against STREAMING_DOCKER; return (result, work bytes)."""
-    state = host.root / "docker"
-    docker = host.root / "bin" / "docker"
-    docker.write_text(STREAMING_DOCKER)
-    docker.chmod(0o755)
-    (state / "body").write_bytes(body)
-    document = host.answer(document, status=status)
-    result = host.run(
-        "export",
-        "census",
-        "--format",
-        "csv",
-        FAKE_DOCKER_BODY=str(state / "body"),
-        FAKE_DOCKER_WORK=str(state / "work"),
-    )
-    return result, document, (state / "work").read_bytes()
-
-
-def test_a_streamed_file_passes_through_and_is_never_copied(host):
-    """The bytes reach standard output as they are; no copy is kept on disk.
-
-    The command's standard error comes through with its document last.
-    """
-    body = b"time,actor_email\r\nT,admin@example.org\r\n\x00\xff\r\n"
-    host.session()
-    result, document, work = run_streaming(host, body, {"ok": True})
-    assert result.returncode == 0 and result.stdout == body
-    assert b"admin@example.org" not in work and body not in work
-    lines = result.stderr.decode().splitlines()
-    assert json.loads(lines[-1]) == document and "info line" in lines[0]
-    assert {"export", "census"} <= set(host.calls())
-
-
-def test_a_streaming_command_on_an_ended_session_removes_its_file(host):
-    """The document on standard error still ends a dead session's file."""
-    path = host.session("ops")
-    result, document, _ = run_streaming(
-        host, b"", {"ok": False, "error": {"code": "session_ended"}}, status=5
-    )
-    assert result.returncode == 5 and result.stdout == b""
-    assert not path.exists()
-    assert b"removed session file" in result.stderr
-
-
-def test_a_streaming_commands_standard_error_is_shown_as_it_comes(host):
+def test_an_out_runs_standard_error_is_shown_as_it_comes(host):
     """Interrupted mid-run, the wrapper has already shown what arrived.
+
+    An ``--out`` run's standard error passes through the wrapper (as the
+    retired streaming ``export census``'s did, #2780).
 
     The stand-in prints its document, then keeps running until Ctrl-C (here
     SIGINT to the wrapper's process group); the document is on the
@@ -493,13 +409,13 @@ def test_a_streaming_commands_standard_error_is_shown_as_it_comes(host):
     docker.write_text(
         "#!/usr/bin/env bash\n"
         "cat > /dev/null\n"
-        'printf \'{"command": "export census", "ok": false}\\n\' >&2\n'
+        'printf \'{"command": "get", "ok": false}\\n\' >&2\n'
         "sleep 20\n"
     )
     docker.chmod(0o755)
     host.session()
     process = subprocess.Popen(
-        [str(WRAPPER), "export", "census"],
+        [str(WRAPPER), "get", "index", "--out", "index.json"],
         env=host.environment,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -513,7 +429,7 @@ def test_a_streaming_commands_standard_error_is_shown_as_it_comes(host):
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-    assert json.loads(line) == {"command": "export census", "ok": False}
+    assert json.loads(line) == {"command": "get", "ok": False}
     assert process.returncode == 130
 
 
@@ -1247,26 +1163,6 @@ def test_the_wrapper_never_waits_for_an_answer_no_longer_needed(host, tmp_path):
 # never forwards a terminal's answer to them. The last, ``config request
 # cancel`` (#944), was retired in favour of pk-admin post (#2780).
 YES_ONLY = frozenset()
-
-
-def test_the_streaming_list_names_every_streaming_command():
-    """STREAMING is exactly the catalog's commands that stream a file.
-
-    The wrapper refuses to write their bytes to a terminal, keeps them out
-    of its work directory and reads their document from standard error; a
-    streaming command missing from the list would print a file (often
-    personal data) to the terminal and copy it into the work directory.
-    """
-    from parishkit.stewardship import admin_cli
-
-    [listed] = re.findall(r'^STREAMING="([^"]*)"$', WRAPPER.read_text(), re.M)
-    streaming = {
-        "_".join(spec.name.split()) for spec in admin_cli.COMMANDS if spec.streams
-    }
-    assert set(listed.split()) == streaming
-    # The System logs, export download, Limitations, roster, Pledges and
-    # follow-up downloads' commands were retired by #2780.
-    assert streaming == {"export_census"}
 
 
 def test_the_prompting_list_names_every_prompting_command():

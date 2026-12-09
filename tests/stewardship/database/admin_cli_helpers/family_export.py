@@ -1,8 +1,5 @@
-"""Helpers shared from ``test_admin_family_export_cli_postgresql.py`` (#2780).
-
-Moved unchanged so other test files no longer import from an Admin
-command line test file that the command line retirement deletes.
-"""
+"""Export rendering helpers, first written for the retired Family-level
+export commands' tests (#2780), shared by the export tests that remain."""
 
 from uuid import uuid4
 

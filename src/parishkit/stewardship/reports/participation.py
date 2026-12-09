@@ -34,8 +34,8 @@ from .population_words import SCOPE_WORDS
 # (the Administrator, 2026-10-31, #2324): an address with no scope counts
 # them. Report emails and Campaign comparison stay historical.
 SCOPE_CHOICE_LABEL = gettext_lazy("Families counted")
-# The scopes' words are spelled in ``population_words`` (untranslated, so
-# pk-admin's --help can read them before Django's settings exist).
+# The scopes' words are spelled in ``population_words``, untranslated, and
+# translated here for every page, caption and export.
 SCOPE_LABELS = {scope: gettext_lazy(words) for scope, words in SCOPE_WORDS.items()}
 DEFAULT_SCOPE = "current"
 # The as-of row of a file's header block, beside its Families counted row.
