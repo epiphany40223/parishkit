@@ -195,7 +195,7 @@ code that closes it ships:
 | The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
 | The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
 | The Help control and panel; no About panel | An About panel on most pages | The panel ships in shared code ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)); [help](#help) moves page by page |
-| The toggletip: one shared script, its note said once | Stewardship's own, in `ui-v1.js` | The shared one is [#2610](https://github.com/epiphany40223/parishkit/issues/2610); its closing rule is pending (below) |
+| The toggletip: one shared script, its note said once | Stewardship's own, in `ui-v1.js` | The shared one is [#2610](https://github.com/epiphany40223/parishkit/issues/2610); its closing rule is decided (below) and the shared one adopts it in [#2727](https://github.com/epiphany40223/parishkit/issues/2727) |
 | The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
 | Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
 | About 23 menu entries, with hubs | 40 entries | Regrouped last, after the pages convert |
@@ -208,12 +208,24 @@ chosen (decided 2026-12-03,
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420); how it does
 so without moving anything is settled when the page is built).
 
-**Pending (Administrator):** what closes a toggletip. In the prototype a
-press on the note, or focus moving on, leaves it open; the shared toggletip
-([#2610](https://github.com/epiphany40223/parishkit/issues/2610)) closes
-when focus moves on; today's Stewardship rule closes it on a press on the
-note ([page help](../ui-conventions/spec.md#page-help)). The prototype's
-behaviour here is not a decision.
+**Decided (Administrator, 2026-12-05):** what closes a toggletip. For
+toggletip behaviour the Impeccable guidance is followed where it has an
+opinion, and Stewardship's existing behaviour is kept otherwise; it has no
+opinion here. A press that begins and ends on an open note closes it unless
+text is being selected, and focus moving on leaves it open. Escape and a press
+outside close it. The prototype's behaviour (a press on the note leaves it
+open, and focus moving on closes it) is therefore not the rule. The decision
+is recorded in
+[a comment on #2610](https://github.com/epiphany40223/parishkit/issues/2610#issuecomment-7447205804);
+the rule is Stewardship's
+[page help](../ui-conventions/spec.md#page-help) rule, and the shared
+toggletip ([#2610](https://github.com/epiphany40223/parishkit/issues/2610),
+[family components](../../ui-conventions/spec.md#family-components)) adopts
+it in [#2727](https://github.com/epiphany40223/parishkit/issues/2727)
+(stacked on [#2706](https://github.com/epiphany40223/parishkit/issues/2706),
+which brings the press outside to Stewardship's own script).
+Stewardship's move onto the shared code is
+[#2728](https://github.com/epiphany40223/parishkit/issues/2728).
 
 [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md) are the context files of
 the Impeccable design tool. They only point into the specs; a change is made
