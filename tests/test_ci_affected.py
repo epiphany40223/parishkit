@@ -1080,8 +1080,9 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     limit, and its gate, which nothing else in the workflow sets. Its
     image comes through the registry mirror and apt retries a slow mirror
     (#892, #2053). It runs the whole of tests/sync/host with no skip
-    allowed, then checks the process tests were collected. Only the sync
-    aggregate needs it.
+    allowed, bounded inside the step so a hang fails with its log (#2912),
+    then checks the process tests were collected. Only the sync aggregate
+    needs it.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -1103,10 +1104,30 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert "3.12.3" in install
     for apt in (line for line in install.splitlines() if "apt-get" in line):
         assert "-o Acquire::Retries=3 -o Acquire::http::Timeout=30" in apt
-    run = steps["Sync host tests, process tests included"]["run"]
-    assert run.startswith("python -m pytest tests/sync/host ")
+    step = steps["Sync host tests, process tests included"]
+    run = step["run"]
+    # $SECONDS is bash's: under another shell elapsed would be 0 and the
+    # limit's error line would never print.
+    assert step["shell"] == "bash"
+    # Bounded inside the step (#2912): an INT at LIMIT, well below the
+    # job's own limit, so a hang ends the step with its log and the test
+    # it was in, never the job's cancel, which keeps no log.
+    limit = int(step["env"]["LIMIT"])
+    assert 0 < limit <= job["timeout-minutes"] * 60 - 180
+    assert (
+        'timeout --signal=INT --kill-after=60 "$LIMIT" '
+        "python -m pytest tests/sync/host " in run
+    )
     assert "--ds=parishkit.sync.settings.test" in run
     assert "--require-no-skips" in run
+    assert "--durations=30" in run
+    assert 'exit "$status"' in run
+    # The stop is told by timeout's statuses (124, 137 after the kill),
+    # never by elapsed time, which $SECONDS rounds down.
+    assert '[ "$status" -eq 124 ] || [ "$status" -eq 137 ]' in run
+    assert '-ge "$LIMIT"' not in run
+    # No watchdog thread in pytest: a tier P test forks from it (#2913).
+    assert "faulthandler_timeout" not in run
     check = steps["Check the process tests were collected"]["run"]
     assert "tests.sync.host.process." in check
     assert needed_by(jobs, "sync-process") == ["sync"]
