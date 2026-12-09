@@ -463,6 +463,8 @@ def test_a_name_is_looked_at_through_a_descriptor_as_itself(trusted):
     try:
         found = Disk().fs_stat_at(at, "link")
         plain = Disk().fs_stat_at(at, "target")
+        with pytest.raises(FileNotFoundError):
+            Disk().fs_stat_at(at, "gone")
     finally:
         os.close(at)
     assert stat.S_ISLNK(found.st_mode)

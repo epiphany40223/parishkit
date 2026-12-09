@@ -573,8 +573,8 @@ CI pin tests updated.
   installer installs and Sync's data volume, the strongest mark: a host
   installed once and never upgraded has no snapshot, rollback copy,
   record or pending list, so with no marks a lost `state.json` there
-  reads as a first install over a live database. Six pull requests
-  (7.1a to 7.1e, 7.1d in two), landing in this order: 7.1a and 7.1b
+  reads as a first install over a live database. Seven pull requests
+  (7.1a to 7.1e, 7.1d in three), landing in this order: 7.1a and 7.1b
   each branched from `main`, and 7.1c to 7.1e are stacked, each on the
   one before.
   The questions they settle are B-1 to B-30 of the 2026-12-09 reading,
@@ -687,13 +687,30 @@ CI pin tests updated.
       type-ahead discarded, an answer of 256 bytes or more or not UTF-8
       refused, which no flow calls yet. R-REF-10, R-REF-14 (bounded
       limits), R-REF-15 (the bounded wait). Tiers L, S, P.
-    - [ ] 7.1d2 **Disk** (about 1,170; needs 7.1d): the disk check
-      (B-21), per filesystem: images, swap, the snapshot and a margin;
-      a rollback counts the backup twice and the database once; the
-      database's size, or "not found (counted 0)", is logged. R-REF-10
-      (`podman image exists`), R-REF-12, R-OTH-11. Tiers L, S, P.
+    - 7.1d2a and 7.1d2b **Disk** (planned as one 7.1d2 of about 1,170;
+      read on 2026-12-09 as about 1,690, so split in two, the PM's
+      decision of that day):
+      - [x] 7.1d2a **What the disk check reads** (planned as about
+        610; about 782 changed lines as built, review fixes included;
+        needs 7.1d): free space through the walk's descriptor
+        (`fstatvfs`: `f_bavail` blocks of `f_frsize` bytes, with the
+        device), a name looked at
+        relative to a descriptor, and `/proc/swaps`, bounded and
+        strictly read, a missing table told apart from no swap; the
+        fake's filesystems and table of swap. No flow calls any of it
+        yet. R-OTH-11, R-REF-12. Tiers L, S, P.
+      - [ ] 7.1d2b **The disk check** (about 1,150; needs 7.1d2a):
+        the check itself (B-21), per filesystem: images, swap, the
+        snapshot and a margin; a rollback counts the backup twice and
+        the database once; the database's size, or "not found
+        (counted 0)", is logged; `podman image exists`, and the paths
+        of Podman's storage, the swapfile and the database. It must
+        never show a swap name (they stay raw bytes); if a flow of
+        its own renames or links across filesystems, the fake refuses
+        that first (`EXDEV`), as Linux does. R-REF-10
+        (`podman image exists`), R-REF-12, R-OTH-11. Tier L.
     - [ ] 7.1e **The DNS name, the confirmation and the sweep** (about
-      1,225; needs 7.1d2): the name's resolution and prompt (B-12,
+      1,225; needs 7.1d2b): the name's resolution and prompt (B-12,
       B-20), the banner and the confirmation (an answer too long or not
       UTF-8 refuses, never asked again: 7.1d's `BadAnswer` and
       `Unanswered` become refusals ending "nothing was changed", in
@@ -770,7 +787,8 @@ CI pin tests updated.
   filled-in units and `podman healthcheck run` on both, no setup code in
   any log; its own CI job, gated on host-tooling paths and full runs.
   It also proves, on the real machine, what the fakes encode of getent's
-  and systemctl's answers (B-16; listed in
+  and systemctl's answers, `/proc/swaps` and free space on a second
+  real filesystem (B-16; listed in
   [The installer](../host-tooling/spec.md#the-installer)), and it
   checks the setup URL from outside the host. Ubuntu's sudo runs
   commands in its own pty (`use_pty`), so it answers the prompt under
@@ -824,8 +842,8 @@ CI pin tests updated.
   guide says what to do when the check fails (`sudo rm -f` the fresh
   copy, as the refusal says).
 
-That is twenty-five pull requests after the design: 5.1a to 5.1c, 5.2 to
-5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d in two), 7.2 to 7.6, 8.1 and 8.2,
+That is twenty-six pull requests after the design: 5.1a to 5.1c, 5.2 to
+5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d in three), 7.2 to 7.6, 8.1 and 8.2,
 9.1 and 10.1.
 
 ### Follow-ups this plan changes

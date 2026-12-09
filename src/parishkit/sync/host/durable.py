@@ -342,6 +342,13 @@ class Filesystem:
         ``os.stat_result``; nothing there raises ``FileNotFoundError``."""
         raise NotImplementedError
 
+    def fs_statvfs(self, fd):
+        """The figures of the filesystem the open descriptor ``fd`` is
+        on, as an ``os.statvfs_result`` (``fstatvfs``): through the
+        descriptor, never a path someone could change after it was
+        walked to."""
+        raise NotImplementedError
+
     def fs_unlink_at(self, at, name):
         """Remove the name ``name`` (not a directory's) from the directory
         open at ``at``."""
@@ -931,6 +938,29 @@ class Durable:
         except OSError:
             removed = False
         raise Mislinked(name, removed)
+
+    def stat_at(self, at, name):
+        """What the name ``name`` in the directory open at ``at`` is, no
+        link followed (a link is described as itself), as an
+        ``os.stat_result``; nothing there raises ``FileNotFoundError``."""
+        return self.fs.fs_stat_at(at, _component(name))
+
+    def free(self, fd):
+        """The filesystem the open descriptor ``fd`` is on, and the
+        space left on it: ``(device, bytes)``.
+
+        ``device`` is the descriptor's own (``st_dev``), which the
+        directories of one filesystem share. ``bytes`` is what a writer
+        without root's reserve may still use (``f_bavail`` blocks of
+        ``f_frsize`` bytes, what ``df`` shows as available): ``f_bfree``
+        counts the blocks kept for root too, and ``f_bsize`` is the
+        preferred size of a read, not the unit of the counts. Both are
+        the walked-to directory's, whatever its path names now. A
+        reading, not a reservation.
+        """
+        device = self.fs.fs_fstat(fd).st_dev
+        found = self.fs.fs_statvfs(fd)
+        return device, found.f_bavail * found.f_frsize
 
     def unlink_at(self, at, name):
         """Remove the name ``name`` (not a directory's) from the directory

@@ -184,10 +184,12 @@ def test_the_fake_systemctl_lists_jobs_one_a_line_and_nothing_for_none():
 def test_the_real_host_names_the_kernels_own_files_and_never_blocks_on_its_terminal():
     # Standard input's terminal is opened again by the kernel's name for
     # it, read-only, never blocking, never as a controlling terminal,
-    # and for no child (B-14); the tables are proc_pid_net(5)'s.
+    # and for no child (B-14); the tables are proc_pid_net(5)'s and
+    # proc_swaps(5)'s.
     assert real.STANDARD_INPUT == "/proc/self/fd/0"
     assert real.ANSWER == os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
     assert real.SOCKETS == {"tcp": "/proc/net/tcp", "tcp6": "/proc/net/tcp6"}
+    assert real.SWAPS == "/proc/swaps"
 
 
 def test_an_interrupted_run_asks_nothing_and_ends_interrupted_not_for_its_terminal():

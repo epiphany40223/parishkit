@@ -6,7 +6,7 @@ given the host itself, as it is the real ``Host`` (which subclasses the
 real adapter), plus a fake of every other effect ``Host`` has, answering
 the same way and deterministically: a monotonic clock, a wall clock,
 counted tokens, a process and a user ID, its machine, the kernel's
-tables of TCP sockets, and its programs.
+tables of TCP sockets and of the swap in use, and its programs.
 Fake programs arrive with the flows that first run them (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
 ``fakegetent`` and ``fakesystemctl``, with the installer); a call of a
@@ -45,6 +45,18 @@ HEADINGS = {
     "   uid  timeout inode",
 }
 WIDTHS = {"tcp": 8, "tcp6": 32}
+# The kernel's table of the swap in use (Linux 6.8's): its heading.
+SWAPS_HEADING = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority"
+
+
+def swap_line(name, kind, size, used, priority):
+    """One swap's line of the kernel's table, as ``swap_show`` writes
+    it: the name padded to 40 columns, ``file`` with a tab of its own,
+    and the size and what is used, in KiB, each with a second tab when
+    under 8 digits."""
+    kind = "file\t" if kind == "file" else kind
+    size, used = (f"{n}\t" if n < 10_000_000 else f"{n}" for n in (size, used))
+    return f"{name}{' ' * max(40 - len(name), 1)}{kind}\t{size}\t{used}\t{priority}"
 
 
 def socket_line(family, port, state="0A", at=0):
@@ -68,7 +80,8 @@ HARNESS_ONLY = frozenset(
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
         *("process", "podman", "programs", "calls"),
-        *("architecture", "getent", "systemctl", "listeners", "tables"),
+        *("architecture", "getent", "systemctl", "listeners", "tables", "swap"),
+        *("mount", "space"),
         *("answers", "asked"),
     }
 )
@@ -84,7 +97,10 @@ class FakeHost(FakeFilesystem):
     ``listeners`` holds each listening socket as ``(family, port)``,
     which ``sockets`` writes as the kernel's table of that family;
     ``tables`` gives a family's answer instead: the table's bytes, None
-    for a kernel without it, or an ``OSError`` to raise. ``answers``
+    for a kernel without it, or an ``OSError`` to raise. ``swap`` holds
+    each swap in use as ``(name, kind, size, used, priority)``, sizes
+    in KiB, which ``swaps`` writes as the kernel's table of them;
+    ``tables["swaps"]`` gives another answer the same way. ``answers``
     holds what each question at the terminal is answered with, in
     order: a line, None (the end of input) or what the real host
     raises; ``asked`` lists each question and its limit.
@@ -112,6 +128,7 @@ class FakeHost(FakeFilesystem):
         self.architecture = "x86_64"
         self.listeners = []
         self.tables = {}
+        self.swap = []
         self.answers = []
         self.asked = []
         self.podman = FakePodman()
@@ -167,6 +184,16 @@ class FakeHost(FakeFilesystem):
         lines = [HEADINGS[family]]
         lines += [socket_line(family, port, at=at) for at, port in enumerate(ports)]
         return "".join(f"{line}\n" for line in lines).encode()[: limit + 1]
+
+    def swaps(self, limit):
+        """The fake kernel's table of the swap in use, as the real host
+        gives it: at most ``limit`` bytes and one more."""
+        lines = [SWAPS_HEADING, *(swap_line(*entry) for entry in self.swap)]
+        table = "".join(f"{line}\n" for line in lines).encode()
+        table = self.tables.get("swaps", table)
+        if isinstance(table, OSError):
+            raise table
+        return table if table is None else table[: limit + 1]
 
     def answer(self, what, prompt, limit=PROMPT_LIMIT):
         """Answer a question with the next of ``answers``, the prompt
