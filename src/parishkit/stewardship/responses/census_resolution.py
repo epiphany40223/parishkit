@@ -16,8 +16,8 @@ Since the review pipeline (#1683) the Census changes worklist records
 order, #1890: until then, on a To review one it accepted and marked in one
 step), and Back to review of a terminal step (``reopened``, #1840,
 below); its Ignore and other Back to review are reviews (``census_review``).
-The ``ignored`` action, and ``reopened`` of an Ignore, remain for
-``pk-admin census resolve``.
+The ``ignored`` action, and ``reopened`` of an Ignore, were the retired
+``pk-admin census resolve``'s (#2780), and stay only as its tests' setup.
 
 A change a refresh found Entered incorrectly (#1689) may be marked
 ``entered`` again (#1737), Staff's as well as an Administrator's, while its

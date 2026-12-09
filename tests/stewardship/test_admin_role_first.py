@@ -1,152 +1,21 @@
-"""Every prompting ``pk-admin`` command checks its role first (#1339, #1341).
+"""No ``pk-admin`` command prompts any more (#1339, #1341, #2780).
 
-A full-scope session whose user no longer holds the action's capability
-(an Administrator who is now Staff) must be ``denied`` before the command
-reads an input, looks anything up or prompts, so it sees no prompt and
-learns nothing of the state a prompt would describe. Each command checks
-the capability its action's own admission checks, so one Staff may run
-stays Staff's.
+A prompting command had to check its action's capability first, before it
+read an input, looked anything up or prompted, so a session whose user no
+longer held it (an Administrator who is now Staff) was ``denied`` and saw
+no prompt. #2780 retired the last prompting commands (``census resolve``,
+``census update-confirm`` and ``update-rerun``, ``followup bulk`` and
+``roster-bulk``, the worklist and Pledges decisions) for ``pk-admin post``,
+whose forms marked ``confirm`` need ``--yes`` and whose pages admit the
+reader before anything else. The per-page command line takes no new
+command, so none may prompt again.
 """
 
-from argparse import Namespace
-
-import pytest
-
-from parishkit.stewardship import (
-    admin_changes,
-    admin_cli,
-    admin_followup,
-    admin_pledges,
-    admin_roster_tick,
-    admin_worklists,
-)
-from parishkit.stewardship.accounts.policy import Capability
-
-# Each prompting command whose handler checks the role itself, and the
-# capability it checks (None: ``CONFIGURE``, an Administrator's).
-# The code, financial, Timeline and archive exports and Past campaigns'
-# Remove went with #2780 (their pages' forms need --yes).
-ROLE_FIRST = {
-    "census resolve": Capability.VIEW_CENSUS,
-    # Update ParishSoft's Update and Run again (#1755): an Administrator's,
-    # before the request key is made or the page's checks run.
-    "census update-confirm": Capability.PUBLISH_CENSUS,
-    "census update-rerun": Capability.PUBLISH_CENSUS,
-}
-
-# The prompting commands Staff may run, as on their pages.
-STAFF_MAY = {"census resolve"}
-
-# Prompting commands whose first step is their page's own admitting read
-# (it checks the role before it reads anything), with that read.
-ADMITTING_READ = {
-    # The page's own admission, which admits a leader of any Ministry.
-    "followup bulk": (admin_followup, "admit_followup", {}),
-    # The roster tick's admission: Administrators and Staff only.
-    "followup roster-bulk": (admin_roster_tick, "admit_roster", {}),
-    # The worklist pages' own admission: Administrators and Staff only
-    # (#1735).
-    "information decide": (admin_worklists, "admit_decide", {}),
-    "limitations decide": (admin_worklists, "admit_decide", {}),
-    # The worklist pages' own admission: Administrators and Staff only
-    # (#1733).
-    "pledges decide": (admin_pledges, "admit_decide", {}),
-}
-# Commands above that no longer prompt but still check the role before any
-# input: Entered by hand stopped being final (#1840), so ``pledges decide``
-# asks nothing, and its admission still comes first.
-# Commands that asked while a mark was final and ask nothing now (#1840).
-NO_PROMPT = {
-    "pledges decide",
-    "census resolve",
-    "information decide",
-    "limitations decide",
-}
-
-# Everything a handler may read, look up or prompt with after its role check.
-LATER = (
-    (admin_cli, "_input"),
-    (admin_cli, "_request_key"),
-    (admin_cli, "confirm"),
-)
+from parishkit.stewardship import admin_cli
 
 
-class Untouchable:
-    """A runtime whose every attribute read fails: nothing may be looked up."""
-
-    def __getattr__(self, name):
-        """Refuse any read of the runtime (``runtime.store`` and the like)."""
-        raise AssertionError(f"read runtime.{name} before the role check")
-
-
-def unexpected(*arguments, **options):
-    """Nothing after the role check may run."""
-    raise AssertionError("read, looked up or prompted before the role check")
-
-
-def handler(name):
-    """The catalog handler of the command ``name``."""
-    return next(spec.handler for spec in admin_cli.COMMANDS if spec.name == name)
-
-
-def test_every_prompting_command_is_covered():
-    """A new prompting command must say how it checks its role first."""
-    prompting = {spec.name for spec in admin_cli.COMMANDS if spec.prompts}
-    assert prompting == (set(ROLE_FIRST) | set(ADMITTING_READ)) - NO_PROMPT
-    assert not {spec.name for spec in admin_cli.COMMANDS if spec.prompts} & NO_PROMPT
-
-
-@pytest.mark.parametrize("name", sorted(ROLE_FIRST))
-def test_the_role_is_checked_before_any_input_lookup_or_prompt(name, monkeypatch):
-    """The handler's first step is the read-only check of its capability.
-
-    The arguments are empty and the runtime refuses every read, so a handler
-    that touched either before the check fails here; so does one reaching
-    an input, a request key, a prompt builder or the prompt.
-    """
-    calls = []
-
-    def denied(caller, service, *, read_only=False, capability=None):
-        """Refuse as the admission does for a user who lacks the capability."""
-        calls.append((read_only, capability))
-        raise PermissionError("denied")
-
-    monkeypatch.setattr(admin_changes, "_admit_change", denied)
-    for module, attribute in LATER:
-        monkeypatch.setattr(module, attribute, unexpected)
-    with pytest.raises(PermissionError):
-        # The options a prompting command's usage check reads (``--confirm
-        # --token``), which runs before the role check.
-        arguments = Namespace(confirm=True, token="-", all=False, email=[])
-        handler(name)(arguments, None, Untouchable(), {"caller": None})
-    assert calls == [(True, ROLE_FIRST[name])]
-
-
-@pytest.mark.parametrize("name", sorted(ADMITTING_READ))
-def test_the_admitting_read_comes_before_any_input_or_prompt(name, monkeypatch):
-    """These handlers' first read is their page's admission: a refusal
-    there ends the command before an input, a request key or the prompt."""
-    module, attribute, arguments = ADMITTING_READ[name]
-
-    def denied(*arguments, **options):
-        """Refuse as the page's admission does."""
-        raise PermissionError("denied")
-
-    monkeypatch.setattr(module, attribute, denied)
-    for later_module, later in LATER:
-        monkeypatch.setattr(later_module, later, unexpected)
-    with pytest.raises(PermissionError):
-        handler(name)(Namespace(**arguments), None, None, {"caller": None})
-
-
-def test_staff_capabilities_stay_staff_s():
-    """The commands Staff may run check a capability Staff holds, so the
-    early check never takes a command away from Staff."""
-    from uuid import uuid4
-
-    from parishkit.stewardship.accounts.policy import Principal, allows
-
-    staff = Principal(identity=uuid4(), roles=frozenset({"staff"}))
-    for name, capability in ROLE_FIRST.items():
-        held = allows(staff, capability or Capability.CONFIGURE)
-        assert held == (name in STAFF_MAY), name
+def test_no_command_prompts_or_is_fresh_gated():
+    """No catalog command prompts or is fresh-gated: the pages' forms are
+    where ``--yes`` and the recent sign-in apply now."""
+    assert not [spec.name for spec in admin_cli.COMMANDS if spec.prompts]
+    assert not [spec.name for spec in admin_cli.COMMANDS if spec.fresh_gated]

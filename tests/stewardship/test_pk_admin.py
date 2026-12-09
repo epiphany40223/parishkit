@@ -1264,9 +1264,9 @@ def test_the_streaming_list_names_every_streaming_command():
         "_".join(spec.name.split()) for spec in admin_cli.COMMANDS if spec.streams
     }
     assert set(listed.split()) == streaming
-    # The System logs, export download, Limitations and roster downloads'
-    # commands were retired by #2780.
-    assert {"export_census", "export_pledges", "followup_export"} <= streaming
+    # The System logs, export download, Limitations, roster, Pledges and
+    # follow-up downloads' commands were retired by #2780.
+    assert streaming == {"export_census"}
 
 
 def test_the_prompting_list_names_every_prompting_command():
@@ -1275,7 +1275,8 @@ def test_the_prompting_list_names_every_prompting_command():
     Each entry is the command's full name joined by ``_``; the wrapper matches
     the first two or three words, so a prompting command missing from the
     list could never be answered at a terminal, and a read command sharing
-    only its first word (``followup list``) is not mistaken for it.
+    only its first word is not mistaken for it. #2780 retired the last
+    prompting commands, so the list is empty.
     """
     from parishkit.stewardship import admin_cli
 
@@ -1285,8 +1286,7 @@ def test_the_prompting_list_names_every_prompting_command():
         for spec in admin_cli.COMMANDS
         if spec.prompts and spec.name not in YES_ONLY
     }
-    assert set(listed.split()) == prompting
-    assert "followup_bulk" in prompting
+    assert set(listed.split()) == prompting == set()
     # The privileged exports and Past campaigns' Apply and Remove went with
     # #2780: their pages' forms need --yes.
     assert "history_confirm" not in prompting
@@ -1294,8 +1294,8 @@ def test_the_prompting_list_names_every_prompting_command():
     # Retired in favour of pk-admin post (#2780): never listed again.
     assert "files_delete" not in prompting and "system_backup-now" not in prompting
     assert "portal_maintenance_set" not in prompting
-    # Every census outcome can be undone (#1840), so it asks nothing.
-    assert "census_resolve" not in prompting
+    # The census, follow-up, worklist and Pledges commands went with #2780.
+    assert "census_resolve" not in prompting and "followup_bulk" not in prompting
     assert "portal_maintenance" not in prompting
 
 

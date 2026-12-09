@@ -543,9 +543,6 @@ ALLOWED = {
         (f"accounts/templates/stewardship/{template}", "Back to ")
         for template in sorted(REVIEW_PIPELINE_PAGES)
     ),
-    # ``pk-admin census review`` (#528) words that button's decision
-    # (``unreviewed``) in its help, not a link back to a page.
-    ("admin_cli.py", "Back to "),
 }
 
 COMMENT = re.compile(r"{% comment %}.*?{% endcomment %}|{#.*?#}", re.S)

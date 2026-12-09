@@ -47,9 +47,10 @@ def test_the_catalog_lists_every_command_with_its_flags():
     # The configuration commands (schedule, configuration request, Family
     # portal, Campaign settings, Create the campaign, Share options, Pages and
     # emails, No-reminders WorkGroup and Campaign images) are retired (#2780),
-    # as are the System logs, export lifecycle, Family-level export and the
-    # other report commands a page offers; those left offer what no page
-    # does, until the Administrator decides.
+    # as are the System logs, export lifecycle, Family-level export, census
+    # decisions, Update ParishSoft, follow-up, worklist and Pledges commands
+    # and the other report commands a page offers; those left offer what no
+    # page does, until the Administrator decides.
     reports = {
         "export create",
         "report participation",
@@ -57,73 +58,25 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "report information",
         "report ministry",
         "report census",
-        # A Census changes row's Record outcome (#528).
-        "census resolve",
-        # An Automatic row's Review (#528, ADM-09).
-        "census review",
-        # Its Edit value and Use the Family's value anyway (#1434).
-        "census edit",
-        "census resolve-conflict",
-        # Update ParishSoft's check, plan, Update and Run again (#1755).
-        "census update-check",
-        "census update-plan",
-        "census update-confirm",
-        "census update-rerun",
         "export census",
         "export information",
         "export ministry",
         "export exact create",
-        # Pledges' counts, download and decisions (#1733).
-        "report pledges",
-        "export pledges",
-        "pledges decide",
-    }
-    # The commands of PR 11's group: the Ministry follow-up queue and its
-    # neighbours (the users commands it began with are retired, #2779).
-    users = {
-        # The Ministry follow-up queue (PR 11a).
-        "followup list",
-        "followup show",
-        "followup update",
-        "followup bulk",
-        # The roster tick and information follow-up (PR 11b).
-        "followup roster-entered",
-        "followup roster-bulk",
-        "followup information-show",
-        "followup information-update",
-        # The queue's Export these requests (PR 11c).
-        "followup export",
-        # The Additional information and Limitations worklists (#1735).
-        "information list",
-        "information decide",
-        "limitations decide",
     }
     # Past campaigns' import list (#1018), listed with the reports.
     reports |= {"history list"}
-    assert set(entries) == session | reports | users
+    assert set(entries) == session | reports
     for entry in entries.values():
         names = {option["name"] for option in entry["options"]}
         assert {"--config", "--session-stdin"} <= names
         name = entry["name"]
-        assert entry["pr"] == (2 if name in session else 8 if name in reports else 11)
-        # Only Update ParishSoft's Update (#1755) is privileged among the
-        # commands left; the code, financial, Timeline and archive exports
-        # went with #2780 (their pages' forms need --yes).
-        assert entry["fresh_gated"] == (name == "census update-confirm"), name
-        # A prompting command, and only one, takes --yes. Other branches add
-        # their own prompting commands, so this is not a closed list. The
-        # commands that stopped asking when their marks could be undone
-        # (#1840) take no --yes at all (#1893).
-        assert ("--yes" in names) == entry["prompts"], name
-        # Only the downloads stream a file to standard output.
-        assert entry["streams"] == (
-            name
-            in {
-                "export census",
-                "followup export",
-                "export pledges",
-            }
-        ), name
+        assert entry["pr"] == (2 if name in session else 8), name
+        # No command left is privileged or prompts (#2780): the pages'
+        # forms need --yes and the recent sign-in instead.
+        assert not entry["fresh_gated"] and not entry["prompts"], name
+        assert "--yes" not in names, name
+        # Only the Census changes download streams a file to standard output.
+        assert entry["streams"] == (name == "export census"), name
     # Every read-only entry records no command event: changes_state and
     # audit_event agree (the --names exception went with its command, #2780).
     assert not {
@@ -162,21 +115,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "sha256",
         "count",
     ]
-    # The follow-up queue's Export these requests (PR 11c): the same, with
-    # the page's own event and followup list's filters, without the search,
-    # the page and size, or the Status choice the export refuses.
-    followup = entries["followup export"]
-    assert followup["scope"] == "full" and not followup["changes_state"]
-    assert followup["audit_event"] == "ministry_followup_exported"
-    assert followup["streams"] and not followup["prompts"]
-    assert not followup["fresh_gated"]
-    assert not followup["request_key"] and not followup["expected_version"]
-    options = {option["name"]: option for option in followup["options"]}
-    assert options["--format"]["choices"] == ["csv", "xlsx", "pdf"]
-    assert "not_in_parishsoft" not in options["--state"]["choices"]
-    for absent in ("--search", "--page", "--size", "--campaign"):
-        assert absent not in options, absent
-    assert followup["result_fields"] == census["result_fields"]
     # export create: a full-scope, keyed change recording its admin_cmd_*
     # event (#2780 retired the rest of the export lifecycle).
     entry = entries["export create"]
@@ -195,7 +133,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "report information": "information_viewed",
         "report ministry": "ministry_report_viewed",
         "report census": "census_changes_viewed",
-        "report pledges": "pledges_to_enter_viewed",
     }
     for name, event in events.items():
         entry = entries[name]
@@ -218,125 +155,6 @@ def test_the_catalog_lists_every_command_with_its_flags():
         options = {option["name"]: option for option in entry["options"]}
         assert options["--format"]["choices"] == ["csv", "xlsx", "pdf"], name
         assert options["--timezone"]["required"] and "--search" not in options
-    # census resolve: a Census changes row's Record outcome, keyed and
-    # versioned, full scope, not fresh-gated, as its page asks for no recent
-    # sign-in. Every outcome can be undone now (#1840), so nothing asks,
-    # and it takes no --yes (#1893).
-    census = entries["census resolve"]
-    assert census["scope"] == "full" and census["changes_state"]
-    assert census["request_key"] and census["expected_version"]
-    assert not census["prompts"] and not census["fresh_gated"]
-    assert census["audit_event"] == "admin_cmd_census_resolve"
-    assert census["arguments"] == ["PROPOSAL_ID"]
-    assert census["result_fields"] == [
-        "created",
-        "request_key",
-        "resolution",
-        "proposal",
-    ]
-    options = {option["name"]: option for option in census["options"]}
-    assert options["--action"]["choices"] == ["entered", "ignored", "reopened"]
-    assert options["--action"]["required"] and options["--expected-version"]["required"]
-    assert not options["--note"]["required"]
-    # census review: an Automatic row's Review, keyed and versioned, full
-    # scope, not fresh-gated; every review can be changed again until
-    # publication starts, so, as on its page, it never prompts.
-    review = entries["census review"]
-    assert review["scope"] == "full" and review["changes_state"]
-    assert review["request_key"] and review["expected_version"]
-    assert not review["prompts"] and not review["fresh_gated"]
-    assert review["audit_event"] == "admin_cmd_census_review"
-    assert review["arguments"] == ["PROPOSAL_ID"]
-    assert review["result_fields"] == ["created", "request_key", "review", "proposal"]
-    options = {option["name"]: option for option in review["options"]}
-    assert options["--decision"]["choices"] == ["accepted", "ignored", "unreviewed"]
-    assert options["--decision"]["required"]
-    assert options["--expected-version"]["required"]
-    assert not options["--note"]["required"]
-    # census edit and census resolve-conflict (#1434): keyed and versioned,
-    # full scope, neither fresh-gated nor prompting, as census review.
-    edit = entries["census edit"]
-    conflict = entries["census resolve-conflict"]
-    for entry, event in (
-        (edit, "admin_cmd_census_edit"),
-        (conflict, "admin_cmd_census_resolve_conflict"),
-    ):
-        assert entry["scope"] == "full" and entry["changes_state"]
-        assert entry["request_key"] and entry["expected_version"]
-        assert not entry["prompts"] and not entry["fresh_gated"]
-        assert entry["audit_event"] == event
-        assert entry["arguments"] == ["PROPOSAL_ID"]
-        options = {option["name"]: option for option in entry["options"]}
-        assert options["--expected-version"]["required"]
-        assert not options["--note"]["required"]
-    assert edit["result_fields"] == [
-        "created",
-        "unchanged",
-        "request_key",
-        "review",
-        "proposal",
-    ]
-    assert conflict["result_fields"] == review["result_fields"]
-    options = {option["name"]: option for option in edit["options"]}
-    assert {"--value", "--clear"} <= set(options)
-    # information decide and limitations decide (#1735): keyed, full scope,
-    # not fresh-gated; nothing asks since Handled can be undone (#1840), and
-    # they take no --yes (#1893).
-    # Each chosen item carries its own version, so there is no
-    # --expected-version.
-    for name in ("information decide", "limitations decide"):
-        decide = entries[name]
-        assert decide["scope"] == "full" and decide["changes_state"], name
-        assert decide["request_key"] and not decide["expected_version"], name
-        assert not decide["prompts"] and not decide["fresh_gated"], name
-        assert decide["audit_event"] == f"admin_cmd_{name.split()[0]}_decide"
-        assert decide["result_fields"] == ["created", "request_key", "decisions"]
-        options = {option["name"]: option for option in decide["options"]}
-        assert options["--action"]["choices"] == [
-            "accept",
-            "ignore",
-            "back_to_review",
-            "handled",
-        ]
-        assert options["--action"]["required"] and options["--item"]["required"]
-        assert not options["--note"]["required"]
-    # information list: a passive read with the page's view event.
-    listing = entries["information list"]
-    assert listing["scope"] == "read_only" and not listing["changes_state"]
-    assert listing["audit_event"] == "information_viewed"
-    options = {option["name"]: option for option in listing["options"]}
-    assert options["--stage"]["choices"] == [
-        "to_review",
-        "to_handle",
-        "ignored",
-        "handled",
-        "history",
-        "all",
-    ]
-    assert "--search" not in options
-    # pledges decide (#1733): keyed, full scope, not fresh-gated; it asks
-    # nothing, since Entered by hand can be undone (#1840), and takes no
-    # --yes (#1893). Each chosen pledge carries its own version,
-    # so there is no --expected-version.
-    pledges = entries["pledges decide"]
-    assert pledges["scope"] == "full" and pledges["changes_state"]
-    assert pledges["request_key"] and not pledges["expected_version"]
-    assert not pledges["prompts"] and not pledges["fresh_gated"]
-    assert pledges["audit_event"] == "admin_cmd_pledges_decide"
-    assert pledges["result_fields"] == ["created", "request_key", "decisions"]
-    options = {option["name"]: option for option in pledges["options"]}
-    assert options["--action"]["choices"] == [
-        "accept",
-        "edit",
-        "ignore",
-        "back_to_review",
-        "entered_by_hand",
-    ]
-    assert options["--action"]["required"] and options["--item"]["required"]
-    assert not options["--amount"]["required"] and not options["--note"]["required"]
-    export = entries["export pledges"]
-    assert export["scope"] == "full" and not export["changes_state"]
-    assert export["audit_event"] == "pledges_to_enter_exported"
 
 
 def test_every_state_change_has_a_registered_described_event():
@@ -354,30 +172,6 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_export_information",
         "admin_cmd_export_ministry",
         "admin_cmd_export_exact_create",
-        # census resolve: a Census changes row's Record outcome (#528).
-        "admin_cmd_census_resolve",
-        # census review: an Automatic row's Review (#528, ADM-09).
-        "admin_cmd_census_review",
-        # census edit and census resolve-conflict: its Edit value and Use
-        # the Family's value anyway (#1434).
-        "admin_cmd_census_edit",
-        "admin_cmd_census_resolve_conflict",
-        # The Ministry follow-up queue's Save and bulk outcome (PR 11a).
-        "admin_cmd_followup_update",
-        "admin_cmd_followup_bulk",
-        # The roster tick and information follow-up (PR 11b).
-        "admin_cmd_followup_roster_entered",
-        "admin_cmd_followup_roster_bulk",
-        "admin_cmd_followup_information_update",
-        # The worklists' decisions (#1735).
-        "admin_cmd_information_decide",
-        "admin_cmd_limitations_decide",
-        # Pledges' decisions (#1733).
-        "admin_cmd_pledges_decide",
-        # Update ParishSoft's Check ParishSoft, Update and Run again (#1755).
-        "admin_cmd_census_update_check",
-        "admin_cmd_census_update_confirm",
-        "admin_cmd_census_update_rerun",
     ]
     for event in events:
         assert Action(event) and event in DESCRIPTIONS, event
@@ -438,6 +232,25 @@ RETIRED_EVENTS = (
     "admin_cmd_history_preview",
     "admin_cmd_history_confirm",
     "admin_cmd_history_remove",
+    # The census decisions, Update ParishSoft, the follow-up queue, roster
+    # tick and information follow-up, the worklists' and Pledges' decisions,
+    # retired once Census changes, Update ParishSoft, Ministry requests and
+    # the review worklists post as drawn.
+    "admin_cmd_census_resolve",
+    "admin_cmd_census_review",
+    "admin_cmd_census_edit",
+    "admin_cmd_census_resolve_conflict",
+    "admin_cmd_followup_update",
+    "admin_cmd_followup_bulk",
+    "admin_cmd_followup_roster_entered",
+    "admin_cmd_followup_roster_bulk",
+    "admin_cmd_followup_information_update",
+    "admin_cmd_information_decide",
+    "admin_cmd_limitations_decide",
+    "admin_cmd_pledges_decide",
+    "admin_cmd_census_update_check",
+    "admin_cmd_census_update_confirm",
+    "admin_cmd_census_update_rerun",
 )
 
 
@@ -481,12 +294,16 @@ def test_commands_needs_no_database_and_prints_one_document():
         ["login", "start", "--config", "x", "--session-stdin"],
         ["login", "wait", "--config", "x", "--session-stdin", "--timeout", "601"],
         ["unknown", "--config", "x", "--session-stdin"],
-        ["followup", "show", "not-a-uuid", "--config", "x", "--session-stdin"],
         # Canonical UUIDs only: no upper case, braces or missing hyphens.
         [
-            "followup",
-            "show",
+            "export",
+            "create",
+            "--fact-set",
             "00000000-0000-4000-8000-00000000000A",
+            "--format",
+            "csv",
+            "--timezone",
+            "UTC",
             "--config",
             "x",
             "--session-stdin",
@@ -509,10 +326,11 @@ def test_commands_needs_no_database_and_prints_one_document():
         # A group alone is no command; a record's id is required and a UUID.
         ["export", "--config", "x", "--session-stdin"],
         ["export", "exact", "--config", "x", "--session-stdin"],
-        ["followup", "show", "601", "--config", "x", "--session-stdin"],
-        ["followup", "show", "--config", "x", "--session-stdin"],
         # Retired by #2780: an unknown command now.
         ["schedule", "show", "--config", "x", "--session-stdin"],
+        ["followup", "show", "--config", "x", "--session-stdin"],
+        ["census", "resolve", "--config", "x", "--session-stdin"],
+        ["pledges", "decide", "--config", "x", "--session-stdin"],
         # Renamed ``report limitations`` with no alias (#970).
         ["report", "talents", "--config", "x", "--session-stdin"],
     ],

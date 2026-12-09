@@ -29,6 +29,17 @@ ADMIN = Principal(uuid4(), frozenset({"administrator"}), frozenset())
 STAFF = Principal(uuid4(), frozenset({"staff"}), frozenset())
 
 
+def test_only_the_words_change_not_the_stored_values():
+    """Decision 7 (#1755): the download says accepted for the stored
+    approved, and leaves every other decision as it is (moved from the
+    retired census decision commands' tests, #2780)."""
+    from parishkit.stewardship import admin_census
+
+    assert admin_census.decision_word("approved") == "accepted"
+    for decision in ("ignored", "unreviewed"):
+        assert admin_census.decision_word(decision) == decision
+
+
 def row(**values):
     """One worded worklist row: a By-hand Family address, open, by default."""
     raw = dict.fromkeys(COLUMNS)
@@ -129,8 +140,8 @@ def test_actions_follow_the_reader_s_capabilities():
     ],
 )
 def test_reviews_are_the_page_s_review_choices(values, decisions):
-    """An Administrator's Review choices on an Automatic row, as the
-    decisions ``census review`` takes."""
+    """An Administrator's Review choices on an Automatic row, in the review
+    pipeline's words."""
     automatic = row(entity_kind="member", entity_key="3", handling="api", **values)
     assert records([automatic], ADMIN)[0]["reviews"] == decisions
 
@@ -177,8 +188,7 @@ def name_change(**values):
 )
 def test_editable_and_resolvable_are_the_page_s_controls(values, editable, resolvable):
     """An Administrator's Edit value and Use the Family's value anyway on an
-    Automatic row, as ``census edit`` and ``census resolve-conflict`` take
-    them (#1434); a resolution is not one of the ``reviews``."""
+    Automatic row (#1434); a resolution is not one of the ``reviews``."""
     (record,) = records([name_change(**values)], ADMIN)
     assert (record["editable"], record["resolvable"]) == (editable, resolvable)
     assert "resolve_conflict" not in record["reviews"]

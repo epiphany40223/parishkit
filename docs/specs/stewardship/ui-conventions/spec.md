@@ -6410,8 +6410,8 @@ Recorded exceptions to the rule above:
   [command only (#2780)](../admin-automation/spec.md#generic-interface)) keeps
   each change's `proposal_id` and `version`. They are not personal data;
   Administrators and Staff already receive them in the page's hidden
-  row action fields; and `census resolve` needs them to name the change
-  and its version. The format is offered only on the command line, not on
+  row action fields, which each row's own decision form holds (#2780).
+  The format is offered only on the command line, not on
   the page, whose CSV, XLSX and PDF follow the rule above. Pending
   Administrator confirmation.
 

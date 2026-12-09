@@ -135,11 +135,9 @@ the session, forwarding standard input, deleting session files and exit
 The session is `--session NAME`, else `PK_ADMIN_SESSION`, else the only file
 in the directory; with several files and no choice the wrapper lists them
 and exits 2. Each command prints exactly one JSON document (schema
-`pk-admin/1`) on standard output, except one that writes a file there
-(`export census`, see
-[Census changes download](#census-changes-download), `export pledges`, see
-[Pledges](#pledges), and `followup export`, see
-[Ministry follow-up download](#ministry-follow-up-download)), whose document goes to standard error; warnings, such as a session with less than
+`pk-admin/1`) on standard output, except `export census`, which writes a
+file there (see [Census changes download](#census-changes-download)) and
+its document to standard error; warnings, such as a session with less than
 72 hours left, and structured logs go to standard error. The document's
 fields, the exit codes and the error codes are in the specification's
 [running a command](../specs/stewardship/admin-automation/spec.md#running-a-command);
@@ -1170,24 +1168,13 @@ page (exit 1, `stale_version`).
 
 ## Confirmations
 
-Every command for a privileged (fresh-gated) action, and every command
-whose page asks you to type a value or tick an acknowledgement, asks at a
-prompt before it acts, for example `followup bulk`; the catalog's
-`prompts` flag names every one. The command writes what it is about to do
-to standard error and waits for `yes`, or for the page's typed value.
-Anything else, or the end of input, changes nothing and exits 4
-(`confirmation_required`). The wrapper passes one line typed at your
-terminal to a prompting command, so run it from a terminal, or pass
-`--yes` in a script; `--yes` is required when the command also reads an
-input from standard input (`-`). Logs record whether the answer came from
-the prompt or from `--yes`. The generic `post` never prompts: a form that
-needs confirming needs `--yes` (exit 4 without), and a page's ticked
-acknowledgement is one of the form's fields.
-
-A prompting command checks your role first: if your user no longer may do
-the action (an Administrator who is now Staff, say), it exits 1 (`denied`)
-before it reads any input, looks anything up or prompts. A command Staff
-may run, such as `followup roster-bulk`, still prompts Staff.
+No command prompts any more: #2780 retired the last ones, for their
+pages' forms. The generic `post` never prompts: a form that needs
+confirming needs `--yes` (exit 4 without), and a page's ticked
+acknowledgement is one of the form's fields. The page admits you before
+anything else, so if your user no longer may do the action (an
+Administrator who is now Staff, say), the post is refused (`denied`)
+before anything is read or changed.
 
 Since [#1547](https://github.com/epiphany40223/parishkit/issues/1547) no
 Admin page asks for a recent sign-in, so a session never stands in for one.
@@ -1337,8 +1324,8 @@ the Administrator decides whether a page gains it (admin automation spec,
 `report participation`'s email reach counts, `report responses`' activity
 series, lists' lengths and Production or Testing choice, `report
 information`'s submitted-date filters, and `report ministry`'s count of one
-Ministry's join or leave list; `report census` (below) goes with the
-census commands. They never print a Family's or Member's name, DUID, contact
+Ministry's join or leave list, and `report census`'s submitted-date
+filters, which Census changes dropped. They never print a Family's or Member's name, DUID, contact
 details or answers. A session of any scope (read-only included) may run
 them, and each records the same "viewed" events in System logs as opening
 the page does. Each reads the current campaign, as the report pages do, and
@@ -1407,289 +1394,116 @@ Each row names a Family and often a Member, with their contact details, so
 the rows stay on the page and its downloads. It records the page's
 "viewed" event with a count of 0.
 
-### Pledges
+### Review worklists
 
-`report pledges` counts **Pledges**, the Families' pledges that
-staff review and then enter in ParishSoft by hand. Like the page,
-Administrators and Staff may run it, from a session of any scope; a Ministry
-leader is refused (`denied`), and a campaign without Financial stewardship
-is exit 1 (`not_available`). `--stage` is the page's Stage filter:
-`to_review` (the default), `conflict`, `to_enter_by_hand`,
-`entered_by_hand`, `entered_incorrectly`, `confirmed`, `ignored` or `all`. It prints `stage`, `matching` (the pledges at that stage), `total`
-and `stages` (every pledge by stage, zeros included). Each row names a
-Family and its pledge, so the rows stay on the page and in `export pledges`.
-It records the page's "viewed" event with a count of 0.
-
-`export pledges` writes the page's download to standard output and its
-document (`campaign_id`, `stage`, `file_name`, `content_type`, `format`,
-`timezone`, `size`, `sha256`, `count`) to standard error, as `export census`
-does. It needs a full-scope session and takes the same `--stage`, plus
-`--format` (`xlsx`, the default, `csv`, `pdf` or `jsonl`) and `--timezone`
-(UTC, the default, or a time zone name). JSON Lines is for scripts: one
-object per pledge, the files' columns under the keys `family`,
-`parishsoft_status`, `family_duid`, `annual_pledge`, `frequency`,
-`share_methods`, `reviewer_annual_pledge`, `reviewer_frequency`,
-`annual_pledge_to_enter`, `frequency_to_enter`, `parishsoft_annual_pledge`,
-`stage`, `decision`, `entered_by`, `entered_at`, `submitted`,
-`last_decision`, `last_decision_at` and `note`, plus `item_id` and `version`, which `pledges decide` takes, and
-`actions`, the decisions you may record on it now. The file names Families,
-so create it private and delete it once used; the wrapper refuses to write
-it to a terminal.
+The review worklists run through `get` and `post`: **Census changes**
+(`census_changes`), **Pledges** (`pledges_to_enter`), **Additional
+information** (`information_queue`), **Limitations** (`limitations_report`)
+and **Ministry requests** (`ministry_report`). `census resolve`, `census
+review`, `census edit`, `census resolve-conflict`, `report pledges`,
+`export pledges`, `pledges decide`, `information list`, `information
+decide` and `limitations decide` are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Every
+worklist shows Families or Members, so it is read and posted only with
+`--out`, from a full-scope session; Administrators and Staff decide, and a
+Ministry leader decides Ministry requests of the Ministries they lead, as
+on the pages.
 
 ```sh
-(umask 077; pk-admin export pledges --stage all --format jsonl > pledges.jsonl)
-pk-admin pledges decide --action accept --item ITEM_ID:0 --item ITEM_ID:2
-pk-admin pledges decide --action edit --item ITEM_ID:0 \
-    --amount 1,300 --frequency monthly
-pk-admin pledges decide --action entered_by_hand --item ITEM_ID:1
-pk-admin pledges decide --action back_to_review --item ITEM_ID:2 \
-    --note "Marked by mistake"
+pk-admin get census_changes --out census.json
+pk-admin post --from census.json --form census-decide-ID \
+    --submit decide=accept note="Checked with the Family" --out answer.json
+pk-admin post --from census.json --form census-edit-ID value=Patricia \
+    --out answer.json
+pk-admin post --from census.json --form census-bulk bulk=ignore \
+    item=ID:3 item=OTHER_ID:5 --out answer.json
+pk-admin post pledges_to_enter --form table-filters stage=to_enter_by_hand \
+    --out pledges.json
+pk-admin post --from pledges.json --form pledges-decide-ID \
+    --submit decide=entered_by_hand --out answer.json
+pk-admin post --from pledges.json --form table-export --submit format=csv \
+    --out pledges.csv
 ```
 
-`pledges decide` records one decision, as a row's icon or the bulk bar does:
-`accept`, `edit` (one pledge, with `--amount` and, for a pledge above zero,
-`--frequency`: `weekly`, `monthly`, `quarterly` or `annual`), `ignore`,
-`back_to_review` or `entered_by_hand`. It needs a full-scope session;
-Administrators and Staff may run it. Nothing asks first: every decision can
-be changed again, Entered by hand too. `back_to_review` on an Ignored pledge
-reopens it, and on an Entered by hand, Entered incorrectly or Confirmed one
-undoes that step, so the pledge goes back to To enter by hand with its
-decision kept (To review for a pledge ParishSoft already held); both need a
-`--note` saying why. There is no `--yes`. Each `--item` is a pledge's `item_id` and `version` from the JSON
-Lines; up to 100 at once, all or none. A campaign without Financial
-stewardship is exit 1 (`not_available`). A pledge someone decided since, or
-that the Family answered again, is exit 1 (`stale_version`): export again.
-A decision the pledge's stage does not offer, or an amount the Family form
-would refuse, is exit 1 (`invalid`, the amount's problem at `amount` or
-`frequency`). `--note -` reads the note from standard input. `--request-key` is made for you when left
-out; repeating with the same key, pledges, decision and value returns the
-same rows (`created` false), and using the key for other pledges, another
-decision or another value is `invalid`. A note longer than 2,000
-characters, or an amount the Edit would refuse, is refused before anything
-is recorded. The result has
-`created`, `request_key` and `decisions` (each row's `id`, `item_id`,
-`sequence`, `action`, `decision`, `entered` and `created_at`), never the
-amount or the note. System logs show the page's `pledge_review_updated` and
-the command's `admin_cmd_pledges_decide`.
+- **A row's decisions.** Each row's decisions are a form of its own,
+  `PREFIX-decide-ID` (`census`, `pledges`, `information`, `limitations` or
+  `requests`, then the row's id): its hidden fields hold the row's item,
+  version and request key, each decision its icons offer is a submitter
+  (`--submit decide=accept`, `ignore`, `back_to_review`, `withdraw`,
+  `entered_by_hand` or `handled`; a decision in force is undone with
+  `back_to_review`), and `note` is the optional note. Undoing a terminal
+  step (Entered by hand, Handled, Confirmed, Updated in ParishSoft) needs a
+  note, as on the page; without one the page refuses it (exit 1,
+  `invalid`).
+- **Edit and Entered by hand fields.** A row whose Edit takes a value has
+  its own form, `PREFIX-edit-ID`, with the stream's value fields (`value`;
+  a pledge's `value_amount`, `value_frequency` and `value_shares`); a
+  census New Member's Entered by hand asks for its ParishSoft Member ID in
+  `census-entered-ID` (`value_member`). Edit on a census Conflict accepts
+  the change over ParishSoft's current value, as **Use the Family's value
+  anyway** did.
+- **Bulk.** The bulk bar's form, `PREFIX-bulk`, takes `bulk` (the decision)
+  and one `item=ID:VERSION` for each row, from its `item` field's choices
+  (the rows on the page read, up to 100), all or none; `bulk_note` is the
+  optional note.
+- **Add.** Census changes' and Ministry requests' Add is `census-add` and
+  `requests-add`, with the Add dialog's fields (`value_field`,
+  `value_family`, `value_member` and the value).
+- **Outcomes.** A decision answers with the worklist drawn again; its
+  notice line is the outcome's message, read as `saved` once the decision
+  stands. A row someone else changed first records nothing and says so,
+  with the outcome `none`. Posting the same drawn form again replays its
+  request key and returns the first decision (`saved`); the same form with
+  another decision is exit 1 (`stale_version`): read the page again. A
+  decision the row's stage does not offer is exit 1 (`invalid`).
+- **Downloads.** Each worklist's download is its `table-export` form,
+  posted with `--out` once its filters are applied (see
+  [Limitations download](#limitations-download)).
 
-### Recording a census change's outcome
-
-`census resolve` is a Census changes row's **Entered by hand**
-(`entered`), **Ignore** (`ignored`) or **Back to review** (`reopened`)
-icon. Like the page's buttons it needs a full-scope session;
-Administrators and Staff may record Entered by hand and Ignore, and only an
-Administrator may send an ignored change back to review (Staff get
-`denied`). `reopened` on a change that is Entered by hand (also Entered
-incorrectly or Confirmed) or Updated in ParishSoft is the page's **Back to
-review** of that step, which Staff may record too: the change goes back to the stage before it with its decision
-kept (To enter by hand or Ready to update; To review when nobody had
-decided it), and nothing is written to ParishSoft.
-Every outcome can be undone that way, so no action asks first, and there
-is no `--yes`.
-
-```sh
-pk-admin census resolve PROPOSAL_ID --action entered --expected-version 3
-pk-admin census resolve PROPOSAL_ID --action reopened --expected-version 4 \
-    --note - < note.txt
-```
-
-`PROPOSAL_ID` and the `--expected-version` are the change's id and version,
-which `export census --format jsonl` prints (`proposal_id` and `version`,
-with the `actions` the change takes now; the page's own downloads leave
-them out). `--note` is optional, except to undo a terminal step (reopening
-an ignored change takes an optional one); `-` reads it from standard input,
-which keeps a note that names people out of shell history and the process
-list. `--request-key` is made for you and
-written to standard error when left out. Repeating the command with the
-same key returns the same resolution (`created` false) and records nothing
-new; the key used for another outcome or note is exit 1 (`invalid`). A
-change someone updated since that version is exit 1 (`stale_version`):
-read it again on the page. An outcome the change's status does not allow
-(an automatic change, an entered one marked again before a refresh found
-it wrong, one queued for an update run, or one a later response of the
-Family replaced), or undoing a terminal step without a note, is exit 1
-(`invalid`); a change that is not the current campaign's
-is exit 1 (`not_available`), and so is a repeat after the current campaign
-changed.
-
-The result has `created`, `request_key`, `resolution` (`id`,
-`proposal_id`, `action`, `expected_version`, `created_at`) and `proposal`
-(the change's `id`, `version`, `decision` and `execution` as the command
-left them), never the note, the Family, the Member or the value. System
-logs show the page's `census_change_updated` and the command's
-`admin_cmd_census_resolve`.
-
-### Reviewing an automatic census change
-
-`census review` is an Automatic row's review: **Accept** (`accepted`),
-**Ignore** (`ignored`) or **Send back to To review** (`unreviewed`). Only an
-Administrator may review (Staff and Ministry leaders get `denied`, before
-anything is read), with a full-scope session, as on the page. Every review can be changed again until publication of the change
-starts, so, as on the page, it asks nothing. Accepting does not write
-anything to ParishSoft: that is a separate step
-([Updating ParishSoft](#updating-parishsoft)).
-
-```sh
-pk-admin census review PROPOSAL_ID --decision accepted --expected-version 3
-pk-admin census review PROPOSAL_ID --decision ignored --expected-version 4 \
-    --note - < note.txt
-```
-
-Take `PROPOSAL_ID` and `--expected-version` from `export census --format
-jsonl` (`proposal_id` and `version`); its `reviews` key lists the decisions
-the change takes now. `--note` is optional; `-` reads it from standard
-input. `--request-key` works as for `census resolve`: made for you and
-written to standard error when left out, and a repeat with the same key
-returns the same review (`created` false) and records nothing new; the key
-used for another decision or note is exit 1 (`invalid`). A change someone
-updated since that version is exit 1 (`stale_version`). A decision the change does not
-take now is exit 1 (`invalid`): the decision it already has, accepting a
-Conflict, or
-any review of a change that is queued for publication or already has a
-final outcome. Since the Census changes page moved to the review pipeline
-([#1683](https://github.com/epiphany40223/parishkit/issues/1683)), a By-hand
-change takes a review too, as on the page. The command speaks the
-pipeline's words since
-[#1755](https://github.com/epiphany40223/parishkit/issues/1755):
-`accepted`, where it said `approved`, which is no longer taken. A change that is not the
-current campaign's is exit 1 (`not_available`), and so is a repeat after
-the current campaign changed.
-
-The result has `created`, `request_key`, `review` (`id`, `proposal_id`,
-`decision`, `expected_version`, `created_at`) and `proposal` (the change's
-`id`, `version`, `decision` and `execution` as the command left them),
-never the note, the Family, the Member or the value. Every `decision` the
-census commands print, and the `reviews` of `export census --format jsonl`,
-say `accepted` for an accepted change, as the page does, though the
-database still stores `approved`. System logs show the page's
-`census_change_updated` and the command's `admin_cmd_census_review`.
-
-### Editing a value or resolving a conflict
-
-`census edit` is the same row's **Edit value** (`--value`) and **Clear
-edit** (`--clear`): the value Update ParishSoft writes instead of the Family's
-answer, which never changes. `census resolve-conflict` is **Use the
-Family's value anyway** on a Conflict: it accepts the change over
-ParishSoft's current value, which publication then expects to find. Both
-are an Administrator's only, with a full-scope session, one change at a
-time, and ask nothing, as on the page; neither writes anything to ParishSoft.
-
-```sh
-pk-admin census edit PROPOSAL_ID --expected-version 3 --value "Patricia"
-pk-admin census edit PROPOSAL_ID --expected-version 4 --clear
-pk-admin census edit PROPOSAL_ID --expected-version 5 --value - < value.txt
-pk-admin census resolve-conflict PROPOSAL_ID --expected-version 6 \
-    --note "Checked with the Family"
-```
-
-Take `PROPOSAL_ID` and `--expected-version` from `export census --format
-jsonl`; its `editable` and `resolvable` keys say whether each command acts
-on the change now. `--value` is read as the Family form reads its answer: a
-date as `YYYY-MM-DD` no later than today, Gender one of the census choices,
-and anything else no longer than ParishSoft takes (never more than 1,000
-characters). A value the change
-cannot take is exit 1 (`invalid`), with the reason in `error.fields`
-(field `value`); the value itself is never printed. An edit keeps the
-change's decision. An edit that would change nothing (the value already
-set, `--clear` with no edit, or the Family's own answer with no edit)
-records nothing and returns `unchanged` true. `--value -` and `--note -`
-read standard input, so only one of them may be `-`. To undo a resolved
-conflict, use `census review --decision unreviewed` (or `ignored`); the
-change is a Conflict again. `--request-key`, stale versions and changes of
-another campaign work as for `census review`; any other change the command
-does not take now is exit 1 (`invalid`).
-
-`census edit`'s result has `created`, `unchanged`, `request_key`, `review`
-(`id`, `proposal_id`, `edited`, `expected_version`, `created_at`, or null
-when unchanged) and `proposal` (`id`, `version`, `decision`, `execution`
-and `edited`, whether an edited value is now set). `census resolve-conflict`'s
-result is `census review`'s. Neither has the value, the note, the Family or
-the Member. System logs show the page's `census_change_updated` and the
-command's `admin_cmd_census_edit` or `admin_cmd_census_resolve_conflict`.
+Each decision records the page's own events in System logs
+(`census_change_updated`, `pledge_review_updated`, `information_updated`,
+`limitation_reviewed`, `ministry_request_updated`), with the automation
+session named. `report census` and `export census` stay, for the
+submitted-date filters and JSON Lines that Census changes does not offer
+(see [Census changes download](#census-changes-download)).
 
 ### Updating ParishSoft
 
-The `census update-*` commands are the
-[Update ParishSoft](../specs/stewardship/reports/spec.md#update-parishsoft)
-page's steps: Check ParishSoft, the plan it makes, Update's Apply and Run
-again. Only an Administrator may run them (Staff and Ministry leaders get
-`denied` before anything is read). While updating ParishSoft is switched off
-(the deployment's `parishsoft_publication`, off by default), every one of
-them is exit 1 (`not_available`) with `error.reason` `publication_off`, and
-nothing is read or queued.
+**Update ParishSoft** (`update_parishsoft`) runs through `get` and `post`:
+Check ParishSoft, the plan it makes, Update's review and Apply, and Run
+again. The `census update-*` commands are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Only an
+Administrator may use the page, with a full-scope session and `--out`, as
+it lists Members. While updating ParishSoft is switched off (the
+deployment's `parishsoft_publication`, off by default), every form is
+unavailable with its reason.
 
 ```sh
-pk-admin census update-check
-pk-admin get background_task_page task_id=TASK_ID
-pk-admin census update-plan
-pk-admin census update-confirm PLAN_ID
-pk-admin get background_task_page task_id=TASK_ID
-pk-admin census update-plan PLAN_ID
-pk-admin census update-rerun PLAN_ID
+pk-admin post update_parishsoft --form publication-check-form \
+    --out check.json
+pk-admin get background_task_page task_id=TASK_ID --watch 5
+pk-admin get update_parishsoft --out update.json
+pk-admin post --from update.json --form update-offer --out review.json
+pk-admin post --from review.json --form update-review-apply --yes \
+    --out applied.json
+pk-admin post --from update.json --form rerun-offer --out rerun.json
+pk-admin post --from rerun.json --form rerun-review-apply --out started.json
 ```
 
-`census update-check` is **Check ParishSoft**, with a full-scope session. It
-asks nothing, as the page does, and is refused as the page's button is
-unavailable: nothing Ready to update (`invalid`,
-`publication_nothing_approved`), an update running or stopped before it
-finished, or other campaign work holding the campaign (`not_available`,
-with `publication_running`, `publication_stopped` or
-`publication_campaign_held`). It prints `created`, `request_key` and the
-check's `task` (`id`, `state`); read it with `pk-admin get
-background_task_page task_id=TASK_ID`. System logs show `census_publication_preflight_requested` and the
-command's `admin_cmd_census_update_check`.
-
-`census update-plan` reads the newest check's plan, or the plan `PLAN_ID`
-names, from a session of any scope. It prints `waiting` (`changes`,
-`members` and `away`, the Ready changes whose Member left the Family),
-`check` (`available`, and the `reason` Check ParishSoft is unavailable),
-`checking` (a check is under way) and `plan`: `id`, `checked_by` (the
-checking Administrator's user id), `created_at`, `testing`, `expires_at`
-(the end of its hour to be confirmed in) and `expired`, `counts`
-(`write_entities`, `write_fields`, `blocked_entities` and `already`),
-`confirmed`, `run` (its latest run task's `id` and `state`, or null),
-`refreshing` (the refresh after the run is still going) and `offer`:
-`kind` (`update`, `rerun` or null), `available`, `reason` and
-`unfinished` (the Members Run again would try). `plan` is null before the
-first check. `rows` has one entry per row of the page's table:
-`proposal_id`, `proposal_version`, `field`, `member_duid` and `outcome`
-(`write`, `held`, `already_in_parishsoft`, `conflict` or `cannot_check`,
-and once run `updated`, `confirmed`, `not_written`, `failed` or
-`not_finished`); `others` counts the plan's rows the table leaves out. No
-value or name is printed; `export census` has those. System logs show the
-page's `census_publication_viewed`.
-
-`census update-confirm PLAN_ID` is **Update N changes**' Apply. It needs a
-full-scope session, and it is a privileged (fresh-gated) action: it shows
-the plan's counts and asks for `yes` (see [Confirmations](#confirmations)),
-or takes `--yes`. It refuses, before asking and again after, what the page
-would not offer: a plan that is not the newest check (`stale_version`,
-`publication_plan_superseded`), one more than an hour old
-(`publication_plan_expired`) or changed since it was shown
-(`publication_plan_changed`), a plan that writes nothing (`invalid`,
-`publication_nothing_to_write`), Testing mode, an update running, a check
-under way, or the campaign held (`not_available`). The result has
-`created`, `request_key`, `plan_id`, `confirmation` (`id`, `created_at`,
-`write_entities`, `write_fields`, `blocked_entities`) and the run's `task`;
-read it with `pk-admin get background_task_page task_id=TASK_ID`, then
-`census update-plan PLAN_ID` for each change's result. System logs show
-`census_publication_confirmed`, the `automation_fresh_gate` event and the
-command's `admin_cmd_census_update_confirm`.
-
-`census update-rerun PLAN_ID` is **Run again**, offered only after a run
-that stopped before every Member was finished (`invalid`,
-`publication_finished`, once every Member is). It asks for `yes` with the
-number of Members it would try, or takes `--yes`, and prints `created`,
-`request_key`, `plan_id` and the retry's `task`. System logs show
-`census_publication_rerun_requested` and `admin_cmd_census_update_rerun`.
-
-`--request-key` (a version 4 UUID) is made for you and written to standard
-error when left out. Repeating `update-check`, `update-confirm` or
-`update-rerun` with the same key returns the same check, run or retry
-(`created` false) and records nothing new, even after a newer check (so
-the key recovers an unknown outcome, exit 6). Once the page's checks
-pass, a key the same command already used for another plan, or another
-Administrator's, is exit 1 (`invalid`).
+`publication-check-form` is **Check ParishSoft**; its request key makes a
+repeat return the same check. The page drawn again shows the plan's table
+and offers **Update N changes** (`update-offer`) or **Run again**
+(`rerun-offer`). Each offer's answer is its review, with its Apply form:
+`update-review-apply` is privileged, so it needs `--yes` and a recent
+browser sign-in (see [Confirmations](#confirmations)); `rerun-review-apply`
+needs neither. Apply answers in place with the "started" line, read as
+`saved`; the same Apply again returns the same run. A plan that is not the
+newest check, more than an hour old, or changed since it was shown is
+refused with the page's reason, as are Testing mode, an update already
+running and other campaign work holding the campaign. System logs show
+`census_publication_preflight_requested`, `census_publication_confirmed`
+with the `automation_fresh_gate` event, and
+`census_publication_rerun_requested`.
 
 ## Report emails
 
@@ -1947,7 +1761,7 @@ pk-admin export ministry --format pdf --timezone America/New_York \
   needed); `export ministry` is one Ministry's list
   (`--ministry DUID --requests join|leave`, both required; the summary
   export was removed, #1126). Ministry requests' Export these requests is
-  `followup export`.
+  its page's `table-export` form (see [Ministry follow-up](#ministry-follow-up)).
 - `--format` is `csv`, `xlsx` or `pdf`; `--timezone` the time zone of the
   file's times. Each takes `--request-key`, as `export create` does.
 - `--filter NAME=VALUE` (repeat for more) is one of the page's filters,
@@ -2004,7 +1818,8 @@ first), which writes the page's file itself; it records the page's
 `talents_report_exported`. `export limitations`, with its JSON Lines, is
 retired ([#2780](https://github.com/epiphany40223/parishkit/issues/2780)):
 the page's bulk form, `limitations-bulk`, names each answer's
-`item:version`, which `limitations decide` takes.
+`item:version`, which the bulk form takes (see
+[Review worklists](#review-worklists)).
 
 ```sh
 pk-admin post limitations_report --form table-filters stage=to_review \
@@ -2013,113 +1828,24 @@ pk-admin post --from limitations.json --form table-export --submit format=csv \
     --out limitations.csv
 ```
 
-### Additional information and Limitations decisions
-
-The **Additional information** and **Limitations** review worklists record
-Staff decisions: Accept, Ignore, Back to review and Handled. `information
-decide` and `limitations decide` record them as a row's icon or the bulk bar
-does, through the pages' own decision services. Like the pages,
-Administrators and Staff may run them, from a full-scope session; a
-Ministry leader is refused (`denied`).
-
-`information list` prints the Additional information requests at the
-worklist's `--stage` (`to_review`, the default, `to_handle`, `ignored`,
-`handled`, `history` or `all`, Every stage, which leaves History out), and
-takes `--start`, `--end` and `--zone` as `report information` does. It
-prints `stage`, `filters` and `requests`, each request's `item_id` and
-`version` (what `information decide` takes), `stage`, `decision`,
-`disposition`, `submitted_at`, `decided_at` and `actions` (the decisions you
-may record on it now), never the Family, what it wrote or the Staff notes:
-read those on the page, or download them with `export information`. It runs
-on a session of any scope and records the page's `information_viewed`.
-Limitations answers' ids and versions are the choices of the Limitations
-page's bulk form (`pk-admin get limitations_report --out FILE`, see
-[Limitations download](#limitations-download)), since their ids carry the
-Family's DUID.
-
-```sh
-pk-admin information list --stage to_review
-pk-admin information decide --action accept --item ITEM_ID:1 --item ITEM_ID:3
-pk-admin information decide --action back_to_review --item ITEM_ID:2 \
-    --note "Asked the Family again"
-pk-admin limitations decide --action handled --item m41-3:1
-```
-
-Each takes `--action` (`accept`, `ignore`, `back_to_review` or `handled`),
-one `--item ID:VERSION` for each item (up to 100, all or none), `--note TEXT`
-(at most 2,000 characters; `-` reads standard input) and
-`--request-key`. None asks first, as every decision can be
-changed again, Handled too, and none takes `--yes`. Taking an Ignored
-item back to review, or a Handled one (which returns it to To handle,
-with its Accept kept), needs a `--note` saying why (for a request, a new
-one, not its current notes) (exit 1, `invalid`, naming `note`,
-otherwise). An item someone decided since, or that the Family answered
-again, is exit 1 (`stale_version`): list or export again. An action the
-item's stage does not offer is `stale_version` too, as on the page. A
-request that is not one of the current campaign's, or an answer whose
-Family is not, is exit 1 (`not_available`); a Limitations id the page never
-draws is `invalid`. A repeat with the same key, items and decision returns
-the same rows (`created` false); using the key for other items or another
-decision is `invalid`.
-
-| Field | What it holds |
-| --- | --- |
-| `created` | False for a repeat with the same key, which recorded nothing |
-| `request_key` | The key, for a repeat |
-| `decisions` | Each item's recorded row, in the order the items were given: `id`, `expected_version`, `decision` and `created_at`, with `item_id`, `follow_up_needed` and `followed_up` for a request and `kind` for an answer (never its item id, which names the Family's DUID); never the note |
-
-System logs show the services' `information_updated` or
-`limitation_reviewed` for each item and the command's
-`admin_cmd_information_decide` or `admin_cmd_limitations_decide`.
-`followup information-update` still sets a request's follow-up flags, until
-issue 1688 renames the commands; only `information decide` can Ignore a
-request.
-
-### Ministry follow-up download
-
-`followup export` writes the page's **Export these requests** download of
-the Ministry follow-up queue to standard output: every request the
-filters select, not one page, with each Member's contact details as the
-request page shows them. Its document (`campaign_id`, `file_name`,
-`content_type`, `format`, `timezone`, `size`, `sha256`, `count`) goes to
-standard error, as for `export census`. It needs a full-scope session, as
-every export does; Administrators and Staff may run it, and a Ministry
-leader gets only the requests of the Ministries they lead, as on the page.
-It takes `followup
-list`'s filters, `--ministry DUID`, `--action`, `--state` (`unresolved`,
-the default, `any`, `new`, `in_progress`, `resolved` or
-`closed_no_response`), `--outcome` and `--sort`, but no search, page or
-size, plus `--format` (`xlsx`, the default, `csv` or `pdf`) and
-`--timezone` (UTC, the default, or a time zone name, for the file's
-times). A PDF holds at most 1,000 requests; more is exit 1 (`invalid`, at
-`format`): choose CSV or XLSX, or narrow the filters. It records the
-page's "downloaded" event (`ministry_followup_exported`) with the number
-of requests and the Ministries in the file, never their values.
-
-```sh
-(umask 077; pk-admin followup export --state any --format csv > requests.csv)
-```
-
-The file is made when you run the command and is not kept anywhere else:
-run it again for a newer one. It is the page's own file, with its columns,
-and names Members with their contact details, so create it private, as
-above, and delete it once used; the wrapper refuses to write it to a
-terminal.
-
 ### Census changes download
 
 `export census` writes the page's download of **Census changes** to
 standard output, and its document (`campaign_id`, `file_name`,
 `content_type`, `format`, `timezone`, `size`, `sha256`, `count`) to
-standard error. It needs a full-scope session, as
-every export does; Administrators and Staff may run it, and a Ministry
-leader is refused (`denied`). It takes `report census`'s filters, without
-the page's search, `--format` (`xlsx`, the default, `csv`, `pdf` or
-`jsonl`) and `--timezone`, and records the page's "downloaded" event with
-the number of rows in the file. The two zones differ: `--zone` is the time
-zone the `--start` and `--end` days of the filter fall in (required with
-them), while `--timezone` (UTC, the default, or a time zone name) is the
-zone the file's times are written in.
+standard error. It stays, with `report census`, for the submitted-date
+filters (`--start`, `--end` and `--zone`) and the JSON Lines that the page
+does not offer, until the Administrator decides
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)); the
+page's own download is its `table-export` form, posted with `--out`. It
+needs a full-scope session, as every export does; Administrators and Staff
+may run it, and a Ministry leader is refused (`denied`). It takes `report
+census`'s filters, without the page's search, `--format` (`xlsx`, the
+default, `csv`, `pdf` or `jsonl`) and `--timezone`, and records the page's
+"downloaded" event with the number of rows in the file. The two zones
+differ: `--zone` is the time zone the `--start` and `--end` days of the
+filter fall in (required with them), while `--timezone` (UTC, the default,
+or a time zone name) is the zone the file's times are written in.
 
 ```sh
 (umask 077; pk-admin export census --status all --format jsonl > census.jsonl)
@@ -2128,20 +1854,20 @@ zone the file's times are written in.
 CSV, XLSX and PDF are the page's own files, with the same columns. JSON
 Lines is for scripts: one object per change, the page's columns with the
 same text under the keys `family`, `parishsoft_status`, `family_duid`,
-`who`, `member_parishsoft_status`, `member_duid`, `what`, `parishsoft_now`, `family_answer`, `edited`,
-`route`, `status`, `submitted`, `recorded_by`, `recorded_at` and `note`,
-plus `proposal_id`
-and `version`, which recording a row's outcome needs and the page's files
-leave out, and `actions`: the outcomes you may record on that row now
-(`entered` and `ignored` on a By-hand change still open, `reopened` on an
-ignored one, for Administrators only, with an optional `--note`), `reviews`: the decisions `census review` takes on that row now
-(an Automatic change still open, for Administrators only), and `editable`
-and `resolvable`: whether `census edit` and `census resolve-conflict` act
-on it now (true or false, for Administrators only). They are empty or false
-while other campaign work holds the campaign, as the page then offers no
-row actions. The file names Families and
-Members with their contact details, so create it private, as above, and
-delete it once used; the wrapper refuses to write it to a terminal.
+`who`, `member_parishsoft_status`, `member_duid`, `what`, `parishsoft_now`,
+`family_answer`, `edited`, `route`, `status`, `submitted`, `recorded_by`,
+`recorded_at` and `note`, plus `proposal_id` and `version`, which the
+page's files leave out, and `actions` (the outcomes that row takes now:
+`entered`, `ignored` or `reopened`), `reviews` (the decisions an Automatic
+change still open takes now, for Administrators only), and `editable` and
+`resolvable` (whether its value may be edited and its conflict resolved
+now, for Administrators only). They are empty or false while other
+campaign work holds the campaign, as the page then offers no row actions.
+The row's own decision form on the page (see
+[Review worklists](#review-worklists)) records those decisions. The file
+names Families and Members with their contact details, so create it
+private, as above, and delete it once used; the wrapper refuses to write it
+to a terminal.
 
 ### Saving an export's file
 
@@ -2201,210 +1927,56 @@ pk-admin post --from users.json --table users --row 3 \
 
 ## Ministry follow-up
 
-`followup list` reads the follow-up queue on **Ministry requests**, and
-`followup show` one request's page with its follow-up history.
-`followup update` is a request's **Save**, and `followup bulk` the queue's
-bulk outcome (**Mark as Joined**, **Declined**, **Left** or **Stayed**). The
-reads run on a session of any scope and record the page's
-`ministry_followup_viewed`; the changes need a full-scope session. Each
-request names a Member of a Family, so the documents give the request's ID
-and version, its Ministry, its status and instants, but never the Member's
-name or DUID, the notes or a contact attempt's notes; read those on the
-page. No command takes the queue's search.
+The follow-up queue is **Ministry requests** (`ministry_report`), and each
+request's page is `ministry_followup_item` (`request_id=ID`), with its
+contact details and follow-up history; an Additional information request's
+page is `information_item` (`item_id=ID`). The `followup` commands
+(`list`, `show`, `update`, `bulk`, `roster-entered`, `roster-bulk`,
+`information-show`, `information-update` and `export`) are retired
+([#2780](https://github.com/epiphany40223/parishkit/issues/2780)). Every one
+of these pages names Members, so each is read and posted only with
+`--out`, from a full-scope session.
 
 ```sh
-pk-admin followup list --ministry 12 --action join
-pk-admin followup show REQUEST_ID
-pk-admin followup update REQUEST_ID --expected-version 1 --state in_progress \
-  --contact-channel phone --contact-at 2054-10-05T14:30:00-04:00
-pk-admin followup update REQUEST_ID --expected-version 2 --state resolved \
-  --outcome joined
-pk-admin followup bulk --outcome join:joined \
-  --request REQUEST_ID:1 --request OTHER_ID:3 \
-  --contact-channel email --contact-at 2054-10-05T09:00:00-04:00
+pk-admin post ministry_report --form table-filters stage=to_review \
+    --out requests.json
+pk-admin get ministry_followup_item request_id=ID --out request.json
+pk-admin post --from request.json --form followup-form --submit then=save \
+    state=in_progress contact_channel=phone contact_date=2054-10-05 \
+    "contact_time=2:30 PM" notes=- < notes.txt --out saved.json
+pk-admin post --from request.json --form followup-roster-mark \
+    --out marked.json
+pk-admin post --from request.json --form followup-roster-clear \
+    note="Marked by mistake" --out cleared.json
+pk-admin post --from requests.json --form table-export --submit format=csv \
+    --out requests.csv
+pk-admin get information_item item_id=ID --out information.json
 ```
 
-`followup list` takes the queue's filters: `--ministry DUID`, `--action`
-(`any`, `join` or `leave`), `--state` (`unresolved` by default: New or In
-progress; `any`, `new`, `in_progress`, `resolved`, `closed_no_response`, or
-`not_in_parishsoft` for requests whose Member ParishSoft no longer lists),
-`--outcome`, `--sort` (`newest`, `name` or `ministry`), `--page` and
-`--size` (25, 50, 100 or 250; 50 by default). A page past the end shows
-the last page, as on the page.
+- **Follow-up.** `followup-form` is the request's **Save follow-up**
+  (`--submit then=save`) or **Save and next** (`--submit then=next`): its
+  `state`, its `outcome` with `state=resolved`, `notes`, and a contact
+  attempt (`contact_channel` with `contact_date` and `contact_time`). The
+  contact time is read in the zone the form holds, the campaign's, since
+  `post` runs no page script. It is drawn only while the request is still
+  to review; a decided request is decided again on Ministry requests.
+- **Decisions.** Accept, Edit, Ignore and Back to review, and the bulk
+  outcomes, are Ministry requests' row and bulk forms (see
+  [Review worklists](#review-worklists)).
+- **Entered by hand.** A join or leave resolved as joined or leave
+  confirmed takes the mark: `followup-roster-mark` sets it, and
+  `followup-roster-clear` is its Back to review, which needs `note`. Many at
+  once are Ministry requests' bulk Entered by hand, at its To enter by hand
+  Stage.
+- **Additional information.** Its decisions are the Additional information
+  worklist's (see [Review worklists](#review-worklists)); a request's page
+  is read only.
+- **Export these requests.** Ministry requests' `table-export`, posted with
+  `--out` once its filters are applied; a PDF holds at most 1,000 requests.
 
-| `followup list` field | What it holds |
-| --- | --- |
-| `campaign_id` | The current campaign |
-| `filters` | The choices applied: `ministry`, `action`, `state`, `outcome`, `sort` |
-| `page`, `size`, `total` | The page shown, rows per page, and how many requests the filters keep |
-| `rows` | Each request: `id`, `version` (what `--expected-version` takes), `ministry` (DUID) and `ministry_name`, `in_campaign`, `kind` (`member` or `proposed_member`), `action`, `state`, `outcome`, `open`, `member_status` (`current`, or `missing`, `moved`, `inactive` or `deceased` in ParishSoft), `submitted_at`, `resolved_at`, `source_resolved`, `latest`, `last_contact_at` and `roster` (the Entered by hand mark: `eligible`, `entered`, `sequence`) |
-
-| `followup show` field | What it holds |
-| --- | --- |
-| `campaign_id` | The current campaign |
-| `request` | The request, as a `followup list` row |
-| `history_page`, `more_history` | The history page shown (`--page`), and whether another follows |
-| `history` | Each recorded follow-up, newest first: `id`, `request_id` (the request it was recorded on, across the Family's resubmissions), `expected_version`, `state`, `outcome`, `contact_channel`, `contact_at`, `actor_id`, `created_at` and `bulk` (recorded by a bulk outcome) |
-
-`followup update` sets the request's status (`--state new`, `in_progress`,
-`resolved` with `--outcome`, or `closed_no_response`) and, with
-`--contact-channel` (`email`, `phone`, `in_person` or `other`), a contact
-attempt at `--contact-at`, an ISO 8601 instant with its UTC offset, with
-optional `--contact-notes` (at most 2,000 characters). `--notes TEXT`
-(at most 5,000 characters) replaces the request's notes; left out, the
-notes stay as they are. Either `--notes` or `--contact-notes` may be `-`
-to read standard input, one of them per run, which keeps the text out of
-shell history. The outcome `other` needs notes. An option that would have
-no effect is a usage error (exit 2): `--outcome` without `--state
-resolved`, and `--contact-at` or `--contact-notes` without
-`--contact-channel`.
-
-`followup bulk` resolves every chosen request with one outcome
-(`join:joined`, `join:declined`, `leave:leave_confirmed` or
-`leave:declined`: every request must be of that kind), each request at the
-version `followup list` printed, keeping each one's notes. It takes the
-same optional contact attempt (`--contact-channel`, `--contact-at`,
-`--contact-notes`), recorded on every chosen request, and at most 250
-requests. It asks for confirmation first (or takes `--yes`), since a
-resolved request cannot be edited again; a choice too long to record is
-refused before it asks.
-
-Either change takes `--request-key`; without one it makes a key and prints
-it to standard error. The key binds each request's revision, as on the
-page: a repeat with it records nothing twice, and `followup bulk` with the
-same key and more requests resolves only the new ones (`changed` counts
-them).
-
-| `followup update` field | What it holds |
-| --- | --- |
-| `created` | False for a repeat with the same key, which recorded nothing |
-| `request_key` | The key, for a repeat |
-| `revision` | What was recorded: `id`, `request_id`, `expected_version`, `state`, `outcome`, `contact_channel`, `contact_at`, `created_at` |
-| `request` | The request now: `id`, `version`, `state`, `outcome` |
-
-| `followup bulk` field | What it holds |
-| --- | --- |
-| `created`, `request_key` | As for `followup update` |
-| `outcome` | The outcome recorded, as given |
-| `changed` | How many requests this run resolved (0 for a repeat) |
-| `requests` | Each chosen request now: `id`, `version`, `state`, `outcome` |
-
-Each change is recorded in System logs as on the page
-(`ministry_request_updated`, and `ministry_followup_bulk_applied` for a
-bulk outcome), with `admin_cmd_followup_update` or `admin_cmd_followup_bulk`
-naming the session. A request changed since its version, closed, or whose
-Member ParishSoft no longer lists is exit 1 (`stale_version`): read it
-again. The request is checked before the other rules, so a stale request
-is `stale_version` even when another option is also wrong. A choice the
-page refuses, or text past its length, is exit 1 (`invalid`), with
-`error.fields` naming the option (`outcome`, `notes`, `contact_at`,
-`contact_notes` or `request`). A request that is not one of the current
-campaign's, or is outside your Ministries, is exit 1 (`not_available`).
-
-The queue's **Export these requests** is `followup export`, see
-[Ministry follow-up download](#ministry-follow-up-download).
-
-## Roster tick and Additional information
-
-`followup roster-entered` sets or clears a resolved Ministry request's
-**Entered by hand** mark, as the tick on the request's page does, and
-`followup roster-bulk` marks several at once, as **Roster changes to
-enter**'s bulk mark does. `followup information-show` reads one
-**Additional information** request's page with its follow-up history, and
-`followup information-update` sets its follow-up flags, which the page's
-review worklist now records as Accept, Handled and Back to review (issue
-1685; issue 1688 renames the commands). The read runs on a
-session of any scope and records the page's `information_viewed`; the
-changes need a full-scope session. Ministry leaders may not tick, and only
-Staff and Administrators follow up Additional information, as on the pages.
-The documents give IDs, versions, flags, account IDs and instants, never a
-Member's or Family's name or DUID, what the Family wrote, or the Staff
-notes; read those on the page, or download them with `export information`.
-
-```sh
-pk-admin followup show REQUEST_ID
-pk-admin followup roster-entered REQUEST_ID --set --expected-version 0
-pk-admin followup roster-entered REQUEST_ID --clear --expected-version 1 \
-  --note "Marked by mistake"
-pk-admin followup roster-bulk --request REQUEST_ID:0 --request OTHER_ID:2
-pk-admin followup information-show ITEM_ID
-pk-admin followup information-update ITEM_ID --expected-version 3 \
-  --completed yes --notes -
-```
-
-`--expected-version` for the tick is its current sequence, as `followup
-show` prints `roster.sequence` (0 before the first tick); each set or clear
-adds one. A tick changed since is exit 1 (`stale_version`). A request that
-takes no tick (only a join or leave a person resolved as joined or leave
-confirmed takes one) is exit 1 (`invalid`, `error.fields` naming
-`request`), and so is a tick that already says so (naming `set` or
-`clear`). `--clear` is the request's Back to review of the mark, as the
-page's Back to review is: it needs `--note TEXT` (or `--note -`
-to read it from standard input), saying why, and records that undo with the
-note; the request is To enter by hand again, its decision kept. Without a
-note it is exit 1 (`invalid`, naming `note`); `--set` takes no note.
-`followup roster-bulk` takes each chosen request as `ID:VERSION`,
-up to 250, and only marks; it asks for confirmation first (or takes
-`--yes`), and saves nothing if any request is stale or already marked.
-Find the requests with `followup list --state resolved`: a row whose
-`roster.eligible` is true and `roster.entered` is false is one to enter, and
-its `id` and `roster.sequence` are the `ID` and `VERSION`. The list shows
-only each Member's newest request for a Ministry (as the queue does), but
-Ministry requests' To enter by hand Stage also lists an older resolved
-request that a newer request has replaced, so such a request can be
-missing from `followup list`. That is a known gap: mark it on the page, or with
-`followup roster-entered` if you already have its ID.
-
-`followup information-update` takes `--needed yes|no` (Follow-up needed),
-`--completed yes|no` (Follow-up completed) and `--notes TEXT` (at most 5,000
-characters; `-` reads standard input, which keeps the text out of shell
-history, and trims surrounding whitespace, as `followup update` does; the
-page keeps it as typed). Each one left out stays as it is, as the page's form opens filled
-in. Clearing a completed follow-up (`--completed no`) needs
-`--confirm-clear`, the page's confirmation box; without it the command is
-exit 1 (`invalid`, naming `confirm_clear`). A version that is no longer
-current is exit 1 (`stale_version`). The flags give the request its
-worklist stage: needed is To handle, completed is Handled, and setting both
-to no keeps a To review or Ignored request as it was, or sends a To handle
-or Handled one back to review; the command never ignores a request. An
-Ignored request leaves Ignored with or without new `--notes`, and
-clearing a completed follow-up undoes Handled, which needs new `--notes`
-saying why (exit 1, `invalid`, naming `notes`, otherwise).
-
-Each change takes `--request-key`; without one it makes a key and prints it
-to standard error. A repeat with the key records nothing twice; the key
-with another change is exit 1 (`invalid`). A request or item that is not
-one of the current campaign's is exit 1 (`not_available`).
-
-| `followup roster-entered` field | What it holds |
-| --- | --- |
-| `created` | False for a repeat with the same key, which recorded nothing |
-| `request_key` | The key, for a repeat |
-| `entry` | The tick recorded: `id`, `request_id`, `sequence`, `entered`, `created_at` |
-
-| `followup roster-bulk` field | What it holds |
-| --- | --- |
-| `created`, `request_key` | As for `followup roster-entered` |
-| `changed` | How many requests this run marked (0 for a repeat) |
-| `entries` | Each chosen request's tick, as `entry` above |
-
-| `followup information-show` field | What it holds |
-| --- | --- |
-| `campaign_id` | The current campaign |
-| `item` | `id`, `version` (what `--expected-version` takes), `disposition` (`current_actionable`, or why the request no longer is), `submitted_at`, `follow_up_needed`, `completed`, `followed_up_at` and `followed_up_by` (an account ID), `replacement_id` (a later request that replaced this one), `previously_reported` and `correction_resolved` |
-| `history_page`, `more_history` | The history page shown (`--page`), and whether another follows |
-| `history` | Each Save, newest first: `id`, `expected_version`, `follow_up_needed`, `followed_up`, `confirm_clear`, `followed_up_at`, `followed_up_by`, `actor_id`, `created_at` |
-
-| `followup information-update` field | What it holds |
-| --- | --- |
-| `created`, `request_key` | As for `followup roster-entered` |
-| `revision` | What was recorded, as a `history` row |
-| `item` | The item now: `id`, `version`, `follow_up_needed`, `followed_up_at` |
-
-Each change is recorded in System logs as on the page
-(`ministry_roster_entered` for each tick, `information_updated`), with
-`admin_cmd_followup_roster_entered`, `admin_cmd_followup_roster_bulk` or
-`admin_cmd_followup_information_update` naming the session.
+Each change records the page's own events in System logs
+(`ministry_request_updated`, `ministry_roster_entered`), with the
+automation session named.
 
 ## Output changelog
 
@@ -3141,3 +2713,24 @@ Each change is recorded in System logs as on the page
   [Reports](#reports), [Report exports](#report-exports), [Saving an
   export's file](#saving-an-exports-file), [Past
   campaigns](#past-campaigns)).
+- `pk-admin/1` (#2780): a removal, kept on version 1. `census resolve`,
+  `review`, `edit`, `resolve-conflict`, `update-check`, `update-plan`,
+  `update-confirm` and `update-rerun`, `report pledges`, `export pledges`,
+  `pledges decide`, `information list` and `decide`, `limitations decide`,
+  and `followup list`, `show`, `update`, `bulk`, `roster-entered`,
+  `roster-bulk`, `information-show`, `information-update` and `export` are
+  gone (an unknown command, exit 2 `usage`), and their `admin_cmd_*` events
+  are no longer recorded; earlier events keep them. No command prompts any
+  more, so the wrapper forwards no terminal answer. Each review worklist
+  row's decisions are a form of its own, `PREFIX-decide-ID`, Edit's,
+  Entered by hand's, Add's and the bulk bar's forms hold their decision
+  fields as drawn, and a decision that stands reads as `saved`; a Ministry
+  request's page has stable form ids (`followup-form`,
+  `followup-roster-mark`, `followup-roster-clear`), Save follow-up's
+  submitter is `then=save`, and its contact zone is drawn with the
+  campaign's. `report census` and `export census` stay, for the
+  submitted-date filters and JSON Lines the page does not offer, until the
+  Administrator decides. Use `get` and `post` on the pages instead
+  ([Review worklists](#review-worklists), [Updating
+  ParishSoft](#updating-parishsoft), [Ministry
+  follow-up](#ministry-follow-up)).

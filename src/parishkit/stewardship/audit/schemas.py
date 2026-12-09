@@ -464,6 +464,9 @@ class Action(StrEnum):
     # events acknowledge: Home's security event and critical-problem
     # acknowledgements, with the page's own event in the same transaction.
     ADMIN_CMD_EVENTS_ACKNOWLEDGE = "admin_cmd_events_acknowledge"
+    # The census, Update ParishSoft, follow-up, worklist and Pledges
+    # commands below were retired by #2780 for their pages' own forms, which
+    # pk-admin post submits; earlier events still name them.
     # census resolve: a Census changes row's outcome (#528, #463).
     ADMIN_CMD_CENSUS_RESOLVE = "admin_cmd_census_resolve"
     # census review: an Automatic row's review (#528, ADM-09).

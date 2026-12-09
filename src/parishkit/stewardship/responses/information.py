@@ -5,9 +5,10 @@ Two writers share one revision history (``AdditionalInformationRevision``):
 - ``decide_information`` records the Additional information worklist's
   decisions (#1685): Accept, Ignore, Back to review and Handled, on one
   request or in bulk, all or none.
-- ``update_information`` is ``pk-admin followup information-update``'s Save
-  of the follow-up flags and notes, whose revision's review decision follows
-  the flags (``flag_decision``).
+- ``update_information`` was the retired ``pk-admin followup
+  information-update``'s Save of the follow-up flags and notes (#2780),
+  whose revision's review decision follows the flags (``flag_decision``);
+  tests still record revisions through it.
 
 Every revision states its review decision; the stage is derived from it and
 the flags (``information_stage``), never stored. SQL checks the same
@@ -80,8 +81,8 @@ class UndoNeedsNote(NoteRequired):
     """A Handled request (or answer) left Handled with no note; nothing was saved.
 
     Undoing a terminal step needs a reason (review pipeline spec, "Undoing
-    a terminal stage", #1840), on the worklist and through ``pk-admin
-    followup information-update`` alike; the revision guard refuses it too.
+    a terminal stage", #1840), on the worklist and through
+    ``update_information`` alike; the revision guard refuses it too.
     Reopening an Ignored item takes an optional note (#1889), so this is
     the only missing note refused.
     """

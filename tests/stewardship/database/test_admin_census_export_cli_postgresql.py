@@ -170,8 +170,8 @@ def test_the_page_s_files_and_json_lines(response_service, google, cli):  # noqa
     # review); the By-hand address has no Review.
     assert records["First name"]["reviews"] == ["accepted", "ignored"]
     assert records["Home address"]["reviews"] == []
-    # Its value may be edited (census edit); it is in no conflict to resolve
-    # (census resolve-conflict). The By-hand address has neither (#1434).
+    # Its value may be edited; it is in no conflict to resolve. The By-hand
+    # address has neither (#1434).
     assert (records["First name"]["editable"], records["First name"]["resolvable"]) == (
         True,
         False,

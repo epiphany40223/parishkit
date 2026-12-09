@@ -118,22 +118,22 @@ SITES = {
     ),
     # Update ParishSoft's calls (#528, #1688), all from the web login: Check
     # ParishSoft queues the preflight, Update's Apply confirms the plan and
-    # queues its run, and Run again retries that run; the page and its
-    # pk-admin census update-* commands (#1755).
+    # queues its run, and Run again retries that run; pk-admin post reaches
+    # them through the page since #2780 retired its census update-* commands.
     "responses/publication_tasks.py::request_preflight": site(
         "census_publication_preflight",
         WEB,
-        {"reports/census_publication_views.py", "admin_census_update.py"},
+        {"reports/census_publication_views.py"},
     ),
     "responses/publication_tasks.py::confirm_and_publish": site(
         "census_publication",
         WEB,
-        {"reports/census_publication_views.py", "admin_census_update.py"},
+        {"reports/census_publication_views.py"},
     ),
     "responses/publication_tasks.py::rerun_publication": site(
         "census_publication",
         WEB,
-        {"reports/census_publication_views.py", "admin_census_update.py"},
+        {"reports/census_publication_views.py"},
     ),
     "jobs/delivery_resolution.py::resolve_delivery": site(
         "outbox_delivery",
