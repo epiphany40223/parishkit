@@ -1054,6 +1054,23 @@ no reason, gets the last words):
 - Unusable, incomplete, cut-short or destructively changed data: "ParishSoft's
   parish data could not be used: it was incomplete or unreadable, or much
   smaller than expected."
+- ParishSoft's data changing while it was downloaded, on every automatic
+  attempt ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)): "ParishSoft's data changed while it was being
+  downloaded, so this download was not used. All n attempts failed; this
+  happens while someone is editing ParishSoft, so try again once nobody
+  is.", n being the failed attempt its log entry records, as on its
+  Background task (without a recorded count, the sentence starts at
+  "This happens"). A contact list cut short is a shifted read too, but
+  keeps the words above.
+- A dangling reference on every automatic attempt (a shifted read that
+  is not data changing; see
+  [Manual ParishSoft refresh](#manual-parishsoft-refresh)): its cause,
+  then "All n attempts failed. This can happen briefly if someone adds a
+  record during the download. If it keeps happening, a record in
+  ParishSoft needs correcting (ask the operator: the service logs name
+  it).", the count as above (without one, it starts at "This can
+  happen"). It names the service logs, not System logs, which setup
+  keeps closed.
 - ParishSoft too slow, unreachable, or busy (HTTP 429, 502, 503 or 504):
   "ParishSoft did not answer in time."
 - Anything else, another ParishSoft error status included: "The final
@@ -1068,6 +1085,13 @@ before you finish. If it still fails, ask the operator to check the service
 logs for the failed final parish data load." Where Load again is not
 available (below), the advice starts at "Cancel this setup". Cancel setup
 stays on the page as the fallback.
+
+While the final load waits to retry because ParishSoft's data changed
+while it was downloaded, its step says that cause and "Trying again
+(attempt n of m) at" the time it starts, as
+[Manual ParishSoft refresh](#manual-parishsoft-refresh) describes,
+instead of "Loading parish data." with the failed attempt's count. Its
+box reserves that form, so the line appearing moves nothing.
 
 **Load again.** A failed final load is often passing: records edited in
 ParishSoft while the load paged through them, or ParishSoft busy for a
@@ -6068,7 +6092,11 @@ live.
     succeeded loaded only when the campaign has its Families, as the page
     does; a run that succeeded and left none reads as *Loaded, no Families*
     (below), so the region never says loaded just before the re-read says
-    otherwise.
+    otherwise. A run waiting to retry because ParishSoft's data changed
+    while it was being downloaded adds the cause to the summary line, and
+    the line after the boxes says which attempt comes next and when, in
+    the words of [Manual ParishSoft refresh](#manual-parishsoft-refresh)
+    ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)); that line then takes the focus.
   - *Loaded* (the campaign has its Families, the step's completion): "The
     campaign's ParishSoft data is loaded.", every stage done, the line after
     them giving the campaign's Family count and the data's age ("as of",
@@ -6092,13 +6120,19 @@ live.
     with **See what went wrong**, which opens the run's Background task,
     the stage the run stopped in marked failed, and the primary **Try
     again**, never the plain offer again, so it never looks as if no load
-    was started.
+    was started. A load that failed because ParishSoft's data changed
+    while it was being downloaded adds the cause, how many attempts
+    failed and what to do, as on the refresh page; the other Campaign
+    setup pages' notice says the same in place of "The last ParishSoft
+    refresh did not finish." ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)).
 
   The button acts [in place](../ui-conventions/spec.md#in-place-controls),
   and its answer also redraws the action row; the button announces nothing
   itself, since the region reads out its new state. Every state draws the
   same summary line, boxes and reserved line after them, the summary line
-  keeps room for its longest wording on a phone, the button's slot keeps
+  and the line after the boxes keep room for their longest wording on a
+  phone, the changed-data and dangling-reference wordings included, the
+  button's slot keeps
   the height of the taller of its two labels in every state, even with no
   button, and the region keeps its height (`data-keep-height`), so a change
   of state moves nothing, the action row below included
@@ -10152,7 +10186,61 @@ or running after a restart explains why, from its newest restart event: an unexp
 server restart, recorded as an expired lease) or a temporary problem (a
 retryable failure), with the attempt number. A finished run shows no such
 notice; its history table still lists every attempt. Other background tasks get the
-same retry explanation and a phase in words. For a task that finished more
+same retry explanation and a phase in words.
+A run waiting to retry, or failed for good, because ParishSoft's data
+changed while it was being downloaded (a shifted read, as
+[Full cycle](../background-processing/spec.md#full-cycle) describes)
+says so instead of that explanation (Administrator, 2026-12-09;
+[#2911](https://github.com/epiphany40223/parishkit/issues/2911)): "ParishSoft's data changed while it was being downloaded, so
+this download was not used." While it waits, the line under the stage
+boxes, where the queued sentence would be, says "Trying again (attempt
+n of m) at" and the time it starts, in the browser's time zone; a task
+without stage boxes says both on its notice line. n is the attempt that
+comes next and m how many automatic attempts a ParishSoft read gets,
+both from the failure's log entry, which counts attempts as the read's
+retry allowance does: a refresh counts only attempts that reached
+ParishSoft, so its n can differ from the task's own attempt count, and
+Finishing setup's final load counts every attempt, held ones included.
+Once every
+attempt failed, the failure notice gives the cause, "All n attempts
+failed." (n the failed attempt from the same entry) and what to do: for
+a refresh, "Try again once nobody is editing ParishSoft, or wait for the
+next scheduled full refresh."; for Finishing setup's final load, which
+no scheduled refresh replaces, "Once nobody is editing ParishSoft, use
+Load again on the Finishing setup page." A refresh's is followed by the
+pointer to System logs for entries from around the time it ended, which
+name the check that found the change; the final load's is not, since
+setup keeps System logs closed, so its task page ends with its advice
+and "Its history is below." (a dangling reference's final advice below
+already sends staff to the operator's service logs). The announced sentence names the
+cause and the attempt, without the time. The ParishSoft refresh health
+notice (System health, the ParishSoft page and this page) adds the cause
+after "did not finish". Every other failure, a contact list cut short
+included, keeps its wording. Load ParishSoft data and Finishing setup's
+final load say the same.
+A dangling reference is a shifted read too, but not data changing: a
+ParishSoft record points to a Family, Member or Ministry that
+ParishSoft's own lists don't include. It passes on retry when someone
+added the record mid-download, and fails every attempt when a record in
+ParishSoft really needs correcting, such as a gift recorded to a deleted
+or merged Family under a key that reaches several organizations
+(Administrator finding, 2026-12-09; #2911); with a key that reaches one
+organization such a gift attaches to no Family instead and fails nothing
+([giving that names an unlisted Family](../data/spec.md#giving-that-names-an-unlisted-family)). So it has its
+own words wherever the changed-data words appear, with the same retry
+line and counts: the cause is "A ParishSoft record points to a Family,
+Member or Ministry that ParishSoft's own lists don't include, so this
+download was not used.", and once every attempt failed, what to do is
+"This can happen briefly if someone adds a record during the download.
+If it keeps happening, a record in ParishSoft needs correcting (System
+logs names it), then try again."; for Finishing setup's final load,
+before System logs opens, "… needs correcting (ask the operator: the
+service logs name it), then use Load again on the Finishing setup
+page." The pages do not show the record itself: its kind and ID are in
+the log entry, which System logs words as "the record: contribution n"
+and the like ([Full cycle](../background-processing/spec.md#full-cycle)),
+and the cause stays one sentence, since the regions reserve their
+longest wording in every state. For a task that finished more
 than 30 days ago, the history no longer shows its heartbeat and progress
 events, which the hourly maintenance removes
 ([#386](https://github.com/epiphany40223/parishkit/issues/386)); its claims,
