@@ -705,6 +705,17 @@ def test_a_leftover_one_off_refuses_naming_it_and_how_to_remove_it(host):
     assert locks_free(host)
 
 
+def test_a_leftover_whose_name_is_as_long_as_a_setup_code_is_named_whole(host):
+    # A seven-digit process ID makes the name 43 characters, a setup
+    # code's length: it is still named, with its removal, in the log too.
+    left = "parishkit-sync-run-1000000-00000000000000aa"
+    host.podman.containers[left] = object()
+    status, out, _ = host_command(host, "setup")
+    assert status == 1 and len(left) == 43
+    assert f"({left})" in out and f"sudo podman rm --force {left}" in out
+    assert out.rstrip() in log_of(host)
+
+
 def test_every_leftover_is_named(host):
     second = "parishkit-sync-run-78-00000000000000fe"
     host.podman.containers.update({LEFT: object(), second: object()})
