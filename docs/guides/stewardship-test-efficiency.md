@@ -582,10 +582,13 @@ them: `test_traceability.py`, `test_build.py`, `test_ops_scripts.py` and
 tree before building, and the release notes name those checks. `release.sh`
 runs the same checks on the commit it releases, in a temporary worktree,
 before it tags, so a failure refuses before the tag is pushed. On a
-developer's Mac, though, it skips the `container_only` tests among them (all
-of `test_ops_scripts.py` and `test_local_script.py`, which run real scripts;
-`ContainerOnlyGate` in `tests/conftest.py`,
-[#2743](https://github.com/epiphany40223/parishkit/issues/2743)), so only
+developer's Mac, though, it leaves out the container-only files among them
+(`test_ops_scripts.py` and `test_local_script.py`, which run real scripts:
+`DOCS_CONTAINER_ONLY`, the part of `DOCS_TESTS` that is on
+`ContainerOnlyGate.FILES` in `tests/conftest.py`, since that gate refuses
+such a file named there;
+[#2743](https://github.com/epiphany40223/parishkit/issues/2743),
+[#2890](https://github.com/epiphany40223/parishkit/issues/2890)), so only
 `release.yml`, on its Linux runner, runs those: a documentation change that
 breaks one of them fails there, after the tag is pushed.
 

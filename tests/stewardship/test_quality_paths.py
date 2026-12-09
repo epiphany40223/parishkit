@@ -814,6 +814,10 @@ CHECKOUT_READERS = {
     "tests/stewardship/database/test_mail_send_report_postgresql.py": (
         "docs/guides/stewardship-mail-send-report.md"
     ),
+    # The shell-text helper reads tools/stewardship-ops/ for the operator
+    # script tests (test_ops_ssh_kex.py, test_ops_pid_checks.py), which run
+    # only in the non-database suite that validate always covers (#2890).
+    "tests/stewardship/shell_text.py": None,
 }
 CHECKOUT_DIRECTORIES = ("docs", "tools", "scripts", "deploy", ".github")
 

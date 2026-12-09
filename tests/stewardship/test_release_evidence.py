@@ -698,6 +698,17 @@ def test_isolated_is_the_container_only_gates_predicate():
     assert REAL_ISOLATED("linux", {gate.VARIABLE: "1"})
 
 
+def test_docs_container_only_is_the_gates_list():
+    """DOCS_CONTAINER_ONLY is exactly the DOCS_TESTS on the conftest's
+    container_only list (PS-R-018, #2890), which docs_checks leaves out where
+    not isolated."""
+    listed = load_root_conftest().ContainerOnlyGate.FILES
+    expected = {
+        test for test in evidence.DOCS_TESTS if test.removeprefix("tests/") in listed
+    }
+    assert expected == evidence.DOCS_CONTAINER_ONLY
+
+
 @pytest.mark.parametrize(
     ("platform", "environ", "refused"),
     [
@@ -892,17 +903,21 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
     assert worst < outer
 
 
-def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
+@pytest.mark.parametrize("isolated", [True, False])
+def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path, isolated):
     """The Markdown lint and the documentation tests run under limited() in
     the checkout, streamed, each with its own limit, and their sum with the
     git call and one stop fits inside the bound release.sh puts around
-    docs-checks (#2671 B4: no shell limit around pytest's children)."""
+    docs-checks (#2671 B4: no shell limit around pytest's children). Where
+    not isolated (a releaser's Mac), the container_only ones are left out,
+    which the gate would refuse by name (PS-R-018)."""
     import re
 
     calls = []
     envs = []
     for name, value in {**LEAKS, **KEPT}.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(evidence, "isolated", lambda *args: isolated)
 
     def fake(what, limit, command, cwd=None, stream=False, env=None):
         calls.append((what, limit, command, cwd, stream))
@@ -923,7 +938,17 @@ def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
         *("a.md", "docs/b.md"),
     ]
     assert tests[2][:3] == ["py", "-m", "pytest"]
-    assert tests[2][3 : 3 + len(evidence.DOCS_TESTS)] == list(evidence.DOCS_TESTS)
+    expected = [
+        test
+        for test in evidence.DOCS_TESTS
+        if isolated or test not in evidence.DOCS_CONTAINER_ONLY
+    ]
+    assert len(expected) == len(evidence.DOCS_TESTS) - (0 if isolated else 2)
+    # Exactly those tests, then the options.
+    assert tests[2][3 : 4 + len(expected)] == [
+        *expected,
+        "--ds=parishkit.stewardship.settings.test",
+    ]
     assert all(x[3] == str(tmp_path) and x[4] for x in (lint, tests))
     # The lint and the tests get recheck's scrubbed environment (#2839).
     assert envs == [None, evidence.child_env(), evidence.child_env()]
@@ -937,6 +962,24 @@ def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
         re.search(r'ops_limited (\d+) "the documentation checks of', script).group(1)
     )
     assert worst < outer
+
+
+def test_docs_checks_never_run_pytest_on_an_empty_list(monkeypatch, tmp_path):
+    """Were every documentation test container_only, the list left here
+    would be empty, and pytest with no paths runs the whole tests tree
+    (container-only scripts included): docs_checks refuses before pytest."""
+    calls = []
+
+    def fake(what, limit, command, cwd=None, stream=False, env=None):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, "a.md\n", "")
+
+    monkeypatch.setattr(evidence, "limited", fake)
+    monkeypatch.setattr(evidence, "isolated", lambda *args: False)
+    monkeypatch.setattr(evidence, "DOCS_CONTAINER_ONLY", frozenset(evidence.DOCS_TESTS))
+    with pytest.raises(RuntimeError, match="no documentation tests left"):
+        evidence.docs_checks(str(tmp_path), "py")
+    assert not any("pytest" in command for command in calls)
 
 
 def test_the_shell_grace_outlasts_the_tools_own_stop():
@@ -2907,10 +2950,21 @@ def test_a_full_run_fits_one_page_of_jobs():
 
 
 def test_fake_gh_lists_every_required_job():
-    """The ops tests' fake runs pass exactly the jobs evidence requires."""
-    from .test_ops_scripts import REQUIRED_JOBS
+    """The ops tests' fake runs pass exactly the jobs evidence requires.
 
-    assert set(REQUIRED_JOBS.split()) == set(REQUIRED)
+    test_ops_scripts.py is container_only, so its REQUIRED_JOBS is read from
+    its text, never imported (PS-R-018).
+    """
+    import ast
+
+    tree = ast.parse((ROOT / "tests/stewardship/test_ops_scripts.py").read_text())
+    (required_jobs,) = [
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and [ast.unparse(target) for target in node.targets] == ["REQUIRED_JOBS"]
+    ]
+    assert set(required_jobs.split()) == set(REQUIRED)
 
 
 def test_foreign_jobs_names_the_other_products_jobs(capsys):
