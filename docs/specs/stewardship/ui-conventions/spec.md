@@ -5613,7 +5613,8 @@ inventory on #879 lists.
   [in-place](#in-place-controls) read whose identifiers travel only in a
   POST body, and focus returns to the same row's icon after it filters. So
   far only [System logs](../admin-portal/spec.md#logs) has them: related
-  entries, same actor, same subject, same campaign and the task's page.
+  entries, same actor, same subject, same campaign, and the task's page or
+  a live end-date change's Change status (#2874).
 
 ### Decision toggles
 
