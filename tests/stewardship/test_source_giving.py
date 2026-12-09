@@ -56,10 +56,23 @@ def contribution(identifier=1, **changes):
 
 
 def read(
-    tmp_path, pledges=(), contributions=(), *, selected=None, data=None, **options
+    tmp_path,
+    pledges=(),
+    contributions=(),
+    *,
+    selected=None,
+    data=None,
+    reached=1,
+    **options,
 ):
-    """Exercise real coherent paging/decimal decoding through a synthetic Session."""
+    """Exercise real coherent paging/decimal decoding through a synthetic Session.
+
+    ``reached`` stands in for how many organizations the key reaches (the
+    real validation answers one here).
+    """
     client = initialized(tmp_path, [page(list(pledges)), page(list(contributions))])
+    assert client.organizations_reached == 1
+    client.organizations_reached = reached
     result = load_giving(
         client,
         corpus=normalize_core(source() if data is None else data, as_of=TODAY),
@@ -162,10 +175,125 @@ def test_invalid_pledge_does_not_become_verified_zero(tmp_path, changes):
 
 @pytest.mark.parametrize("changes", [{"familyID": 999}, {"memberID": 999}])
 def test_dangling_pledge_reference_is_a_retryable_skew(tmp_path, changes):
-    """A gift naming a record the earlier reads never saw still fails the load,
-    as a shifted scan the worker retries (#387), not as invalid data."""
+    """With a key that reaches several organizations, a gift naming a record
+    the earlier reads never saw still fails the load, as a shifted scan the
+    worker retries (#387, #1554), not as invalid data."""
     with pytest.raises(SourceReferenceSkew, match="no retained"):
-        read(tmp_path, [pledge(**changes)])
+        read(tmp_path, [pledge(**changes)], reached=2)
+
+
+@pytest.mark.parametrize(
+    "pledge_changes,contribution_changes",
+    [
+        # A Family ParishSoft no longer lists, on each kind.
+        ({"familyID": 999}, {"familyId": 999, "memberId": None}),
+        # A Member it no longer lists, naming no Family.
+        ({"familyID": None, "memberID": 999}, {"familyId": None, "memberId": 999}),
+    ],
+)
+def test_one_organization_leaves_unlisted_owners_out_and_counts_them(
+    tmp_path, pledge_changes, contribution_changes
+):
+    """#2921: under a key that reaches one organization, an in-period record
+    naming a Member or Family the load does not hold is left out of the
+    totals and described; the other records count as before, and anonymous
+    giving is counted apart."""
+    result, _ = read(
+        tmp_path,
+        [pledge(), pledge(7, **pledge_changes)],
+        [
+            contribution(),
+            contribution(8, **contribution_changes),
+            contribution(9, familyId=None, memberId=None),
+        ],
+    )
+    assert set(result.pledges) == {"1"} and set(result.contributions) == {"1"}
+    assert result.pledges["1"]["family_key"] == "1"
+    assert [record["id"] for record in result.unlisted_pledges] == [7]
+    assert [record["id"] for record in result.unlisted_contributions] == [8]
+    assert result.anonymous_pledges == 0 and result.anonymous_contributions == 1
+    assert "999" not in str(result.pledges) + str(result.contributions)
+
+
+def test_unlisted_member_beside_a_listed_family_stays_that_familys(tmp_path):
+    """#2921: a record naming a listed Family and a Member ParishSoft no
+    longer lists is the Family's gift (the record's Family DUID is the
+    household), so it stays in that Family's totals and is not listed as
+    attached to no Family."""
+    result, _ = read(
+        tmp_path,
+        [pledge(7, memberID=999)],
+        [contribution(8, memberId=999)],
+    )
+    assert result.pledges["7"]["family_key"] == "1"
+    assert result.contributions["8"]["family_key"] == "1"
+    assert result.unlisted_pledges == () and result.unlisted_contributions == ()
+
+
+def test_unlisted_member_beside_a_listed_family_fails_with_several(tmp_path):
+    """With several organizations reached the same record still fails."""
+    with pytest.raises(SourceReferenceSkew, match="no retained Member"):
+        read(tmp_path, [pledge(memberID=999)], reached=2)
+
+
+def test_unlisted_owners_are_described_in_record_order(tmp_path):
+    """Every left-out record comes back, by record id, as staff and the
+    operator can find it: date, fund, the DUIDs it names, and a
+    contribution's amount (the evidence caps how many it keeps)."""
+    result, _ = read(
+        tmp_path,
+        [pledge(5, familyID=None, memberID=999)],
+        contributions=[
+            contribution(identifier, familyId=900 + identifier, memberId=None)
+            for identifier in (30, 4, 17)
+        ],
+    )
+    assert not result.contributions and not result.pledges
+    assert [record["id"] for record in result.unlisted_contributions] == [4, 17, 30]
+    assert result.unlisted_contributions[0] == {
+        "id": 4,
+        "date": "2026-08-01",
+        "fund": 9,
+        "fund_name": "Offertory",
+        "family": 904,
+        "member": None,
+        "amount": "100.25",
+    }
+    assert result.unlisted_pledges == (
+        {
+            "id": 5,
+            "date": "2026-01-01",
+            "fund": 9,
+            "fund_name": "Offertory",
+            "family": None,
+            "member": 999,
+        },
+    )
+
+
+def test_unlisted_owner_out_of_period_is_neither_counted_nor_recorded(tmp_path):
+    """History outside the selected periods is skipped before ownership."""
+    result, _ = read(tmp_path, [pledge(2, familyID=999, pledgeStartDate="2022-01-01")])
+    assert not result.pledges and result.unlisted_pledges == ()
+
+
+def test_family_and_member_disagreeing_still_fail_with_one_organization(tmp_path):
+    """#2921 leaves the disagreement check unchanged: both are listed, and
+    they name different Families."""
+    with pytest.raises(InvalidSourcePayload, match="disagree"):
+        read(tmp_path, [pledge(familyID=2, memberID=3)])
+
+
+@pytest.mark.parametrize("reached", [None, 0, 2, 3])
+def test_unknown_reach_or_several_organizations_keep_failing(tmp_path, reached):
+    """Only a key proven to reach exactly one organization tolerates an
+    unlisted owner; an unvalidated count fails closed as before."""
+    with pytest.raises(SourceReferenceSkew, match="no retained Family"):
+        read(
+            tmp_path,
+            contributions=[contribution(familyId=999, memberId=None)],
+            reached=reached,
+        )
 
 
 def test_giving_uses_duids_even_when_another_local_family_id_collides(tmp_path):
@@ -186,7 +314,7 @@ def test_unknown_duid_cannot_fall_back_to_a_local_family_number(tmp_path, kind):
         else {"contributions": [contribution(familyId=11, memberId=None)]}
     )
     with pytest.raises(SourceReferenceSkew, match="no retained Family"):
-        read(tmp_path, **options)
+        read(tmp_path, reached=2, **options)
 
 
 def test_provider_cannot_ignore_contribution_date_bounds(tmp_path):

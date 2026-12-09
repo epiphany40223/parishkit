@@ -20,15 +20,32 @@ from .canonical import InvalidSourcePayload, SourceReferenceSkew
 from .corpus import _date, _id, _put
 from .windows import GivingPeriod, RefreshWindow
 
+# What ``_family`` answers for an in-period record whose Member or Family the
+# load does not hold, under a key that reaches one organization (#2921). Never
+# a Family key: such a record is left out of the totals, like anonymous
+# giving, and described in the load's evidence (``_unlisted``).
+UNLISTED = object()
+# The longest fund name an unlisted record's description keeps.
+FUND_NAME_LIMIT = 200
+
 
 @dataclass(frozen=True)
 class GivingResult:
-    """Exact selected collections plus count-only evidence of anonymous exclusions."""
+    """Exact selected collections plus evidence of the records left out.
+
+    ``anonymous_*`` count records that name no Family or Member.
+    ``unlisted_*`` describe, sorted by record id, the in-period records that
+    name a Member or Family the load does not hold, left out of the totals
+    under a key that reaches one organization (#2921); empty otherwise.
+    Each is ``_unlisted``'s description.
+    """
 
     pledges: dict
     contributions: dict
     anonymous_pledges: int
     anonymous_contributions: int
+    unlisted_pledges: tuple = ()
+    unlisted_contributions: tuple = ()
 
 
 def _amount(value):
@@ -72,32 +89,75 @@ def _periods(window):
     return window.periods
 
 
-def _family(row, corpus, *, kind):
-    """Anonymous giving has no Family aggregate; unknown/ambiguous references fail."""
+def _family(row, corpus, *, kind, tolerate_unlisted=False):
+    """The record's Family key; None for anonymous giving.
+
+    A Member or Family the load does not hold is a dangling reference
+    (``SourceReferenceSkew``), unless ``tolerate_unlisted``, when it answers
+    ``UNLISTED`` (#2921), except that a record naming a listed Family and an
+    unlisted Member stays that Family's. A Family and Member that disagree,
+    and malformed references, always fail.
+    """
     family = row.get("familyID" if kind == "pledge" else "familyId")
     member = row.get("memberID" if kind == "pledge" else "memberId")
     # Explicit zero is the provider's unassigned reference, not a valid DUID.
     for identifier in (family, member):
         if identifier is not None and (type(identifier) is not int or identifier < 0):
             raise InvalidSourcePayload("Source giving ownership is invalid.")
-    member_family = None
-    if member:
-        value = corpus["member"].get(str(_id(member)))
-        if value is None:
-            raise SourceReferenceSkew("Source giving has no retained Member.")
-        member_family = value["family_key"]
-    if not family:
-        return member_family
     # Keep ParishKit's established link_family_pledges/contributions contract:
     # the giving DTO's inconsistent Id spelling denotes the Family DUID. The
     # separately retained parish-local familyID is not an alternate namespace.
     # Falling back to it can attach money to a different household.
-    result = str(_id(family))
-    if result not in corpus["family"]:
-        raise SourceReferenceSkew("Source giving has no retained Family.")
-    if member_family is not None and member_family != result:
+    member_key = str(_id(member)) if member else None
+    family_key = str(_id(family)) if family else None
+    missing = (
+        "Member"
+        if member_key is not None and member_key not in corpus["member"]
+        else "Family"
+        if family_key is not None and family_key not in corpus["family"]
+        else None
+    )
+    if missing is not None:
+        if not tolerate_unlisted:
+            raise SourceReferenceSkew(f"Source giving has no retained {missing}.")
+        if missing == "Member" and family_key in corpus["family"]:
+            # The record's own Family DUID is the household (see above); a
+            # Member removed from ParishSoft must not take a listed Family's
+            # gift out of its totals. Only the disagreement check is lost,
+            # and it cannot run without the Member.
+            return family_key
+        return UNLISTED
+    member_family = corpus["member"][member_key]["family_key"] if member_key else None
+    if family_key is None:
+        return member_family
+    if member_family is not None and member_family != family_key:
         raise InvalidSourcePayload("Source giving Family and Member disagree.")
-    return result
+    return family_key
+
+
+def _unlisted(row, corpus, *, kind, identifier, day, fund, amount):
+    """Describe a record left out for an unlisted owner (#2921).
+
+    The ParishSoft record id, date and fund ID and the Family and Member
+    DUIDs it names (None for none) are numbers and dates, which the log may
+    carry. Staff cannot see record ids in ParishSoft, so the fund's name
+    and, for a contribution, its amount are kept too, for the Admin page
+    only, never the log.
+    """
+    family = row.get("familyID" if kind == "pledge" else "familyId")
+    member = row.get("memberID" if kind == "pledge" else "memberId")
+    name = corpus["fund"][str(fund)].get("name")
+    record = {
+        "id": identifier,
+        "date": day.isoformat(),
+        "fund": fund,
+        "fund_name": name[:FUND_NAME_LIMIT] if type(name) is str and name else None,
+        "family": family or None,
+        "member": member or None,
+    }
+    if kind == "contribution":
+        record["amount"] = amount
+    return record
 
 
 def _record(row, *, kind, fund, organization_id):
@@ -127,6 +187,17 @@ def load_giving(client, *, corpus, window, as_of):
     Session. No financial window means no detail reads. A missing selected fund,
     unsupported response or ambiguous in-scope ownership fails the entire load;
     callers must not convert failure into a verified zero aggregate.
+
+    An in-period record naming a Member or Family the load does not hold
+    fails the load as a dangling reference when the key reaches several
+    organizations, since it could be another parish's (#1554). Under a key
+    that reaches only the configured organization it is almost always a
+    record ParishSoft keeps for a Family it no longer lists (one that left
+    the parish, or was merged), which no retry changes. It is still parish
+    income, so like anonymous giving it is attached to no Family and
+    described instead (#2921). A Family created between the Family read and
+    the giving read is then left out for one refresh and attached on the
+    next.
     """
     if not isinstance(client, CoherentParishSoftClient) or type(as_of) is not date:
         raise InvalidSourcePayload("Giving requires a coherent source client and date.")
@@ -137,6 +208,8 @@ def load_giving(client, *, corpus, window, as_of):
         raise InvalidSourcePayload("A selected source giving fund is unavailable.")
     result = {"pledge": {}, "contribution": {}}
     anonymous = {"pledge": set(), "contribution": set()}
+    unlisted = {"pledge": {}, "contribution": {}}
+    tolerate = client.organizations_reached == 1
     seen = {"pledge": {}, "contribution": {}}
     for fund in funds:
         selected = [period for period in periods if fund in period.funds]
@@ -196,7 +269,7 @@ def load_giving(client, *, corpus, window, as_of):
                             else "contributionAmount"
                         )
                     )
-                    family = _family(row, corpus, kind=kind)
+                    family = _family(row, corpus, kind=kind, tolerate_unlisted=tolerate)
                     payload = {
                         "family_key": family,
                         "fund_key": str(fund),
@@ -218,6 +291,16 @@ def load_giving(client, *, corpus, window, as_of):
                     seen[kind][identifier] = payload
                     if family is None:
                         anonymous[kind].add(identifier)
+                    elif family is UNLISTED:
+                        unlisted[kind][identifier] = _unlisted(
+                            row,
+                            corpus,
+                            kind=kind,
+                            identifier=identifier,
+                            day=day,
+                            fund=fund,
+                            amount=amount,
+                        )
                     else:
                         _put(result, kind, str(identifier), payload)
     return GivingResult(
@@ -225,4 +308,6 @@ def load_giving(client, *, corpus, window, as_of):
         result["contribution"],
         len(anonymous["pledge"]),
         len(anonymous["contribution"]),
+        tuple(record for _, record in sorted(unlisted["pledge"].items())),
+        tuple(record for _, record in sorted(unlisted["contribution"].items())),
     )

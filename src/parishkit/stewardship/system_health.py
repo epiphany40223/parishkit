@@ -2255,7 +2255,7 @@ def read_health(store):
         daily_sends,
     )
     from .jobs.send_reads import read_progress
-    from .source.loading import snapshot_organizations
+    from .source.loading import snapshot_organizations, snapshot_unlisted_giving
     from .source.refresh_status import full_refresh_status, refresh_schedule
 
     with read_transaction():
@@ -2302,6 +2302,9 @@ def read_health(store):
             # A key that reaches several ParishSoft organizations (#1554):
             # the current snapshot's counts, for the ParishSoft panel only.
             "organizations": snapshot_organizations(),
+            # Giving the current snapshot's load left out for a Member or
+            # Family ParishSoft does not list (#2921), for the same panel.
+            "unlisted_giving": snapshot_unlisted_giving(),
         }
     model = SystemHealth(
         checked_at=now,

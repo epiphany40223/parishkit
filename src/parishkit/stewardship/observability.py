@@ -492,6 +492,7 @@ def emit(
     source_acceptance_lapsed: UUID | None = None,
     source_contact_coverage: tuple | None = None,
     source_organizations: dict | None = None,
+    source_unlisted_giving: dict | None = None,
     drive_failure: str | None = None,
     timeout: str | None = None,
     limit_seconds: int | None = None,
@@ -527,6 +528,11 @@ def emit(
     reaches several organizations (#1554), exactly its evidence
     (``source.loading.valid_organizations``: closed collection names and
     counts), only with ``TASK_STARTED``, for the same reason.
+    ``source_unlisted_giving`` is a load's giving left out because it names
+    a Member or Family the load does not hold (#2921), in its evidence's
+    log form (``source.loading.logged_unlisted_giving``: counts, and each
+    record's id, date, fund ID and Family and Member DUIDs; never a name or
+    an amount), only with ``TASK_STARTED``, for the same reason.
 
     ``drive_failure`` is an off-site copy's Drive category; ``timeout`` names
     the limit that stopped work, with that limit and the elapsed time in
@@ -588,6 +594,11 @@ def emit(
         event is not Event.TASK_STARTED or not _safe_organizations(source_organizations)
     ):
         raise ValueError("Other-organization detail must be its named counts.")
+    if source_unlisted_giving is not None and (
+        event is not Event.TASK_STARTED
+        or not _safe_unlisted_giving(source_unlisted_giving)
+    ):
+        raise ValueError("Unlisted giving detail must be its numbers and dates.")
     if drive_failure is not None and drive_failure not in DRIVE_FAILURES:
         raise ValueError("Drive failure categories must be reviewed values.")
     if timeout is not None and timeout not in TIMEOUT_LIMITS:
@@ -662,6 +673,7 @@ def emit(
                 "source_acceptance_lapsed": source_acceptance_lapsed,
                 "source_contact_coverage": source_contact_coverage,
                 "source_organizations": source_organizations,
+                "source_unlisted_giving": source_unlisted_giving,
                 "drive_failure": drive_failure,
                 "timeout": timeout,
                 "limit_seconds": limit_seconds,
@@ -824,6 +836,13 @@ def _safe_organizations(value):
     from .source.loading import valid_organizations
 
     return valid_organizations(value) is not None
+
+
+def _safe_unlisted_giving(value):
+    """A load's unlisted-owner giving, in its exact log form (#2921)."""
+    from .source.loading import valid_unlisted_giving
+
+    return valid_unlisted_giving(value, logged=True) is not None
 
 
 def _safe_thresholds(value):
@@ -1115,6 +1134,17 @@ class SafeJsonFormatter(JsonLogFormatter):
                 "skipped": dict(value["skipped"]),
                 "families_without_members": value["families_without_members"],
             }
+        if (
+            record.msg is Event.TASK_STARTED
+            and isinstance(context, dict)
+            and _safe_unlisted_giving(context.get("source_unlisted_giving"))
+        ):
+            # Re-checked like the other fields: numbers and dates only.
+            from .source.loading import logged_unlisted_giving
+
+            safe.extra["source_unlisted_giving"] = logged_unlisted_giving(
+                context["source_unlisted_giving"]
+            )
         if (
             record.msg is Event.SOURCE_MINISTRY_NAME_REPAIRED
             and isinstance(context, dict)
