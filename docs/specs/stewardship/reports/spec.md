@@ -788,8 +788,10 @@ can show either without another read. Cards show, for that population:
 - its annual pledge total, when enabled, with each Family's
   [value in force](#values-in-force-on-financial-stewardship); and
 - "Last year's pledges (all Families)": every Family-linked ParishSoft pledge
-  record in the mapped comparison funds and period (pledges with no Family are
-  not stored), across all Families in the source
+  record in the mapped comparison funds and period (pledges that no current
+  Family holds are never added in: they get a line of their own,
+  [giving attached to no current Family](../data/spec.md#giving-attached-to-no-current-family)),
+  across all Families in the source
   snapshot whatever their status, when available. Every record counts; there
   is no de-duplication. It is the only comparison figure: there is no
   per-population comparison subtotal, and only this one aggregate is captured,

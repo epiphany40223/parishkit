@@ -836,7 +836,9 @@ changed-record counts and the Ministry catalog differences described in
 [ParishSoft Ministry catalog changes](../admin-portal/spec.md#parishsoft-ministry-catalog-changes).
 
 Normalized versioned tables store canonical Family, Member, Ministry, roster,
-fund, pledge, and contribution payloads by content digest. Content-addressed
+fund, pledge, and contribution payloads, and the
+[giving attached to no current Family](#giving-attached-to-no-current-family),
+by content digest. Content-addressed
 deduplication is mandatory: a snapshot-to-version membership map reuses the
 same immutable version whenever identity and canonical payload are unchanged.
 No refresh may duplicate unchanged entity payload rows. The `delta` type
@@ -1079,8 +1081,9 @@ ParishSoft key reaches
   so one long-standing gift blocked all ParishSoft data, the setup wizard's
   load included. A Family created between the Family read and the giving
   read is handled the same way for one refresh, and its gift is attached on
-  the next. Parish-wide totals that include giving attached to no Family
-  are a separate follow-up.
+  the next. Parish-wide totals count it as
+  [giving attached to no current Family](#giving-attached-to-no-current-family)
+  ([#2922](https://github.com/epiphany40223/parishkit/issues/2922)).
   A record that names a listed Family and a Member ParishSoft no longer
   lists stays that Family's: the record's own Family DUID is the household,
   so a removed Member does not take the Family's gift out of its totals.
@@ -1097,7 +1100,10 @@ records nothing new): per kind (`pledge`, `contribution`) how many, and the
 first 20 described, each by its ParishSoft record id, its date (a pledge's
 start date), its fund ID and name, the Family and Member DUIDs it names
 (either may be absent) and, for a contribution, its amount. No schema
-change: the evidence is part of the existing cursor.
+change: the evidence is part of the existing cursor. The evidence only
+describes; every such record, not just the first 20, is also stored with the
+snapshot as
+[giving attached to no current Family](#giving-attached-to-no-current-family).
 
 **Log.** The worker logs one WARNING `task_started` line per load carrying
 `source_unlisted_giving`: the counts and, for each described record, its
@@ -1109,6 +1115,76 @@ name or an amount. No System log entry is written.
 names each described record in staff terms (a gift's amount, fund and
 date, a pledge's fund and start date, and the Family or Member DUID it
 names), read from the current snapshot's evidence.
+
+#### Giving attached to no current Family
+
+Some in-period giving is parish income that no current Family holds
+([#2922](https://github.com/epiphany40223/parishkit/issues/2922)): an
+anonymous pledge or contribution (one that names no Family and no Member)
+and, with a key that reaches one organization, one that names a Family or
+Member ParishSoft no longer lists
+([Giving that names an unlisted Family](#giving-that-names-an-unlisted-family)).
+No Family's figures can include it, so each parish-wide figure shows it on
+a line of its own (Administrator, 2026-12-09).
+
+**Storage.** Every full load stores each such record, all of them, in the
+snapshot's `unattributed` collection beside the Family pledges and
+contributions: staged, checked, promoted, compacted and discarded with the
+snapshot as they are (forward migration 0223). It is read in the same scope
+as Family giving: the campaign's current and comparison periods and their
+selected funds, a pledge by its start date and a contribution through the
+load's giving date. A record's identity is its kind and ParishSoft record id
+(`pledge:<id>` or `contribution:<id>`). Its payload names no Family and no
+Family or Member DUID; it holds:
+
+- `kind`: `pledge` or `contribution`;
+- `fund_key`: its fund, which must be one of the snapshot's funds (the
+  snapshot's relationship check refuses it otherwise);
+- `amount`: a pledge's current pledge amount or a contribution's amount,
+  exact to the cent and possibly negative, as for Family giving;
+- `effective_date`: a pledge's start date or a contribution's date;
+- `reason`: `anonymous` (it names no Family or Member) or `unlisted` (it
+  names a Family or Member the load does not hold).
+
+The collection is part of the snapshot's collection counts and content
+digest like every other, so two snapshots that differ only in this giving
+differ. Like all giving it is not checked for a fall in its count (the
+[drop check](../background-processing/spec.md#full-cycle)). A refresh's task
+page counts its changes as "gifts or pledges not attached to a current
+Family". A snapshot promoted before migration 0223 has no such collection:
+its totals are unavailable, never zero, until the next full refresh.
+
+**Totals.** Each parish-wide figure of ParishSoft giving gets one line
+beside it, "Not attached to a current Family", totalled over the same funds
+and period with the same date rules. The line's detail breaks it down into
+anonymous giving and giving from a Family no longer listed. It is never
+added into the figure beside it, and it is unavailable whenever that figure
+is. The figures are:
+
+- the Response dashboard's parish totals: beside
+  [Last year's pledges (all Families)](../reports/spec.md#campaign-statistics),
+  the pledges in the campaign's comparison funds and period that no current
+  Family holds;
+- the Campaign comparison's fund totals, one line per fund. The page shows
+  no ParishSoft giving by fund today (its pledge figures are campaign
+  responses and imported archives), so the line comes with the first such
+  total;
+- the exports: a download that carries one of these figures (today the
+  Response dashboard export's Summary) carries its line, with the
+  breakdown, as a row of its own.
+
+No Family's own figures change: each Family's giving (Financial
+stewardship's rows, the Family form), the participation facts and the
+Annual pledges total count only the giving attached to a current Family,
+as before.
+
+`reports/unattributed_giving.py` is the read model: for one snapshot and one
+window (funds, start and end dates, and the giving date that ends a
+contribution period), per kind, the overall and per-fund totals, each with
+its anonymous and no-longer-listed amounts and record counts, or
+unavailable. The pages and their exports draw the line once the report
+pages' Admin revamp ([#2769](https://github.com/epiphany40223/parishkit/pull/2769))
+has landed, under #2922.
 
 ### Campaign daily report facts
 
