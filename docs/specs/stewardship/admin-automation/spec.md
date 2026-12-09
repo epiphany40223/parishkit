@@ -179,9 +179,9 @@ locks as the page; the throughput work is
   prints the verbs' usage until help topics exist. A preview's response offers its confirm form with
   the same signed token as the page, which `post --from … --form` submits;
   a typed value or acknowledgement is an ordinary field that needs `--yes`.
-  The per-page commands are deprecated and removed by
-  [#2780](https://github.com/epiphany40223/parishkit/issues/2780)
-  (decision 21).
+  The per-page commands were deprecated (decision 21) and
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) removed
+  them.
 - **Automation notices** reach every Administrator's dashboard through a new
   notice store; the most important also open new fixed-text operational
   incident kinds, which the existing alert routes send by email and Slack (see
@@ -347,9 +347,9 @@ task is done.
 
 `pk-stewardship admin pages|get|post|help [options]`, with the session
 commands, run in the web service with `docker compose exec -T web`, is the
-only interface this specification requires (the per-page
-`pk-stewardship admin <area> <verb>` commands are deprecated, decision
-21). It needs no new listener, reuses the operator's existing host access
+only interface this specification requires (decision 21 deprecated the
+per-page `pk-stewardship admin <area> <verb>` commands, and #2780 removed
+them). It needs no new listener, reuses the operator's existing host access
 and the in-container command pattern of `health`, `load-check`,
 `source-form-check` and `engagement-backfill`, and keeps the
 [architecture's public-interface rule](../architecture/spec.md#public-interfaces)
@@ -374,9 +374,9 @@ fake `docker` on `PATH`, covering file creation and modes, session selection,
 the preamble and input forwarding, the terminal refusal for a streamed
 file, and the `--out` file checks.
 
-The wrapper starts, stops and waits for its processes as the proposed
-[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
-asks, with the two departures below. It refuses to start (exit 2, before
+The wrapper starts, stops and waits for its processes as the
+[process-safety spec](../../process-safety/spec.md) asks, with the two
+departures below. It refuses to start (exit 2, before
 anything runs) when HUP, INT, QUIT, TERM or CHLD was ignored at its start,
 as under `nohup` or as a non-interactive script's background job, since a
 shell can neither trap nor reset such a signal: on Linux it reads them from
@@ -399,16 +399,16 @@ until #2780 retired `export fetch`.)
   the wrapper traps HUP, INT, QUIT and TERM and stops each of its jobs
   itself: it finds the job's processes by walking its tree from the job's
   `$!` with pgrep, sends TERM, waits up to 5 seconds, sends KILL to what is
-  left and waits for the job (PS-R-011, PS-R-013, PS-R-015). The watch's
+  left (saying so on standard error and in its log, PS-R-014) and waits for
+  the job (PS-R-011, PS-R-013, PS-R-015). The watch's
   docker client and the stop command still run in sessions of their own
   where `setsid -w` works ([watching progress](#watching-progress)).
 - **No time limit of its own on the run (departs from PS-R-012).** The
   wrapper puts no limit on its `docker compose exec`, the run or `export
   fetch`'s download. The command in the container bounds its own waits
   ([correlation and logging](#correlation-and-logging): the pairing,
-  `--watch` at most three hours, lock and statement timeouts); a `-` input
-  is read until the caller ends it; and a prompt waits for a person
-  ([command-line confirmation](#command-line-confirmation)). No one limit
+  `--watch` at most three hours, lock and statement timeouts); and a `-`
+  input is read until the caller ends it. No one limit
   fits every command (a watch, a large streamed export), and `docker exec`
   forwards no signal, so a limit that ended the client would not stop the
   command in the container, only abandon it with a write's outcome unknown.
@@ -616,9 +616,7 @@ The session file lives on the host, never in a container:
   `pk-admin-session/1 <secret> <host digest>`, and every command requires
   `--session-stdin`, which reads exactly that line first. The wrapper then
   forwards its own standard input only when the command line contains a `-`
-  input (for the generic verbs, a `FIELD=-` value), or from a terminal for a
-  deprecated command that prompts (the
-  wrapper lists them, until #2780; the generic verbs never prompt, see
+  input (for the generic verbs, a `FIELD=-` value; no command prompts, see
   [command-line confirmation](#command-line-confirmation)); otherwise it
   closes input after the preamble, so an interactive run never waits on a
   terminal nobody is typing into. A secret given with `--secret`, and a
@@ -753,8 +751,8 @@ longer an Administrator.
   that ending's reason; both exit 0, and the wrapper deletes the file.
 - The sessions themselves are listed by `get automation_access` (the
   [Automation access](#revocation-and-listing) page, with its `ended`,
-  `live_sort` and `ended_sort` parameters). The deprecated
-  `pk-stewardship admin sessions`, its twin, goes with #2780.
+  `live_sort` and `ended_sort` parameters). #2780 removed its deprecated
+  twin, `pk-stewardship admin sessions`.
 
 ### Maintenance task
 
@@ -1083,10 +1081,7 @@ web's rings, refuses a retry's or resend's sealing inside the
 transaction, which rolls back: exit 3 (`unavailable`). It never loads the
 private token ring, which the web never holds. The files are already
 readable by this process (the web's user and mounts), so this adds no
-access. No deprecated per-page command loads a ring: `export directory`
-and `export postal`, which loaded `family_code_mac`, and `delivery
-resolve`, which loaded them for a Family email's retry, are retired
-(#2780).
+access. No session command loads a ring.
 
 It holds at most one database connection and closes it between `--watch`
 polls.
@@ -1104,12 +1099,11 @@ Stewardship applies them.
   [generic interface](../../automation/spec.md#the-generic-interface)
   gives. The session commands `login start`, `login wait`, `logout` and
   `whoami` stay: they act on the automation session, not on a page.
-- **Deprecated commands.** Every other area and verb, the `commands`
-  catalog and `sessions` were deprecated (decision 21);
-  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) has
-  removed every per-page command, and `commands` and `sessions` keep
-  working, unchanged, until it removes them too; neither gains an option
-  and no new command is added. #2779 deleted the route-parity
+- **Retired commands.** Every other area and verb, the `commands`
+  catalog and `sessions` were deprecated (decision 21), and
+  [#2780](https://github.com/epiphany40223/parishkit/issues/2780) removed
+  them; an unknown command is a usage error (exit 2), and no new command
+  is added. #2779 deleted the route-parity
   ledger (`admin_parity.LEDGER`) and its test, so a new `admin:` route
   needs no ledger entry and no command (`AUTO-R-001`).
 - **Command-only reads and actions.** What a few retired commands offered
@@ -1130,8 +1124,7 @@ Stewardship applies them.
 ### Command shape
 
 - The generic verbs come from the shared package (`AUTO-R-012`);
-  `admin_cli` keeps only the session commands and, until #2780, the
-  deprecated ones. `--config` and `--session-stdin` are required on every
+  `admin_cli` keeps only the session commands. `--config` and `--session-stdin` are required on every
   command, including `login start` and `login wait`; the wrapper supplies
   both.
 - `ARG=VALUE` (in `get`) or `--arg ARG=VALUE` (in `post`) names a route
@@ -1185,8 +1178,9 @@ read no database: they check the preamble's form and print.
 `get` and `post` print one page document, schema `pk-page/1`, with the
 members the top-level
 [page document schema](../../automation/spec.md#page-document-schema)
-lists. The deprecated commands keep printing their `pk-admin/1` documents,
-unchanged, until #2780. In Stewardship:
+lists. The session commands print a `pk-admin/1` document of their own
+(`schema`, `command`, `correlation_id`, `ok`, `final`, `session`, and
+`result` or `error` with its `code` and `message`). In Stewardship:
 
 - `outcome.reason` is the page's closed refusal reason
   (`web.refusals.reason_of`), the value the
@@ -1393,9 +1387,9 @@ when:
   and every value the stop or the wrapper refused to signal, go to
   standard error and to the wrapper's own log (`SESSION_DIR/pk-admin.log`,
   owner-only, appended; `--log-file` or `PK_ADMIN_LOG_FILE` overrides it),
-  as PS-R-014 and PS-R-007 of the proposed
-  [process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
-  ask; a log that cannot be written changes nothing else. The watch's docker
+  as PS-R-014 and PS-R-007 of the
+  [process-safety spec](../../process-safety/spec.md) ask; a log that
+  cannot be written changes nothing else. The watch's docker
   client and the stop command run in their own sessions (`setsid -w`, where
   it works), so the terminal's SIGINT, on which `docker compose` exits at
   once, cannot cut that document or a second Ctrl-C the stop off. It then
@@ -1425,7 +1419,7 @@ Stewardship's `error.code` values within them:
 | 3 | `unavailable`, `busy`, `internal` |
 | 4 | `confirmation_required` |
 | 5 | `session_missing`, `session_ended`, `pairing_pending`, `pairing_expired` |
-| 6 | `outcome_unknown`, `partial` |
+| 6 | `outcome_unknown` |
 | 7 | `watch_timeout`, `watch_interrupted` |
 
 The view's answer maps in this order, and the first match wins:
@@ -1519,7 +1513,7 @@ needs no schema change:
   `automation_scope`) and Django's own keys (those starting with `_`). At
   exit, `get` and `post` write the command session's data, less the same
   keys, back to the row in one upsert, or delete the row when nothing is
-  left. The deprecated per-page commands read the row but never write it.
+  left.
 - **Lifetime.** Each write sets the row's expiry to twelve hours later (a
   browser's Admin session's absolute lifetime), never after the automation
   session's deadline, so the state lapses twelve hours after the last
@@ -1593,10 +1587,15 @@ operator's terminal: event `admin_command_failed`, schema `failure`, under the
 invocation's correlation ID. Its context holds only closed values: `failure`
 is `admin_command` (`internal`: nothing changed) or
 `admin_command_outcome_unknown` (`outcome_unknown`: a change may have been
-made), `failure_kind` is the category, and `command` is the verb and the
-page's URL name, both closed values (`post delivery_control`; a deprecated
-command gives its catalog name until #2780). It never holds exception
-text, the exception's type, arguments, the
+made), `failure_kind` is the category, `command` is the verb (`get` or
+`post`) and `page` is the page's URL name (`delivery_control`), a key of
+its own (#2892), kept only when it names a registered Admin page; a
+session command gives its own name as `command` (such as `whoami`) and
+has no `page`. Python checks both against their closed lists, and the
+database their shapes (see the
+[allow-list](../operations/spec.md#admin-input-refusals)). System logs reads
+the two together as typed: `command: post delivery_control`. It never holds
+exception text, the exception's type, arguments, the
 session, the actor or personal data. It is written while admission still
 holds the startup lease, after the command's own connection is closed, on a
 private short-lived connection with the web login and short connect,
@@ -1626,12 +1625,21 @@ capability denial is a refusal after admission.
   view that refused writes its own entry, exactly as for the page, with
   its `route`, `codes`, `fields`, `reason`, level and allow-list, the
   session's Administrator as actor and the invocation's correlation; the
-  dispatcher writes no second one. A scope denial (a read-only session
-  refused a `post`) is the seam's refusal inside the view, recorded the
-  same way. An exit-1 refusal before the Administrator is known (no
-  session, or refused before admission) has its line only. A deprecated
-  command keeps its own entry, with `command` in place of
-  `route`, until #2780.
+  dispatcher writes no second one. An exit-1 refusal the command line
+  makes itself after admission, before the view runs (a read-only session
+  refused a `post` before anything is sent, or a redirect to sign-in for a
+  session that is still usable), has the dispatcher's own entry, with the
+  same actor and correlation, and `command` (the verb) and `page` (the
+  page's URL name, when registered) in place of `route` (#2892). Before
+  #2892 this entry held the verb and the page in one `command` value
+  (`get index`), so only pages whose names contain `_` lost it; those
+  older entries remain and read as before. System logs search matches each
+  value on its own, so typed text such as `get index` finds only the older
+  entries; a search for the page name (`index`) finds both. An exit-1
+  refusal before the Administrator is known (no session, or refused before
+  admission) has its line only. A session
+  command's own refusal has its own entry, with `command` in place of
+  `route`.
 - **Exit 2** never writes a durable entry, wherever it is raised: a usage
   error (an unknown or excluded page, form or field, a hidden field set, a
   personal-data page without `--out`) is the command line's own check,
@@ -1644,14 +1652,16 @@ Every exit-1 and exit-2 refusal first writes one structured
 keys: exit 1 at the entry's level, naming the actor when one is known,
 even when the durable write cannot be made; exit 2 with reason `usage`
 (INFO), `configuration` or `credential_mismatch` (WARNING), never the
-arguments and never an actor, with `command` (the verb and page, when
-known). Other exits are not input refusals and are not
+arguments and never an actor, with `command` (the verb) and `page` (the
+page, when it is a registered one). Other exits are not input refusals and
+are not
 recorded as one. A refused automation session (exit 5) is recorded by
 `automation_session_refused`
 ([audit attribution](#audit-attribution)), not by
 this entry.
 
-A deprecated command's own entry, until #2780, names the session's
+The command line's own entry (a session command's, or a generic verb's)
+names the session's
 Administrator as actor, as for
 [audit attribution](#audit-attribution), and the invocation's correlation.
 It is written on the same kind of private
@@ -1848,8 +1858,8 @@ retired (#2779).
   wrapper stops the writer's key reader (`head`, found by walking the
   input writer's process tree while the writer is still a running job,
   never by a PID kept in a file, which could name a process already reaped:
-  PS-R-009 and PS-R-011 of the proposed
-  [process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670);
+  PS-R-009 and PS-R-011 of the
+  [process-safety spec](../../process-safety/spec.md#signalling);
   so the wrapper needs pgrep, and without it every command but
   `exports clean` is refused with exit 2 before anything starts), keeps
   echo off, says that the command ended and that what is pasted is
@@ -2018,14 +2028,14 @@ refused. Passive checks (`record=False`, as in a preview or before
 sealing a key) never refuse for a missing `--yes`. Either refusal exits 4 with
 `confirmation_required` and changes nothing.
 
-Waits for a person have no time limit, and PS-R-012 of the proposed
-[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
-asks that this spec say why: the prompt's answer line, and at a terminal the
-key's paste and the reading of what is still pasted to Ctrl-D ([secret
+Waits for a person have no time limit, and PS-R-012 of the
+[process-safety spec](../../process-safety/spec.md#limits-stopping-and-reaping)
+asks that this spec say why: at a terminal, the key's paste and the
+reading of what is still pasted to Ctrl-D ([secret
 replacement](#secret-replacement)). They happen only when standard input is
-a terminal, so an unattended run never reaches them, and a prompt without a
-terminal fails at once. The command asks before it opens the action's
-transaction, so no lock is held while a person reads and types. A limit on
+a terminal, so an unattended run never reaches them. The wrapper reads the
+key before the command opens the action's transaction, so no lock is held
+while a person pastes. A limit on
 reading the rest of a paste would hand the terminal back mid-paste and put
 the key into the shell and its history, which that reading exists to
 prevent. The person ends any of them with Ctrl-D, with Ctrl-C or by closing
@@ -2077,10 +2087,10 @@ new context keys:
   (until session cleanup) and the shared correlation ID remain the link.
   Privileged actions are unaffected, since their `automation_fresh_gate`
   event is in the action's own transaction. Because the session row is kept, this
-  event identifies the channel, label and approver permanently. A
-  deprecated command records its own `admin_cmd_<area>_<verb>` event (for
-  example `admin_cmd_refresh_start`) in its action's transaction
-  until #2780.
+  event identifies the channel, label and approver permanently. The
+  per-page commands #2780 retired recorded their own
+  `admin_cmd_<area>_<verb>` event (for example `admin_cmd_refresh_start`)
+  in their action's transaction.
 - **Fresh gates.** When an automation session runs a
   [fresh-gated (privileged) action](#fresh-gated-actions-from-the-command-line)
   (from PR 5b), the action records one
@@ -2115,7 +2125,7 @@ Every new event type is registered in code: types written through
 `DIRECT_AUDIT_TYPES` entries, and each type gets a
 `log_descriptions.DESCRIPTIONS` sentence, which `test_log_descriptions.py`
 enforces. Contexts use the `action` context schema with only `outcome`, one
-of `succeeded`, `denied` or `failed`. The deprecated commands' names
+of `succeeded`, `denied` or `failed`. The retired commands' names
 mapped to event types by lowercasing and replacing hyphens and spaces with
 `_`, so `go-live confirm-preview` became
 `admin_cmd_go_live_confirm_preview`; those types stay
@@ -2210,8 +2220,8 @@ caller attached to it. `AdminCaller.from_automation(secret, host_digest)` is
 the only command-line constructor; it performs the
 [command session](#command-sessions) admission, once per invocation, and
 carries whether the invocation was given `--yes`. It is called only from
-Stewardship's session adapter (and, until #2780, `admin_cli`), which a test
-enforces. It never rotates and never touches CSRF.
+Stewardship's session adapter and `admin_cli`'s session commands, which a
+test enforces. It never rotates and never touches CSRF.
 
 `principal`, `authenticated_admin`, `sign_in_instant`,
 `admit_admin_action` and the domain command functions take the caller, and
@@ -2340,12 +2350,13 @@ what it needs to run an Admin view without HTTP:
   the pages that show Family-level personal data, and how `pages` finds
   each page's purpose and role.
 
-The deprecated per-page commands called the services below their views
+The retired per-page commands called the services below their views
 through request-free functions that earlier pull requests extracted
 (recorded in the
 [ADM-11 checklist](../../../tasks/stewardship/admin-portal.md#adm-11-admin-automation-interface)).
-Those functions stay where the views use them; #2780 removes only what the
-commands alone used, such as their read models.
+Those functions stay where the views use them; #2780 removed only what the
+commands alone used, such as their read models, the export requests no
+page makes and their own refusal details.
 
 ## Personal data on the command line
 
@@ -2429,7 +2440,7 @@ Restore release, reopen, archive and return to Testing have no pages yet;
 each workflow's own specification decides whether its final confirmation
 is excluded. Update ParishSoft's final confirmation is not excluded
 ([#1755](https://github.com/epiphany40223/parishkit/issues/1755)). Pages
-the deprecated commands left web-only (held-email decisions, the
+the retired commands left web-only (held-email decisions, the
 maintenance page, the Campaign setup stepper's progress) are reachable
 like any other page.
 
@@ -2746,7 +2757,7 @@ MUST prove:
   Administrator; labels are escaped on the dashboard; no secret, digest, label
   or Family data appears in email or Slack;
 - **seam and dispatch:** `AdminCaller.from_automation` is referenced only
-  from the session adapter (and `admin_cli` until #2780); a read-only
+  from the session adapter and `admin_cli`'s session commands; a read-only
   automation caller is refused by `authenticated_admin(activity=True)`,
   `admit_admin_action` and `sign_in_instant` directly, without the
   dispatcher; a web request cannot carry an automation caller; only

@@ -119,26 +119,6 @@ def test_the_preview_line_counts_or_says_none_match():
     assert choice.preview_line(SOURCE, none)["count"] == str(choice.NO_MATCH)
 
 
-def test_the_command_line_posts_a_rule_as_the_page_does():
-    """A stored rule becomes the section's fields and reads back the same."""
-    for rule in (
-        {"rule": "active_parishioners_and_staff"},
-        {
-            "rule": "advanced",
-            "registered": False,
-            "family_groups": [
-                campaign_families.NO_GROUP,
-                {"id": 9, "name": "Inactive"},
-            ],
-            "member_statuses": ["ActOther"],
-        },
-    ):
-        data = choice.families_post(rule)
-        if "families_groups" in data:
-            data["families_groups"] = [int(item) for item in data["families_groups"]]
-        assert posted(**data)[0] == rule
-
-
 def test_each_preset_radio_is_described_by_its_help_line():
     """A screen reader reads a preset's definition with its radio."""
     radios = choice.DescribedRadioSelect(choices=list(choice.PRESET_LABELS.items()))

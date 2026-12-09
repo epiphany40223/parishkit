@@ -595,22 +595,46 @@ own name; `aria-describedby` may name its field's label, never the note or
 anything around it. (The `href` is the product's address of the sprite.)
 
 - Tab from the button goes into a link in the note, and Shift+Tab back;
-  neither closes it, nor does a press on the note.
-- Its button, Escape, a press outside, or focus moving on (Tab past it)
-  closes it; so does its button or note leaving view. Escape returns focus to
-  the button and closes nothing else. A press outside, or focus moving on,
+  neither closes it.
+- Its button, Escape, a press outside, or a press on the note closes it; so
+  does its button or note leaving view. A press outside or on the note
   leaves focus where it went.
+- Escape closes the note wherever focus is. With focus on the button or in
+  the note it returns focus to the button, and elsewhere leaves focus
+  where it is. While focus is in the note's own layer (the page, or the
+  modal dialog the note is in) the key closes nothing else. With focus in
+  another layer, such as a modal dialog opened while the note was open,
+  the key goes on too, so that dialog closes on it.
+- Focus moving on (Tab past the note, or Shift+Tab before its button) leaves
+  it open, as Stewardship's does: it opened on a press, not on focus, so
+  WCAG 1.4.13 (content on hover or focus) does not apply.
+- A press outside is a tap or click anywhere but the button and its note,
+  plain text and the page's background included, and it closes the note as
+  it ends. The script reads pointer events, not `click`, because iPhone and
+  iPad Safari send no click to the document for a tap on plain text
+  ([#2706](https://github.com/epiphany40223/parishkit/issues/2706)); a
+  finger that scrolls the page (the browser cancels its press) leaves the
+  note open.
+- A press on the note is a tap or click that begins and ends on the note,
+  and it closes the note as it ends, unless the person is selecting its
+  words (the selection is not collapsed): a floating note may cover the next
+  field, so a tap on it is how a person reaches what lies under it. A click
+  on words already selected closes it if the selection is gone as the click
+  comes; where a browser clears it only after the click, the next click
+  closes it. A link or control in the note does what it does when
+  activated, and the note closes too. Only the primary pointer counts, and
+  of a mouse only its main button.
 - What the note's link opens (a help panel) and later gives focus back, gives
   it to the note's button, `[data-tip-toggle][aria-controls="<note id>"]`:
-  focus moving into the panel closed the note, so its link is hidden.
-- Pending: a press on the note keeping it open, and focus moving on closing
-  it, depart from Stewardship's rule (a click or tap on the bubble closes it,
-  and focus moving on does not:
-  [Page help](../stewardship/ui-conventions/spec.md#page-help),
-  [#1289](https://github.com/epiphany40223/parishkit/issues/1289)). The
-  Administrator has not decided this yet
-  ([#2610](https://github.com/epiphany40223/parishkit/issues/2610)).
-  Stewardship keeps its own toggletip and rule until then.
+  activating its link closed the note, so the link is hidden.
+- Both products' toggletips behave the same by these rules, which are
+  Stewardship's
+  ([Page help](../stewardship/ui-conventions/spec.md#page-help),
+  [#1289](https://github.com/epiphany40223/parishkit/issues/1289);
+  Administrator, 2026-12-05,
+  [decision](https://github.com/epiphany40223/parishkit/issues/2610#issuecomment-7447205804)).
+  Stewardship keeps its own copy of the code until it moves to this one
+  ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)).
 
 ```html
 <div class="tip-line">

@@ -167,6 +167,114 @@ def test_a_press_on_the_note_keeps_it_and_selecting_works(page, component_origin
     expect(bubble).to_be_hidden()
 
 
+# Sends pointer events alone, as iPhone and iPad Safari send a tap on plain
+# text (no click follows): each of ``types`` at ``target``, from the primary
+# pointer's main button unless ``init`` says otherwise.
+TAP = """([target, types, init]) => {
+    const at = document.querySelector(target);
+    for (const type of types) {
+      at.dispatchEvent(new PointerEvent(type,
+        {bubbles: true, isPrimary: true, button: 0, ...init}));
+    }
+}"""
+PRESS = ["pointerdown", "pointerup"]
+
+
+def tap(page, target, types, **init):
+    """Dispatch the pointer events ``types`` at the ``target`` selector."""
+    page.evaluate(TAP, [target, types, init])
+
+
+def test_tap_outside_closes_it_without_a_click(page, component_origin):
+    """A tap outside closes the bubble even when no click follows (#2706).
+
+    iPhone and iPad Safari send no click to the document for a tap on plain
+    text, only pointer events, so the test sends just those: the bubble
+    closes as the press ends and focus stays where it was. A press the
+    browser cancels (a finger scrolling the page) or a second finger's press
+    keeps it open. A tap on the bubble, likewise with no click, closes it
+    (#1289); selecting its text keeps it open, and its own button still
+    toggles it.
+    """
+    begin(page, component_origin, paged_form(), None)
+    tip = phone_tip(page)
+    button, bubble = tip.locator("button"), tip.locator(".toggletip-bubble")
+    button.click()
+    visible(bubble)
+    button.focus()
+    # The pointerup after the cancel is what proves the cancel is heard:
+    # without the pointercancel listener it would close the bubble.
+    tap(page, "h2", ["pointerdown", "pointercancel", "pointerup"])
+    expect(bubble).to_be_visible()
+    tap(page, "h2", PRESS, isPrimary=False)
+    expect(bubble).to_be_visible()
+    tap(page, "h2", PRESS)
+    expect(bubble).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(button).to_be_focused()
+    button.click()
+    visible(bubble)
+    tap(page, f"#{bubble.get_attribute('id')}", PRESS)
+    expect(bubble).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
+    button.click()
+    visible(bubble)
+    box = bubble.bounding_box()
+    middle = box["y"] + box["height"] / 2
+    page.mouse.move(box["x"] + 12, middle)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 12, middle, steps=5)
+    page.mouse.up()
+    assert page.evaluate("!getSelection().isCollapsed")
+    expect(bubble).to_be_visible()
+    button.click()
+    expect(bubble).to_be_hidden()
+    # A real tap outside, on the page's plain text, closes it too.
+    button.click()
+    visible(bubble)
+    page.locator("h2").first.click()
+    expect(bubble).to_be_hidden()
+
+
+def test_presses_that_keep_it_open(page, component_origin):
+    """Presses that are not a tap outside or on the bubble keep it open (#2706).
+
+    A second finger lifting while the first is still down does not close
+    it, nor does a right or middle mouse button, outside or on the bubble,
+    whether sent as pointer events alone or as a real click. A press that
+    begins on the bubble and ends outside it (a finger, so no click follows)
+    is neither a tap on the bubble nor one outside.
+    """
+    begin(page, component_origin, paged_form(), None)
+    tip = phone_tip(page)
+    button, bubble = tip.locator("button"), tip.locator(".toggletip-bubble")
+    on_bubble = f"#{bubble.get_attribute('id')}"
+    button.click()
+    visible(bubble)
+    tap(page, "h2", ["pointerdown"])
+    tap(page, "h2", PRESS, isPrimary=False)
+    expect(bubble).to_be_visible()
+    tap(page, "h2", ["pointercancel"])
+    for number, name in ((1, "middle"), (2, "right")):
+        for target in ("h2", on_bubble):
+            tap(page, target, PRESS, button=number)
+            expect(bubble).to_be_visible()
+        # Real presses, by coordinates so nothing scrolls: on the page's
+        # left margin, level with the button, then on the bubble.
+        at, inside = button.bounding_box(), bubble.bounding_box()
+        page.mouse.click(2, at["y"] + at["height"] / 2, button=name)
+        middle = inside["y"] + inside["height"] / 2
+        page.mouse.click(inside["x"] + 12, middle, button=name)
+        expect(bubble).to_be_visible()
+        expect(button).to_have_attribute("aria-expanded", "true")
+    tap(page, on_bubble, ["pointerdown"])
+    tap(page, "h2", ["pointerup"])
+    expect(bubble).to_be_visible()
+    # The main button, by contrast, closes it.
+    tap(page, "h2", PRESS)
+    expect(bubble).to_be_hidden()
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_long_intro_is_shown_in_full(page, component_origin, width):
     """Parish-written text always shows in full, with no "Read more" button."""

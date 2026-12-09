@@ -5,6 +5,7 @@ is exactly the one the Administrator confirmed; it is pure, so these tests
 need no database. The PostgreSQL tests cover the stored rows and guards.
 """
 
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
@@ -27,8 +28,14 @@ from parishkit.stewardship.responses.publication_plans import (
     record_plan,
 )
 
-from .admin_cli_helpers.reads import FORBIDDEN
 from .test_response_publication import payload, proposal
+
+# Column names that would suggest Family-level personal data, credentials or
+# signed controls.
+FORBIDDEN = re.compile(
+    r"email|phone|address|duid|family_name|code|token|secret|digest|control"
+    r"|password|cipher|substitution|label|reason"
+)
 
 
 def confirmed():
@@ -182,8 +189,7 @@ def test_services_refuse_malformed_input_before_any_query():
 
 
 def test_no_column_name_suggests_personal_or_secret_data():
-    """The admin read allowlists refuse these names (test_admin_reads); the
-    tables hold identifiers, versions, counts and hashes only."""
+    """The tables hold identifiers, versions, counts and hashes only."""
     for model in (
         PublicationPlan,
         PublicationEntity,

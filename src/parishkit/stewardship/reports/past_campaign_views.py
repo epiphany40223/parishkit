@@ -307,8 +307,7 @@ def _render(request, actor, selected, *, status=200, file_error=""):
     drawn on the file field with the page's error summary, so the review
     dialog marks the field and stays shut.
     """
-    # Removed imports are not listed on the page (#2199): pk-admin history
-    # list prints every import with its file and checksum.
+    # Removed imports are not listed on the page (#2199).
     active = [row for row in imports.archives() if row.state == "active"]
     emails = _emails([row.imported_by_id for row in active])
     table = whole_table(

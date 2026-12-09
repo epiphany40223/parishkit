@@ -176,7 +176,7 @@ def test_late_responses_are_in_every_report_total(
         configuration.current_campaign = harness.campaign
         principal = actor(harness, ("administrator",), ())
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            home = summary(principal, configuration, database_now(), home=True)
+            home = summary(principal, configuration, database_now())
         current = rows(generations["current"])[-1].cumulative_responses
         assert home["families"]["eligible_responded"] == current == 2
         tile = next(t for t in home["family_tiles"] if t.key == "responded")

@@ -591,7 +591,9 @@ FIELDS = {
     # will be retried (``retry``, after ``retry_seconds``, as ``attempt`` of
     # ``attempt_limit``) or gave up (``failed``). Ids name the task, message or
     # snapshot involved; ``count`` how many failed together. ``command`` is an
-    # Admin command-line command's catalog name (#617).
+    # Admin command-line command's catalog name (#617) or a generic verb
+    # (``get``, ``post``), and ``page``, only with a generic verb, the
+    # registered Admin page it named (#2892; ``admin_pages``).
     ContextKind.FAILURE: {
         "failure",
         "failure_kind",
@@ -607,6 +609,7 @@ FIELDS = {
         "count",
         "outcome",
         "command",
+        "page",
     },
     # An operational incident that ended (#633), written by the database when
     # it resolves; mirrored in stewardship_safe_context_v1. ``log_id`` is the
@@ -965,6 +968,9 @@ TIMEOUT_KINDS = frozenset(
         # The go-live public web address check's DNS helper killed at its
         # five-second limit (#2671 H2; origin_check, frozen migration 0219).
         "origin_check",
+        # The backup's pg_dump stopped at its time limit (#2889, #2671 H6;
+        # backup.DUMP_SECONDS, frozen migration 0221).
+        "backup_dump",
     }
 )
 # The helper processes a deadline can kill (#293), by their entry point;
@@ -1003,6 +1009,34 @@ def admin_commands():
     return BY_NAME.keys()
 
 
+def admin_pages():
+    """The registered Admin page names a generic command may record (#2892).
+
+    The URL names of the ``admin:`` routes (``urls.admin_patterns``), which
+    the generic interface addresses its pages by, such as
+    ``delivery_control``; a mistyped name is never one. Imported lazily, as
+    ``admin_commands`` is: the URL configuration loads the views. SQL checks
+    only the name's shape (``refusal_context.PAGE``).
+    """
+    from parishkit.stewardship.urls import admin_patterns
+
+    return frozenset(pattern.name for pattern in admin_patterns if pattern.name)
+
+
+def registered_page(page):
+    """``page`` when it is a registered Admin page name, else None (#2892).
+
+    ``refusal_context.clean`` checks only a page's shape, since that module
+    imports nothing else, so the code that builds or writes a refusal
+    entry checks this too. It never raises: a registry that cannot load
+    admits no page, and a refusal or failure keeps its own outcome.
+    """
+    try:
+        return page if type(page) is str and page in admin_pages() else None
+    except Exception:  # noqa: BLE001 -- see the docstring.
+        return None
+
+
 def sanitize(kind, values):
     """Reject unknown fields/types rather than merely hiding secret-looking names."""
     if not isinstance(kind, ContextKind) or type(values) is not dict:
@@ -1018,7 +1052,13 @@ def sanitize(kind, values):
         # Its keys mean something else here (a reason code, a lower-case
         # method), so it has its own rules; a value they would drop is
         # refused here, as any other context's would be.
-        if not (refusal_context.is_clean(values) and refusal_context.complete(values)):
+        # ``clean`` checks only a page's shape; a refusal, like a failure,
+        # records only a registered page (#2892).
+        if not (
+            refusal_context.is_clean(values)
+            and refusal_context.complete(values)
+            and ("page" not in values or registered_page(values["page"]))
+        ):
             raise ValueError("Context value does not match its approved type.")
         return {
             key: list(value) if type(value) is list else value
@@ -1036,7 +1076,22 @@ def sanitize(kind, values):
             valid = type(value) is str and value in FAILURES
             safe[key] = value
         elif key == "command":
-            valid = type(value) is str and value in admin_commands()
+            # A catalog command, or a generic verb (#2892), whose page is
+            # its own key, below; never the verb and page in one value.
+            valid = type(value) is str and (
+                value in refusal_context.GENERIC_VERBS or value in admin_commands()
+            )
+            safe[key] = value
+        elif key == "page" and kind is ContextKind.FAILURE:
+            # The registered page a generic verb named (#2892); an action's
+            # ``page`` is a page number, the integer branch below.
+            command = values.get("command")
+            valid = (
+                type(command) is str
+                and command in refusal_context.GENERIC_VERBS
+                and type(value) is str
+                and value in admin_pages()
+            )
             safe[key] = value
         elif key == "failure_kind":
             valid = isinstance(value, FailureKind)

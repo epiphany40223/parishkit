@@ -37,6 +37,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from parishkit import __version__
+from parishkit.child_start import start_child
 from parishkit.config import ConfigError
 
 from .accounts.authority import _sync_directory
@@ -98,10 +99,11 @@ SCHEDULED_LOCK_SECONDS = 1800
 # database's dump time (seconds to minutes) and well inside the twelve hours
 # between scheduled runs. Anything that limits a whole backup run (the
 # scripted upgrade's pre-upgrade backup) must allow
-# BACKUP_RUN_MIN_OUTER_SECONDS, so this stop and its timeout line come first
-# (PS-R-013).
+# BACKUP_RUN_MIN_OUTER_SECONDS, so this stop and its timeout record come
+# first (PS-R-013).
 DUMP_SECONDS = 2 * 60 * 60
-# The stop's ``timeout`` in the process log (observability.TIMEOUT_LIMITS).
+# The stop's ``timeout`` in the process log (observability.TIMEOUT_LIMITS)
+# and its durable entry's ``what`` (audit.schemas.TIMEOUT_KINDS, 0221).
 DUMP_TIMEOUT = "backup_dump"
 # How long the sealer and the stderr reader get to see their pipes end once
 # pg_dump has ended or been stopped.
@@ -111,7 +113,10 @@ STREAM_WAIT_SECONDS = 30
 # thread joins after a stop (the sealer's and the stderr reader's). The files
 # step and the manifest come on top and have no bound of their own (the
 # files are capped by MAX_FILES_BYTES, a few seconds of work), so a caller
-# adds its own margin for them; the margin is not part of this floor.
+# adds its own margin for them; the margin is not part of this floor. A
+# timed-out dump skips them, and its durable timeout entry (at most a few
+# seconds: audit.timeouts' slot wait, connect and statement limits) takes
+# their place inside that margin; its process-log line comes first.
 BACKUP_RUN_MIN_OUTER_SECONDS = (
     SCHEDULED_LOCK_SECONDS
     + DUMP_SECONDS
@@ -237,6 +242,38 @@ def _dump_failed():
     )
 
 
+def record_dump_timeout(limit, elapsed):
+    """Record pg_dump's stop at its limit: what, the limit, the time it ran.
+
+    PS-R-014 (#2889): ``audit.timeouts.record_timeout`` writes the
+    ``task_timed_out`` line to the process log first and then a durable
+    entry System logs shows, on its own short-lived connection under the
+    backup login, which may append timeout entries (the lock wait's
+    ``lock_timeout`` writes the same way). It never raises: on a database
+    without frozen migration 0221 (a scheduled backup while a users swap is
+    pending, or a pre-upgrade backup before ``migrate``) or one that cannot
+    be reached, the durable write fails, the process log says so, and the
+    backup's own refusal follows unchanged. Its connect and statement
+    limits are seconds, so a stuck database cannot hold the refusal up.
+    Imported here, not at the top, so this module loads without Django.
+    """
+    try:
+        from .audit.timeouts import record_timeout
+    except Exception as error:
+        # Never let the record replace the backup's own refusal: without
+        # the timeout module the stop still reaches the process log here.
+        emit_failure(error, level=logging.WARNING)
+        return
+    record_timeout(
+        Event.TASK_TIMED_OUT,
+        what=DUMP_TIMEOUT,
+        level="WARNING",
+        limit_seconds=limit,
+        elapsed_seconds=elapsed,
+        bind_task=False,
+    )
+
+
 def dump_database(configuration, sink, *, recipient, seconds=DUMP_SECONDS):
     """Run pg_dump into the sealer; return the plaintext size and digest.
 
@@ -250,9 +287,10 @@ def dump_database(configuration, sink, *, recipient, seconds=DUMP_SECONDS):
     output in a worker thread, so this thread keeps the limit even while the
     sealer is blocked on a stalled dump. Past the limit pg_dump is stopped
     with ``child_stop.stop_children`` (TERM, a grace, KILL, a bounded reap:
-    PS-R-013, PS-R-015) and the stop is logged with what, the limit and the
-    elapsed time (``backup_dump``, PS-R-014). A sealer failure, an interrupt
-    or any other error stops pg_dump the same way, with no timeout line, and
+    PS-R-013, PS-R-015) and the stop is recorded with what, the limit and
+    the elapsed time (``backup_dump``, PS-R-014), in the process log and
+    durably (``record_dump_timeout``). A sealer failure, an interrupt or
+    any other error stops pg_dump the same way, with no timeout record, and
     the original error is raised. pg_dump's custom format without
     ``--jobs`` starts no children, so it is stopped by its ``Popen`` handle,
     not as a group (the operations spec's restore-commands exception).
@@ -294,7 +332,9 @@ def dump_database(configuration, sink, *, recipient, seconds=DUMP_SECONDS):
             pass
 
     started = time.monotonic()
-    process = subprocess.Popen(
+    # Default signal state and an empty mask, whatever the service inherited
+    # (PS-R-003, #2671 H10).
+    process = start_child(
         command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -315,16 +355,6 @@ def dump_database(configuration, sink, *, recipient, seconds=DUMP_SECONDS):
         except BaseException as error:  # re-raised by the calling thread
             sealed["error"] = error
 
-    def timed_out(elapsed):
-        """Log the stop with its limit and the time it ran (PS-R-014)."""
-        emit(
-            Event.TASK_TIMED_OUT,
-            level=logging.WARNING,
-            timeout=DUMP_TIMEOUT,
-            limit_seconds=int(seconds),
-            elapsed_seconds=int(elapsed),
-        )
-
     reader = threading.Thread(target=drain, args=(process.stderr,), daemon=True)
     sealer = threading.Thread(target=seal_output, daemon=True)
     try:
@@ -337,10 +367,14 @@ def dump_database(configuration, sink, *, recipient, seconds=DUMP_SECONDS):
             # The output has ended; pg_dump's exit is under the same limit.
             process.wait(timeout=max(0.0, started + seconds - time.monotonic()))
     except subprocess.TimeoutExpired:
-        # The timeout line comes right after the reap. A pg_dump that
-        # survives KILL is left unreaped (PS-R-015); the line and the
-        # refusal still say the dump did not finish.
-        stop_children([process], then=lambda: timed_out(time.monotonic() - started))
+        # The timeout record comes right after the reap, still inside the
+        # stop's hold of Ctrl-C. A pg_dump that survives KILL is left
+        # unreaped (PS-R-015); the record and the refusal still say the
+        # dump did not finish.
+        stop_children(
+            [process],
+            then=lambda: record_dump_timeout(seconds, time.monotonic() - started),
+        )
         # Set only after the stop ran, as child_stop.run_limited does, so an
         # interrupt landing before it still reaches the stop in ``finally``.
         stopped = True
@@ -349,7 +383,7 @@ def dump_database(configuration, sink, *, recipient, seconds=DUMP_SECONDS):
         raise ConfigError("The database dump took too long.") from None
     finally:
         # Every other way out (a sealer failure, an interrupt, any error)
-        # leaves pg_dump running: stop it here, with no timeout line.
+        # leaves pg_dump running: stop it here, with no timeout record.
         if not stopped and process.returncode is None:
             stop_children([process])
         # A thread that never started (its start failed) cannot be joined.

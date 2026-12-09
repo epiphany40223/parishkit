@@ -501,7 +501,9 @@ def test_the_backup_directory_is_listed_through_its_descriptor_before_anything(h
     # through the walked descriptor, never by a path.
     backed_up(host)
     used = host.operation_names()
-    walked = [op for op in host.operations if op[0] == "fs_open_dir"]
+    # The install log's directories are opened first, before the backup's.
+    after_log = host.operations[used.index("fs_append_at") :]
+    walked = [op for op in after_log if op[0] == "fs_open_dir"]
     listed = host.operations[used.index("fs_list_dir")]
     assert used.index("fs_list_dir") < used.index("fs_mkdir_at")
     assert listed[1] == host.operations[used.index("fs_mkdir_at")][1]

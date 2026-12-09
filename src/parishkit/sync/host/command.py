@@ -13,7 +13,9 @@ This module is the zipapp's entry point: ``main`` is what ``runtime``
 launches, and the only place the real machine (``host.Host``,
 ``syscalls.Syscalls``) is built. Everything else is ``run``'s flow,
 over a host and a supervisor it is given, so tier L drives it against
-the fake host.
+the fake host. The run's skeleton (steps 1 and 6 below, and how what
+ends the run is said) is ``flow.Run``'s, which the installer shares, and
+so is holder mode's check (``flow.held_call``).
 
 The flow, one host command at a time:
 
@@ -74,9 +76,9 @@ import os
 import posixpath
 import sys
 
-from . import backup, locks, oneoff, output, paths, state
+from . import backup, flow, locks, oneoff, output, paths, state
 from .host import Host, report_stream, standard_descriptors
-from .supervise import Interrupted, NoTerminal, Supervisor, Unfinished, Unwatched
+from .supervise import NoTerminal, Supervisor
 from .syscalls import HELD as FIRST_LOCK
 from .syscalls import REPORT, Syscalls
 
@@ -114,7 +116,7 @@ USAGE = (
     "directories that are root's and writable by no one else; the copy "
     "holds no master key."
 )
-USAGE_STATUS = 2
+USAGE_STATUS = flow.USAGE_STATUS
 
 # The key commands: only these mount the keyring read-write (R-OTH-4).
 # create-key needs no network; the two that ask the administrator to
@@ -196,50 +198,31 @@ def launcher(zipapp):
 
 def hold(arguments, syscalls, store, environment, stream, errors=None):
     """Run a lock holder for the call ``arguments`` name, once hold mode's
-    checks pass (``held_call``); return its exit status.
-
-    A refusal is said on standard error (``errors`` in a test), starting
-    nothing, and the status is ``USAGE_STATUS``: ``hold`` is no command
-    for an administrator. Otherwise the holder's messages go to the
-    stream ``stream()`` opens (the tool's standard error, at
-    ``syscalls.REPORT``), never to its own standard output or error; it
-    is opened only once the checks pass, since a holder mode started
-    other than by its tool may have nothing at ``REPORT``.
-    """
-    try:
-        call = held_call(arguments, syscalls, store)
-    except (locks.NotHeld, ValueError) as refusal:
-        output.Output(None, errors=errors).error(
-            f"{TOOL} {locks.HOLD} is for the host command's own use, and "
-            f"refuses: {refusal}. Nothing was run."
-        )
-        return USAGE_STATUS
-    report = output.Output(None, terminal=stream()).say
-    return locks.Holder(syscalls, report, environment).run(call)
+    checks pass (``held_call``); return its exit status, or
+    ``USAGE_STATUS`` for a refusal said on standard error, with nothing
+    run (``flow.hold``)."""
+    return flow.hold(
+        f"{TOOL} {locks.HOLD} is for the host command's own use",
+        held_call,
+        arguments,
+        syscalls,
+        store,
+        environment,
+        stream,
+        errors,
+    )
 
 
 def held_call(arguments, syscalls, store):
-    """The call a holder mode's ``arguments`` name, once it is proved one a
-    host command's flow holds; raise ``locks.NotHeld``, or ``ValueError``,
-    naming the first check that fails.
-
-    In this order: the locks it inherited (``INHERITED``: the defence,
-    since ``sudo`` passes no descriptor on, so a caller who may run only
-    this command cannot start a holder mode that passes); the arguments,
-    a holder's; the program, ``paths.PODMAN``; and the call, exactly one
-    the flow holds (``flow_holds``). The last two are defence in depth:
-    even if the first were passed, a holder mode runs nothing but what a
-    host command itself runs, one of ``COMMANDS`` in a hardened one-off
-    of the installed image, or the removal of a one-off.
+    """The call a holder mode's ``arguments`` name, once it is proved one
+    a host command's flow holds (``flow.held_call``): its locks
+    (``INHERITED``), its arguments, its program and the call itself
+    (``flow_holds``); raise ``locks.NotHeld``, or ``ValueError``, naming
+    the first check that fails. Even past the first, a holder mode runs
+    nothing but what a host command itself runs, one of ``COMMANDS`` in a
+    hardened one-off of the installed image, or the removal of a one-off.
     """
-    locks.check_inherited(syscalls, store, INHERITED)
-    call = locks.holder_call(arguments)
-    if call.argv[0] != str(paths.PODMAN):
-        raise ValueError(f"{output.shown(call.argv[0])} is not {paths.PODMAN}")
-    if not flow_holds(call.argv, store):
-        podman = " ".join(call.argv[1:])
-        raise ValueError(f"podman {output.shown(podman)} is not a call the flow holds")
-    return call
+    return flow.held_call(arguments, syscalls, store, INHERITED, flow_holds)
 
 
 def flow_holds(argv, store):
@@ -269,14 +252,12 @@ def flow_holds(argv, store):
     ``/``, the image's user's, 0700 (``backup.work_problem``). The
     installer's restore (``backup.restore_call``) is never one.
     """
+    if oneoff.is_removal(argv):
+        return True
+    one_off = oneoff.named(argv)
+    if one_off is None:
+        return False
     podman = tuple(argv[1:])
-    if podman[:2] == ("rm", "--force") and len(podman) == 3:
-        return oneoff.is_name(podman[2]) and argv == oneoff.removal(podman[2]).argv
-    if podman[:1] != ("run",) or "--name" not in podman[:-1]:
-        return False
-    one_off = podman[podman.index("--name") + 1]
-    if not oneoff.is_name(one_off):
-        return False
     image = installed_image(store)
     if any(
         argv[: len(built)] == built
@@ -342,105 +323,27 @@ def run(arguments, host, supervisor, launcher, release="", terminal=None, errors
             )
         out.say(f"{USAGE}\n({TOOL} {release})")
         return USAGE_STATUS
-    supervisor.prepare()
-    # A signal ends a bounded copy (the backup's) between its chunks.
-    store = host.durable(supervisor.check)
-    try:
-        log = store.open_log(paths.INSTALL_LOG)
-    except OSError as error:
-        log = Unopened(error)
-    out = output.Output(host.now, log, terminal=terminal, errors=errors)
-    supervisor.report = out.say
-    job = Job(host, supervisor, store, out, launcher)
-    status = 1
-    try:
-        status = job.go(*parsed)
-    except (
-        Refusal,
-        locks.LockRefused,
-        state.Refused,
-        oneoff.OneOffError,
-        backup.BackupError,
-        NoTerminal,
-    ) as refusal:
-        job.say(str(refusal))
-    except Interrupted as interrupt:
-        job.say(f"Stopped by signal {interrupt.signum}; cleaning up.")
-    except (Unwatched, Unfinished):
-        pass  # the supervisor has said what; the status is 1
-    except Exception as error:
-        # Anything else (a program that could not be started, its output
-        # file that could not be made or read back) is said, naming the
-        # step it stopped, so it reaches the install log; cleanup and the
-        # repeat below still run, and the status is 1.
-        job.say(f"Stopped: {job.step} failed ({error}).")
-    finally:
-        for _, error in supervisor.cleanup([job.remove, job.tidy, job.release]):
-            job.say(f"A step of the cleanup failed: {error}")
-        out.repeat(supervisor.report_failures)
-        try:
-            log.close()
-        except OSError as error:
-            # Lines written before may be lost with it (PS-R-014): said on
-            # standard error, the status unchanged.
-            out.unclosed(error)
-    return supervisor.exit_status(status)
+    return Job(host, supervisor, launcher, terminal, errors).perform(*parsed)
 
 
-class Unopened:
-    """The install log when it could not be opened: every line it is given
-    fails with the error the open gave, so each message is said again at
-    the end, as one the log failed to take."""
+class Job(flow.Run):
+    """One host command's run (``flow.Run``): the locks it holds, and its
+    one-off while that may exist."""
 
-    def __init__(self, error):
-        self.error = error
+    REFUSALS = (Refusal, *flow.Run.REFUSALS, oneoff.OneOffError, backup.BackupError)
 
-    def __call__(self, line):
-        raise self.error
-
-    def close(self):
-        """Nothing to close."""
-
-
-class Job:
-    """One host command's run: its host, supervisor, store, output and
-    launcher, the locks it holds, and its one-off while that may exist."""
-
-    def __init__(self, host, supervisor, store, out, launcher):
-        self.host = host
-        self.supervisor = supervisor
-        self.store = store
-        self.out = out
-        self.launcher = launcher
-        self.locks = locks.Locks(store, supervisor, self.say)
-        self.held = ()
-        # What the run is doing, for the message if it fails unexpectedly:
-        # each call's own name once it runs one.
-        self.step = "starting"
+    def __init__(self, host, supervisor, launcher, terminal=None, errors=None):
+        super().__init__(host, supervisor, launcher, terminal, errors)
         # The one-off's name from just before it starts until it is known
         # gone: until then it counts as running (R-PROC-10).
         self.one_off = None
         # A backup's working directory and copy (``backup.Backup``).
         self.saving = None
 
-    def say(self, text):
-        """Say a message; one the log fails to take is kept, as the
-        supervisor keeps its own, to be said again after cleanup."""
-        try:
-            self.out.say(text)
-        except Exception as error:
-            self.supervisor.report_failures.append((text, error))
-
-    def plain_run(self, call):
-        """Run a call unheld (a lookup), as the step in hand."""
-        self.step = call.what
-        return self.host.run(call)
-
-    def held_run(self, call):
-        """Run a call, as the step in hand, under a lock holder that keeps
-        both locks (R-LCK-8, R-LCK-16)."""
-        self.step = call.what
-        return self.host.run(self.locks.held(call, self.launcher, *self.held))
+    def cleanup_steps(self):
+        """Cleanup's steps, in order (R-PROC-9): the one-off, a backup's
+        working directory, then the locks."""
+        return [self.remove, self.tidy, self.release]
 
     def go(self, command, arguments):
         """Take the locks, check the host, and run the command in its
@@ -573,12 +476,6 @@ class Job:
             )
             return
         self.one_off = None
-
-    def release(self):
-        """Cleanup's last step: let the locks go (a holder still running
-        keeps its own copies until it ends)."""
-        self.locks.release(*self.held)
-        self.held = ()
 
 
 def command_call(what, one_off, image, command, arguments, limit=LIMIT):

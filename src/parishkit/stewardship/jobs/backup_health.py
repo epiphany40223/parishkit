@@ -114,8 +114,7 @@ def key_opened(since):
     """Whether an Administrator confirmed a change whose backup completed at ``since``.
 
     The **Backup encryption key** page's "I opened the newest backup with
-    the kept private key" (and ``pk-admin integration backup-key
-    confirm-opened``) records a ``backup_key_opened`` audit event whose
+    the kept private key" records a ``backup_key_opened`` audit event whose
     subject is that newest backup's row (#2637). It covers every change
     whose backup completed no later than the opened backup, whatever key
     each change switched to: the key in use then opens with the kept key,

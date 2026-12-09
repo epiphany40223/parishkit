@@ -569,22 +569,53 @@ def test_first_signal_interrupts_and_later_ones_do_nothing():
     assert preflight.on_signal(preflight.signal.SIGHUP, None) is None
 
 
-def test_handle_signals_catches_hup_int_term_and_resets_sigchld(monkeypatch):
-    """PS-R-003/016: HUP, INT and TERM go to on_signal, SIGCHLD to its
-    default, and nothing is set to "ignore"."""
-    installed = {}
+def handled(monkeypatch, ignored=()):
+    """Run handle_signals with the signal state stubbed: ``ignored`` read as
+    "ignore", the rest as default. Returns the handlers it set, in order,
+    and the masks it set; pytest's own signal state is never changed."""
+    sig = preflight.signal
+    installed, masks = [], []
     monkeypatch.setattr(
-        preflight.signal,
-        "signal",
-        lambda signum, handler: installed.__setitem__(signum, handler),
+        sig, "signal", lambda signum, handler: installed.append((signum, handler))
+    )
+    monkeypatch.setattr(
+        sig, "getsignal", lambda n: sig.SIG_IGN if n in ignored else sig.SIG_DFL
+    )
+    monkeypatch.setattr(
+        sig, "pthread_sigmask", lambda how, mask: masks.append((how, set(mask)))
     )
     preflight.handle_signals()
-    assert installed == {
-        preflight.signal.SIGCHLD: preflight.signal.SIG_DFL,
-        preflight.signal.SIGHUP: preflight.on_signal,
-        INT: preflight.on_signal,
-        TERM: preflight.on_signal,
-    }
+    return installed, masks
+
+
+def test_handle_signals_catches_hup_int_term_and_resets_sigchld(monkeypatch):
+    """PS-R-003/016: HUP, INT and TERM go to on_signal, SIGCHLD to its
+    default, the mask is emptied, and nothing is set to "ignore"."""
+    sig = preflight.signal
+    installed, masks = handled(monkeypatch)
+    assert installed == [
+        (sig.SIGCHLD, sig.SIG_DFL),
+        (sig.SIGHUP, preflight.on_signal),
+        (INT, preflight.on_signal),
+        (TERM, preflight.on_signal),
+    ]
+    assert masks == [(sig.SIG_SETMASK, set())]
+
+
+def test_handle_signals_resets_signals_ignored_at_start(monkeypatch):
+    """PS-R-003 (#2671 H10): a signal ignored when the tool started, such as
+    QUIT or HUP under nohup, is set back to its default before any call
+    starts, so the calls do not inherit it; SIGPIPE and SIGXFSZ, which
+    Python ignores itself and Popen resets in each child, are left alone.
+    A caught signal ignored at start (HUP) still ends with its handler."""
+    sig = preflight.signal
+    ignored = {sig.SIGQUIT, sig.SIGUSR1, sig.SIGHUP, sig.SIGPIPE, sig.SIGXFSZ}
+    installed, _ = handled(monkeypatch, ignored)
+    defaults = {n for n, handler in installed if handler == sig.SIG_DFL}
+    assert defaults == {sig.SIGQUIT, sig.SIGUSR1, sig.SIGHUP, sig.SIGCHLD}
+    assert dict(installed)[sig.SIGHUP] == preflight.on_signal
+    assert not {sig.SIGPIPE, sig.SIGXFSZ} & {n for n, _ in installed}
+    assert sig.SIG_IGN not in {handler for _, handler in installed}
 
 
 def test_an_interrupt_exits_with_128_plus_the_signal(monkeypatch):
