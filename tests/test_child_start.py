@@ -233,11 +233,7 @@ SPAWNS = {
 }
 SPAWNS["os"] |= {f"spawn{x}" for x in ("l", "le", "lp", "lpe", "v", "ve", "vp", "vpe")}
 # Sites not yet adopted (none once every one is).
-NOT_YET = {
-    "stewardship/quality_browser.py",
-    "stewardship/quality_ci.py",
-    "stewardship/quality_process.py",
-}
+NOT_YET = set()
 
 
 def direct_spawns(path):

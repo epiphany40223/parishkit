@@ -25,6 +25,8 @@ from pathlib import Path
 from coverage import Coverage, CoverageData
 from coverage.exceptions import CoverageException
 
+from parishkit.child_start import start_child
+
 from . import quality_process
 from . import quality_template as template
 from .arguments import StewardshipArgumentParser
@@ -169,7 +171,11 @@ def collection(root, target, *options, timeout):
     """
     started = time.monotonic()
     try:
-        result = subprocess.run(
+        # quality_process.run, not subprocess.run, whose timeout KILLs the
+        # pytest process alone: the collector gets a session of its own, and
+        # past its limit its group gets TERM, a grace, then KILL (PS-R-004,
+        # PS-R-013, #2671).
+        result = quality_process.run(
             [
                 sys.executable,
                 "-m",
@@ -185,12 +191,12 @@ def collection(root, target, *options, timeout):
             env=environment(),
             capture_output=True,
             text=True,
-            check=False,
             timeout=timeout,
         )
     except subprocess.TimeoutExpired as error:
         # Say what was stopped, its limit and how long it ran, with the end
-        # of whatever it printed (subprocess.run has already killed it).
+        # of whatever it printed (quality_process.run has already stopped
+        # its group).
         output = "".join(
             text.decode("utf-8", "replace") if isinstance(text, bytes) else text
             for text in (error.stdout, error.stderr)
@@ -398,7 +404,8 @@ def run_child(
     started = time.monotonic()
     if prefix is not None:
         options |= {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
-    process = subprocess.Popen(arguments, start_new_session=True, **options)
+    # start_child: default signal state and an empty mask (PS-R-003).
+    process = start_child(arguments, start_new_session=True, **options)
     if on_start is not None:
         on_start(process)
     thread = None
@@ -1166,7 +1173,7 @@ def run_job(
             env = environment()
             env.update(slot_ports(slot))
             env[template.READY_ENV] = str(ready)
-            process = subprocess.Popen(
+            process = start_child(
                 [
                     sys.executable,
                     "-m",
