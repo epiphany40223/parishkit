@@ -12,6 +12,9 @@ checks need no database:
   the table from the list's refresh address, which shows Reminder 1 gone.
 - ``BULK``: the same list whose refresh address shows both reminders gone,
   for Delete selected.
+- ``LIST_LIVE``: the same list for a live campaign, whose end date may
+  still change (#912), so the campaign dates line ends with its Campaign
+  settings link (#2772).
 - ``REFUSED`` and ``FAILED``: lists whose Delete is refused with the server's
   explanation, or recorded but not applied.
 - ``NEW`` and ``EDIT``: New scheduled email, and Edit scheduled email for
@@ -85,6 +88,9 @@ checks need no database:
   never draws. ``DATES_INITIAL``: the same page, whose Review answers 400
   for a second Initial invitation posted from the pane (R45), a rule
   between schedules with no field of its own (``_initial_refused``).
+  ``DATES_PAST``: the same page once the Initial invitation has sent, so
+  its row is read-only (plain text) above the reminders' editable rows
+  (#2772).
 - ``CALENDAR``: the read-only Campaign calendar (#469) of the same schedules
   plus two report emails (#1786), drawn by the view's own
   ``report_calendar_sends``: the converted Weekly report on each Monday at
@@ -207,6 +213,7 @@ from .automation_components import canonical
 # shows a sent row next to upcoming ones.
 NOW = datetime(2054, 10, 5, 12, tzinfo=UTC)
 LIST = "/schedule-list"
+LIST_LIVE = "/schedule-list-live"
 BULK = "/schedule-list-bulk"
 REFUSED = "/schedule-list-refused"
 FAILED = "/schedule-list-failed"
@@ -258,6 +265,7 @@ DATES_PANE = "/schedule-dates-pane"
 DATES_PANE_FRESH = "/schedule-dates-pane-applied"
 DATES_PANE_REFUSED = "/schedule-dates-pane-refused"
 DATES_INITIAL = "/schedule-dates-initial"
+DATES_PAST = "/schedule-dates-past"
 # The Mondays a Repeating pane gives inside the proposed dates (#1944).
 PANE_DAYS = ("2054-10-12", "2054-10-19")
 CALENDAR = "/schedule-calendar"
@@ -778,11 +786,12 @@ def _rule_refused(values, owner, emails, rows):
     return render_to_string("stewardship/schedule-entry.html", values | context)
 
 
-def _dates(values, owner, emails, rows, *, post_url, data=None):
+def _dates(values, owner, emails, rows, *, post_url, data=None, summary=None):
     """The date-change review with ``DATES_END`` proposed, as ``_page`` draws it.
 
     With ``data`` the forms are bound and validated, and the page is the
-    refused Review's answer, with the view's own summary.
+    refused Review's answer, with the view's own summary. ``summary`` is
+    the schedules' send results (``work_summary``), none by default.
     """
     window = ScheduleWindow(
         data,
@@ -807,7 +816,7 @@ def _dates(values, owner, emails, rows, *, post_url, data=None):
         "campaign": {"pk": owner["id"], "active_configuration": owner["values"]},
         "window": window,
         "schedules": schedules,
-        "schedule_rows": attach(schedules, owner["values"], {}, NOW),
+        "schedule_rows": attach(schedules, owner["values"], summary or {}, NOW),
         "base_digest": "a" * 64,
         "editable": True,
         "post_url": post_url,
@@ -1069,6 +1078,7 @@ def components(context, admin):
         LIST: _list(values, owner, emails, rows, refresh_url=f"{LIST}-one-deleted"),
         f"{LIST}?sort=-when": _list(values, owner, emails, rows, sort="-when"),
         f"{LIST}?sort=when": _list(values, owner, emails, rows),
+        LIST_LIVE: _list(values, owner, emails, rows, end_live=True),
         # Only the sent invitation, which is read-only: rows, none
         # selectable, and no reason given for that (#1332).
         f"{LIST}-sent-only": _list(
@@ -1262,6 +1272,17 @@ def components(context, admin):
             "text/html",
             _dates(
                 values, owner, emails, rows, post_url=f"{DATES_PANE_REFUSED}/review"
+            ),
+        ),
+        DATES_PAST: (
+            "text/html",
+            _dates(
+                values,
+                owner,
+                emails,
+                rows,
+                post_url=f"{DATES_PAST}/review",
+                summary={initial["id"]: {"delivered": 1031, "failed": 2}},
             ),
         ),
     }

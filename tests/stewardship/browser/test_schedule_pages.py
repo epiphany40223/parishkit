@@ -11,7 +11,14 @@ the direct saves inside the wizard, the calendar's grid and Move dialog)
 is the existing browser and database tests', unchanged. The shared rules
 these pages added or moved (stewardship-parts.css) leave other converted
 pages' notices, panels, sort headings and binary choices as they were.
+A live campaign's dates line keeps its Campaign settings link on one line
+while its row has room, and drops the link to a line of its own whole when
+it is not; the Schedule column's names line up in rows that have sent and
+rows that can still change, each on one line and level with its row's
+other values (#2772).
 """
+
+from statistics import median
 
 import pytest
 
@@ -39,6 +46,8 @@ PAGES = {
     schedules.NEW_INVALID: "New scheduled email",
     schedules.DATES: LIST,
     schedules.DATES_INVALID: LIST,
+    schedules.DATES_PAST: LIST,
+    schedules.LIST_LIVE: LIST,
     schedules.CALENDAR: "Campaign calendar",
     stepper.SCHEDULES: LIST,
     stepper.SUGGESTED: LIST,
@@ -180,6 +189,157 @@ def test_the_send_date_and_time_boxes_stay_level(page, component_origin, width):
             assert tops[0] == tops[1], path
         else:
             assert tops[0] < tops[1], path
+
+
+# The campaign dates line of a live campaign: its width without wrapping
+# (measured at max-content, then put back), the width its row offers, and
+# whether it takes one line (shorter than one and a half of its first
+# line's height).
+DATES_LINE = """() => {
+  const line = document.querySelector('.schedule-page .campaign-dates');
+  const row = line.parentElement;
+  const style = getComputedStyle(row);
+  const room = row.clientWidth - parseFloat(style.paddingLeft)
+    - parseFloat(style.paddingRight);
+  line.style.width = 'max-content';
+  line.style.maxWidth = 'none';
+  const natural = line.getBoundingClientRect().width;
+  line.removeAttribute('style');
+  const range = document.createRange();
+  range.selectNodeContents(line);
+  const first = range.getClientRects()[0].height;
+  return {
+    natural,
+    room,
+    oneLine: line.getBoundingClientRect().height < 1.5 * first,
+    text: line.textContent,
+  };
+}"""
+
+
+def test_the_campaign_dates_line_wraps_only_when_its_row_is_full(
+    page, component_origin
+):
+    """A live campaign's "Change the end date in Campaign settings" stays on
+    the campaign dates' line at 1366 px, where the row has room for it: the
+    line is a data line, not prose held to the paragraphs' 70ch measure
+    (#2772)."""
+    open_page(page, component_origin, schedules.LIST_LIVE, width=1366)
+    found = page.evaluate(DATES_LINE)
+    assert "Change the end date in Campaign settings" in found["text"]
+    # The row has room for the whole line, so it must not wrap.
+    assert found["natural"] <= found["room"]
+    assert found["oneLine"], found
+
+
+# The Campaign settings link at the end of a live campaign's dates line: its
+# width on one line (measured at nowrap, then put back), the width of the
+# line's box, the line top and left of each line the link's text takes,
+# and the dates line's first line top and left edge.
+SETTINGS_LINK = """() => {
+  const line = document.querySelector('.schedule-page .campaign-dates');
+  const link = line.querySelector('a');
+  link.style.whiteSpace = 'nowrap';
+  const natural = link.getBoundingClientRect().width;
+  link.removeAttribute('style');
+  const box = line.getBoundingClientRect();
+  const all = document.createRange();
+  all.selectNodeContents(line);
+  const first = all.getClientRects()[0];
+  const range = document.createRange();
+  range.selectNodeContents(link);
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+  return {
+    natural,
+    room: line.clientWidth,
+    lineLeft: box.left,
+    lineRight: box.right,
+    firstTop: first.top,
+    linkLines: [...new Set(rects.map((r) => Math.round(r.top)))],
+    linkLeft: Math.min(...rects.map((r) => r.left)),
+    linkRight: Math.max(...rects.map((r) => r.right)),
+    linkTop: Math.min(...rects.map((r) => r.top)),
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 700, 1366])
+def test_the_campaign_settings_link_never_splits_while_a_line_holds_it(
+    page, component_origin, width
+):
+    """The dates line's "Change the end date in Campaign settings" never
+    breaks across lines while a line could hold it whole: it stays on the
+    dates' first line, or starts a new line at the line's left edge. Only
+    where no line can hold it (320 px) does it wrap inside itself, and then
+    within the line's box (#2772)."""
+    open_page(page, component_origin, schedules.LIST_LIVE, width=width)
+    found = page.evaluate(SETTINGS_LINK)
+    if width >= 700:
+        # A line holds the whole link here, so the check is not vacuous.
+        assert found["natural"] <= found["room"], found
+    if found["natural"] <= found["room"]:
+        assert len(found["linkLines"]) == 1, found
+        if found["linkTop"] > found["firstTop"] + 1:
+            assert abs(found["linkLeft"] - found["lineLeft"]) <= 1, found
+    else:
+        assert found["linkRight"] <= found["lineRight"] + 1, found
+
+
+# Each scheduled email row's state; its Schedule name's left edge, vertical
+# centre and number of lines (the cell's first visible text, a screen
+# reader's hidden "Change" skipped); and the vertical centre of each other
+# cell's content (its whole contents' box), empty cells skipped.
+SCHEDULE_NAMES = """() => [...document.querySelectorAll(
+    'table.schedule-table tbody tr')].map((row) => {
+  const centre = (r) => r.top + r.height / 2;
+  const others = [...row.querySelectorAll(':scope > td')].map((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const box = range.getBoundingClientRect();
+    return box.height > 0 ? centre(box) : null;
+  }).filter((c) => c !== null);
+  const walk = document.createTreeWalker(row.querySelector('th'),
+    NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    if (!node.textContent.trim() || node.parentElement.closest('.visually-hidden')) {
+      continue;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()];
+    return {past: row.classList.contains('schedule-past'),
+      name: node.textContent.trim(), left: rects[0].left,
+      centre: centre(rects[0]),
+      lines: new Set(rects.map((r) => Math.round(r.top))).size, others};
+  }
+  return {past: row.classList.contains('schedule-past'), left: null};
+})"""
+
+
+@pytest.mark.parametrize("width", [320, 700, 1366])
+@pytest.mark.parametrize("path", [schedules.LIST, schedules.DATES_PAST])
+def test_the_schedule_names_line_up_in_past_and_future_rows(
+    page, component_origin, path, width
+):
+    """The Schedule column's names start at one left edge, within 1 px,
+    whether the row has already sent (plain text) or can still change (on
+    the date-change review, the button that opens its editor, whose hidden
+    "(editing below)" keeps its room). Each name takes one line, and its
+    vertical centre is within 2 px of its row's other values' (their
+    median: a cell of a badge and a Repeats chip sits a px or two off its
+    row's text), so an editable name never sits above its row (a page fix
+    for #2772)."""
+    open_page(page, component_origin, path, width=width)
+    rows = page.evaluate(SCHEDULE_NAMES)
+    lefts = [row["left"] for row in rows]
+    assert None not in lefts, rows
+    assert any(row["past"] for row in rows), rows
+    assert not all(row["past"] for row in rows), rows
+    assert max(lefts) - min(lefts) <= 1, rows
+    for row in rows:
+        assert row["lines"] == 1, row
+        assert row["others"], row
+        assert abs(row["centre"] - median(row["others"])) <= 2, row
 
 
 # The shared rules these pages added to stewardship-parts.css leave the
