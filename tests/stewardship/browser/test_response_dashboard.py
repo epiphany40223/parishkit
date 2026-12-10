@@ -38,7 +38,7 @@ STAGES = '#response-summary [aria-label="Families by stage"]'
 def test_dashboard_renders_one_summary_and_the_daily_chart_cleanly(
     page, component_origin, axe_source
 ):
-    """One Summary panel, its Population row of four tiles over its
+    """One Summary panel, its Population row of five tiles over its
     Families by stage row of five, then the daily chart, all drawn with no
     policy violation or error (Administrator, 2026-10-18, #1537).
 
@@ -62,6 +62,16 @@ def test_dashboard_renders_one_summary_and_the_daily_chart_cleanly(
         "Active Members",
         "Annual pledges",
         "Last year's pledges (all Families)",
+        "Not attached to a current Family",
+    ]
+    # Its breakdown is its two detail lines (#2922).
+    unattributed = page.locator(
+        POPULATION + ' [data-stat="comparison_pledges_unattributed"]'
+    )
+    assert unattributed.locator(".stat-value").inner_text() == "$1,500.50"
+    assert unattributed.locator(".stat-detail").all_inner_texts() == [
+        "Anonymous: $1,200.00",
+        "Not in ParishSoft: $300.50",
     ]
     assert page.locator(STAGES + " .stat-label").all_inner_texts() == [
         "Invited",
@@ -122,14 +132,16 @@ SUMMARY_TILES = """() => [...document.querySelectorAll(
 
 # How many tiles each Summary row puts on each line, by window width (with
 # the Admin sidebar from 1100 pixels): a phone stacks, and otherwise a row
-# never leaves one tile alone on a line, so four go 4 or 2 + 2 and five go
-# 5 or 3 + 2 (ui-conventions "Stat tiles", #1537).
+# never leaves one tile alone on a line, so five go 5 or 3 + 2
+# (ui-conventions "Stat tiles", #1537). With giving both rows have five
+# tiles (the Population row's fifth is Not attached to a current Family,
+# #2922).
 SUMMARY_LINES = {
-    320: ([1, 1, 1, 1], [1, 1, 1, 1, 1]),
-    760: ([2, 2], [3, 2]),
-    1100: ([2, 2], [3, 2]),
-    1280: ([4], [3, 2]),
-    1600: ([4], [5]),
+    320: ([1, 1, 1, 1, 1], [1, 1, 1, 1, 1]),
+    760: ([3, 2], [3, 2]),
+    1100: ([3, 2], [3, 2]),
+    1280: ([3, 2], [3, 2]),
+    1600: ([5], [5]),
 }
 
 
@@ -142,7 +154,7 @@ def test_summary_rows_fit_and_balance(page, component_origin, width):
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + "/response-dashboard")
     tiles = page.evaluate(SUMMARY_TILES)
-    assert len(tiles) == 9
+    assert len(tiles) == 10
     assert all(tile["fits"] for tile in tiles), tiles
     rem = page.evaluate(
         "parseFloat(getComputedStyle(document.documentElement).fontSize)"
@@ -165,19 +177,25 @@ def test_summary_rows_fit_and_balance(page, component_origin, width):
 
 
 # Each row's balance thresholds (in rem) with the lines it draws just under
-# and just over them: four tiles fit on one line from 52.25rem; five from
-# 65.5rem, and three of them from 39rem (#1537).
+# and just over them, and how many of its tiles are kept (0: all): five
+# tiles fit on one line from 65.5rem, and three of them from 39rem; four
+# from 52.25rem (#1537), checked last on the Population row cut to four, as
+# a campaign without its fifth tile would draw it.
 THRESHOLDS = (
-    ("Population", 52.25, [2, 2], [4]),
-    ("Families by stage", 65.5, [3, 2], [5]),
-    ("Families by stage", 39, [1, 1, 1, 1, 1], [3, 2]),
+    ("Families by stage", 65.5, [3, 2], [5], 0),
+    ("Families by stage", 39, [1, 1, 1, 1, 1], [3, 2], 0),
+    ("Population", 65.5, [3, 2], [5], 0),
+    ("Population", 39, [1, 1, 1, 1, 1], [3, 2], 0),
+    ("Population", 52.25, [2, 2], [4], 4),
 )
 
-# Sets one Summary row's width and returns how many tiles each of its lines
-# holds, top to bottom.
-ROW_LINES = """([name, width]) => {
+# Sets one Summary row's width, first removing its tiles past ``keep`` (0
+# keeps all), and returns how many tiles each of its lines holds, top to
+# bottom.
+ROW_LINES = """([name, width, keep]) => {
   const row = document.querySelector(
     `#response-summary [aria-label="${name}"]`);
+  while (keep && row.children.length > keep) row.lastElementChild.remove();
   row.style.width = width;
   const lines = new Map();
   for (const tile of row.children) {
@@ -202,11 +220,11 @@ def test_summary_rows_balance_at_fractional_widths(page, component_origin, font)
     page.set_viewport_size({"width": 1700, "height": 900})
     page.goto(component_origin + "/response-dashboard")
     page.evaluate(f"document.documentElement.style.fontSize = '{font}'")
-    for name, threshold, under, over in THRESHOLDS:
+    for name, threshold, under, over, keep in THRESHOLDS:
         for delta in (0.02, 0.25):
             for sign, expected in (("-", under), ("+", over)):
                 width = f"calc({threshold}rem {sign} {delta}px)"
-                lines = page.evaluate(ROW_LINES, [name, width])
+                lines = page.evaluate(ROW_LINES, [name, width, keep])
                 assert lines == expected, (name, width, lines)
 
 
@@ -254,14 +272,14 @@ def test_values_fit_a_phone_with_large_text(page, component_origin, width, font)
     page.goto(component_origin + "/response-dashboard")
     page.evaluate(f"document.documentElement.style.fontSize = '{font}'")
     tiles = page.evaluate(SUMMARY_TILES)
-    assert len(tiles) == 9
+    assert len(tiles) == 10
     assert all(tile["fits"] for tile in tiles), tiles
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     for text in LONGEST_VALUES:
         fit = StatTile(key="probe", label="Probe", text=text).fit
         drawn = page.evaluate(PHONE_FIT, [text, fit])
-        assert len(drawn) == 9
-        assert drawn == [{"overflow": 0, "lines": 1, "height": 2.1}] * 9, (text, drawn)
+        assert len(drawn) == 10
+        assert drawn == [{"overflow": 0, "lines": 1, "height": 2.1}] * 10, (text, drawn)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), text
 
 

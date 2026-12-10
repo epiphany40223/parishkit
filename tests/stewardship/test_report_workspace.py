@@ -263,17 +263,22 @@ def test_live_presentation_is_the_digest_presentation_without_population_mixing(
     assert (tiles[0].label, tiles[0].text) == ("Families", "1,000")
     # The historical cohort's own count (#2324).
     assert statistics_panel(whole, "historical")["tiles"][0].text == "1,010"
-    assert (tiles[-1].label, tiles[-1].text) == (
+    assert (tiles[-2].label, tiles[-2].text) == (
         "Last year's pledges (all Families)",
         "$982,657.00",
     )
     assert [tile.label for tile in tiles if "Last year" in tile.label] == [
-        tiles[-1].label
+        tiles[-2].label
     ]
+    # #2922: beside it, its own line, never added into it.
+    assert (tiles[-1].label, tiles[-1].text) == (
+        "Not attached to a current Family",
+        "$1,500.50",
+    )
 
 
 def test_statistics_panel_is_the_population_row_only():
-    """The Summary's Population row: four tiles in order, no progress
+    """The Summary's Population row: five tiles in order, no progress
     chart and no responded or email-reach tiles (#1537). Without an
     observation every tile reads "—" with the reason, never zero (#1540)."""
     statistics = document().statistics
@@ -284,9 +289,15 @@ def test_statistics_panel_is_the_population_row_only():
         "Active Members",
         "Annual pledges",
         "Last year's pledges (all Families)",
+        "Not attached to a current Family",
     ]
     missing = statistics_panel(
-        replace(statistics, active=None, comparison_pledge_all=MoneyAmount(None)),
+        replace(
+            statistics,
+            active=None,
+            comparison_pledge_all=MoneyAmount(None),
+            comparison_unattributed=None,
+        ),
         "current",
     )
     assert [(tile.key, tile.text) for tile in missing["tiles"]] == [
@@ -296,8 +307,10 @@ def test_statistics_panel_is_the_population_row_only():
             "active_members",
             "annual_pledges",
             "comparison_pledges_all",
+            "comparison_pledges_unattributed",
         )
     ]
+    assert all(not tile.details for tile in missing["tiles"])
     assert {tile.unknown_reason for tile in missing["tiles"]} == {
         "No ParishSoft data has been loaded for this campaign yet."
     }
@@ -333,6 +346,62 @@ def test_each_unknown_pledge_total_gives_the_reason_for_its_cause():
     assert "every responding Family" in partial["annual_pledges"]
     assert "does not hold every pledge" in partial["comparison_pledges_all"]
     assert "refresh" not in partial["comparison_pledges_all"]
+    # The line beside last year's pledges (#2922) is unknown whenever they
+    # are, with their reason, and otherwise for its own missing records.
+    for value in (nothing, partial):
+        assert (
+            value["comparison_pledges_unattributed"]
+            == (value["comparison_pledges_all"])
+        )
+    known = replace(statistics, comparison_pledge_all=MoneyAmount(100))
+    own = reasons(replace(known, financial=object(), comparison_unattributed=None))
+    assert "not attached to a current Family" in own["comparison_pledges_unattributed"]
+    assert "refresh" not in own["comparison_pledges_unattributed"]
+    assert own["comparison_pledges_all"] == ""
+    loaded = reasons(replace(known, active=None))
+    assert loaded["comparison_pledges_unattributed"] == (
+        "No ParishSoft data has been loaded for this campaign yet."
+    )
+
+
+def test_unattributed_tile_breaks_its_total_down_in_its_details():
+    """Not attached to a current Family (#2922): its total, then the
+    anonymous and the Not in ParishSoft amounts as its two detail lines, in USD
+    with cents like the tiles beside it, signed amounts kept."""
+    from parishkit.stewardship.reports.unattributed_giving import UnattributedTotal
+
+    statistics = document().statistics
+    tile = statistics_panel(statistics, "current")["tiles"][-1]
+    assert (tile.key, tile.text, tile.unknown_reason) == (
+        "comparison_pledges_unattributed",
+        "$1,500.50",
+        "",
+    )
+    assert tile.details == (
+        "Anonymous: $1,200.00",
+        "Not in ParishSoft: $300.50",
+    )
+    # A known zero is shown as zero with its breakdown; a refund below zero
+    # keeps its sign.
+    zero = UnattributedTotal(
+        {"anonymous": 0, "unlisted": 0}, {"anonymous": 0, "unlisted": 0}
+    )
+    signed = UnattributedTotal(
+        {"anonymous": -2500, "unlisted": 1000}, {"anonymous": 1, "unlisted": 1}
+    )
+    shown = [
+        statistics_panel(replace(statistics, comparison_unattributed=total), "current")[
+            "tiles"
+        ][-1]
+        for total in (zero, signed)
+    ]
+    assert [(tile.text, tile.details) for tile in shown] == [
+        ("$0.00", ("Anonymous: $0.00", "Not in ParishSoft: $0.00")),
+        (
+            "-$15.00",
+            ("Anonymous: -$25.00", "Not in ParishSoft: $10.00"),
+        ),
+    ]
 
 
 def test_xlsx_is_complete_typed_formula_safe_and_keeps_original_request():

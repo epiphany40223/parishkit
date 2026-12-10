@@ -85,8 +85,9 @@ def summary():
     """A captured Response dashboard Summary, as the request stores it (#1557).
 
     Built from the capture's own JSON shape, so the renderers read exactly
-    what the worker loads: four Population figures (one unknown,
-    with its reason) and the five funnel stages with Link followed's note.
+    what the worker loads: five Population figures (one unknown, with its
+    reason, and one with a breakdown note) and the five funnel stages with
+    Link followed's note.
     """
     return ParticipationSummary.from_document(
         {
@@ -103,6 +104,12 @@ def summary():
                     "label": "Last year's pledges (all Families)",
                     "value": None,
                     "note": "The total is not added up.",
+                },
+                # Its line (#2922), with the breakdown as its note.
+                {
+                    "label": "Not attached to a current Family",
+                    "value": {"money": "1500.50"},
+                    "note": "Anonymous: $1,200.00; Not in ParishSoft: $300.50",
                 },
             ],
             "stages": [
