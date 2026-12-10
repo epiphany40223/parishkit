@@ -23,7 +23,7 @@
   color: var(--link); font-weight: 500; text-decoration: underline;
 }
 /* The step bar: each segment links to its step (#1402). Its bar, 44px tap
-   target and tooltip are the Family step bar's shared rules in ui-v1.css;
+   target and tooltip are the .setup-track rules in ui-v1.css;
    only the list's own layout and the theme's nav-link look are set here. */
 .setup-track { display: flex; gap: 3px; list-style: none; margin: .1rem 0 0; padding: 0; }
 .setup-stepper .setup-track a, .setup-stepper .setup-track a:hover {

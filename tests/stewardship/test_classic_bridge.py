@@ -888,7 +888,7 @@ def test_a_rule_that_outranks_the_guard_is_named():
         " :where(#main) .nav a { color: red; }"
         " #table-filters .filter-actions { margin: 0; }"
         " a[href='#top'] { color: red; }"
-        " .setup-load-done::before { content: none !important; }"
+        " .setup-load-result::before { content: none !important; }"
     )
     assert outranking({"new.css": sheet}, parts) == {
         ("new.css", ".sidebar a:hover"),
