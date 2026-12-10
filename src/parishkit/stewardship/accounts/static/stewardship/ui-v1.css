@@ -1154,11 +1154,9 @@ table td.numeric :is(.help, .tip-note) { white-space: normal; }
    line keeps its space while idle, so it never moves the page (#736). */
 .unchanged-hint { margin-inline-start: .5rem; }
 .unchanged-hint[data-idle] { visibility: hidden; }
-/* Send a test to me (#2036): the editor's status line keeps two lines (three
-   on a phone, .reserve-lines-wrap), since a refusal names its fields, and
-   the Report emails page writes the row's result to its one-line status
-   line (.review-outcome); a refusal reads as an error in either. */
-.report-test-status.is-error, .review-outcome.is-error { color: var(--error-ink); font-weight: 600; }
+/* A review's one-line status line (.review-outcome): a refusal reads as an
+   error. */
+.review-outcome.is-error { color: var(--error-ink); font-weight: 600; }
 .status-badge { display: inline-block; padding: .1rem .6rem; border-radius: 999px; background: var(--paper-soft); border: 1px solid var(--border); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
 .status-badge-on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); }
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-block: 1rem .5rem; }
@@ -2012,22 +2010,6 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; overflow: auto; margin-bottom: 1rem; }
 .review-dialog .dialog-body > :first-child { margin-top: 0; }
 .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
-/* A report email's Preview (#2035): wide enough for the email's desktop
-   layout where the window allows; the body scrolls both ways, and the plain
-   text keeps its lines, wrapping only what is too long. The pair of buttons
-   between them follow the segmented pair's look (Binary choices). The
-   dialog's body holds only the answer's children, never its root
-   (data-report-preview), so the width keys on the email inside it. */
-.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 2rem)); }
-/* The email's panel is the email's white page in either scheme, as a
-   recipient sees it: it is a .light-card, which re-declares the light
-   tokens on itself. The page's style policy drops the email's inline
-   colours, so its headings, links and table headers read those tokens, and
-   without them would take the dark scheme's light text on the white panel.
-   The plain text follows the page's scheme. */
-.review-dialog [data-preview-email] { padding: 1rem; border-radius: var(--radius-small); }
-.report-preview-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); margin: 0; }
-.report-preview-recipients { margin-block: 0 1rem; }
 /* A compact review (#1356, components/compact-review.html): one line per
    changed field, "Field: old → new"; a long label or value wraps. */
 .compact-review { padding-left: 1.25rem; overflow-wrap: anywhere; }
@@ -2289,21 +2271,6 @@ input[data-field-rule][aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px va
   input[data-field-rule][aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
 
-/* New and Edit report email (#1786, report-email-entry.html). The picker's
-   text box and Add share a row that wraps on a phone; chips and block rows
-   are plain lists. The schedule preview keeps room for its five sends, so
-   redrawing it as the fields change never moves what follows (no layout
-   shift). */
-.report-picker { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-.report-picker > input, .report-picker > select { flex: 1 1 14rem; min-width: 0; }
-.report-chips { list-style: none; padding: 0; margin: .5rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem; }
-.report-chips > li { display: inline-flex; align-items: center; gap: .5rem; padding: .25rem .5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--paper-soft); max-width: 100%; }
-.report-chips > li > span { overflow-wrap: anywhere; }
-.report-blocks { padding-left: 1.5rem; }
-.report-block { padding: .5rem 0; border-bottom: 1px solid var(--border); }
-.report-block-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .25rem 0; }
-.report-schedule-preview { min-height: 9.5em; }
-.report-review-table td, .report-review-table th { vertical-align: top; }
 .choice-pair-options { flex: 1 1 auto; max-width: 100%; }
 .choice-pair-options > label:has(> input[type=radio]) { flex: 1 1 0; justify-content: center; text-align: center; position: relative; }
 .choice-pair-options > label:has(> input[type=radio]) > input { position: absolute; margin: 0; }
@@ -2311,16 +2278,9 @@ input[data-field-rule][aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px va
 .choice-pair-options > label:has(> input:disabled) > input { cursor: not-allowed; }
 fieldset.choice-pair:has(input[aria-invalid=true]) > .choice-pair-options { border-color: var(--error-border); box-shadow: 0 0 0 1px var(--error-border); }
 .choice-pair + .help { margin-top: -.5rem; }
-/* Words wrap only between words in a pair's segments and in the report
-   review table's labels (#1974). main's overflow-wrap: anywhere let a
-   segment or a label cell shrink below its longest word, so a 320 px phone
-   read "Repeatin" / "g" and "Settin" / "g". With normal wrapping each word's
-   width counts toward its box's minimum: a long label wraps between words,
-   and a review table too wide for the phone scrolls inside its own region.
-   The review's value cells keep the page's wrapping, so a long address
-   still breaks rather than widening the table. */
-.choice-pair-options > label, .report-review-table th { overflow-wrap: normal; word-break: normal; }
-/* New report email's Start from (#2037) has three segments, not a pair's
-   two: on a phone each takes narrower side padding, so "Weekly report"
-   wraps between its words inside its frame rather than overflowing it. */
-@media (max-width: 40rem) { .report-start .choice-pair-options > label:has(> input[type=radio]) { padding-inline: .5rem; } }
+/* Words wrap only between words in a pair's segments (#1974). main's
+   overflow-wrap: anywhere let a segment shrink below its longest word, so
+   a 320 px phone read "Repeatin" / "g". With normal wrapping each word's
+   width counts toward its box's minimum, so a long label wraps between
+   words. */
+.choice-pair-options > label { overflow-wrap: normal; word-break: normal; }

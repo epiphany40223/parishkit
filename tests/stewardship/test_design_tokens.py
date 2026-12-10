@@ -408,6 +408,8 @@ TEMPLATES = STATIC.parent.parent / "templates/stewardship"
 # their classic plain notice was (#2771).
 TESTING_NOTICES = {
     "report-email-copy.html": ("sent in Testing mode",),
+    "daily-digest.html": ("for a Testing-mode report email",),
+    "weekly-digest.html": ("generated in Testing mode",),
 }
 
 

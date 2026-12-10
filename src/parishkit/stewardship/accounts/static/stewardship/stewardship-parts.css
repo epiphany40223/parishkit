@@ -296,7 +296,9 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 .stat-value-long { font-size: var(--text-xl); }
 .stat-value-longest { font-size: var(--text-lg); }
 .stat-detail { font-size: var(--text-sm); color: var(--text-muted); }
-.stat-value .toggletip { vertical-align: top; margin-top: .25rem; }
+/* An unknown value's "i" sits in the value's line without growing it: its
+   own line is the button's height, not the value's 2rem (#2771). */
+.stat-value .toggletip { vertical-align: top; margin-top: .25rem; line-height: 1; }
 @media (max-width: 40rem) {
   .stat-tiles { grid-template-columns: minmax(0, 1fr); }
   .stat-value { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 7, var(--text-2xl)); }
@@ -338,6 +340,10 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .notice-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
 .notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
 .notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
+/* Its items a little apart, so the error summary's links to the fields
+   are 24 px apart, one to a line (UI-A-004; New report email's refusal of
+   a rule with no day and a Charts block with no chart, #2771). */
+.notice-error > ul > li + li { margin-top: var(--s1); }
 .page > .notice-error { margin-bottom: var(--s4); }
 /* A classic notice a partial or ui-v1.js draws without the family's icon
    and body (the delivery holds notice, a signed-out refusal, a review's
@@ -569,17 +575,18 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
    of the height limit by a refusal's room, which it grows into once a
    refusal shows (#1482), and a recorded change's Apply keeps its space,
    so Cancel never moves. Held to the schedule pages', the Pages and
-   emails pages' (#2773) and the Share options, Campaign images and
-   No-reminders WorkGroup pages' (#2774) wrappers, so the review dialogs on
-   pages already approved in the family look (Campaign settings, Create the
-   campaign, Mail's Deliveries) keep the shared dialog above. */
-:is(.schedule-page, .content-page, .options-page) dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
-:is(.schedule-page, .content-page, .options-page) dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
-:is(.schedule-page, .content-page, .options-page) dialog.review-dialog[open] { display: flex; flex-direction: column; }
-:is(.schedule-page, .content-page, .options-page) .review-dialog > * { flex: none; }
-:is(.schedule-page, .content-page, .options-page) .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
-:is(.schedule-page, .content-page, .options-page) .review-dialog .dialog-body > :first-child { margin-top: 0; }
-:is(.schedule-page, .content-page, .options-page) .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
+   emails pages' (#2773), the Share options, Campaign images and
+   No-reminders WorkGroup pages' (#2774), and New and Edit report email's
+   (#2771) wrappers, so the review dialogs on pages already approved in the
+   family look (Campaign settings, Create the campaign, Mail's Deliveries)
+   keep the shared dialog above. */
+:is(.schedule-page, .content-page, .report-editor, .options-page) dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
+:is(.schedule-page, .content-page, .report-editor, .options-page) dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
+:is(.schedule-page, .content-page, .report-editor, .options-page) dialog.review-dialog[open] { display: flex; flex-direction: column; }
+:is(.schedule-page, .content-page, .report-editor, .options-page) .review-dialog > * { flex: none; }
+:is(.schedule-page, .content-page, .report-editor, .options-page) .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
+:is(.schedule-page, .content-page, .report-editor, .options-page) .review-dialog .dialog-body > :first-child { margin-top: 0; }
+:is(.schedule-page, .content-page, .report-editor, .options-page) .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
 
 /* ---- More shared partials, first drawn by the Pages and emails pages (#2773) */
 
