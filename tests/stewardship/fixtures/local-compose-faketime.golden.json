@@ -447,7 +447,7 @@
     "FAKETIME_TIMESTAMP_FILE": "/run/parishkit-clock/offset",
     "LD_PRELOAD": "/usr/local/lib/parishkit-faketime/libfaketime.so.1"
    },
-   "image": "parishkit-stewardship-local-faketime-valkey:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70",
+   "image": "parishkit-stewardship-local-faketime-valkey:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
    "volumes": [
     {
      "bind": {
