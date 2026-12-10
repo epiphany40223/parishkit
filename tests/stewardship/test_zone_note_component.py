@@ -110,7 +110,7 @@ def test_the_toggletip_form_of_the_note():
     html = render_to_string("stewardship/" + TIP, {**context, "tip_zone_note": True})
     assert html.startswith('<span class="toggletip" data-browser-zone-note hidden>')
     assert (
-        '<span class="toggletip-bubble" id="zone-tip" hidden>'
+        '<span class="tip-note" id="zone-tip" hidden>'
         "Enter send dates and times in this computer&#x27;s time zone:"
         " <span data-browser-zone-name></span>.</span></span>"
     ) in html
@@ -131,4 +131,4 @@ def test_a_page_zone_note_variable_leaves_plain_tips_plain():
     ).render({})
     assert '<span class="toggletip"><button' in html
     assert "data-browser-zone" not in html
-    assert '<span class="toggletip-bubble" id="plain-tip" hidden>Help.</span>' in html
+    assert '<span class="tip-note" id="plain-tip" hidden>Help.</span>' in html

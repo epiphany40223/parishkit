@@ -476,7 +476,7 @@ def test_filter_bar_tips_sit_beside_their_labels(page, component_origin, width):
     assert {"directory-reach-label", "directory-mailing-label"} <= set(ids)
     for label_id in ids:
         label = page.locator(f"#{label_id}")
-        button = page.locator(f"#{label_id} + .toggletip .toggletip-button")
+        button = page.locator(f"#{label_id} + .toggletip .tip-toggle")
         visible(button)
         text, tip = label.bounding_box(), button.bounding_box()
         # One line: the label is at most one 44px row and the "i" is beside
@@ -502,7 +502,7 @@ def test_filter_bar_tips_sit_beside_their_labels(page, component_origin, width):
         )
 
     before = boxes()
-    page.locator("#directory-reach-label + .toggletip .toggletip-button").click()
+    page.locator("#directory-reach-label + .toggletip .tip-toggle").click()
     visible(page.locator("#directory-reach-tip"))
     # Linux Firefox may report the same place a ten-thousandth of a pixel apart.
     assert same_place(boxes(), before)

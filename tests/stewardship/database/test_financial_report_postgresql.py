@@ -739,8 +739,15 @@ def test_native_page_filters_privately_and_denies_leaders(
         assert b"ParishSoft (" + years + b')<span class="stack-line">' in body
         assert b'aria-controls="financial-source-pledged-tip"' in body
         assert b'aria-controls="financial-source-contributed-tip"' in body
-        # Each tip's button is described by its bubble, not its whole heading.
-        assert b'aria-describedby="financial-source-pledged-tip"' in body
+        # Each tip's button is described by its line's word, never its note
+        # or its whole heading: the shared toggletip says the note once, as
+        # it opens (UI-R-005, #2728).
+        assert b'aria-describedby="financial-source-pledged-tip"' not in body
+        assert b'aria-describedby="financial-source-contributed-tip"' not in body
+        for line, word in ((b"pledged", b"Pledged"), (b"contributed", b"Contributed")):
+            label = b"financial-source-" + line + b"-label"
+            assert b'<span id="' + label + b'">' + word + b"</span>" in body
+            assert b'aria-describedby="' + label + b'"' in body
         # The page's shorter columns in order (#1544): Family leads, then
         # Family DUID; one ParishSoft heading names its stacked Pledged and
         # Contributed lines. First response and Entered by Staff are left to

@@ -573,8 +573,8 @@ def test_an_empty_comparison_says_what_is_missing(page, component_origin):
     ).to_have_attribute("href", "/admin/parish/past-campaigns/")
     expect(page.locator(".stat-tile")).to_have_count(3)
     # The renewal "—" explains itself from the keyboard.
-    button = page.locator(".stat-tile .toggletip-button")
+    button = page.locator(".stat-tile .tip-toggle")
     expect(button).to_have_count(1)
     button.focus()
     page.keyboard.press("Enter")
-    expect(page.locator(".toggletip-bubble").first).to_have_text("No past year.")
+    expect(page.locator(".tip-note").first).to_have_text("No past year.")

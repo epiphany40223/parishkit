@@ -1,8 +1,9 @@
 """The shared toggletip (#2610, UI-R-005) in Stewardship's browser engines.
 
-The checks are the shared component's own (``tests/shared_ui``); no
-Stewardship page loads it yet, and ``ui-v1.js`` keeps its own toggletip
-until then.
+The checks are the shared component's own (``tests/shared_ui``). Every
+Stewardship page with a tip runs it (#2728); the tests of those pages
+(test_family_help, test_toggletip_float and each page's own) check it there,
+in Stewardship's markup and look.
 """
 
 import pytest

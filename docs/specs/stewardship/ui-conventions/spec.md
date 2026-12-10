@@ -3405,7 +3405,11 @@ leads with its data; explanation sits in the "About this page" panel and in
 field tips, with only short visible text. **Why.** Staff come to a page to do
 a task; long visible prose pushes the data below the fold and is skipped.
 **Shared code.** The `{% aboutpage %}` template tag, the field toggletip
-(`field-tip.html`); `test_admin_help_guards.py`. **Precedent.** #227.
+(`field-tip.html`) and every other "i" (`components/toggletip.html`), which
+draw the markup of the family's shared
+[toggletip](../../ui-conventions/spec.md#family-components) and run its
+script ([#2728](https://github.com/epiphany40223/parishkit/issues/2728));
+`test_admin_help_guards.py`. **Precedent.** #227.
 
 A page keeps its "About this page" panel until a help topic replaces it
 ([help](../ui/spec.md#help)).
@@ -3516,9 +3520,12 @@ hint stays there and the rest opens from the "i" beside its words
 (`field_tips`, #2144); Tab reaches the box, then its "i". A legend's "i"
 sits beside the legend's words, as a label's does, never on a line under
 it. The Family portal keeps its own wording rules. Checkbox help is a
-toggletip beside the box. A toggletip in a table heading is described by
-its bubble alone, and it closes when the table's box scrolls its button out of view. An
-export carries no help about how its formats write values (see
+toggletip beside the box. A toggletip in a table heading, a stat tile or
+beside a chip is described by the word it explains (the heading's text, the
+tile's label, the chip's spoken word), never by its note, which is said
+once, as it opens
+([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)). An export
+carries no help about how its formats write values (see
 [Downloaded files](#downloaded-files)).
 
 An "i" button always opens a floating toggletip, on Family and Admin pages
@@ -3528,17 +3535,13 @@ button, or above it when there is no room below, kept inside the browser
 window at every width. The bubble floats over the page, so opening it never
 moves a label or control, never changes the size or scroll of a table's box
 and never scrolls the page ([no layout shift](#no-layout-shift)). It may cover
-the field while open, since a second click on the button, Escape, a click
-or tap elsewhere or a click or tap on the bubble itself closes it (unless the
-reader is selecting its text). A tap elsewhere closes it on plain text and
-the page's background too, and a tap on the bubble closes it on phones and
-tablets as with a mouse, as the shared toggletip's do
-([toggletip](../../ui-conventions/spec.md#family-components),
-[#2706](https://github.com/epiphany40223/parishkit/issues/2706),
-[#2727](https://github.com/epiphany40223/parishkit/issues/2727)). Escape
-returns focus to the button when focus was on the button or in the bubble,
-and otherwise leaves it where it is; the other ways always leave focus where
-it is. Help
+the field while open, since it closes easily: every page runs the family's
+shared [toggletip](../../ui-conventions/spec.md#family-components), whose
+rules ([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)) say in
+full what opens and closes it and where focus goes
+([#2728](https://github.com/epiphany40223/parishkit/issues/2728); those
+rules are Stewardship's own, [#2706](https://github.com/epiphany40223/parishkit/issues/2706),
+[#2727](https://github.com/epiphany40223/parishkit/issues/2727)). Help
 that expands inline and pushes the page down is reserved for text-labelled
 disclosures, such as About this page, never an "i" (#1289).
 

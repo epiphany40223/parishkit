@@ -252,8 +252,13 @@ def test_the_page_marks_an_edited_pledge_with_the_familys_answer(
         b'<span class="status-badge edited-chip"><span aria-hidden="true">Edited</span>'
         in marked
     )
-    assert b'<span class="visually-hidden">Edited on Pledges</span>' in marked
+    assert (
+        b'<span class="visually-hidden" id="financial-edited-1-label">'
+        b"Edited on Pledges</span>"
+    ) in marked
     assert b'aria-controls="financial-edited-1"' in marked
+    # The chip's word, never the note, describes the tip (UI-R-005, #2728).
+    assert b'aria-describedby="financial-edited-1-label"' in marked
     assert (b"The Family's answer: $1,234.50, Monthly; Bank check.") in marked
 
 
