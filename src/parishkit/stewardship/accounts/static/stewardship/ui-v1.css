@@ -309,57 +309,8 @@ img { max-width: 100%; height: auto; }
 .site-footer a { min-height: 0; padding: .3rem 0; color: var(--muted); }
 .public-page h2 { margin-top: 2rem; }
 
-/* Admin shell: a sidebar menu beside the content, desktop-first. On narrow
-   screens the sidebar is a collapsed "Menu" disclosure above the content
-   (ui-v1.js closes it there). */
-.admin-shell { flex: 1 0 auto; width: 100%; max-width: 94rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
-.admin-shell > main { max-width: none; margin: 0; min-width: 0; }
-/* Line the header up with the wider Admin shell. */
+/* Line the header up with the Admin pages' wider column. */
 .admin-body .site-header { --header-inline: max(1rem, calc((100% - 94rem) / 2 + 1rem)); }
-.admin-sidebar { padding: 1rem 1rem 0; }
-.admin-menu > summary { display: inline-flex; align-items: center; min-height: 44px; padding: .5rem 1rem; border: 1px solid var(--control-border); border-radius: var(--radius-small); background: var(--paper); color: var(--accent); font-weight: 650; cursor: pointer; }
-.admin-sidebar ul { display: block; list-style: none; margin: 0; padding: 0; }
-.admin-sections { margin-top: .75rem; }
-/* Menu groups read as separate, collapsible groups: each title is a
-   disclosure summary styled as a small, muted, uppercase label with an arrow
-   for its open or closed state, a divider above every group after the first,
-   and the group's links indented beside a rule (accent-colored for the
-   current page's group). Links stay normal weight; the current page is a
-   solid accent block in bolder type. */
-.admin-sections > li + li { margin-top: .75rem; }
-.admin-sections > .admin-section { margin-top: 1.25rem; }
-.admin-section + .admin-section { padding-top: 1rem; border-top: 1px solid var(--border); }
-/* The groups are bare disclosures: none of the shared details/summary box
-   (border, padding, margins, 44px summary), so the menu stays as dense as a
-   heading and its links. */
-.admin-group, .admin-group[open] { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
-.admin-sidebar .admin-section-title { display: flex; align-items: center; gap: .4rem; min-height: 24px; margin: 0 0 .25rem; padding: 0 .75rem; border-radius: var(--radius-small); font-size: .75rem; font-weight: 700; line-height: 1.4; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); cursor: pointer; list-style: none; }
-.admin-sidebar .admin-section-title::-webkit-details-marker { display: none; }
-/* The arrow: a small chevron pointing right when closed and down when open. */
-.admin-sidebar .admin-section-title::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-.admin-group[open] > .admin-section-title::before { transform: rotate(45deg); }
-.admin-sidebar .admin-section-title:hover { color: var(--accent-strong); }
-.admin-section.is-current .admin-section-title { color: var(--accent-strong); }
-.admin-group > ul { margin-inline-start: .75rem; padding-inline-start: .5rem; border-inline-start: 2px solid var(--border); }
-.admin-section.is-current .admin-group > ul { border-inline-start-color: var(--accent); }
-.admin-group li { position: relative; }
-/* WebKit keeps laying out an open group nested inside the closed narrow-screen
-   Menu disclosure, so its entries would still show; hide a closed
-   disclosure's list explicitly. */
-.admin-menu:not([open]) > .admin-sections, .admin-group:not([open]) > ul { display: none; }
-.admin-sidebar a { display: block; min-height: 40px; padding: .5rem .75rem; border-radius: var(--radius-small); color: var(--ink); font-weight: 400; line-height: 1.4; text-decoration: none; }
-.admin-sidebar a:hover, .admin-sidebar a:focus-visible { background: var(--accent-soft); color: var(--accent-strong); }
-.admin-sidebar a[aria-current=page] { background: var(--accent); color: var(--paper); font-weight: 650; }
-/* A queue entry's open count (#585): a small pill after the name. */
-.admin-menu-count { display: inline-block; margin-inline-start: .35rem; padding: 0 .45rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: .8125rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.5; }
-.admin-sidebar a[aria-current=page] .admin-menu-count { background: var(--paper); }
-/* An entry the role may open but that is unavailable right now: greyed out,
-   still focusable, and never styled like a link that goes somewhere. Its
-   grey (--unavailable) keeps 4.5:1 on the page background, so the name stays
-   readable. Its reason is a small tip under it, hidden until
-   admin-menu-v1.js shows it on hover, focus or tap. */
-.admin-sidebar a.admin-unavailable, .admin-sidebar a.admin-unavailable:hover, .admin-sidebar a.admin-unavailable:focus-visible { background: none; color: var(--unavailable); cursor: not-allowed; }
-.admin-sidebar a.admin-unavailable[aria-current] { background: var(--paper-soft); font-weight: 400; }
 /* admin-menu-v1.js places a shown tip (fixed, so the sidebar's scroll area
    cannot clip it) beside its entry, or above it where there is no room. A
    tapped tip lets the next tap through to whatever is under it. */
@@ -372,17 +323,6 @@ img { max-width: 100%; height: auto; }
    control. */
 .disabled-control { position: relative; display: inline-block; }
 .disabled-control-link, .disabled-control-link:hover { color: var(--unavailable); text-decoration: none; cursor: not-allowed; }
-/* Sign out is a POST button that looks like the menu's links, set apart at the end. */
-.admin-sections > li.admin-signout { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--border); }
-.admin-signout form { margin: 0; }
-.admin-signout button { display: block; width: 100%; min-height: 40px; margin: 0; padding: .5rem .75rem; border: 0; border-radius: var(--radius-small); background: none; box-shadow: none; color: var(--ink); font: inherit; line-height: 1.4; text-align: start; cursor: pointer; }
-.admin-sidebar .admin-signout button:not(:disabled):hover { background: var(--accent-soft); border: 0; box-shadow: none; color: var(--accent-strong); }
-@media (min-width: 60rem) {
-  .admin-shell { grid-template-columns: 15.5rem minmax(0, 1fr); column-gap: 1.5rem; padding-inline: 1rem; }
-  .admin-sidebar { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 1.5rem 0 2rem; }
-  .admin-menu > summary { display: none; }
-  .admin-sections { margin-top: 0; }
-}
 
 /* Breadcrumbs: the page's place in the Admin hierarchy, above its heading. */
 main nav.breadcrumbs { display: block; margin: 0 0 1rem; font-size: .9rem; color: var(--muted); }
@@ -1574,8 +1514,7 @@ label.limitation { display: block; margin-block: 1rem; font-weight: 600; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 @media print {
-  button, .skip-link, .site-header::before, .admin-sidebar, nav.breadcrumbs, .appearance-switch, .family-nav { display: none; }
-  .admin-shell { display: block; }
+  button, .skip-link, .site-header::before, nav.breadcrumbs, .appearance-switch, .family-nav { display: none; }
   body { background: white; }
   main { padding: 0; }
   .site-header { box-shadow: none; }
