@@ -444,7 +444,8 @@ coverage instead (`parishkit.stewardship.quality_select`):
 - Coverage cannot see Django templates, so a measured partition also records
   which templates each test phase renders
   ([#2844](https://github.com/epiphany40223/parishkit/issues/2844), step 1
-  of its template render map; selection does not use it yet). Under
+  of its template render map; only the shadow-measured
+  [template-aware decisions](#template-aware-shadow-decisions) use it). Under
   pytest-django every render already sends Django's `template_rendered`
   signal: the page, each parent it extends, each template it includes (a
   variable include only when it is rendered), inclusion tags and
@@ -616,12 +617,18 @@ unexpected error in the own-diff pass becomes `all: own diff error: <type>`,
 so the other decision's outputs, report and artifact are still written.
 
 Database shards record each failed test beside their receipt
-(`tests.json.failed`). When a shard fails and either shadow selection was a
+(`tests.json.failed`). When a shard fails and any shadow selection was a
 subset, the shard compares its failures with each selection and logs a
 `CI_DATABASE_SHADOW_MISS nodeid` line (`CI_DATABASE_SHADOW_OWN_MISS` for
-the own-diff selection) for each failure the selection would have skipped,
+the own-diff selection, `CI_DATABASE_SHADOW_TEMPLATE_MISS` and
+`CI_DATABASE_SHADOW_OWN_TEMPLATE_MISS` for the
+[template-aware ones](#template-aware-shadow-decisions)) for each failure the
+selection would have skipped,
 plus a count per selection in the job summary; a selection whose decision
-was `all` has no file, and its line says `misses: decision was all`. Every
+was `all` has no file, and its line says `misses: decision was all`. A
+template-aware selection's miss line ends in `template` when its template
+rule judged changed templates, so a miss the render record may have caused
+is told apart from a coverage miss. Every
 such would-be miss
 needs an explanation (a flaky test, or a selector gap to fix with a rule
 and a regression test in `test_quality_select.py`) before pull requests
@@ -635,6 +642,86 @@ evidence and the gate builds no coverage report or map. The merge
 checklist and `pr-ready` must say then that a narrowed database selection
 is enough. Release evidence never changes: dispatched full runs never
 select, and `quality_ci combine` refuses selected evidence.
+
+##### Template-aware shadow decisions
+
+Coverage cannot see templates, so under the rules above any changed
+template runs the whole group; in the second shadow report that was the
+largest single reason nothing narrowed. A shadow run therefore makes two
+more decisions ([#2844](https://github.com/epiphany40223/parishkit/issues/2844)
+step 2): the refined rules plus a template rule, from the map-commit diff
+(`CI_DATABASE_SHADOW_TEMPLATE`) and from the own diff
+(`CI_DATABASE_SHADOW_OWN_TEMPLATE`). Each is logged after the own-diff line,
+in the job summary too, and printed by `pr-ready`; the report holds them as
+`template` and `own.template`, and narrowed ones are kept as
+`database-shadow-template-selection.json` and
+`database-shadow-own-template-selection.json`. They come after every other
+decision, so they take nothing from their budget. An unexpected error in
+them, or in describing, logging or writing them, becomes
+`all: template rule error: <type>`, and their own judgements together stop
+after a minute (`TEMPLATE_BUDGET_SECONDS`) with
+`all: template rule over budget: ...`, which names the cap and the time
+spent; either way the other decisions keep their lines and artifact.
+Nothing applies them: neither the strict rules nor `--refine` uses the
+template rule.
+
+The template rule (`quality_select.TemplateRules`) judges each changed file
+under `src/*/templates/` (after Sync's paths and the always-run paths), in
+this order:
+
+1. The map has no usable `templates` section: the whole group.
+2. Not an `.html` file in the `stewardship/` template namespace: the whole
+   group, since another namespace could shadow a third-party template that
+   no Stewardship file names. Two guards also run the whole group for every
+   template: a checkout template that uses `{% cache %}` outside template
+   comments (a cached fragment, and what it includes, renders once for many
+   tests), and test code a database test runs that reads template files as
+   text, found statically (a `templates` path segment in a string constant
+   and a file read or directory listing): a database test file, shared
+   database test code, or the helpers (not the test functions) of a module
+   a database test imports. Such a test asserts on a template without
+   rendering it, so the render record cannot credit it.
+3. Rendered outside every test phase (`unattributed`): the whole group.
+4. Known to the map and still present: the tests that rendered it, plus the
+   database test files whose source names it (its `stewardship/...` name
+   or its file name), with their importers. A conftest or shared database
+   builder naming it runs the whole group.
+5. Known and deleted: as 4, plus every file under `src` that still names
+   it, as in 6.
+6. Not known (added by the pull request, or on `main` after the map): as
+   4, plus every file under `src` that names it. A Python file names it in
+   a string constant (not a docstring) or an f-string whose literal parts
+   match it (`f"stewardship/components/report-copy/{key}.html"` names any
+   `report-copy/*.html`); a template, in its text outside template comments
+   and `{% verbatim %}` blocks. A mapped Python file adds its mapped tests
+   and an unmapped one runs the whole group; a template adds its own
+   judgement, so a new template named only by another new template follows
+   that one's namers. If nothing under `src` names it, or following its
+   namers up through new templates never reaches a Python file or a known
+   template (new templates naming only each other), the whole group runs,
+   because it may be reached by a name the scan cannot see; a database test
+   naming it does not count.
+
+The own-diff decision also runs a drift check for each known template it
+judges, because its map is from an older `main` commit. It walks the
+template's namers upward through the checkout's static `{% extends %}` and
+`{% include %}` links. Each namer whose link is missing from the map's
+`edges` adds its own judgement, and so does each `src` Python file that
+names the template or any template on that walk now but did not at the
+map's commit (`git show`, as the map's commit is already fetched). The
+map-commit decision needs no drift check: its diff already holds what
+`main` changed since the map.
+
+The template rule shares the coverage map's known limits: a template
+rendered in a subprocess is not recorded, and rendered output reused across
+tests (a session-scoped fixture or a hand-written memo) is credited only to
+the test that rendered it. `test_quality_select.py` checks that no function
+decorated with `cache`, `lru_cache` or `cached_property` renders a
+template. Python drift that names no template (a view that newly calls a
+helper that renders it) is the own-diff decision's general gap above, and
+a variable include whose name only a database row holds is reached only
+through tests that rendered it before. Full runs, which never select, still
+catch any such miss.
 
 ### Release evidence
 
