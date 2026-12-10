@@ -119,7 +119,6 @@ CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 CONTROL_ROW = "step 2: Compare on day's row is parts' .table-nav-controls form"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
 FOOTER = "step 5: a form page's footer row, the one primary at its end"
-LABEL_LIST = "step 2: Reports' label-beside-value list, written twice"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 NOTICE = "step 2: the 320 px notice stop-gap that #2643 replaced"
 PLAIN_TEXT = "step 5: the plain-text editor, Pages and emails and report editor"
@@ -293,11 +292,9 @@ DECLARATION_COPIES = {
         ".link-card > a:first-child, .link-card-off": LINK_CARDS,
     },
     "stewardship-reports.css": {
-        "#timeline-summary > dl": LABEL_LIST,
         ".compare-day-row": CONTROL_ROW,
         ".contact-details > details > summary::before": CHEVRON,
         ":is(details.chart-table, details.comparison-notes) > summary::before": CHEVRON,
-        "details.comparison-notes dl": LABEL_LIST,
         "details.filter-panel > summary::before": CHEVRON,
     },
     "stewardship-review.css": {
