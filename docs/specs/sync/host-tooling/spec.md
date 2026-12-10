@@ -1139,7 +1139,8 @@ Under the locks, and before any change, it checks what the host holds
 Sync's is read, each directory the installer keeps Sync's files in must
 be one only root can change (`preflight.trusted_paths`):
 `/var/lib/parishkit-sync`, `/etc/parishkit-sync`,
-`/etc/containers/systemd` and `/usr/local/sbin`, each walked from `/`
+`/etc/containers/systemd`, `/usr/local/sbin` and
+`/usr/local/lib/parishkit-sync` (cosign's, 7.2-Q5), each walked from `/`
 (`Durable.walk_trusted`) as far as it exists. A name not there yet
 passes, since every directory above it passed and a first install makes
 the rest itself; anything that exists and fails (another owner, group
@@ -1474,6 +1475,13 @@ tests give it endings that are not that.
     at most the original pages it overwrites (at most the database's
     size), so the extra room is at most the larger of the two. That
     is neither of the two copies above, so it is a term of its own.
+  - **cosign's download**, 256 MiB (`download.COSIGN_LIMIT`), in
+    `/usr/local/lib/parishkit-sync` (task 7.2d): counted always. A
+    replacement is written beside the cosign there before the rename,
+    and only its sha256, checked later (task 7.2d2), could show that
+    the one there is kept, which this check does not read. Where
+    `/usr` or `/usr/local` is a filesystem of its own, this term is
+    what checks it.
 
   A term's filesystem is the device (`st_dev`) of the deepest
   directory that exists on the way to its own, reached by the trusted
@@ -1490,7 +1498,7 @@ tests give it endings that are not that.
   free (rounded down to MiB), each term (rounded up) and the margin,
   and what is needed as the sum of those as shown, so the parts add
   up; it ends "Nothing was changed". On a stock host all
-  is on `/`: a first install needs 2.5 GiB.
+  is on `/`: a first install needs 2.75 GiB.
 
   What is left, each inside the margin or checked again later.
   A `state.json` without `caddy_image` lets Sync's image alone settle
@@ -1509,8 +1517,8 @@ tests give it endings that are not that.
   is stopped, is the one that holds. `_data` is taken to be on the
   volume directory's filesystem. Podman's pull first writes an image's
   blobs to `/var/tmp`: where that is a filesystem of its own it is not
-  counted, and task 7.2e's pull failing there refuses. What `migrate`,
-  apt and cosign write is not counted beyond the margin.
+  counted, and task 7.2e's pull failing there refuses. What `migrate`
+  and apt write is not counted beyond the margin.
 - **The portal's DNS name** (B-12, B-20; `Installer.name`,
   `preflight.resolves`, task 7.1e1), last. It is `--host`'s; else the
   installed one (`state.json`'s `host`), so a run again keeps it
@@ -1700,6 +1708,12 @@ tests give it endings that are not that.
   says each package is installed.
 
   Task 7.2's decisions (the PM's, 2026-12-10), as the code cites them:
+  - **7.2-Q5** cosign lives at `/usr/local/lib/parishkit-sync/cosign`,
+    the bash installer's place, written atomically (`write_by`, its
+    temporary file downloaded there by curl, at most 256 MiB), so that
+    directory is one of the installer's own (`paths.OWN_DIRS`) and its
+    leftovers are swept. Its pin is amd64's alone until arm64 is
+    supported ([#2958](https://github.com/epiphany40223/parishkit/issues/2958)).
   - **7.2-Q7** The packages: podman, netavark, aardvark-dns,
     ca-certificates and curl (the downloader from 7.2c on), with
     `--no-install-recommends`.
@@ -2459,7 +2473,9 @@ makes unnecessary, kept so its number is not reused.
   failure, all names taken included, keeps the copy and names it.
 - **R-DUR-23** The keyring and cosign are made atomically beside their
   final names; no temporary outlives a failure or an interrupt. cosign's
-  temporary is a file (R-DUR-26 sweeps it); the keyring's is a directory,
+  temporary is a file, `.cosign.TOKEN.tmp` in
+  `/usr/local/lib/parishkit-sync`, made by `durable` and filled by curl
+  (R-DUR-26 sweeps it); the keyring's is a directory,
   which `create-key` fills in a container, so R-DUR-26's sweep of files
   does not reach it and task 7.3 says how a power cut's leftover one is
   removed.

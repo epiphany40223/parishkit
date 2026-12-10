@@ -817,9 +817,49 @@ CI pin tests updated.
     strictly and its shape checked, its Sync image compared by release
     with the record's `to_image` and `state.json`'s (7.2-Q16, #2959).
     R-OTH-6, R-PROC-11. Tiers L, S.
-  - [ ] 7.2d **The pinned cosign**; 7.2e **Verification and pulls**;
-    7.2f **Host files and the dry run**, each stacked on the one
-    before. In 7.2e and 7.2f every directory made under the working
+  - [x] 7.2d **Writing what curl downloads** (planned as about 935, a
+    cap of about 1,262; about 1,185 changed lines as built, review
+    rounds 1 and 2 and the independent review included; needs 7.2c2;
+    no flow calls it yet):
+    `Durable.write_by` (another program fills
+    the temporary file `durable` made, which is then checked as made and
+    read in bounded chunks, `chunks_of`, for the caller's check before
+    the rename; `durable.NotAsMade`), which the trip-wire counts as an
+    atomic write; `paths.LIB_DIR` and `COSIGN`; `download.get` (`fetch`
+    without the removal), its output guard widened to exactly cosign's
+    temporary file in `LIB_DIR`, at most 256 MiB; `LIB_DIR` in
+    `paths.OWN_DIRS` and `COSIGN` in the table, so the trust check walks
+    it and the sweep removes its leftovers (7.2-Q5); the disk check
+    counts cosign's download, 256 MiB, on that directory's filesystem,
+    always. R-DUR-1, 23, 26, B-21.
+    Tiers L, S, P (one node, P7: curl's `-o` writes in place).
+  - [ ] 7.2d2 **The pinned cosign** (planned as about 950, a cap of
+    about 1,283; needs 7.2d): in `release`, cosign v3.1.6 kept where it
+    is if it hashes to its sha256 pin (amd64's alone,
+    [#2958](https://github.com/epiphany40223/parishkit/issues/2958)),
+    else downloaded into `write_by`'s temporary file and checked before
+    the rename; the installer's step after `release.json`. cosign's
+    `--max-time` is 900 s, `download.TOTAL_LIMIT`: the real asset of
+    147,143,814 bytes then needs about 0.16 MB/s (1.3 Mbit/s), where
+    300 s would need about 0.49 MB/s (3.9 Mbit/s), which a slow parish
+    link could miss with no override (7.2d's independent review, N-2).
+    R-OTH-5, R-DUR-23. Tiers L, S.
+    - [ ] Every failure of `write_by` in words, with tests, not only
+      `durable.NotAsMade` and `download.Failed`: an `OSError` (a link
+      or other file at the temporary's name, ELOOP or NOT_REGULAR, and
+      a failed create, flush or rename), `durable.TooLarge` and
+      `durable.TimedOut` (N-3).
+    - [ ] The spec's text for two residuals (N-6): an unheld curl left
+      running after the installer is killed outright writes on into
+      the temporary file's inode once the next run's sweep unlinks it
+      (at most 256 MiB, which the disk check counts); and a missing
+      `/usr/local/lib` passes the trust walk, but `make_dir(LIB_DIR)`
+      then fails (`FileNotFoundError`), in words of its own.
+  - [ ] 7.2e **Verification and pulls**; 7.2f **Host files and the dry
+    run**, each stacked on the one before. 7.2e runs cosign by its path
+    in `LIB_DIR`, already checked in this run (R-OTH-5), with its `HOME`
+    under the working directory; the fake cosign program arrives there.
+    In 7.2e and 7.2f every directory made under the working
     directory (cosign's `HOME`, the extraction's) stays root's own,
     0700: `Durable.remove_tree_at`'s accepted `rmdir` residual rests on
     it. In 7.2e the Caddy reference is compared exactly, its tag
@@ -862,6 +902,8 @@ CI pin tests updated.
   snapshot, and the advice would restore older data (7.1b review N-2).
   The snapshot's `.new` copy, its `.for` file and the swap marker, which
   only an upgrade or rollback makes, join `state.NEVER_FIRST` (R-REF-2).
+  It writes `state.json`'s `cosign` field (`version`, `path`, `sha256`)
+  from `release`'s constants (7.2d2), as the bash did.
   Tier L.
 - [ ] 7.5 **A change, part 2** (about 1,300; needs 7.4): the start through
   systemd's jobs (`--no-block` start and stop, and the polling against
@@ -966,9 +1008,9 @@ CI pin tests updated.
   guide says what to do when the check fails (`sudo rm -f` the fresh
   copy, as the refusal says).
 
-That is thirty-four pull requests after the design: 5.1a to 5.1c, 5.2
+That is thirty-five pull requests after the design: 5.1a to 5.1c, 5.2
 to 5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d and 7.1e in three each), 7.2 in
-six (7.2b, 7.2c, 7.2c2, 7.2d to 7.2f) and its `ci.yml` pull request
+seven (7.2b, 7.2c, 7.2c2, 7.2d, 7.2d2, 7.2e, 7.2f) and its `ci.yml` pull request
 ([#2961](https://github.com/epiphany40223/parishkit/pull/2961)), 7.3 to
 7.6, 8.1 and 8.2, 9.1 and 10.1.
 

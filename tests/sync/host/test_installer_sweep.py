@@ -210,6 +210,19 @@ def test_leftovers_in_every_directory_are_removed_and_named(arguments):
     assert host.names(SBIN) == [] and host.names(paths.STATE_DIR) == ["state.json"]
 
 
+def test_a_leftover_of_cosigns_download_is_removed_and_named():
+    # 7.2d: cosign's directory is one of the installer's own, and cosign
+    # in the table, so what a download cut short left is swept too.
+    host, left = with_leftovers()
+    cosign = leftover(paths.LIB_DIR, paths.COSIGN.name)
+    host.plant(cosign, b"half a download", mode=0o755)
+    left = sorted([*left, cosign])
+    assert acquired(host, removed=left) == ended(left)
+    assert host.names(paths.LIB_DIR) == []
+    said = f"Removed {cosign}, the leftover of an interrupted write."
+    assert said in log_of(host)
+
+
 def test_with_none_the_run_ends_saying_nothing_of_the_portals_was_changed():
     # 7.2-Q11: acquisition has begun, which may change the host.
     host = host_with()

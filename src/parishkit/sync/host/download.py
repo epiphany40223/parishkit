@@ -67,7 +67,8 @@ URL_LIMIT = 2048
 # and release.json is 64 KiB. cosign goes to a trusted directory on
 # disk instead, its temporary file there at most ``COSIGN_LIMIT`` bytes:
 # cosign v3.1.6's cosign-linux-amd64 is 147,143,814 bytes (its arm64
-# one 137,823,539), so 256 MiB leaves room for a later release.
+# one 137,823,539), so 256 MiB leaves room for a later release. The
+# disk check counts it on that directory's filesystem (``preflight.disk``).
 WORK_LIMIT = 16 << 20
 COSIGN_LIMIT = 256 << 20
 # What each read of a download asks for: a read allocates what it asks.

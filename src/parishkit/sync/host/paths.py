@@ -161,16 +161,17 @@ HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")
 # which must be one only root can change before it reads or writes
 # anything there (``preflight.trusted_paths``, B-18); the state directory
 # first, which the installer walks before the rest.
-OWN_DIRS = (STATE_DIR, CONFIG_DIR, QUADLET_DIR, HOST_COMMAND.parent)
+OWN_DIRS = (STATE_DIR, CONFIG_DIR, QUADLET_DIR, HOST_COMMAND.parent, LIB_DIR)
 IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 
-# Every file the tools write atomically (``durable``'s write). A power cut
-# mid-write can leave ``.NAME.TOKEN.tmp`` beside one, which the installer
-# removes by exactly those names (R-DUR-26), so a file written atomically
-# but missing here would leave its leftovers for ever. A structural test
-# holds every such write to a name in this table; each later task that
-# writes another file atomically adds it here (cosign, 7.2d; the units
-# and other host files, 7.3; ``snapshot.for``, the swap marker and
-# ``verified_by``, 7.4; the rollback copy's ``.for``, 7.6, at a fixed
-# name, since this table holds fixed names only).
-WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND, HOLD, PENDING})
+# Every file the tools write atomically (``durable``'s ``write`` and
+# ``write_by``). A power cut mid-write can leave ``.NAME.TOKEN.tmp``
+# beside one, which the installer removes by exactly those names
+# (R-DUR-26), so a file written atomically but missing here would leave
+# its leftovers for ever. A structural test holds every such write to a
+# name in this table; each later task that writes another file
+# atomically adds it here (the units and other host files, 7.3;
+# ``snapshot.for``, the swap marker and ``verified_by``, 7.4; the
+# rollback copy's ``.for``, 7.6, at a fixed name, since this table holds
+# fixed names only).
+WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND, HOLD, PENDING, COSIGN})
