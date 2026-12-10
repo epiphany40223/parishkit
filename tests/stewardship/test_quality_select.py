@@ -723,6 +723,95 @@ def test_real_suite_import_graph_traces_shared_test_helpers():
     assert f"{DB}/test_boundary_grants_postgresql.py" in importers
 
 
+def test_import_graph_follows_bare_test_imports(tmp_path):
+    """pytest puts tests/ on the path, so test code imports top-level test
+    modules and shared helpers by bare names; the graph follows them (#2981)."""
+    files = {
+        "tests/test_base.py": "def page():\n    return 1\n",
+        "tests/test_source.py": "from test_base import page\n",
+        "tests/shared_ui/__init__.py": "",
+        "tests/shared_ui/toggletip.py": "import json\n",
+        f"{DB}/__init__.py": "",
+        f"{DB}/test_direct.py": "from test_source import page\n",
+        f"{DB}/test_widget.py": "import shared_ui.toggletip\n",
+        f"{DB}/test_other.py": "import json\nimport pytest\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    graph = qs.import_graph(tmp_path)
+    for module in ("tests/test_source.py", "tests/test_base.py"):
+        assert qs.importing_tests(module, graph) == {f"{DB}/test_direct.py"}
+    assert qs.importing_tests("tests/shared_ui/toggletip.py", graph) == {
+        f"{DB}/test_widget.py"
+    }
+    # Standard library and installed names add no edge.
+    assert qs.importers_of("tests/test_base.py", graph) == {
+        "tests/test_source.py",
+        f"{DB}/test_direct.py",
+    }
+
+
+def test_top_level_test_modules_follow_the_database_closure():
+    """A changed top-level test module is skipped only outside the database
+    tests' closure; inside it, or with no closure, it is judged as any test
+    module (#2981)."""
+    shared, plain = "tests/test_source.py", "tests/test_plain.py"
+    loads = frozenset({shared})
+    selection, why = qs.select([FORMS, plain], MAP, database=loads)
+    assert selection["tests"] == [TESTS[0]] and selection["files"] == []
+    for database in (loads, None):
+        selection, why = qs.select([FORMS, shared], MAP, database=database)
+        assert selection is None and f"{shared} has no coverage record" in why
+    importing = {f"{DB}/test_a.py", "tests/stewardship/samples.py"}
+    selection, why = qs.select(
+        [shared], MAP, reach=lambda path: importing, database=loads
+    )
+    assert selection["files"] == [f"{DB}/test_a.py"]
+    selection, why = qs.select(
+        [plain], MAP, reach=lambda path: importing, database=None
+    )
+    assert selection["files"] == [f"{DB}/test_a.py"]
+
+
+def test_real_test_parishsoft_source_change_selects_its_database_tests():
+    """The concrete miss of #2981: database tests and the shared source
+    sample builders import tests/test_parishsoft_source.py by its bare
+    name, so a change to it is never skipped, and the tests reaching it are
+    selected (here, the whole group: a shared builder reaches it)."""
+    graph = qs.import_graph(ROOT)
+    shared = "tests/test_parishsoft_source.py"
+    importers = qs.importing_tests(shared, graph)
+    assert {
+        f"{DB}/test_delivery_workgroup_recovery_postgresql.py",
+        f"{DB}/test_source_corpus_postgresql.py",
+        f"{DB}/test_source_organizations_postgresql.py",
+    } <= importers
+    reach = qs.importers_of(shared, graph)
+    assert "tests/stewardship/source_samples.py" in reach
+    loads = qs.database_modules(ROOT)
+    assert loads is not None and shared in loads
+
+    def importing(path):
+        """The checkout's database test files importing ``path``."""
+        return qs.importing_tests(path, graph)
+
+    strict, why = qs.select([shared], MAP, importing, database=loads)
+    assert strict is None and "no coverage record" in why
+    refined, why = qs.select(
+        [shared],
+        MAP,
+        importing,
+        reach=lambda path: qs.importers_of(path, graph),
+        database=loads,
+    )
+    assert refined is None or importers <= set(refined["files"]), why
+    # A top-level test module no database test loads is still skipped.
+    assert "tests/test_config.py" not in loads
+    selection, why = qs.select(["tests/test_config.py"], MAP, database=loads)
+    assert selection is not None and selection["files"] == [], why
+
+
 def test_real_source_test_modules_stay_out_of_shared_test_code():
     """Shared database code reaches source_samples.py, not test_source_*.py.
 
@@ -1160,6 +1249,56 @@ def own_decisions(tmp_path, main_files, pr_files, base_ref=None):
         root, tmp_path / "maps", 14, tools, own=True, base_ref=base_ref
     )
     return refined, own, base, tools
+
+
+def test_shadow_selection_follows_bare_imports_of_top_level_tests(tmp_path):
+    """The shadow decisions trace a changed top-level test module to the
+    database tests importing it by its bare name, and run the whole group
+    when a database test imports a name nothing holds (#2981)."""
+    files = {
+        "tests/test_source.py": "def page():\n    return 1\n",
+        "tests/test_plain.py": "",
+        f"{DB}/test_b.py": "from test_source import page\n",
+    }
+    root = checkout(tmp_path, files)
+    tools = Tools([run(7)], maps={"7": MAP}, diff=("tests/test_source.py",))
+    strict, refined, _ = qs.decide_both(root, tmp_path / "maps", 14, tools)
+    assert strict[0] is None and "no coverage record" in strict[1]
+    assert refined[0]["files"] == [f"{DB}/test_b.py"]
+    tools = Tools([run(7)], maps={"7": MAP}, diff=("tests/test_plain.py",))
+    strict, refined, _ = qs.decide_both(root, tmp_path / "plain", 14, tools)
+    assert strict[0] == refined[0] and strict[0]["files"] == []
+    (root / f"{DB}/test_c.py").write_text("import test_deleted_2981\n")
+    tools = Tools([run(7)], maps={"7": MAP}, diff=("tests/test_plain.py",))
+    strict, refined, _ = qs.decide_both(root, tmp_path / "lost", 14, tools)
+    assert strict[0] is None and "no coverage record" in strict[1]
+    assert refined[0] is None and "cannot trace" in refined[1]
+
+
+@pytest.mark.parametrize(
+    "importer",
+    [
+        "def load():\n    from tests.test_gone import page\n",
+        "def load():\n    import tests.test_gone\n",
+        "def load():\n    import test_gone\n",
+    ],
+)
+def test_shadow_selection_runs_the_group_for_a_deleted_top_level_test(
+    tmp_path, importer
+):
+    """A deleted top-level test module counts as loaded by the database
+    tests, as in the group decision, even when the import that still names
+    it (inside a function, by its tests.… name) leaves no unresolved name
+    behind; nothing can trace it, so the whole group runs (#2981)."""
+    files = {
+        "tests/test_plain.py": "",
+        f"{DB}/test_b.py": importer,
+    }
+    root = checkout(tmp_path, files)
+    tools = Tools([run(7)], maps={"7": MAP}, diff=("tests/test_gone.py",))
+    strict, refined, _ = qs.decide_both(root, tmp_path / "maps", 14, tools)
+    assert strict[0] is None and "no coverage record" in strict[1]
+    assert refined[0] is None and "cannot trace" in refined[1]
 
 
 def test_own_base_is_the_test_merges_base_parent():
