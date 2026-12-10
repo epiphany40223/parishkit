@@ -1,274 +1,202 @@
 "use strict";
 
-// The tips of unavailable in-page controls (components/disabled-control.html,
-// navigation rule 10). The sidebar's unavailable entries show their reason in
-// view instead (admin-shell.html, #2662). A tip of the same look shows a
-// table name cut short (clipped names, at the end), so this file is deferred
-// and runs once the whole page is parsed. The menu's remembered scroll
-// position is admin-menu-state-v1.js, which must run earlier. This file is
-// kept out of ui-v1.js, which every page loads, and the Admin portal requires
-// JavaScript (#565), so there is no no-script fallback here.
-(() => {
-  // Unavailable in-page controls. Each is a link without href, in the tab
-  // order, whose reason sits in a role="tooltip" element named by its
-  // aria-describedby, so screen readers announce it with the entry.
-  //
-  // The tip opens BESIDE the entry, just past it, so it never covers the
-  // controls below it; with no room there (narrow screens) it opens above
-  // the entry instead, or below if above does not fit. It is fixed-
-  // positioned from the entry's box, so a scroll area round the control
-  // cannot clip it.
-  //
-  // Pointer: the tip shows after the pointer rests on the entry for SHOW_DELAY,
-  // so passing over an entry pops nothing. It stays while the pointer is over
-  // the entry or its tip (both sit in one wrapper; HIDE_GRACE covers the gap
-  // between them) or while the entry has focus, and hides at once when the
-  // pointer reaches another link or control.
-  // Keyboard: focus shows it at once. Escape hides it without moving focus or
-  // the pointer (WCAG 1.4.13).
-  // Touch: a tap shows it at once. A tapped tip ignores pointer events, so
-  // the next tap anywhere, even on another entry under the tip, both hides
-  // it and acts on whatever was tapped. Only a tap or Escape hides it: the
-  // mouse events browsers emulate around a tap must not.
-  const SHOW_DELAY = 350;
-  const HIDE_GRACE = 150;
-  const GAP = 6;
-  const entries = Array.from(document.querySelectorAll("[data-menu-tip]"));
-  const tipOf = (entry) => document.getElementById(entry.getAttribute("aria-describedby"));
-  // The areas the pointer may rest on while the tip stays: the wrapper that
-  // holds the entry and its tip (the menu's list item, or an in-page
-  // control's span), or, for an unavailable tab (components/tabs.html,
-  // #1712), the tab and its tip, since the tab row may hold only tabs and
-  // its tip sits after the row (WCAG 1.4.13: the pointer can move onto it).
-  const areasOf = (entry) => (entry.matches("[role=tab]")
-    ? [entry, tipOf(entry)].filter(Boolean) : [entry.parentElement]);
-  const inside = (entry, node) => areasOf(entry).some((area) => area.contains(node));
-  const hovered = (entry) => areasOf(entry).some((area) => area.matches(":hover"));
-  let shown = null;
-  let showTimer = null;
-  let hideTimer = null;
-  let lastPointer = "mouse";
-  let tapped = false;
-  const clearTimers = () => {
-    clearTimeout(showTimer);
-    clearTimeout(hideTimer);
-  };
-
-  const place = (entry, tip) => {
-    const box = entry.getBoundingClientRect();
-    const right = box.right;
-    const width = tip.offsetWidth;
-    const height = tip.offsetHeight;
-    let left = right + GAP;
-    let top = box.top + (box.height - height) / 2;
-    if (left + width > window.innerWidth - GAP) {
-      left = Math.max(GAP, Math.min(box.left, window.innerWidth - GAP - width));
-      top = box.top - height - GAP;
-      if (top < GAP) top = box.bottom + GAP;
-    }
-    tip.style.left = `${Math.round(left)}px`;
-    tip.style.top = `${Math.round(Math.max(GAP, top))}px`;
-  };
-  const hide = () => {
-    clearTimers();
-    if (shown) {
-      const tip = tipOf(shown);
-      if (tip) tip.classList.remove("is-shown", "is-tapped");
-    }
-    shown = null;
-    tapped = false;
-  };
-  const show = (entry, byTap) => {
-    clearTimers();
-    if (shown && shown !== entry) hide();
-    const tip = tipOf(entry);
-    if (!tip) return;
-    tip.classList.add("is-shown");
-    tip.classList.toggle("is-tapped", Boolean(byTap));
-    place(entry, tip);
-    shown = entry;
-    tapped = Boolean(byTap);
-  };
-
-  entries.forEach((entry) => {
-    areasOf(entry).forEach((area) => area.addEventListener("mouseenter", () => {
-      if (tapped || lastPointer === "touch") return;
-      if (shown === entry) { clearTimers(); return; }
-      if (shown) hide();
-      clearTimers();
-      showTimer = setTimeout(() => show(entry, false), SHOW_DELAY);
-    }));
-    areasOf(entry).forEach((area) => area.addEventListener("mouseleave", () => {
-      clearTimeout(showTimer);
-      if (tapped) return;
-      if (shown === entry && document.activeElement !== entry) {
-        hideTimer = setTimeout(hide, HIDE_GRACE);
-      }
-    }));
-    entry.addEventListener("focus", () => show(entry, false));
-    entry.addEventListener("blur", () => {
-      if (shown === entry && (tapped || !hovered(entry))) hide();
-    });
-    entry.addEventListener("pointerdown", (event) => { lastPointer = event.pointerType; });
-    // Activating an unavailable entry does nothing but show its reason. A
-    // control that is only sometimes unavailable (Clear filters, #1651:
-    // ui-v1.js marks it aria-disabled and names its tip only while it has
-    // nothing to do) acts normally while it is available.
-    entry.addEventListener("click", (event) => {
-      if (entry.getAttribute("aria-disabled") !== "true") return;
-      event.preventDefault();
-      show(entry, lastPointer === "touch");
-    });
-  });
-  if (entries.length) {
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") hide();
-    });
-    // pointerdown, not click: touch browsers send no click for a tap on
-    // content that is not interactive, and that tap must still dismiss.
-    document.addEventListener("pointerdown", (event) => {
-      lastPointer = event.pointerType;
-      if (shown && !inside(shown, event.target)) hide();
-    });
-    // Reaching another link or control hides the tip at once.
-    document.addEventListener("mouseover", (event) => {
-      if (
-        shown && !tapped && !inside(shown, event.target) &&
-        event.target.closest && event.target.closest("a, button, summary, input, select, textarea")
-      ) {
-        hide();
-      }
-    });
-    // Keep a shown tip beside its entry while the page or sidebar scrolls.
-    const follow = () => { if (shown) place(shown, tipOf(shown)); };
-    window.addEventListener("scroll", follow, {capture: true, passive: true});
-    window.addEventListener("resize", follow);
-  }
-})();
-
-// Clipped names (#1136): a name in a table cell that its column cuts short
-// ([data-clip-tip], such as the Ministry follow-up queue's Member and a
-// Ministry name too long for two lines, and a review work table's clamped
-// value, #2124) shows whole in a tip styled like
-// the menu's. The whole name is already the element's text, so screen
-// readers hear it; the tip only repeats it on screen and is aria-hidden.
-// A name that fits shows no tip. One document-level listener serves every
-// row, including rows an in-place filter, sort or page change brings in.
+// One floating tip for every unavailable control and every cut-short name
+// in the Admin (#2656; UX conventions, "Row actions and confirmation"). The
+// sidebar's unavailable entries show their reason in view instead
+// (admin-shell.html, #2662). This file is deferred and runs once the whole
+// page is parsed. The menu's remembered scroll position is
+// admin-menu-state-v1.js, which must run earlier. This file is kept out of
+// ui-v1.js, which every page loads, and the Admin portal requires
+// JavaScript (#565, UI-R-001), so there is no no-script fallback here.
 //
-// Pointer: the tip shows after the pointer rests on the name for
-// SHOW_DELAY. It stays while the pointer is over the name or the tip, so
-// the pointer can move onto it (WCAG 1.4.13); HIDE_GRACE covers the gap
-// between them, and leaving both hides it.
-// Keyboard: focus shows it at once. A clipped name that is not a link is
-// made focusable so the keyboard reaches it (mark(), rerun after an
-// in-place swap and on resize, since what is clipped depends on the
-// width); the focused name keeps its place in the tab order until focus
-// leaves it, so a resize never drops focus.
-// Touch: a tap shows it (a tap on a link also opens the link, whose page
-// shows the name whole). A tapped tip ignores the pointer, so the next tap
-// anywhere both hides it and acts on whatever was tapped.
-// Escape, or a tap or click elsewhere, hides it. The tip is fixed under the
-// name, or above it with no room below, and follows it as the page, the
-// table or the window changes; it moves nothing on the page.
+// Three kinds of element share the tip:
 //
-// Unavailable icon buttons (#2613; UX conventions, "Row actions and
-// confirmation"): an icon button that is unavailable (aria-disabled) and
-// marked [data-unavailable-tip] shows those words in the same tip, in the
-// same ways (hover, keyboard focus, tap), and a click or Enter or Space on
-// it shows the tip too, since it does nothing else. Its accessible name or
-// description already carries the reason, so screen readers hear it; the
-// tip repeats it on screen for sighted keyboard and touch users, who never
-// see a native title tooltip (UI-R-005, UI-R-013). The icon is a button,
-// always in the tab order, so it needs no tabindex. Rows redrawn in place
-// (a review worklist's decision, Report emails' periodic re-read) are
-// served by the same document-level listeners.
+// - [data-menu-tip]: an unavailable in-page control (a link without href,
+//   components/disabled-control.html; an unavailable tab,
+//   components/tabs.html, #1712; Clear filters while it has nothing to do,
+//   components/filter-actions.html, #1651). Its reason is its own
+//   role="tooltip" element, named by its aria-describedby, so screen
+//   readers announce it with the control (UI-R-013). Its tip opens BESIDE
+//   it, just past it, so it never covers the controls below it; with no
+//   room there it opens above, or below if above does not fit either. An
+//   unavailable tab's tip opens BELOW the tab instead, or above with no
+//   room: beside it, the tip would lie past the next tab, a .25rem gap
+//   away, so the pointer moving to the tip would cross that tab and hide
+//   it. A control that names no tip (Clear filters while available) shows
+//   none.
+// - [data-unavailable-tip]: an unavailable (aria-disabled) icon button in a
+//   table row (#2613: review worklist decision toggles, Report emails' row
+//   actions). Its accessible name or description already carries the
+//   reason, so the tip, holding the attribute's words, is aria-hidden and
+//   never heard twice. It opens BELOW the icon, or above with no room.
+// - [data-clip-tip]: a name or value a table cell cuts short (#1136, #2124).
+//   Its whole text is already the element's text, so the tip repeats it on
+//   screen only, aria-hidden, BELOW the name, or above with no room. A name
+//   that fits shows no tip. A clipped name that is not a link joins the tab
+//   order (mark(), below); one inside a link is reached through the link.
 //
-// Why not data-menu-tip (above), which already does all of this for
-// unavailable menu entries and in-page controls: it binds listeners to each
-// element once, at page load, so it cannot serve icons in rows redrawn in
-// place. Only this delegated tip can. Merging the two into one delegated
-// mechanism is #2656.
+// The two aria-hidden kinds share one tip element, made on first use; a
+// menu tip is its control's own element. Every listener is on the document,
+// so a control a page draws after load (a row redrawn in place by a
+// decision, Report emails' periodic re-read, an in-place filter, sort or
+// page change) behaves as one present at load, with no rebinding
+// (UI-R-010).
+//
+// Pointer: the tip shows after the pointer rests on the control for
+// SHOW_DELAY, so passing over it pops nothing. It stays while the pointer
+// is over the control or its tip (HIDE_GRACE covers the gap between them,
+// so the pointer can move onto the tip, WCAG 1.4.13) or while the control
+// has focus. The pointer reaching another link or control hides an
+// unavailable control's tip at once, even while the control keeps focus; a
+// cut-short name's tip hides HIDE_GRACE after the pointer leaves it.
+// Keyboard: focus shows it at once. Escape hides it without moving focus or
+// the pointer (WCAG 1.4.13).
+// Touch: a tap shows it at once, in tapped mode: a tapped tip ignores the
+// pointer, so the next tap anywhere, even on a control under the tip, both
+// hides it and acts on whatever was tapped. Only a tap or Escape hides a
+// tapped tip: the mouse events browsers emulate around a tap must not.
+// Activating an unavailable control (a click, which WebKit does not follow
+// with focus, or Enter or Space) does nothing but show its tip. A tip is
+// position: fixed, so it moves nothing on the page (UI-R-011), and it
+// follows its control as the page, a scroll area or the window changes.
 (() => {
   const SHOW_DELAY = 350;
   const HIDE_GRACE = 150;
   const GAP = 6;
   const CLIPS = "[data-clip-tip]";
-  const SELECTOR = `${CLIPS}, [data-unavailable-tip]`;
-  let tip = null;
+  const SELECTOR = `[data-menu-tip], [data-unavailable-tip], ${CLIPS}`;
+  const CONTROLS = "a, button, summary, input, select, textarea";
+  let shared = null;
   let shown = null;
+  let shownTip = null;
+  let tapped = false;
   let showTimer = null;
   let hideTimer = null;
+  // The control whose tip showTimer will show, so the pointer moving onto
+  // a child of that control (an icon's glyph) does not restart the delay.
+  let pending = null;
+  // How the reader last pointed: "mouse", "pen", "touch", or "keyboard"
+  // after any key press, so Enter on an unavailable control after an
+  // earlier tap shows its tip in focus mode, not tapped mode.
   let lastPointer = "mouse";
+  // Whether the pointer last used was a finger. A tap leaves :hover on
+  // what it touched, which must not keep a tip shown when focus leaves.
+  let touched = false;
+
+  const isMenu = (control) => control.hasAttribute("data-menu-tip");
+  const isClip = (control) => !isMenu(control) && !control.hasAttribute("data-unavailable-tip");
   const clipped = (name) =>
     name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1;
-  // An unavailable icon's tip, rather than a clipped name's.
-  const reasoned = (name) => name.hasAttribute("data-unavailable-tip");
-  // Whether ``name`` has a tip to show now: an unavailable icon while it is
-  // unavailable, a clipped name while it is cut short.
-  const wanted = (name) => (reasoned(name)
-    ? name.getAttribute("aria-disabled") === "true" : clipped(name));
-  const wordsOf = (name) => (reasoned(name)
-    ? name.getAttribute("data-unavailable-tip") : name.textContent.trim());
-  // A clipped name inside a link (a review worklist's shared name link,
-  // #1709, wraps its cell) is reached through that link: focus on the link
-  // shows the name's tip, and the name never joins the tab order itself.
-  const nameOf = (target) => {
+  const menuTipOf = (control) => {
+    const id = control.getAttribute("aria-describedby");
+    return id ? document.getElementById(id) : null;
+  };
+  // Whether ``control`` has a tip to show now: a menu control while it
+  // names its tip, an unavailable icon while it is unavailable, a clipped
+  // name while it is cut short.
+  const wanted = (control) => {
+    if (isMenu(control)) return Boolean(menuTipOf(control));
+    if (isClip(control)) return clipped(control);
+    return control.getAttribute("aria-disabled") === "true";
+  };
+  // The control a pointer or focus target belongs to. A clipped name inside
+  // a link (a review worklist's shared name link, #1709, wraps its cell) is
+  // reached through that link: focus on the link shows the name's tip.
+  const controlOf = (target) => {
     if (!target || !target.closest) return null;
-    const name = target.closest(SELECTOR);
-    if (name) return name;
+    const control = target.closest(SELECTOR);
+    if (control) return control;
     return target.matches("a") ? target.querySelector(CLIPS) : null;
   };
-  // The element that holds focus for a name: its link, or the name.
-  const holderOf = (name) => name.closest("a") || name;
-  const onTip = (target) => Boolean(tip && target && tip.contains(target));
+  // The element that holds focus for a control: a clipped name's link, or
+  // the control itself.
+  const holderOf = (control) => (isClip(control) && control.closest("a")) || control;
+  const onTip = (target) => Boolean(shownTip && target && shownTip.contains(target));
+  const hovered = () => !touched && (shown.matches(":hover") || shownTip.matches(":hover"));
   const clearTimers = () => {
     clearTimeout(showTimer);
     clearTimeout(hideTimer);
+    pending = null;
   };
+
   const hide = () => {
     clearTimers();
-    if (tip) tip.classList.remove("is-shown", "is-tapped");
+    if (shownTip) shownTip.classList.remove("is-shown", "is-tapped");
     shown = null;
+    shownTip = null;
+    tapped = false;
   };
-  // Hide after HIDE_GRACE unless the name keeps focus or the pointer
-  // reaches the name or the tip first.
+  // ui-v1.js hides Clear filters' tip itself when the button becomes
+  // available (gateClear). Forget a tip hidden that way, so hovering,
+  // focusing or choosing a control (Clear filters too, once it is
+  // unavailable again) shows its tip as usual.
+  const forgetHidden = () => {
+    if (shownTip && !shownTip.classList.contains("is-shown")) hide();
+  };
+  // Hide after HIDE_GRACE unless the control keeps focus or the pointer
+  // reaches the control or its tip first.
   const hideSoon = () => {
     clearTimeout(hideTimer);
     if (shown && document.activeElement !== holderOf(shown)) hideTimer = setTimeout(hide, HIDE_GRACE);
   };
-  // Put the shown tip under its name, or above it with no room below, kept
-  // inside the viewport; rerun on scroll and resize, since a fixed tip
-  // stays put.
+  // Whether ``control``'s tip opens beside it: an in-page control's does;
+  // a tab's, an icon's and a cut-short name's open below.
+  const beside = (control) => isMenu(control) && !control.matches("[role=tab]");
+  // Place the shown tip: beside or below its control (beside()), each with
+  // the fallbacks above, kept inside the viewport. Rerun on scroll and
+  // resize, since a fixed tip stays put.
   const place = () => {
     const box = shown.getBoundingClientRect();
-    const width = tip.offsetWidth;
-    const height = tip.offsetHeight;
-    let top = box.bottom + GAP;
-    if (top + height > window.innerHeight - GAP) top = box.top - height - GAP;
-    tip.style.left = `${Math.round(Math.max(GAP, Math.min(box.left, window.innerWidth - GAP - width)))}px`;
-    tip.style.top = `${Math.round(Math.max(GAP, top))}px`;
-  };
-  const show = (name, byTap) => {
-    clearTimers();
-    if (!name.isConnected || !wanted(name)) return;
-    if (!tip) {
-      tip = document.createElement("span");
-      tip.className = "admin-tip";
-      tip.setAttribute("aria-hidden", "true");
-      document.body.append(tip);
-      // Over the tip the pointer keeps it shown; leaving it hides it,
-      // unless the pointer went back to its name.
-      tip.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-      tip.addEventListener("mouseleave", (event) => {
-        if (shown && !shown.contains(event.relatedTarget)) hideSoon();
-      });
+    const width = shownTip.offsetWidth;
+    const height = shownTip.offsetHeight;
+    const above = box.top - height - GAP;
+    const below = box.bottom + GAP;
+    let left = Math.max(GAP, Math.min(box.left, window.innerWidth - GAP - width));
+    let top;
+    if (!beside(shown)) {
+      top = below + height > window.innerHeight - GAP ? above : below;
+    } else if (box.right + GAP + width <= window.innerWidth - GAP) {
+      left = box.right + GAP;
+      top = box.top + (box.height - height) / 2;
+    } else {
+      top = above < GAP ? below : above;
     }
-    tip.textContent = wordsOf(name);
-    tip.classList.add("is-shown");
-    tip.classList.toggle("is-tapped", Boolean(byTap));
-    shown = name;
+    shownTip.style.left = `${Math.round(left)}px`;
+    shownTip.style.top = `${Math.round(Math.max(GAP, top))}px`;
+  };
+  // The tip element for ``control``: its own (a menu control's), or the
+  // shared aria-hidden one, filled with the control's words.
+  const tipFor = (control) => {
+    if (isMenu(control)) return menuTipOf(control);
+    if (!shared) {
+      shared = document.createElement("span");
+      shared.className = "admin-tip";
+      shared.setAttribute("aria-hidden", "true");
+      document.body.append(shared);
+    }
+    shared.textContent = isClip(control)
+      ? control.textContent.trim() : control.getAttribute("data-unavailable-tip");
+    return shared;
+  };
+  const show = (control, byTap) => {
+    clearTimers();
+    if (shown && shown !== control) hide();
+    if (!control.isConnected || !wanted(control)) return;
+    shownTip = tipFor(control);
+    shown = control;
+    tapped = Boolean(byTap);
+    shownTip.classList.add("is-shown");
+    shownTip.classList.toggle("is-tapped", tapped);
     place();
   };
+  // Keep a shown tip by its control as anything scrolls or resizes; a
+  // control redrawn away, or no longer wanting its tip, hides it.
+  const follow = () => {
+    if (!shown) return;
+    if (shown.isConnected && wanted(shown)) place();
+    else hide();
+  };
+
   // Clipped names that are not links join the tab order; a name that fits
   // again leaves it, except the focused one, which focusout releases. A
   // clamped review value (data-clip-tip="hover") never does: its Show all
@@ -281,70 +209,91 @@
     });
   };
   mark(document);
-  document.addEventListener("parishkit:swap", (event) => { hide(); mark(event.target); });
-  window.addEventListener("resize", () => {
-    if (shown && wanted(shown)) place();
-    else hide();
-    mark(document);
+  // An in-place swap hides the tip of a control it replaced or holds; a tip
+  // shown elsewhere on the page (an unavailable tab beside a panel that
+  // just loaded) stays, placed again, since the swap may have moved its
+  // control.
+  document.addEventListener("parishkit:swap", (event) => {
+    if (shown && (!shown.isConnected || event.target.contains(shown))) hide();
+    else follow();
+    mark(event.target);
   });
+
   document.addEventListener("mouseover", (event) => {
-    if (onTip(event.target)) return;
-    const name = nameOf(event.target);
-    // As with an unavailable menu entry, the pointer reaching another link
-    // or control hides an unavailable icon's tip at once, even while the
-    // icon keeps focus.
-    if (!name && shown && reasoned(shown) && !tip.classList.contains("is-tapped")
-      && event.target.closest && event.target.closest("a, button, summary, input, select, textarea")) {
-      hide();
+    forgetHidden();
+    if (onTip(event.target)) { clearTimeout(hideTimer); return; }
+    if (tapped) return;
+    const control = controlOf(event.target);
+    if (!control) {
+      // The pointer reaching another link or control hides an unavailable
+      // control's tip at once, even while that control keeps focus.
+      if (shown && !isClip(shown) && event.target.closest && event.target.closest(CONTROLS)) hide();
+      return;
     }
-    if (!name) return;
-    if (name === shown) { clearTimeout(hideTimer); return; }
+    if (control === shown) { clearTimeout(hideTimer); return; }
+    if (control === pending) return;
     hide();
-    showTimer = setTimeout(() => show(name, false), SHOW_DELAY);
+    pending = control;
+    showTimer = setTimeout(() => show(control, false), SHOW_DELAY);
   });
   document.addEventListener("mouseout", (event) => {
-    const name = nameOf(event.target);
-    if (!name || name.contains(event.relatedTarget) || onTip(event.relatedTarget)) return;
+    const from = onTip(event.target) ? shown : controlOf(event.target);
+    const to = event.relatedTarget;
+    if (!from || from.contains(to) || (from === shown && onTip(to))) return;
     clearTimeout(showTimer);
-    if (name === shown && !tip.classList.contains("is-tapped")) hideSoon();
+    pending = null;
+    if (from === shown && !tapped) hideSoon();
   });
-  // A tap focuses the name it shows; the tip that tap opened is already
+  // A tap focuses the control it shows; the tip that tap opened is already
   // shown and keeps its tapped mode, so it never swallows the next tap.
   document.addEventListener("focusin", (event) => {
-    const name = nameOf(event.target);
-    if (name && name !== shown) show(name, false);
+    forgetHidden();
+    const control = controlOf(event.target);
+    if (control && control !== shown) show(control, false);
   });
+  // Focus leaving hides the tip unless the pointer still rests on the
+  // control or its tip (a tapped tip ignores the pointer, so it hides).
   document.addEventListener("focusout", (event) => {
-    const name = nameOf(event.target);
-    if (!name) return;
-    if (name === shown) hide();
-    if (!reasoned(name) && holderOf(name) === name && !name.matches("a") && !clipped(name)) {
-      name.removeAttribute("tabindex");
+    const control = controlOf(event.target);
+    if (!control) return;
+    if (control === shown && (tapped || !hovered())) hide();
+    if (isClip(control) && holderOf(control) === control && !control.matches("a") && !clipped(control)) {
+      control.removeAttribute("tabindex");
     }
   });
+  // pointerdown, not click: touch browsers send no click for a tap on
+  // content that is not interactive, and that tap must still dismiss.
   document.addEventListener("pointerdown", (event) => {
+    forgetHidden();
     lastPointer = event.pointerType;
+    touched = event.pointerType === "touch";
     if (onTip(event.target)) return;
-    const name = nameOf(event.target);
-    if (event.pointerType === "touch" && name) show(name, true);
-    else if (shown && name !== shown) hide();
+    const control = controlOf(event.target);
+    if (event.pointerType === "touch" && control && wanted(control)) show(control, true);
+    else if (shown && control !== shown) hide();
   });
-  // Activating an unavailable icon (a click, which WebKit does not follow
-  // with focus, or Enter or Space) only shows its reason; a tip a tap
-  // already opened keeps its tapped mode.
+  // Activating an unavailable control only shows its reason; a tip a tap
+  // already opened keeps its tapped mode. A control that is only sometimes
+  // unavailable (Clear filters: ui-v1.js marks it aria-disabled only while
+  // it has nothing to do) acts normally while it is available, and a
+  // clipped name's link opens as usual.
   document.addEventListener("click", (event) => {
-    const name = nameOf(event.target);
-    if (!name || !reasoned(name) || !wanted(name)) return;
+    forgetHidden();
+    const control = controlOf(event.target);
+    if (!control || isClip(control) || control.getAttribute("aria-disabled") !== "true") return;
     event.preventDefault();
-    if (name !== shown) show(name, lastPointer === "touch");
+    if (control !== shown) show(control, lastPointer === "touch");
   });
-  // A key press means the keyboard is in use, so Enter or Space on an
-  // unavailable icon after an earlier tap opens its tip in focus mode, not
-  // tapped mode (which would ignore the pointer). This runs before the
-  // click that Enter or Space sends.
+  // A key press means the keyboard is in use (see lastPointer). This runs
+  // before the click that Enter or Space sends.
   document.addEventListener("keydown", (event) => {
     lastPointer = "keyboard";
     if (event.key === "Escape") hide();
   });
-  window.addEventListener("scroll", () => { if (shown) place(); }, {capture: true, passive: true});
+  // Moving a mouse or pen ends touched; a finger's drag sets it.
+  document.addEventListener("pointermove", (event) => {
+    touched = event.pointerType === "touch";
+  }, {passive: true});
+  window.addEventListener("scroll", follow, {capture: true, passive: true});
+  window.addEventListener("resize", () => { follow(); mark(document); });
 })();
