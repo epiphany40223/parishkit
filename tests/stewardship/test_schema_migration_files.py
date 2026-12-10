@@ -704,6 +704,9 @@ FROZEN = {
     "0223_unattributed_giving.sql": (
         "b653c19d305808fe2468e885d1ad62baae7d5f2168c76f16ca2d81a463834992"
     ),
+    "0224_participation_unattributed_row.sql": (
+        "f839f05133d787ba5f1022639d3b4804acc8db076b6c303c9d72f2eb0aa5df12"
+    ),
 }
 
 

@@ -131,6 +131,7 @@ SUMMARY_KEYS = [
     "active_members",
     "annual_pledges",
     "comparison_pledges_all",
+    "comparison_pledges_unattributed",
     "invited",
     "link_followed",
     "form_opened",
@@ -153,12 +154,12 @@ def test_page_shows_one_summary_then_the_chart_and_export():
     assert f'<div id="{REGION}" data-in-place-region' in page
     summary = page[page.index('id="response-summary"') :]
     summary = summary[: summary.index("</section>")]
-    # Row 1 has four tiles, row 2 five, each row named by its own label.
+    # Each row has five tiles, each row named by its own label.
     rows = re.findall(
         r'<ul class="stat-tiles" aria-label="([^"]+)">(.*?)</ul>', summary
     )
     assert [(name, body.count('class="stat-tile"')) for name, body in rows] == [
-        ("Population", 4),
+        ("Population", 5),
         ("Families by stage", 5),
     ]
     assert re.findall(r'data-stat="(\w+)"', page) == SUMMARY_KEYS
@@ -168,6 +169,7 @@ def test_page_shows_one_summary_then_the_chart_and_export():
         "Active Members",
         "Annual pledges",
         "Last year&#x27;s pledges (all Families)",
+        "Not attached to a current Family",
         "Invited",
         "Link followed",
         "Form opened",
@@ -288,13 +290,19 @@ def test_population_tiles_follow_families_counted():
             re.findall(r'<span class="stat-detail">([^<]+)</span>', row),
         )
 
+    # The parish-wide figures (#728) and the line beside them, with its
+    # breakdown as two detail lines (#2922), are the same in both.
+    breakdown = [
+        "Anonymous: $1,200.00",
+        "Not in ParishSoft: $300.50",
+    ]
     assert population("historical") == (
-        ["1,010", "2,350", "$2,334.56", "$1,000.00"],
-        ["Members of the Families still in ParishSoft"],
+        ["1,010", "2,350", "$2,334.56", "$1,000.00", "$1,500.50"],
+        ["Members of the Families still in ParishSoft", *breakdown],
     )
     assert population("current") == (
-        ["1,000", "2,345", "$2,234.56", "$1,000.00"],
-        ["Members of the Families in this campaign"],
+        ["1,000", "2,345", "$2,234.56", "$1,000.00", "$1,500.50"],
+        ["Members of the Families in this campaign", *breakdown],
     )
 
 
@@ -306,7 +314,7 @@ def test_testing_view_shows_the_rehearsal_stages_only():
     assert "never counted in Production" in page
     assert 'aria-label="Families by stage"' in page and "data-chart=" not in page
     assert 'aria-label="Population"' not in page
-    assert re.findall(r'data-stat="(\w+)"', page) == SUMMARY_KEYS[4:]
+    assert re.findall(r'data-stat="(\w+)"', page) == SUMMARY_KEYS[5:]
     assert "Data as of" not in page and "participation-scope" not in page
     reason = (
         '<p id="production-only">Population statistics, daily participation and '

@@ -486,10 +486,12 @@ def statistics_panel(statistics, scope):
     The figures are ``participation_summary.population_figures`` for the
     page's Families counted ``scope`` (#2324), which the export's capture
     also reads (#1557): its Families and Members, and with giving enabled
-    the two pledge totals (#728), so not a subtotal of these Families.
-    Without an observation every tile reads "—" with the reason, never zero.
-    The responded and email-reach counts are not shown (#1537): the
-    Families by stage row gives the responses.
+    the two pledge totals (#728), so not a subtotal of these Families, and
+    the pledges beside last year's that no current Family holds, with their
+    breakdown as the tile's details (#2922). Without an observation every
+    tile reads "—" with the reason, never zero. The responded and
+    email-reach counts are not shown (#1537): the Families by stage row
+    gives the responses.
     """
     return {
         "tiles": tuple(
@@ -498,10 +500,12 @@ def statistics_panel(statistics, scope):
                 label,
                 # A tile formats Money; the statistics hold exact cents.
                 Money(value.cents) if isinstance(value, MoneyAmount) else value,
-                details=(note,) if note and value is not None else (),
+                details=notes if value is not None else (),
                 unknown_reason="" if value is not None else reason,
             )
-            for key, label, value, reason, note in population_figures(statistics, scope)
+            for key, label, value, reason, notes in population_figures(
+                statistics, scope
+            )
         )
     }
 
