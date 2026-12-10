@@ -88,11 +88,13 @@
 .send-progress-last { font-weight: 500; }
 
 /* Stop this send's region and Send to the rest's offer line, last on the
-   page. The line's space always holds a button and a line of words, so its
-   coming or going never moves what is above it (UI-R-011); words that wrap at
-   phone width only grow it downward, under the region's hover hold. */
+   page. The line's space always holds a button and a line of words, or
+   three lines of words (Send to the rest being applied has no button but the
+   longest words, three lines at laptop width in Linux's wide DejaVu font),
+   so its coming or going never moves what is above it (UI-R-011); words that
+   wrap at phone width only grow it downward, under the region's hover hold. */
 .send-stop-offer p { margin: 0 0 var(--s2); }
-.send-rest-slot { min-height: calc(var(--control-h) + 1.75rem); }
+.send-rest-slot { min-height: max(calc(var(--control-h) + 1.75rem), 3lh); }
 .send-rest-slot p { margin: 0; }
 .send-rest-slot p .btn { margin-inline-start: var(--s2); vertical-align: middle; }
 #send-stop ul { padding-inline-start: var(--s5); }
