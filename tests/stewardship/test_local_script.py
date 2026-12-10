@@ -15,8 +15,19 @@ pinned in test_upgrade_script.py. The real bring-up in the VM is the
 documented human run in the developer guide; no Docker runs here.
 """
 
-import json
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
 import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
+
+import json
 import re
 import shutil
 import subprocess

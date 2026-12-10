@@ -139,8 +139,9 @@ def test_a_census_family_page_shows_its_matched_changes(response_service, google
     # makes, then the section's reads (the hub's census read, Census
     # changes' read narrowed to the Family, one replacement lookup, the
     # reviewers' Names for the decided rows, #2259), the heading's names and
-    # the view's audit. Pinned, so a change is seen.
-    assert statements(browser, run)[1] == 77
+    # the view's audit, and the signed-in person's Name at the sidebar's
+    # foot (#2663). Pinned, so a change is seen.
+    assert statements(browser, run)[1] == 78
 
 
 def test_a_replaced_change_is_shown_by_its_replacement(response_service, google):
@@ -217,8 +218,8 @@ def test_a_pledges_page_shows_the_current_pledge(response_service, google):
     assert f'<tr id="hub-financial-pledges-row-{submission.pk}"' in drawn
     assert 'id="review-pledge-caption"' in drawn and "$1,234.50" in drawn
     # Pinned as on the census page: here Pledges' read and the hub's
-    # Financial read.
-    assert statements(browser, run)[1] == 80
+    # Financial read (and the sidebar's account read, #2663).
+    assert statements(browser, run)[1] == 81
     action, _fields = dialog_fields(
         drawn, f"hub-financial-pledges-edit-{submission.pk}"
     )

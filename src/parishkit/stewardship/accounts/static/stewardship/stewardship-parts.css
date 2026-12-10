@@ -1,0 +1,231 @@
+/*
+ * Shared partials on a converted Admin page, in the family look (#2756).
+ *
+ * Classic and converted pages include the same partials (the Family hub's
+ * section components, the row dialogs, link cards, the binary choice, the
+ * toggletip, the export row, the About panel, the filter templates, the
+ * inactivity dialog), so their markup keeps its classic classes and plain
+ * elements. On a classic page ui-v1.css draws them. A converted page loads
+ * no ui-v1.css, so this sheet draws them from family tokens instead,
+ * matching the family's components: plain controls as .input and .select,
+ * plain tables as .table, dialogs as .dialog, chips as .badge.
+ *
+ * Only admin-page.html loads it, after stewardship-admin.css; the bridge
+ * does not import it, so it may name classic classes without reaching a
+ * classic page. Plain-element rules are kept inside the page column
+ * (.page), never the sidebar or top bar, and are meant for controls with no
+ * family class; where one also matches a family control (the unavailable
+ * and invalid looks) its values are the family's own.
+ * Tokens only: family, accent and nothing of its own
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page column ----------------------------------------------------- */
+
+/* The breadcrumbs keep their own room above the heading. */
+.page > .breadcrumb + .page-header { margin-top: 0; }
+/* The About panel and the page's first part follow the heading's room. */
+.page > .page-header + * { margin-top: 0; }
+
+/* ---- Plain form controls a partial draws (family .label, .input, .select) */
+
+.page :where(label:not(.label, :has(> input[type=checkbox], > input[type=radio])), legend) {
+  display: block; margin: 0 0 var(--s1); font-size: var(--text-md); font-weight: 600;
+}
+.page :where(input:not([type=checkbox], [type=radio], [type=hidden], [type=submit], [type=button], .input), select:not(.select), textarea:not(.textarea)) {
+  display: block; width: 100%; max-width: 36rem; min-height: var(--control-h);
+  padding: var(--s2) var(--s3); border: 1px solid var(--border-control); border-radius: var(--radius);
+  background-color: var(--surface); color: var(--text); font: inherit; font-size: var(--text-md);
+}
+.page :where(textarea:not(.textarea)) { min-height: 4.5rem; line-height: 1.45; resize: vertical; }
+.page :where(select:not(.select)) {
+  appearance: none; padding-inline-end: var(--s8);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat;
+}
+.page :where(input:not([type=checkbox], [type=radio], .input), select:not(.select), textarea:not(.textarea)):hover { border-color: var(--text-muted); }
+.page :where(input:not([type=checkbox], [type=radio], .input), select:not(.select), textarea:not(.textarea)):focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+.page :where(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger); }
+.page :where(input, select, textarea):disabled { background-color: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+/* A checkbox or radio in its label: the family's .check. */
+.page :where(label:has(> input[type=checkbox], > input[type=radio])) {
+  display: flex; align-items: flex-start; gap: var(--s2); min-height: 1.5rem; margin: var(--s1) 0; font-size: var(--text-md); cursor: pointer;
+}
+.page :where(input[type=checkbox], input[type=radio]) { width: 1rem; height: 1rem; margin: .2rem 0 0; flex: none; accent-color: var(--accent); }
+/* A field a partial draws (its label, control and help in one div): the
+   family's .field spacing. */
+.page :where(.filters, .dialog-fields) div:not(.field):has(> label + :is(input, select, textarea)) { margin-bottom: var(--s4); }
+.dialog-fields > .money-input { margin-bottom: var(--s4); }
+.page .choice-group { margin: 0 0 var(--s3); }
+.page :where(.help:not(.field > .help)) { margin-block: var(--s1) 0; }
+/* A complete gate's hint keeps its line while empty (ui-v1.js). */
+[data-complete-hint="reserve"] { min-height: 1lh; }
+/* The money field's $ before its box, as one control. */
+.money-input { display: grid; grid-template-columns: auto minmax(0, 1fr); max-width: 36rem; }
+.money-input > :not(.money-prefix, input) { grid-column: 1 / -1; }
+.money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-radius: var(--radius) 0 0 var(--radius); background: var(--surface-subtle); color: var(--text-muted); font-weight: 600; }
+.money-input > input { border-start-start-radius: 0; border-end-start-radius: 0; }
+.money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-color: var(--danger); }
+/* A field's error and refusal lines: the family's .field-error, reserved. */
+.field-error-line { min-height: 1.25rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
+.errorlist { margin: 0; padding: 0; list-style: none; color: var(--danger); font-size: var(--text-sm); font-weight: 600; }
+/* A control's reserved status line (UI-R-010): the family's .status-line. */
+.action-status, .reserve-lines-wrap { min-height: 2lh; margin: var(--s2) 0; font-size: var(--text-sm); }
+/* A narrow screen wraps a waiting note or refusal onto a third line. */
+@media (max-width: 40rem) { .reserve-lines-wrap { min-height: 3lh; } }
+.action-status { color: var(--text); font-weight: 600; }
+.action-status > p { margin: 0; }
+.export-status { margin: 0 0 var(--s1); }
+
+/* ---- A binary choice and a stream choice: the family's .segmented -------- */
+
+/* Its legend above its options, as a field's label is. */
+fieldset.choice-pair { margin: 0 0 var(--s4); }
+.choice-pair-options { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.page .choice-pair-options > label { position: relative; display: inline-flex; align-items: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; overflow-wrap: normal; }
+.page .choice-pair-options > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choice-pair-options > label:has(> input:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.choice-pair-options > label:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.choice-pair-options > label:has(> input:disabled) { color: var(--text-subtle); cursor: not-allowed; }
+.choice-pair-options > label:has(> input:disabled) > input { cursor: not-allowed; }
+fieldset.choice-pair:has(input[aria-invalid="true"]) > .choice-pair-options { border-color: var(--danger); }
+fieldset.choice-pair > .help { margin-top: var(--s1); }
+.field-error-line { width: 0; min-width: 100%; }
+
+/* ---- The "i" toggletip (ui-v1.js places its bubble) ---------------------- */
+
+.toggletip { display: inline-block; vertical-align: middle; }
+.toggletip-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; margin: 0; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 700; line-height: 1; cursor: pointer; }
+.toggletip-button:hover, .toggletip-button[aria-expanded="true"] { background: var(--accent-soft); }
+.toggletip-bubble { position: fixed; inset: auto; z-index: 30; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-sm); font-weight: 400; line-height: 1.45; box-shadow: var(--shadow-pop); }
+/* The tip an unavailable control shows on hover, focus or a tap
+   (admin-menu-v1.js); hidden until it is shown. */
+.admin-tip { display: none; position: fixed; z-index: 30; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
+.admin-tip.is-shown { display: block; }
+.admin-tip.is-tapped { pointer-events: none; }
+
+/* ---- Buttons a partial or ui-v1.js marks --------------------------------- */
+
+/* A form whose request is out: ui-v1.js marks every button in it
+   aria-disabled (one request at a time) and the one pressed is-busy. They
+   keep their look, not the unavailable one (UI-R-023), and the pressed one
+   shows the family spinner after its words. */
+.btn.btn:is(.is-busy, [aria-busy="true"] *, form:has(.is-busy) *)[aria-disabled="true"] { background: var(--surface); border-color: var(--border-control); color: var(--text); cursor: progress; }
+.btn.btn-primary:is(.is-busy, [aria-busy="true"] *, form:has(.is-busy) *)[aria-disabled="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-on); }
+.btn.btn:is(.btn-quiet, .btn-icon):is(.is-busy, [aria-busy="true"] *, form:has(.is-busy) *)[aria-disabled="true"] { background: transparent; border-color: transparent; }
+.btn.is-busy::after { content: ""; flex: none; width: .85em; height: .85em; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .btn.is-busy::after { animation: none; } }
+/* A row's decision icon: the family's icon button, with the pressed one (the
+   decision made) filled in the accent so it reads as chosen. */
+.btn-icon .action-icon { width: 1.1rem; height: 1.1rem; }
+.btn-icon.is-selected, .btn-icon[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+.table-actions { white-space: nowrap; }
+.table-actions .btn-icon + .btn-icon { margin-inline-start: var(--s1); }
+
+/* ---- Tables (the family's .table-wrap and .table) ------------------------ */
+
+.table-scroll { overflow-x: auto; margin: var(--s3) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.table-scroll:focus-visible { outline-offset: 2px; }
+.data-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.data-table caption { padding: var(--s2) var(--s4); font-size: var(--text-base); font-weight: 600; text-align: start; }
+.data-table :is(th, td) { padding: .6rem var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }
+.data-table td[rowspan] { vertical-align: top; }
+.data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
+.data-table tbody th { font-weight: 500; }
+.data-table tbody tr:last-child > * { border-bottom: 0; }
+.data-table td.table-actions { width: 1%; padding-block: .35rem; }
+.cell-blank, .contact-kind, .contact-none { color: var(--text-muted); }
+.contact-line { display: block; }
+.money { white-space: nowrap; }
+@media (max-width: 36rem) { .data-table :is(th, td) { padding-inline: var(--s3); } }
+
+/* ---- Stages, badges and the status icons --------------------------------- */
+
+/* A stage chip and a status badge: the family's .badge. */
+:is(.stage-chip, .status-badge) { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-sunken); color: var(--text); font-size: var(--text-xs); font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.stage-chip.status-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
+.stage-chip.status-error { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.stage-chip.status-working { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
+.level-icon { flex: none; width: 1rem; height: 1rem; vertical-align: -.15em; }
+.level-icon-info, .level-icon-ok { color: var(--accent-text); }
+.level-icon-warning { color: var(--warning); }
+.level-icon-error, .level-icon-critical { color: var(--danger); }
+.level-icon-unknown { color: var(--text-muted); }
+:is(.stage-chip, .status-badge) .level-icon { width: .8rem; height: .8rem; color: currentColor; }
+/* The tag a redrawn row shows when someone else changed it (#2174). */
+.live-changed { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .45rem; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-xs); font-weight: 600; }
+td > .live-changed { display: flex; width: max-content; margin-top: var(--s1); }
+
+/* ---- Notices a partial or ui-v1.js draws ---------------------------------- */
+
+/* The classic error notice (the form's error summary, a dialog's refusal):
+   the family's danger notice. */
+.notice-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
+.notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
+.notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
+.page > .notice-error { margin-bottom: var(--s4); }
+
+/* ---- Disclosures: About this page and Show unchanged --------------------- */
+
+details.about-page { margin: 0 0 var(--s4); }
+details.about-page > summary, details.hub-unchanged > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+:is(details.about-page, details.hub-unchanged) > summary::-webkit-details-marker { display: none; }
+:is(details.about-page, details.hub-unchanged) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.about-page, details.hub-unchanged)[open] > summary::before { transform: rotate(45deg); }
+.about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
+.about-page-body > :last-child { margin-bottom: 0; }
+details.hub-unchanged { margin: var(--s3) 0; }
+
+/* ---- Link cards (Overview pages) ----------------------------------------- */
+
+.link-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.link-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.link-card > a, .link-card.link-card-off { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label count" "note count"; align-items: center; column-gap: var(--s3); height: 100%; padding: var(--s2) var(--s3); color: var(--text); text-decoration: none; }
+.link-card > a:hover { background: var(--surface-hover); }
+.link-card > a:hover .link-card-label { text-decoration: underline; }
+.link-card-label { grid-area: label; font-weight: 600; font-size: var(--text-md); }
+.link-card > a .link-card-label { color: var(--accent-text); }
+.link-card-note { grid-area: note; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.35; }
+.link-card-count { grid-area: count; font-size: var(--text-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
+/* The number itself says how much waits; its warning colour while above
+   zero only reinforces it, as the classic card's start bar did. */
+.link-card-attention .link-card-count { color: var(--warning); }
+.link-card-off { color: var(--text-muted); background: var(--surface-subtle); }
+.link-card-off .link-card-label { color: var(--text-muted); }
+.link-card-split { display: flex; flex-wrap: wrap; }
+.link-card-split > a:first-child { flex: 1 1 auto; height: auto; }
+.link-card > a.link-card-other { display: flex; align-items: center; padding: var(--s2); border-inline-start: 1px solid var(--border); font-size: var(--text-sm); }
+
+/* ---- The export row (Downloaded files, Export actions) -------------------- */
+
+.export-actions, .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.export-actions { margin: var(--s2) 0; }
+
+/* ---- Dialogs: the family's .dialog ---------------------------------------- */
+
+/* The scrim behind a dialog is a wide shadow of the dialog itself, not its
+   ::backdrop: a backdrop inherits no token before Safari 17.4, Chrome 122
+   and Firefox 120 (UI-B-001, tests/test_browser_floor.py), and this sheet
+   may not set one of its own. The inactivity dialog keeps session-v1.css's
+   own backdrop. */
+
+dialog.confirm-dialog { width: min(34rem, calc(100vw - 2rem)); max-height: min(84vh, calc(100dvh - 2rem)); margin: 12vh auto auto; padding: var(--s5); overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop), 0 0 0 100vmax var(--scrim); }
+dialog.confirm-dialog:has(.dialog-fields) { width: min(42rem, calc(100vw - 2rem)); }
+.confirm-dialog h2 { margin: 0 0 var(--s3); font-size: var(--text-lg); }
+.confirm-dialog > p { font-size: var(--text-md); }
+.dialog-fields { margin: var(--s4) 0 var(--s2); }
+.dialog-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+.dialog-status { min-height: 1.5rem; margin: var(--s2) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+.confirm-dialog .notice-error { padding: var(--s2) var(--s3); border: 1px solid var(--danger-border); border-radius: var(--radius); }
+
+/* The inactivity warning (admin-session.html, session-v1.js): session-v1.css
+   names classic tokens a converted page lacks, so these take its place. */
+[data-admin-session] dialog.session-dialog { padding: var(--s6); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); }
+[data-admin-session] .session-dialog h2 { font-size: var(--text-xl); }
+[data-admin-session] .session-dialog-countdown { color: var(--warning); }
+[data-admin-session] .session-dialog-error { color: var(--danger); }
+
+/* ---- Print ----------------------------------------------------------------- */
+
+@media print { .table-scroll { overflow: visible; } }

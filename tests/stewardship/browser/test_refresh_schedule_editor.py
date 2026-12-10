@@ -806,6 +806,13 @@ def type_quietly(page, name, value):
     )
 
 
+def in_sidebar(page, x, y):
+    """Whether the point (``x``, ``y``) is over the shell's sidebar."""
+    return page.evaluate(
+        "([x, y]) => !!document.elementFromPoint(x, y).closest('#sidebar')", [x, y]
+    )
+
+
 def point_at_height(page, x, y):
     """Move the pointer to (``x``, ``y``) and return what is under it."""
     page.mouse.move(x, y)
@@ -855,15 +862,16 @@ def test_a_pointer_beside_the_main_column_keeps_its_height_in_place(
     contains(message, "00:00 is only 10 minutes after the 23:50 full refresh")
     height = message.bounding_box()["height"]
     scroll_to(page, page.locator("#rules-2"), 300)
-    sidebar = page.locator(".admin-sidebar").bounding_box()
-    main = page.locator("main").bounding_box()
+    sidebar = page.locator("#sidebar").bounding_box()
+    # The page's content (its classic body), inside the shell's page column.
+    main = page.locator("main .classic-body").bounding_box()
     x = {
         "gap": (sidebar["x"] + sidebar["width"] + main["x"]) / 2,
         "right": main["x"] + main["width"] + 4,
         "sidebar": sidebar["x"] + sidebar["width"] / 2,
     }[where]
-    pointed = point_at_height(page, x, 310)
-    assert ("admin-sidebar" in pointed) == (where == "sidebar")
+    point_at_height(page, x, 310)
+    assert in_sidebar(page, x, 310) == (where == "sidebar")
     under = page.evaluate_handle(f"document.elementFromPoint({x}, 310)")
     held = under.bounding_box()["y"]
     before = tops(page, "#rules-2")
@@ -1019,9 +1027,10 @@ def test_clicking_remove_does_not_scroll_the_page(page, component_origin):
 
 
 def test_a_header_note_above_main_moves_no_rule(page, component_origin):
-    """The header's polls show notes above main (here the delivery warning):
-    the browser's scroll anchoring, left on for the page, keeps the rule
-    under the pointer in place."""
+    """The status polls show notes above the page's content (here the
+    delivery warning, at the top of the page since #2662): the browser's
+    scroll anchoring, left on for the page, keeps the rule under the
+    pointer in place."""
     page.set_viewport_size({"width": 480, "height": 900})
     answering(page, PRODUCTION)
     page.goto(component_origin + "/refresh-schedule")
@@ -1031,7 +1040,7 @@ def test_a_header_note_above_main_moves_no_rule(page, component_origin):
     warning = page.locator("[data-delivery-warning]")
     warning.evaluate("node => { node.hidden = false; }")
     assert warning.bounding_box()["height"] > 20
-    assert top(warning) < top(page.locator("main"))
+    assert top(warning) < top(page.locator("main h1"))
     page.wait_for_timeout(100)
     assert abs(handle_top(watched) - before) <= 0.5
 
@@ -1136,10 +1145,10 @@ def test_a_pointer_over_the_sidebar_keeps_the_focused_field_in_place(
     page.locator('[data-row-add="rules"]').evaluate(
         "node => node.focus({preventScroll: true})"
     )
-    sidebar = page.locator(".admin-sidebar").bounding_box()
-    assert "admin-sidebar" in point_at_height(
-        page, sidebar["x"] + sidebar["width"] / 2, 310
-    )
+    sidebar = page.locator("#sidebar").bounding_box()
+    x = sidebar["x"] + sidebar["width"] / 2
+    point_at_height(page, x, 310)
+    assert in_sidebar(page, x, 310)
     before = tops(page, '[data-row-add="rules"]')
     type_quietly(page, "rules-3-at", "23:30")
     recorded(page, requests, 1)

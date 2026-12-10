@@ -1249,8 +1249,6 @@ reads the cadence settings learns the new keys and values:
   quick setting);
 - `accounts/integration_views.py`: `_with_defaults` and
   `_retain_unused_time`, which fill and keep the schedule settings on save;
-- `admin_reads.py`: the Home read model's refresh fields (`frequency`,
-  `next_full_at`; `delta_refresh` until #1147);
 - for the schedule-change catch-up's cause `catch_up`, every place that
   hard-codes refresh causes: `REFRESH_CAUSES` in `source/refresh_models.py`
   and its `source_refresh_command_cause` check (also in `schema/tables.sql`),

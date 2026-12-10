@@ -1,41 +1,26 @@
-"""The roster changes to enter: eligibility, Ministry requests' roster rows
-and the file.
+"""The roster changes to enter: eligibility and Ministry requests' roster rows.
 
 Roster changes to enter (#528 step 4, #1687) was folded into Ministry
 requests (R39 finding 2): Staff mark roster changes at its Stage To enter by
 hand, where the rows a review stage leaves out (a Member no longer in
 ParishSoft, a request a later response replaced) offer Entered by hand
-alone, with no note. ``report roster`` and ``export roster`` still read the
-list and write its file.
+alone, with no note. The list's own file went with ``export roster``
+(#2780); Ministry requests' export carries the roster-entry columns.
 """
 
-import csv
-import io
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
-from zoneinfo import ZoneInfo
-
-import pytest
-from openpyxl import load_workbook
 
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.pipeline import Decision, Placement, Stage
-from parishkit.stewardship.reports import pdf_design
-from parishkit.stewardship.reports.ministry_roster_views import (
-    HEADINGS,
-    PDF_WEIGHTS,
-    roster_csv,
-    roster_pdf,
-    roster_xlsx,
-)
 from parishkit.stewardship.workflows.roster import eligible
 
 WHEN = datetime(2054, 10, 5, 14, 30, tzinfo=UTC)
 
 
 def roster_row(**values):
-    """One listed roster change, as ``roster_rows`` and ``with_decisions``
-    shape it, with overrides; ``roster_entered`` sets its stage."""
+    """One listed roster change, as Ministry requests' roster rows carry it,
+    with overrides; ``roster_entered`` sets its stage."""
     row = {
         "id": "1",
         "member_name": "Sample, Pat",
@@ -86,111 +71,6 @@ def test_only_person_resolved_roster_changes_take_the_tick():
     assert not eligible(base | {"state": "superseded"})
 
 
-def test_download_times_are_in_the_chosen_zone_and_formulas_are_neutral():
-    """Instants carry the zone's offset; a formula-like name stays text."""
-    row = roster_row(member_name="=HYPERLINK(1)")
-    text = roster_csv([row], ZoneInfo("America/Chicago")).decode()
-    table = list(csv.reader(io.StringIO(text)))
-    assert tuple(table[0]) == HEADINGS
-    # The Ministry is named; its DUID is not a column (#1123).
-    assert "Ministry" in HEADINGS and "Ministry DUID" not in HEADINGS
-    line = dict(zip(HEADINGS, table[1], strict=True))
-    assert not line["Member"].startswith("=")
-    assert line["Last decision at"] == "2054-10-05T09:30:00-05:00"
-    assert line["Last decision"] == "admin@example.org"
-    assert line["Note"] == "Called the Family"
-    assert line["Entered at"] == "2054-10-05T09:30:00-05:00"
-    assert line["Submitted"] == "2054-10-03T09:30:00-05:00"
-    assert line["Family"] == "Sample, Pat and Lee" and line["Family DUID"] == "1"
-    assert line["Stage"] == "Entered by hand" and line["Decision"] == "Accepted"
-    assert line["Family's answer"] == "Join" and line["Reviewer's value"] == ""
-
-
-def test_download_words_a_new_member_and_an_unentered_change_as_the_page():
-    """A Member added on the form has "New Member" for a DUID; a change not
-    yet entered is To enter by hand, with no one and no time; an edited one
-    names the Family's Ministry and the one to enter."""
-    row = roster_row(
-        member_duid=None, roster_entered=False, roster_by="", roster_at=None
-    )
-    text = roster_csv([row], ZoneInfo("UTC")).decode()
-    line = dict(zip(HEADINGS, list(csv.reader(io.StringIO(text)))[1], strict=True))
-    assert line["Member DUID"] == "New Member"
-    assert line["Stage"] == "To enter by hand"
-    assert line["Replaced by a later response"] == ""
-    assert line["Entered by"] == "" and line["Entered at"] == ""
-    # A Family that answered again after the change was decided.
-    replaced = roster_csv([roster_row(latest=False)], ZoneInfo("UTC")).decode()
-    line = dict(zip(HEADINGS, list(csv.reader(io.StringIO(replaced)))[1], strict=True))
-    assert line["Replaced by a later response"] == "Yes"
-    edited = roster_row(
-        reviewed_ministry_duid=4,
-        reviewed_ministry_name="Adult Choir",
-        ministry_name="Adult Choir",
-        family_ministry_name="Altar Servers",
-    )
-    text = roster_csv([edited], ZoneInfo("UTC")).decode()
-    line = dict(zip(HEADINGS, list(csv.reader(io.StringIO(text)))[1], strict=True))
-    assert line["Ministry"] == "Adult Choir"
-    assert line["Family's answer"] == "Join Altar Servers"
-    assert line["Reviewer's value"] == "Join Adult Choir"
-    assert line["Decision"] == "Accepted (edited)"
-
-
-def test_csv_xlsx_and_pdf_carry_the_same_columns_and_rows():
-    """One column set in every format (#966): the XLSX cells are the CSV's,
-    and the PDF table has the same headings and values, only its times worded
-    in the parish's compact date format."""
-    zone = ZoneInfo("America/Chicago")
-    rows = [roster_row(), roster_row(id="2", action="leave", member_duid=None)]
-    table = list(csv.reader(io.StringIO(roster_csv(rows, zone).decode())))
-    book = load_workbook(io.BytesIO(roster_xlsx(rows, zone)))
-    sheet = [
-        ["" if value is None else value for value in values]
-        for values in book["Roster changes"].iter_rows(values_only=True)
-    ]
-    assert sheet == table
-    drawn = {}
-    original = pdf_design.table_pages
-
-    def capture(pdf_table, pdf_rows, frame):
-        """Keep the table and rows the PDF lays out, then lay them out."""
-        pdf_rows = list(pdf_rows)
-        drawn.update(table=pdf_table, rows=pdf_rows, frame=frame)
-        return original(pdf_table, pdf_rows, frame)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(pdf_design, "table_pages", capture)
-        body = roster_pdf(rows, zone, parish="P", campaign="C", as_of=WHEN)
-    assert body.startswith(b"%PDF-")
-    assert drawn["table"].headings == HEADINGS == tuple(table[0])
-    times = {
-        HEADINGS.index(name) for name in ("Entered at", "Submitted", "Last decision at")
-    }
-
-    def untimed(values):
-        """The row's cells other than its times."""
-        return [cell for index, cell in enumerate(values) if index not in times]
-
-    assert [untimed(values) for values in drawn["rows"]] == [
-        untimed(values) for values in table[1:]
-    ]
-    assert drawn["rows"][0][HEADINGS.index("Last decision at")] == (
-        "Oct 5, 2054 9:30 AM"
-    )
-    assert drawn["frame"].details == ("2 changes in this file.",)
-    assert set(PDF_WEIGHTS) == set(HEADINGS) and sum(PDF_WEIGHTS.values()) == 100
-    # A whole DUID stays on one line; a compact time keeps its date whole.
-    for heading, text, lines in (
-        ("Member DUID", "1234567", ["1234567"]),
-        ("Family DUID", "1234567", ["1234567"]),
-        ("Entered at", "Sep 30, 2026 12:04 PM", ["Sep 30, 2026", "12:04 PM"]),
-    ):
-        values = [text if name == heading else "" for name in HEADINGS]
-        cell = drawn["table"].cells(values)[HEADINGS.index(heading)]
-        assert [line.strip() for line in cell] == lines, heading
-
-
 def tick_html(row, **context):
     """The roster tick template rendered for one row and context."""
     from django.template.loader import render_to_string
@@ -224,23 +104,6 @@ def test_a_leader_sees_no_tick_at_all():
         )
         for compact in (True, False):
             assert tick_html(row, can_tick=False, compact=compact, mutable=True) == ""
-
-
-def test_download_names_a_member_no_longer_in_parishsoft_in_its_own_column():
-    """The Member's ParishSoft status is blank while ParishSoft lists them,
-    and otherwise #1216's phrase, beside the Member, not in the name (#1217)."""
-    zone = ZoneInfo("UTC")
-    rows = [
-        roster_row(),
-        roster_row(id="2", source_mark=("Deceased in ParishSoft", "reason")),
-    ]
-    table = list(csv.reader(io.StringIO(roster_csv(rows, zone).decode())))
-    lines = [dict(zip(HEADINGS, line, strict=True)) for line in table[1:]]
-    assert [line["ParishSoft status"] for line in lines] == [
-        "",
-        "Deceased in ParishSoft",
-    ]
-    assert lines[1]["Member"] == "Sample, Pat"
 
 
 STAFF = Principal(UUID(int=97), frozenset({"staff"}))

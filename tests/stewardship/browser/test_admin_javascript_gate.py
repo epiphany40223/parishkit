@@ -18,7 +18,7 @@ HEADING = "The Admin portal needs JavaScript."
 INSTRUCTION = "Turn it on in your browser settings, then reload this page."
 # A dashboard page, a page full of form controls, the sign-in page and a setup
 # wizard step.
-ADMIN_PAGES = ("/home", "/campaign-settings", "/login", "/setup-branding")
+ADMIN_PAGES = ("/home", "/share-settings", "/login", "/setup-branding")
 CONTROLS = "a, button, input, select, textarea, summary, [tabindex]"
 
 
@@ -27,7 +27,7 @@ def _assert_only_panel(page):
     visible(page.get_by_text(HEADING, exact=True))
     visible(page.get_by_text(INSTRUCTION))
     hidden(page.locator("main"))
-    hidden(page.locator(".site-header"))
+    hidden(page.locator(".shell"))
     controls = page.locator(CONTROLS)
     assert controls.count() > 0
     assert not any(
@@ -67,17 +67,28 @@ def test_admin_page_with_javascript_shows_the_normal_page(page, component_origin
     assert "js-required" not in (page.locator("html").get_attribute("class") or "")
 
 
-def test_admin_page_whose_gate_script_fails_still_explains(page, component_origin):
+# Each base's gate script: admin-gate-v1.js on a classic page, and the
+# family's theme.js, which adds the js class, on a converted page (Home since
+# #2757; UI-R-001).
+@pytest.mark.parametrize(
+    ("path", "script"),
+    [("/share-settings", "**/admin-gate-v1.js"), ("/home", "**/parishkit/theme.js")],
+)
+def test_admin_page_whose_gate_script_fails_still_explains(
+    page, component_origin, path, script
+):
     """A blocked or failed gate script leaves the panel, not a blank page."""
-    page.route("**/admin-gate-v1.js", lambda route: route.abort())
-    page.goto(component_origin + "/home")
+    page.route(script, lambda route: route.abort())
+    page.goto(component_origin + path)
     _assert_only_panel(page)
 
 
 def test_admin_page_whose_stylesheet_fails_hides_the_panel(page, component_origin):
-    """With script on and no stylesheet, the hidden attribute keeps the panel out."""
+    """With script on and no stylesheet, the hidden attribute keeps the panel
+    out. The sheets are a classic page's (Home is converted since #2757)."""
     page.route("**/ui-v1.css", lambda route: route.abort())
-    page.goto(component_origin + "/home")
+    page.route("**/classic-bridge.css", lambda route: route.abort())
+    page.goto(component_origin + "/share-settings")
     visible(page.locator("main"))
     hidden(page.locator(".js-required-panel"))
 

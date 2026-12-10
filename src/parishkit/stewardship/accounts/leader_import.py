@@ -3,8 +3,7 @@
 Below its users table, the Users page lists the people ParishSoft counts as
 Ministry leaders who have no user yet (admin-portal specification,
 "ParishSoft Ministry leaders without a user"), and imports the ones the
-Administrator chooses as Ministry leader users. ``pk-admin users
-import-leaders`` runs the same code:
+Administrator chooses as Ministry leader users:
 
 - ``read_leaders`` reads the rows through the
   ``stewardship_leaders_without_user_v1`` definer (migration 0054), which

@@ -84,36 +84,6 @@ class Disk(Filesystem):
             raise
         return fd
 
-    def fs_append(self, path, mode, uid, gid):
-        """Open a regular file with one name for appending, then set its
-        owner and mode.
-
-        It is created exclusively first, with no permissions; only if it
-        exists is it opened as it is. So the call knows whether it made the
-        file, and removes only a file it made when setting the owner or
-        mode fails.
-        """
-        try:
-            fd, made = os.open(path, NEW_APPEND, 0), True
-        except FileExistsError:
-            fd, made = os.open(path, APPEND), False
-        try:
-            found = os.fstat(fd)
-            if not stat.S_ISREG(found.st_mode):
-                raise refusal(NOT_REGULAR, path)
-            if found.st_nlink != 1:
-                raise refusal(HARD_LINKED, path)
-            os.fchown(fd, uid, gid)
-            os.fchmod(fd, mode)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.close(fd)
-            if made:
-                with contextlib.suppress(OSError):
-                    os.unlink(path)
-            raise
-        return fd
-
     def fs_write(self, fd, data):
         """Write all of ``data``: ``os.write`` may write only part, and
         says how many bytes, so the view is of bytes whatever its type."""
@@ -188,7 +158,7 @@ class Disk(Filesystem):
     def fs_open_lock(self, path, mode, uid, gid):
         """Open a lock file, creating it if absent, then check it.
 
-        As ``fs_append``, it is created exclusively first, so the call knows
+        As ``fs_append_at``, it is created exclusively first, so the call knows
         whether it made the file; a new one gets its owner, then its mode,
         on the descriptor. Unlike the log, a file that fails any of this is
         closed but never removed (see ``durable.Filesystem``): left with no
@@ -275,6 +245,43 @@ class Disk(Filesystem):
 
     def fs_fstat(self, fd):
         return os.fstat(fd)
+
+    def fs_append_at(self, at, name, mode, uid, gid):
+        """Open a regular file with one name in the directory open at
+        ``at`` for appending; a new one gets its owner and mode.
+
+        It is created exclusively first, with no permissions; only if it
+        exists is it opened as it is. So the call knows whether it made the
+        file: only a file it made gets the owner and mode given (an
+        existing one is never re-owned or re-moded: the caller checks it),
+        and only a file it made is removed when that fails.
+        """
+        try:
+            fd, made = os.open(name, NEW_APPEND, 0, dir_fd=at), True
+        except FileExistsError:
+            fd, made = os.open(name, APPEND, dir_fd=at), False
+        try:
+            found = os.fstat(fd)
+            if not stat.S_ISREG(found.st_mode):
+                raise refusal(NOT_REGULAR, name)
+            if found.st_nlink != 1:
+                raise refusal(HARD_LINKED, name)
+            if made:
+                os.fchown(fd, uid, gid)
+                os.fchmod(fd, mode)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            if made:
+                with contextlib.suppress(OSError):
+                    os.unlink(name, dir_fd=at)
+            raise
+        return fd
+
+    def fs_mkdir_plain_at(self, at, name, mode):
+        """``mkdirat``: make a directory in the one open at ``at``, and
+        nothing more (see ``durable.Filesystem``)."""
+        os.mkdir(name, mode, dir_fd=at)
 
     def fs_mkdir_at(self, at, name, mode, uid, gid):
         """Make a directory its maker's alone (0700) in the one open at

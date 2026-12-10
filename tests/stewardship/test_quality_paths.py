@@ -214,6 +214,8 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         "database_selection": "${{ steps.select.outputs.database_selection }}",
         # What it would select, reported but never applied (#2844).
         "database_shadow": "${{ steps.select.outputs.database_shadow }}",
+        # ... and from the pull request's own diff alone (#2844 step 2).
+        "database_shadow_own": "${{ steps.select.outputs.database_shadow_own }}",
         # tools/ci/affected.py's switch for the sync-tests job (#2207).
         "sync": "${{ steps.paths.outputs.sync }}",
         # ... for Sync's browser jobs (#2665) ...
@@ -402,6 +404,8 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         (["src/parishkit/stewardship/quality_paths.py"], ALL),
         # Requirements, packaging, image inputs and test infrastructure.
         (["requirements/stewardship.txt"], ALL),
+        (["requirements/browser.in"], ALL),
+        (["requirements/browser.txt"], ALL),
         (["requirements/dev.txt"], ALL),
         (["requirements.txt"], ALL),
         (["pyproject.toml"], ALL),
@@ -814,6 +818,10 @@ CHECKOUT_READERS = {
     "tests/stewardship/database/test_mail_send_report_postgresql.py": (
         "docs/guides/stewardship-mail-send-report.md"
     ),
+    # The shell-text helper reads tools/stewardship-ops/ for the operator
+    # script tests (test_ops_ssh_kex.py, test_ops_pid_checks.py), which run
+    # only in the non-database suite that validate always covers (#2890).
+    "tests/stewardship/shell_text.py": None,
 }
 CHECKOUT_DIRECTORIES = ("docs", "tools", "scripts", "deploy", ".github")
 

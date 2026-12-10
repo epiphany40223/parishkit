@@ -3,9 +3,11 @@
 import json
 import os
 import secrets
+import shlex
 import shutil
 import subprocess
 import time
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
@@ -170,9 +172,46 @@ def seed_runtime(root, *, production=False, provider_mode="configured"):
     return configuration, compose
 
 
+class ComposeTimeout(subprocess.TimeoutExpired):
+    """A Docker command stopped at its limit, saying what, limit and elapsed.
+
+    PS-R-014: the record names the command, its limit and the time it had
+    run. The test's failure report in the CI log is the record; the end of
+    the command's own output comes with it, since that is what shows where a
+    one-off container was stuck.
+    """
+
+    def __init__(self, error, elapsed):
+        """Wrap ``subprocess.run``'s TimeoutExpired with the measured time."""
+        super().__init__(error.cmd, error.timeout, error.output, error.stderr)
+        self.elapsed = elapsed
+
+    def __str__(self):
+        """The command, its limit and the elapsed time, then its last output."""
+        output = ""
+        for name, value in (("stdout", self.output), ("stderr", self.stderr)):
+            if isinstance(value, bytes):
+                value = value.decode(errors="replace")
+            if value:
+                output += f"\n--- last {name} ---\n{value[-2000:]}"
+        return (
+            f"Timed out: {shlex.join(self.cmd)} was stopped at its "
+            f"{self.timeout:g} s limit after {self.elapsed:.1f} s elapsed" + output
+        )
+
+
+def timed_run(command, timeout):
+    """Run one bounded Docker command; a timeout raises ComposeTimeout."""
+    started = time.monotonic()
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        raise ComposeTimeout(error, time.monotonic() - started) from error
+
+
 def compose_run(file, project, *arguments, check=True, timeout=60):
     """Every command is scoped to this fixture's UUID Compose project."""
-    result = subprocess.run(
+    result = timed_run(
         [
             "docker",
             "compose",
@@ -182,46 +221,170 @@ def compose_run(file, project, *arguments, check=True, timeout=60):
             str(file),
             *arguments,
         ],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
+        timeout,
     )
-    if check:
-        detail = ""
-        if result.returncode and arguments[:2] == ("run", "--rm"):
-            # This fixture contains synthetic values only. Capture the original
-            # exception at the private CLI boundary without weakening production
-            # diagnostics or copying any real operator credentials into a report.
-            command = arguments[3:] or tuple(
-                json.loads(file.read_text())["services"][arguments[2]]["command"]
-            )
-            script = (
-                "import sys, traceback\n"
-                "from parishkit.stewardship.cli import main\n"
-                "def trace(frame, event, arg):\n"
-                "    if (event == 'exception' and\n"
-                "            frame.f_code.co_name == 'execute_operator'):\n"
-                "        traceback.print_exception(*arg)\n"
-                "    return trace\n"
-                "sys.settrace(trace)\n"
-                "main(sys.argv[1:])\n"
-            )
-            diagnosis = compose_run(
-                file,
-                project,
-                "run",
-                "--rm",
-                "--entrypoint",
-                "python",
-                arguments[2],
-                "-c",
-                script,
-                *command,
-                check=False,
-            )
-            detail = diagnosis.stdout + diagnosis.stderr
-        assert result.returncode == 0, result.stdout + result.stderr + detail
+    if check and result.returncode:
+        detail, problem = "", None
+        if arguments[:2] == ("run", "--rm"):
+            # The diagnostic re-run is best effort: its own timeout or error
+            # becomes a note, never the failure, so the run's non-zero exit
+            # and its output stay what the test reports.
+            try:
+                detail = diagnose(file, project, arguments)
+            except Exception as error:
+                problem = error
+        failure = AssertionError(result.stdout + result.stderr + detail)
+        if problem:
+            failure.add_note(f"Diagnostic re-run failed: {problem}")
+        raise failure
     return result
+
+
+def diagnose(file, project, arguments):
+    """Re-run a failed one-off command to print the CLI's original exception."""
+    # This fixture contains synthetic values only. Capture the original
+    # exception at the private CLI boundary without weakening production
+    # diagnostics or copying any real operator credentials into a report.
+    command = arguments[3:] or tuple(
+        json.loads(file.read_text())["services"][arguments[2]]["command"]
+    )
+    script = (
+        "import sys, traceback\n"
+        "from parishkit.stewardship.cli import main\n"
+        "def trace(frame, event, arg):\n"
+        "    if (event == 'exception' and\n"
+        "            frame.f_code.co_name == 'execute_operator'):\n"
+        "        traceback.print_exception(*arg)\n"
+        "    return trace\n"
+        "sys.settrace(trace)\n"
+        "main(sys.argv[1:])\n"
+    )
+    diagnosis = compose_run(
+        file,
+        project,
+        "run",
+        "--rm",
+        "--entrypoint",
+        "python",
+        arguments[2],
+        "-c",
+        script,
+        *command,
+        check=False,
+    )
+    return diagnosis.stdout + diagnosis.stderr
+
+
+def teardown_project(project, file, volumes=()):
+    """Remove one scenario's Compose project; return what could not be removed.
+
+    Every step is bounded and runs even when an earlier one failed. A
+    ``compose run`` client stopped at its limit leaves its one-off container
+    running on the project's networks, and a plain ``down`` then exits 0
+    while those networks are "still in use"; they survive, and the next
+    scenario's fixed subnets overlap them (#2894). So the project's
+    containers go first, found by its exact project label, and teardown
+    waits until none is listed: a ``run --rm`` container may already be
+    being removed ("removal already in progress"), and ``down`` would keep
+    the networks it is still attached to. Then ``down`` removes the rest.
+    Any project network still left is removed by its ID, and only one that
+    survives that is reported.
+    """
+    label = "label=com.docker.compose.project=" + project
+    problems = []
+
+    def step(what, command, timeout, noted=problems):
+        """One bounded command; any failure is noted and teardown goes on."""
+        try:
+            result = timed_run(command, timeout)
+        # Not only a timeout: an OSError (say, no docker binary) must not
+        # replace the scenario's own failure either.
+        except Exception as error:
+            noted.append(f"{what}: {error}")
+            return None
+        if result.returncode:
+            noted.append(f"{what} exited {result.returncode}: {result.stderr}")
+            return None
+        return result
+
+    def listed(what, kind):
+        """IDs of the project's containers or networks; none if listing failed."""
+        found = step(
+            f"list {what}", ["docker", *kind, "--quiet", "--filter", label], 30
+        )
+        return found.stdout.split() if found else []
+
+    if containers := listed("containers", ["ps", "--all"]):
+        # A failed removal matters only if the containers outlive the wait;
+        # "removal already in progress" is the race, not a leak.
+        removal = []
+        step(
+            "remove containers",
+            ["docker", "rm", "--force", "--volumes", *containers],
+            60,
+            removal,
+        )
+        deadline = time.monotonic() + 30
+        while (containers := listed("containers", ["ps", "--all"])) and (
+            time.monotonic() < deadline
+        ):
+            time.sleep(1)
+        if containers:
+            problems += removal
+            problems.append("containers left after 30 s: " + " ".join(containers))
+    # Without its file, Compose would look for one in the working directory;
+    # the file is written before the project's first command, so a project
+    # without one never started anything.
+    if file.exists():
+        step(
+            "compose down",
+            [
+                "docker",
+                "compose",
+                "--project-name",
+                project,
+                "--file",
+                str(file),
+                "down",
+                "--remove-orphans",
+                "--volumes",
+                "--timeout",
+                "10",
+            ],
+            120,
+        )
+    for volume in volumes:
+        step("remove volume " + volume, ["docker", "volume", "rm", volume], 30)
+    # ``down`` can exit 0, or stop at its limit, and still keep a network.
+    if networks := listed("networks", ["network", "ls"]):
+        step("remove networks", ["docker", "network", "rm", *networks], 30)
+        networks = listed("networks", ["network", "ls"])
+    if networks:
+        problems.append("networks left behind: " + " ".join(networks))
+    return problems
+
+
+@contextmanager
+def torn_down(project, file, volumes=(), private=()):
+    """Run a scenario, then always tear its project down (#2894).
+
+    Teardown runs after any outcome: a pass, an early return, a failed
+    assertion or a ComposeTimeout. Its own problems never replace the
+    scenario's failure; they are added to it as notes. After a scenario that
+    passed, they fail it, so a leak is never silent. ``private`` directories
+    (the throwaway backup key) are removed in every case.
+    """
+    try:
+        yield
+    except BaseException as error:
+        for problem in teardown_project(project, file, volumes):
+            error.add_note("Teardown: " + problem)
+        raise
+    finally:
+        for path in private:
+            shutil.rmtree(path, ignore_errors=True)
+    if problems := teardown_project(project, file, volumes):
+        pytest.fail("Teardown failed:\n" + "\n".join(problems))
 
 
 @pytest.mark.parametrize("production", [False, True])
@@ -253,7 +416,10 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
     # into a fresh PostgreSQL with the image's own tools (#305): Production,
     # as the host runs it, after the wizard has filled a realistic database.
     restore = provider_mode == "complete" and production
-    try:
+    # Only this fixture's project, named volume and throwaway private backup
+    # key are removed, whatever the outcome, so a timed-out case cannot leave
+    # networks that fail the next one (#2894).
+    with torn_down(project, file, volumes=(volume,), private=(tmp_path / "keys",)):
         if restore:
             from .runtime_backup_restore import install_backup_key
 
@@ -749,14 +915,3 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
         denied = compose_run(file, project, "run", "--rm", "migration", check=False)
         assert denied.returncode != 0
         assert "offline operation refused" in denied.stderr
-    finally:
-        if file.exists():
-            compose_run(file, project, "down", "--timeout", "10", check=False)
-        # Only this fixture's named volume and ephemeral containers are removed.
-        subprocess.run(
-            ["docker", "volume", "rm", volume],
-            capture_output=True,
-            timeout=30,
-        )
-        # The throwaway private backup key never outlives the scenario.
-        shutil.rmtree(tmp_path / "keys", ignore_errors=True)

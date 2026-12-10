@@ -25,16 +25,15 @@ from .policy import Capability
 from .sessions import database_now
 
 
-def acknowledge_now(service, actor, ids, *, record=None, subject_id=None):
+def acknowledge_now(service, actor, ids, *, subject_id=None):
     """Acknowledge the shown rows ``ids`` for ``actor``, in one transaction.
 
-    The page's work, request-free so that ``pk-admin events acknowledge``
-    and Accept this change once (``system_health.accept_change``) share it:
-    the configuration must be coherent and no restore under review
-    (``ConfigError`` otherwise), and only rows still inside the window and
-    not yet acknowledged are recorded. ``record``, when given, is called
-    inside the transaction only when some row was, so a caller's own audit
-    row commits with them. ``subject_id`` becomes the audit event's subject
+    The page's work, request-free so that Accept this change once
+    (``system_health.accept_change``) and the halted mail sender's clearing
+    (``mail_halt_clear``) share it: the configuration must be coherent and
+    no restore under review (``ConfigError`` otherwise), and only rows still
+    inside the window and not yet acknowledged are recorded. ``subject_id``
+    becomes the audit event's subject
     (``critical_events.acknowledge``). Inside a caller's transaction this
     is a savepoint that commits or rolls back with it. Returns how many
     rows were acknowledged.
@@ -50,8 +49,6 @@ def acknowledge_now(service, actor, ids, *, record=None, subject_id=None):
             parish_id=configuration.active_configuration.parish.pk,
             subject_id=subject_id,
         )
-        if count and record is not None:
-            record()
     return count
 
 

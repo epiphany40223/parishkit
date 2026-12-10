@@ -2,9 +2,10 @@
 
 Every page on ``family-base.html`` (``test_converted_pages.CONVERTED``) at a
 320 px phone, a 390 px phone and a 1366 px laptop, with the device asking
-for light and for dark: it stays light (the Stewardship UI spec's exception
-to UI-V-001), passes axe's WCAG 2.2 AA rules (UI-A-002), never scrolls
-sideways, and loads only this site's family sheets. It also works with
+for light and for dark: it follows the device's scheme (#2754; the
+Stewardship UI spec's exception to UI-V-001), passes axe's WCAG 2.2 AA rules
+(UI-A-002) in both, never scrolls sideways, and loads only this site's
+family sheets. In dark, an uploaded image gets a light plate. It also works with
 JavaScript off (the exception to UI-R-001), keeps a notice's icon beside its
 text at 320 px, and ends with the one-line site footer, whose links are
 comfortable 44 px targets (UI-V-004). The server-side checks are in
@@ -17,7 +18,7 @@ import pytest
 
 from ..test_stewardship_accent import COLORS
 from .test_components import axe_violations
-from .test_dark_scheme import rgb
+from .test_dark_scheme import family_colours, family_colours_of, rgb
 from .waits import visible
 
 pytestmark = pytest.mark.parametrize(
@@ -61,20 +62,17 @@ def open_page(page, origin, path, width, scheme="light"):
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 390, 1366])
 @pytest.mark.parametrize("path", list(PAGES))
-def test_each_page_is_light_accessible_and_fits(
+def test_each_page_follows_the_device_is_accessible_and_fits(
     page, component_origin, axe_source, path, width, scheme
 ):
-    """UI-A-002 at each width in both device schemes; the family's light
-    surface whatever the device asks; no sideways scroll; only this site's
-    family sheets, each loaded; no script error."""
+    """UI-A-002 at each width in both device schemes; the family's surface
+    and text in the scheme the device asks for; no sideways scroll; only
+    this site's family sheets, each loaded; no script error."""
     failures, origins = [], set()
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.on("request", lambda request: origins.add(urlsplit(request.url).netloc))
     open_page(page, component_origin, path, width, scheme)
-    body = page.locator("body")
-    assert body.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
-        COLORS["light"]["surface-subtle"]
-    )
+    assert family_colours(page) == family_colours_of(scheme)
     assert page.evaluate(LOADED_SHEETS) == [[f"/static/{s}", True] for s in SHEETS]
     overflow = page.evaluate(
         "document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -173,3 +171,23 @@ def test_the_page_action_is_a_comfortable_target(page, component_origin, path):
     open_page(page, component_origin, path, 320)
     action = page.locator("main .btn").last
     assert action.bounding_box()["height"] >= 44
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_an_uploaded_image_gets_a_light_plate_in_dark(page, component_origin, scheme):
+    """The parish's logo and an image in its content were drawn for light
+    pages: in dark a plate in the dark scheme's text colour sits behind
+    their transparent parts, in light none (#2754)."""
+    page.emulate_media(color_scheme=scheme)
+    page.goto(component_origin + "/hosted-image-page")
+    image = page.get_by_role("img", name="Parish picnic")
+    visible(image)
+    # The fixture parish has no logo; give the header one, as branding does.
+    logo = page.evaluate(
+        """() => { const logo = document.createElement("img");
+          document.querySelector(".brand").prepend(logo);
+          return getComputedStyle(logo).backgroundColor; }"""
+    )
+    plate = rgb(COLORS["dark"]["text"]) if scheme == "dark" else "rgba(0, 0, 0, 0)"
+    assert image.evaluate("el => getComputedStyle(el).backgroundColor") == plate
+    assert logo == plate

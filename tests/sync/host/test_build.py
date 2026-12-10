@@ -163,6 +163,34 @@ def test_a_tool_or_release_that_must_not_be_built_is_refused(tool, release, refu
         build.zipapp(tool, release, SOURCE, EPOCH)
 
 
+def imported(module):
+    """The package's modules ``module`` imports (``from . import X`` and
+    ``from .X import Y``), read from its source."""
+    host = SOURCE / "parishkit" / "sync" / "host"
+    tree = ast.parse((host / f"{module}.py").read_text())
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 1:
+            if node.module:
+                found.add(node.module)
+            else:
+                found.update(alias.name for alias in node.names)
+    return found
+
+
+@pytest.mark.parametrize("tool", build.TOOLS.values(), ids=lambda tool: tool.name)
+def test_every_tool_carries_every_module_its_entry_imports(tool):
+    # runtime imports the tool's modules up front: one its entry needs but
+    # the zipapp lacks would only fail on a host.
+    needed, queue = set(), [tool.entry]
+    while queue:
+        module = queue.pop()
+        if module not in needed:
+            needed.add(module)
+            queue.extend(imported(module))
+    assert needed <= set(tool.modules)
+
+
 def test_only_the_test_stamped_build_carries_test_modules():
     # The modules arrive in later pull requests; the check comes first.
     tool = build.Tool("t", ("testmode", "output"), "output", published=False)

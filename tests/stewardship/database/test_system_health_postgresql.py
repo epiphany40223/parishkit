@@ -652,7 +652,8 @@ def test_home_states_an_unreadable_backup_key_while_the_page_is_unavailable(
     body = home.content.decode()
     assert home_count(body) is None
     line = re.search(
-        r'<li class="notice" data-problem="backup_key_unchecked"[^>]*>.*?</li>',
+        r'<li class="notice notice-warning" data-problem="backup_key_unchecked"'
+        r"[^>]*>.*?</li>",
         body,
         re.DOTALL,
     ).group(0)

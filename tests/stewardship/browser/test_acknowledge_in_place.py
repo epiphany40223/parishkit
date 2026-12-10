@@ -8,7 +8,7 @@ a mark outside every region, which only a full page load could lose.
 
 import pytest
 
-from .security_components import BANNER, HOME
+from .security_components import BANNER, BANNER_TILED, HOME
 from .test_in_place import MARK, MARKED, VIEWPORT, count_requests
 from .waits import has_text, hidden, visible
 
@@ -58,14 +58,57 @@ def test_security_events_acknowledge_in_place(page, component_origin):
     assert len(posts) == 3
 
 
-def test_critical_banner_acknowledges_in_place(page, component_origin):
+# The notice's own background and the family's danger tokens, read from a
+# probe so the tokens stay the one source of the colours.
+NOTICE_LOOK = """(note) => {
+    const probe = document.createElement('span');
+    document.body.append(probe);
+    const token = (name) => {
+        probe.style.backgroundColor = `var(${name})`;
+        return getComputedStyle(probe).backgroundColor;
+    };
+    const style = getComputedStyle(note);
+    const result = {background: style.backgroundColor, soft: token('--danger-soft')};
+    probe.style.backgroundColor = '';
+    probe.style.color = 'var(--danger-border)';
+    result.border = style.borderTopColor;
+    result.dangerBorder = getComputedStyle(probe).color;
+    probe.remove();
+    return result;
+}"""
+
+
+def test_unreachable_acknowledge_on_home_is_a_danger_notice(page, component_origin):
+    """When the server cannot be reached, ui-v1.js puts its error notice in
+    the form; on the converted Home it is the family's danger notice, not a
+    neutral one (#2757)."""
+    page.set_viewport_size(VIEWPORT)
+    page.goto(component_origin + HOME)
+    page.route("**/acknowledge*", lambda route: route.abort())
+    panel = page.get_by_role("region", name=PANEL)
+    panel.get_by_role("button", name="Acknowledge").first.click()
+    note = page.locator("#security-events [data-in-place-error]").first
+    visible(note)
+    found = note.evaluate(NOTICE_LOOK)
+    assert found["background"] == found["soft"], found
+    assert found["border"] == found["dangerBorder"], found
+
+
+@pytest.mark.parametrize("path", [BANNER, BANNER_TILED], ids=["untiled", "tiled"])
+def test_critical_banner_acknowledges_in_place(page, component_origin, path):
     """The banner's Acknowledge posts once and, although the server answers
     with Home (another page), removes the banner in place on the page the
     Administrator is on: no reload, the address unchanged, nothing else on
     the page taken from Home's answer, focus on the page's heading, and the
-    acknowledgement announced."""
+    acknowledgement announced. The same with or without its general System
+    health link (#2678): with a problem that links no tile it shows, and
+    when every problem links its tile it is left out."""
     page.set_viewport_size(VIEWPORT)
-    page.goto(component_origin + BANNER)
+    page.goto(component_origin + path)
+    general = page.locator("#critical-events").get_by_role(
+        "link", name="See what needs attention now in System health"
+    )
+    assert general.count() == (path == BANNER)
     page.evaluate(MARK)
     posts = count_requests(page, "POST", "/critical-events/acknowledge")
     banner = page.locator("#critical-events")
@@ -74,7 +117,7 @@ def test_critical_banner_acknowledges_in_place(page, component_origin):
     hidden(page.get_by_text("Critical problems in the past 24 hours"))
     assert banner.count() == 1 and banner.inner_text() == ""
     assert page.evaluate(MARKED) == "kept"
-    assert page.url == component_origin + BANNER
+    assert page.url == component_origin + path
     # Home's answer has no security events; this page's stay.
     assert page.get_by_role("region", name=PANEL).get_by_role("listitem").count() == 3
     assert page.evaluate(f"selector => {FOCUSED}", "main h1")

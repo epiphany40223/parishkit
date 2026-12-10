@@ -698,6 +698,17 @@ def test_isolated_is_the_container_only_gates_predicate():
     assert REAL_ISOLATED("linux", {gate.VARIABLE: "1"})
 
 
+def test_docs_container_only_is_the_gates_list():
+    """DOCS_CONTAINER_ONLY is exactly the DOCS_TESTS on the conftest's
+    container_only list (PS-R-018, #2890), which docs_checks leaves out where
+    not isolated."""
+    listed = load_root_conftest().ContainerOnlyGate.FILES
+    expected = {
+        test for test in evidence.DOCS_TESTS if test.removeprefix("tests/") in listed
+    }
+    assert expected == evidence.DOCS_CONTAINER_ONLY
+
+
 @pytest.mark.parametrize(
     ("platform", "environ", "refused"),
     [
@@ -892,17 +903,21 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
     assert worst < outer
 
 
-def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
+@pytest.mark.parametrize("isolated", [True, False])
+def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path, isolated):
     """The Markdown lint and the documentation tests run under limited() in
     the checkout, streamed, each with its own limit, and their sum with the
     git call and one stop fits inside the bound release.sh puts around
-    docs-checks (#2671 B4: no shell limit around pytest's children)."""
+    docs-checks (#2671 B4: no shell limit around pytest's children). Where
+    not isolated (a releaser's Mac), the container_only ones are left out,
+    which the gate would refuse by name (PS-R-018)."""
     import re
 
     calls = []
     envs = []
     for name, value in {**LEAKS, **KEPT}.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(evidence, "isolated", lambda *args: isolated)
 
     def fake(what, limit, command, cwd=None, stream=False, env=None):
         calls.append((what, limit, command, cwd, stream))
@@ -923,7 +938,17 @@ def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
         *("a.md", "docs/b.md"),
     ]
     assert tests[2][:3] == ["py", "-m", "pytest"]
-    assert tests[2][3 : 3 + len(evidence.DOCS_TESTS)] == list(evidence.DOCS_TESTS)
+    expected = [
+        test
+        for test in evidence.DOCS_TESTS
+        if isolated or test not in evidence.DOCS_CONTAINER_ONLY
+    ]
+    assert len(expected) == len(evidence.DOCS_TESTS) - (0 if isolated else 2)
+    # Exactly those tests, then the options.
+    assert tests[2][3 : 4 + len(expected)] == [
+        *expected,
+        "--ds=parishkit.stewardship.settings.test",
+    ]
     assert all(x[3] == str(tmp_path) and x[4] for x in (lint, tests))
     # The lint and the tests get recheck's scrubbed environment (#2839).
     assert envs == [None, evidence.child_env(), evidence.child_env()]
@@ -937,6 +962,24 @@ def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
         re.search(r'ops_limited (\d+) "the documentation checks of', script).group(1)
     )
     assert worst < outer
+
+
+def test_docs_checks_never_run_pytest_on_an_empty_list(monkeypatch, tmp_path):
+    """Were every documentation test container_only, the list left here
+    would be empty, and pytest with no paths runs the whole tests tree
+    (container-only scripts included): docs_checks refuses before pytest."""
+    calls = []
+
+    def fake(what, limit, command, cwd=None, stream=False, env=None):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, "a.md\n", "")
+
+    monkeypatch.setattr(evidence, "limited", fake)
+    monkeypatch.setattr(evidence, "isolated", lambda *args: False)
+    monkeypatch.setattr(evidence, "DOCS_CONTAINER_ONLY", frozenset(evidence.DOCS_TESTS))
+    with pytest.raises(RuntimeError, match="no documentation tests left"):
+        evidence.docs_checks(str(tmp_path), "py")
+    assert not any("pytest" in command for command in calls)
 
 
 def test_the_shell_grace_outlasts_the_tools_own_stop():
@@ -1436,25 +1479,168 @@ def test_handle_signals_catches_hup_int_and_term(monkeypatch):
     (PS-R-016, PS-R-003, PS-R-009)."""
     import signal
 
-    installed = {}
-    masks = []
-    monkeypatch.setattr(
-        evidence.signal,
-        "signal",
-        lambda signum, handler: installed.__setitem__(signum, handler),
-    )
-    monkeypatch.setattr(
-        evidence.signal, "pthread_sigmask", lambda how, mask: masks.append((how, mask))
-    )
-    evidence.handle_signals()
+    installed, masks = handled(monkeypatch)
     # A signal blocked at start is unblocked, and commands get an empty mask.
     assert masks == [(signal.SIG_SETMASK, set())]
-    assert installed == {
-        signal.SIGCHLD: signal.SIG_DFL,
-        signal.SIGHUP: evidence.stop,
-        signal.SIGINT: evidence.stop,
-        signal.SIGTERM: evidence.stop,
+    assert installed == [
+        (signal.SIGCHLD, signal.SIG_DFL),
+        (signal.SIGHUP, evidence.stop),
+        (signal.SIGINT, evidence.stop),
+        (signal.SIGTERM, evidence.stop),
+    ]
+
+
+def handled(monkeypatch, ignored=()):
+    """Run handle_signals() with the signal state stubbed.
+
+    Signals in ``ignored`` read as "ignore", the rest as default. Returns
+    the handlers it set, in order, and the masks it set; pytest's own signal
+    state is never changed.
+    """
+    sig = evidence.signal
+    installed, masks = [], []
+    monkeypatch.setattr(
+        sig, "signal", lambda signum, handler: installed.append((signum, handler))
+    )
+    monkeypatch.setattr(
+        sig, "getsignal", lambda n: sig.SIG_IGN if n in ignored else sig.SIG_DFL
+    )
+    monkeypatch.setattr(
+        sig, "pthread_sigmask", lambda how, mask: masks.append((how, set(mask)))
+    )
+    evidence.handle_signals()
+    return installed, masks
+
+
+def test_handle_signals_resets_signals_ignored_at_start(monkeypatch):
+    """PS-R-003 (#2891): a signal ignored when the tool started, such as QUIT
+    or HUP under nohup, is set back to its default before any command
+    starts; SIGPIPE and SIGXFSZ, which Python ignores itself and Popen
+    resets in each child, are left alone. A caught signal ignored at start
+    (HUP) still ends with stop(), and nothing is set to "ignore"."""
+    sig = evidence.signal
+    ignored = {sig.SIGQUIT, sig.SIGUSR1, sig.SIGHUP, sig.SIGPIPE, sig.SIGXFSZ}
+    installed, _ = handled(monkeypatch, ignored)
+    defaults = {n for n, handler in installed if handler == sig.SIG_DFL}
+    assert defaults == {sig.SIGQUIT, sig.SIGUSR1, sig.SIGHUP, sig.SIGCHLD}
+    assert dict(installed)[sig.SIGHUP] == evidence.stop
+    assert not {sig.SIGPIPE, sig.SIGXFSZ} & {n for n, _ in installed}
+    assert sig.SIG_IGN not in {handler for _, handler in installed}
+
+
+def test_reset_signals_is_the_twin_of_preflights():
+    """reset_signals() here and in tools/stewardship-preflight.py stay equal.
+
+    Both tools are standalone scripts, so the few lines are duplicated
+    rather than shared; their bodies (docstrings aside) must not drift.
+    """
+    import ast
+
+    def body(path):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        [function] = [
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "reset_signals"
+        ]
+        return [ast.dump(statement) for statement in function.body[1:]]
+
+    ours = body(ROOT / "tools" / "stewardship-ops" / "release_evidence.py")
+    assert ours, "reset_signals() has no body after its docstring"
+    assert ours == body(ROOT / "tools" / "stewardship-preflight.py")
+
+
+# Run as a program by the test below: with "setup", ignore QUIT, INT and
+# CHLD and block USR1, then exec itself, so the run inherits them across
+# exec as the tool would from its parent; with "run", load
+# release_evidence.py, call its handle_signals() as the entry point does,
+# and start a grandchild that reports every signal not at its default and
+# its signal mask.
+#
+# The grandchild skips SIGPIPE and SIGXFSZ (Python ignores them itself),
+# SIGKILL and SIGSTOP (never ignorable) and any signal getsignal() cannot
+# report (None). Python installs its own SIGINT handler only when SIGINT was
+# at its default at exec, so that handler counts as the default; an
+# inherited "ignore" would show as SIG_IGN instead.
+SIGNAL_DRIVER = """\
+import json, os, signal, subprocess, sys
+from importlib.util import module_from_spec, spec_from_file_location
+
+PROBE = '''
+import json, signal
+skip = {signal.SIGPIPE, signal.SIGXFSZ, signal.SIGKILL, signal.SIGSTOP}
+not_default = []
+for signum in sorted(signal.valid_signals() - skip):
+    handler = signal.getsignal(signum)
+    if signum == signal.SIGINT and handler is signal.default_int_handler:
+        continue
+    if handler is not None and handler != signal.SIG_DFL:
+        not_default.append(int(signum))
+print(json.dumps({
+    "not_default": not_default,
+    "mask": sorted(signal.pthread_sigmask(signal.SIG_BLOCK, [])),
+}))
+'''
+
+tool, mode = sys.argv[1], sys.argv[2]
+if mode == "setup":
+    signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+    os.execv(sys.executable, [sys.executable, "-I", __file__, tool, "run"])
+sys.dont_write_bytecode = True
+spec = spec_from_file_location("release_evidence", tool)
+evidence = module_from_spec(spec)
+spec.loader.exec_module(evidence)
+at_start = {
+    "quit_ignored": signal.getsignal(signal.SIGQUIT) == signal.SIG_IGN,
+    "int_ignored": signal.getsignal(signal.SIGINT) == signal.SIG_IGN,
+    "chld_ignored": signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN,
+    "usr1_blocked": signal.SIGUSR1 in signal.pthread_sigmask(signal.SIG_BLOCK, []),
+}
+evidence.handle_signals()
+child = subprocess.run(
+    [sys.executable, "-I", "-c", PROBE],
+    capture_output=True, text=True, timeout=30, check=True,
+)
+print(json.dumps({
+    "at_start": at_start,
+    "int_caught": signal.getsignal(signal.SIGINT) is evidence.stop,
+    "grandchild": json.loads(child.stdout),
+}))
+"""
+
+
+def test_commands_start_with_signals_at_default_and_an_empty_mask(tmp_path):
+    """PS-R-003 (#2891): started with QUIT, INT and CHLD ignored and USR1
+    blocked, the tool's entry handling gives the commands it starts every
+    signal at its default and an empty mask, and still catches INT with
+    stop().
+
+    Only the test's own child and grandchild run, and nothing is signalled:
+    subprocess.run's timeout is the only stop, of its own unreaped child.
+    """
+    driver = tmp_path / "driver.py"
+    driver.write_text(SIGNAL_DRIVER, encoding="utf-8")
+    tool = ROOT / "tools" / "stewardship-ops" / "release_evidence.py"
+    result = subprocess.run(
+        [sys.executable, "-I", str(driver), str(tool), "setup"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    # The setup took: otherwise the checks below would prove nothing.
+    assert report["at_start"] == {
+        "quit_ignored": True,
+        "int_ignored": True,
+        "chld_ignored": True,
+        "usr1_blocked": True,
     }
+    assert report["int_caught"] is True
+    assert report["grandchild"] == {"not_default": [], "mask": []}
 
 
 def test_a_signal_while_a_command_starts_stops_it_once_started(stubbed, monkeypatch):
@@ -2439,7 +2625,7 @@ def test_stewardship_evidence_changes_only_for_sync_paths():
     [
         "deploy/stewardship/Dockerfile",
         "tools/stewardship-ops/release.sh",
-        "requirements/stewardship-browser.txt",
+        "requirements/browser.txt",
         "scripts/pk-stewardship/pk-stewardship",
         ".github/workflows/release.yml",
         "deploy/sync/compose.yaml",
@@ -2907,10 +3093,21 @@ def test_a_full_run_fits_one_page_of_jobs():
 
 
 def test_fake_gh_lists_every_required_job():
-    """The ops tests' fake runs pass exactly the jobs evidence requires."""
-    from .test_ops_scripts import REQUIRED_JOBS
+    """The ops tests' fake runs pass exactly the jobs evidence requires.
 
-    assert set(REQUIRED_JOBS.split()) == set(REQUIRED)
+    test_ops_scripts.py is container_only, so its REQUIRED_JOBS is read from
+    its text, never imported (PS-R-018).
+    """
+    import ast
+
+    tree = ast.parse((ROOT / "tests/stewardship/test_ops_scripts.py").read_text())
+    (required_jobs,) = [
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and [ast.unparse(target) for target in node.targets] == ["REQUIRED_JOBS"]
+    ]
+    assert set(required_jobs.split()) == set(REQUIRED)
 
 
 def test_foreign_jobs_names_the_other_products_jobs(capsys):

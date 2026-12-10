@@ -56,10 +56,8 @@ import itertools  # noqa: E402
 import mmap  # noqa: E402
 import os  # noqa: E402
 import select  # noqa: E402
-import shutil  # noqa: E402
 import sqlite3  # noqa: E402
 import stat  # noqa: E402
-import tempfile  # noqa: E402
 from contextlib import closing  # noqa: E402
 from pathlib import Path, PurePosixPath  # noqa: E402
 
@@ -74,25 +72,6 @@ USER = backup.IMAGE_USER
 ONE_OFF = oneoff.name(4321, "0123456789abcdef")
 STAMP = "20261208T120000Z"
 IMAGE = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "b" * 64
-
-
-@pytest.fixture
-def trusted():
-    """A scratch directory in ``/``, root's and 0755, removed afterwards.
-
-    ``tmp_path`` will not do: it is under ``/tmp``, which the walk refuses
-    (sticky, world-writable). ``/`` itself must be root's and not writable
-    by others, as it is in the tier P job's container.
-    """
-    assert os.geteuid() == 0, "tier P runs as root, as its CI job's container does"
-    found = os.stat("/")
-    assert (found.st_uid, found.st_mode & 0o022) == (0, 0), "/ must be trusted"
-    made = tempfile.mkdtemp(prefix="parishkit-sync-tierp-", dir="/")
-    os.chmod(made, 0o755)
-    try:
-        yield PurePosixPath(made)
-    finally:
-        shutil.rmtree(made)
 
 
 def store():

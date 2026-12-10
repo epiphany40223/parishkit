@@ -94,6 +94,19 @@
     if (parent) parent.append(svg);
     return svg;
   }
+  function familyNotice(kind, text, parent, attributes = {}) {
+    // A family notice (info, warning or success) with its icon, whose text
+    // is exactly ``text`` (#2681). Returns the notice.
+    const box = node("div", null, parent, {...attributes,
+      class: ["notice", "notice-" + kind, attributes.class].filter(Boolean).join(" ")});
+    icon(kind === "success" ? "ok" : kind, box);
+    node("p", text, node("div", null, box, {class: "notice-body"}));
+    return box;
+  }
+  // Said on the Financial page and on Review after a refresh changed the
+  // Family's financial records or choices.
+  const REFRESHED_FINANCIAL = "Financial records or choices changed. " +
+    "Review the updated information before submitting again.";
   function say(text) {
     // The flow's one message, as a family notice: its icon, then the words
     // (and, for refused fields, the list fieldErrors adds). Its text is
@@ -678,9 +691,11 @@
     return form.family.lastName ? "The " + form.family.lastName + " Family" :
       form.family.mailingName || "Your Family";
   }
-  function familySummary(parent = root) {
+  function familySummary(parent) {
     // The Family name is every page's heading, so this panel only carries the
     // parish record details the census shows; without them there is no panel.
+    // Family information only: Review lists the same two facts in its Family
+    // census panel (#2681).
     if (!form.household) return;
     const panel = node("div", null, parent, {class: "panel family-summary"});
     node("p", "Envelope number: " + (form.family.envelopeNumber ?? "Not available"), panel);
@@ -690,14 +705,17 @@
   function submittedBanner(parent) {
     // A returning Family learns when they last submitted and that submitting
     // again is fine: the most recent submission is the one the parish uses.
+    // The time is this browser's (#2681: every date and time shows in the
+    // browser's own time zone), from the instant the form carries; the
+    // server's campaign-zone words stand in when it is missing or unreadable.
     if (!form.last_submitted_display) return null;
-    const notice = node("div", null, parent,
-      {class: "notice notice-info family-submitted", role: "status", id: "family-last-submitted"});
-    icon("info", notice);
-    node("p", "You last submitted your renewal on " + form.last_submitted_display +
+    const at = new Date(form.last_submitted_at || "");
+    const when = window.ParishDates && !Number.isNaN(at.getTime()) ?
+      window.ParishDates.instant(at) : form.last_submitted_display;
+    return familyNotice("info", "You last submitted your renewal on " + when +
       ". You can review, change and submit again as many times as you like; " +
-      "your most recent submission is the one we use.", node("div", null, notice, {class: "notice-body"}));
-    return notice;
+      "your most recent submission is the one we use.", parent,
+    {class: "family-submitted", role: "status", id: "family-last-submitted"});
   }
   function paintTrack(activeKey) {
     // One segment per step, like the setup wizard's track. Each segment is a
@@ -1908,9 +1926,10 @@
           " towards your " + value.comparison.years + " pledge of " + value.pledge.display + "." :
           " in " + value.comparison.years + "."), parent);
     }
-    if (!value.pledge.available || !value.contributions.available) node("p",
+    // Either notice is the family's, with its icon (#2681), same words.
+    if (!value.pledge.available || !value.contributions.available) familyNotice("info",
       "Financial records are unavailable or incomplete; this is not a zero balance. You can still enter your pledge.", parent);
-    if (value.refreshed) node("p", "Financial records or choices changed. Review the updated information before submitting again.", parent, {class: "changed"});
+    if (value.refreshed) familyNotice("warning", REFRESHED_FINANCIAL, parent);
   }
   function pledgePeriod(parent) {
     // Which period the pledge covers, merged with the "intention only" note.
@@ -1929,9 +1948,15 @@
       });
     }
     if (!form.financial) return;
-    const group = node("fieldset", null, parent, {class: "panel", id: "financial-section", tabindex: "-1"});
+    // The parish's words, then one family panel for the pledge (#2681), as
+    // the Member pages put the parish's text above their panels. The panel
+    // is the section's fieldset (Review's Edit focuses it), headed by the
+    // commitment period's years, as Review's "Your 2055 pledge" line.
+    block("financial", parent);
+    const group = node("fieldset", null, parent, {class: "panel financial-panel", id: "financial-section",
+      tabindex: "-1"});
     node("legend", "Financial stewardship", group, {class: "visually-hidden"});
-    block("financial", group);
+    node("h2", "Your " + form.financial.year_label + " pledge", group);
     financialSource(group);
     const unable = node("label", null, group, {for: "financial-cannot-give", class: "limitation"});
     const unableBox = node("input", null, unable, {type: "checkbox", id: "financial-cannot-give"});
@@ -2097,7 +2122,10 @@
     conflictChoice("financial.annual_pledge", annual, pledge);
     conflictChoice("financial.frequency", frequency, conditional);
     validate();
-    const shares = node("fieldset", null, conditional, {class: "choice-group"});
+    // A section of the pledge panel under a divider, not a box in its box
+    // (#2681); stewardship-family-form.css draws its outline only when no
+    // method is chosen, in a border it always keeps, so nothing moves.
+    const shares = node("fieldset", null, conditional, {class: "choice-group share-group"});
     node("legend", "How would you like to share? (choose at least one)", shares);
     const sharesMessage = "Choose at least one way to share your pledge.";
     const sharesError = errorLine(shares, "financial-shares-error", [sharesMessage]);
@@ -2206,12 +2234,10 @@
     validators.push(validateShares);
     setConditional();
   }
-  function financialReview(parent) {
+  function financialReview() {
     if (!form.financial) return;
-    const panel = node("section", null, parent, {class: "panel"});
-    node("h2", "Financial stewardship", panel);
-    editControl(panel, "Financial stewardship", "financial-section");
-    if (form.financial.refreshed) node("p", "Financial records or choices changed. Review the updated information before submitting again.", panel, {class: "changed"});
+    const panel = reviewPanel("Financial stewardship", "financial-section");
+    if (form.financial.refreshed) familyNotice("warning", REFRESHED_FINANCIAL, panel);
     const financial = submittedFinancial();
     if (financial.cannot_give) {
       node("p", "Because of financial limitations, I/we cannot contribute financially at this time.", panel, {class: "changed"});
@@ -2234,7 +2260,10 @@
     form.financial.options.filter((option) => option.id in financial.shares).forEach((option) => {
       node("li", financialLabel(option) + (option.free_text ? ": " + financial.shares[option.id] : ""), list);
     });
-    if (!list.children.length && cents > 0) node("p", "No share methods selected.", panel);
+    if (list.children.length) return;
+    // No list without methods (a zero pledge has none), so no empty space.
+    list.remove();
+    if (cents > 0) node("p", "No share methods selected.", panel);
   }
   // A census value the parish added (#2008) is drawn in its field, editable;
   // this badge, directly under the field, says so for as long as the form is
@@ -2261,7 +2290,23 @@
     return [value.line1, value.line2, value.city, value.region, value.postal_code,
       value.country].filter(Boolean).join(", ") || "Not provided";
   }
+  // The Family information page's panel headings (#2690): an address's is
+  // its label; the opt-out's names its subject, since the box's own words
+  // already ask the question.
+  const HOUSEHOLD_PANELS = {email_opt_out: "Parish email"};
+  function householdPanel(parent, name, title) {
+    // One of the Family information page's family panels, named by its h2.
+    const id = "family-" + name;
+    const panel = node("section", null, parent, {class: "panel household-panel", id: id + "-panel",
+      "aria-labelledby": id + "-heading"});
+    node("h2", title, panel, {id: id + "-heading"});
+    return panel;
+  }
   function householdEditor(editor) {
+    // The Family information page's fields (#2690): one family panel each
+    // for the home address, the mailing address (with "same as home" and
+    // its choices) and the parish email opt-out, inside the census section
+    // that Next, Review and server refusals find by its id.
     const section = node("section", null, editor, {id: "household-section", tabindex: "-1", "aria-label": "Family census"});
     const controls = new Map(), validators = [];
     let reviewRequested = false;
@@ -2315,9 +2360,18 @@
     }
     form.household.fields.forEach((definition) => {
       const name = definition.name, path = "family." + name;
-      const group = node("fieldset", null, section);
-      node("legend", definition.label, group);
-      const output = node("p", "", group, {id: "family-" + name + "-status", class: "muted"});
+      const panel = householdPanel(section, name, HOUSEHOLD_PANELS[name] || definition.label);
+      // The status (Updated, not available, awaiting review) keeps a line's
+      // room whether or not it says anything, so the Updated mark that
+      // typing brings moves nothing below (UI-R-011). An address's names the
+      // whole address and sits under the heading; the opt-out's follows its
+      // box (placed below).
+      const output = node("p", "", name === "email_opt_out" ? null : panel,
+        {id: "family-" + name + "-status", class: "muted household-status"});
+      const group = node("fieldset", null, panel);
+      // The heading shows the group's name; the legend keeps it for screen
+      // readers, naming the group as before.
+      node("legend", definition.label, group, {class: "visually-hidden"});
       const inputs = {};
       const touched = new Set();
       // An address's region has two controls for one place: the US State
@@ -2416,12 +2470,10 @@
         label.textContent = "";
         label.classList.replace("label", "check");
         label.append(box, " Opt out of all parish emails");
-        // The box's own words name it; the group's legend is for screen
-        // readers. Its own error line, keeping room for the server's only
-        // refusal of it (responses/census.py), and then its status line
-        // follow the box's row, so a
-        // refusal never lands inside the label and its name.
-        group.querySelector("legend").classList.add("visually-hidden");
+        // The box's own words name it. Its own error line, keeping room for
+        // the server's only refusal of it (responses/census.py), and then
+        // its status line follow the box's row, so a refusal never lands
+        // inside the label and its name.
         const error = errorLine(group, id + "-inline-error", ["Review the parish email preference."]);
         row.after(error.parentElement, output);
         inputs.value = box;
@@ -2505,12 +2557,12 @@
         });
       }
       validators.push(validate);
-      controls.set(name, {group, repaint});
+      controls.set(name, {group, panel, repaint});
       repaint();
       const conflict = conflicts.get(path);
       if (conflict) {
         group.disabled = conflict.choice === undefined;
-        const choices = node("fieldset", null, section, {"data-conflict": path});
+        const choices = node("fieldset", null, panel, {"data-conflict": path});
         node("legend", definition.label + ": choose which value to keep", choices);
         [["Use my edit", conflict.edited], ["Use updated records", conflict.refreshed]].forEach(([label, value], index) => {
           const wrapper = node("label", null, choices);
@@ -2537,8 +2589,11 @@
         });
       }
     });
-    const wrapper = node("label", null, section);
-    section.insertBefore(wrapper, controls.get("mailing_address").group);
+    // "Same as home" leads the Mailing address panel, under its status and
+    // before the address it copies into.
+    const mailingPanel = controls.get("mailing_address").panel;
+    const wrapper = node("label", null, null);
+    controls.get("mailing_address").group.before(wrapper);
     const same = node("input", null, wrapper, {type: "checkbox", id: "family-mailing_same_as_home"});
     const sameMessage = "Provide a home address before selecting same as home.";
     const sameError = errorLine(null, "family-mailing_same_as_home-constraint", [sameMessage]);
@@ -2579,7 +2634,7 @@
     same.addEventListener("change", applySame);
     const sameConflict = conflicts.get("family.mailing_same_as_home");
     if (sameConflict) {
-      const choices = node("fieldset", null, section, {"data-conflict": "family.mailing_same_as_home"});
+      const choices = node("fieldset", null, mailingPanel, {"data-conflict": "family.mailing_same_as_home"});
       node("legend", "Addresses changed: choose how to use the mailing address", choices);
       node("p", "Keeping addresses separate restores the separate mailing value you last entered or selected.", choices);
       ["Keep addresses separate", "Copy home to mailing"].forEach((label, index) => {
@@ -2607,7 +2662,11 @@
     }
     if (separateMailing && !same.checked && !same.disabled &&
         canonical(separateMailing, "address") !== canonical(answers.family.mailing_address, "address")) {
-      const restore = node("button", "Restore separate mailing draft", section, {type: "button"});
+      // The button ends the Mailing address panel, in a slot that keeps its
+      // room once it is used and goes, so the Parish email panel below never
+      // moves up under the pointer (UI-R-011).
+      const slot = node("div", null, mailingPanel, {class: "restore-slot"});
+      const restore = node("button", "Restore separate mailing draft", slot, {type: "button"});
       restore.addEventListener("click", async () => {
         const replace = await ask({title: "Replace the displayed mailing address with your separate mailing draft?",
           yes: "Replace it", no: "Keep it", from: restore});
@@ -2621,6 +2680,7 @@
         }
         answers.family.mailing_address = structuredClone(separateMailing);
         controls.get("mailing_address").repaint();
+        slot.style.minHeight = slot.offsetHeight + "px";
         restore.remove();
       });
     }
@@ -3057,10 +3117,84 @@
   function editControl(parent, label, target) {
     // Rebuild from tab memory, then focus the requested section. Never navigate
     // away from or mutate a final submission whose outcome is still pending.
-    node("button", "Edit " + label, parent, {type: "button", class: "button-secondary", "data-review-edit": ""}).addEventListener("click", () => {
+    // A quiet button on the section's heading row (#2681): a pencil and
+    // "Edit" shown, named "Edit <section>" in full, so each is told apart.
+    const button = node("button", null, parent, {type: "button", class: "btn btn-quiet review-edit",
+      "data-review-edit": ""});
+    icon("edit", button);
+    node("span", "Edit", button);
+    node("span", " " + label, button, {class: "visually-hidden"});
+    button.addEventListener("click", () => {
       if (busy || finished) return;
       edit(target);
       pushPage({familyPage: currentPage}, "");
+    });
+  }
+  function reviewPanel(title, target, parent = root) {
+    // One Review section (#2681): a family panel whose heading row holds the
+    // section's name and its Edit button. Returns the panel for its facts.
+    const panel = node("section", null, parent, {class: "panel review-panel"});
+    const header = node("div", null, panel, {class: "review-header"});
+    node("h2", title, header);
+    editControl(header, title, target);
+    return panel;
+  }
+  // The words Review shows for an empty value, drawn quieter than a value.
+  const EMPTY_VALUES = new Set(["Not provided", "Not available", "Not available in parish records"]);
+  function fact(list, term, text) {
+    // One term and its value on Review; returns the value's element.
+    node("dt", term, list);
+    return node("dd", text, list, EMPTY_VALUES.has(text) ? {class: "review-empty"} : {});
+  }
+  function markChanged(display) {
+    // A value that differs from parish records: its Updated badge.
+    display.classList.add("changed");
+    display.append(" ");
+    updated(display);
+  }
+  function memberReview(member, panel) {
+    // A Member's facts on Review in the Member page's groups and order
+    // (#2681): Name (with the four More name fields after the last name),
+    // About and Contact, each under a small heading; a field no group names
+    // joins About, as on the page. An optional field that is empty and that
+    // the Family did not change is left out (Administrator, 2026-12-05, on
+    // #2682): prefix, suffix, nickname and maiden name are usually empty,
+    // and "Not provided" four times told the Family nothing. A value the
+    // parish had that the Family cleared still shows, marked Updated, and a
+    // required field always shows. A field the parish does not have
+    // (available: false) of a parish Member also shows, as "Not available in
+    // parish records" (Administrator, 2026-12-05). An empty group draws
+    // nothing.
+    const values = memberValues(member);
+    const changedOf = (definition) => definition.changed || canonical(values[definition.name], definition.name) !==
+      canonical(initialMember(member)[definition.name], definition.name);
+    // A proposed Member has no parish values, so an empty field was never cleared.
+    const shown = (definition) => definition.required || String(values[definition.name] ?? "").trim() !== "" ||
+      (!member.proposed && (definition.conflict || changedOf(definition) || !definition.available));
+    const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
+    const take = (names) => names.map((name) => {
+      const definition = byName.get(name);
+      byName.delete(name);
+      return definition;
+    }).filter(Boolean);
+    const groups = Object.fromEntries(MEMBER_GROUPS.map(([key, names]) => [key, take(names)]));
+    [["Name", [...groups.name, ...groups.more]], ["About", [...groups.about, ...byName.values()]],
+      ["Contact", groups.contact]].forEach(([title, all]) => {
+      const definitions = all.filter(shown);
+      if (!definitions.length) return;
+      node("h3", title, panel);
+      const list = node("dl", null, panel);
+      definitions.forEach((definition) => {
+        const value = values[definition.name];
+        const changed = changedOf(definition);
+        const display = fact(list, definition.label, definition.name === "birth_date" && value === "unknown" ?
+          "Unknown — request parish review of removing any recorded birth date" :
+          (definition.kind === "phone" ? Phone.format(value) :
+            definition.kind === "date" && value ? calendarDate(value) : value) ||
+            (!member.proposed && !definition.available ? "Not available in parish records" : "Not provided"));
+        // A proposed Member's values are all new, as its panel already says (#1675).
+        if (changed && !member.proposed) markChanged(display);
+      });
     });
   }
   function review() {
@@ -3074,34 +3208,27 @@
     block("review", root);
     // "Submit" shows alone on a phone; the rest joins it on wider screens.
     const submitRest = testing ? " test response" : " to " + form.parish_name;
-    familySummary();
     if (answers.cannot_attend) {
-      const welcome = node("section", null, root, {class: "panel"});
-      node("h2", "Welcome", welcome);
-      editControl(welcome, "Welcome", "cannot-attend");
+      const welcome = reviewPanel("Welcome", "cannot-attend");
       node("p", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.", welcome, {class: "changed"});
     }
     if (form.household) {
-    const household = node("section", null, root, {class: "panel"});
-    node("h2", "Family census", household);
-    editControl(household, "Family census", "household-section");
-    const householdList = node("dl", null, household);
-    form.household.fields.forEach((definition) => {
-      node("dt", definition.label, householdList);
-      const value = answers.family[definition.name];
-      const display = node("dd", householdDisplay(value), householdList);
-      if (definition.changed || canonical(value, definition.name) !==
-          canonical(initial.family[definition.name], definition.name)) {
-        display.classList.add("changed");
-        display.append(" ");
-        updated(display);
-      }
-    });
+      // The parish record's envelope number and registration date lead the
+      // Family's facts, rather than a panel of their own without a heading.
+      const household = reviewPanel("Family census", "household-section");
+      const householdList = node("dl", null, household);
+      fact(householdList, "Envelope number", String(form.family.envelopeNumber ?? "Not available"));
+      fact(householdList, "Registration date", form.family.registration_date ?
+        calendarDate(form.family.registration_date) : "Not available");
+      form.household.fields.forEach((definition) => {
+        const value = answers.family[definition.name];
+        const display = fact(householdList, definition.label, householdDisplay(value));
+        if (definition.changed || canonical(value, definition.name) !==
+            canonical(initial.family[definition.name], definition.name)) markChanged(display);
+      });
     }
     if (form.household || form.ministries) allMembers().forEach((member, index) => {
-      const panel = node("section", null, root, {class: "panel"});
-      node("h2", memberName(member, index), panel);
-      editControl(panel, memberName(member, index), "member-section-" + member.id);
+      const panel = reviewPanel(memberName(member, index), "member-section-" + member.id);
       if (!member.proposed && requests[member.id]) {
         const request = requests[member.id];
         node("p", request.moved_household ? "Requested change: no longer a member of this household." :
@@ -3111,31 +3238,15 @@
         return;
       }
       if (member.proposed) node("p", "Proposed household addition — parish staff will follow up.", panel, {class: "changed"});
-      const list = node("dl", null, panel);
-      member.fields.forEach((definition) => {
-        node("dt", definition.label, list);
-        const value = memberValues(member)[definition.name];
-        const changed = definition.changed || canonical(value, definition.name) !==
-          canonical(initialMember(member)[definition.name], definition.name);
-        const display = node("dd", definition.name === "birth_date" && value === "unknown" ?
-          "Unknown — request parish review of removing any recorded birth date" :
-          (definition.kind === "phone" ? Phone.format(value) :
-            definition.kind === "date" && value ? calendarDate(value) : value) || "Not provided", list);
-        // A proposed Member's values are all new, as its panel already says (#1675).
-        if (changed && !member.proposed) {
-          display.classList.add("changed");
-          display.append(" ");
-          updated(display);
-        }
-      });
+      memberReview(member, panel);
       ministryReview(member, panel);
     });
-    financialReview(root);
+    financialReview();
     if (form.additional_enabled) {
-      const additional = node("section", null, root, {class: "panel"});
-      node("h2", "Additional information", additional);
-      editControl(additional, "Additional information", "additional-information");
-      node("p", answers.additional_information || "Not provided", additional);
+      const additional = reviewPanel("Additional information", "additional-information");
+      // The Family's own line breaks are kept (review-text).
+      node("p", answers.additional_information || "Not provided", additional,
+        {class: answers.additional_information ? "review-text" : "review-empty"});
     }
     const confirmation = node("form", null, root, {autocomplete: "off", id: "family-confirmation"});
     // The same sticky bar as the editing pages, so Submit stays in reach,
@@ -3188,7 +3299,9 @@
           // Testing shows exactly what Production shows; the Testing banner
           // at the top of the page is the only difference (#289).
           heading("Thank you!", "welcome");
-          node("p", "Your response was submitted. You are now signed out.", root);
+          // Said plainly, as the family's success notice with its tick (#2681).
+          familyNotice("success", "Your response was submitted. You are now signed out.", root,
+            {class: "family-thanks"});
           if (submittedThankYou) {
             // The parish's words, under the page's h1 like every parish
             // block, so its headings never outrank it (#2648).

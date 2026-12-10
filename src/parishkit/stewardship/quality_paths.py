@@ -512,6 +512,19 @@ def run_git(root, *args, timeout=GIT_TIMEOUT_SECONDS):
     return result.stdout.splitlines()
 
 
+def merge_parent(root, git=run_git):
+    """The checked-out test merge commit's first parent, or None.
+
+    Only a two-parent HEAD (GitHub's ``pull_request`` test merge) has one;
+    anything else (a single-parent commit, a git failure) returns None.
+    ``quality_select.own_base`` shares this check.
+    """
+    parents = git(root, "rev-list", "--parents", "-n", "1", "HEAD")
+    if parents is None or len(parents) != 1 or len(parents[0].split()) != 3:
+        return None
+    return parents[0].split()[1]
+
+
 def changed_paths(root, git=run_git):
     """List paths the checked-out pull request merge commit changes.
 
@@ -521,8 +534,7 @@ def changed_paths(root, git=run_git):
     a missing parent in a shallow clone, a git failure) returns None, so a
     diff of only the last commit can never be mistaken for the whole PR.
     """
-    parents = git(root, "rev-list", "--parents", "-n", "1", "HEAD")
-    if parents is None or len(parents) != 1 or len(parents[0].split()) != 3:
+    if merge_parent(root, git) is None:
         return None
     return git(root, "diff", "--name-only", "--no-renames", "HEAD^1", "HEAD")
 

@@ -525,14 +525,16 @@ def test_welcome_page_has_no_duplicate_heading_or_session_deadline(
 
 
 def test_returning_family_sees_when_they_last_submitted(page, component_origin):
-    """The welcome page tells a returning Family their last submission time."""
+    """The welcome page tells a returning Family their last submission time,
+    in the browser's own time zone (#2681; the test browser is in Los
+    Angeles), not the campaign's (the server's words, EDT here)."""
     form = paged_form()
     form["last_submitted_at"] = "2026-09-28T11:15:00+00:00"
     form["last_submitted_display"] = "September 28, 2026 at 7:15 AM EDT"
     begin(page, component_origin, form, None)
     banner = page.locator(".family-submitted")
     expect(banner).to_have_text(
-        "You last submitted your renewal on September 28, 2026 at 7:15 AM EDT. "
+        "You last submitted your renewal on September 28, 2026 at 4:15 AM PDT. "
         "You can review, change and submit again as many times as you like; "
         "your most recent submission is the one we use."
     )
@@ -1173,8 +1175,13 @@ def test_button_row_is_always_at_the_bottom_of_the_screen(
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     assert review(page)
     expect(page.get_by_role("button", name="Back to edit")).to_be_visible()
-    assert page.evaluate(BAR_PLACE)["scroll"] > 900
-    for where in ("0", "document.documentElement.scrollHeight / 2", "1e6"):
+    # Review is taller than the screen by more than half a window (its
+    # sections' Edit buttons share their heading rows since #2681). The
+    # middle is taken of the scroll range, not of the page, so the top, the
+    # middle and the end below are three different places at every width.
+    assert page.evaluate(BAR_PLACE)["scroll"] > 450
+    middle = "(document.documentElement.scrollHeight - innerHeight) / 2"
+    for where in ("0", middle, "1e6"):
         page.evaluate(f"window.scrollTo(0, {where})")
         place = page.evaluate(BAR_PLACE)
         assert abs(place["bottom"] - place["view"]) < 1, (where, place)

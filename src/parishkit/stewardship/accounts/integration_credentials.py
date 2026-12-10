@@ -252,15 +252,14 @@ def _dismissed(row):
     ).exists()
 
 
-def dismiss(target, record, request_id, *, actor_id, parish_id, record_more=None):
+def dismiss(target, record, request_id, *, actor_id, parish_id):
     """Hide a finished key change's status line for every Administrator.
 
     The dismissal is an audit event about the request, so nothing else needs
     to store it. Only the line the page currently shows can be dismissed, and
     only when it is a finished outcome: a stale page, a change that has since
     been superseded or one that still needs action records nothing. Returns
-    whether the line was dismissed. ``record_more`` (``pk-admin integration
-    dismiss``'s own event) runs in the same transaction, only on a dismissal.
+    whether the line was dismissed.
     """
     with transaction.atomic():
         latest = summary(target, record)
@@ -275,8 +274,6 @@ def dismiss(target, record, request_id, *, actor_id, parish_id, record_more=None
             subject_id=request_id,
             parish_id=parish_id,
         )
-        if record_more is not None:
-            record_more()
     return True
 
 

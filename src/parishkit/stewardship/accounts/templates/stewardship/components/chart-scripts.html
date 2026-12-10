@@ -1,5 +1,6 @@
-{% load static %}{# The chart engine (#477): the vendored Vega bundles pinned in reports/chart_assets.py, in load order, then the page script. Include once in a page's head block. #}
+{% load static stewardship %}{# The chart engine (#477): the vendored Vega bundles pinned in reports/chart_assets.py, in load order, then the page script. Include once in a page's head block. The portal colours' record is for a converted page (#2759), which declares no classic token (chart-v1.js). #}
 <link rel="stylesheet" href="{% static 'stewardship/chart-v1.css' %}">
+{% chart_portal_tokens %}
 <script src="{% static 'stewardship/vendor/vega-6.2.0.min.js' %}" defer></script>
 <script src="{% static 'stewardship/vendor/vega-lite-6.4.1.min.js' %}" defer></script>
 <script src="{% static 'stewardship/vendor/vega-embed-7.0.2.min.js' %}" defer></script>

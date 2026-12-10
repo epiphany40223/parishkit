@@ -8,7 +8,10 @@
    Admin dark scheme DARK_CHART_COLORS (test_design_tokens.py checks both
    blocks against the module). chart-v1.js draws each chart's marks in the
    token whose light value the chart's specification names, in the scheme
-   its figure is in (ui-conventions "Colour scheme"). */
+   its figure is in (ui-conventions "Colour scheme"). The dark block
+   names any page whose data-theme is dark: only the Admin pages set it,
+   classic and converted alike (a converted page's root is not an
+   .admin-document, #2759). */
 :root, .light-card {
   --chart-blue: #26658b;
   --chart-orange: #8a4f00;
@@ -26,7 +29,7 @@
   --chart-band-8: #0a3f3a;
 }
 @media screen {
-  html.admin-document[data-theme="dark"] {
+  html[data-theme="dark"] {
     --chart-blue: #5fa8d6;
     --chart-orange: #e5a158;
     --chart-navy: #a9c1f2;

@@ -269,6 +269,50 @@ def test_the_menu_has_its_groups_and_unavailable_entries():
     }
 
 
+HEADED_MENU = """<aside><nav class="side-menu">
+<ul><li><a href="/admin/">Home</a></li></ul>
+<div class="menu-group"><h2 id="g-mail">Mail</h2><ul aria-labelledby="g-mail">
+<li><a href="/admin/mail/queue/">Mail queue <span aria-hidden="true">3</span></a></li>
+<li><a role="link" aria-disabled="true" aria-describedby="why-sent"><span>Sent mail</span>
+<span id="why-sent">Not until the campaign starts.</span></a></li>
+</ul></div></nav></aside><main><h1>Home</h1></main>"""
+
+
+def test_a_menu_of_headed_groups_reads_like_one_of_disclosures():
+    """The shared shell's sidebar draws each group as a heading over a list,
+    with an unavailable entry's reason in view inside the entry: the groups
+    are named by their headings, and the reason is not part of the text."""
+    markup = Markup(menu_class="side-menu", menu_group_class="menu-group")
+    menu = extract(HEADED_MENU, markup=markup, resolve_link=resolve, menu=True)["menu"]
+    assert [group["label"] for group in menu] == ["", "Mail"]
+    assert menu[0]["entries"][0]["text"] == "Home"
+    mail = menu[1]["entries"]
+    assert mail[0]["page"] == "admin_mail_queue" and mail[0]["text"] == "Mail queue"
+    assert mail[1] == {
+        "text": "Sent mail",
+        "available": False,
+        "reason": "Not until the campaign starts.",
+    }
+    # Without the group class the same menu is one loose list.
+    plain = extract(HEADED_MENU, markup=MARKUP, resolve_link=resolve, menu=True)
+    assert [len(group["entries"]) for group in plain["menu"]] == [3]
+
+
+def test_the_pages_chrome_inside_main_is_not_read():
+    """The shared shell puts its page foot (the site footer) inside main; its
+    links and forms are the site's, so a product names its class and they are
+    left out, while the same markup without that class is read."""
+    html = """<main><h1>Mail queue</h1><p><a href="/admin/mail/sent/">Sent mail</a></p>
+<div class="foot"><footer><a href="/about/">About this site</a>
+<form method="post"><button type="submit">Feedback</button></form></footer></div></main>"""
+    markup = Markup(chrome_class="foot")
+    document = extract(html, markup=markup, resolve_link=resolve)
+    assert [link.get("page") for link in document["links"]] == ["admin_mail_sent"]
+    assert document["forms"] == []
+    plain = extract(html, markup=Markup(), resolve_link=resolve)
+    assert len(plain["links"]) == 2 and len(plain["forms"]) == 1
+
+
 def test_the_parser_closes_implied_elements_and_ignores_stray_end_tags():
     """List items, cells and paragraphs end as an HTML parser ends them."""
     root = parse("<ul><li>one<li>two</ul></span><p>a<div>b</div>")
