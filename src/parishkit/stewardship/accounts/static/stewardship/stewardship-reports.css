@@ -99,24 +99,15 @@
 
 /* ---- Charts (chart.html; chart-v1.css draws the figure) ------------------ */
 
-/* chart-v1.css colours its summary and the tooltip with the classic tokens,
-   which a converted page does not declare. */
-.chart-summary { color: var(--text-muted); font-size: var(--text-sm); }
-#vg-tooltip-element { border-color: var(--border); background-color: var(--surface); color: var(--text); font-family: var(--font); }
-#vg-tooltip-element table tr td.key { color: var(--text-muted); }
-/* A chart that cannot be drawn shows its summary, which the family hides
-   with !important while the chart draws its values (chart-v1.css). */
-.chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
-details.chart-table { margin-top: var(--s3); }
-/* Exact values and the data notes open like About this page: a chevron,
-   not the browser's own marker. */
-:is(details.chart-table, details.comparison-notes) > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; list-style: none; cursor: pointer; }
-:is(details.chart-table, details.comparison-notes) > summary::-webkit-details-marker { display: none; }
-:is(details.chart-table, details.comparison-notes) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.chart-table, details.comparison-notes)[open] > summary::before { transform: rotate(45deg); }
-details.chart-table > summary { color: var(--accent-text); font-size: var(--text-md); font-weight: 600; }
+/* stewardship-parts.css draws the summary, the notes, the tooltip and
+   Exact values' disclosure; this sheet keeps Exact values' table as the
+   Reports pages have it. The data notes open like Exact values: a
+   chevron, not the browser's own marker. */
+details.comparison-notes > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; list-style: none; cursor: pointer; }
+details.comparison-notes > summary::-webkit-details-marker { display: none; }
+details.comparison-notes > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+details.comparison-notes[open] > summary::before { transform: rotate(45deg); }
 .chart-table .table-scroll { overflow-x: auto; margin-top: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); font-size: var(--text-sm); color: var(--text-muted); }
 
 /* The classic tables chart.html draws: the family's table look. Only the
    chart's, in :where() so the weights stay as they were: the Timeline's

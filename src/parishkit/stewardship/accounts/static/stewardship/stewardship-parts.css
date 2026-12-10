@@ -4,8 +4,8 @@
  * Classic and converted pages include the same partials (the Family hub's
  * section components, the row dialogs, link cards, the binary choice, the
  * toggletip, the export row, the About panel, the filter templates, the
- * table's navigator, sort headings and selection bar, stat tiles, the
- * inactivity dialog, the tabs), so their markup keeps its classic classes
+ * table's navigator, sort headings and selection bar, stat tiles, charts,
+ * the inactivity dialog, the tabs), so their markup keeps its classic classes
  * and plain elements. On a classic page ui-v1.css draws them. A converted
  * page loads no ui-v1.css, so this sheet draws them from family tokens
  * instead, matching the family's components: plain controls as .input and
@@ -389,16 +389,33 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .live-running > .spinner { align-self: center; }
 .live-running .help { flex-basis: 100%; margin: 0; }
 
-/* ---- Disclosures: About this page and Show unchanged --------------------- */
+/* ---- Disclosures: About this page, Show unchanged, a chart's Exact values */
 
 details.about-page { margin: 0 0 var(--s4); }
-details.about-page > summary, details.hub-unchanged > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.about-page, details.hub-unchanged) > summary::-webkit-details-marker { display: none; }
-:is(details.about-page, details.hub-unchanged) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.about-page, details.hub-unchanged)[open] > summary::before { transform: rotate(45deg); }
+details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+:is(details.about-page, details.hub-unchanged, details.chart-table) > summary::-webkit-details-marker { display: none; }
+:is(details.about-page, details.hub-unchanged, details.chart-table) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.about-page, details.hub-unchanged, details.chart-table)[open] > summary::before { transform: rotate(45deg); }
 .about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
 .about-page-body > :last-child { margin-bottom: 0; }
 details.hub-unchanged { margin: var(--s3) 0; }
+
+/* ---- Charts (components/chart.html; chart-v1.css draws the figure) ------ */
+
+/* The Reports pages and Mail's report copies draw charts. chart-v1.css
+   colours a chart's summary, its notes and the tooltip with the classic
+   tokens, which a converted page does not declare, and it loads after
+   this sheet (chart-scripts.html, in the page's head block), so these
+   rules name the page column (.page) or body to outrank it. A chart that
+   cannot be drawn shows its summary, which the family hides with
+   !important while the chart draws its values. Exact values opens as the
+   disclosures above do. */
+.page .chart-summary { color: var(--text-muted); font-size: var(--text-sm); }
+.page .chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
+details.chart-table { margin-top: var(--s3); }
+.page .chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); color: var(--text-muted); font-size: var(--text-sm); }
+body #vg-tooltip-element { border-color: var(--border); background-color: var(--surface); color: var(--text); font-family: var(--font); }
+body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 
 /* ---- Tabs (components/tabs.html; ui-conventions "Tabs") ------------------ */
 

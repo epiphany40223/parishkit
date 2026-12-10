@@ -112,7 +112,6 @@ NARROWER_OVERRIDES = {
 # A copy kept on purpose, for good, has a reason that starts "keep:" and
 # says why instead.
 REASON = re.compile(r"(?:step [2-7]|keep): \S")
-CHART = "step 2: the chart partial, again in Mail's report copies"
 CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 CONTROL_ROW = "step 2: Compare on day's row is parts' .table-nav-controls form"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
@@ -216,18 +215,6 @@ PAGE_SHEET_REPEATS = {
         ".panel-body > p:not(.help)": SPACING,
         "[data-in-place-region] > * + *": SPACING,
     },
-    ("stewardship-mail.css", "stewardship-reports.css"): {
-        "#vg-tooltip-element": CHART,
-        "#vg-tooltip-element table tr .key": CHART,
-        ".chart-notes": CHART,
-        ".chart-summary": CHART,
-        ".chart-table": CHART,
-        ".chart-table > summary": CHART,
-        ".chart-table > summary::-webkit-details-marker": CHART,
-        ".chart-table > summary::before": CHART,
-        ".chart-table[open] > summary::before": CHART,
-        ".chart[data-chart-state=failed] .chart-summary.visually-hidden": CHART,
-    },
     ("stewardship-mail.css", "stewardship-schedules.css"): {
         ".choice-pair > .choice-pair-options": FIELDS,
         ".choice-pair > legend": FIELDS,
@@ -270,8 +257,6 @@ DECLARATION_COPIES = {
         ".mail-page details:is([data-keep-open], .copy-email) > summary::before": (
             CHEVRON
         ),
-        ".report-copy details.chart-table > summary": CHEVRON,
-        ".report-copy details.chart-table > summary::before": CHEVRON,
     },
     "stewardship-options.css": {
         ".options-save > p:first-child": FOOTER,
@@ -282,7 +267,7 @@ DECLARATION_COPIES = {
     "stewardship-reports.css": {
         ".compare-day-row": CONTROL_ROW,
         ".contact-details > details > summary::before": CHEVRON,
-        ":is(details.chart-table, details.comparison-notes) > summary::before": CHEVRON,
+        "details.comparison-notes > summary::before": CHEVRON,
         "details.filter-panel > summary::before": CHEVRON,
     },
     "stewardship-review.css": {
