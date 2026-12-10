@@ -225,15 +225,6 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 
 /* ==== The Reports pages ==================================================== */
 
-/* A notice's icon stays beside its words at 320 px (the approved family
-   notice, ParishKit UI conventions "Family components"): the family's
-   flex-wrap leaves the icon alone on a line once a classic scrollbar's
-   room is reserved. The page-wide notices have their own rule
-   (stewardship-admin.css); no Reports notice has an action. A local copy
-   until the shared notice in parishkit.css takes the grid (#2643); this
-   rule then goes. */
-.page .notice:not(.page-notice):has(> .icon) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); }
-
 /* Each figure region's parts, evenly spaced. The figures status is a live
    region with nothing shown until newer figures are being prepared (its
    follow-up link stays hidden), so it adds no room then. */
