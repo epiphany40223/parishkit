@@ -473,7 +473,9 @@ def test_an_end_button_looks_unavailable_not_busy(
 ):
     """At the first and last months the button there is greyed with the
     not-allowed pointer, never the busy (progress) one, and hovering it
-    changes nothing; the other button keeps the ordinary pointer (#1656)."""
+    changes nothing; the other button keeps the ordinary pointer (#1656).
+    On the converted page (#2772) the grey is the family's unavailable
+    fill, at full opacity."""
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + CALENDAR)
@@ -485,7 +487,8 @@ def test_an_end_button_looks_unavailable_not_busy(
             following.click()
             assert month_shown(page) == "November 2054"
         before = unavailable_look(end)
-        assert before[:2] == ["not-allowed", "0.55"]
+        assert before[:2] == ["not-allowed", "1"]
+        assert before[2] != unavailable_look(other)[2]
         end.hover(force=True)
         # Past the buttons' colour transition: hovering changed nothing.
         page.wait_for_timeout(300)
@@ -633,9 +636,10 @@ def test_the_aria_disabled_exclusion_leaves_class_hovers_alone(page, component_o
     """The shared hover rule skips aria-disabled buttons with :where(), so
     it stays as weak as it was before (#1656): the per-class hover looks
     below still beat it, drawn in the classic tokens as the bridge sets
-    them (#2662)."""
+    them (#2662). The probe stands on a classic page (the ParishSoft refresh
+    schedule editor), since the calendar is converted (#2772)."""
     page.emulate_media(color_scheme="light")
-    page.goto(component_origin + CALENDAR)
+    page.goto(component_origin + "/refresh-schedule")
     # Delete: dark red, not the shared accent hover.
     assert hover_look(
         page, '<button type="button" class="button-danger">Delete</button>'

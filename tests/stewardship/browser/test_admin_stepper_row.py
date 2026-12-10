@@ -64,8 +64,13 @@ NARROW = 768
 
 # One script turn reads the row and its slotted controls, so a scroll or a
 # late layout between separate reads cannot skew the comparison.
+# Slots are measured from the row's content box: a converted page's row
+# (stewardship-stepper.css, #2772) has a divider and room above its slots.
 MEASURE = """(row) => {
     const frame = row.getBoundingClientRect();
+    const own = getComputedStyle(row);
+    const inside = frame.top + parseFloat(own.borderTopWidth)
+        + parseFloat(own.paddingTop);
     const slots = {};
     for (const node of row.querySelectorAll(":scope > [data-nav-slot]")) {
         const box = node.getBoundingClientRect();
@@ -73,7 +78,7 @@ MEASURE = """(row) => {
         const style = getComputedStyle(button);
         slots[node.dataset.navSlot] = {
             left: box.left - frame.left, right: frame.right - box.right,
-            top: box.top - frame.top, bottom: box.bottom - frame.top,
+            top: box.top - inside, bottom: box.bottom - inside,
             center: box.left + box.width / 2 - (frame.left + frame.width / 2),
             width: box.width,
             height: button.getBoundingClientRect().height,

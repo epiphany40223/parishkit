@@ -123,6 +123,11 @@ CONVERTED_GROUPS = {
     "campaign": (
         "campaign-settings.html",
         "campaign-create.html",
+        # Part 2, Dates and mail schedules (#2772).
+        "schedule-settings.html",
+        "schedule-entry.html",
+        "schedule-reconcile.html",
+        "schedule-calendar.html",
     ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
