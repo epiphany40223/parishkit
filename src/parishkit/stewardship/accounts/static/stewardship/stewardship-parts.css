@@ -32,6 +32,20 @@
 /* The About panel and the page's first part follow the heading's room. */
 .page > .page-header + * { margin-top: 0; }
 
+/* ---- A multi-step flow's step indicator (admin-flow-steps.html) ---------- */
+
+/* Make changes, Review, Apply: a numbered row under the page-wide notices,
+   orientation only (never links). Text states each step's status; the
+   filled or outlined number only repeats it. Only the classic sheet drew
+   it, so on a converted page it was a bare numbered list (#2971). The
+   rings are 2 px, as the classic sheet's: 1.5 px draws unevenly. */
+.flow-steps { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: 0 0 var(--s3); padding: 0; list-style: none; color: var(--text-muted); font-size: var(--text-sm); }
+.flow-step { display: inline-flex; align-items: center; gap: var(--s2); }
+.flow-step-number { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border: 2px solid currentColor; border-radius: 50%; font-size: var(--text-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
+.flow-step-done .flow-step-number { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
+.flow-step-current { color: var(--text); font-weight: 600; }
+.flow-step-current .flow-step-number { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+
 /* ---- Plain form controls a partial draws (family .label, .input, .select) */
 
 .page :where(label:not(.label, :has(> input[type=checkbox], > input[type=radio])), legend) {
@@ -338,6 +352,10 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .notice-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
 .notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
 .notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
+/* Its items a little apart, so the error summary's links to the fields
+   are 24 px apart, one to a line (UI-A-004), as in a refusal listing two
+   fields (#2971). */
+.notice-error > ul > li + li { margin-top: var(--s1); }
 .page > .notice-error { margin-bottom: var(--s4); }
 /* A classic notice a partial or ui-v1.js draws without the family's icon
    and body (the delivery holds notice, a signed-out refusal, a review's
