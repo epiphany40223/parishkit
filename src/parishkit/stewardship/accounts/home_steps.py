@@ -1,4 +1,4 @@
-"""Home's Next steps list (ADM-12.21, NAV-18).
+"""Home's Next steps list (ADM-12.21, NAV-18) and Getting started card (#2757).
 
 Home is a starting point (admin-portal spec, "Home page"): below its
 overview it lists a few link cards chosen by the current campaign's state.
@@ -9,11 +9,16 @@ is offered exactly when its menu entry is, greys out with the menu's own
 reason when the entry does, and is left out when the menu has no such entry.
 Nothing here runs a query: the menu (with its open counts and the
 outgoing-mail warning count) is the chrome's.
+
+The Getting started card (``getting_started``) is not a menu entry: it
+links the help centre by its URL name, which every role may open, so the
+link needs no menu state. When the help centre's menu entry lands (#2614),
+the card can take its link from there instead.
 """
 
 from typing import NamedTuple
 
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.pipeline import Stage
@@ -298,3 +303,66 @@ def home(context):
         mail_unknown=chrome.get("delivery_unknown"),
         setup_next=dashboard.get("setup_next"),
     )
+
+
+# The campaign year's three parts, as the help centre's getting-started guide
+# names them (stewardship/ui spec, "Help"), each with what is done in it, and
+# which part each campaign state is in. Any other state (a purge) is in no
+# certain part.
+PHASES = (
+    (
+        "before",
+        _("Before the campaign"),
+        _(
+            "Choose what the campaign asks, write its pages and emails, plan "
+            "its dates and mail, try it in Testing mode, then go live."
+        ),
+    ),
+    (
+        "during",
+        _("During the campaign"),
+        _("Watch the mail go out, follow the responses and do the review work."),
+    ),
+    (
+        "after",
+        _("After the campaign"),
+        _("Finish the review work, send the reports and get ready for next year."),
+    ),
+)
+_PHASE_OF = {
+    "draft": "before",
+    "scheduled": "before",
+    "active": "during",
+    "closed": "after",
+    "archived": "after",
+}
+
+
+class GettingStarted(NamedTuple):
+    """Home's Getting started card (#2757): the year's parts and the guide.
+
+    ``phases`` are (key, title, summary) rows in order, ``current`` the key of the
+    part the current campaign is in (None with no campaign, or none
+    certain), and ``guide`` the help centre's address, or None while this
+    build has no help centre.
+    """
+
+    phases: tuple
+    current: str | None
+    guide: str | None
+
+
+def getting_started(campaign):
+    """The Getting started card for ``campaign`` (the current one, or None).
+
+    No query: the part comes from the campaign's state. The guide's link is
+    the help centre (``admin:help``, #2614), looked up by name so the card
+    links it by itself once the help centre is in the build, and draws no
+    link before.
+    """
+    try:
+        guide = reverse("admin:help")
+    except NoReverseMatch:
+        guide = None
+    current = _PHASE_OF.get(campaign.state) if campaign is not None else None
+    return GettingStarted(PHASES, current, guide)

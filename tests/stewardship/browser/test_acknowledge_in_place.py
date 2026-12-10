@@ -58,6 +58,42 @@ def test_security_events_acknowledge_in_place(page, component_origin):
     assert len(posts) == 3
 
 
+# The notice's own background and the family's danger tokens, read from a
+# probe so the tokens stay the one source of the colours.
+NOTICE_LOOK = """(note) => {
+    const probe = document.createElement('span');
+    document.body.append(probe);
+    const token = (name) => {
+        probe.style.backgroundColor = `var(${name})`;
+        return getComputedStyle(probe).backgroundColor;
+    };
+    const style = getComputedStyle(note);
+    const result = {background: style.backgroundColor, soft: token('--danger-soft')};
+    probe.style.backgroundColor = '';
+    probe.style.color = 'var(--danger-border)';
+    result.border = style.borderTopColor;
+    result.dangerBorder = getComputedStyle(probe).color;
+    probe.remove();
+    return result;
+}"""
+
+
+def test_unreachable_acknowledge_on_home_is_a_danger_notice(page, component_origin):
+    """When the server cannot be reached, ui-v1.js puts its error notice in
+    the form; on the converted Home it is the family's danger notice, not a
+    neutral one (#2757)."""
+    page.set_viewport_size(VIEWPORT)
+    page.goto(component_origin + HOME)
+    page.route("**/acknowledge*", lambda route: route.abort())
+    panel = page.get_by_role("region", name=PANEL)
+    panel.get_by_role("button", name="Acknowledge").first.click()
+    note = page.locator("#security-events [data-in-place-error]").first
+    visible(note)
+    found = note.evaluate(NOTICE_LOOK)
+    assert found["background"] == found["soft"], found
+    assert found["border"] == found["dangerBorder"], found
+
+
 @pytest.mark.parametrize("path", [BANNER, BANNER_TILED], ids=["untiled", "tiled"])
 def test_critical_banner_acknowledges_in_place(page, component_origin, path):
     """The banner's Acknowledge posts once and, although the server answers
