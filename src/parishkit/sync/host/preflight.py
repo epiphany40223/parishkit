@@ -29,6 +29,9 @@ against the fake host's getent and systemctl.
 - **Ports 80 and 443** (``ports``, B-19): free, or held while Sync's
   own Caddy is active; read from the kernel's tables of TCP sockets,
   which the host gives as they are and ``listening`` reads strictly.
+- **Swap** (``swaps``, B-21): the swap in use, from the kernel's
+  table of it, read as strictly; what the disk check (task 7.1d2b)
+  counts its swapfile by. No flow calls it yet.
 
 getent's and systemctl's answers are read as Podman's are (R-REF-10):
 "absent" only by the documented status (``getent``: 2, no such key;
@@ -103,6 +106,20 @@ LOCAL = {
 }
 STATE = re.compile(r"[0-9A-F]{2}")
 LISTEN = "0A"
+# The kernel's table of the swap in use (proc_swaps(5)): the most of
+# it that is read (a line is some 60 bytes); what parts the words of a
+# line, spaces or tabs alone; its heading; and a line of it: a name
+# (any bytes but those the kernel writes escaped, a space as ``\040``),
+# the kind, the size and how much is used, in KiB, and the priority,
+# which may be negative.
+SWAPS_LIMIT = 64 * 1024
+SWAPS_PARTED = rb"[ \t]+"
+SWAPS_HEADING = re.compile(
+    SWAPS_PARTED.join(rb"Filename Type Size Used Priority".split())
+)
+SWAP_NAME = rb"([^ \t\n]+)"
+SWAP_FIGURES = rb"(partition|file) ([0-9]{1,18}) ([0-9]{1,18}) (-?[0-9]{1,9})"
+SWAP = re.compile(SWAPS_PARTED.join((SWAP_NAME, *SWAP_FIGURES.split())))
 
 
 class Refused(Exception):
@@ -653,3 +670,56 @@ def ports(look, sockets):
             "Nothing was changed. Stop and disable what listens there (sudo "
             "ss -ltnp names it), then run the installer again."
         )
+
+
+def swaps(read):
+    """The swap in use, from the kernel's table of it (``read`` is the
+    host's, ``Host.swaps``): a tuple with, for each, its name (bytes,
+    as the kernel wrote it: never to be shown), its kind
+    (``partition`` or ``file``), its size and how much of it is used,
+    in bytes, and its priority; or None when the host has no such
+    table, so nobody can tell. A host with ``/proc`` and swap support
+    (every Ubuntu kernel) always has it, so a caller takes None for
+    the careful side (no swap: the disk check counts its swapfile),
+    not for a refusal.
+
+    The table (proc_swaps(5)) is read strictly, and a table that cannot
+    be is refused (``Refused``), naming a line by its number and never
+    its text: one past ``SWAPS_LIMIT``; one that does not end with a
+    line's end, which may be cut short; a first line that is not
+    exactly the kernel's heading, its words parted by spaces or tabs
+    alone; and any other line not exactly of the kernel's form
+    (``SWAP``), a blank one too. A line passed over could be swap
+    this cannot see.
+    """
+    try:
+        data = read(SWAPS_LIMIT)
+        if data is None:
+            return None
+        if len(data) > SWAPS_LIMIT:
+            raise ValueError(f"it holds more than {SWAPS_LIMIT // 1024} KiB")
+        # What follows the last line's end is the empty rest.
+        *lines, rest = data.split(b"\n")
+        if rest:
+            raise ValueError(f"line {len(lines) + 1} does not end")
+        if not lines or not SWAPS_HEADING.fullmatch(lines[0]):
+            raise ValueError("line 1 is not the kernel's heading")
+        found = []
+        for at, line in enumerate(lines[1:], 2):
+            entry = SWAP.fullmatch(line)
+            if entry is None:
+                raise ValueError(f"line {at} is not a swap's")
+            name, kind, size, used, priority = entry.groups()
+            found.append(
+                (name, kind.decode(), int(size) * 1024, int(used) * 1024, int(priority))
+            )
+        return tuple(found)
+    except (OSError, ValueError) as error:
+        why = error
+        if isinstance(error, OSError):
+            # Never the error's own text, which may name anything.
+            why = error.strerror or "it cannot be read"
+        raise Refused(
+            "Could not tell whether this host has swap from the kernel's table "
+            f"of it: {why}. Nothing was changed."
+        ) from None

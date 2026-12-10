@@ -5,7 +5,8 @@ by ``preflight.listening`` as the installer's port check reads them
 (B-19): sockets the test itself listens on, in the container's own
 network namespace, as root (ports 80 and 443 need it). Nothing here
 starts a program; ``systemctl is-active`` needs a running systemd, and
-is task 8.1's to prove.
+is task 8.1's to prove. And ``Host.swaps`` against the kernel's real
+table of the swap in use, read by ``preflight.swaps`` (task 7.1d2a).
 """
 
 from ..tiers import require
@@ -129,3 +130,33 @@ def test_ipv6_listeners_are_read_whatever_this_kernel_and_its_lo_give():
         table = real.Host().sockets("tcp6", FOUR_MIB)
         assert b" 00000000000000000000000001000000:01BB " in table
     assert 443 not in listening("tcp6")
+
+
+def names(table):
+    """The first word of each line of a table."""
+    return [line.split()[0] for line in table.splitlines()]
+
+
+def test_the_kernels_table_of_swap_is_read_whole_strictly_and_bounded():
+    # Whatever swap the container shows (Docker shows its machine's),
+    # so no particular one is asserted; what is used changes between
+    # two reads, so the names are compared, not the whole table.
+    with open("/proc/swaps", "rb") as table:
+        independent = table.read()
+    host = real.Host()
+    found = host.swaps(65536)
+    assert names(found) == names(independent)
+    heading = (b"Filename", b"Type", b"Size", b"Used", b"Priority")
+    assert tuple(found.split(b"\n")[0].split()) == heading
+    read = preflight.swaps(host.swaps)
+    assert [entry[0] for entry in read] == names(found)[1:]
+    for _, kind, size, used, _ in read:
+        assert kind in ("partition", "file") and 0 <= used <= size
+    # At most the limit and one byte more, so "too large" can be told.
+    assert host.swaps(10) == found[:11] and host.swaps(0) == found[:1] == b"F"
+
+
+def test_a_host_without_the_table_of_swap_cannot_tell(monkeypatch):
+    monkeypatch.setattr(real, "SWAPS", "/proc/swaps-of-no-kernel")
+    assert real.Host().swaps(65536) is None
+    assert preflight.swaps(real.Host().swaps) is None

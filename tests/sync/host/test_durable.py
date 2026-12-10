@@ -10,6 +10,7 @@ import array
 import errno
 import io
 import os
+import stat
 from pathlib import PurePosixPath
 
 import pytest
@@ -1115,6 +1116,7 @@ def test_a_call_through_a_descriptor_takes_one_plain_name(name):
         lambda: disk.open_read_at(fd, name),
         lambda: disk.unlink_at(fd, name),
         lambda: disk.remove_dir_at(fd, name),
+        lambda: disk.stat_at(fd, name),
         lambda: disk.link_new(fd, fd, ["x", name]),
     ):
         with pytest.raises(ValueError, match="is not a name in a directory"):
@@ -1361,3 +1363,36 @@ def test_a_new_name_that_cannot_be_looked_at_counts_as_another_file():
         disk.link_new(fd, at, ["a"])
     assert raised.value.removed
     assert fs.names(TRUSTED) == ["copy"]
+
+
+def test_a_name_in_an_open_directory_is_described_as_itself_no_link_followed():
+    fs, disk, at, fd = held_copy(b"whole")
+    fs.plant_link(TRUSTED / "link", TRUSTED / "copy")
+    found = disk.stat_at(at, "copy")
+    assert stat.S_ISREG(found.st_mode) and found.st_size == 5
+    assert found.st_ino == disk.fstat(fd).st_ino
+    assert stat.S_ISLNK(disk.stat_at(at, "link").st_mode)
+    with pytest.raises(FileNotFoundError):
+        disk.stat_at(at, "gone")
+    assert fs.operations[-1] == ("fs_stat_at", at, "gone")
+
+
+def test_free_space_is_what_others_than_root_may_use_on_the_descriptors_filesystem():
+    fs, disk = trusted()
+    fs.plant_dir("/srv/other")
+    assert fs.mount(TRUSTED, 12288) == 1
+    fd = disk.open_trusted(TRUSTED)
+    before = len(fs.operations)
+    # 3 blocks of 4096 bytes: not the 25,603 that count root's reserve
+    # (f_bfree), and not in units of the preferred read (f_bsize, 65536).
+    assert disk.free(fd) == (1, 12288)
+    assert fs.operations[before:] == [("fs_fstat", fd), ("fs_statvfs", fd)]
+    # Another directory's descriptor, another filesystem: the root's.
+    other = disk.open_trusted(PurePosixPath("/srv/other"))
+    assert disk.free(other) == (0, 107374182400)
+    assert fs.mount("/srv/other", 5, block=1) == 2
+    assert disk.free(other) == (2, 5) and disk.free(fd) == (1, 12288)
+    # What cannot be read raises as the system raises it.
+    fs.failures[len(fs.operations) + 1] = OSError(errno.EIO, "I/O error")
+    with pytest.raises(OSError, match="I/O error"):
+        disk.free(fd)

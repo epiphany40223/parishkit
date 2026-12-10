@@ -64,6 +64,9 @@ ANSWER = os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
 # The kernel's tables of TCP sockets, one a family (proc_pid_net(5)):
 # what the installer's port check reads (``Host.sockets``, B-19).
 SOCKETS = {"tcp": "/proc/net/tcp", "tcp6": "/proc/net/tcp6"}
+# The kernel's table of the swap in use (proc_swaps(5)): what the
+# installer's disk check reads (``Host.swaps``, B-21).
+SWAPS = "/proc/swaps"
 
 
 class Disk(Filesystem):
@@ -377,6 +380,9 @@ class Disk(Filesystem):
     def fs_stat_at(self, at, name):
         return os.stat(name, dir_fd=at, follow_symlinks=False)
 
+    def fs_statvfs(self, fd):
+        return os.fstatvfs(fd)
+
     def fs_unlink_at(self, at, name):
         os.unlink(name, dir_fd=at)
 
@@ -458,19 +464,14 @@ class Host(Disk):
         such table (no IPv6). At most ``limit`` bytes and one more are
         read, so a caller can tell a table past its limit without
         holding all of it."""
-        try:
-            fd = os.open(SOCKETS[family], READ)
-        except FileNotFoundError:
-            return None
-        try:
-            # The kernel gives a table a piece a read; nothing ends it early.
-            chunks, left = [], limit + 1
-            while left > 0 and (chunk := os.read(fd, min(left, 1 << 16))):
-                chunks.append(chunk)
-                left -= len(chunk)
-            return b"".join(chunks)
-        finally:
-            os.close(fd)
+        return _table(SOCKETS[family], limit)
+
+    def swaps(self, limit):
+        """The kernel's table of the swap in use (``SWAPS``), as bytes,
+        bounded as ``sockets`` is; None if there is no such file, which
+        a host with ``/proc`` and swap support (every Ubuntu kernel)
+        always has, so a caller cannot tell."""
+        return _table(SWAPS, limit)
 
     def answer(self, what, prompt, limit=PROMPT_LIMIT):
         """Ask at the tool's terminal, standard input's (B-14), and wait
@@ -494,6 +495,24 @@ class Host(Disk):
         ``stop`` (the supervisor's ``check``) between a bounded copy's
         chunks."""
         return Durable(self, self.token, self.clock, stop)
+
+
+def _table(path, limit):
+    """One of the kernel's tables under ``/proc``, as bytes, or None if
+    there is no such file: at most ``limit`` bytes and one more."""
+    try:
+        fd = os.open(path, READ)
+    except FileNotFoundError:
+        return None
+    try:
+        # The kernel gives a table a piece a read; nothing ends it early.
+        chunks, left = [], limit + 1
+        while left > 0 and (chunk := os.read(fd, min(left, 1 << 16))):
+            chunks.append(chunk)
+            left -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
 
 
 def terminal_input(what):

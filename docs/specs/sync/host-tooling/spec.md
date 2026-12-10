@@ -184,7 +184,7 @@ structural tests enforce.
 | `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing |
 | `supervise` | what to start, signal, wait for and reap, and when; the one reading of a program's answer (its status, and what its end said); the bounded answer at the terminal: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
 | `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
-| `durable` | atomic writes, barriers, publishing: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
+| `durable` | atomic writes, barriers, publishing, and the space left on a filesystem: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
 | `locks` | the deployment, intent and host-command locks, and the lock holder |
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
@@ -194,7 +194,7 @@ structural tests enforce.
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
-| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account, ports 80 and 443 (see [The installer](#the-installer)) |
+| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account, ports 80 and 443, and the strict reading of the swap in use (see [The installer](#the-installer)) |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool |
@@ -513,8 +513,9 @@ create a file exclusively in a directory, read-write (`fs_create_at`,
 where `O_TMPFILE` cannot be used), read an open file at an offset
 (`pread`, `fs_pread`), `link` an open file itself to a new name in a
 directory (`fs_link_open`), `lstat` a name in a directory
-(`fs_stat_at`), `unlink` and `rmdir` a name in a directory, and list a
-directory through its descriptor. Owner and mode are set inside the
+(`fs_stat_at`), `unlink` and `rmdir` a name in a directory, list a
+directory through its descriptor, and read the figures of the
+filesystem a descriptor is on (`fstatvfs`, `fs_statvfs`). Owner and mode are set inside the
 primitives that create a file or directory, before anything else can
 use it, so there is no separate `chown` or `chmod`, and no file is ever
 given to another owner after it is made: the backup copy the image's
@@ -1241,6 +1242,37 @@ log's directory, and the log only appended to); the words said.
   outside the host; on a real install the
   administrator then meets another service, or none, at the setup URL
   in a browser.
+- **What the disk check reads** (B-21; task 7.1d2a builds it, and no
+  flow calls it before the check itself, task 7.1d2b). Free space is
+  read through the descriptor the trusted walk gave, never a path that
+  could be changed after the walk (`Durable.free`, over `fstatvfs`):
+  the bytes a writer without root's reserve may use (`f_bavail` blocks
+  of `f_frsize` bytes, what `df` shows as available), with the
+  descriptor's device (`st_dev`), so that what is to be written can be
+  added up for each filesystem. It is a reading, not a reservation. A
+  name in a walked-to directory is looked at with no link followed
+  (`Durable.stat_at`). The swap in
+  use is read from the kernel's table of it, `/proc/swaps`
+  (`Host.swaps`, bounded to 64 KiB; `preflight.swaps`), strictly: its
+  first line must be exactly the kernel's heading (`Filename`, `Type`,
+  `Size`, `Used`, `Priority`, parted by spaces or tabs alone), it must
+  end with a line's end, and every other line must be a name,
+  `partition` or `file`, a size and what is used as decimals, and a
+  priority, a decimal that may be negative (the kernel writes a space,
+  a tab, a line's end or a backslash in a name escaped, a space as
+  `\040`, so a line has exactly five fields; a name is otherwise any
+  bytes, kept as they are and never shown). Any other line, a blank
+  one too, refuses, naming the line's number and never its text, as
+  does a table past the bound or one that cannot be read. A host with
+  `/proc` and swap support (every Ubuntu kernel) always has the table,
+  so a missing one is not "no swap" but "cannot tell", which the reader
+  reports apart; the check then counts its swapfile, the careful side.
+  What is left errs the unsafe way: directories that share space
+  under different device numbers (btrfs subvolumes, ZFS datasets or
+  LVM thin volumes of one pool, each of which can report the pool's
+  free space) are each counted with the whole pool's free space, so
+  the check may pass when space is short. Ubuntu's default install is ext4, which has no
+  such case.
 
 A lookup that will not end after KILL, or cannot be watched, ends the
 run in the supervisor's words (R-PROC-19). While the run has only
@@ -1266,7 +1298,9 @@ listings of every account and group by `getent passwd` and
 inactive or unknown, with no output either way (task 7.1d); the form
 of `/proc/net/tcp` and `/proc/net/tcp6` (the heading, capitals, `0A`
 for a listener), and that a real host's `lo` has `::1`, so that a
-listener there is in `tcp6`; and
+listener there is in `tcp6`; the form of `/proc/swaps` with a swapfile
+on, and that ext4 keeps blocks for root (`f_bavail` under `f_bfree`),
+read on a second real filesystem too (task 7.1d2a); and
 `systemctl list-jobs --no-legend --no-pager`'s output, one line a job
 as `JOB UNIT TYPE STATE` with status 0, and with no job either
 nothing at all (what systemd 255's source does with `--no-legend`,
@@ -1279,7 +1313,13 @@ own, the reopen of a pty through `/proc/self/fd/0` without blocking,
 the answer in a pty, and a hung-up pty's read; its container may have
 no `::1` on `lo` (started without a network), so that node asserts
 whichever it finds,
-`::1` listed or the bind refused. systemctl needs a running systemd.
+`::1` listed or the bind refused. For task 7.1d2a it proves `fstatvfs`
+through a descriptor on `/` and on `/dev/shm`, the tmpfs a container
+has, where 8 MiB written is 8 MiB less free (the node requires
+`/dev/shm` to be a filesystem of its own with a size, Docker's
+default, and fails otherwise, so the proof cannot be lost unseen), and
+the real `/proc/swaps` read whole, strictly and bounded, whatever swap
+the container shows. systemctl needs a running systemd.
 
 Holder mode is reachable by anyone who may run the installer, as root,
 and checks what the host command's does, before it starts anything,

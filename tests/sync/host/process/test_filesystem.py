@@ -8,7 +8,9 @@ log end to end: made root's alone in a directory of its own in a
 directory not root's alone, nothing on its way ever re-owned or
 re-moded (a directory swapped in after the make is refused, an existing
 log not root's alone left as it is). It changes owners, so it runs as
-root, as its CI job's container does.
+root, as its CI job's container does. And free space (task 7.1d2a):
+``fstatvfs`` through a descriptor, on ``/`` and on ``/dev/shm``, the
+second filesystem every container has.
 """
 
 from ..tiers import require
@@ -441,3 +443,71 @@ def test_a_var_its_group_may_change_is_refused(var_log):
     assert refused.errno == durable.NOT_ITS_OWN
     assert f"{var} is writable by others than root (mode 0775)" in str(refused)
     assert os.listdir(var_log.parent.parent) == []
+
+
+# Free space (B-21): the real fstatvfs, through a descriptor.
+
+SHM = "/dev/shm"  # noqa: S108
+ONE_MIB = 1048576
+EIGHT_MIB = 8388608
+
+
+class Sampling(Disk):
+    """The real adapter, keeping the figures ``fs_statvfs`` last gave."""
+
+    def fs_statvfs(self, fd):
+        self.gave = super().fs_statvfs(fd)
+        return self.gave
+
+
+def free(path, gave=False):
+    """``Durable.free`` of the directory ``path``, opened by path here:
+    its filesystem's device and the bytes free on it; with ``gave``,
+    the very figures the adapter gave for that reading too."""
+    disk = Sampling()
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        found = durable.Durable(disk, None, None).free(fd)
+        assert found[0] == os.fstat(fd).st_dev
+    finally:
+        os.close(fd)
+    return (*found, disk.gave) if gave else found
+
+
+def test_free_space_is_the_filesystems_own_figure_for_others_than_root(trusted):
+    # Against the one sample the adapter itself took, so nothing that
+    # writes meanwhile matters. Where the root's filesystem keeps blocks
+    # for root (ext4 does), f_bfree would be out of them.
+    device, found, gave = free("/", gave=True)
+    assert found == gave.f_bavail * gave.f_frsize and gave.f_blocks > 0
+    assert device == os.stat("/").st_dev
+    # A directory of the same filesystem is on the same device.
+    assert free(trusted)[0] == device
+
+
+def test_free_space_is_the_descriptors_filesystems_on_a_second_one():
+    # /dev/shm is the tmpfs Docker gives every container, the one
+    # second filesystem this node can count on (it cannot mount one):
+    # private to the container and 64 MiB by default, as in the tier P
+    # recipe and CI's job. The node requires that form and fails
+    # otherwise, so a change to the job's options (the host's /dev/shm
+    # shared, or one of no size, which counts no blocks) cannot drop
+    # the proof below unseen. Task 8.1 checks free space on a second
+    # real filesystem of a real host (#2225).
+    root, (device, before, gave) = os.stat("/").st_dev, free(SHM, gave=True)
+    assert device == os.stat(SHM).st_dev != root == free("/")[0], (
+        "/dev/shm must be a filesystem of its own"
+    )
+    assert gave.f_blocks > 0, "/dev/shm must be a tmpfs with a size"
+    assert before == gave.f_bavail * gave.f_frsize >= 2 * EIGHT_MIB
+    fd = os.open(SHM, os.O_TMPFILE | os.O_WRONLY | os.O_CLOEXEC, 0o600)
+    try:
+        # 8 MiB with no name, gone at the close: that much less is free
+        # there, in bytes, give or take what else may write there.
+        left = memoryview(bytes(EIGHT_MIB))
+        while left:
+            left = left[os.write(fd, left) :]
+        assert EIGHT_MIB <= before - free(SHM)[1] < EIGHT_MIB + ONE_MIB
+    finally:
+        os.close(fd)
+    assert abs(free(SHM)[1] - before) < ONE_MIB
