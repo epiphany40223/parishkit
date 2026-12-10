@@ -65,7 +65,8 @@ output per group:
 | Test fixtures (`tests/stewardship/fixtures/`) | as other paths, `compose` kept |
 | Browser tests (`tests/stewardship/browser/`) | `browser`, `operational` |
 | Database tests (`tests/stewardship/database/`) | `postgresql`, `operational` |
-| `tools/`, `scripts/`, `tests/test_*.py` | `operational` |
+| `tests/test_*.py` the database or browser tests can load (see below) | `operational` and that group |
+| `tools/`, `scripts/`, other `tests/test_*.py` | `operational` |
 | Shared UI component checks (`tests/shared_ui/`) no database test reaches (see below) | all but `postgresql` |
 | `ci.yml` changed only in Sync's jobs (see below) | all but `postgresql` |
 | CI, deployment and test infrastructure (see below) | all |
@@ -100,12 +101,12 @@ observe ([#2975](https://github.com/epiphany40223/parishkit/issues/2975)):
   `needs` a Sync job, a new file, a failed `git show` or an unparsable version
   keeps every group.
 - `tests/shared_ui/` (the shared UI component checks), unless the database
-  tests reach the directory: the static import closure of every module under
-  `tests/stewardship/database/` and the conftests above it (`tests.…` names,
-  relative imports and bare names such as `shared_ui.toggletip` that pytest
-  resolves from `tests/`) must contain no module that names `shared_ui`. A
-  parse failure keeps the group. The check covers the whole directory, since
-  its helpers read each other and their sibling pages.
+  tests reach the directory: the database tests' closure (`database_modules`,
+  described below; it follows bare names such as `shared_ui.toggletip` that
+  pytest resolves from `tests/`) must contain no module that names
+  `shared_ui`. An unknown closure or an unreadable file keeps the group. The
+  check covers the whole directory, since its helpers read each other and
+  their sibling pages.
 
 A mixed change runs the union. Compose-core builds the image, smokes it, runs
 the few tests that need the image (`test_compose.IMAGE_TESTS`) and then its
@@ -143,6 +144,43 @@ imports. The closure is computed from the checkout, so it cannot drift. It
 covers most application modules, because the browser tests import forms,
 views and helpers directly. A parse failure or a deleted module runs the
 engines.
+
+Test code also imports other test code by bare names, because pytest's
+default "prepend" import mode puts `tests/` on `sys.path` (every test module
+and conftest under it has `tests/` as its first directory without an
+`__init__.py`): `from test_parishsoft_source import family` loads
+`tests/test_parishsoft_source.py`, and `import shared_ui.toggletip` loads
+`tests/shared_ui/toggletip.py`. Every closure here (browser reach, the
+compose-core host tests' modules, the database tests' closure below) and the
+selector's import graph resolve those names the way pytest does
+(`quality_paths.pytest_path`, [#2981](https://github.com/epiphany40223/parishkit/issues/2981));
+`test_quality_paths.py` pins the pytest settings that assumption rests on (no
+`pythonpath`, `python_files`, import mode or namespace package setting, no
+`tests/__init__.py`).
+A top-level `tests/test_*.py` module runs `postgresql` when the database
+tests' closure holds it: the static import closure of the database tree and
+the conftests pytest loads above it (`DATABASE_ROOTS`), through `tests.…`,
+relative and bare imports (`database_modules`). Database tests and the shared
+source sample builders import `tests/test_parishsoft_source.py` (and through
+it `tests/test_parishsoft.py`) that way. It runs `browser` when browser reach
+holds it, as above. Test code can also load a module with no import
+statement (`importlib.import_module`, `__import__`, `pytest.importorskip`, a
+`pytest_plugins` string, a `spec_from_file_location` path), so as a backstop
+a top-level test module a closure file names in a quoted module name, or in
+a quoted `.py` path when the file calls a path loader, counts as held, and
+its own imports are followed. (A path alone does not count: the top-level
+conftest lists modules by path to steer collection.) A
+deleted top-level test module always runs `postgresql` (and `browser`): an
+import that still names it, such as `tests.test_gone` inside a function,
+need not leave a name the checks below can catch. If a module in the
+database closure imports a name that is in no import path entry, not in the
+standard library and not installed (such as a deleted test module), or a
+module cannot be parsed, the closure is unknown, the module and name are
+logged, and every top-level test module runs `postgresql`. A name shaped
+like a test module (`test_*`, `*_test`, `conftest`) never counts as a
+library's. So the classifier must run where the database tests'
+dependencies are installed, as `validate` does; elsewhere it errs toward
+running.
 
 An empty or failed diff, a git query past its one-minute limit (logged), a
 pull request checkout that is not GitHub's two-parent test merge, and every
@@ -366,7 +404,8 @@ coverage instead (`parishkit.stewardship.quality_select`):
 - The run keeps the tests whose recorded files changed, every test in a
   changed database test file or in any database test file that imports one
   (directly or through helper modules anywhere under `tests/stewardship`,
-  from a static parse of the imports),
+  from a static parse of the imports, bare names included; see
+  [Path-based job skipping](#path-based-job-skipping)),
   and every test the map does not know (new tests). The shard jobs partition
   only that set and print how many tests the selection ran and skipped, in
   the log and the job summary.
@@ -445,8 +484,11 @@ path rules always run everything for (schema, migrations, settings, CI
 tooling and workflows, the top-level conftests), the shared database
 builders and conftests, templates and other non-Python inputs coverage
 cannot see, and any Python file the map has no record of (including test
-helpers outside `src/`), any test module whose importers cannot be traced,
-and any mapped Python file whose change coverage cannot credit to every test
+helpers outside `src/`, and top-level test modules the database tests' closure
+holds or, when it is unknown, all of them; one outside it is skipped, as the
+group decision skips it), any test module whose importers cannot be traced
+(including every one when the database tests' closure is unknown), and any
+mapped Python file whose change coverage cannot credit to every test
 that depends on it. Coverage records code that runs once per process only
 under the first test that triggers it, or under no test at all during
 import, so an AST comparison of the map's version with the checkout's runs

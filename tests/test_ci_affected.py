@@ -47,8 +47,9 @@ SYNC_OUTPUTS = ("sync", "sync_browser", "sync_image")
 
 def stewardship_groups(changed, root):
     """quality_paths' classification as test_classify pins it."""
-    reachable = frozenset({pinned.UI, "tests/stewardship/browser_helpers.py"})
-    return paths.classify(changed, reachable, pinned.inputs())
+    return paths.classify(
+        changed, pinned.REACHABLE, pinned.inputs(), database=pinned.DATABASE
+    )
 
 
 def stewardship_part(decision):
@@ -58,7 +59,9 @@ def stewardship_part(decision):
 
 @pytest.fixture
 def cached_closure(monkeypatch):
-    """Reuse the browser closure test_quality_paths computes (several seconds, once)."""
+    """Reuse the browser closure test_quality_paths computes (several
+    seconds, once). The database tests' closure is cached for every test
+    (cached_database_closure)."""
     monkeypatch.setattr(paths, "browser_modules", lambda root: pinned.reachable())
 
 
@@ -110,26 +113,18 @@ def cached_sync_browser_closure(monkeypatch):
     monkeypatch.setattr(affected, "sync_browser_modules", sync_browser_modules)
 
 
-REAL_DATABASE_REACHES_SHARED_UI = paths.database_reaches_shared_ui
-
-
-@functools.cache
-def checkout_database_reaches_shared_ui():
-    """Whether the checkout's database tests reach tests/shared_ui (#2975),
-    computed once per session: it parses the whole database test tree."""
-    return REAL_DATABASE_REACHES_SHARED_UI(ROOT)
-
-
 @pytest.fixture(autouse=True)
-def cached_database_reach(monkeypatch):
-    """As cached_sync_closure, for the database tests' reach of shared_ui."""
+def cached_database_closure(monkeypatch):
+    """As cached_sync_closure, for the database tests' closure, which both
+    the shared UI check (#2975) and top-level test modules (#2981) consult:
+    test_quality_paths computes the checkout's once."""
 
-    def reaches(root):
+    def database_modules(root):
         if root == ROOT:
-            return checkout_database_reaches_shared_ui()
-        return REAL_DATABASE_REACHES_SHARED_UI(root)
+            return pinned.database()
+        return pinned.REAL_DATABASE_MODULES(root)
 
-    monkeypatch.setattr(paths, "database_reaches_shared_ui", reaches)
+    monkeypatch.setattr(paths, "database_modules", database_modules)
 
 
 @pytest.mark.parametrize("changed,expected", PINNED)
@@ -776,6 +771,16 @@ def test_shared_changes_run_sync_only_within_its_import_closure(
     assert stewardship_part(decision) == paths.decide_paths(changed, ROOT)
     assert decision["stewardship"] is True
     assert decision["sync"] is sync
+
+
+def test_top_level_tests_database_tests_import_run_postgresql(cached_closure):
+    """The wrapper keeps quality_paths' answer for a top-level test module
+    database tests import by its bare name (#2981): the PostgreSQL group
+    runs for it, and not for one nothing imports."""
+    shared = affected.decide_paths(["tests/test_parishsoft_source.py"], ROOT)
+    assert shared["stewardship"] is True and shared["postgresql"] is True
+    plain = affected.decide_paths(["tests/test_config.py"], ROOT)
+    assert plain["postgresql"] is False and plain["operational"] is True
 
 
 def test_a_family_layer_change_runs_both_products(cached_closure):

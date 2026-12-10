@@ -14,6 +14,12 @@ the tests that can observe the change:
   file the diff touches, and every test the map does not know (``select``).
 * A changed database test module also runs every database test module that
   imports it, directly or through other test modules (``importing_tests``).
+  Imports by bare names, which pytest resolves from ``tests/`` (``from
+  test_parishsoft_source import family``), count like ``tests.…`` ones
+  (``quality_paths.pytest_path``, #2981).
+* A changed top-level test module (``tests/test_*.py``) is skipped only when
+  no database test can load it (``quality_paths.database_modules``); one
+  they can load is judged as any other test module.
 * A test that restores a prepared database snapshot (#2742) skips the setup
   code that built it, so coverage credits that code only to the test that
   built the snapshot. Each database run therefore records which tests built
@@ -87,10 +93,13 @@ from pathlib import Path, PurePosixPath
 from . import quality_process
 from .quality_paths import (
     ALWAYS_RUN,
+    TOP_LEVEL_TESTS,
     _imported_names,
-    _module_files,
+    bare_module_files,
+    database_modules,
     merge_parent,
     needs,
+    pytest_path,
 )
 from .quality_sharding import carriers, estimated_seconds, job_count
 
@@ -731,6 +740,7 @@ def select(
     global_change=_no_global_change,
     reach=None,
     mentions=None,
+    database=None,
 ):
     """Return ``(selection, reason)``; a None selection runs the whole group.
 
@@ -750,6 +760,11 @@ def select(
     (``_refined``), and a changed file outside ``src/`` selects the database
     test files that name it (``_named``), instead of running the whole
     group. Without them, such a path has no coverage record.
+
+    ``database`` is the test-tree files the database tests can load
+    (``quality_paths.database_modules``); a changed top-level test module
+    outside it is skipped, as the group decision skips it. None, when the
+    closure is unknown, judges every changed top-level test module (#2981).
     """
     if not paths:
         return None, "the diff lists no paths"
@@ -760,7 +775,7 @@ def select(
             continue
         if _matches(path, ALWAYS_RUN):
             return None, f"{path} always runs every test"
-        if "postgresql" not in needs(path, frozenset()):
+        if "postgresql" not in needs(path, frozenset(), database):
             continue
         if _matches(path, SHARED_TEST_CODE):
             return None, f"{path} is shared database test code"
@@ -835,12 +850,16 @@ def import_graph(root):
     tests, so a chain through a shared helper such as
     ``tests/stewardship/campaign_factory.py`` is followed too, and so are
     the other ``GRAPH_ROOTS`` (the top-level test modules and conftest, and
-    the shared UI test helpers), so a chain through them is not lost. Only
-    direct imports are recorded; ``importing_tests`` follows them. Any unreadable or
-    unparsable module returns None, which runs the whole group for a changed
-    test module.
+    the shared UI test helpers), so a chain through them is not lost. Every
+    name pytest's import path resolves counts: ``tests.…`` names, relative
+    imports, and bare names such as ``from test_parishsoft_source import
+    family`` or ``import shared_ui.toggletip`` (``quality_paths.pytest_path``,
+    #2981). Only direct imports are recorded; ``importing_tests`` follows
+    them. Any unreadable or unparsable module returns None, which runs the
+    whole group for a changed test module.
     """
     imported_by = {}
+    entries = pytest_path(root)
     # The same helper modules are imported by hundreds of files, so each
     # name's files are looked up once (17,000 lookups were 3,000 names).
     files = {}
@@ -848,10 +867,8 @@ def import_graph(root):
         for path in _graph_files(root):
             source = path.relative_to(root).as_posix()
             for name in _imported_names(path, root):
-                if not name.startswith("tests."):
-                    continue
                 if name not in files:
-                    files[name] = _module_files(root, name)
+                    files[name] = bare_module_files(name, entries)
                 for target in files[name]:
                     target = target.relative_to(root).as_posix()
                     if target != source:
@@ -1209,11 +1226,23 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         return doubted((None, f"cannot diff against the map's commit {commit}"))
     graph = []  # Parsed once, and only when a test module changed.
     sources = {}  # Read once, and only when a data file changed.
+    closure = []  # The database tests' closure, likewise.
+
+    def database():
+        """The test-tree files the database tests can load, on first use."""
+        if not closure:
+            closure.append(database_modules(root))
+        return closure[0]
 
     def imported_by():
-        """The test tree's import graph, parsed on first use."""
+        """The test tree's import graph, parsed on first use.
+
+        None, which runs the whole group for any changed test module, when
+        the database tests' closure is unknown: one of them may import a
+        name the graph cannot place (``quality_paths.unresolved``, #2981).
+        """
         if not graph:
-            graph.append(import_graph(root))
+            graph.append(import_graph(root) if database() is not None else None)
         return graph[0]
 
     def importers(path):
@@ -1274,9 +1303,23 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
     def both(paths, changed, prefix):
         """The strict and refined decisions for one diff, with ``prefix``."""
         paths = [path for path in paths if path]
-        strict = select(paths, test_map, importers, changed)
+        # Only a changed top-level test module consults the closure (#2981).
+        top_level = any(_matches(path, TOP_LEVEL_TESTS) for path in paths)
+        loads = database() if top_level else frozenset()
+        if loads is not None:
+            # A deleted one counts as loaded, as in the group decision
+            # (quality_paths.decide_paths): an import inside a function,
+            # such as tests.test_gone, leaves no unresolved name behind.
+            loads |= {path for path in paths if not (root / path).exists()}
+        strict = select(paths, test_map, importers, changed, database=loads)
         refined = select(
-            paths, test_map, importers, changed, reach=reach, mentions=mentions
+            paths,
+            test_map,
+            importers,
+            changed,
+            reach=reach,
+            mentions=mentions,
+            database=loads,
         )
         return (strict[0], prefix + strict[1]), (refined[0], prefix + refined[1])
 
