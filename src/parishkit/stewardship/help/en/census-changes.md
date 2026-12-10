@@ -73,8 +73,8 @@ Don't type them into ParishSoft. An Administrator sends them.
    [Census changes](page:census_changes).
 2. On [Update ParishSoft](page:update_parishsoft), which opens, choose
    **Check ParishSoft**. Checking changes nothing.
-3. Review what the check found. Within an hour, choose the update button and
-   confirm. Only then is anything sent.
+3. Review [what the check found](help:update-parishsoft#check). Within an
+   hour, choose the update button and confirm. Only then is anything sent.
 
 > **Ask IT:** If **Update ParishSoft** is greyed out, ask your IT person to
 > switch updating on.
