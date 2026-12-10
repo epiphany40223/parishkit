@@ -42,7 +42,9 @@ PARENTS = ("parishkit/__init__.py", "parishkit/sync/__init__.py")
 TEST_ONLY = frozenset({"testmode", "e2e"})
 NEVER = frozenset({"build", "runtime"})
 
-RELEASE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+# A release, X.Y.Z, each part at most nine digits, as state.VERSION holds
+# it: a longer one's installer would refuse its own state.json.
+RELEASE = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 DIGITS = re.compile(r"[0-9]+")
 
 # A zip file can hold only times from 1980 to 2107.

@@ -2,7 +2,8 @@
 
 ``host.Disk``'s ``fs_list`` and ``fs_lstat`` against real files in a
 temporary directory: no link followed, each kind described as itself;
-and durable's leftovers, checked removal, reads and removals over the
+and the sweep's first pass (``state.leftovers``, over a table of the
+test's own), durable's checked removal, reads and removals over the
 real disk. Nothing here gives a file another owner (the one write gives
 its file the runner's own IDs), so it needs no root.
 """
@@ -19,7 +20,7 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import durable  # noqa: E402
+from parishkit.sync.host import durable, state  # noqa: E402
 from parishkit.sync.host.host import Disk, Host  # noqa: E402
 
 
@@ -72,7 +73,7 @@ def test_lstat_describes_a_link_as_itself(where):
         disk.fs_lstat(where / "missing")
 
 
-def test_leftovers_are_removed_only_as_regular_files(where):
+def test_leftovers_are_found_apart_and_removed_only_as_regular_files(where):
     token = "0123456789abcdef"
     regular = where / f".state.json.{token}.tmp"
     Path(regular).write_bytes(b"half")
@@ -84,9 +85,11 @@ def test_leftovers_are_removed_only_as_regular_files(where):
     os.mkfifo(fifo)
     Path(where / f".state.json.{token.upper()}.tmp").write_bytes(b"other")
     store = durable_on_disk()
-    found = store.leftovers(where / "state.json")
-    assert sorted(found) == sorted([regular, link, fifo])
-    assert [store.remove_leftover(path) for path in sorted(found)] == [
+    # The first pass, one listing and a real lstat of each: the link and
+    # the FIFO are no regular files.
+    found, other = state.leftovers(store, {where / "state.json"})
+    assert (found, other) == ([regular], sorted([link, fifo]))
+    assert [store.remove_leftover(path) for path in (regular, *other)] == [
         True,
         False,
         False,

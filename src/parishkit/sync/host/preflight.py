@@ -21,7 +21,9 @@ against the fake host's getent and systemctl.
   the installer needs it; then **its jobs** (``wait_for_jobs``,
   R-PROC-20, B-15): a job queued or running for one of Sync's units
   (one a killed run's ``systemctl`` left) is waited for, bounded, then
-  refused, naming it.
+  refused, naming it. After the confirmation, one more look
+  (``jobs_again``, task 7.1e2b): a job that came meanwhile refuses at
+  once, with no wait.
 - **The account** (``account``, R-REF-14): uid and gid 10001, which
   Sync's containers run as and its keys belong to, must be free or
   ``parishkit-sync``'s, and in no range of subordinate IDs
@@ -350,6 +352,27 @@ def wait_for_jobs(look, supervisor, say):
             )
             waiting = True
         supervisor.pause(min(end - 2 * JOBS_GRACE, now + JOBS_POLL))
+
+
+def jobs_again(look):
+    """systemd's jobs looked at once more, after the confirmation (task
+    7.1e2b, R-PROC-20): ``Refused`` if one for Sync's units is there,
+    naming each, or if systemd's answer cannot be read (``jobs``).
+
+    ``wait_for_jobs`` found none before the question, which may then
+    have waited up to its own limit: a job queued meanwhile (a timer, an
+    administrator's ``systemctl``) is refused at once, never waited
+    for, since the administrator has already answered and would wait
+    unwarned. One lookup, within the same budget as each of the wait's.
+    """
+    found = jobs(look, JOBS_WAIT - 2 * JOBS_GRACE)
+    if found:
+        raise Refused(
+            "systemd has a job for Sync's units that came after the "
+            f"installer's first look found none: {', '.join(found)}. Nothing "
+            "was changed. Run the installer again once systemctl list-jobs "
+            "shows none of them."
+        )
 
 
 def entry(look, database, key):

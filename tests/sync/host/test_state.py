@@ -191,7 +191,7 @@ def test_a_power_cut_anywhere_in_a_state_call_leaves_it_before_or_after(before, 
             call(store)
         for rebooted in host.reboots():
             found = rebooted.durable()
-            state.sweep(found)
+            sweep(found)
             assert observed(found) in ends
             assert not [
                 n for n in rebooted.names(paths.STATE_DIR) if n.endswith(".tmp")
@@ -661,7 +661,7 @@ def cut_first_install(steps):
                 step(store)
         for rebooted in host.reboots():
             after = rebooted.durable()
-            state.sweep(after)
+            sweep(after)
             try:
                 answer = state.installed_state(after)
             except state.Refused as refused:
@@ -1110,6 +1110,14 @@ def test_each_state_file_is_in_the_table_of_files_written_atomically():
 SBIN = paths.HOST_COMMAND.parent
 
 
+def sweep(store):
+    """What ``Installer.sweep`` does, with no run around it: remove the
+    regular leftovers ``state.leftovers`` finds, each checked; return
+    those removed."""
+    regular, _ = state.leftovers(store)
+    return [leftover for leftover in regular if store.remove_leftover(leftover)]
+
+
 def swept_machine():
     """A host with every directory of paths' table, holding the leftovers
     of each name's atomic writes and, beside them, what is not one."""
@@ -1146,7 +1154,7 @@ NOT_OURS = [
 
 def test_the_sweep_removes_every_leftover_of_the_tables_names():
     host, store, ours = swept_machine()
-    removed = state.sweep(store)
+    removed = sweep(store)
     assert sorted(removed) == sorted(ours)
     for leftover in ours:
         assert host.stat(leftover) is None
@@ -1168,7 +1176,7 @@ def test_the_sweep_removes_nothing_that_is_not_its_own(plant):
     for leftover in ours:
         host.fs_unlink(leftover)
     before = host.snapshot()
-    assert state.sweep(store) == []
+    assert sweep(store) == []
     assert host.snapshot() == before
 
 
@@ -1177,7 +1185,7 @@ def test_the_sweep_follows_no_link_to_a_file():
     target = PurePosixPath("/srv/precious")
     host.plant(target, b"keep")
     host.plant_link(paths.STATE_DIR / f".state.json.{token(1)}.tmp", target)
-    assert state.sweep(store) == []
+    assert sweep(store) == []
     assert host.read(target) == b"keep"
     assert host.stat(paths.STATE_DIR / f".state.json.{token(1)}.tmp")[0] == "link"
 
@@ -1188,9 +1196,9 @@ def test_the_sweep_follows_no_link_to_a_directory():
     host.plant(elsewhere / f".parishkit-sync.{token(1)}.tmp", b"keep")
     host.plant_dir(SBIN.parent)
     host.plant_link(SBIN, elsewhere)
-    with pytest.raises(OSError) as raised:
-        state.sweep(store)
-    assert raised.value.errno == errno.ELOOP
+    with pytest.raises(state.Unlisted) as raised:
+        sweep(store)
+    assert (raised.value.path, raised.value.error.errno) == (SBIN, errno.ELOOP)
     assert host.names(elsewhere) == [f".parishkit-sync.{token(1)}.tmp"]
 
 
@@ -1199,14 +1207,105 @@ def test_the_sweep_lists_nothing_through_a_directory_replaced_by_a_file():
     # refuses it, naming the path), never passed over.
     host, store = machine()
     host.plant(SBIN, b"not a directory")
-    with pytest.raises(OSError) as raised:
-        state.sweep(store)
-    assert raised.value.errno == errno.ENOTDIR
+    with pytest.raises(state.Unlisted) as raised:
+        sweep(store)
+    assert (raised.value.path, raised.value.error.errno) == (SBIN, errno.ENOTDIR)
+
+
+def failing(host, primitive, path, error):
+    """Make the fake host's ``primitive`` raise ``error`` for ``path``
+    alone, before it is counted, as the real call would fail."""
+    real = getattr(host, primitive)
+
+    def fails(*arguments):
+        """Fail for ``path``; otherwise the real primitive."""
+        if arguments[0] == path:
+            raise error
+        return real(*arguments)
+
+    setattr(host, primitive, fails)
+
+
+def test_the_first_pass_lists_each_directory_once_and_removes_nothing():
+    # B-24: the state directory holds four of the table's names.
+    host, store, ours = swept_machine()
+    before = host.snapshot()
+    assert state.leftovers(store) == (sorted(ours), [])
+    listed = [
+        operation[1] for operation in host.operations if operation[0] == "fs_list"
+    ]
+    assert listed == sorted({path.parent for path in paths.WRITTEN_ATOMICALLY})
+    assert host.snapshot() == before
+
+
+def test_what_is_at_a_leftovers_name_but_no_regular_file_is_found_and_left():
+    host, store, ours = swept_machine()
+    for plant in NOT_OURS[-4:]:
+        plant(host)
+    regular, other = state.leftovers(store)
+    assert regular == sorted(ours)
+    assert [path.name for path in other] == [
+        f".{name}.{token(9)}.tmp" for name in ("changing", "hold", "pending")
+    ] + [f".state.json.{token(9)}.tmp"]
+    assert sweep(store) == sorted(ours)
+    assert all(host.stat(path) is not None for path in other)
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.EIO, errno.ENOTDIR])
+def test_a_directory_that_cannot_be_listed_stops_the_sweep_before_any_removal(code):
+    # /usr/local/sbin is listed first; its leftovers stay, since the
+    # state directory, listed after it, fails.
+    host, store, ours = swept_machine()
+    failing(host, "fs_list", paths.STATE_DIR, OSError(code, os.strerror(code)))
+    with pytest.raises(state.Unlisted) as raised:
+        sweep(store)
+    assert (raised.value.path, raised.value.error.errno) == (paths.STATE_DIR, code)
+    assert all(host.stat(leftover) is not None for leftover in ours)
+
+
+def test_a_leftover_that_cannot_be_looked_at_stops_the_sweep_naming_it():
+    host, store, ours = swept_machine()
+    last = sorted(ours)[-1]
+    failing(host, "fs_lstat", last, OSError(errno.EIO, "Input/output error"))
+    with pytest.raises(state.Unlisted) as raised:
+        sweep(store)
+    assert (raised.value.path, raised.value.error.errno) == (last, errno.EIO)
+    assert str(raised.value) == f"{last}: Input/output error"
+    assert all(host.stat(leftover) is not None for leftover in ours)
+
+
+def test_a_leftover_gone_by_its_look_is_passed_over():
+    # L9: as a missing directory is; nothing else could tell it apart.
+    host, store, ours = swept_machine()
+    last = sorted(ours)[-1]
+    failing(host, "fs_lstat", last, FileNotFoundError(errno.ENOENT, "No such file"))
+    assert state.leftovers(store) == (sorted(ours)[:-1], [])
+
+
+def test_every_directory_of_the_table_is_one_the_installer_trust_checks():
+    # S-1: the sweep lists and removes by path, safe only in a directory
+    # preflight.trusted_paths proved root's alone (paths.OWN_DIRS).
+    directories = {path.parent for path in paths.WRITTEN_ATOMICALLY}
+    assert directories <= set(paths.OWN_DIRS)
+
+
+def test_a_table_directory_not_trust_checked_is_refused_before_any_listing(
+    monkeypatch,
+):
+    host, store, ours = swept_machine()
+    extra = PurePosixPath("/usr/local/bin/cosign")
+    monkeypatch.setattr(paths, "WRITTEN_ATOMICALLY", {*paths.WRITTEN_ATOMICALLY, extra})
+    with pytest.raises(state.Unswept) as raised:
+        state.leftovers(store)
+    assert raised.value.directory == extra.parent
+    assert host.operations == []
+    # A test's own table, over a real disk, is not paths' and passes.
+    assert state.leftovers(store, {extra}) == ([], [])
 
 
 def test_the_sweep_passes_over_missing_directories():
     host = FakeHost()
-    assert state.sweep(host.durable()) == []
+    assert sweep(host.durable()) == []
 
 
 @pytest.mark.parametrize("path", sorted(paths.WRITTEN_ATOMICALLY))
@@ -1214,7 +1313,7 @@ def test_the_sweep_reaches_each_name_in_the_table(path):
     host, store = machine()
     leftover = path.parent / durable.TEMPORARY.format(name=path.name, token=token(3))
     host.plant(leftover)
-    assert state.sweep(store) == [leftover]
+    assert sweep(store) == [leftover]
 
 
 def test_the_sweep_leaves_a_write_power_cut_left_whole():
@@ -1227,7 +1326,7 @@ def test_the_sweep_leaves_a_write_power_cut_left_whole():
         state.write_state(store, {**CURRENT, "https_verified": True})
     for rebooted in host.reboots():
         rebooted_store = rebooted.durable()
-        state.sweep(rebooted_store)
+        sweep(rebooted_store)
         assert rebooted.names(paths.STATE_DIR) == ["state.json"]
         assert state.read_state(rebooted_store) == CURRENT
 

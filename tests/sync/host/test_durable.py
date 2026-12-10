@@ -809,21 +809,6 @@ def test_the_leftover_form_is_the_temporary_form():
     assert durable.leftover_of(name) == "state.json"
 
 
-def test_leftovers_are_found_by_their_exact_names_only():
-    fs, disk = machine()
-    for name in (
-        LEFTOVER.name,
-        f".state.json.{token(8)}.tmp",
-        f".changing.{token(1)}.tmp",
-        ".state.json.ABCDEF0123456789.tmp",
-        f".state.json.{token(1)[1:]}.tmp",
-        "state.json.bak",
-    ):
-        fs.plant(STATE / name)
-    assert disk.leftovers(NAME) == [LEFTOVER, STATE / f".state.json.{token(8)}.tmp"]
-    assert fs.operations == [("fs_list", STATE)]
-
-
 def test_a_directorys_entries_are_sorted_and_follow_no_link():
     fs, disk = machine()
     fs.plant(STATE / "b")
@@ -836,21 +821,6 @@ def test_a_directorys_entries_are_sorted_and_follow_no_link():
     assert raised.value.errno == errno.ELOOP
     with pytest.raises(FileNotFoundError):
         disk.entries(PurePosixPath("/nowhere"))
-
-
-def test_a_missing_directory_has_no_leftovers():
-    fs, disk = machine()
-    assert disk.leftovers(PurePosixPath("/nowhere/state.json")) == []
-
-
-def test_leftovers_follow_no_link_to_their_directory():
-    fs, disk = machine()
-    fs.plant(PurePosixPath("/elsewhere") / LEFTOVER.name)
-    fs.plant_link(PurePosixPath("/linked"), "/elsewhere")
-    with pytest.raises(OSError) as raised:
-        disk.leftovers(PurePosixPath("/linked/state.json"))
-    assert raised.value.errno == errno.ELOOP
-    assert fs.names(PurePosixPath("/elsewhere")) == [LEFTOVER.name]
 
 
 def test_a_regular_leftover_is_removed_unflushed():

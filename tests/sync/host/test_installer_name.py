@@ -138,6 +138,23 @@ QUESTION = (
     "The portal's public DNS name (it must already point at this machine): ",
     600.0,
 )
+# The confirmation's question, after a name's (test_installer_confirm):
+# it ends pointing at the changes the summary lists, and the log's copy.
+LISTED = (
+    ", making the changes listed above (they are also in "
+    "/var/log/parishkit-sync/install.log)? [y/N] "
+)
+AGAIN, FIRST = (
+    (
+        "the confirmation",
+        f"Install Sync sync-v1.2.3 {kind}, {where}{LISTED}",
+        600.0,
+    )
+    for kind, where in (
+        ("again", "for the portal at sync.example.org"),
+        ("for the first time", "for the portal at portal.example.net"),
+    )
+)
 
 
 def resolved(host):
@@ -156,19 +173,21 @@ def test_the_name_is_hosts_else_the_installed_one_else_asked_for_once(installed)
     passes(host, "--host", "Portal.Example.NET", "--yes")
     assert (resolved(host), host.asked) == ([OTHER], [])
     host = host_with(installed)
-    host.answers = [" Portal.Example.NET  "]
-    passes(host)
     if installed:
-        # A run again keeps the installed name, with --yes too: unasked,
-        # so the answer scripted is never taken.
+        # A run again keeps the installed name, unasked: only the
+        # confirmation is asked, and with --yes nothing is.
+        host.answers = []
+        passes(host)
         passes(host, "--yes")
-        assert (resolved(host), host.asked) == ([RESOLVES, RESOLVES], [])
-        assert host.answers == [" Portal.Example.NET  "]
+        assert (resolved(host), host.asked) == ([RESOLVES, RESOLVES], [AGAIN])
     else:
-        assert (resolved(host), host.asked) == ([OTHER], [QUESTION])
+        host.answers = [" Portal.Example.NET  "]
+        passes(host)
+        assert (resolved(host), host.asked) == ([OTHER], [QUESTION, FIRST])
         # A typed name is said and logged only as it was normalised.
         assert not re.search(r"Portal|NET|net  ", log_of(host))
-    assert host.calls[-1].argv == resolved(host)[-1]
+    # Last but for systemd's jobs once more, after the confirmation.
+    assert host.calls[-2].argv == resolved(host)[-1]
 
 
 def test_yes_on_a_first_install_needs_host_and_asks_nothing():

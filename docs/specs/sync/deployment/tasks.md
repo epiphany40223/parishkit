@@ -748,26 +748,32 @@ CI pin tests updated.
         label, one rule text for every refusal of a name (N-1); the
         "does not resolve" refusal says `/etc/hosts` passes too (N-6).
         Tiers L, S, P.
-      - [ ] 7.1e2b **The confirmation and the sweep** (about 1,065
-        raw; needs 7.1e2a): the banner and summary, and the
+      - [x] 7.1e2b **The confirmation and the sweep** (planned as
+        about 1,065 raw; about 1,870 changed lines as built, three
+        rounds' fixes and a first, drive-by commit capping a release's
+        digits included; needs 7.1e2a; its tier P node of the sweep's first
+        pass needs a container cycle): the banner and summary, and the
         confirmation, which names both names, the installed one and
         `--host`'s, when `--host` moves the portal, through
         `Installer.ask` (only `y` or `yes` confirms; `--yes` skips
         it), one more look at systemd's jobs after it with no wait,
         R-DUR-26's two-pass sweep (B-24), and an interim end that
         names what the sweep removed; "Nothing was changed" stops
-        just before the first removal tried, which clears
-        `Installer.looking` (7.1c's N-5). The name is still asked
-        without a trailing dot: in 7.1e1's container `getent ahosts
-        localhost.` gave 2, since glibc's `files` source does not
-        answer a dotted name from `/etc/hosts`; 8.1 checks a search
-        domain instead. R-REF-12, R-REF-15, R-PROC-20, R-DUR-26.
-        Tiers L, S.
+        just before the first removal made, and the first removal
+        tried clears `Installer.looking` (7.1c's N-5). The name is
+        still asked without a trailing dot: in 7.1e1's container
+        `getent ahosts localhost.` gave 2, since glibc's `files`
+        source does not answer a dotted name from `/etc/hosts`; 8.1
+        checks a search domain instead. R-REF-12, R-REF-15, R-PROC-20, R-DUR-26.
+        Tiers L, S. Its harness `changed`, `refused`'s converse, holds
+        every ending after the sweep's first removal.
 - [ ] 7.2 **Acquisition** (about 1,400; needs 7.1e2b): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
   8, 9, R-DUR-23 (cosign), 26 (cosign's name in `paths`' table). Tiers
-  L, S.
+  L, S. A file written atomically must live in a directory the
+  installer trust-checks first (`paths.OWN_DIRS`): the sweep lists and
+  removes by path, and refuses any other directory (7.1e2b, S-1).
 - [ ] 7.3 **Host changes** (about 1,400; needs 7.2): swapfile and `fstab`,
   `multipathd`, the account, the keyring and `create-key`, host files,
   the pending list's use, `sync.yaml`, units no longer shipped.
@@ -775,6 +781,11 @@ CI pin tests updated.
   files it writes atomically in `paths`' table; the keyring's temporary
   is a directory, outside the file sweep, so 7.3 says how its leftover is
   removed, by exact name, no link followed), R-OTH-10, 13, 14, 18. Tier L.
+  As in 7.2, every file it writes atomically must live in one of
+  `paths.OWN_DIRS` (7.1e2b, S-1).
+  The confirmation's list of the host's changes
+  (`installer.HOST_CHANGES`, 7.1e2b), which the administrator consents
+  to, is kept in step with what 7.3 changes.
   7.3 makes the 1 GiB swapfile only when no swap is in use (as the
   bash's `setup_swap` did); 7.1d2b's swap term relies on this. A
   swapfile `swapon` refuses (one with holes, say) is made again. Its
@@ -834,9 +845,11 @@ CI pin tests updated.
 - [ ] 8.1 **Its machine and first phases** (about 1,400; needs 7.6;
   shared paths: `ci.yml`): the sentinel check, the test-stamped build
   with key verification, a local registry and the run's key, the first
-  install, a rerun and the refusals, the quadlet generator over the
-  filled-in units and `podman healthcheck run` on both, no setup code in
-  any log; its own CI job, gated on host-tooling paths and full runs.
+  install, a rerun and the refusals, a whole run to the confirmation
+  and through the sweep with a leftover planted (7.1e2b), the quadlet
+  generator over the filled-in units and `podman healthcheck run` on
+  both, no setup code in any log; its own CI job, gated on
+  host-tooling paths and full runs.
   It also proves, on the real machine, what the fakes encode of getent's
   and systemctl's answers, `/proc/swaps` and free space on a second
   real filesystem, `podman image exists`'s 0 and 1, and that stock
