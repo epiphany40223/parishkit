@@ -1297,18 +1297,13 @@ main nav.table-nav form { gap: .5rem .75rem; }
 .table-nav button { margin: 0; padding: .35rem .9rem; min-height: 36px; }
 main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 36px; }
 .table-nav-disabled { display: inline-block; border: 1px solid var(--border); border-radius: var(--radius-small); color: var(--muted); }
-/* Report export status (report-export.html, report-exact.html). */
+/* Latest-data export status (report-exact.html); the report export page
+   (report-export.html) is converted (#2761). */
 .export-live > :first-child { margin-top: 0; }
 .export-state { font-size: 1.15rem; font-weight: 650; }
 .export-state-ready { color: var(--accent-strong); }
 /* A pending export's working spinner, before its words. */
 .export-state > .spinner { margin-inline-end: .35em; }
-/* A ready export's "until" line (#1398): its two sentences share one grid
-   cell, so the line is as tall as the longer one from the start and the
-   switch when the download window ends moves nothing (#736). */
-.export-window { display: grid; }
-.export-window > span { grid-area: 1 / 1; min-width: 0; }
-.export-window > [data-window-off] { visibility: hidden; }
 /* Stage boxes (components/stage-boxes.html, UX conventions "Stage boxes"):
    one box per major stage of a long piece of work, left to right, wrapping
    on a phone with no sideways scroll. The status word always carries the
@@ -2301,10 +2296,6 @@ fieldset:is(.editor-mode, .choice-pair) > legend { float: none; width: auto; mar
   .tabs-tab[aria-selected=true] { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
   .tabs-tab[aria-selected=true] .tabs-count { background: HighlightText; color: Highlight; }
 }
-/* The hub's Show unchanged disclosure: its table opens below the toggle,
-   which stays put (no layout shift above it). */
-details.hub-unchanged { margin-block: 1rem; }
-details.hub-unchanged > .table-scroll { margin-top: .5rem; }
 /* The Basic panel is a <fieldset> so one disabled attribute keeps its
    controls unsent while Advanced is shown; it draws no box of its own. */
 fieldset.editor-mode-panel { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
