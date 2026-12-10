@@ -35,6 +35,13 @@ System logs opens (setup routes an Admin only to its wizard and task
 pages), so its advice names the service logs, which the operator reads
 (``REFERENCE_FINAL_ADVICE``), and its Background task page drops the
 usual pointer to System logs (``final``).
+
+Every other retrying ParishSoft read keeps the general retry explanation,
+but its attempt number is the one its retry allowance counts
+(``counted_retry``, #2916), so "This is attempt n" and "Attempts so far:
+n" count as the allowance does: for a refresh, from the same log entry
+(the one entry ``settled_entry`` reads serves both), its attempt rows
+for a hold, and recovery's count for a lost worker.
 """
 
 from dataclasses import dataclass
@@ -212,20 +219,19 @@ def _count(value):
     return value if type(value) is int and value > 0 else None
 
 
-def changed_notice(task):
-    """The changed-data notice for one ParishSoft read run, or None.
+def settled_entry(task):
+    """The failure entry that settled a waiting or failed read, or None.
 
-    ``task`` maps the run's ``id``, ``state``, ``updated_at`` and, while
-    it waits to retry, ``not_before`` (datetimes or ISO strings, as the
-    Background task read gives them), and ``action`` and ``type`` when
-    known (``type`` ``FINAL`` gives the final load's advice). Only a run
-    waiting to retry after a retryable failure, or failed for good, is
-    read; one indexed query then reads its newest failure entry, written
-    with its last change. None unless that entry is ``shifted_scan`` (but
-    not ``NOT_CHANGED``) with the outcome the state implies, so a run that
-    ended another way (a recovery after a lost worker, a cancel) never
-    borrows an older cause. An entry whose check is ``REFERENCE`` gives a
-    dangling reference's notice.
+    ``task`` maps the run's ``id``, ``state``, ``updated_at`` (a datetime
+    or ISO string, as the Background task read gives it) and ``action``
+    when known. Only a run waiting to retry after a retryable failure, or
+    failed for good, is read: one indexed query reads its newest failure
+    entry around its last change, which is the one that settled it. None
+    unless that entry's outcome is the one the state implies, so a run
+    that ended another way (a recovery after a lost worker, a cancel)
+    never borrows an older entry. The changed-data notice
+    (``notice_from``) and the counted attempt (``counted_retry``) both
+    read it, so a page that shows either reads it once.
     """
     from parishkit.stewardship.audit.models import OperationalLog
 
@@ -248,16 +254,38 @@ def changed_notice(task):
         .values_list("context", flat=True)
         .first()
     )
+    if type(context) is not dict or context.get("outcome") != explained[1]:
+        return None
+    return context
+
+
+def changed_notice(task):
+    """The changed-data notice for one ParishSoft read run, or None.
+
+    ``task`` is as ``settled_entry`` takes it, plus ``not_before`` while
+    it waits to retry and ``type`` when known (``FINAL`` gives the final
+    load's advice). Reads the run's settling failure entry
+    (``settled_entry``) and words it (``notice_from``).
+    """
+    return notice_from(task, settled_entry(task))
+
+
+def notice_from(task, context):
+    """The changed-data notice from a run's settling failure entry, or None.
+
+    ``context`` is ``settled_entry(task)``. None unless that entry is
+    ``shifted_scan`` (but not ``NOT_CHANGED``). An entry whose check is
+    ``REFERENCE`` gives a dangling reference's notice.
+    """
     if (
-        type(context) is not dict
+        context is None
         or context.get("failure") != CHANGED
         or context.get("shift") == NOT_CHANGED
-        or context.get("outcome") != explained[1]
     ):
         return None
     attempt = _count(context.get("attempt"))
     reference = context.get("shift") == REFERENCE
-    if explained[1] == "failed":
+    if context.get("outcome") == "failed":
         return ChangedNotice(
             False,
             attempts=attempt,
@@ -275,4 +303,100 @@ def changed_notice(task):
         limit=limit if following is not None else None,
         at=instant(at) if at is not None and at.utcoffset() is not None else None,
         reference=reference,
+    )
+
+
+@dataclass(frozen=True)
+class CountedAttempt:
+    """The attempt number a pending ParishSoft read's page shows (#2916).
+
+    ``attempt`` is the attempt so far (waiting to retry; 0 when only held
+    claims came before) or the current one (otherwise); ``limit`` is how
+    many automatic attempts the read gets, or None once the attempt is
+    past it (a held read can be, as holds never fail it).
+    """
+
+    attempt: int
+    limit: int | None = None
+
+
+def counted_retry(task, restart, entry=None):
+    """The attempt a pending ParishSoft read's allowance counts, or None.
+
+    ``task`` maps the run's ``id``, ``type``, ``state`` and ``attempt``;
+    ``restart`` is its newest restart-causing event
+    (``jobs.task_wording.last_restart``: ``action``, ``version``,
+    ``created_at``, ``attempt``, ``fence``), or None; ``entry`` is the
+    run's ``settled_entry``, which the page has already read while it
+    waits to retry. A run claimed again since its restart (a raw attempt
+    above the event's) is on the next counted attempt; otherwise the page
+    shows the restarted claim's own.
+
+    The task row's ``attempt`` goes up on every claim, held ones included.
+    Finishing setup's final load (``FINAL``) counts exactly that: a failure
+    and its recovery both count the raw attempt, holds included, so its
+    own count shows. A refresh counts only claims that reached ParishSoft
+    (``outcomes.counted_attempt``, #386), so its number comes from:
+
+    - a retryable failure's log entry (one indexed query once claimed
+      again; the page's own entry while waiting): its ``attempt``, which
+      the allowance counted; for a hold, whose entry records the raw count
+      (its back-off uses it) and no limit, how many of the run's claims
+      had reached ParishSoft by then (``outcomes.reached_claims``, one
+      indexed count);
+    - a lost worker (``lease_expired``, ``recovery_retry``): the attempt
+      recovery counts for the claim it lost, the one before the expiry's
+      fence (``outcomes.counted_claim``, as ``outcomes.recovery_plan``).
+
+    Every number is out of the refresh's allowance
+    (``outcomes.MAX_AUTOMATIC_ATTEMPTS``, or the entry's ``attempt_limit``)
+    while within it. None, for the task row's own count, when no such entry
+    is found.
+    """
+    from parishkit.stewardship.audit.models import OperationalLog
+
+    from . import outcomes
+
+    if restart is None:
+        return None
+    limit = outcomes.MAX_AUTOMATIC_ATTEMPTS
+    claimed = task["attempt"] > restart["attempt"]
+    if task.get("type") == FINAL:
+        attempt = task["attempt"]
+    elif restart["action"] != EXPLAINED["retry_wait"][0]:
+        # The expiry fenced the lost claim: lease_expired adds one to the
+        # fence, and recovery_retry keeps it.
+        attempt = outcomes.counted_claim(
+            task["id"], restart["attempt"], restart["fence"] - 1
+        ) + int(claimed)
+    else:
+        if claimed:
+            at = _moment(restart.get("created_at"))
+            entry = (
+                None
+                if at is None
+                else OperationalLog.objects.filter(
+                    created_at__gte=at - BEFORE,
+                    created_at__lte=at + AFTER,
+                    context__task_id=str(task["id"]),
+                    context__version=restart.get("version"),
+                    context__has_key="failure",
+                )
+                .order_by("-created_at", "-id")
+                .values_list("context", flat=True)
+                .first()
+            )
+        if type(entry) is not dict or entry.get("outcome") != "retry":
+            return None
+        if "attempt_limit" in entry:
+            attempt = _count(entry.get("attempt"))
+            if attempt is None:
+                return None
+            limit = _count(entry.get("attempt_limit"))
+        else:
+            # A hold (failures.failure_context records no limit for one).
+            attempt = outcomes.reached_claims(task["id"], restart["fence"])
+        attempt += int(claimed)
+    return CountedAttempt(
+        attempt, limit if limit is not None and attempt <= limit else None
     )

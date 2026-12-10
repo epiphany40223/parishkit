@@ -10248,7 +10248,21 @@ and the refresh continues; the page then says only how many were checked, as
 it does when a snapshot's changes name a collection it does not know. A run that is still pending
 or running after a restart explains why, from its newest restart event: an unexpected stop (for example a
 server restart, recorded as an expired lease) or a temporary problem (a
-retryable failure), with the attempt number. A finished run shows no such
+retryable failure), with the attempt number: "Attempts so far: n." while
+it waits to retry, "This is attempt n." once it runs again. For a
+ParishSoft read (a refresh or Finishing setup's final load), n is the
+attempt its retry allowance counts, and while n is within the automatic
+attempts the read gets (m), the line says "n of m" instead
+([#2916](https://github.com/epiphany40223/parishkit/issues/2916)). A
+refresh's allowance counts only claims that reached ParishSoft, not claims
+held before any read, so n can be lower than the task's own attempt count:
+after a retryable failure, n comes from that failure's log entry, as for
+the changed-data notice below; after a hold, it is how many of the run's
+claims had reached ParishSoft by then (0 when none had); after a lost
+worker, it is the count recovery uses for the claim it lost. Finishing
+setup's final load counts every claim, held ones included, in its failures
+and its recovery alike, so its n is the task's own attempt count. Every
+other task type shows the task's own attempt count, with no "of m". A finished run shows no such
 notice; its history table still lists every attempt. Other background tasks get the
 same retry explanation and a phase in words.
 A run waiting to retry, or failed for good, because ParishSoft's data

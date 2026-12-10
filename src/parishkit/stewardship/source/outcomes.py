@@ -63,12 +63,33 @@ def counted_attempt(status, claim_fence):
     stale credential), and counting only rows would let that retry forever.
     Counting per run keeps an explicit retry's fresh allowance.
     """
+    return counted_claim(status.run_id, status.attempt, claim_fence)
+
+
+def counted_claim(run_id, attempt, claim_fence):
+    """``counted_attempt`` for a run id and the claim's raw ``attempt``.
+
+    The Background task page numbers a lost worker's attempt with it, from
+    the restart event (#2916), as recovery does from the task's status.
+    """
     reached = SourceRefreshAttempt.objects.filter(
-        task_id=status.run_id, task_fence__lte=claim_fence
+        task_id=run_id, task_fence__lte=claim_fence
     )
     if not reached.filter(task_fence=claim_fence).exists():
-        return status.attempt
+        return attempt
     return reached.count()
+
+
+def reached_claims(run_id, claim_fence):
+    """How many of the run's claims up to ``claim_fence`` reached ParishSoft.
+
+    One count over the attempt rows' (task, task_fence) index: what the
+    allowance has used once a claim that never read (a hold) settles
+    (#2916).
+    """
+    return SourceRefreshAttempt.objects.filter(
+        task_id=run_id, task_fence__lte=claim_fence
+    ).count()
 
 
 def scope_fingerprint(organization_id, window_digest):

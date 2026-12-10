@@ -39,7 +39,9 @@ from parishkit.stewardship.source.loading import CountCheck, DestructiveSourceCh
 from parishkit.stewardship.source.outcomes import (
     MAX_AUTOMATIC_ATTEMPTS,
     counted_attempt,
+    counted_claim,
     failure_action,
+    reached_claims,
     retry_delay,
 )
 from parishkit.stewardship.storage import StorageInvariantError
@@ -172,6 +174,29 @@ def test_counted_attempt_counts_claims_that_reached_parishsoft(
     monkeypatch.setattr(outcomes, "SourceRefreshAttempt", rows)
     status = SimpleNamespace(run_id=uuid4(), attempt=5)
     assert counted_attempt(status, claim_fence) == expected
+    # The page's form of it, from a restart event's run, attempt and fence.
+    assert counted_claim(status.run_id, 5, claim_fence) == expected
+
+
+@pytest.mark.parametrize(
+    "fences,claim_fence,expected",
+    [
+        # Hold, hold, a read that failed, then a hold: one reached.
+        ((3,), 4, 1),
+        # Held before any read: none.
+        ((), 2, 0),
+        # A later claim's row is never counted for an earlier hold.
+        ((1, 3, 5), 4, 2),
+    ],
+)
+def test_reached_claims_counts_reads_up_to_the_held_claim(
+    monkeypatch, fences, claim_fence, expected
+):
+    """What a hold leaves the allowance at (#2916): the run's claims up to
+    the held one that reached ParishSoft, whatever its raw count."""
+    rows = SimpleNamespace(objects=_Attempts(fences))
+    monkeypatch.setattr(outcomes, "SourceRefreshAttempt", rows)
+    assert reached_claims(uuid4(), claim_fence) == expected
 
 
 @pytest.mark.parametrize("attempt", [None, True, 0, -1, 1.5])

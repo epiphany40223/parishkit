@@ -1492,7 +1492,12 @@ def runtime_grants(role, *, target=None):
         # refusal raised, whose log entry names the refused task: which task
         # each refused attempt ran, and nothing else of the attempt (its
         # manifest, configuration and credential fingerprint stay private).
-        columns["stewardship_source_refresh_attempt"] = {"SELECT": {"id", "task_id"}}
+        # A refresh's Background task numbers its attempt as the retry
+        # allowance counts it (#2916), which needs each attempt's claim
+        # fence too (outcomes.counted_claim, outcomes.reached_claims).
+        columns["stewardship_source_refresh_attempt"] = {
+            "SELECT": {"id", "task_id", "task_fence"}
+        }
         # Setup progress observes live source ownership, never mutates the lease.
         columns["stewardship_source_lease"] = {
             "SELECT": {
