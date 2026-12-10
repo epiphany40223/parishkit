@@ -125,7 +125,7 @@ def swap(rest, name=b"/swapfile"):
     ("table", "wrong"),
     [
         (OSError(errno.EIO, "Input/output error"), "Input/output error"),
-        (OSError("\x1b[2Jtext of its own"), "it cannot be read"),
+        (OSError("\x1b[2Jtext of its own"), "no reason given"),
         (HEADING + b"/" + b"a" * 65482 + REST, "it holds more than 64 KiB"),
         (b"", NO_HEADING),
         (b"\n" + HEADING, NO_HEADING),

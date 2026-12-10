@@ -132,13 +132,15 @@ def test_a_regular_etc_os_release_that_cannot_be_read_whole_is_never_passed_over
     out = refused(host, logs=False)
     assert f"{UNKNOWN} (/etc/os-release holds more than 65536 bytes) on" in out
     host.plant(paths.OS_RELEASE, release("ubuntu", "24.04"))
-    for number, why in (
-        (errno.EIO, "Input/output error"),
-        (errno.EACCES, "Permission"),
+    for error, why in (
+        (OSError(errno.EIO, "Input/output error"), "Input/output error"),
+        (OSError(errno.EACCES, "Permission"), "Permission"),
+        # Never the error's own text, nor "None" (``output.reason``).
+        (OSError("\x1b[2Jtext of its own"), "no reason given"),
     ):
         # The look, the open, then the read: each failing in turn.
         for at in range(3):
-            host.failures = {len(host.operations) + at: OSError(number, why)}
+            host.failures = {len(host.operations) + at: error}
             with pytest.raises(
                 preflight.Refused, match=f"/etc/os-release cannot be read: {why}"
             ):
@@ -816,6 +818,12 @@ def test_a_subordinate_file_is_read_only_in_a_directory_only_root_can_change():
     host.plant("/srv/ids/subuid", CLEAR, mode=0o644)
     files = ((PurePosixPath("/srv/ids/subuid"), "uid"),)
     preflight.subordinate(host.durable(), files)
+    # A read that fails is said in the system's words, or fixed ones:
+    # never the error's own text, nor "None" (``output.reason``).
+    store = host.durable()
+    store.read_open = lambda fd, size: (_ for _ in ()).throw(OSError("\x1b[2Jown"))
+    with pytest.raises(preflight.Refused, match=r"no plain file \(no reason given\)\."):
+        preflight.subordinate(store, files)
     spoil(host, "/srv/ids", "group-writable")
     with pytest.raises(preflight.Refused, match="in /srv/ids/subuid: /srv/ids is writ"):
         preflight.subordinate(host.durable(), files)
@@ -1031,7 +1039,7 @@ LOWER = b"0000000a:0050"
         ("tcp", None, "this host has none"),
         ("tcp", OSError(errno.EIO, "Input/output error"), "Input/output error"),
         ("tcp6", OSError(errno.EACCES, "Permission denied"), "Permission denied"),
-        ("tcp", OSError("\x1b[2Jtext of its own"), "it cannot be read"),
+        ("tcp", OSError("\x1b[2Jtext of its own"), "no reason given"),
         ("tcp", TCP + b" " * (FOUR_MIB + 1 - len(TCP)), "it lists more than 4 MiB of"),
         ("tcp6", b"x" * (FOUR_MIB + 1), "it lists more than 4 MiB of sockets"),
         ("tcp", b"", NO_HEADING),

@@ -179,7 +179,7 @@ def os_release(store):
         except FileNotFoundError:
             continue
         except OSError as error:
-            raise ValueError(f"{path} cannot be read: {error.strerror}") from None
+            raise ValueError(f"{path} cannot be read: {reason(error)}") from None
     raise ValueError(
         f"neither {paths.OS_RELEASE} nor {paths.OS_RELEASE_FALLBACK} is a regular file"
     )
@@ -533,7 +533,7 @@ def _roots_file(store, path, limit):
     except FileNotFoundError:
         return ""
     except OSError as error:
-        raise ValueError(f"it is no plain file ({error.strerror})") from None
+        raise ValueError(f"it is no plain file ({reason(error)})") from None
     finally:
         store.close(directory)
     if found.st_uid != durable.ROOT or found.st_mode & durable.OTHERS_WRITE:
@@ -657,10 +657,8 @@ def ports(look, sockets):
                 raise ValueError(f"it lists more than {mebibytes} MiB of sockets")
             taken |= listening(data, family) & set(PORTS)
         except (OSError, ValueError) as error:
-            why = error
-            if isinstance(error, OSError):
-                # Never the error's own text, which may name anything.
-                why = error.strerror or "it cannot be read"
+            # Never an OSError's own text, which may name anything.
+            why = reason(error) if isinstance(error, OSError) else error
             raise Refused(
                 "Could not tell what listens on ports 80 and 443 from the "
                 f"kernel's table of {family} sockets: {why}. Nothing was changed."
@@ -729,10 +727,8 @@ def swaps(read):
             )
         return tuple(found)
     except (OSError, ValueError) as error:
-        why = error
-        if isinstance(error, OSError):
-            # Never the error's own text, which may name anything.
-            why = error.strerror or "it cannot be read"
+        # Never an OSError's own text, which may name anything.
+        why = reason(error) if isinstance(error, OSError) else error
         raise Refused(
             "Could not tell whether this host has swap from the kernel's table "
             f"of it: {why}. Nothing was changed."
