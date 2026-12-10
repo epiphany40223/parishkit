@@ -260,7 +260,8 @@ def test_families_counted_is_at_the_top_carrying_the_view():
     assert ">Including Families that left</a>" in page
     assert ">In this campaign today</a>" in page
     # The daily chart's heading and table caption use the same words.
-    assert "<h2>Daily participation — In this campaign today</h2>" in page
+    heading = '<h2 id="participation-chart-heading">Daily participation — '
+    assert heading + "In this campaign today</h2>" in page
     # (The fixture's chart is the historical one.)
     caption = ">Including Families that left — exact daily values</caption>"
     assert caption in render()

@@ -437,7 +437,6 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
 .panel > :last-child, .notice > :last-child { margin-bottom: 0; }
 /* A card inside a card is a flat inset rather than a second floating layer. */
 .panel .panel { background: var(--paper-soft); box-shadow: none; }
-.empty-state { text-align: center; background: transparent; border-style: dashed; border-color: var(--control-border); box-shadow: none; color: var(--muted); }
 /* Link cards (components/link-cards.html): a grid of cards, each one link whose text reads the
    page's name, then its count large and what it means. Each card is two short lines, so a row
    of three stays compact even in Linux's wider fonts (#1673): the name above what the count
@@ -530,23 +529,6 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
    to one height. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; list-style: none; margin: 0 0 1.25rem; padding: 0; }
 .stat-tile { display: flex; flex-direction: column; gap: .2rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--paper-soft); }
-/* The Campaign comparison's Compare on day (#1018): a short day field with
-   its button beside it, wrapping under it on the narrowest phones. A <p>,
-   not a <div>, so the desktop rule that stacks a form's short fields into
-   columns leaves it alone. */
-.compare-day-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .25rem 0; }
-.compare-day-row > * { margin: 0; }
-.compare-day .compare-day-row input { width: 7rem; }
-/* The Campaign comparison's pledge distribution (#1221): every year's pane
-   sits in the same grid cell, so the section is as tall as the tallest
-   year's and choosing another year in its selector moves nothing on the
-   page. Only the chosen pane is visible; the others keep their layout
-   (so their charts are drawn to the panel's width) but are hidden from
-   sight, focus and assistive technology. */
-.band-panes { display: grid; }
-.band-panes > [data-pane] { grid-area: 1 / 1; min-width: 0; }
-.band-panes > [data-pane]:not([data-shown]) { visibility: hidden; }
-.band-year select { width: auto; max-width: 100%; }
 .stat-label { font-weight: 600; }
 /* Every value's line is 2.1rem tall (#1537), whatever its size. A tile drawn by the component
    (data-stat) keeps its value on one line, drawn smaller when it is long (StatTile.fit), so a
@@ -566,8 +548,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
 .stat-value-long { font-size: 1.25rem; }
 .stat-value-longest { font-size: 1rem; }
 /* On a phone even one tile per column of two is too narrow for a one-line value, so every
-   .stat-tiles row stacks, those still drawn by hand (campaign comparison, financial report,
-   ministry follow-up) as well as the component's. */
+   .stat-tiles row stacks, those still drawn by hand (financial report, ministry follow-up)
+   as well as the component's. */
 @media (max-width: 40rem) { .stat-tiles, .stat-tiles:has(> [data-stat]) { grid-template-columns: 1fr; } }
 /* A stacked tile can still be narrower than 12.5rem, its values' design width, when the window
    is very narrow and the text large (320px at 150%, #1667): a one-line value then made its tile
@@ -1026,9 +1008,10 @@ button[data-clear-unavailable][aria-disabled=true], button[data-clear-unavailabl
    segments, hidden; it shows only while the read the reader started from
    that choice is under way (ui-v1.js marks it data-busy-working, and the
    region it re-reads is aria-busy), so nothing moves when it appears or
-   goes. The choice may sit inside that region (the Response dashboard)
-   or outside it, in a node each answer redraws (Financial stewardship's,
-   beside its filters), so the rule asks only that some region is busy. */
+   goes. The choice may sit inside that region or outside it, in a node
+   each answer redraws (Financial stewardship's, beside its filters), so
+   the rule asks only that some region is busy. A converted page (the
+   Response dashboard, #2759) has its own rule in stewardship-reports.css. */
 [data-busy-control] > .spinner { align-self: center; visibility: hidden; }
 :root:has([aria-busy="true"]) [data-busy-control][data-busy-working] > .spinner { visibility: visible; }
 .live-done { color: var(--accent-strong); }

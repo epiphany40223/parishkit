@@ -24,6 +24,7 @@ from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS, hex6
 from ..test_classic_bridge import BLOCKS, block
 from ..test_stewardship_accent import COLORS as FAMILY_COLORS
 from .artwork_components import PAGE as ARTWORK
+from .comparison_components import PAGE as COMPARISON
 from .keyboard import tab_to_next, tab_to_previous
 from .system_health_components import PAGE as SYSTEM_HEALTH
 from .test_editor_mode import basic_from_saved, toggle
@@ -39,8 +40,10 @@ DARK_BRIDGED = DARK_COLORS | block(BLOCKS["dark"])
 
 # Home, a page full of form controls, sign-in, a setup wizard step, the
 # System health dashboard, System logs (a shared table) and the Response
-# charts (test_chart_scheme.py checks every chart page's drawing); then an
-# email sample preview (Preview and test email's reviewed sample).
+# charts (test_chart_scheme.py checks every chart page's drawing); the
+# converted Reports pages, whose shared partials stewardship-reports.css
+# draws (#2759); then an email sample preview (Preview and test email's
+# reviewed sample).
 ADMIN_PAGES = (
     "/home",
     "/campaign-settings",
@@ -49,6 +52,8 @@ ADMIN_PAGES = (
     SYSTEM_HEALTH,
     "/logs",
     "/charts",
+    "/response-dashboard",
+    COMPARISON,
 )
 PREVIEWS = ("/campaign-mail",)
 

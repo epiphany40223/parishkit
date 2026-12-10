@@ -100,13 +100,15 @@ def test_template_loads_exactly_the_pinned_bundles_in_order():
     scripts = [
         line.split('src="', 1)[1].split('"', 1)[0]
         for line in html.splitlines()
-        if "<script" in line
+        if "<script src=" in line
     ]
     assert scripts == [
         *(f"/static/{asset.static_name}" for asset in VENDORED),
         "/static/stewardship/chart-v1.js",
     ]
-    assert all(" defer" in line for line in html.splitlines() if "<script" in line)
+    assert all(" defer" in line for line in html.splitlines() if "<script src=" in line)
+    # The portal colours' record for a converted page (#2759), data only.
+    assert '<script id="chart-portal-tokens" type="application/json">' in html
     assert 'href="/static/stewardship/chart-v1.css"' in html
     # The template text itself carries the versions: a pin change must touch it.
     text = TEMPLATE.read_text()

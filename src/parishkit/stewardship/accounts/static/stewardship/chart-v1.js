@@ -88,7 +88,50 @@
       }
     }
     for (const [name, value] of bridged) if (lights.has(name)) lights.set(name, value);
+    // A converted page loads no classic sheet, so the portal tokens are
+    // named by the page's own record of their light values (below).
+    for (const [name, pair] of Object.entries(PORTAL)) {
+      if (!lights.has(name) && !names.has(hex6(pair[0]))) names.set(hex6(pair[0]), name);
+    }
     return names;
+  };
+  // The portal tokens a specification names (CHART_PORTAL_TOKENS in
+  // web/design_tokens.py), each with its light and dark value, as
+  // components/chart-scripts.html records them. Only a converted page
+  // (admin-page.html, #2759) needs them: it declares no classic token, so
+  // each is drawn in the family token that took its place (FAMILY), read
+  // through a hidden probe, where light-dark() resolves in the page's
+  // scheme, and again in light for printing. --gold has no family token,
+  // so it keeps its own values.
+  const PORTAL = (() => {
+    try { return JSON.parse(document.getElementById("chart-portal-tokens")?.textContent || "{}"); } catch (_) { return {}; }
+  })();
+  const FAMILY = {
+    "--paper": "--surface", "--ink": "--text", "--muted": "--text-muted", "--border": "--border",
+    "--control-border": "--border-control", "--accent": "--accent",
+  };
+  const probe = (root, name, colourScheme) => {
+    const span = document.createElement("span");
+    span.hidden = true;
+    span.style.colorScheme = colourScheme;
+    span.style.color = `var(${name})`;
+    root.append(span);
+    const channels = (getComputedStyle(span).color.match(/[\d.]+/g) || []).slice(0, 3);
+    span.remove();
+    if (channels.length < 3) return "";
+    return `#${channels.map((part) => Math.round(Number(part)).toString(16).padStart(2, "0")).join("")}`;
+  };
+  // A portal token's value in the page's scheme and in light, on a
+  // converted page. Its recorded values stand in when it has no family
+  // token, or the family token cannot be read (renamed, say), so a chart
+  // never draws in an empty colour.
+  const familyValues = (root, name) => {
+    const own = FAMILY[name];
+    const [light, dark] = PORTAL[name];
+    return [
+      (own && probe(root, own, "")) || hex6(scheme() === "dark" ? dark : light),
+      (own && probe(root, own, "light")) || hex6(light),
+    ];
   };
   // ``spec`` with each token colour in its value at ``root``, and the
   // Vega-Lite config that draws the chart's own furniture (background,
@@ -102,8 +145,11 @@
     const known = tokenNames();
     const print = { colours: new Map(), paper: lights.get("--paper") };
     const token = (name) => {
-      const value = style.getPropertyValue(name).trim();
-      if (HEX.test(value) && lights.has(name)) print.colours.set(hex6(value), lights.get(name));
+      let value = style.getPropertyValue(name).trim();
+      let light = lights.get(name);
+      // Undeclared, or a family light-dark() value: a converted page.
+      if (!HEX.test(value) && PORTAL[name]) [value, light] = familyValues(root, name);
+      if (HEX.test(value) && light) print.colours.set(hex6(value), light);
       return value;
     };
     const paint = (value) => {
@@ -131,6 +177,8 @@
       text: { color: token("--ink") },
       view: { stroke: token("--border") },
     };
+    // A converted page's paper prints in its family light value.
+    print.paper ||= print.colours.get(hex6(config.background));
     return { spec: paint(spec), config, print };
   };
   // Each drawn chart's way back to light, from themed().
