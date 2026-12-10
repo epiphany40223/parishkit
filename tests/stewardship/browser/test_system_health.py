@@ -896,9 +896,9 @@ def test_a_mail_toggletip_opens_in_place_and_survives_an_unchanged_poll(
     band = _band(page, "mail")
     tops = page.evaluate(TOPS)
     height = band.bounding_box()["height"]
-    button = band.locator(".toggletip-button").first
+    button = band.locator(".tip-toggle").first
     button.click()
-    bubble = band.locator(".toggletip-bubble").first
+    bubble = band.locator(".tip-note").first
     expect(bubble).to_be_visible()
     expect(bubble).to_contain_text("Sending resumes by itself")
     expect(button).to_have_attribute("aria-expanded", "true")
@@ -973,9 +973,9 @@ def test_a_refused_change_holds_its_counts_and_follows_an_acceptance(
     expect(item.locator("[data-refused-change] table")).to_be_visible()
     _beside_the_refusal(page)
     tops = page.evaluate(TOPS)
-    button = item.locator(".toggletip-button")
+    button = item.locator(".tip-toggle")
     button.click()
-    bubble = item.locator(".toggletip-bubble")
+    bubble = item.locator(".tip-note")
     expect(bubble).to_contain_text("highest value over the full refreshes")
     assert same_place(page.evaluate(TOPS), tops)
     assert _axe(page, axe_source) == []
@@ -2027,8 +2027,8 @@ def test_working_backups_and_debug_tiles_fit_and_pass_axe(
     expect(panel).to_be_visible(timeout=30000)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     tops = page.evaluate(TOPS)
-    panel.locator(".toggletip-button").click()
-    bubble = panel.locator(".toggletip-bubble")
+    panel.locator(".tip-toggle").click()
+    bubble = panel.locator(".tip-note")
     expect(bubble).to_contain_text(
         "can still show for a few minutes after the send ends"
     )
@@ -2051,9 +2051,9 @@ def test_the_held_request_toggletip_survives_an_unchanged_poll(page, component_o
     expect(panel).to_be_visible()
     tops = page.evaluate(TOPS)
     height = band.bounding_box()["height"]
-    button = panel.locator(".toggletip-button")
+    button = panel.locator(".tip-toggle")
     button.click()
-    bubble = panel.locator(".toggletip-bubble")
+    bubble = panel.locator(".tip-note")
     expect(bubble).to_contain_text("can still show for a few minutes")
     expect(button).to_have_attribute("aria-expanded", "true")
     assert same_place(page.evaluate(TOPS), tops)
@@ -2189,9 +2189,9 @@ def test_a_page_load_tiles_toggletip_moves_no_row(page, component_origin):
     expect(band).to_be_visible()
     tops = page.evaluate(TOPS)
     height = band.bounding_box()["height"]
-    button = band.locator(".toggletip-button")
+    button = band.locator(".tip-toggle")
     button.click()
-    bubble = band.locator(".toggletip-bubble")
+    bubble = band.locator(".tip-note")
     expect(bubble).to_contain_text("checked about every 5 minutes")
     expect(bubble).not_to_contain_text("Reload")
     expect(button).to_have_attribute("aria-expanded", "true")

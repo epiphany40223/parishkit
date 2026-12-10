@@ -898,7 +898,7 @@ def test_the_edited_chip_can_give_the_familys_answer_in_a_tip():
             "tip_id": "t",
         },
     )
-    assert '<span class="visually-hidden">Edited on Pledges</span>' in chip
+    assert '<span class="visually-hidden" id="t-label">Edited on Pledges</span>' in chip
     assert 'aria-controls="t"' in chip and "The Family&#x27;s answer: $5." in chip
 
 

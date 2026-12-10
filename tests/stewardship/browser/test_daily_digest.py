@@ -393,10 +393,16 @@ def test_an_unknown_saved_total_reads_a_dash_with_its_reason(
     expect(pledges.locator(".stat-value")).to_contain_text("—")
     assert "Unavailable" not in page.locator("[data-digest-totals]").inner_text()
     button = pledges.get_by_role("button")
-    expect(button).to_have_accessible_description(
+    # The reason is the tip's note, said once as it opens (#2728); the
+    # button is described by its tile's label instead (UI-R-005).
+    expect(button).to_have_accessible_description("Cumulative annual pledges (USD)")
+    button.click()
+    expect(pledges.locator(".tip-note")).to_have_text(
         "The total is added up only when every responding Family's pledge "
         "amount is known."
     )
+    button.click()
+    expect(pledges.locator(".tip-note")).to_be_hidden()
     drawn = page.evaluate(TOTALS_FIT)
     assert all(
         (tile["overflow"], tile["lines"], tile["height"]) == (0, 1, 2.1)

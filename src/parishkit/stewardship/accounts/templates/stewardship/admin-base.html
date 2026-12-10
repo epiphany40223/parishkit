@@ -42,6 +42,13 @@
   find-family-v1.js runs the sidebar's Find a Family box (#561) and shell.js
   the drawer below 60rem; all three are deferred like ui-v1.js.
 
+  The "i" toggletip's behaviour is the family's shared script
+  (parishkit/toggletip.js, UI-R-005; #2728), deferred too. Its look on a
+  classic page stays Stewardship's, from ui-v1.css on the shared class
+  names: the bridge does not import the shared toggletip.css, so the
+  classic look is the only one inside .classic-body until the page
+  converts.
+
   Blocks: title, head and content.
 {% endcomment %}<!doctype html>
 <html lang="en" class="admin-document js-required">
@@ -57,6 +64,7 @@
   <script src="{% static 'stewardship/admin-menu-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/find-family-v1.js' %}" defer></script>
   <script src="{% static 'parishkit/shell.js' %}" defer></script>
+  <script src="{% static 'parishkit/toggletip.js' %}" defer></script>
   {% if parish_branding.favicon %}<link rel="icon" type="image/png" href="{{ parish_branding.favicon }}">{% endif %}
   {% if admin_chrome.campaign_wizard %}<link rel="stylesheet" href="{% static 'stewardship/stepper-v1.css' %}">{% endif %}
   {% block head %}{% endblock %}

@@ -60,18 +60,23 @@ decides by a page's base template:
   side stripe.
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
-  cards, the binary choice, the toggletip, the export row, the About
-  panel, the review worklist) keeps its classic classes. On a converted page
+  cards, the binary choice, the export row, the About panel, the review
+  worklist) keeps its classic classes. On a converted page
   `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
   the family look from family tokens; a classic page never loads that
-  sheet. Its breadcrumbs are the family's. A partial that only converted
-  pages draw may use the family's markup instead, and a converted group's
-  own layout is in a page sheet of its own (`stewardship-*.css`) that only
-  converted pages link. A shared partial's rules are in
-  `stewardship-parts.css` once: each selector is in one of its rules, and
-  a page sheet repeats none of them, so a group's rule never restyles
-  another group's pages (`tests/stewardship/test_converted_sheet_rules.py`;
-  the overrides left from before that sheet existed are listed there until
+  sheet. The toggletip is the exception: both draw the shared toggletip's
+  markup ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)),
+  which `ui-v1.css` draws on a classic page, and the shared
+  `toggletip.css` with `stewardship-parts.css` on a converted one. A
+  converted page's breadcrumbs are the family's. A partial that only
+  converted pages draw may use the family's markup instead, and a
+  converted group's own layout is in a page sheet of its own
+  (`stewardship-*.css`) that only converted pages link. A shared partial's
+  rules are in `stewardship-parts.css` once: each selector is in one of
+  its rules, and a page sheet repeats none of them, so a group's rule
+  never restyles another group's pages
+  (`tests/stewardship/test_converted_sheet_rules.py`; the overrides left
+  from before that sheet existed are listed there until
   [#2804](https://github.com/epiphany40223/parishkit/issues/2804) merges
   them).
 - **The Admin shell is one shell.** The [new shell](#shells) frames every
@@ -275,7 +280,7 @@ code that closes it ships:
 | The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
 | The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
 | The Help control and panel; no About panel | An About panel on most pages | The panel ships in shared code ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)); [help](#help) moves page by page |
-| The toggletip: one shared script, its note said once | Stewardship's own, in `ui-v1.js` | The shared one is [#2610](https://github.com/epiphany40223/parishkit/issues/2610); its closing rule is decided (below) and the shared one adopts it in [#2727](https://github.com/epiphany40223/parishkit/issues/2727) |
+| The toggletip in the family's look: its info icon and colours | The shared script and markup on every page ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)), with an "i" in an accent ring: Stewardship's serif one on classic pages, one from family tokens on converted pages | A classic page does not load the shared `toggletip.css`; a converted page links it, and Stewardship's sheets keep the "i" over it until the family's look comes ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
 | Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
 | About 23 menu entries, with hubs | 40 entries | Regrouped last, after the pages convert |
@@ -305,7 +310,7 @@ toggletip ([#2610](https://github.com/epiphany40223/parishkit/issues/2610),
 it in [#2727](https://github.com/epiphany40223/parishkit/issues/2727)
 (stacked on [#2706](https://github.com/epiphany40223/parishkit/issues/2706),
 which brings the press outside to Stewardship's own script).
-Stewardship's move onto the shared code is
+Stewardship runs that shared code, and no copy of its own, since
 [#2728](https://github.com/epiphany40223/parishkit/issues/2728).
 
 [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md) are the context files of
@@ -334,7 +339,7 @@ the ParishKit rule.
 |---|---|---|---|
 | [JavaScript requirement](../ui-conventions/spec.md#javascript-requirement) | UI-R-001 | Nothing | All of it, on Admin pages |
 | [Navigation rules](../ui-conventions/spec.md#navigation-rules), [unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages), [not-found pages](../ui-conventions/spec.md#not-found-pages) | UI-R-002, UI-R-003, UI-R-013 | Nothing | The numbered navigation rules, and what each refusal page says |
-| [Page help](../ui-conventions/spec.md#page-help) | UI-R-005, UI-R-006 | About panels and their guards, as [help](#help) topics replace them | Data first, visible cautions, Filters panels, the first-data target, field rows, the one-help-line detail |
+| [Page help](../ui-conventions/spec.md#page-help) | UI-R-005, UI-R-006 | About panels and their guards, as [help](#help) topics replace them; the toggletip's look (its behaviour and markup are the [shared toggletip](../../ui-conventions/spec.md#family-components)'s on every page, [#2728](https://github.com/epiphany40223/parishkit/issues/2728)) | Data first, visible cautions, Filters panels, the first-data target, field rows, the one-help-line detail, a floating note that moves nothing |
 | [In-place controls](../ui-conventions/spec.md#in-place-controls), [no layout shift](../ui-conventions/spec.md#no-layout-shift), [pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves) | UI-R-010, UI-R-011, UI-R-012 | Nothing | Their detail, with the [exceptions](#exceptions) |
 | [Prerequisite gates](../ui-conventions/spec.md#prerequisite-gates), [conditional fields](../ui-conventions/spec.md#conditional-fields), [field errors](../ui-conventions/spec.md#field-errors-and-live-checks) | UI-R-013, UI-R-014, UI-R-015 | The error style, for the family's | Their behaviour; [exceptions](#exceptions) |
 | [Review, Apply and Change status](../ui-conventions/spec.md#review-apply-and-change-status), [review dialog](../ui-conventions/spec.md#review-dialog) | UI-R-016 leaves this to the product | Nothing | Both sections |

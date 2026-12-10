@@ -877,7 +877,7 @@ def test_held_work_notes_the_end_date_and_refuses_a_stale_review(auth_service, g
     # tip (#1119), never a line of its own.
     assert re.search(r'<input type="date" name="end_date"[^>]*disabled', body)
     tip = re.search(
-        r'<span class="toggletip-bubble" id="id_end_date_tip"[^>]*>(.*?)</span>',
+        r'<span class="tip-note" id="id_end_date_tip"[^>]*>(.*?)</span>',
         body,
         re.S,
     )

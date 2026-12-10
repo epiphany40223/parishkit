@@ -166,7 +166,7 @@ def test_the_zone_is_named_in_a_toggletip_on_from(page, component_origin):
 
     open_list(page, component_origin)
     bubble = page.locator("#delivery-zone-help")
-    button = page.locator("#delivery-start-label + .toggletip .toggletip-button")
+    button = page.locator("#delivery-start-label + .toggletip .tip-toggle")
     visible(button)
     expect(bubble).to_be_hidden()
     assert (

@@ -333,6 +333,8 @@ def test_share_methods_show_every_short_label_chip_with_other_text_tips(
     and opening it never moves or resizes the table's box. Only the Share
     methods cell may wrap; money and date cells stay no-wrap.
     """
+    from playwright.sync_api import expect
+
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + "/financial-report")
     row = page.locator("[data-table-region] table tbody tr").first
@@ -348,7 +350,9 @@ def test_share_methods_show_every_short_label_chip_with_other_text_tips(
         assert money_or_date.evaluate("c => getComputedStyle(c).whiteSpace") == "nowrap"
     button = cell.get_by_role("button", name="More information", exact=True)
     assert button.count() == 1
-    bubble = cell.locator(".toggletip-bubble")
+    # Described by its chip's full label, never its note (UI-R-005, #2728).
+    expect(button).to_have_accessible_description("Another way")
+    bubble = cell.locator(".tip-note")
     assert bubble.is_hidden()
     before = page.evaluate(TABLE_BOX)
     button.focus()
@@ -371,7 +375,7 @@ def test_share_methods_show_every_short_label_chip_with_other_text_tips(
         "Envelope",
         "Other",
     ]
-    tips = cell.locator(".toggletip-bubble")
+    tips = cell.locator(".tip-note")
     assert tips.count() == 1
     assert (
         tips.first.evaluate("b => b.textContent") == "Other: Quarterly stock transfer"
@@ -381,8 +385,8 @@ def test_share_methods_show_every_short_label_chip_with_other_text_tips(
     assert cell.evaluate(SHOWN) == ["Other"]
     button = cell.get_by_role("button", name="More information", exact=True)
     button.click()
-    visible(cell.locator(".toggletip-bubble"))
-    assert cell.locator(".toggletip-bubble").inner_text() == "Other: Payroll gift"
+    visible(cell.locator(".tip-note"))
+    assert cell.locator(".tip-note").inner_text() == "Other: Payroll gift"
 
 
 def test_an_edited_pledge_has_its_chip_and_the_familys_answer_in_a_tip(
@@ -393,6 +397,8 @@ def test_an_edited_pledge_has_its_chip_and_the_familys_answer_in_a_tip(
     line), heard as "Edited on Pledges", with an "i" tip giving the
     Family's own answer, still escaped; opening it never moves the table's
     box, and the cell stays on one line. A row without an Edit has neither."""
+    from playwright.sync_api import expect
+
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + "/financial-typical")
     rows = page.locator("[data-table-region] table tbody tr")
@@ -405,7 +411,9 @@ def test_an_edited_pledge_has_its_chip_and_the_familys_answer_in_a_tip(
     assert chip.locator(".visually-hidden").text_content() == "Edited on Pledges"
     assert edited.evaluate("c => getComputedStyle(c).whiteSpace") == "nowrap"
     button = edited.get_by_role("button", name="More information", exact=True)
-    bubble = edited.locator(".toggletip-bubble")
+    # Described by the chip's spoken word, never its note (UI-R-005, #2728).
+    expect(button).to_have_accessible_description("Edited on Pledges")
+    bubble = edited.locator(".tip-note")
     assert bubble.is_hidden()
     before = page.evaluate(TABLE_BOX)
     button.focus()
@@ -443,13 +451,19 @@ def test_heading_tips_float_without_moving_the_table(
     and laptop widths: the bubble floats over the page instead of growing
     the box's scroll area or being clipped by it, and stays on screen.
     """
+    from playwright.sync_api import expect
+
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + path)
     rows = page.locator("[data-table-region] table tbody tr").count()
     assert rows == {"/financial-report": 1, "/financial-unproven": 2}[path]
     button = page.locator(f'button[aria-controls="financial-source-{column}-tip"]')
-    # Described by its bubble alone, not by the whole heading cell.
-    assert button.get_attribute("aria-describedby") == f"financial-source-{column}-tip"
+    # Described by its line's word alone, never its note or the whole
+    # heading cell: the shared toggletip says the note once, as it opens
+    # (UI-R-005, #2728).
+    label = f"financial-source-{column}-label"
+    assert button.get_attribute("aria-describedby") == label
+    expect(button).to_have_accessible_description(column.capitalize())
     # Playwright scrolls the box to reach the button at 320 px; measure after.
     button.scroll_into_view_if_needed()
     before = page.evaluate(TABLE_BOX)

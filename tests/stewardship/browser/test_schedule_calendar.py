@@ -653,7 +653,7 @@ def test_the_aria_disabled_exclusion_leaves_class_hovers_alone(page, component_o
     assert icon[1] != "rgb(255, 255, 255)"
     # The "i" tip: its own accent, with no shadow.
     tip = hover_look(
-        page, '<button type="button" class="toggletip-button" aria-label="x">i</button>'
+        page, '<button type="button" class="tip-toggle" aria-label="x">i</button>'
     )
     assert tip[0] == rgb(BRIDGED["accent"])
     assert tip[2] == "none"

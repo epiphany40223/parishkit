@@ -270,7 +270,7 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .review-table .value-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .review-table :is(.clamped, .cell-more) { display: block; }
 .review-table .cell-more-unneeded { visibility: hidden; }
-.review-table .toggletip-button.cell-more-button { display: inline; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
+.review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
 .review-table .cell-more-bubble { max-width: min(30rem, calc(100vw - 2rem)); max-height: 50vh; overflow: auto; white-space: pre-line; overflow-wrap: break-word; }
 
 /* Labelled decisions (Stewardship UI spec, "Exceptions": UI-R-032): two to
