@@ -11,6 +11,7 @@ later stages (refresh checks, additions, pledges).
 
 import re
 from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -270,7 +271,8 @@ def test_staff_cards_match_the_menu_and_each_worklist(response_service):
     start(harness)
     harness = activate_response_service(harness)
     submission = submit(harness)
-    staff = actor(harness, ("staff",), ())
+    # Designated (#3018), so the Pledges count is theirs too.
+    staff = replace(actor(harness, ("staff",), ()), pledges=True)
     found, queries = counts(harness, staff)
     assert queries == 1
     # Nothing the parish added, no financial module (so no pledge), nothing

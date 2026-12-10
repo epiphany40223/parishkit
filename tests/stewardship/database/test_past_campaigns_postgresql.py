@@ -291,7 +291,7 @@ def test_a_file_over_the_limit_is_the_file_fields_error(auth_service, google):
 
 
 def test_staff_are_refused_before_the_body_is_read(auth_service, google):
-    """Staff hold FINANCIAL_DETAIL, not CONFIGURE: no page, no Review."""
+    """Staff never hold CONFIGURE, designated (#3018) or not: no page, no Review."""
     rule = address("staff@example.org", ("staff",))
     change(
         auth_service.store,

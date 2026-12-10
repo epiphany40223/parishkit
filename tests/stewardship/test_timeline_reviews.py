@@ -321,9 +321,18 @@ def test_every_word_has_the_pdf_reviews_marker():
     assert not WORDS & others
 
 
-def reader(*roles, ministries=()):
-    """A portal principal with ``roles`` (and a led Ministry scope)."""
-    return Principal(uuid4(), frozenset(roles), frozenset(ministries))
+def reader(*roles, ministries=(), pledges=True):
+    """A portal principal with ``roles`` (and a led Ministry scope).
+
+    Staff hold the Family pledges designation (#3018) unless ``pledges`` is
+    False.
+    """
+    return Principal(
+        uuid4(),
+        frozenset(roles),
+        frozenset(ministries),
+        pledges=pledges and "staff" in roles,
+    )
 
 
 def details(rows, who):
@@ -484,7 +493,12 @@ def test_pledge_lines_read_as_their_action_for_financial_readers():
             "Pledge; Reviewer's value: $0.00, No frequency" + by,
         ]
     census = row("census_review", "p", 9, "approved", "false", None, "false")
-    for who in (reader("ministry_leader", ministries=[9]), None):
+    # Staff without the Family pledges designation see none either (#3018).
+    for who in (
+        reader("ministry_leader", ministries=[9]),
+        reader("staff", pledges=False),
+        None,
+    ):
         assert [detail for _at, _w, detail in steps([*rows, census], reader=who)] == [
             "Email address for Smith, Anne" + by
         ]

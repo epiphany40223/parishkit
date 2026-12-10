@@ -107,6 +107,10 @@ def _queued(monkeypatch, module, service):
     monkeypatch.setattr(module, "parish_zone", lambda: PARISH)
     monkeypatch.setattr(module, "runtime", Mock())
     monkeypatch.setattr(module, "_principal", Mock())
+    # The export's own capability check (#3018) passes the stand-in through.
+    monkeypatch.setattr(
+        module, "require", lambda principal, capability: principal, raising=False
+    )
     monkeypatch.setattr(
         module, service, lambda *args, **values: calls.append(values) or Mock()
     )

@@ -218,8 +218,10 @@ def test_a_pledges_page_shows_the_current_pledge(response_service, google):
     assert f'<tr id="hub-financial-pledges-row-{submission.pk}"' in drawn
     assert 'id="review-pledge-caption"' in drawn and "$1,234.50" in drawn
     # Pinned as on the census page: here Pledges' read and the hub's
-    # Financial read (and the sidebar's account read, #2663).
-    assert statements(browser, run)[1] == 81
+    # Financial read (and the sidebar's account read, #2663). One more read
+    # (of stewardship_content_version) under the users list that the Staff
+    # user's Family pledges designation needs (#3018).
+    assert statements(browser, run)[1] == 82
     action, _fields = dialog_fields(
         drawn, f"hub-financial-pledges-edit-{submission.pk}"
     )

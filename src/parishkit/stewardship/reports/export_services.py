@@ -5,7 +5,12 @@ from uuid import UUID, uuid4
 
 from django.db import connection, transaction
 
-from parishkit.stewardship.accounts.policy import Capability, allows, current_principal
+from parishkit.stewardship.accounts.policy import (
+    Capability,
+    allows,
+    current_principal,
+    held_pledges,
+)
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
@@ -77,7 +82,19 @@ def authorize(store, user_id, *, request=None):
     elif isinstance(request, ExportRequest) and request.report == "family_timeline":
         # The full timeline is the page's view of Administrators and Staff
         # (#1774, #1799), as its SQL authorization (migration 0144) admits.
-        permitted = permitted and bool({"administrator", "staff"} & principal.roles)
+        # A file whose requester held the Family pledges designation under
+        # the request's configuration may hold the Family's code and pledge
+        # lines (#3018), so it then needs the designation now too, as SQL
+        # (migration 0228) checks: a requester who loses it can no longer
+        # download it.
+        permitted = (
+            permitted
+            and bool({"administrator", "staff"} & principal.roles)
+            and (
+                allows(principal, Capability.FINANCIAL_DETAIL)
+                or not held_pledges(request.configuration_id, request.requester_id)
+            )
+        )
     elif isinstance(request, ExportRequest) and request.report == "campaign_archive":
         # The campaign archive holds each Family's giving: Past campaigns'
         # access, an Administrator with financial detail (#1018).

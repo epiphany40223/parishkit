@@ -1,4 +1,13 @@
-"""Private native Admin/Staff financial stewardship detail report."""
+"""Private native Admin/Staff financial stewardship detail report.
+
+Every Staff member opens the page for its campaign-wide totals and charts;
+the Family table, its filters and its export are for those holding the
+Family pledges designation (``FINANCIAL_DETAIL``, #3018). Anyone else sees
+the summary of the whole chosen population and one notice in place of the
+rest, and a request that carries a filter is refused with the
+designation's role refusal: a narrowed summary (one Family's name, say)
+would be that Family's pledge.
+"""
 
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -13,7 +22,7 @@ from django.views.decorators.http import require_http_methods
 
 from parishkit.stewardship.accounts.authentication import denial, runtime
 from parishkit.stewardship.accounts.policy import Capability, allows
-from parishkit.stewardship.accounts.role_refusal import require
+from parishkit.stewardship.accounts.role_refusal import require, role_denied
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import authenticated_admin
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
@@ -186,11 +195,32 @@ def _parameters(request):
 
 
 def _principal(request, store, *, read_only=False):
-    """Every page reloads current policy; a Ministry leader never qualifies."""
+    """Every page reloads current policy; a Ministry leader never qualifies.
+
+    The page needs campaign reporting; its Family rows need the Family
+    pledges designation too (``detail``, #3018).
+    """
     principal = authenticated_admin(
         request, store=store, activity=not read_only, read_only=read_only
     )
-    return require(principal, Capability.FINANCIAL_DETAIL)
+    return require(principal, Capability.CAMPAIGN_REPORT)
+
+
+def detail(principal):
+    """Whether ``principal`` sees each Family's pledge: the designation (#3018)."""
+    return allows(principal, Capability.FINANCIAL_DETAIL)
+
+
+def admit_filters(principal, query, refusal):
+    """Refuse a filtered request from a reader without the designation (#3018).
+
+    Without it the page shows only the whole chosen population, with no
+    Filters panel, so a request carrying a filter (or one refused at a
+    filter's field) was not made from the page. Sorting, paging and the
+    Families counted choice change no figure, and stay allowed.
+    """
+    if not detail(principal) and (refusal is not None or query.narrowed):
+        raise role_denied(Capability.FINANCIAL_DETAIL)
 
 
 def _error(campaign_id, *, status, zone=False):
@@ -272,6 +302,7 @@ def report(request, campaign_id):
             # Only the requester's own filters are a 400. A later ValueError is
             # a data problem that no change of filters could fix.
             return _error(campaign_id, status=400)
+        admit_filters(principal, query, refusal)
         _audit(principal, campaign_id, Outcome.STARTED)
         finalized, count, total = False, 0, 0
 
@@ -352,6 +383,8 @@ def report(request, campaign_id):
                 mutable = False
             context = result | {
                 "campaign_id": campaign_id,
+                # The Family table, filters and export (#3018).
+                "pledges": detail(principal),
                 "query": query,
                 "query_fields": query.form_values(),
                 "frequencies": FREQUENCY_LABELS,

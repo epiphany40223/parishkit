@@ -203,12 +203,14 @@ def load_timeline(request, *, general, store):
 
     The code is decrypted under the key-set lock, inside the caller's read
     guard, only when the requester holds ``FAMILY_CODES`` now, as the page
-    shows it only to such readers.
+    shows it only to such readers, and held the Family pledges designation
+    under the request's configuration (#3018).
     """
     from parishkit.stewardship.accounts.policy import (
         Capability,
         allows,
         current_principal,
+        held_pledges,
     )
     from parishkit.stewardship.campaigns.credential_keys import key_set_lock
     from parishkit.stewardship.campaigns.family_identity import code_context
@@ -219,12 +221,15 @@ def load_timeline(request, *, general, store):
     family = snapshot.family
     code = None
     # Every requester is an Administrator or Staff (the export's SQL and
-    # service admit no one else, #1799), and both hold FAMILY_CODES, so this
-    # is true today; it stays so the file follows the page's own rule if a
-    # role without codes may ever export.
+    # service admit no one else, #1799); only Administrators and Staff with
+    # the Family pledges designation (#3018) hold FAMILY_CODES, so the file
+    # follows the page's own rule and names the code only for them. It must
+    # also have been held under the request's configuration: the download
+    # recheck (``export_services.authorize``) asks for the designation only
+    # of a file whose requester held it then.
     hidden = not allows(
         current_principal(store, request.requester_id), Capability.FAMILY_CODES
-    )
+    ) or not held_pledges(request.configuration_id, request.requester_id)
     if family.code_ciphertext and not hidden:
         if general is None:
             raise StorageInvariantError("Timeline render keys are unavailable.")

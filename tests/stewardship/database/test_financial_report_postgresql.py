@@ -61,7 +61,9 @@ from .test_taskrun_postgresql import act
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
-STAFF = Principal(uuid4(), frozenset({"staff"}), frozenset())
+# Staff with the Family pledges designation (#3018), who see each Family's
+# pledge as every Staff member did before it.
+STAFF = Principal(uuid4(), frozenset({"staff"}), frozenset(), pledges=True)
 # The fixture campaign's zone, which the date filter cases below send.
 NY = "America/New_York"
 # The Family status refinements of the historical population (#2324).

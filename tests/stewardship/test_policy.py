@@ -12,6 +12,7 @@ from parishkit.stewardship.accounts.policy import (
     Principal,
     allows,
     report_columns,
+    resolve_pledges,
     resolve_roles,
     role_level,
 )
@@ -96,16 +97,17 @@ def test_role_derived_scope_needs_a_rule():
 
 
 STAFF = {
-    Capability.FAMILY_CODES,
+    Capability.FAMILY_DIRECTORY,
     Capability.REPORT_EXPORT,
     Capability.CAMPAIGN_REPORT,
     Capability.MINISTRY_REPORT,
-    Capability.FINANCIAL_DETAIL,
     Capability.ADDITIONAL_FOLLOWUP,
     Capability.MINISTRY_FOLLOWUP,
     Capability.MANUAL_CENSUS,
     Capability.VIEW_CENSUS,
 }
+# What the Family pledges designation adds for Staff (#3018).
+PLEDGES = {Capability.FINANCIAL_DETAIL, Capability.FAMILY_CODES}
 MINISTER = {
     Capability.MINISTRY_REPORT,
     Capability.MINISTRY_FOLLOWUP,
@@ -113,21 +115,66 @@ MINISTER = {
 }
 
 
-@pytest.mark.parametrize("role", [None, "administrator", "staff", "ministry_leader"])
+@pytest.mark.parametrize(
+    "role", [None, "administrator", "staff", "designated", "ministry_leader"]
+)
 @pytest.mark.parametrize("capability", list(Capability))
 @pytest.mark.parametrize("ministry", [None, 123, 456])
 def test_complete_administration_capability_matrix(role, capability, ministry):
-    """Every named capability is exercised with no, assigned and unrelated scope."""
-    principal = Principal(
-        uuid4(), frozenset({role}) if role else frozenset(), frozenset({123})
-    )
+    """Every named capability is exercised with no, assigned and unrelated scope.
+
+    ``designated`` is Staff with the Family pledges designation (#3018).
+    """
+    designated = role == "designated"
+    roles = frozenset({"staff" if designated else role}) if role else frozenset()
+    principal = Principal(uuid4(), roles, frozenset({123}), pledges=designated)
     expected = role == "administrator" and capability not in {
         Capability.FAMILY_READ,
         Capability.FAMILY_SUBMIT,
     }
-    expected |= role == "staff" and capability in STAFF
+    expected |= role in {"staff", "designated"} and capability in STAFF
+    expected |= designated and capability in PLEDGES
     expected |= role == "ministry_leader" and ministry == 123 and capability in MINISTER
     assert allows(principal, capability, ministry_id=ministry) is expected
+
+
+@pytest.mark.parametrize(
+    "roles",
+    [
+        frozenset(),
+        frozenset({"ministry_leader"}),
+        frozenset({"administrator"}),
+    ],
+)
+def test_only_staff_principals_hold_the_family_pledges_designation(roles):
+    """The designation is a Staff user's (#3018); a non-bool is refused too."""
+    with pytest.raises(ValueError, match="Family pledges"):
+        Principal(uuid4(), roles, pledges=True)
+    with pytest.raises(ValueError, match="Family pledges"):
+        Principal(uuid4(), frozenset({"staff"}), pledges=1)
+    with pytest.raises(ValueError, match="Family pledges"):
+        Principal(uuid4(), family_id=uuid4(), pledges=True)
+
+
+def test_resolve_pledges_follows_the_addresses_own_user_entry():
+    """A designated Staff entry, or an Administrator's, holds it (#3018)."""
+    staff = {"kind": "user", "email": "s@example.org", "name": "S", "role": "staff"}
+    designated = staff | {"pledges": True}
+    admin = staff | {"role": "administrator"}
+    leader = staff | {"role": "ministry_leader"}
+    for values, roles, expected in (
+        (staff, {"staff"}, False),
+        (designated, {"staff"}, True),
+        (admin, {"administrator", "staff", "ministry_leader"}, True),
+        (leader, {"ministry_leader"}, False),
+        # A rule that resolved no Staff role grants nothing.
+        (designated, set(), False),
+    ):
+        records = [{"id": str(uuid4()), "values": values}]
+        assert resolve_pledges("S@Example.org", records, frozenset(roles)) is expected
+    # Another address's designation is not this one's.
+    other = [{"id": str(uuid4()), "values": designated | {"email": "o@example.org"}}]
+    assert resolve_pledges("s@example.org", other, frozenset({"staff"})) is False
 
 
 @pytest.mark.parametrize("capability", list(Capability))

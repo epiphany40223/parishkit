@@ -816,6 +816,11 @@ def test_hub_tabs_follow_the_campaign_modules():
         "other",
     )
     assert hub_sections({"modules": ["ministry"]}) == ("members", "other")
+    # The Financial tab needs the Family pledges designation (#3018).
+    assert hub_sections(
+        {"modules": ["census", "financial", "ministry"]}, pledges=False
+    ) == ("family", "members", "other")
+    assert hub_sections({"modules": ["financial"]}, pledges=False) == ()
     path = reverse("admin:timeline", args=[FAMILY])
     members = (Subject("member-1", "Adams, Ann"), Subject("member-2", "Adams, Bo"))
     census = HubCensus(Subject("family", "Family"), members)

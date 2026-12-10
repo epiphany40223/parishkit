@@ -266,7 +266,10 @@ def components(context, admin):
             render_to_string(
                 "stewardship/directory.html",
                 # The viewer may open each Family's Timeline (#1570's link).
-                context | {"admin_chrome": admin, "request": VIEWER} | data,
+                # ... and may see codes (#3018) unless the page says not.
+                context
+                | {"admin_chrome": admin, "request": VIEWER, "show_codes": True}
+                | data,
             ),
         )
         for path, data in pages.items()

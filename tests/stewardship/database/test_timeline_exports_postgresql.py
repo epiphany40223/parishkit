@@ -390,8 +390,9 @@ def test_staff_export_the_timeline_and_leaders_cannot(
     capture = TimelineExportSnapshot.objects.get(pk=made.timeline_snapshot_id)
     assert capture.actor_id == staff.pk
     assert requested() == [requested()[0]]
-    # The worker writes the code into Staff's file (Staff hold FAMILY_CODES),
-    # and Staff download it from its status page.
+    # Staff download the file from its status page. Without the Family
+    # pledges designation they hold no FAMILY_CODES (#3018), so the worker
+    # leaves the code out, as their page does.
     render(harness, reports_root, made.pk)
     family_row = FamilyCampaign.objects.get(pk=families[1])
     code_text = harness.rings.general.decrypt(
@@ -408,7 +409,7 @@ def test_staff_export_the_timeline_and_leaders_cannot(
         for row in page_sheet.values
         for value in row
     }
-    assert code_text in cells
+    assert code_text not in cells and "Not shown" in cells
 
     # A Ministry leader may not open the page or post its form.
     google[0].update(email="leader@example.org", sub="synthetic-leader")
@@ -442,6 +443,93 @@ def test_staff_export_the_timeline_and_leaders_cannot(
             leader.pk: False,
             admin.pk: True,
         }
+
+
+def test_a_requester_who_loses_the_designation_cannot_download(
+    request,
+    auth_service,
+    google,
+    reports_root,  # noqa: F811
+    settings,
+):
+    """A Timeline file made for a Staff member with the Family pledges
+    designation holds the Family's code (#3018), so once they lose the
+    designation they cannot download it: the page, the service and SQL's
+    request authorization agree. The file stays an Administrator's to
+    download, and a Staff member's file made without the designation stays
+    theirs (``test_staff_export_the_timeline_and_leaders_cannot``)."""
+    from parishkit.stewardship.accounts.policy_models import PortalUser
+    from parishkit.stewardship.reports.export_services import authorize
+
+    from .test_policy_postgresql import user
+    from .user_builders import convert, designate
+
+    harness, families = rehearsed_timeline(request)
+    store = harness.service.store
+    change(
+        store,
+        store.active(),
+        uuid4(),
+        [
+            {
+                "operation": "add",
+                "section": "login_rules",
+                **address("staff@example.org", roles=("staff",)),
+            }
+        ],
+    )
+    convert(store)
+    designate(store, "staff@example.org", True)
+    google[0]["email"] = "staff@example.org"
+    browser, _ = signed_in()
+    page = reverse("admin:timeline", args=[families[1]])
+    fields = {
+        "format": "xlsx",
+        "browser_timezone": "UTC",
+        "request_key": str(uuid4()),
+    }
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        assert post(browser, page + "exports/", fields).status_code == 302
+    made = ExportRequest.objects.get(report="family_timeline")
+    render(harness, reports_root, made.pk)
+    family_row = FamilyCampaign.objects.get(pk=families[1])
+    code_text = harness.rings.general.decrypt(
+        family_row.code_ciphertext, context=code_context(family_row.pk)
+    ).decode()
+    download_page = reverse("admin:report_export_download", args=[made.pk])
+    with restricted_download_pool(settings):
+        response, sheet = search(browser, download_page, {})
+    assert response.status_code == 200
+    cells = {
+        value
+        for page_sheet in load_workbook(io.BytesIO(sheet)).worksheets
+        for row in page_sheet.values
+        for value in row
+    }
+    assert code_text in cells
+
+    staff = PortalUser.objects.get(email="staff@example.org")
+    admin = user("admin@example.org")
+
+    def sql_authorized():
+        """SQL's request authorization of the export, by reader."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT u.id, public.stewardship_export_request_authorized_v1(u.id, r)"
+                " FROM stewardship_export_request r, stewardship_portal_user u"
+                " WHERE r.id=%s AND u.id IN (%s,%s)",
+                [made.pk, staff.pk, admin.pk],
+            )
+            return dict(cursor.fetchall())
+
+    assert sql_authorized() == {staff.pk: True, admin.pk: True}
+    designate(store, "staff@example.org", False)
+    assert sql_authorized() == {staff.pk: False, admin.pk: True}
+    with pytest.raises(PermissionError):
+        authorize(store, staff.pk, request=ExportRequest.objects.get(pk=made.pk))
+    with restricted_download_pool(settings):
+        response, body = search(browser, download_page, {})
+    assert response.status_code == 403 and code_text.encode() not in body
 
 
 def test_the_capture_refuses_what_the_web_must_not_store(request, auth_service):

@@ -112,7 +112,8 @@ MEMBER_CHANGES = {
     },
 }
 RUN = UUID(int=2123)
-STAFF = Principal(UUID(int=2123), frozenset({"staff"}))
+# Staff with the Family pledges designation (#3018), who see every stream.
+STAFF = Principal(UUID(int=2123), frozenset({"staff"}), pledges=True)
 LEADER = Principal(UUID(int=2397), frozenset({"ministry_leader"}), frozenset({9}))
 CONTEXTS = {
     "census": {

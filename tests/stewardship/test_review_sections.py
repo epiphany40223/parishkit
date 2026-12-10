@@ -232,6 +232,34 @@ def test_a_limitations_family_pages_pledge_needs_its_match_and_access(monkeypatc
     assert not section.listed and section.parts == ()
 
 
+def test_the_pledge_section_needs_the_family_pledges_designation(monkeypatch):
+    """The wizard's pledge section reads the pledge only for a reader with
+    the Family pledges designation (#3018): an undesignated Staff member
+    gets None without the pledge being read at all."""
+    campaign = SimpleNamespace(
+        pk="campaign",
+        active_configuration=SimpleNamespace(values={"modules": ["financial"]}),
+    )
+    reads = []
+    financial = cannot_give()
+
+    def read(*args, **kwargs):
+        """The hub's pledge read, recorded."""
+        reads.append(args)
+        return "rows"
+
+    monkeypatch.setattr(review_sections, "read_hub_financial", read)
+    monkeypatch.setattr(
+        review_sections, "financial_tab", lambda *args, **kwargs: financial
+    )
+    staff = Principal(UUID(int=2), frozenset({"staff"}))
+    assert review_sections._pledge(campaign, FAMILY, staff, parish_name="") is None
+    assert reads == []
+    designated = Principal(UUID(int=2), frozenset({"staff"}), pledges=True)
+    found = review_sections._pledge(campaign, FAMILY, designated, parish_name="")
+    assert found is financial and len(reads) == 1
+
+
 def test_follow_takes_each_replaced_item_to_its_latest_replacement(monkeypatch):
     """Two generations of replacement are followed, one read each; an id
     that is no record (a Limitations id) is kept as it is."""

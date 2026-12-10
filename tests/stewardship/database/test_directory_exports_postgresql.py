@@ -44,6 +44,7 @@ from .test_information_followup_postgresql import search
 from .test_policy_postgresql import user
 from .test_report_workspace_postgresql import read
 from .test_source_families_postgresql import prepare, promote
+from .user_builders import convert, designate, user_id
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -363,6 +364,9 @@ def test_directory_export_staff_gates_and_service_boundaries(
         uuid4(),
         [{"operation": "add", "section": "login_rules", **rule}],
     )
+    # A users list, so the reader can hold the Family pledges designation
+    # the directory's code-bearing files need (#3018).
+    convert(store)
     google[0]["email"] = "reader@example.org"
     browser, login = signed_in()
     assert login.status_code == 302
@@ -376,6 +380,13 @@ def test_directory_export_staff_gates_and_service_boundaries(
         request_key=uuid4(),
         mac=harness.rings.mac,
     )
+    # Undesignated Staff get no code-bearing file, in SQL as in Python.
+    with (
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+        pytest.raises(PermissionError),
+    ):
+        create_directory_export(store, actor, **(values | {"request_key": uuid4()}))
+    designate(store, "reader@example.org", True)
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         request = create_directory_export(store, actor, **values)
         # The mail merge lists only Families without deliverable head email
@@ -441,13 +452,9 @@ def test_directory_export_staff_gates_and_service_boundaries(
             {
                 "operation": "update",
                 "section": "login_rules",
-                "id": rule["id"],
-                "values": {
-                    "roles": ["ministry_leader"],
-                    "grants": {
-                        "ministry_leader": rule["values"]["grants"]["ministry_leader"]
-                    },
-                },
+                "id": user_id(store, "reader@example.org"),
+                # A Ministry leader never holds the designation (#3018).
+                "values": {"role": "ministry_leader", "pledges": None},
             }
         ],
     )

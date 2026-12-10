@@ -547,6 +547,8 @@ def directory_html(**context):
             ),
             "query": DirectoryQuery(),
             "query_fields": DirectoryQuery().form_values(),
+            # A reader who may see codes (#3018).
+            "show_codes": True,
         }
         | context,
     )

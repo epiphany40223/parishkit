@@ -13,7 +13,7 @@ from uuid import UUID
 from parishkit.config import ConfigError
 
 from .policy_schema import normalized_domain, normalized_email
-from .users_schema import ROLE_LEVELS, record_roles
+from .users_schema import ROLE_LEVELS, designated, record_roles
 
 
 class Capability(StrEnum):
@@ -21,7 +21,13 @@ class Capability(StrEnum):
 
     CONFIGURE = "configure"
     MANAGE_USERS = "manage_users"
+    # A Family's code and links, Open form and the code-bearing directory
+    # downloads: the Family pledges designation's (#3018), since a code
+    # opens the Family's own form, pledge included.
     FAMILY_CODES = "family_codes"
+    # The Campaign Family directory and ParishSoft fixes, without codes
+    # (#3018 split them from FAMILY_CODES): every Staff member's.
+    FAMILY_DIRECTORY = "family_directory"
     BACKGROUND_WORK = "background_work"
     REPORT_EXPORT = "report_export"
     CAMPAIGN_REPORT = "campaign_report"
@@ -40,12 +46,18 @@ class Capability(StrEnum):
 
 @dataclass(frozen=True)
 class Principal:
-    """Immutable current roles and object scopes, without credentials or email."""
+    """Immutable current roles and object scopes, without credentials or email.
+
+    ``pledges`` is the Family pledges designation (#3018) a Staff user's own
+    rule grants. An Administrator holds everything by role, so ``allows``
+    never reads it for one; a Ministry leader and a Family never hold it.
+    """
 
     identity: UUID
     roles: frozenset[str] = frozenset()
     ministries: frozenset[int] = frozenset()
     family_id: UUID | None = None
+    pledges: bool = False
 
     def __post_init__(self):
         """Keep principal namespaces and scopes disjoint and immutable."""
@@ -64,6 +76,10 @@ class Principal:
             not isinstance(self.family_id, UUID) or self.roles or self.ministries
         ):
             raise ValueError("Family and administration principals are separate.")
+        if type(self.pledges) is not bool or (
+            self.pledges and "staff" not in self.roles
+        ):
+            raise ValueError("Only Staff and Administrators hold Family pledges.")
 
 
 def resolve_roles(email, hosted_domain, records, led=frozenset()):
@@ -112,6 +128,23 @@ def resolve_roles(email, hosted_domain, records, led=frozenset()):
     if "administrator" in roles:
         roles.update(("staff", "ministry_leader"))
     return frozenset(roles), frozenset(led) if roles else frozenset()
+
+
+def resolve_pledges(email, records, roles):
+    """Whether the address holds the Family pledges designation now (#3018).
+
+    Its own user entry decides, as for its role (``resolve_roles``): a
+    designated Staff user, or an Administrator, who holds it by role.
+    ``roles`` are ``resolve_roles``'s answer, so an address that holds no
+    Staff role holds no designation either.
+    """
+    if "staff" not in roles:
+        return False
+    email = normalized_email(email)
+    return any(
+        record["values"].get("email") == email and designated(record["values"])
+        for record in records
+    )
 
 
 def leader_scope(user_id):
@@ -171,13 +204,21 @@ LEADER_CAPABILITIES = frozenset(
     }
 )
 STAFF_CAPABILITIES = LEADER_CAPABILITIES | {
-    Capability.FAMILY_CODES,
+    Capability.FAMILY_DIRECTORY,
     Capability.CAMPAIGN_REPORT,
-    Capability.FINANCIAL_DETAIL,
     Capability.ADDITIONAL_FOLLOWUP,
     Capability.MANUAL_CENSUS,
     Capability.VIEW_CENSUS,
 }
+# What the Family pledges designation adds for Staff (#3018): one Family's
+# pledge, to see or review, and its code, links and Open form, which open
+# the Family's own form. Administrators hold them by role.
+PLEDGE_CAPABILITIES = frozenset(
+    {
+        Capability.FINANCIAL_DETAIL,
+        Capability.FAMILY_CODES,
+    }
+)
 
 
 def role_level(roles):
@@ -189,10 +230,11 @@ def role_level(roles):
 def allows(principal, capability, *, ministry_id=None, family_id=None):
     """Deny unknown capabilities and enforce object scope independently of roles.
 
-    An administration principal is judged by its highest role alone: an
+    An administration principal is judged by its highest role: an
     Administrator may do everything, Staff its capabilities, which include
-    a Ministry leader's everywhere, and a Ministry leader its own only within
-    a Ministry it leads.
+    a Ministry leader's everywhere, plus the pledge capabilities when it
+    holds the Family pledges designation (#3018), and a Ministry leader its
+    own only within a Ministry it leads.
     """
     if not isinstance(principal, Principal) or not isinstance(capability, Capability):
         return False
@@ -208,7 +250,9 @@ def allows(principal, capability, *, ministry_id=None, family_id=None):
     if level == "administrator":
         return True
     if level == "staff":
-        return capability in STAFF_CAPABILITIES
+        return capability in STAFF_CAPABILITIES or (
+            principal.pledges and capability in PLEDGE_CAPABILITIES
+        )
     return (
         level == "ministry_leader"
         and type(ministry_id) is int
@@ -259,15 +303,47 @@ def current_principal(store, user_id):
     email = normalized_email(user.email)
     # Coherence already verified this exact canonical document against every
     # normalized projection. Filter once, without a second corpus materialization.
-    records = [
-        record
-        for record in runtime.active_configuration.canonical_document["sections"].get(
-            "login_rules", []
-        )
-        if record["values"].get("email") == email
-        or record["values"].get("domain") == email.rsplit("@", 1)[1]
-    ]
+    records = _address_records(runtime.active_configuration.canonical_document, email)
     roles, ministries = resolve_roles(
         email, user.hosted_domain, records, leader_scope(user.pk)
     )
-    return Principal(user.pk, roles, ministries)
+    return Principal(
+        user.pk, roles, ministries, pledges=resolve_pledges(email, records, roles)
+    )
+
+
+def _address_records(document, email):
+    """The login rules of a configuration ``document`` that can apply to ``email``."""
+    return [
+        record
+        for record in document["sections"].get("login_rules", [])
+        if record["values"].get("email") == email
+        or record["values"].get("domain") == email.rsplit("@", 1)[1]
+    ]
+
+
+def held_pledges(configuration_id, user_id):
+    """Whether ``user_id`` held the Family pledges designation under a configuration.
+
+    ``configuration_id`` names an applied configuration version, typically
+    the one an export was requested under (#3018): an Administrator there
+    holds it by role, a Staff user by the designation. A Timeline file made
+    for such a requester may hold the Family's code and pledge lines, so its
+    download needs the designation now too (``export_services.authorize``),
+    as SQL's ``stewardship_export_request_authorized_v1`` checks against the
+    same configuration's projection. A user record that is gone held
+    nothing, as SQL finds no row for it.
+    """
+    from .configuration_models import AppliedConfigurationVersion
+    from .policy_models import PortalUser
+
+    user = PortalUser.objects.only("email", "hosted_domain").filter(pk=user_id).first()
+    if user is None:
+        return False
+    email = normalized_email(user.email)
+    document = AppliedConfigurationVersion.objects.values_list(
+        "canonical_document", flat=True
+    ).get(pk=configuration_id)
+    records = _address_records(document, email)
+    roles, _ministries = resolve_roles(email, user.hosted_domain, records)
+    return "administrator" in roles or resolve_pledges(email, records, roles)
