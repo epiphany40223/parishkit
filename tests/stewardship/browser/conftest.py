@@ -2640,13 +2640,101 @@ def component_origin(component_responses):
 # The first is experimental, so it never runs under the tests' tags, and the
 # app has no audio or video, so turning the preload off loses no rule the
 # suite runs.
-AXE_WITHOUT_PRELOAD = """
+#
+# Every axe.run also leaves out of target-size each control under 24 px
+# that straddles the shell's sticky top bar (below 60rem; UI conventions,
+# "The shell", #2952). With a box showing a sliver under 3 px below the
+# bar, or lying under the bar with its top above the window, axe's
+# target-offset measures from what the bar leaves uncovered (even the part
+# above the window, which nobody can see or tap; elementsFromPoint finds
+# nothing covering it there) to the bar's menu button and reports it
+# within 24 px. axe skips that pair for a fixed bar (findNearbyElms pairs
+# fixed only with fixed), not a sticky one, and WCAG's Understanding of
+# 2.5.8 exempts a target while content obscures it after a user
+# interaction (here, scrolling under the bar). When such a control is
+# showing, the scan runs every other rule the caller chose as usual, then
+# target-size alone with those controls in axe's exclude context, and
+# merges the two results. Nothing scrolls, moves the pointer or changes
+# focus, so a tip, toggletip or panel the test opened stays as it was. A
+# page with no sticky bar, or nothing across it, is scanned once, as it
+# stands. axe.runPlain scans every control, the straddling ones too, for
+# the test that pins the finding (test_axe_sticky_bar.py). No caller passes
+# a callback: the wrappers refuse one.
+AXE_WRAPPER = """
 ;(() => {
   const run = axe.run.bind(axe);
-  axe.run = (context = document, options = {}, callback) => (
-    typeof options === "function"
-      ? run(context, {preload: false}, options)
-      : run(context, {preload: false, ...options}, callback));
+  const TARGET = "target-size";
+  const TYPES = ["violations", "passes", "incomplete", "inapplicable"];
+  const noCallback = (args) => {
+    if (args.length > 2 || typeof args[1] === "function") {
+      throw new TypeError("axe.run takes (context, options) here; await it");
+    }
+  };
+  axe.runPlain = (...args) => {
+    noCallback(args);
+    const [context = document, options = {}] = args;
+    return run(context, {preload: false, ...options});
+  };
+  // Every control under 24 px across the sticky bar's lower edge or the
+  // window's top; none while the bar is not sticky or not shown.
+  const straddling = () => {
+    const bar = document.querySelector(".topbar");
+    if (!bar || getComputedStyle(bar).position !== "sticky"
+        || !bar.getClientRects().length) return [];
+    const edge = bar.getBoundingClientRect().bottom;
+    const across = (box, line) => box.top < line && box.bottom > line;
+    return [...document.querySelectorAll("a[href], button, input, select,"
+        + " textarea, summary, [tabindex]:not([tabindex='-1'])")]
+      .filter((node) => {
+        const box = node.getBoundingClientRect();
+        return !bar.contains(node) && node.getClientRects().length
+          && (box.width < 24 || box.height < 24)
+          && (across(box, edge) || across(box, 0));
+      });
+  };
+  // The caller's context with these nodes excluded too. A context object
+  // has include or exclude; anything else is what to include.
+  const excluding = (context, nodes) => {
+    const spec = context && typeof context === "object"
+      && ("include" in context || "exclude" in context)
+      ? context : {include: context};
+    const list = (value) => value == null ? []
+      : typeof value !== "string" && typeof value[Symbol.iterator] === "function"
+        ? [...value] : [value];
+    return {...spec, include: spec.include ?? document,
+      exclude: [...list(spec.exclude), ...nodes]};
+  };
+  // The caller's options narrowed to target-size alone (only true) or to
+  // every rule but it (only false), or null if that leaves nothing. A
+  // runOnly list of rules names them outright; over tags or the default
+  // set, the rules option switches rules off.
+  const narrowed = (options, only) => {
+    const {runOnly} = options;
+    if (runOnly && /^rules?$/.test(runOnly.type)) {
+      const values = runOnly.values.filter((id) => (id === TARGET) === only);
+      return values.length ? {...options, runOnly: {...runOnly, values}} : null;
+    }
+    const rules = {...options.rules};
+    for (const {ruleId} of axe.getRules()) {
+      if ((ruleId === TARGET) !== only) {
+        rules[ruleId] = {...rules[ruleId], enabled: false};
+      }
+    }
+    return {...options, rules};
+  };
+  axe.run = async (...args) => {
+    noCallback(args);
+    const [context = document, options = {}] = args;
+    const nodes = straddling();
+    if (!nodes.length) return axe.runPlain(context, options);
+    const rest = narrowed(options, false);
+    const target = narrowed(options, true);
+    const first = rest && await axe.runPlain(context, rest);
+    const second = target && await axe.runPlain(excluding(context, nodes), target);
+    if (!first || !second) return first || second;
+    for (const type of TYPES) first[type] = [...first[type], ...second[type]];
+    return first;
+  };
 })();
 """
 
@@ -2654,7 +2742,8 @@ AXE_WITHOUT_PRELOAD = """
 @pytest.fixture(scope="module")
 def axe_source():
     """Pinned test-only accessibility scanner, not a browser-delivered
-    dependency, with its stylesheet preload off (AXE_WITHOUT_PRELOAD)."""
+    dependency, with its stylesheet preload off and target-size leaving out
+    controls straddling the sticky top bar (AXE_WRAPPER)."""
     path = Path(__file__).parent / "node_modules/axe-core/axe.min.js"
     assert path.is_file(), "Run npm ci --prefix tests/stewardship/browser."
-    return path.read_text() + AXE_WITHOUT_PRELOAD
+    return path.read_text() + AXE_WRAPPER
