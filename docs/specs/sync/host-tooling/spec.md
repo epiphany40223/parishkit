@@ -73,9 +73,12 @@ else of ParishKit is on the host; a later change should not "fix" them:
   an inherited environment can lie about neither), the Python version,
   the standard modules the tool needs (some distributions split `ssl` or
   `sqlite3` into separate packages), and root. Each refusal names what it
-  found and how to fix it. Then every module the tool uses is imported at
-  once: a zipapp is re-read by path, so a file replaced mid-run must not
-  be read again.
+  found and how to fix it. The installer needs no `ssl` (B-27 asked it
+  for an HTTPS client of its own): it downloads with curl, which its apt
+  step installs with ca-certificates before any download, so a host
+  without them gets them rather than a refusal. Then every module the
+  tool uses is imported at once: a zipapp is re-read by path, so a file
+  replaced mid-run must not be read again.
 - **Signals at start:** `SIGCHLD` is set to its default (an inherited
   "ignore" would make the kernel reap children on its own, R-PROC-18),
   and HUP, INT and TERM get the tool's handlers and are unblocked, also
