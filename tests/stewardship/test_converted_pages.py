@@ -117,6 +117,10 @@ CONVERTED_GROUPS = {
         "delivery-refusals.html",
         "delivery-refusal.html",
         "held-emails.html",
+        # A5m part 3: Report emails (#2771).
+        "report-emails.html",
+        "report-email-copy.html",
+        "report-email-copy-item.html",
     ),
     # A5c: the Campaign setup pages; part 1, Campaign settings and Create
     # the campaign (#2776).

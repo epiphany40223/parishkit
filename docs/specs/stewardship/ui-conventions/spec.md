@@ -4140,10 +4140,11 @@ look per state:
   [#1680](https://github.com/epiphany40223/parishkit/issues/1680)).
 - **Held on purpose.** A status badge saying something was stopped on
   purpose and silently holds work until someone resumes it (a report
-  email's **Paused**) uses the Warning look: the shared `status-badge`
-  with `.status-warning` and the `warning` icon before its word
+  email's **Paused**) uses the Warning look: the family's `.badge` with
+  `.badge-warning` and the family `#i-warning` icon before its word
   ([Report emails page](../report-emails/spec.md#report-emails-page),
-  [#1966](https://github.com/epiphany40223/parishkit/issues/1966)). The
+  [#1966](https://github.com/epiphany40223/parishkit/issues/1966),
+  converted in [#2771](https://github.com/epiphany40223/parishkit/issues/2771)). The
   row's background stays as it is, so a table with several paused reports
   is not loud.
 - **Edited.** A value or decision that a reviewer's Edit put in force is

@@ -403,15 +403,38 @@ INFO_NOTICES = {
 TEMPLATES = STATIC.parent.parent / "templates/stewardship"
 
 
+# The converted pages' Testing notices, which are warnings
+# (ui-conventions "Notices": "Testing and sample notices are warnings"), as
+# their classic plain notice was (#2771).
+TESTING_NOTICES = {
+    "report-email-copy.html": ("sent in Testing mode",),
+}
+
+
+def notice_class(name, fragment):
+    """The class attribute of the notice nearest before ``fragment`` in the
+    template ``name``. A family notice's words are its .notice-body (#2759),
+    not a kind, so only a class that starts with "notice" counts."""
+    source = (TEMPLATES / name).read_text()
+    before = source[: source.index(fragment)]
+    start = max(m.start() for m in re.finditer(r'class="notice[ "]', before))
+    return source[start : source.index('"', start + 7) + 1]
+
+
 @pytest.mark.parametrize("name", sorted(INFO_NOTICES))
 def test_neutral_notices_use_the_information_kind(name):
     """The notice class nearest before each listed fragment is notice-info."""
-    source = (TEMPLATES / name).read_text()
     for fragment in INFO_NOTICES[name]:
-        # A family notice's words are its .notice-body (#2759), not a kind.
-        before = source[: source.index(fragment)]
-        start = max(m.start() for m in re.finditer(r'class="notice[ "]', before))
-        assert source.startswith('class="notice notice-info"', start), fragment
+        assert notice_class(name, fragment) == 'class="notice notice-info"', fragment
+
+
+@pytest.mark.parametrize("name", sorted(TESTING_NOTICES))
+def test_testing_notices_are_warnings(name):
+    """The notice class nearest before each listed fragment is
+    notice-warning."""
+    for fragment in TESTING_NOTICES[name]:
+        found = notice_class(name, fragment)
+        assert found == 'class="notice notice-warning"', fragment
 
 
 # The chart palette (#1264 slice 2; ui-conventions "Colour scheme").
