@@ -645,8 +645,9 @@ def test_podman_is_asked_for_each_image_by_its_exact_call_and_last():
     assert tuple(host.podman.calls[1:]) == IMAGE_LOOKS
     assert IMAGE_LOOKS[0] == ("image", "exists", IMAGE)
     # Last but for the name's own lookup, which follows the disk check,
-    # systemd's jobs once more, after the confirmation, and dpkg's look.
-    last = host.calls[-4]
+    # systemd's jobs once more, after the confirmation, dpkg's look and
+    # release.json's download.
+    last = host.calls[-5]
     assert tuple(last.argv) == ("/usr/bin/podman", *IMAGE_LOOKS[1])
     # Supervised as every lookup: bounded, unheld, the supervisor's own
     # environment, and (the harness) on the allowlist.

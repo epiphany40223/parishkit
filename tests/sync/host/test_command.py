@@ -29,6 +29,7 @@ from parishkit.sync.host import (
     locks,
     oneoff,
     paths,
+    release,
     state,
     supervise,
     syscalls,
@@ -49,7 +50,8 @@ from .fakepodman import Container, Outcome
 from .test_locks import HolderFake, holding
 from .test_supervise import ME, Fake, Process
 
-IMAGE = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "b" * 64
+# Sync's image as a release publishes it (``release.SYNC_REPOSITORY``).
+IMAGE = f"{release.SYNC_REPOSITORY}@sha256:" + "b" * 64
 FIELDS = {
     "release": "sync-v1.2.3",
     "version": "1.2.3",

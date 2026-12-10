@@ -16,6 +16,7 @@ import pytest
 
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths
+from parishkit.sync.host.release import url
 from parishkit.sync.host.supervise import (
     BadAnswer,
     Interrupted,
@@ -24,9 +25,17 @@ from parishkit.sync.host.supervise import (
     Unanswered,
 )
 
+from .fakecurl import scripted
 from .fakepodman import Outcome
 from .test_command import FIELDS
-from .test_installer import ROLLBACK, ZIPAPP, free, installer_run, log_of
+from .test_installer import (
+    ROLLBACK,
+    ZIPAPP,
+    free,
+    installer_run,
+    log_of,
+    published,
+)
 from .test_installer_name import LISTED, QUESTION
 from .test_installer_state import (
     BACKUP,
@@ -285,6 +294,7 @@ def test_the_longest_question_is_one_printable_line_under_1024_bytes():
     host = host_with({**release(origin), "host": old}, record, held=True)
     host.getent.names[new] = ["203.0.113.9"]
     host.answers = ["yes"]
+    host.curl.defaults[url(target)] = scripted(body=published(target))
     # Run directly: the harness allows only the fixtures' names' lookups,
     # and this installer's release is the target's.
     arguments = ["--host", new, *ROLLBACK_ARG]

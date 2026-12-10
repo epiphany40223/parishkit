@@ -18,6 +18,7 @@ zipapp (process/test_installer.py).
 
 import errno
 import io
+import json
 import math
 import os
 import re
@@ -34,6 +35,7 @@ from parishkit.sync.host import (
     oneoff,
     packages,
     paths,
+    release,
     state,
     supervise,
     syscalls,
@@ -43,6 +45,7 @@ from parishkit.sync.host import host as real_host
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host.supervise import Supervisor
 
+from .fakecurl import scripted
 from .test_command import IMAGE, LEFT, installed, widened
 from .test_command import holder_arguments as command_holder_arguments
 from .test_locks import HolderFake, holding
@@ -117,6 +120,14 @@ def ubuntu(host, content=OS_RELEASE):
     host.plant_link(paths.OS_RELEASE, "../usr/lib/os-release")
 
 
+def published(version=RELEASE, image=IMAGE, **fields):
+    """A release.json's content: release ``version``'s, Sync's image
+    ``image``, Caddy's image as the release workflow writes it, and any
+    ``fields`` more or in place."""
+    content = {"version": version, "sync_image": image, "caddy_image": CADDY}
+    return json.dumps({**content, **fields}, indent=2).encode() + b"\n"
+
+
 def ready(record=None, log_dir=True):
     """An installed fake host with the installer in /root (root's 0700),
     root's 0644, and ``record`` as the unfinished change's, if given;
@@ -130,6 +141,8 @@ def ready(record=None, log_dir=True):
     }
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
+    # Its release's release.json, the same image as state.json's.
+    host.curl.defaults[release.url(RELEASE)] = scripted(body=published())
     if record is not None:
         state.write_record(host.durable(), record)
     return host
@@ -784,7 +797,14 @@ def test_a_run_takes_both_locks_and_ends_with_nothing_of_the_portals_changed(hos
         ((str(paths.SYSTEMCTL), "list-jobs", "--no-legend", "--no-pager"), ()),
         # Acquisition's look at dpkg's packages (7.2b): all installed.
         ((str(paths.DPKG_QUERY), *packages.SHOW, *packages.PACKAGES), ()),
+        # release.json's download (7.2c2), unheld; its working directory
+        # gone again.
+        ((str(paths.CURL), *host.curl.calls[0][1:]), ()),
     ]
+    assert host.curl.calls[0][-1] == release.url(RELEASE)
+    assert host.names("/run") == sorted(
+        lock.name for lock in (paths.DEPLOYMENT_LOCK, paths.INTENT_LOCK)
+    )
 
 
 def test_a_second_installer_is_refused_naming_how_to_find_the_first(host):

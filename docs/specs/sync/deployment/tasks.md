@@ -805,12 +805,25 @@ CI pin tests updated.
     reaches the network, and only `download` names curl. 7.5's HTTPS check
     reuses `download.call`, adding `--resolve`. R-OTH-8, R-REF-10,
     R-REF-14. Tiers L, S, P (six nodes against a local TLS server).
-  - [ ] 7.2c2 **`release.json`** (about 775 raw, a cap of about 1,046;
-    needs 7.2c): `release.json` and its checks, the `to_image` check.
-    Tiers L, S.
+  - [x] 7.2c2 **`release.json`** (planned as about 775 raw, a cap of
+    about 1,046; about 1,520 changed lines as built, review rounds 1
+    and 2 and the independent review included; needs 7.2b and 7.2c): a
+    drive-by making `state.parsed` public; then `Durable.remove_tree_at`
+    (descriptors only, no link
+    followed, each directory bound to its device and inode, never onto
+    another filesystem, 10,000 names, 16 levels); then `release`: the
+    working directory made fresh and removed at cleanup only as the
+    walk proves it the one made, `release.json` downloaded, read
+    strictly and its shape checked, its Sync image compared by release
+    with the record's `to_image` and `state.json`'s (7.2-Q16, #2959).
+    R-OTH-6, R-PROC-11. Tiers L, S.
   - [ ] 7.2d **The pinned cosign**; 7.2e **Verification and pulls**;
     7.2f **Host files and the dry run**, each stacked on the one
-    before.
+    before. In 7.2e and 7.2f every directory made under the working
+    directory (cosign's `HOME`, the extraction's) stays root's own,
+    0700: `Durable.remove_tree_at`'s accepted `rmdir` residual rests on
+    it. In 7.2e the Caddy reference is compared exactly, its tag
+    included.
 - [ ] 7.3 **Host changes** (about 1,400; needs 7.2): swapfile and `fstab`,
   `multipathd`, the account, the keyring and `create-key`, host files,
   the pending list's use, `sync.yaml`, units no longer shipped.
