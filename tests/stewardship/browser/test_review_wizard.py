@@ -386,6 +386,14 @@ def test_review_work_puts_one_at_a_time_beside_the_tables(
     expect(link).to_have_class("button btn btn-primary")
     expect(link).to_have_attribute("href", "/admin/reports/review/")
     expect(page.locator(".review-work-or")).to_have_attribute("aria-hidden", "true")
+    # The separator reads "or" as drawn: sentence case, no extra spacing
+    # (the Administrator, 2026-12-09); innerText applies text-transform.
+    assert page.evaluate(
+        """() => [...document.querySelectorAll('.review-work-or')].map(el => {
+          const style = getComputedStyle(el);
+          return [el.innerText, style.textTransform, style.letterSpacing];
+        })"""
+    ) == [["or", "none", "normal"]]
     expect(page.locator("[data-review-work-tables]")).to_contain_text("In bulk")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
