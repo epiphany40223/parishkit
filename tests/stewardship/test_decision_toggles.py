@@ -21,7 +21,11 @@ from parishkit.stewardship.pipeline import (
     census_addition_actions,
     census_addition_placement,
 )
-from parishkit.stewardship.web.review_worklist import Column, build
+from parishkit.stewardship.reports.census_worklist import (
+    ADD_MEMBER_ID,
+    CORRECT_MEMBER_ID,
+)
+from parishkit.stewardship.web.review_worklist import Column, build, labelled_name
 from parishkit.stewardship.web.tables import paginate
 
 READERS = (
@@ -50,11 +54,24 @@ TEMPLATES = Path(__file__).parents[2] / (
 BUTTON = re.compile(r"<button\b[^>]*>")
 
 
-def drawn_rows(stream, roles, placements, *, by_hand=False, offers=None):
+def drawn_rows(
+    stream,
+    roles,
+    placements,
+    *,
+    by_hand=False,
+    offers=None,
+    labelled=False,
+    change=None,
+):
     """The rendered worklist's buttons, one list of tags per row.
 
     ``offers``, when given, is each placement's own actions (a census
-    addition's, #2041), in the same order as ``placements``.
+    addition's, #2041), in the same order as ``placements``; ``labelled``
+    draws them as a converted page does (#2767), each tag then followed by
+    its button's content, and each row's whole cell after its buttons;
+    ``change`` is called with the built worklist before it is drawn, as a
+    stream's own pass over its rows is.
     """
     shown = [
         {
@@ -81,13 +98,17 @@ def drawn_rows(stream, roles, placements, *, by_hand=False, offers=None):
         counts={},
         stages=[],
     )
+    if change:
+        change(worklist)
     html = render_to_string(
         "stewardship/components/review-worklist.html",
-        {"worklist": worklist, "table": table, "csrf_token": "x"},
+        {"worklist": worklist, "table": table, "csrf_token": "x", "labelled": labelled},
     )
     rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", html, flags=re.S)
+    pattern = re.compile(r"<button\b[^>]*>.*?</button>", re.S) if labelled else BUTTON
     return [
-        [tag for tag in BUTTON.findall(row) if "data-row-action" in tag]
+        [tag for tag in pattern.findall(row) if "data-row-action" in tag]
+        + ([row] if labelled else [])
         for row in rows
         if "data-row-action" in row
     ]
@@ -188,3 +209,98 @@ def test_no_template_draws_the_undo_arrow():
     for path in TEMPLATES.rglob("*.html"):
         source = path.read_text(encoding="utf-8")
         assert not re.search(r'action-icon\.html" with icon="clear"', source), path
+
+
+# A labelled toggle's word (#2767), by its row action.
+WORDS = {
+    "accept": "Accept",
+    "edit": "Edit",
+    "ignore": "Ignore",
+    "entered_by_hand": "Entered",
+    "handled": "Handled",
+}
+
+
+def test_a_labelled_row_keeps_its_words_whatever_its_decision():
+    """On a converted page each toggle is a small labelled button (Stewardship
+    UI spec, "Labelled decisions"): its icon, then its word, the same word at
+    every stage, held in its accessible name; the pressed one is drawn
+    selected; and a row still draws the same buttons at every stage. A page
+    that does not ask for labels draws the icon buttons."""
+    for stream in Stream:
+        for roles in READERS:
+            placements = [p for p in DECIDED if p.stage not in BY_HAND_STAGES]
+            rows = drawn_rows(stream, roles, placements, labelled=True)
+            words = set()
+            for *buttons, cell in rows:
+                assert '<span class="decision-buttons">' in cell
+                drawn = []
+                for button in buttons:
+                    action = re.search(r'data-row-action="([^"]+)"', button)[1]
+                    word = re.search(
+                        r'<span class="decision-word">([^<]*)</span>', button
+                    )
+                    assert word and word[1] == WORDS[action], button
+                    assert 'class="button-secondary decision-button button-small' in (
+                        button
+                    )
+                    assert "btn btn-sm" in button and "icon-button" not in button
+                    name = re.search(r'aria-label="([^"]+)"', button)[1]
+                    assert word[1].lower() in name.lower(), button
+                    if 'aria-pressed="true"' in button:
+                        assert "is-selected" in button, button
+                    drawn.append(word[1])
+                words.add(tuple(drawn))
+            assert len(words) <= 1, (stream, roles, words)
+            plain = drawn_rows(stream, roles, placements[:1])
+            assert all("icon-button" in tag for row in plain for tag in row)
+            assert not any("decision-word" in tag for row in plain for tag in row)
+
+
+def test_a_labelled_name_follows_a_later_rewrite():
+    """A labelled toggle's name is worked out as it is drawn, so a stream
+    that rewrites a toggle's name after building its rows (a Ministry
+    request's withheld Entered by hand, which says why it is unavailable)
+    keeps that name; a name lacking the word gets the word first (WCAG
+    2.5.3)."""
+    reason = "Entered by hand; it can no longer be changed here"
+
+    def withhold(worklist):
+        """Rewrite the pressed mark's name and tip, as a stream may."""
+        for icon in worklist.rows[0]["icons"]:
+            if icon["action"] == "entered_by_hand":
+                icon.update(label=reason, title=reason, active=False)
+
+    placement = Placement(Stage.ENTERED_BY_HAND, Decision.ACCEPTED)
+    (row,) = drawn_rows(
+        Stream.MINISTRY,
+        frozenset({"staff"}),
+        [placement],
+        by_hand=True,
+        labelled=True,
+        change=withhold,
+    )
+    mark = next(tag for tag in row if 'data-row-action="entered_by_hand"' in tag)
+    assert f'aria-label="{reason}"' in mark
+    assert labelled_name({"text": "Accept", "label": "Accept Pat"}) == "Accept Pat"
+    assert labelled_name({"text": "Accept", "label": "Accepted; select"}) == (
+        "Accepted; select"
+    )
+    assert labelled_name({"text": "Accept", "label": "Already in ParishSoft"}) == (
+        "Accept: Already in ParishSoft"
+    )
+
+
+def test_the_member_id_remark_words():
+    """A census New Member's Member ID remark joins its row once the row is
+    marked Entered by hand (#1773). Labelled, it is Fix ID (Correct) or
+    Add ID (Add), #2768, and its accessible name leads with that word.
+    browser/test_census_worklist.py measures that neither is wider than
+    Entered in the grid column they share, so the Actions column keeps its
+    width (UI-R-011)."""
+    for remark, word in ((CORRECT_MEMBER_ID, "Fix ID"), (ADD_MEMBER_ID, "Add ID")):
+        assert remark.button == word
+        label = remark.label.format(name="Pat")
+        assert labelled_name({"text": remark.button, "label": label}) == (
+            f"{word}: {label}"
+        )

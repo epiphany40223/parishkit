@@ -15,7 +15,8 @@
   is the header's Family link). The browser title names the stream and the
   progress, never the subject. The section is the Family hub's for the same stream, drawn
   by the shared section components (review-wizard-section.html), with the
-  hub's row dialogs; its region redraws from this page's address after a
+  hub's row dialogs and its decisions labelled (labelled=True, #2768), as on
+  the stream's worklist; the Family hub keeps its icons; its region redraws from this page's address after a
   decision, so nothing reloads. A subject no longer listed for the reader
   (``listed`` false: none of its items is in the stream's scoped read any
   more) is not named at all: the heading and the section say only that.
@@ -40,7 +41,7 @@
 {% else %}<div class="review-wizard-page" data-review-page data-review-stream="{{ stream.key }}" data-help-topic="review-one-at-a-time" data-help-section="pages">
 <div class="review-wizard-body">
 {% include "stewardship/components/review-wizard-nav.html" with where="top" focus_previous=focus.previous_top focus_next=focus.next_top %}
-<div id="review-section" class="review-wizard-section" data-in-place-region data-refresh-url="{{ here_url }}" data-review-section>{% include "stewardship/components/review-wizard-section.html" %}</div>
+<div id="review-section" class="review-wizard-section" data-in-place-region data-refresh-url="{{ here_url }}" data-review-section>{% include "stewardship/components/review-wizard-section.html" with labelled=True %}</div>
 </div>
 {% include "stewardship/components/review-wizard-nav.html" with where="bottom" focus_previous=focus.previous_bottom focus_next=focus.next_bottom %}
 </div>{% endif %}{% endblock %}

@@ -40,9 +40,9 @@ PAIR = "#table-filters .filter-actions"
 # Draw the pair in one step (in a grid, "wide" spans two cells), or take
 # it out of the layout (null), and measure the form: its height, every
 # field's top and bottom (the pair's siblings before it that draw a box,
-# hint lines aside), the pair's own edges, whether both buttons share a
-# line, whether the pair overflows and whether its box is a grid of more
-# than one column.
+# hint lines aside) and how many lines its label's words take, the pair's
+# own edges, whether both buttons share a line, whether the pair overflows
+# and whether its box is a grid of more than one column.
 MEASURE = """([selector, step, wide]) => {
   const pair = document.querySelector(selector);
   pair.style.display = step === null ? "none" : "";
@@ -60,12 +60,31 @@ MEASURE = """([selector, step, wide]) => {
     const box = node.getBoundingClientRect();
     return [box.top + scrollY, box.bottom + scrollY];
   };
+  // The distinct line tops of a field's label words (its control's own
+  // text, such as a select's options, aside).
+  const lines = (node) => {
+    const label = node.matches("label, legend")
+      ? node : node.querySelector("label, legend");
+    const tops = new Set();
+    if (!label) return 0;
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (text.parentElement.closest("select, input, textarea, button")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      for (const rect of range.getClientRects()) {
+        if (rect.height) tops.add(Math.round(rect.top));
+      }
+    }
+    return tops.size;
+  };
   const [apply, clear] = pair.querySelectorAll(
     ":scope > button, :scope > .filter-clear");
   const top = (node) => node.getBoundingClientRect().top;
   return {
     form: form.getBoundingClientRect().height,
     fields: fields.map(edges),
+    lines: fields.map(lines),
     pair: step === null ? null : edges(pair),
     oneLine: step === null ? null : Math.abs(top(apply) - top(clear)) < 1,
     overflows: step !== null && pair.scrollWidth > pair.clientWidth + 1,
@@ -81,10 +100,26 @@ def fits(step, shown, alone):
         return False
     if abs(shown["form"] - alone["form"]) > 1:
         return False
-    if any(
-        abs(a - b) > 1
-        for now, then in zip(shown["fields"], alone["fields"], strict=True)
-        for a, b in zip(now, then, strict=True)
+    # Every field keeps its box: its top and bottom stay where they were.
+    # Only a field whose label's words take more lines beside the pair may
+    # start higher, inside the row's band (ui-v1.js measures the band,
+    # ui-conventions "Clear filters"): its box still ends where it did and
+    # the row's top stays. Census changes' "How it reaches ParishSoft" does
+    # beside the stacked pair at 768 px in the family look (#2768).
+    pairs = zip(
+        shown["fields"], alone["fields"], shown["lines"], alone["lines"], strict=True
+    )
+    for (top, bottom), (was_top, was_bottom), lines, was_lines in pairs:
+        if abs(bottom - was_bottom) > 1:
+            return False
+        if abs(top - was_top) > 1 and lines <= was_lines:
+            return False
+    if (
+        abs(
+            min(top for top, _ in shown["fields"])
+            - min(top for top, _ in alone["fields"])
+        )
+        > 1
     ):
         return False
     # The pair sits within the fields' last row (its line's band).

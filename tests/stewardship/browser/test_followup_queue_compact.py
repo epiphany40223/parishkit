@@ -2,12 +2,12 @@
 
 Its five filters take two rows at laptop width and one row each at phone
 width; a row to review with a short Ministry name is as tall as its two
-lines of action icons (#2124), and no row is taller than two more lines of
-text (a decided row's stage and decision, a long Ministry name wrapping
-onto two, #1136), with the long explanations kept to tooltips,
-screen-reader text and the request's own page; nothing scrolls sideways,
-since a narrow box shows each row as a card (#2124); and applying the
-filters in place moves no filter control.
+lines of decisions (#2124; labelled since #2767), and no row is taller
+than two more lines of text (a decided row's stage and decision, a long
+Ministry name wrapping onto two, #1136), with the long explanations kept
+to tooltips, screen-reader text and the request's own page; nothing
+scrolls sideways, since a narrow box shows each row as a card (#2124); and
+applying the filters in place moves no filter control.
 """
 
 import pytest
@@ -49,8 +49,8 @@ AXE = """async () => (await axe.run(document, {
     runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
 })).violations.map(({id,impact}) => ({id,impact}))"""
 # Each row's height and Ministry name, and the most a short row may be:
-# its cells' vertical padding plus its two lines of action icons and one
-# line of text, the line measured on the one-word "Join" in a join
+# its cells' vertical padding plus its two lines of labelled decisions
+# (#2767) and one line of text, the line measured on the one-word "Join" in a join
 # request's values cell, whatever the engine's font; a row with two more
 # lines of text stays under that plus two.
 ROWS = """() => {
@@ -62,7 +62,7 @@ ROWS = """() => {
     const style = getComputedStyle(cell);
     const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     const line = range.getBoundingClientRect().height;
-    const icons = 2 * document.querySelector('#table .review-actions .icon-button')
+    const icons = document.querySelector('#table .review-actions .decision-buttons')
         .getBoundingClientRect().height;
     return {
         heights: rows.map((row) => row.getBoundingClientRect().height),
