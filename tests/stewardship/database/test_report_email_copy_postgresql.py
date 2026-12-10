@@ -302,8 +302,9 @@ def test_a_listed_request_has_its_own_page_and_the_copy_never_changes(
             live = reverse("admin:information_item", kwargs={"item_id": listed})
             assert f'href="{live}"' in text
             # The trail leads to Report emails and the saved copy, by its
-            # name; the heading is the current crumb (ui-conventions 3, 4).
-            trail = re.search(r'<nav class="breadcrumbs".*?</nav>', text, re.S)[0]
+            # name; the heading is the current crumb (ui-conventions 3, 4),
+            # in the family's breadcrumbs on the converted page (#2771).
+            trail = re.search(r'<nav class="breadcrumb".*?</nav>', text, re.S)[0]
             title = re.search(r"<h1>(.*?)</h1>", unescape(first.content.decode()))[1]
             crumb = r'<li>(?:<a href="([^"]*)">|<span[^>]*>)([^<]*)<'
             crumbs = re.findall(crumb, trail)

@@ -37,41 +37,46 @@ def test_the_list_fits_and_passes_axe(
     assert axe_violations(page, axe_source) == []
 
 
+# A badge's colours beside the family's warning tokens, resolved in the
+# same place, so either colour scheme compares like for like.
+BADGE_LOOK = """(badge) => {
+    const probe = document.createElement("span");
+    probe.style.setProperty("color", "var(--warning)");
+    probe.style.setProperty("background-color", "var(--warning-soft)");
+    probe.style.setProperty("border-top-color", "var(--warning-border)");
+    badge.after(probe);
+    const read = (node) => {
+        const style = getComputedStyle(node);
+        return [style.color, style.backgroundColor, style.borderTopColor];
+    };
+    const tokens = read(probe);
+    probe.remove();
+    return [read(badge), tokens];
+}"""
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 1280])
 def test_a_paused_status_stands_out(page, component_origin, axe_source, width, scheme):
     """A Paused report's status badge takes the Warning look (#1966): the
-    warning icon before the word, which stays, and the scheme's warning
-    colours, as the bridge gives them to a classic body (#2662); other
-    statuses keep the plain badge, and axe finds no contrast violation in
-    either scheme."""
-    from ..test_classic_bridge import ROOT, block
-    from .test_dark_scheme import BRIDGED, DARK_BRIDGED, rgb
-
+    warning icon before the word, which stays, and the family's warning
+    badge colours on the converted page (#2771); other statuses keep a
+    badge without the icon, and axe finds no contrast violation in either
+    scheme."""
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + PAGE)
-    paused = page.locator('tbody[data-report-status="paused"] .status-badge')
+    paused = page.locator('tbody[data-report-status="paused"] [data-report-badge]')
     visible(paused)
     assert paused.inner_text().strip() == "Paused"
-    icon = paused.locator("svg.level-icon-warning")
+    icon = paused.locator("svg.icon")
     assert icon.count() == 1 and icon.get_attribute("aria-hidden") == "true"
-    colors = DARK_BRIDGED if scheme == "dark" else BRIDGED
-    # A classic body draws its warning line in a stronger border of its own.
-    dark = '[data-theme="dark"]' if scheme == "dark" else ""
-    colors = colors | block(f"{ROOT}{dark} .classic-body")
-    look = paused.evaluate(
-        "node => { const style = getComputedStyle(node);"
-        " return [style.color, style.backgroundColor, style.borderTopColor]; }"
-    )
-    assert look == [
-        rgb(colors["warning-ink"]),
-        rgb(colors["warning-bg"]),
-        rgb(colors["warning-border"]),
-    ]
-    upcoming = page.locator('tbody[data-report-status="upcoming"] .status-badge')
+    look, tokens = paused.evaluate(BADGE_LOOK)
+    assert look == tokens
+    upcoming = page.locator('tbody[data-report-status="upcoming"] [data-report-badge]')
     assert upcoming.locator("svg").count() == 0
-    assert "status-warning" not in upcoming.get_attribute("class")
+    assert "badge-warning" not in upcoming.get_attribute("class")
+    assert upcoming.evaluate(BADGE_LOOK)[0] != tokens
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []
 

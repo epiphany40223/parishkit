@@ -2,7 +2,8 @@
  * The Mail pages on a converted Admin page (A5m of #2420): Pause and resume
  * mail, the Mail queue, Family email history, Family portal availability
  * and Families on the form now (#2766); Sent mail, Mail message, Refused
- * addresses, Refused address and Held emails (#2770).
+ * addresses, Refused address and Held emails (#2770); Report emails, a
+ * report send's saved copy and its saved request (#2771).
  *
  * Only these pages link it, from their head blocks, after the sheets
  * admin-page.html links; no classic page loads it. The shared partials they
@@ -150,12 +151,133 @@ fieldset.choice-question { margin: 0; padding: 0; border: 0; }
 .choice-answer textarea { field-sizing: content; min-height: 3lh; max-height: 12lh; }
 /* The attempt history once settled, the bounce report and the note wait
    in disclosures that keep open across in-place answers, drawn as the
-   About panel's. */
-.mail-page details[data-keep-open] > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-weight: 600; list-style: none; cursor: pointer; }
-.mail-page details[data-keep-open] > summary::-webkit-details-marker { display: none; }
-.mail-page details[data-keep-open] > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-.mail-page details[data-keep-open][open] > summary::before { transform: rotate(45deg); }
-.mail-page details[data-keep-open] > summary + * { margin-top: var(--s3); }
+   About panel's; so do Report emails' past sends and deleted reports, and
+   a saved copy's email as it was sent (.copy-email). */
+.mail-page details:is([data-keep-open], .copy-email) > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-weight: 600; list-style: none; cursor: pointer; }
+.mail-page details:is([data-keep-open], .copy-email) > summary::-webkit-details-marker { display: none; }
+.mail-page details:is([data-keep-open], .copy-email) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.mail-page details:is([data-keep-open], .copy-email)[open] > summary::before { transform: rotate(45deg); }
+.mail-page details:is([data-keep-open], .copy-email) > summary + * { margin-top: var(--s3); }
 /* The history's and the evidence's Previous page and Next page. */
 :is(#delivery-history, #delivery-evidence) nav { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s2); }
 #delivery-evidence > * + * { margin-top: var(--s2); }
+
+/* ---- Report emails --------------------------------------------------------- */
+
+/* The region's forms hold only hidden fields (each row action submits one
+   by its form attribute), so they take no room between its lines. */
+.report-emails .panel-body > form { margin: 0; }
+/* A report's own cells wrap only between words, so a name or a schedule
+   never breaks inside a word ("Weekl" / "y report"), with narrow side
+   room between the columns and round the region's panel body, so its
+   seven columns and six row actions fit 1366 px in Linux's wide DejaVu
+   font too; narrower, it scrolls in its own region (UI-R-030). */
+.report-emails > .panel-body { padding-inline: var(--s3); }
+.report-email-table > :is(thead, tbody) > tr:not(.report-sends-row) > :is(th, td) { padding-inline: var(--s2); overflow-wrap: normal; }
+.report-email-table > :is(thead, tbody) > tr:not(.report-sends-row) > :first-child { padding-inline-start: var(--s3); }
+/* Only the recipients may break inside a word: a long outside address
+   ("stewardship.committee.chair@example.org and 2 others") breaks anywhere
+   rather than widen the table, in a column wide enough that a group's
+   name stays on one line. */
+.report-email-table > tbody > tr:not(.report-sends-row) > td.report-recipients { min-width: 10rem; overflow-wrap: anywhere; }
+/* A row's six actions stand three to a line, so the Actions column stays
+   narrow and the schedule, the longest cell, takes the room: the rows
+   stay short (UI-R-030) without wrapping a date. */
+.report-row-actions { display: grid; grid-template-columns: repeat(3, max-content); gap: var(--s1); }
+.report-row-actions .btn-icon + .btn-icon { margin: 0; }
+/* A row's past sends sit in the row under it; their navigator and table
+   follow the disclosure's summary. A deleted report's name heads its
+   sends. */
+.report-sends-row > td { padding-block: var(--s2); }
+#deleted-report-emails > h3 { margin: var(--s4) 0 0; font-size: var(--text-base); }
+/* A status's word stays whole beside its icon; the paused time and the
+   Sent mail link follow it on lines of their own. */
+.report-emails [data-report-badge] { vertical-align: middle; }
+
+/* ---- A report email's Preview and the email itself ------------------------- */
+
+/* Preview (report-email-preview.html, the review dialog's answer, #2035):
+   wide enough for the email's desktop layout where the window allows; the
+   dialog scrolls, and a part wider than a phone scrolls inside its body.
+   ui-v1.js copies only the answer's children into the dialog's body, so
+   the answer's root (data-report-preview) is never there: these rules key
+   on the email inside it. */
+dialog.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 2rem)); }
+[data-review-body]:has(> [data-preview-email]) { overflow: auto; }
+[data-review-body]:has(> [data-preview-email]) > * + * { margin-top: var(--s3); }
+.report-preview-recipients { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; }
+.report-preview-recipients dt { color: var(--text-muted); font-weight: 600; }
+.report-preview-recipients dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 40rem) { .report-preview-recipients { grid-template-columns: minmax(0, 1fr); row-gap: 0; } .report-preview-recipients dd + dt { margin-top: var(--s2); } }
+/* Email | Plain text: the pressed view in the segmented look's chosen
+   state (UX conventions, Binary choices). */
+[data-view-pair] .segmented-choice-options button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.report-preview-text { margin: 0; font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The email, in the Preview and a saved copy's Show the email as it was
+   sent, is drawn as a recipient reads it: in the light scheme whatever the
+   page's, as light-dark() resolves to its light half inside it. The page's
+   style policy drops the email's inline styles, so its headings, links and
+   table headers read the family's tokens there. Its words break only
+   where a line would overflow, as a mail program breaks them, never to
+   narrow a column ("Respo" / "nse"); what is still too wide scrolls inside
+   the email. */
+.report-email-copy { padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: break-word; overflow-x: auto; }
+.report-email-copy img { max-width: 100%; height: auto; }
+/* Its closing button (a bgcolor cell holding a link) takes the portal
+   button's colours; the cell's bgcolor alone would leave the link in the
+   link colour on the accent. Only the button's cell: the share bars are
+   bgcolor cells too, and each segment keeps its own colour. */
+.report-email-copy td[bgcolor]:has(> a) { background: var(--accent); }
+.report-email-copy td[bgcolor] > a { display: inline-block; padding: var(--s2) var(--s4); color: var(--accent-on); font-weight: 600; text-decoration: none; }
+
+/* ---- A report send's saved copy and its saved request ---------------------- */
+
+/* A key/value list (About this send, Recipients): the labels in a column
+   as wide as the longest, the values beside them; on a phone each value
+   goes under its label. */
+.copy-pairs { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0; }
+.copy-pairs dt { color: var(--text-muted); font-weight: 600; }
+.copy-pairs dd { margin: 0; }
+@media (max-width: 40rem) {
+  .copy-pairs { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .copy-pairs dd + dt { margin-top: var(--s2); }
+}
+/* The copy's tables wrap only between words ("Reques" / "t 1" is not a
+   line), and scroll in their own regions when that is too wide
+   (UI-R-030). */
+.report-copy .table-scroll :is(th, td) { overflow-wrap: normal; }
+/* The saved report pages' shared panels (digest-funnel.html,
+   digest-comparison.html), drawn without the family's header: their
+   heading at the family panel's size, the comparison's charts each under
+   its own, and the funnel's plain table as an Admin table. */
+.report-copy :is([data-digest-funnel], [data-digest-comparison]) > h2 { font-size: var(--text-base); }
+.report-copy [data-digest-comparison] h3 { margin: 0 0 var(--s2); font-size: var(--text-md); }
+.report-copy [data-digest-funnel] table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.report-copy [data-digest-funnel] :is(th, td) { padding: .6rem var(--s4); border-bottom: 1px solid var(--border); text-align: start; }
+.report-copy [data-digest-funnel] thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+.report-copy [data-digest-funnel] tbody th { font-weight: 500; }
+.report-copy [data-digest-funnel] tbody tr:last-child > * { border-bottom: 0; }
+.report-copy [data-digest-funnel] td.numeric { text-align: end; white-space: nowrap; }
+.report-copy [data-digest-funnel] small { color: var(--text-muted); font-size: var(--text-sm); }
+/* A stat tile's share bar (stat-tiles.html) sits at the tile's foot; its
+   empty track has a control edge (3:1), so a short bar still reads as part
+   of a whole. */
+.report-copy .stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
+.report-copy .stat-bar progress { display: block; width: 100%; height: .625rem; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); overflow: hidden; appearance: none; }
+.report-copy .stat-bar progress::-webkit-progress-bar { background: var(--surface-sunken); }
+.report-copy .stat-bar progress::-webkit-progress-value { background: var(--accent); }
+.report-copy .stat-bar progress::-moz-progress-bar { background: var(--accent); }
+/* The charts (chart.html; chart-v1.css draws the figure, whose summary and
+   tooltip read classic tokens a converted page does not declare): the
+   summary muted, shown when the chart cannot be drawn, and Exact values
+   opening like the page's other disclosures. */
+.report-copy .chart-summary { color: var(--text-muted); font-size: var(--text-sm); }
+.report-copy .chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
+.report-copy details.chart-table { margin-top: var(--s3); }
+.report-copy details.chart-table > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+.report-copy details.chart-table > summary::-webkit-details-marker { display: none; }
+.report-copy details.chart-table > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.report-copy details.chart-table[open] > summary::before { transform: rotate(45deg); }
+.report-copy .chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); color: var(--text-muted); font-size: var(--text-sm); }
+body:has(.report-copy) #vg-tooltip-element { border-color: var(--border); background-color: var(--surface); color: var(--text); font-family: var(--font); }
+body:has(.report-copy) #vg-tooltip-element table tr td.key { color: var(--text-muted); }

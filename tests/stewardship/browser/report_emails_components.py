@@ -122,6 +122,9 @@ def rows():
             },
             sends=[_send(0, result="sending")],
             schedule=[("text", "Once, "), ("instant", NOW)],
+            # A long outside address, which must not widen the table past
+            # a laptop's width (#2771).
+            recipients="stewardship.committee.chair@example.org and 2 others",
         ),
         _row(
             DAILY,
