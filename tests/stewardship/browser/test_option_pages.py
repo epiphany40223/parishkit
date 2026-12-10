@@ -307,17 +307,29 @@ TRANSPARENT = "rgba(0, 0, 0, 0)"
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_a_campaign_image_sits_on_a_light_plate_in_dark(page, component_origin, scheme):
     """A slot's current image and the review's image were drawn for the
-    light Family pages and emails: in dark each has the light plate behind
-    its transparent parts, in light none (UX conventions, "Colour scheme")."""
+    light Family pages and emails: a page icon is drawn in a Light and a
+    Dark panel (#3001), the Dark one's image on the light plate behind its
+    transparent parts and the Light one's on none, and the email banner in
+    one light panel on none, whatever the page's scheme (UX conventions,
+    "Image previews")."""
     dialog, _problems = open_review(page, component_origin, "upload", 1366, scheme)
-    current = page.locator(".artwork-slot img.branding-preview").first
-    staged = dialog.locator("img.branding-preview")
-    for image in (current, staged):
+    # The Welcome icon, the page's one current image.
+    slot = (
+        page.locator(".artwork-slot")
+        .filter(has=page.locator("img.branding-preview"))
+        .first
+    )
+    for panel in ("light", "dark"):
+        image = slot.locator(f'[data-scheme="{panel}"] img.branding-preview')
         found = image.evaluate(PLATE)
-        if scheme == "dark":
+        if panel == "dark":
             assert found["plate"] == found["text"] != TRANSPARENT
         else:
             assert found["plate"] == TRANSPARENT
+    # The staged banner, in its one light panel.
+    assert dialog.locator('[data-scheme="dark"]').count() == 0
+    found = dialog.locator('[data-scheme="light"] img.branding-preview').evaluate(PLATE)
+    assert found["plate"] == TRANSPARENT
 
 
 # The Welcome page icon's and the banner's current images (artwork_components'
@@ -376,10 +388,11 @@ def test_a_current_image_stays_inside_its_frame(page, component_origin, width):
         "() => [...document.querySelectorAll('.artwork-box > img')]"
         ".every((img) => img.complete && img.naturalWidth > 0)",
     )
-    assert page.evaluate(FRAMES) == [
-        {"loaded": True, "natural": [1024, 400], "inside": True},
-        {"loaded": True, "natural": [96, 120], "inside": True},
-    ]
+    # The banner once, in its one light panel, and the Welcome icon twice,
+    # in its Light and Dark panels (#3001).
+    banner = {"loaded": True, "natural": [1024, 400], "inside": True}
+    welcome = {"loaded": True, "natural": [96, 120], "inside": True}
+    assert page.evaluate(FRAMES) == [banner, welcome, welcome]
     for name in ("Welcome page icon", "Banner (top of the Family emails only)"):
         slot = page.locator(".artwork-slot").filter(
             has=page.get_by_role("heading", name=name, exact=True)

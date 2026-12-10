@@ -120,10 +120,6 @@
   }
   /* The closed select's arrow is an image, so it cannot read --ink. */
   html.admin-document[data-theme="dark"] select:not([multiple]):not([size]) { background-image: url("select-arrow-dark-v1.svg"); }
-  /* An uploaded image (the parish logo, a Campaign image, a hosted image)
-     is drawn for the light Family pages and emails; a white backing behind
-     its transparent parts keeps a dark logo visible. It adds no size. */
-  html.admin-document[data-theme="dark"] :is(.brand img, img.branding-preview, .branding-preview img, .hosted-file-thumbnail, .file-preview-box img) { background-color: #fff; border-radius: var(--radius-small); }
   /* A light card keeps its edge clear of the email's text on the dark page. */
   html.admin-document[data-theme="dark"] .light-card:not(.content-sample) { padding: 1rem; border-radius: var(--radius-small); }
 }
@@ -164,11 +160,41 @@ a:hover { text-decoration-thickness: .15em; }
    at its own size, centred on the line; it is never stretched to fill it. */
 .brand:has(img) { display: flex; align-items: center; min-height: 4rem; }
 .branding-preview { max-width: 100%; height: auto; }
+/* An uploaded image's preview ({% themepair %}, UX conventions "Image
+   previews", #3001): the block below is stewardship-parts.css's, which
+   says what it draws. On a classic page the family tokens it reads come
+   from the bridge (classic-bridge.css), whose --radius is the family's. */
+/* ---- themepair: begin (kept equal in stewardship-parts.css and ui-v1.css by test_theme_pair.py) */
+.theme-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); width: fit-content; max-width: 100%; }
+.theme-pair[data-single] { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 40rem) { .theme-pair { grid-template-columns: minmax(0, 1fr); } }
+.theme-panel { color-scheme: light; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); min-width: 0; padding: var(--s2); border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: var(--radius); background: var(--surface-subtle); color: var(--text); }
+.theme-pair[data-on=surface] > .theme-panel { background: var(--surface); }
+.theme-panel[data-scheme=dark] { color-scheme: dark; }
+.theme-panel-label { display: block; font-size: var(--text-sm); font-weight: 600; line-height: 1.25rem; color: var(--text-muted); }
+.theme-panel img { background: light-dark(transparent, var(--text)); }
+@supports not (color: light-dark(#000, #fff)) {
+  .theme-pair { grid-template-columns: minmax(0, 1fr); }
+  .theme-panel img { background: transparent; }
+  .theme-panel[data-scheme=dark] { display: none; }
+}
+/* ---- themepair: end */
 /* A chosen image's preview (setup's Parish logos, #2270). The box has a fixed
    height whatever it holds, so choosing, clearing or replacing the file moves
-   nothing below it; the image is scaled to fit, never stretched. */
+   nothing below it; the image is scaled to fit, never stretched. It holds the
+   image's panels ({% themepair %}, #3001), or its empty text: its height is
+   the panels' image room (--preview-image-h) and their label and padding,
+   twice over where a Light and a Dark panel stack on a phone. A box with no
+   logo size holds a Basic image, which becomes the menu logo among the
+   others, so it has both panels (components/file-preview.html). */
 .file-preview-title { margin-block: 0 .25rem; font-weight: 600; }
-.file-preview-box { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; height: 10rem; padding: .5rem; border: 1px dashed var(--border); border-radius: var(--radius-small); overflow: hidden; margin-block-end: 1rem; }
+.file-preview-box { --preview-image-h: 7rem; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; height: calc(var(--preview-image-h) + 3.75rem); padding: .5rem; border: 1px dashed var(--border); border-radius: var(--radius-small); overflow: hidden; margin-block-end: 1rem; }
+@media (max-width: 40rem) { .file-preview-box { height: calc(2 * min(var(--preview-image-h), 10rem) + 7rem); } }
+.file-preview-box > .theme-pair { width: 100%; height: 100%; grid-template-rows: minmax(0, 1fr); }
+@media (max-width: 40rem) { .file-preview-box > .theme-pair:not([data-single]) { grid-template-rows: repeat(2, minmax(0, 1fr)); } }
+/* Each panel's image room: the image is centred in it, scaled to fit. */
+.file-preview-frame { position: relative; display: block; flex: 1 1 auto; align-self: stretch; min-height: 0; }
+.file-preview-frame > img { position: absolute; inset: 0; margin: auto; }
 .file-preview-box img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
 .file-preview-box img[hidden], .file-preview-empty[hidden] { display: none; }
 .file-preview-empty { margin: 0; text-align: center; }
@@ -178,21 +204,30 @@ a:hover { text-decoration-thickness: .15em; }
    pixel and never enlarged, so a favicon looks tiny beside a menu logo.
    The large logo (1024 pixels) is capped at its box. Each size's box has its
    own fixed height (at least 6rem, room for the empty text), and the
-   image shrinks only when the column is narrower than the bound. The bounds
-   are checked against LOGO_SIZES by test_admin_branding.py. */
+   image shrinks only when the column is narrower than the bound (or, on a
+   phone, than 10rem high). The bounds are checked against LOGO_SIZES by
+   test_admin_branding.py. Only the menu logo is drawn on a Family page, so
+   only it has a Light and a Dark panel (#3001); each other size has one
+   light panel with no label (--logo-panels: 1), whose box is one image
+   room and that panel's padding tall at every width. */
 [data-logo-size=favicon] { --logo-width: 32px; --logo-height: 32px; }
 [data-logo-size=icon] { --logo-width: 128px; --logo-height: 128px; }
 [data-logo-size=menu] { --logo-width: 512px; --logo-height: 128px; }
 [data-logo-size=large] { --logo-width: 1024px; --logo-height: 16rem; }
-[data-logo-size] .file-preview-box { height: max(6rem, calc(var(--logo-height) + 1rem + 2px)); }
+[data-logo-size] .file-preview-box { --preview-image-h: max(2.5rem, var(--logo-height)); }
 [data-logo-size] .file-preview-box img { max-width: min(100%, var(--logo-width)); max-height: min(100%, var(--logo-height)); }
+[data-logo-size=favicon], [data-logo-size=icon], [data-logo-size=large] { --logo-panels: 1; }
+:is([data-logo-size=favicon], [data-logo-size=icon], [data-logo-size=large]) .file-preview-box { height: max(6rem, calc(var(--logo-height) + 2.25rem)); }
 /* Parish logos' current logos (#2279): one fixed-size preview box per size,
    above the upload form. Each frame's width comes from its size alone
    (wide enough for its bound, or the column), and frames wrap by the
    window's width alone, so logos appearing or changing never move the form
-   below. The caption is kept to one line for the same reason. */
+   below. The caption is kept to one line for the same reason. A frame
+   holds its size's panels side by side (--logo-panels, #3001: two for the
+   menu logo, one for each other size), so it is wide enough for that many
+   bounds and their panels' room. */
 .logo-frames { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 1rem; }
-.logo-frame { margin: 0; min-width: 0; flex: 0 0 min(100%, max(8rem, calc(var(--logo-width) + 1rem + 2px))); }
+.logo-frame { margin: 0; min-width: 0; flex: 0 0 min(100%, max(calc(var(--logo-panels, 2) * 8rem), calc(var(--logo-panels, 2) * (var(--logo-width) + 1.5rem) + 1rem))); }
 .logo-frame .file-preview-box { margin-block-end: .25rem; }
 .logo-frame figcaption { margin-block-end: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The delivery warning's live region stays in the tree; it takes a full row
@@ -1342,6 +1377,10 @@ details.inline-help[open] { padding-bottom: 0; }
    library's placeholder fields are wide enough to read. */
 .content-block img, .content-sample img { max-width: 100%; height: auto; }
 .hosted-file-thumbnail { width: 48px; height: auto; }
+/* Each thumbnail's Light and Dark panels (#3001) keep their content's
+   width, so a narrow table column never squeezes them. */
+.data-table .theme-pair { grid-template-columns: repeat(2, max-content); }
+@media (max-width: 40rem) { .data-table .theme-pair { grid-template-columns: max-content; } }
 .hosted-file-copy { width: 18rem; max-width: 100%; font-family: monospace; }
 
 /* Copyable commands (#2548, components/copy-command.html): a long command

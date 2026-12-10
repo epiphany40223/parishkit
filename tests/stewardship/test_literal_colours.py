@@ -66,8 +66,6 @@ FILE_TOKEN_BLOCKS = {
         f'{BRIDGE}[data-theme="dark"] .classic-body',
     },
 }
-# The white backing behind an uploaded image in dark.
-IMAGE_BACKING = "background-color: #fff"
 # The select arrow and its dark twin draw in their scheme's ink
 # (test_design_tokens.py checks which).
 INKED_IMAGES = {"select-arrow-v1.svg", "select-arrow-dark-v1.svg"}
@@ -114,12 +112,6 @@ def allowance(blocks, declaration, name=""):
     token_blocks = TOKEN_BLOCKS | FILE_TOKEN_BLOCKS.get(name, set())
     if selector in token_blocks and prop.startswith("--"):
         return "token"
-    if (
-        selector.startswith('html.admin-document[data-theme="dark"]')
-        and "branding-preview" in selector
-        and declaration == IMAGE_BACKING
-    ):
-        return "image backing"
     return None
 
 
@@ -186,7 +178,7 @@ def test_every_allowed_place_is_still_used():
     used = set()
     for path in STYLESHEETS:
         used |= set(stylesheet_literals(path.read_text(), path.name)[0])
-    assert used == {"print", "shadow", "backdrop", "token", "image backing"}
+    assert used == {"print", "shadow", "backdrop", "token"}
     assert {path.name for path in IMAGES} >= INKED_IMAGES
 
 

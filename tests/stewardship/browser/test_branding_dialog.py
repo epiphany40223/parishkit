@@ -157,7 +157,8 @@ def test_an_upload_is_reviewed_and_applied_in_the_dialog(page, component_origin)
     line = page.locator("#branding-outcome").inner_text()
     assert applied_line("Parish logos changed.").search(line), line
     assert page.evaluate(FOCUSED) == "branding-outcome"
-    expect(page.locator("#branding-current img")).to_have_count(4)
+    # The menu logo in its Light and Dark panels, each other size once (#3001).
+    expect(page.locator("#branding-current img")).to_have_count(5)
     assert page.locator("#id_logo").evaluate("node => node.files.length") == 0
     assert same_place(page.evaluate(PLACES), places)
     assert page.url == component_origin + PAGE
@@ -193,7 +194,7 @@ def test_an_advanced_upload_is_applied_and_reopens_in_advanced(page, component_o
     expect(mode(page, "Advanced")).to_be_checked()
     expect(page.locator("#id_favicon")).to_be_visible()
     assert page.locator("#id_favicon").evaluate("node => node.files.length") == 0
-    expect(page.locator("#branding-current img")).to_have_count(4)
+    expect(page.locator("#branding-current img")).to_have_count(5)
     assert page.evaluate(MARKED) == "kept"
     assert not failures
 

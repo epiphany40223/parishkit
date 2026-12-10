@@ -681,3 +681,34 @@ details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
 .content-sample + details { margin: var(--s2) 0 0; }
 .content-sample + details > summary { min-height: 1.5rem; font-size: var(--text-md); font-weight: 600; cursor: pointer; }
 .content-sample + details > pre { margin: var(--s2) 0 0; padding: var(--s3); border-radius: var(--radius); background: var(--surface-subtle); font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* ---- An uploaded image's preview ({% themepair %}, #3001) ----------------- */
+
+/* UX conventions, "Image previews": an image Families see on a Family page
+   is drawn in a Light and a Dark panel of one size, side by side, stacked
+   on a phone, each labelled; any other in one light panel with no label.
+   Each panel sets its own color-scheme, so the family tokens inside it
+   take that scheme's values whatever the page's: the token Families see
+   the image on (data-on: the page's background, or the surface of the
+   header and the sign-in card), and behind the image the plate the Family
+   pages put behind one in dark (stewardship-family.css), which adds no
+   size. The pair is as wide as its content, up to its column; an image
+   keeps its own size, never stretched to the panel. A browser without
+   light-dark() has only the light tokens (UI-B-001), so it cannot draw the
+   Dark panel: it shows the Light one alone. ui-v1.css draws the same pair
+   on a classic page, from the same block. */
+/* ---- themepair: begin (kept equal in stewardship-parts.css and ui-v1.css by test_theme_pair.py) */
+.theme-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); width: fit-content; max-width: 100%; }
+.theme-pair[data-single] { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 40rem) { .theme-pair { grid-template-columns: minmax(0, 1fr); } }
+.theme-panel { color-scheme: light; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); min-width: 0; padding: var(--s2); border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: var(--radius); background: var(--surface-subtle); color: var(--text); }
+.theme-pair[data-on=surface] > .theme-panel { background: var(--surface); }
+.theme-panel[data-scheme=dark] { color-scheme: dark; }
+.theme-panel-label { display: block; font-size: var(--text-sm); font-weight: 600; line-height: 1.25rem; color: var(--text-muted); }
+.theme-panel img { background: light-dark(transparent, var(--text)); }
+@supports not (color: light-dark(#000, #fff)) {
+  .theme-pair { grid-template-columns: minmax(0, 1fr); }
+  .theme-panel img { background: transparent; }
+  .theme-panel[data-scheme=dark] { display: none; }
+}
+/* ---- themepair: end */

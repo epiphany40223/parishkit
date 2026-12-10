@@ -11,8 +11,9 @@
  * this sheet lays them out as family fields instead of renaming them: the
  * help line under the label, a checkbox beside its label, a field's
  * reserved error line under its box. Campaign images keeps each slot's
- * fixed preview frame above its file field, a light plate behind each image
- * in dark (it was drawn for the light Family pages and emails), the removal
+ * fixed preview frame above its file field, a page icon drawn in a Light
+ * and a Dark panel side by side and the banner in one light panel
+ * (stewardship-parts.css, #3001), or one empty box their size, the removal
  * line's room whether or not it is drawn, and the slot's reserved status
  * line, which also says why an upload was refused, so nothing moves
  * (UI-R-011). The shared partials these pages draw (the review dialog and
@@ -86,20 +87,49 @@
 
 /* ---- Campaign images: each slot ------------------------------------------- */
 
-/* The slot's frame keeps the slot's image size with or without an image,
-   its caption is one line, and the removal line keeps a button's room
-   whether or not it is drawn, so a redraw once a change is applied never
-   moves the slots below (#736). */
+/* A slot is the same height with or without an image, so a redraw once a
+   change is applied never moves the slots below (#736). Its image is drawn
+   in its panels (stewardship-parts.css, #3001: a page icon in a Light and a
+   Dark one, the email banner in one light one), each frame keeping the
+   slot's image size, with a one-line caption under them. An empty slot
+   draws one empty box instead, holding "No image is set.", the size of
+   those panels and that caption. The removal line keeps a button's room
+   whether or not it is drawn. */
 .options-page .artwork-frame { margin: 0 0 var(--s2); }
-.options-page .artwork-frame > figcaption { margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.options-page .artwork-frame > figcaption { margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.25rem; }
 .options-page .artwork-box { display: block; position: relative; max-width: 100%; }
 .options-page .artwork-box-banner { width: 1024px; aspect-ratio: 1024 / 217; }
 .options-page .artwork-box-section { width: 6rem; aspect-ratio: 1; }
-/* Each current image fills its frame, scaled to fit whatever its shape (a
-   wide banner, a tall icon), so it never spills over the caption, Remove
-   this image or the file field. It names the image's class so it outranks
-   the image's own height: auto below, which the review's images keep. */
-.options-page .artwork-box > img.branding-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Each current image is centred in its frame, scaled down to fit whatever
+   its shape and never enlarged, so it never spills over the caption,
+   Remove this image or the file field. Its box is the image's own, so the
+   dark panel's plate sits behind the image alone, as on the Family pages.
+   It names the image's class so it outranks the image's own height: auto
+   below, which the review's images keep. */
+.options-page .artwork-box > img.branding-preview { position: absolute; inset: 0; max-width: 100%; max-height: 100%; width: auto; height: auto; margin: auto; }
+/* A page icon is drawn as the Family pages draw it, 6rem wide
+   (.family-page-icon), however small its file, as the review's is: a
+   wide or square icon fills its frame's width. An icon taller than it is
+   wide (down to 1:2) is scaled to the frame's height instead, without
+   being stretched, so its plate there is the frame's square. */
+.options-page .artwork-box-section > img.branding-preview { width: 100%; object-fit: contain; }
+/* An empty slot's one box: the room of the panels its image would have
+   and their caption. A page icon's two panels each hold its 6rem frame
+   inside their padding and border, under their label (1.25rem) and its
+   gap, side by side or, on a phone, stacked; the banner's one panel holds
+   its frame's shape, as wide as the column allows, in its padding and
+   border, with no label. Each box ends with the caption's room. */
+.options-page .artwork-empty { display: flex; align-items: center; justify-content: center; max-width: none; margin: 0; border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-muted); font-size: var(--text-sm); text-align: center; }
+.options-page .artwork-empty-section { box-sizing: border-box; width: calc(2 * (6rem + 2 * var(--s2) + 2px) + var(--s2)); height: calc(6rem + 2 * var(--s2) + 2px + 1.25rem + var(--s1) + var(--s1) + 1.25rem); }
+@media (max-width: 40rem) {
+  .options-page .artwork-empty-section { width: calc(6rem + 2 * var(--s2) + 2px); height: calc(2 * (6rem + 2 * var(--s2) + 2px + 1.25rem + var(--s1)) + var(--s2) + var(--s1) + 1.25rem); }
+}
+.options-page .artwork-empty-banner { box-sizing: content-box; width: min(1024px, 100% - 2 * var(--s2) - 2px); aspect-ratio: 1024 / 217; padding: var(--s2) var(--s2) calc(var(--s2) + var(--s1) + 1.25rem); }
+/* A browser without light-dark() shows a page icon's Light panel alone
+   (stewardship-parts.css), so the empty box keeps that one panel's room. */
+@supports not (color: light-dark(#000, #fff)) {
+  .options-page .artwork-empty-section { width: calc(6rem + 2 * var(--s2) + 2px); height: calc(6rem + 2 * var(--s2) + 2px + 1.25rem + var(--s1) + var(--s1) + 1.25rem); }
+}
 .options-page .artwork-remove { min-height: var(--control-h); margin: 0 0 var(--s3); }
 /* Remove this image, a quiet button, keeps its words in line with the
    caption above it. */
@@ -118,17 +148,12 @@
 
 /* ---- Campaign images: the images ------------------------------------------- */
 
-/* A current or reviewed image, scaled to fit. The images were drawn for
-   the light Family pages and emails: in dark a light plate sits behind
-   their transparent parts, as behind the parish's logo, and adds no size
-   (UX conventions, "Colour scheme"). */
-.options-page img.branding-preview { max-width: 100%; height: auto; border-radius: var(--radius-sm); background: light-dark(transparent, var(--text)); }
+/* A current or reviewed image, scaled to fit, in its panels: a page
+   icon's Dark panel puts the Family pages' plate behind it
+   (stewardship-parts.css; UX conventions, "Image previews", #3001). */
+.options-page img.branding-preview { max-width: 100%; height: auto; }
 /* An icon at its small size. */
 .options-page img.artwork-section { width: 6rem; }
-/* A browser without light-dark() draws only the light scheme (UI-B-001). */
-@supports not (color: light-dark(#000, #fff)) {
-  .options-page img.branding-preview { background: transparent; }
-}
 /* The review's image and its size under it. */
 .options-page .review-dialog figure { margin: var(--s3) 0; }
 .options-page .review-dialog figcaption { margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }

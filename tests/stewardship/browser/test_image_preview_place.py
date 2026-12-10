@@ -34,8 +34,8 @@ CASES = {
     "parish-logos-empty": (BRANDING, "body", "#branding-current"),
     "parish-logos-saved": (SETTLED, "body", "#branding-current"),
     "parish-logos-advanced": (ADVANCED_PAGE, "body", "#branding-current"),
-    "campaign-images": (ARTWORK, ".artwork-slot", ".artwork-box"),
-    "campaign-images-wizard": (ARTWORK_STEP, ".artwork-slot", ".artwork-box"),
+    "campaign-images": (ARTWORK, ".artwork-slot", ".artwork-frame"),
+    "campaign-images-wizard": (ARTWORK_STEP, ".artwork-slot", ".artwork-frame"),
     "setup-logo": ("/setup-branding", "body", "#logo-choice-preview"),
     "setup-logo-saved": ("/setup-branding-saved", "body", "#logo-choice-preview"),
 }
@@ -160,7 +160,7 @@ def test_each_parish_logo_field_has_its_preview_above_it(
         assert shown(page, place["id"]) is None
     for place in before:
         page.locator(f"#{place['id']}").set_input_files(real_png())
-        page.locator(f"#{place['id']}_preview img").wait_for(state="visible")
+        page.locator(f"#{place['id']}_preview img").first.wait_for(state="visible")
         assert shown(page, place["id"]).startswith("blob:")
         assert places(page) == before
     assert not failures
@@ -175,36 +175,36 @@ def test_a_refused_logo_file_keeps_no_preview(page, component_origin):
     before = places(page)
     favicon = page.locator("#id_favicon")
     favicon.set_input_files(real_png())
-    page.locator("#id_favicon_preview img").wait_for(state="visible")
+    page.locator("#id_favicon_preview img").first.wait_for(state="visible")
     favicon.set_input_files(real_png(256 * 1024 + 1))
-    page.locator("#id_favicon_preview img").wait_for(state="hidden")
+    page.locator("#id_favicon_preview img").first.wait_for(state="hidden")
     assert shown(page, "id_favicon") is None
     favicon.set_input_files(real_png())
-    page.locator("#id_favicon_preview img").wait_for(state="visible")
+    page.locator("#id_favicon_preview img").first.wait_for(state="visible")
     favicon.set_input_files(
         {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"}
     )
-    page.locator("#id_favicon_preview img").wait_for(state="hidden")
+    page.locator("#id_favicon_preview img").first.wait_for(state="hidden")
     assert shown(page, "id_favicon") is None
     favicon.set_input_files(real_png())
-    page.locator("#id_favicon_preview img").wait_for(state="visible")
+    page.locator("#id_favicon_preview img").first.wait_for(state="visible")
     assert places(page) == before
     # Basic needs the dialog's Switch to Basic, as a size is chosen; a Basic
     # image then empties every size, and each box lets its file go.
     mode(page, "Basic").click()
     page.get_by_role("dialog").get_by_role("button", name="Switch to Basic").click()
     page.locator("#id_logo").set_input_files(real_png())
-    page.locator("#id_logo_preview img").wait_for(state="visible")
+    page.locator("#id_logo_preview img").first.wait_for(state="visible")
     assert page.locator("#id_favicon").evaluate("node => node.files.length") == 0
     assert shown(page, "id_favicon") is None
     # Back in Advanced, a size chosen again, then Switch to Basic: the Basic
     # image is emptied, and its box lets the file go too.
     mode(page, "Advanced").check()
     favicon.set_input_files(real_png())
-    page.locator("#id_favicon_preview img").wait_for(state="visible")
+    page.locator("#id_favicon_preview img").first.wait_for(state="visible")
     mode(page, "Basic").click()
     page.get_by_role("dialog").get_by_role("button", name="Switch to Basic").click()
-    page.locator("#id_logo_preview img").wait_for(state="hidden")
+    page.locator("#id_logo_preview img").first.wait_for(state="hidden")
     assert page.locator("#id_logo").evaluate("node => node.files.length") == 0
     assert shown(page, "id_logo") is None
 
@@ -219,20 +219,23 @@ def test_parish_logo_frames_run_smallest_to_largest(page, component_origin, path
 
 
 # Each Advanced size's chosen-image box and image, or each current-logo
-# frame's box and image, in page order: the box's rectangle, the image's
-# drawn size (null while hidden), whether the empty text fits its box, and
-# the page's width.
+# frame's box and image, in page order: the box's rectangle, the Light
+# panel's image's drawn size (null while hidden) and the room its panel
+# gives it (#3001), whether the empty text fits its box, and the page's
+# width.
 SIZED = """(selector) => [...document.querySelectorAll(selector)].map((node) => {
   const box = node.querySelector('.file-preview-box');
   const rect = box.getBoundingClientRect();
   const image = box.querySelector('img');
   const empty = box.querySelector('.file-preview-empty');
+  const room = image && image.parentElement.getBoundingClientRect();
   return {
     size: node.dataset.logoSize,
     box: [rect.left, rect.top, rect.right, rect.bottom],
     image: image && !image.hidden
       ? [image.getBoundingClientRect().width, image.getBoundingClientRect().height]
       : null,
+    room: room ? [room.width, room.height] : null,
     fits: !empty || empty.hidden || box.scrollHeight <= box.clientHeight,
     page: document.documentElement.clientWidth,
   };
@@ -256,12 +259,15 @@ def wide_png():
 
 
 def assert_sized_boxes(boxes):
-    """Each size's box has its own height (favicon < icon = menu < large),
-    holds its empty text, and stays inside the page's width."""
+    """Each size's box has its own height (favicon < icon < menu, and icon
+    < large: the icon and the menu logo share a bound's height, but only
+    the menu logo has a Light and a Dark panel, with their labels, which
+    stack on a phone, #3001), holds its empty text, and stays inside the
+    page's width."""
     assert [box["size"] for box in boxes] == ["favicon", "icon", "menu", "large"]
     heights = {box["size"]: box["box"][3] - box["box"][1] for box in boxes}
-    assert heights["favicon"] < heights["icon"] == heights["menu"]
-    assert heights["menu"] < heights["large"]
+    assert heights["favicon"] < heights["icon"] < heights["menu"]
+    assert heights["icon"] < heights["large"]
     for box in boxes:
         assert box["fits"], box
         assert box["box"][0] >= 0 and box["box"][2] <= box["page"], box
@@ -282,7 +288,7 @@ def test_each_advanced_size_previews_at_its_saved_size(page, component_origin, w
     fields = places(page)
     for size in ("favicon", "icon", "menu", "large"):
         page.locator(f"#id_{size}").set_input_files(wide_png())
-        page.locator(f"#id_{size}_preview img").wait_for(state="visible")
+        page.locator(f"#id_{size}_preview img").first.wait_for(state="visible")
     eventually(
         page,
         """(selector) => [...document.querySelectorAll(selector + ' img')]
@@ -293,13 +299,12 @@ def test_each_advanced_size_previews_at_its_saved_size(page, component_origin, w
     assert places(page) == fields
     assert [box["box"] for box in after] == [box["box"] for box in before]
     # The 2:1 image's expected drawn width: within the bound (and twice the
-    # bound's height), the box's content width, and, for the large logo,
-    # twice the box's content height. Box padding is 1rem, border 2px.
+    # bound's height), the width of the room its panel gives it, and, for
+    # the large logo, twice that room's height (#3001).
     drawn = {box["size"]: box["image"] for box in after}
     for box in after:
-        inner = box["box"][2] - box["box"][0] - 16 - 2
+        inner, height = box["room"]
         if box["size"] == "large":
-            height = box["box"][3] - box["box"][1] - 16 - 2
             expected = min(600, inner, 2 * height)
         else:
             bound = BOUNDS[box["size"]]

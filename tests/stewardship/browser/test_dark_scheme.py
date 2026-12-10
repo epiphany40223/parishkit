@@ -70,12 +70,12 @@ CONTRAST = """async () => (await axe.run(document, {
     runOnly: {type: 'rule', values: ['color-contrast']}
 })).violations.map(({id, nodes}) => ({id, targets: nodes.map(n => n.target)}))"""
 # Every visible element's own background and text colour, except an
-# uploaded image (whose white backing is deliberate, see IMAGE_PREVIEWS) and
-# an email sample preview's light card.
+# uploaded image, an image preview's Light and Dark panels (each keeps its
+# own scheme, see IMAGE_PREVIEWS) and an email sample preview's light card.
 COLOURS = """() => [...document.querySelectorAll('body, body *')]
     .filter((el) => el.checkVisibility()
         && !el.closest('.brand img, .brand-logo, .branding-preview, '
-            + '.hosted-file-thumbnail, .light-card'))
+            + '.hosted-file-thumbnail, .theme-panel, .light-card'))
     .map((el) => {
         const style = getComputedStyle(el);
         return [el.tagName + (el.className && typeof el.className === 'string'
@@ -554,49 +554,50 @@ def test_appearance_switch_sits_at_the_sidebars_foot(
     assert switch(page).count() == 0
 
 
-# Every Admin page that previews an uploaded image, and its images (#1264
-# slice 4). The parish logo in the header is covered by the same rule.
+# Every Admin page that previews an uploaded image (#1264 slice 4), and the
+# schemes of the panels its images are drawn in (#3001): an image Families
+# see on a Family page in a Light and a Dark panel, any other (here the
+# fixture's one saved logo, the large logo) in one light panel.
 IMAGE_PREVIEWS = {
-    "/branding-settings": "img.branding-preview",
-    "/setup-branding-saved": ".file-preview-box img",
-    ARTWORK: "img.branding-preview",
-    "/hosted-files": ".hosted-file-thumbnail",
+    "/branding-settings": {"light"},
+    "/setup-branding-saved": {"light", "dark"},
+    ARTWORK: {"light", "dark"},
+    "/hosted-files": {"light", "dark"},
 }
-# Each matching image's background and box.
-BACKINGS = """(selector) => [...document.querySelectorAll(selector)].map((img) => {
+# Each preview image's panel, background and box.
+BACKINGS = """() => [...document.querySelectorAll('.theme-panel img[src]')]
+  .map((img) => {
     const box = img.getBoundingClientRect();
-    return [getComputedStyle(img).backgroundColor, box.x, box.y, box.width,
+    return [img.closest('.theme-panel').dataset.scheme,
+        getComputedStyle(img).backgroundColor, box.x, box.y, box.width,
         box.height];
-})"""
+  })"""
 
 
 @pytest.mark.parametrize("path", sorted(IMAGE_PREVIEWS))
-def test_uploaded_images_get_a_white_backing_in_dark(page, component_origin, path):
+def test_uploaded_images_keep_their_panels_schemes(page, component_origin, path):
     """An uploaded image was drawn for the light Family pages and emails, so
-    in dark it sits on white, which keeps a dark logo on a transparent
-    background visible. Campaign images, on the converted base (#2774),
-    takes the family's light plate instead (the dark scheme's text colour,
-    as the Family pages' images and the shell's logo do). Light is
-    unchanged (no backing), and switching in place moves no image and
-    raises no page error."""
+    every Admin preview shows it in both schemes (#3001): in the Dark panel
+    on the family's light plate (the dark scheme's text colour, as the
+    Family pages' images and the shell's logo have), which keeps a dark logo
+    on a transparent background visible, and in the Light panel on none.
+    The page's own scheme changes neither, and switching it in place moves
+    no image and raises no page error."""
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + path)
     visible(page.locator("main"))
     eventually(page, "() => [...document.images].every((img) => img.complete)")
-    light = page.evaluate(BACKINGS, IMAGE_PREVIEWS[path])
-    assert light and {background for background, *_ in light} == {"rgba(0, 0, 0, 0)"}
+    light = page.evaluate(BACKINGS)
+    plates = {"light": "rgba(0, 0, 0, 0)", "dark": rgb(FAMILY_COLORS["dark"]["text"])}
+    assert {panel for panel, *_ in light} == IMAGE_PREVIEWS[path]
+    assert all(background == plates[panel] for panel, background, *_ in light)
     # These test pages have no sidebar, so the device turns dark instead of
     # the switch; the page follows it in place all the same.
     page.evaluate("window.__samePage = true")
     page.emulate_media(color_scheme="dark")
     eventually(page, "document.documentElement.dataset.theme", "dark")
     assert page.evaluate("window.__samePage") is True
-    dark = page.evaluate(BACKINGS, IMAGE_PREVIEWS[path])
-    plate = "rgb(255, 255, 255)"
-    if path == ARTWORK:
-        plate = rgb(FAMILY_COLORS["dark"]["text"])
-    assert {background for background, *_ in dark} == {plate}
-    assert [box for _, *box in dark] == [box for _, *box in light]
+    assert page.evaluate(BACKINGS) == light
     assert errors == []
