@@ -1,9 +1,11 @@
 """Home as an overview dashboard (#1673; admin-portal spec "Home page").
 
 At a laptop window (1366 x 768) with the menu open, a busy Administrator's
-Home shows the Needs attention row, the campaign strip, the response tiles
-and every Next steps card without scrolling; at 390 px nothing scrolls
-sideways. Each count line links the page that lists its items.
+Home shows the Needs attention row, the campaign strip, the response tiles,
+Getting started and the start of Next steps without scrolling (Getting
+started comes first, #2994, so Next steps' cards may run past the fold); at
+390 px nothing scrolls sideways. Each count line links the page that lists
+its items.
 
 The fold depends on the fonts: CI's Linux engines draw DejaVu Sans, wider
 than macOS's system font, so text wraps onto more lines there. Measure a
@@ -14,10 +16,15 @@ fonts-dejavu-core), not only on macOS.
 import pytest
 
 from .campaign_work_components import HOME_HELD
+from .conftest import NOW
 from .home_overview_components import PATH
 from .home_steps_components import HEALTH_PATH
+from .review_work_components import HOME_LATER_PATH as REVIEW_HOME_LATER
 from .review_work_components import HOME_PATH as REVIEW_HOME_PATH
 from .test_family_response import expect
+from .test_in_place import MARK, MARKED
+from .test_review_live import TICK, answer_checks
+from .waits import has_text
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -25,23 +32,35 @@ pytestmark = pytest.mark.parametrize(
 AXE = """async () => (await axe.run(document, {
   runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
 })).violations.map(({id,impact}) => ({id,impact}))"""
-# The bottom of each overview region, in page coordinates.
+# The bottom of each overview region, in page coordinates: for Next steps,
+# its heading's, since it follows Getting started (#2994).
 BOTTOMS = """() => Object.fromEntries([
   ['alerts', '.home-alerts'], ['campaign', '[data-home-campaign]'],
-  ['tiles', '[data-home-participation]'], ['steps', '[data-next-steps]'],
+  ['tiles', '[data-home-participation]'], ['start', '[data-getting-started]'],
+  ['steps', '#next-steps-heading'],
 ].map(([name, selector]) => {
   const box = document.querySelector(selector).getBoundingClientRect();
   return [name, box.bottom + scrollY];
 }))"""
+# The rows Next steps' cards take: their distinct tops. The grid's columns
+# depend only on the width (rem-sized tracks), not on the font, so the count
+# is the same in every engine.
+STEP_ROWS = """() => new Set([...document.querySelectorAll(
+  '[data-next-steps] [data-link-card]'
+)].map((card) => Math.round(card.getBoundingClientRect().top))).size"""
 
 
 def test_overview_fits_a_laptop_window(page, component_origin, axe_source):
-    """Every overview region ends above the fold at 1366 x 768, menu open."""
+    """Every overview region ends above the fold at 1366 x 768, menu open,
+    and Next steps, after Getting started (#2994), starts above it; until
+    #3028 its cards may run past the fold, but take at most two rows."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(component_origin + PATH)
     assert page.locator(".admin-nav, nav").first.is_visible()
     bottoms = page.evaluate(BOTTOMS)
     assert all(bottom <= 768 for bottom in bottoms.values()), bottoms
+    rows = page.evaluate(STEP_ROWS)
+    assert 1 <= rows <= 2, rows
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
 
@@ -144,3 +163,59 @@ def test_converted_home_passes_axe_in_both_schemes(
         expect(current).to_contain_text("During the campaign You are here")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == [], path
+
+
+# Home's own panels' headings (the panels directly in .home), in DOM order,
+# each with its top in page coordinates.
+PANELS = """() => [...document.querySelectorAll(
+  '.home > section.panel > .panel-header > h2'
+)].map((h) => [h.textContent.trim(), h.getBoundingClientRect().top + scrollY])"""
+# The level of every heading drawn in main, in DOM order.
+LEVELS = """() => [...document.querySelectorAll('main :is(h1, h2, h3, h4, h5, h6)')]
+  .filter((h) => h.getClientRects().length > 0).map((h) => Number(h.tagName[1]))"""
+# The orientation boxes come before Review work (#2994).
+ORDER = ["Stewardship 2027", "Getting started", "Next steps", "Review work"]
+
+
+def panel_order(page):
+    """Home's panel headings in DOM order, once they are checked to be drawn
+    top to bottom in that same order (UI-A-001's reading-order criteria,
+    WCAG SC 1.3.2 and 2.4.3: the reading order is the order on screen)."""
+    panels = page.evaluate(PANELS)
+    tops = [top for _name, top in panels]
+    assert tops == sorted(tops) and len(set(tops)) == len(tops), panels
+    return [name for name, _top in panels]
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_orientation_boxes_come_before_review_work(
+    page, component_origin, width, scheme
+):
+    """Getting started, then Next steps, come before Review work (#2994), in
+    the DOM and on screen, and stay there after Review work's cards update
+    in place (ui-v1.js, [data-live-items]) with no reload; the headings never
+    skip a level."""
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.clock.install(time=NOW)
+    page.goto(component_origin + REVIEW_HOME_PATH)
+    page.mouse.move(1, 1)
+    # Marked so a reload would show, as test_review_live checks.
+    page.evaluate(MARK)
+    assert panel_order(page) == ORDER
+    levels = page.evaluate(LEVELS)
+    assert levels[0] == 1, levels
+    steps = [after - before for before, after in zip(levels, levels[1:], strict=False)]
+    assert max(steps) <= 1, levels
+    # Someone else accepts one census change: a minute on, the To review
+    # card counts one fewer, redrawn in place, and no panel moves.
+    checks = answer_checks(page, component_origin, "/admin/", REVIEW_HOME_LATER)
+    census = page.locator('[data-review-work] [data-review-stream="census"]')
+    card = census.locator("[data-link-card]").filter(has_text="To review")
+    has_text(card.locator(".link-card-count"), "1,234")
+    page.clock.fast_forward(TICK)
+    has_text(card.locator(".link-card-count"), "1,233")
+    assert len(checks) == 1
+    assert page.evaluate(MARKED) == "kept"
+    assert panel_order(page) == ORDER

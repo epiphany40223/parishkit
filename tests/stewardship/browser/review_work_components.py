@@ -12,7 +12,8 @@ Ministries, one long-named, and 3 requests To review;
 ``LEADER_GREYED_PATH`` a campaign without Ministries, whose menu greys
 both of the leader's pages out. A leader's menu badge for Review in bulk is
 the cards' count, as on a real page. ``HOME_PATH`` is an Administrator's Home
-with its Review work panel.
+with its Review work panel, and ``HOME_LATER_PATH`` the same Home after
+someone else accepted one census change, what its check is answered with.
 """
 
 from types import SimpleNamespace
@@ -35,6 +36,7 @@ LEADER_LIMIT_PATH = "/review-work-leader-limit"
 # The Staff page after someone else accepted one census change (#2174): its
 # To review card counts one fewer, what the page's check is answered with.
 LATER_PATH = "/review-work-later"
+HOME_LATER_PATH = "/review-work-home-later"
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=1690),
     state="active",
@@ -186,22 +188,25 @@ def components(context, admin):
             ),
         )
     actor = Principal(UUID(int=1), frozenset({"administrator"}))
-    configuration, home_chrome = chrome(admin, actor, {"ministry_report": 8})
-    pages[HOME_PATH] = (
-        "text/html",
-        render_to_string(
-            "stewardship/home.html",
-            context
-            | {
-                "admin_chrome": home_chrome,
-                "principal": actor,
-                "configuration": configuration,
-                "dashboard": {
-                    "campaign": CAMPAIGN,
-                    "refreshed_at": None,
-                    "review": {"campaign": CAMPAIGN, "counts": COUNTS},
+    for path, stages in ((HOME_PATH, None), (HOME_LATER_PATH, later)):
+        configuration, home_chrome = chrome(
+            admin, actor, {"ministry_report": 8}, stages
+        )
+        pages[path] = (
+            "text/html",
+            render_to_string(
+                "stewardship/home.html",
+                context
+                | {
+                    "admin_chrome": home_chrome,
+                    "principal": actor,
+                    "configuration": configuration,
+                    "dashboard": {
+                        "campaign": CAMPAIGN,
+                        "refreshed_at": None,
+                        "review": {"campaign": CAMPAIGN, "counts": COUNTS},
+                    },
                 },
-            },
-        ),
-    )
+            ),
+        )
     return pages

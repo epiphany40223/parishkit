@@ -47,18 +47,18 @@
     <dl class="facts home-facts">{% include "stewardship/home-data-age.html" %}</dl>
     {% if dashboard.can_refresh %}<p><a href="{% url 'admin:source_refresh' %}">{% translate "Refresh now" %}</a></p>{% endif %}</div>{% endif %}
   </section>
-  {# Review work (#1690; review pipeline spec, "Role views"): the panels Staff and Ministry leaders land on instead of Home, with Ready to update. #}{% if dashboard.review %}{% load review_work %}{% review_panels dashboard.review as review_panels %}{% if review_panels %}<section class="panel" aria-labelledby="review-work-heading" data-review-work data-live-items="{% url 'admin:index' %}">
-    <div class="panel-header"><h2 id="review-work-heading">{% translate "Review work" %}</h2></div>
-    {# Review one at a time (#2123) beside the stream groups (R52 Part W): its pane, "or", then the groups by table. #}<div class="panel-body">{% review_wizard_cards dashboard.review as wizard_cards %}{% include "stewardship/review-work-split.html" with panels=review_panels nested=True %}</div>
-  </section>{% endif %}{% endif %}
-  {% include "stewardship/home-next-steps.html" %}
-  {# Getting started (#2757): the campaign year's three parts, as the help centre's getting-started guide names them, the current campaign's marked "You are here" in words, an icon and the accent (UI-R-022); none is marked with no campaign or none certain. Its heading row links the guide, the help centre (#2614, home_steps.getting_started). Static: nothing moves. #}{% home_getting_started as start %}<section class="panel home-start" aria-labelledby="getting-started-heading" data-getting-started>
+  {# Getting started (#2757), then Next steps, above Review work (#2994: the Administrator wants the orientation boxes first): the campaign year's three parts, as the help centre's getting-started guide names them, the current campaign's marked "You are here" in words, an icon and the accent (UI-R-022); none is marked with no campaign or none certain. Its heading row links the guide, the help centre (#2614, home_steps.getting_started). Static: nothing moves. #}{% home_getting_started as start %}<section class="panel home-start" aria-labelledby="getting-started-heading" data-getting-started>
   <div class="panel-header"><h2 id="getting-started-heading">{% translate "Getting started" %}</h2> <a href="{{ start.guide }}" data-getting-started-guide>{% translate "Open the getting-started guide" %}</a></div>
   <div class="panel-body"><ol class="home-phases">{% for key, title, summary in start.phases %}<li{% if key == start.current %} aria-current="step"{% endif %} data-phase="{{ key }}">
     <h3>{{ title }}</h3>{% if key == start.current %} <span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-step-current"/></svg>{% translate "You are here" %}</span>{% endif %}
     <p>{{ summary }}</p>
   </li>{% endfor %}</ol></div>
 </section>
+  {% include "stewardship/home-next-steps.html" %}
+  {# Review work (#1690; review pipeline spec, "Role views"): the panels Staff and Ministry leaders land on instead of Home, with Ready to update. #}{% if dashboard.review %}{% load review_work %}{% review_panels dashboard.review as review_panels %}{% if review_panels %}<section class="panel" aria-labelledby="review-work-heading" data-review-work data-live-items="{% url 'admin:index' %}">
+    <div class="panel-header"><h2 id="review-work-heading">{% translate "Review work" %}</h2></div>
+    {# Review one at a time (#2123) beside the stream groups (R52 Part W): its pane, "or", then the groups by table. #}<div class="panel-body">{% review_wizard_cards dashboard.review as wizard_cards %}{% include "stewardship/review-work-split.html" with panels=review_panels nested=True %}</div>
+  </section>{% endif %}{% endif %}
   {# Detail after the overview (#1673): Ministries ParishSoft changed recently. #}{% if dashboard.ministry_catalog %}{% include "stewardship/ministry-catalog-notice.html" with notice=dashboard.ministry_catalog %}{% endif %}
   </div>
 {% endblock %}
