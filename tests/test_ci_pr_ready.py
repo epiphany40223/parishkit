@@ -453,3 +453,46 @@ def test_template_aware_shadow_selections_follow_the_others():
     for text in (shadow, own, template, own_template):
         found = [p for p in patterns if pr_ready.database_shadow(f"T {text}", p)]
         assert len(found) == 1, text
+
+
+def test_module_aware_shadow_selection_follows_the_template_aware_ones():
+    """validate's CI_DATABASE_SHADOW_OWN_MODULE line (#2844 proposal 4) is
+    printed last, under its own label; no other line is mistaken for it,
+    nor it for another, and the verdict is unchanged."""
+    number, responses = load("green")
+    log = next(path for path in responses if path.endswith("/logs"))
+    own_template = "CI_DATABASE_SHADOW_OWN_TEMPLATE all: forms.py changes code"
+    module = (
+        "CI_DATABASE_SHADOW_OWN_MODULE subset: 3 of 8,776 known tests in 1 "
+        "of 677 files, about 9 of 27,736 estimated seconds, about 2 of 11 "
+        "jobs; template rules: all; module rules added 1 s"
+    )
+    responses[log] = [
+        *responses[log],
+        *(f"2026-12-10T10:00:00Z {line}" for line in (module, own_template)),
+    ]
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    first = lines.index(
+        "database selection, own diff, template rule (shadow, not applied): "
+        + own_template.split(" ", 1)[1]
+    )
+    assert lines[first + 1] == (
+        "database selection, own diff, module rule (shadow, not applied): "
+        + module.split(" ", 1)[1]
+    )
+    lines, _ = judge("green")
+    assert (
+        "database selection, own diff, module rule (shadow, not applied): none" in lines
+    )
+    patterns = [pattern for pattern, _ in pr_ready.SHADOW_LINES]
+    for text in (own_template, module):
+        found = [p for p in patterns if pr_ready.database_shadow(f"T {text}", p)]
+        assert len(found) == 1, text
+    assert (
+        pr_ready.database_shadow(
+            "T CI_DATABASE_SHADOW_OWN_MODULE misses: 1 of 2 failed",
+            pr_ready.SHADOW_OWN_MODULE_LINE,
+        )
+        is None
+    )

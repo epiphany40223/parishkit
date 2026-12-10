@@ -2065,6 +2065,7 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
         "database_shadow_own",
         "database_shadow_template",
         "database_shadow_own_template",
+        "database_shadow_own_module",
     ):
         assert jobs["validate"]["outputs"][name] == (
             f"${{{{ steps.select.outputs.{name} }}}}"
@@ -2079,7 +2080,8 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
         "${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || "
         "needs.validate.outputs.database_shadow_own == 'subset' || "
         "needs.validate.outputs.database_shadow_template == 'subset' || "
-        "needs.validate.outputs.database_shadow_own_template == 'subset') }}"
+        "needs.validate.outputs.database_shadow_own_template == 'subset' || "
+        "needs.validate.outputs.database_shadow_own_module == 'subset') }}"
     )
     download = shard["Download the shadow database selection"]
     compare = shard["Compare failures with the shadow selection"]
@@ -2098,6 +2100,7 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
     for option, name in (
         ("--template-selection", qs.SHADOW_TEMPLATE_SELECTION),
         ("--own-template-selection", qs.SHADOW_OWN_TEMPLATE_SELECTION),
+        ("--own-module-selection", qs.SHADOW_OWN_MODULE_SELECTION),
     ):
         assert f'{option} "$RUNNER_TEMP/database-shadow/{name}"' in compare["run"]
 
@@ -2860,3 +2863,1213 @@ def test_no_cached_function_renders_a_template():
                 and qs._decorator_name(call.func) in renders
             ]
     assert found == []
+
+
+# The module rule (#2844 proposal 4, shadow only).
+DEF_F = "def f(x):\n    return x + 1\n"
+# A plain data class (no __init__, __new__ or __post_init__ of its own), and
+# one whose instances run its own code.
+ROW = "@dataclass(frozen=True)\nclass Row:\n    name: str\n\n\n"
+ROW_POST = (
+    "@dataclass\nclass Row:\n    name: str\n\n"
+    "    def __post_init__(self):\n        TABLE.append(self)\n\n\n"
+)
+
+
+@pytest.mark.parametrize(
+    "old,new,names",
+    [
+        ("X = 1\n" + DEF_F, "X = 2\n" + DEF_F, {"X"}),
+        # A simple assignment reading a changed name changes with it.
+        ("X = 1\nY = X + 1\nZ = 3\n", "X = 2\nY = X + 1\nZ = 3\n", {"X", "Y"}),
+        # Added and removed functions; a re-signed one is an ordinary
+        # function change, credited through the file's own map.
+        (DEF_F, DEF_F + "def g():\n    pass\n", {"g"}),
+        (DEF_F + "def g():\n    pass\n", DEF_F, {"g"}),
+        (DEF_F, "def f(x, y=1):\n    return x + 1\n", set()),
+        ("async def f():\n    pass\n", "async def f(y):\n    pass\n", set()),
+        # A standard-library import loads nothing that registers code, and
+        # another name from a module already imported is a binding.
+        ("import os\n" + DEF_F, "import os\nimport json\n" + DEF_F, {"json"}),
+        ("from os import path\n", "from os import path, sep\n", {"sep"}),
+        ("from a import b\n", "from a import b as c\n", {"b", "c"}),
+        # "import os.path" binds os; a second plain import of os is the same
+        # object, not a second binding.
+        ("import os.path\n", "import os.path\nimport os\n", {"os"}),
+        ('"""Doc."""\nX = 1\n', '"""New doc."""\nX = 2\n', {"X"}),
+        # Value builders and the module's own plain data classes.
+        ("X = frozenset({1})\n", "X = frozenset({1, 2})\n", {"X"}),
+        ('P = re.compile("a")\n', 'P = re.compile("b")\n', {"P"}),
+        ('L = _("a")\n', 'L = _("b")\n', {"L"}),
+        ("T = {1: timedelta(days=1)}\n", "T = {1: timedelta(days=2)}\n", {"T"}),
+        (ROW + 'R = (Row("a"),)\n', ROW + 'R = (Row("b"),)\n', {"R"}),
+        ("X: int = 1\n", "X: int = 2\n", {"X"}),
+        ("A = B = 1\n", "A = B = 2\n", {"A", "B"}),
+        ("X = {k: 1 for k in 'ab'}\n", "X = {k: 2 for k in 'ab'}\n", {"X"}),
+        # A default reads a changed name only for its own function, whose
+        # tests the map has.
+        (
+            "X = 1\ndef f(y=X):\n    return y\n",
+            "X = 2\ndef f(y=X):\n    return y\n",
+            {"X"},
+        ),
+        # A table naming a function does not call it at import; h and T
+        # become readers (test_module_rule_names_readers).
+        (
+            "def h():\n    return X\nX = 1\nT = {'h': h}\n",
+            "def h():\n    return X\nX = 2\nT = {'h': h}\n",
+            {"X"},
+        ),
+        # Unchanged other code beside the change is fine.
+        (
+            "X = 1\nclass A:\n    y = 2\nregister(A)\n",
+            "X = 2\nclass A:\n    y = 2\nregister(A)\n",
+            {"X"},
+        ),
+    ],
+)
+def test_module_rule_attributes_simple_module_level_changes(old, new, names):
+    """Undecorated functions, imports and simple constants and tables are
+    attributable; the changed names are what other files may read."""
+    assert qs.global_change(old, new) == qs.OUTSIDE_BODIES
+    found, why = qs.module_change(old, new)
+    assert why is None
+    assert {name for name, kind in found.items() if kind == "changed"} == names
+
+
+@pytest.mark.parametrize(
+    "old,new,names",
+    [
+        # A function reading a changed constant, and a table holding it,
+        # differ only when called (#2844 review M2).
+        (
+            "X = 1\ndef f():\n    return X\nT = {'f': f}\n",
+            "X = 2\ndef f():\n    return X\nT = {'f': f}\n",
+            {"X": "changed", "f": "reader", "T": "reader"},
+        ),
+        # Through another function, and a class whose method reads it.
+        (
+            "X = 1\ndef f():\n    return X\ndef g():\n    return f()\n"
+            "class K:\n    def m(self):\n        return g()\n",
+            "X = 2\ndef f():\n    return X\ndef g():\n    return f()\n"
+            "class K:\n    def m(self):\n        return g()\n",
+            {"X": "changed", "f": "reader", "g": "reader", "K": "reader"},
+        ),
+        # A re-signed function is a reader, and so is a table holding it.
+        (DEF_F, "def f(x, y=1):\n    return x + 1\n", {"f": "reader"}),
+    ],
+)
+def test_module_rule_names_readers(old, new, names):
+    """Every function or class reading a changed name, and every re-signed
+    function, is named as a reader: only an import-time call of it elsewhere
+    escapes the file's own map."""
+    assert qs.module_change(old, new) == (names, None)
+
+
+def test_module_rule_judges_imported_names_with_the_checkout():
+    """A name taken from a module is a module when the checkout has its
+    file: importing it can register code. Without the checkout, every such
+    name may be one; relative imports resolve from the file's package."""
+    nav = "src/parishkit/stewardship/accounts/nav.py"
+    old, new = "from .views import page\n", "from .views import page, other\n"
+    found = {"parishkit.stewardship.accounts.views.other"}
+
+    def exists(dotted):
+        """Only the found modules exist."""
+        return dotted in found
+
+    assert qs.module_change(old, new)[0] is None
+    assert qs.module_change(old, new, nav, exists)[1] == (
+        "adds or removes an import of parishkit.stewardship.accounts.views.other, "
+        "which can register code"
+    )
+    found.clear()
+    assert qs.module_change(old, new, nav, exists) == ({"other": "changed"}, None)
+    # The same module spelled absolutely is no new import.
+    absolute = "from parishkit.stewardship.accounts.views import page\n"
+    assert qs.module_change(old, absolute, nav, exists) == ({"page": "changed"}, None)
+    # A relative import without a path is a module.
+    assert "import of .views" in qs.module_change("X = 1\n", old)[1]
+
+
+@pytest.mark.parametrize(
+    "old,new,reason",
+    [
+        ("class A:\n    x = 1\n", "class A:\n    x = 2\n", "other than undecorated"),
+        (DEF_F, "@wrap\n" + DEF_F, "other than undecorated"),
+        # A template tag's @register decorator, and a decorated signature.
+        (
+            "@register.filter\ndef f(x):\n    return x\n",
+            "@register.filter(name='g')\ndef f(x):\n    return x\n",
+            "other than undecorated",
+        ),
+        (
+            "@register.simple_tag\ndef f(x):\n    return x\n",
+            "@register.simple_tag\ndef f(x, y):\n    return x\n",
+            "other than undecorated",
+        ),
+        ("X = compute()\n", "X = compute(1)\n", "other than undecorated"),
+        ("X = lambda: 1\n", "X = lambda: 2\n", "other than undecorated"),
+        ("A, B = 1, 2\n", "A, B = 1, 3\n", "other than undecorated"),
+        ("from a import *\n", "from b import *\n", "other than undecorated"),
+        ("X = 1\n", "X = 1\nX += 1\n", "other than undecorated"),
+        (ROW_POST + 'R = Row("a")\n', ROW_POST + 'R = Row("b")\n', "other than"),
+        (
+            "if __name__ == '__main__':\n    print(1)\n",
+            "if __name__ == '__main__':\n    print(2)\n",
+            "other than undecorated",
+        ),
+        # A changed name read at import outside a simple assignment.
+        ("X = 1\nregister(X)\n", "X = 2\nregister(X)\n", "changes X, which code"),
+        ("X = 1\nclass A:\n    y = X\n", "X = 2\nclass A:\n    y = X\n", "changes X"),
+        (
+            "X = 1\n@deco(X)\ndef f():\n    pass\n",
+            "X = 2\n@deco(X)\ndef f():\n    pass\n",
+            "changes X, which code",
+        ),
+        ("X = 1\nY = make(X)\n", "X = 2\nY = make(X)\n", "changes X, which code"),
+        # A URL pattern only stores its view, but a changed constant there
+        # counts.
+        (
+            "X = 1\nurls = [path('a', v, name=X)]\n",
+            "X = 2\nurls = [path('a', v, name=X)]\n",
+            "changes X, which code",
+        ),
+        (
+            "X = 1\nY = X\nZ = make(Y)\n",
+            "X = 2\nY = X\nZ = make(Y)\n",
+            "changes Y, which code",
+        ),
+        (
+            "X = 1\ndef s():\n    return X\nY = [s()]\n",
+            "X = 2\ndef s():\n    return X\nY = [s()]\n",
+            "changes X, which code",
+        ),
+        (
+            "X = 1\ndef s():\n    return X\ndef f(y=s()):\n    return y\n",
+            "X = 2\ndef s():\n    return X\ndef f(y=s()):\n    return y\n",
+            "changes X, which code",
+        ),
+        (
+            "X = 1\ntry:\n    import y\nexcept ImportError:\n    X = None\n",
+            "X = 2\ntry:\n    import y\nexcept ImportError:\n    X = None\n",
+            "changes X, which code",
+        ),
+        # A removed function module code still calls, or a default value.
+        ("def _a():\n    return 1\nX = [_a()]\n", "X = [_a()]\n", "changes _a"),
+        (
+            "def s():\n    return 1\ndef f(y=s()):\n    return y\n",
+            "def f(y=s()):\n    return y\n",
+            "changes s, which runs when the module is imported",
+        ),
+        # Code that runs without a direct call (#2844 review M1): a sorted
+        # key, an instance's __init__, __format__ or __str__, an inherited
+        # __post_init__, and a table module code passes on.
+        (
+            "W = 2\ndef _rank(x):\n    return x * W\nO = sorted((3, 1), key=_rank)\n",
+            "W = 3\ndef _rank(x):\n    return x * W\nO = sorted((3, 1), key=_rank)\n",
+            "changes W, which code",
+        ),
+        (
+            "L = 5\nclass T:\n    def __init__(self):\n        self.n = L\nI = T()\n",
+            "L = 9\nclass T:\n    def __init__(self):\n        self.n = L\nI = T()\n",
+            "changes L, which code",
+        ),
+        (
+            "S = 'x'\nclass M:\n    def __format__(self, s):\n        return S\n"
+            "F = format(M(), '')\n",
+            "S = 'y'\nclass M:\n    def __format__(self, s):\n        return S\n"
+            "F = format(M(), '')\n",
+            "changes M, which code",
+        ),
+        (
+            "P = 'a'\nclass K:\n    def __str__(self):\n        return P\n"
+            "N = str(K())\n",
+            "P = 'b'\nclass K:\n    def __str__(self):\n        return P\n"
+            "N = str(K())\n",
+            "changes K, which code",
+        ),
+        (
+            "S = '-'\nclass B:\n    def __post_init__(self):\n        self.s = S\n"
+            "@dataclass\nclass R(B):\n    t: str\nRS = (R('a'),)\n",
+            "S = '_'\nclass B:\n    def __post_init__(self):\n        self.s = S\n"
+            "@dataclass\nclass R(B):\n    t: str\nRS = (R('a'),)\n",
+            "changes B, which code",
+        ),
+        (
+            "W = 1\ndef h():\n    return W\nT = {'h': h}\nR = run(T)\n",
+            "W = 2\ndef h():\n    return W\nT = {'h': h}\nR = run(T)\n",
+            "changes T, which code",
+        ),
+        # A dict key is hashed, so what it names counts as run.
+        (
+            "X = 1\ndef k():\n    return X\nD = {k: 1}\n",
+            "X = 2\ndef k():\n    return X\nD = {k: 1}\n",
+            "changes X, which code",
+        ),
+        # A data class with any base is no plain data class.
+        (
+            "from a import Base\n@dataclass\nclass R(Base):\n    t: str\n"
+            "RS = (R('x'),)\n",
+            "from a import Base\n@dataclass\nclass R(Base):\n    t: str\n"
+            "RS = (R('y'),)\n",
+            "other than undecorated",
+        ),
+        # A function only a method of a class built at import calls (the
+        # class reads the re-signed function).
+        (
+            "def f():\n    return 1\nclass T:\n    def __init__(self):\n"
+            "        self.a = f()\nI = T()\n",
+            "def f(x=1):\n    return 1\nclass T:\n    def __init__(self):\n"
+            "        self.a = f()\nI = T()\n",
+            "changes T, which code run at import reads",
+        ),
+        # A changed method of a class held in a table that module code
+        # passes on: the table reaches what it holds.
+        (
+            "X = 1\nclass K:\n    def m(self):\n        return 1\n"
+            "T = {'k': K}\nR = run(T)\n",
+            "X = 2\nclass K:\n    def m(self):\n        return 2\n"
+            "T = {'k': K}\nR = run(T)\n",
+            "changes K.m, which can run when the module is imported",
+        ),
+        # A changed method of a class built at import.
+        (
+            "X = 1\nclass T:\n    def __init__(self):\n        self.a = 1\nI = T()\n",
+            "X = 2\nclass T:\n    def __init__(self):\n        self.a = 2\nI = T()\n",
+            "changes T.__init__, which can run when the module is imported",
+        ),
+        # An import that starts or stops loading a module other than the
+        # standard library's (#2844 review L1), and "import a.b" binding a
+        # (L4).
+        (
+            "from . import signals\n" + DEF_F,
+            DEF_F,
+            "adds or removes an import of .signals",
+        ),
+        (DEF_F, "from . import checks\n" + DEF_F, "import of .checks"),
+        (DEF_F, "import django.contrib.admin\n" + DEF_F, "import of django"),
+        (
+            "from parishkit.a import b\n",
+            "from parishkit.a import b, c\n",
+            "import of parishkit.a.c",
+        ),
+        ("from .a import b\n", "from ..a import b\n", "adds or removes an import"),
+        (
+            "import email.utils\nclass C:\n    x = email.utils.formatdate\n",
+            "import email.mime\nclass C:\n    x = email.utils.formatdate\n",
+            "changes email, which code",
+        ),
+        ("X = 1\nX = 2\n", "X = 1\nX = 3\n", "binds X more than once"),
+        ("from a import X\nX = 1\n", "from a import X\nX = 2\n", "more than once"),
+        (DEF_F + "f = 1\n", DEF_F + "f = 2\n", "binds f more than once"),
+        # global_change's per-function reasons still hold.
+        (
+            "X = 1\n@cache\ndef f():\n    return 1\n",
+            "X = 2\n@cache\ndef f():\n    return 2\n",
+            "cached f",
+        ),
+        (
+            "def _r():\n    return 1\nX = 1\nY = [_r()]\n",
+            "def _r():\n    return 2\nX = 2\nY = [_r()]\n",
+            "_r, which runs when the module is imported",
+        ),
+        (None, DEF_F, "added or deleted"),
+        (DEF_F, None, "added or deleted"),
+        (DEF_F, "def (:\n", "cannot be parsed"),
+    ],
+)
+def test_module_rule_keeps_everything_else_whole_group(old, new, reason):
+    """Class bodies, decorators, module-level calls, other statements, names
+    bound twice and changed names read at import stay whole-group."""
+    names, why = qs.module_change(old, new)
+    assert names is None and reason in why
+
+
+def test_module_names():
+    """A module's dotted name drops src/ and names a package by itself."""
+    assert qs.module_name("src/parishkit/stewardship/forms.py") == (
+        "parishkit.stewardship.forms"
+    )
+    assert qs.module_name("src/parishkit/stewardship/source/__init__.py") == (
+        "parishkit.stewardship.source"
+    )
+    assert qs.module_name(f"{DB}/test_a.py") == "tests.stewardship.database.test_a"
+
+
+NAV_MODULE = "parishkit.stewardship.accounts.nav"
+ELSEWHERE = "src/parishkit/stewardship/reports/views.py"
+TEST_FILE = f"{DB}/test_menu.py"
+
+
+@pytest.mark.parametrize(
+    "path,source,expected",
+    [
+        (ELSEWHERE, f"from {NAV_MODULE} import MENU\n", {"MENU"}),
+        (ELSEWHERE, f"from {NAV_MODULE} import MENU as M\n", {"M"}),
+        (ELSEWHERE, f"def f():\n    from {NAV_MODULE} import MENU\n", {"MENU"}),
+        (
+            "src/parishkit/stewardship/accounts/views.py",
+            "from .nav import MENU\n",
+            {"MENU"},
+        ),
+        (
+            "src/parishkit/stewardship/accounts/sub/views.py",
+            "from ..nav import MENU\n",
+            {"MENU"},
+        ),
+        (
+            "src/parishkit/stewardship/accounts/__init__.py",
+            "from .nav import MENU\n",
+            {"MENU"},
+        ),
+        (
+            "src/parishkit/stewardship/accounts/views.py",
+            "from . import nav\nX = nav.MENU\n",
+            {"MENU"},
+        ),
+        (
+            ELSEWHERE,
+            "from parishkit.stewardship.accounts import nav as n\n"
+            "def f():\n    return n.MENU\n",
+            {"MENU"},
+        ),
+        (ELSEWHERE, f"import {NAV_MODULE}\nY = {NAV_MODULE}.MENU\n", {"MENU"}),
+        (ELSEWHERE, f"import {NAV_MODULE} as n\nn.MENU\n", {"MENU"}),
+        (
+            TEST_FILE,
+            "from parishkit.stewardship.accounts import nav\n"
+            "def test(monkeypatch):\n    monkeypatch.setattr(nav, 'MENU', [])\n",
+            {"MENU"},
+        ),
+        (TEST_FILE, f"def test():\n    patch('{NAV_MODULE}.MENU')\n", {"MENU"}),
+        (
+            TEST_FILE,
+            f"m = import_module('{NAV_MODULE}')\ngetattr(m, 'MENU')\n",
+            {"MENU"},
+        ),
+        (ELSEWHERE, f"from {NAV_MODULE} import *\nX = MENU\n", {"MENU"}),
+        # A star import rebinds every name, used or not, so it is followed
+        # as a re-export (#2844 review M3).
+        (
+            "src/parishkit/stewardship/accounts/__init__.py",
+            "from .nav import *\n",
+            {"MENU"},
+        ),
+        (ELSEWHERE, f"from {NAV_MODULE} import *\n", {"MENU"}),
+        # Attribute chains through a parent package (M3); "import a.b"
+        # binds a (L4).
+        (
+            ELSEWHERE,
+            "import parishkit\nparishkit.stewardship.accounts.nav.MENU\n",
+            {"MENU"},
+        ),
+        (
+            ELSEWHERE,
+            "from parishkit import stewardship as s\ns.accounts.nav.MENU\n",
+            {"MENU"},
+        ),
+        (
+            ELSEWHERE,
+            "import parishkit.stewardship\nparishkit.stewardship.accounts.nav.MENU\n",
+            {"MENU"},
+        ),
+        (ELSEWHERE, f"import {NAV_MODULE} as n\nnav.MENU\n", set()),
+        # Not references: the file's own name, another object's attribute,
+        # another name or module.
+        (
+            ELSEWHERE,
+            "from parishkit.stewardship.accounts import nav\nMENU = 1\n",
+            set(),
+        ),
+        (
+            ELSEWHERE,
+            "from parishkit.stewardship.accounts import nav\nx = o.MENU\n",
+            set(),
+        ),
+        (ELSEWHERE, f"from {NAV_MODULE} import PAGES\nMENU = 1\n", set()),
+        (ELSEWHERE, f"from {NAV_MODULE}2 import MENU\n", set()),
+        (ELSEWHERE, "from .nav import MENU\n", set()),
+        (ELSEWHERE, "import parishkit.stewardship.accounts\nparishkit.MENU\n", set()),
+        (ELSEWHERE, "import parishkit\nparishkit.stewardship.forms.MENU\n", set()),
+    ],
+)
+def test_local_names_find_every_static_reference(path, source, expected):
+    """A file refers to a module's name by import, alias, relative import,
+    module attribute, string (getattr, monkeypatch, mock.patch) or star."""
+    references = qs.module_references(path, source)
+    assert qs.local_names(references, NAV_MODULE, "MENU") == expected
+
+
+def test_star_imports_follow_the_modules_all():
+    """A star import takes what ``__all__`` lists, so a changed ``__all__``
+    refers to every star importer; a plain importer does not use it."""
+    star = qs.module_references(ELSEWHERE, f"from {NAV_MODULE} import *\n")
+    assert qs.local_names(star, NAV_MODULE, "__all__") == {"__all__"}
+    plain = qs.module_references(ELSEWHERE, f"from {NAV_MODULE} import MENU\n")
+    assert qs.local_names(plain, NAV_MODULE, "__all__") == set()
+
+
+NAV = "src/parishkit/stewardship/accounts/nav.py"
+NAV_TEXT = 'LIMIT = 3\nTITLE = "x"\n\n\ndef menu():\n    return LIMIT\n'
+NAV_USER = "src/parishkit/stewardship/accounts/views.py"
+REEXPORT = "src/parishkit/stewardship/accounts/__init__.py"
+DOUBLER = "src/parishkit/stewardship/reports/views.py"
+CHARTS = "src/parishkit/stewardship/reports/charts.py"
+UNMAPPED = "src/parishkit/stewardship/tools.py"
+LIMIT_TEST = f"{DB}/test_limit.py"
+LIMIT_HELPER = "tests/stewardship/limit_helper.py"
+HELPER_USER = f"{DB}/test_helper_user.py"
+MODULE_FILES = {
+    NAV: NAV_TEXT.replace("LIMIT = 3", "LIMIT = 4"),
+    # Imports the name directly ...
+    NAV_USER: "from .nav import LIMIT\n\n\ndef page():\n    return LIMIT\n",
+    # ... re-exports it under another name, which DOUBLER reads into its
+    # own constant, which CHARTS imports.
+    REEXPORT: "from .nav import LIMIT as MAX\n",
+    DOUBLER: "from parishkit.stewardship.accounts import MAX\n"
+    "DOUBLE = MAX * 2\n\n\ndef f():\n    return DOUBLE\n",
+    CHARTS: "from .views import DOUBLE\n\n\ndef g():\n    return DOUBLE\n",
+    UNMAPPED: "from parishkit.stewardship.accounts.nav import LIMIT\n",
+    # A database test imports it; a helper reads it from the module object,
+    # and a database test imports the helper.
+    LIMIT_TEST: f"from {NAV_MODULE} import LIMIT\n\n\ndef test_limit():\n"
+    "    assert LIMIT\n",
+    LIMIT_HELPER: "from parishkit.stewardship.accounts import nav\n\n\n"
+    "def limit():\n    return nav.LIMIT\n",
+    HELPER_USER: "from tests.stewardship.limit_helper import limit\n",
+    # Neither refers to nav's LIMIT.
+    f"{DB}/test_other.py": "LIMIT = 1\n",
+    "src/parishkit/stewardship/accounts/forms.py": "from .views import page\n",
+}
+MODULE_TESTS = [f"{DB}/test_m.py::test_{n}" for n in range(6)]
+MODULE_MAP = {
+    "schema": 1,
+    "count": 14,
+    "tests": MODULE_TESTS,
+    "files": {NAV: [0], NAV_USER: [1], DOUBLER: [2], CHARTS: [3], REEXPORT: [4]},
+}
+
+
+def unchanged(root):
+    """A ``map_text`` saying every checkout file is as at the map's commit."""
+    return lambda path: (root / path).read_text()
+
+
+def module_rules(
+    root, old, test_map=MODULE_MAP, deadline=None, sources=None, map_text=unchanged
+):
+    """A ``ModuleRules`` over a checkout, as ``decide_shadow`` builds it:
+    ``old`` holds the base versions; the checkout's files are the new.
+    ``map_text`` builds the map-commit reader from the root (None for
+    none)."""
+    graph = qs.import_graph(root)
+
+    def reach(path):
+        """Every test-tree module importing ``path``."""
+        return qs.importers_of(path, graph) if (root / path).is_file() else None
+
+    texts = {
+        item.relative_to(root).as_posix(): item.read_text()
+        for item in qs._graph_files(root)
+    }
+
+    def versions(path):
+        """The base version and the checkout's."""
+        new = (root / path).read_text() if (root / path).is_file() else None
+        return old.get(path), new
+
+    return qs.ModuleRules(
+        root,
+        test_map,
+        versions,
+        reach,
+        sources or (lambda: texts),
+        deadline,
+        map_text=map_text and map_text(root),
+    )
+
+
+def test_module_rule_selects_the_tests_of_every_file_using_a_changed_name(tmp_path):
+    """A changed constant selects the file's tests, every mapped file using
+    it (through re-exports and derived constants), the database test files
+    importing it and those importing a helper that reads it; an unmapped
+    user unchanged since the map adds nothing but is listed. menu(), which
+    reads it, is a reader nothing calls at import."""
+    root = checkout(tmp_path, MODULE_FILES)
+    numbers, files, entry = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    assert numbers == {0, 1, 2, 3, 4}
+    assert files == {LIMIT_TEST, HELPER_USER}
+    assert entry == {
+        "rule": "module",
+        "names": ["LIMIT"],
+        "readers": ["menu"],
+        "tests": 5,
+        "files": [HELPER_USER, LIMIT_TEST],
+        "importers": [REEXPORT, NAV_USER, CHARTS, DOUBLER],
+        "unmapped": [UNMAPPED],
+        "sql_rules": False,
+    }
+    # A name nothing else uses selects only the file's own tests.
+    changed = NAV_TEXT.replace('TITLE = "x"', 'TITLE = "y"')
+    (root / NAV).write_text(changed)
+    numbers, files, entry = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    assert (numbers, files, entry["names"]) == ({0}, set(), ["TITLE"])
+    # So does an added function, and a re-signed one names nothing.
+    (root / NAV).write_text(NAV_TEXT + "\n\ndef extra():\n    return 1\n")
+    numbers, files, entry = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    assert (numbers, files, entry["names"]) == ({0}, set(), ["extra"])
+    (root / NAV).write_text(NAV_TEXT.replace("def menu():", "def menu(x=1):"))
+    numbers, files, entry = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    assert (numbers, files, entry["names"]) == ({0}, set(), [])
+    assert entry["readers"] == ["menu"]
+    # A package's own submodules reach its names by "from . import".
+    package = "src/parishkit/stewardship/source/__init__.py"
+    loader = "src/parishkit/stewardship/source/loading.py"
+    root = checkout(
+        tmp_path / "package",
+        {package: "BATCH = 2\n", loader: "from . import BATCH\n"},
+    )
+    test_map = {**MODULE_MAP, "files": {package: [0], loader: [5]}}
+    numbers, _, entry = module_rules(root, {package: "BATCH = 1\n"}, test_map)(package)
+    assert numbers == {0, 5} and entry["importers"] == [loader]
+
+
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        # A user copies it at import into a class attribute ...
+        (
+            {NAV_USER: "from .nav import LIMIT\n\n\nclass Form:\n    size = LIMIT\n"},
+            f"{NAV}: {NAV_USER} reads LIMIT (as LIMIT) at import",
+        ),
+        # ... or reads it from the module object in a module-level call ...
+        (
+            {NAV_USER: "from . import nav\nregister(nav.LIMIT)\n"},
+            f"{NAV}: {NAV_USER} reads LIMIT (as LIMIT) at import",
+        ),
+        # ... or reads a constant derived from it there.
+        (
+            {CHARTS: "from .views import DOUBLE\nregister(DOUBLE)\n"},
+            f"{NAV}: {CHARTS} reads DOUBLE (as DOUBLE) at import",
+        ),
+        # Shared test code uses it, or imports a helper that does.
+        (
+            {f"{DB}/conftest.py": f"from {NAV_MODULE} import LIMIT\n"},
+            f"{NAV}: LIMIT is used by shared test code {DB}/conftest.py",
+        ),
+        (
+            {f"{DB}/conftest.py": "from tests.stewardship.limit_helper import limit\n"},
+            f"{LIMIT_HELPER} is imported by shared test code {DB}/conftest.py",
+        ),
+        # A candidate that cannot be parsed.
+        (
+            {UNMAPPED: "# nav\nLIMIT = (\n"},
+            f"cannot scan which files use LIMIT of {NAV}",
+        ),
+        # The change itself is not attributable.
+        (
+            {NAV: NAV_TEXT.replace("LIMIT = 3", "LIMIT = compute()")},
+            f"{NAV} {qs.OUTSIDE_BODIES} other than undecorated functions",
+        ),
+    ],
+)
+def test_module_rule_keeps_every_doubt(tmp_path, changes, reason):
+    """Every doubt about who reads a changed name runs the whole group."""
+    root = checkout(tmp_path, {**MODULE_FILES, **changes})
+    numbers, files, why = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    assert numbers is None and files is None
+    assert why.startswith(reason)
+
+
+def test_module_rule_doubts_an_unreadable_tree_and_stops_at_its_deadline(tmp_path):
+    """No test sources means no scan; a passed deadline raises ModuleBudget."""
+    root = checkout(tmp_path, MODULE_FILES)
+    rules = module_rules(root, {NAV: NAV_TEXT}, sources=lambda: None)
+    assert rules(NAV) == (None, None, f"cannot scan which files use menu of {NAV}")
+    rules = module_rules(root, {NAV: NAV_TEXT}, deadline=time.monotonic() - 1)
+    with pytest.raises(qs.ModuleBudget):
+        rules(NAV)
+
+
+def test_module_rule_runs_the_whole_group_for_an_unmapped_user(tmp_path):
+    """A user the map lacks runs the whole group unless its text is the same
+    at the map's commit (#2844 review M4): new since the map, changed since
+    the map, or no map text to compare."""
+    root = checkout(tmp_path, MODULE_FILES)
+    lacks = f"{NAV}: LIMIT is used by {UNMAPPED}, which the map lacks"
+
+    def changed(root):
+        """UNMAPPED differed at the map's commit."""
+        return lambda path: "X = 1\n" if path == UNMAPPED else (root / path).read_text()
+
+    for map_text in (None, lambda root: lambda path: None, changed):
+        rules = module_rules(root, {NAV: NAV_TEXT}, map_text=map_text)
+        assert rules(NAV) == (None, None, lacks)
+
+
+def test_module_rule_follows_star_reexports_and_package_chains(tmp_path):
+    """A package re-exporting a module by "import *" is followed, so its
+    importers are found, as is a file reaching the name through the parent
+    package's attributes (#2844 review M3); an unmapped re-exporter runs
+    the whole group."""
+    package = "src/parishkit/stewardship/models/__init__.py"
+    rows = "src/parishkit/stewardship/models/rows.py"
+    consumer = "src/parishkit/stewardship/c.py"
+    chain = "src/parishkit/stewardship/d.py"
+    root = checkout(
+        tmp_path,
+        {
+            package: "from .rows import *  # noqa: F403\n",
+            rows: 'KINDS = ("a", "b", "c")\n',
+            consumer: "from parishkit.stewardship.models import KINDS\n\n\n"
+            "def kinds():\n    return KINDS\n",
+            chain: "import parishkit\n\n\n"
+            "def kinds():\n    return parishkit.stewardship.models.rows.KINDS\n",
+        },
+    )
+    old = {rows: 'KINDS = ("a", "b")\n'}
+    files = {rows: [0], package: [1], consumer: [2], chain: [3]}
+    test_map = {**MODULE_MAP, "files": files}
+    numbers, _, entry = module_rules(root, old, test_map)(rows)
+    assert numbers == {0, 1, 2, 3}
+    assert entry["importers"] == [consumer, chain, package]
+    del files[package]
+    numbers, _, why = module_rules(root, old, test_map, map_text=None)(rows)
+    assert numbers is None and why.endswith(f"used by {package}, which the map lacks")
+
+
+MENU_IMPORT = f"from {NAV_MODULE} import menu\n"
+
+
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        # A user calls the reader menu() at import, or a reader of its own
+        # that calls it, in another module.
+        (
+            {CHARTS: MENU_IMPORT + "ITEMS = [menu()]\n"},
+            f"{CHARTS} reads menu (as menu)",
+        ),
+        (
+            {
+                CHARTS: MENU_IMPORT + "\n\ndef wrap():\n    return menu()\n",
+                "src/parishkit/stewardship/reports/table.py": (
+                    "from .charts import wrap\nW = build(wrap)\n"
+                ),
+            },
+            "src/parishkit/stewardship/reports/table.py reads wrap (as wrap)",
+        ),
+    ],
+)
+def test_module_rule_runs_the_whole_group_for_a_reader_called_at_import(
+    tmp_path, changes, reason
+):
+    """A function reading a changed name that another module calls while it
+    is imported runs the whole group (#2844 review M2)."""
+    root = checkout(tmp_path, {**MODULE_FILES, **changes})
+    numbers, _, why = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    assert numbers is None and why == f"{NAV}: {reason} at import"
+
+
+def test_module_rule_reader_users_add_only_import_time_tests(tmp_path):
+    """A reader's other users add no tests (coverage credits their calls to
+    the changed file): a function body or a URL pattern storing it is not
+    an import-time call. A test module calling it at import is selected."""
+    cases = f"{DB}/test_menu_cases.py"
+    root = checkout(
+        tmp_path,
+        {
+            **MODULE_FILES,
+            CHARTS: MENU_IMPORT + "\n\ndef g():\n    return menu()\n",
+            "src/parishkit/stewardship/urls.py": "from .accounts.nav import menu\n"
+            "urlpatterns = [path('m/', menu, name='m')]\n",
+            cases: MENU_IMPORT + "CASES = menu()\n\n\ndef test_cases():\n"
+            "    assert CASES\n",
+            f"{DB}/test_menu_body.py": MENU_IMPORT + "\n\ndef test_m():\n"
+            "    assert menu()\n",
+        },
+    )
+    numbers, files, entry = module_rules(root, {NAV: NAV_TEXT})(NAV)
+    assert numbers == {0, 1, 2, 4}
+    assert files == {LIMIT_TEST, HELPER_USER, cases}
+    assert CHARTS not in entry["importers"]
+
+
+def test_module_rule_follows_a_reader_again_once_it_changes(tmp_path):
+    """A name first followed as a reader is followed again when another
+    path makes it changed, so its users add their tests."""
+    holder = "src/parishkit/stewardship/accounts/holder.py"
+    reader = "src/parishkit/stewardship/accounts/reader.py"
+    root = checkout(
+        tmp_path,
+        {
+            NAV: MODULE_FILES[NAV],
+            holder: f"from {NAV_MODULE} import LIMIT, menu\nPAIR = (LIMIT, menu)\n",
+            reader: "from .holder import PAIR\n\n\ndef f():\n    return PAIR\n",
+        },
+    )
+    test_map = {**MODULE_MAP, "files": {NAV: [0], holder: [1], reader: [2]}}
+    numbers, _, entry = module_rules(root, {NAV: NAV_TEXT}, test_map)(NAV)
+    assert numbers == {0, 1, 2} and entry["importers"] == [holder, reader]
+
+
+def test_module_rule_runs_sql_rules_for_a_grants_user(tmp_path):
+    """A grants or provisioning file using a changed name runs the sql_rules
+    tests, as when it changes itself (#2844 review L2)."""
+    grants = "src/parishkit/stewardship/runtime_grants.py"
+    root = checkout(
+        tmp_path,
+        {
+            **MODULE_FILES,
+            grants: "from .accounts.nav import LIMIT\n\n\n"
+            "def grant():\n    return LIMIT\n",
+        },
+    )
+    test_map = {**MODULE_MAP, "files": {**MODULE_MAP["files"], grants: [5]}}
+    numbers, _, entry = module_rules(root, {NAV: NAV_TEXT}, test_map)(NAV)
+    assert 5 in numbers and entry["sql_rules"] is True
+    selection, _ = qs.select(
+        [NAV],
+        test_map,
+        global_change=lambda path: qs.OUTSIDE_BODIES,
+        modules=module_rules(root, {NAV: NAV_TEXT}, test_map),
+    )
+    assert selection["sql_rules"] is True
+
+
+def fixed_modules(numbers, files):
+    """A stand-in ``ModuleRules`` answering every path the same way."""
+    calls = []
+
+    def judge(path):
+        """Record the path; answer the fixed judgement."""
+        calls.append(path)
+        return set(numbers), set(files), {"rule": "module", "tests": len(numbers)}
+
+    judge.calls = calls
+    return judge
+
+
+def test_select_asks_the_module_rule_only_about_changes_outside_bodies():
+    """Only OUTSIDE_BODIES goes to the module rule; any other reason, or no
+    module rule, runs the whole group as before; its entry and the tests
+    only it added are reported."""
+    forms, views = (
+        "src/parishkit/stewardship/forms.py",
+        ("src/parishkit/stewardship/reports/views.py"),
+    )
+    grants = "src/parishkit/stewardship/runtime_grants.py"
+
+    def outside(path):
+        """forms.py changed outside function bodies; views only inside."""
+        return qs.OUTSIDE_BODIES if path in (forms, grants) else None
+
+    assert qs.select([forms], MAP, global_change=outside) == (
+        None,
+        f"{forms} {qs.OUTSIDE_BODIES}",
+    )
+    modules = fixed_modules({0, 1}, {f"{DB}/test_z.py"})
+    selection, why = qs.select(
+        [forms, views], MAP, global_change=outside, modules=modules
+    )
+    assert modules.calls == [forms]
+    assert selection["tests"] == TESTS
+    assert selection["files"] == [f"{DB}/test_z.py"]
+    # views.py selects tests 1 and 2 itself, so only test 0 and test_z.py
+    # are the module rule's alone.
+    assert selection["modules"] == {
+        "paths": {forms: {"rule": "module", "tests": 2}},
+        "only": [TESTS[0]],
+    }
+    assert "templates" not in selection
+    assert why.endswith(", 1 modules selecting 1 more tests")
+    assert selection["sql_rules"] is False
+    selection, _ = qs.select([grants], MAP, global_change=outside, modules=modules)
+    assert selection["sql_rules"] is True
+    for reason in ("changes cached f, which runs once per process", "was added"):
+        modules = fixed_modules({0}, set())
+        selection, why = qs.select(
+            [forms], MAP, global_change=lambda p, r=reason: r, modules=modules
+        )
+        assert selection is None and why == f"{forms} {reason}"
+        assert modules.calls == []
+    # A whole-group judgement is the decision's reason.
+    selection, why = qs.select(
+        [forms],
+        MAP,
+        global_change=outside,
+        modules=lambda path: (None, None, f"{path} binds X more than once"),
+    )
+    assert selection is None and why == f"{forms} binds X more than once"
+
+
+def test_template_and_module_rules_report_what_each_added_alone():
+    """With both rules, each one's "only" leaves out what the other (and
+    the ordinary rules) selected too."""
+    forms = "src/parishkit/stewardship/forms.py"
+
+    def templates(path):
+        """The template selects tests 1 and 2."""
+        return {1, 2}, set(), {"rule": "known"}
+
+    selection, why = qs.select(
+        [forms, PAGE],
+        MAP,
+        global_change=lambda path: qs.OUTSIDE_BODIES,
+        templates=templates,
+        modules=fixed_modules({0, 1}, set()),
+    )
+    assert selection["tests"] == TESTS
+    assert selection["templates"]["only"] == [TESTS[2]]
+    assert selection["modules"]["only"] == [TESTS[0]]
+    assert "1 templates selecting 1 more tests, 1 modules selecting 1" in why
+
+
+def module_merge(tmp_path, main_files, pr_files):
+    """``decide_shadow`` with the own decisions on a real test merge whose
+    map commit holds MODULE_FILES' users, with FORMS as the changed file."""
+    forms_text = "LIMIT = 3\n\n\n" + FORMS_TEXT
+    mapped = {
+        FORMS: forms_text,
+        NAV_USER: "from parishkit.stewardship.forms import LIMIT\n\n\n"
+        "def page():\n    return LIMIT\n",
+        LIMIT_TEST: "from parishkit.stewardship.forms import LIMIT\n",
+    }
+    root, map_commit, base = pull_request(tmp_path, main_files, pr_files, mapped)
+    test_map = {**MODULE_MAP, "files": {FORMS: [0], NAV_USER: [1]}}
+    tools = RepoTools([{**run(7), "headSha": map_commit}], maps={"7": test_map})
+    decisions = qs.decide_shadow(root, tmp_path / "maps", 14, tools, own=True)
+    return decisions, base, forms_text
+
+
+def test_decide_shadow_makes_the_module_aware_decision(tmp_path):
+    """On a test merge, the own diff's module-aware decision narrows a
+    pull request's constant change that every other decision runs in full:
+    the file's tests, its user's and the database test importing it. It
+    judges only the pull request's change: main's own new constant in the
+    same file (since the map) is not among the changed names."""
+    main_files = {
+        WORKFLOW: "on: [push]\n",
+        FORMS: "LIMIT = 3\n\n\n" + FORMS_TEXT + "\n\nOTHER = 1\n",
+    }
+    pr_files = {FORMS: "LIMIT = 4\n\n\n" + FORMS_TEXT}
+    decisions, base, _ = module_merge(tmp_path, main_files, pr_files)
+    strict, refined, found, own, template = decisions
+    assert refined[0] is None and f"{WORKFLOW} always runs" in refined[1]
+    for decision in (own["refined"], own["template"]):
+        assert decision[0] is None and qs.OUTSIDE_BODIES in decision[1]
+    chosen_tests, why = own["module"]
+    assert why.startswith(f"map from run 7 ({found['commit'][:12]}), own diff from")
+    assert why.endswith("1 modules selecting 2 more tests")
+    assert chosen_tests["tests"] == MODULE_TESTS[:2]
+    assert chosen_tests["files"] == [LIMIT_TEST]
+    entry = chosen_tests["modules"]["paths"][FORMS]
+    assert entry["names"] == ["LIMIT"] and entry["importers"] == [NAV_USER]
+    assert own["module_seconds"] >= 0
+    # The own diff's base parent is where the old text came from.
+    assert own["base"] == base
+    # Without own (an affected dispatch), no module-aware decision.
+    assert (
+        qs.decide_shadow(tmp_path / "repo", tmp_path / "plain", 14, RepoTools([]))[3]
+        is None
+    )
+
+
+def test_module_rule_error_and_budget_keep_the_other_decisions(tmp_path, monkeypatch):
+    """An exception in the module rule becomes 'module rule error' naming
+    only its type, and its spent cap 'module rule over budget' with the cap
+    and the time spent; every other decision stands either way."""
+
+    def broken(self, path):
+        """Fail the way an unexpected bug would, with a path in the text."""
+        raise RuntimeError("/home/runner/work/secret/path")
+
+    pr_files = {FORMS: "LIMIT = 4\n\n\n" + FORMS_TEXT}
+    with monkeypatch.context() as patched:
+        patched.setattr(qs.ModuleRules, "__call__", broken)
+        decisions, base, _ = module_merge(tmp_path / "error", {}, pr_files)
+    _, refined, _, own, template = decisions
+    assert own["module"] == (None, "module rule error: RuntimeError")
+    assert qs.OUTSIDE_BODIES in own["template"][1] and own["base"] == base
+    assert qs.OUTSIDE_BODIES in template["decision"][1]
+    monkeypatch.setattr(qs, "MODULE_BUDGET_SECONDS", -1)
+    decisions, _, _ = module_merge(tmp_path / "budget", {}, pr_files)
+    own = decisions[3]
+    assert own["module"][0] is None
+    assert own["module"][1].startswith("module rule over budget: its -1 s cap ")
+    assert " was spent after " in own["module"][1]
+    assert qs.OUTSIDE_BODIES in own["template"][1]
+
+
+def test_module_aware_decision_follows_the_own_diffs_doubts(tmp_path):
+    """No own diff (a stacked pull request, no map): the module-aware
+    decision is the own refined decision's doubt."""
+    change = {FORMS: FORMS_TEXT.replace("return 1", "return 2")}
+    _, own, _, _ = own_decisions(tmp_path, {}, change, "pr/parent")
+    assert own["module"] == own["template"] == (None, "base is not main")
+    root, _, _ = pull_request(tmp_path / "none", {}, change)
+    no_map = qs.decide_shadow(root, tmp_path / "maps", 14, RepoTools([]), own=True)
+    assert no_map[3]["module"] == no_map[1] and no_map[3]["module_seconds"] == 0.0
+
+
+MODULE_SELECTION = {
+    **SELECTION,
+    "modules": {"paths": {FORMS: {"rule": "module"}}, "only": [TESTS[0]]},
+}
+
+
+def module_own(module, template=(None, "own template why")):
+    """An own-diff decision dict holding a module-aware decision."""
+    return {
+        "strict": (None, "own strict"),
+        "refined": (None, "own why"),
+        "template": template,
+        "module": module,
+        "base": "b" * 40,
+        "seconds": 0.0,
+        "module_seconds": 2.0,
+    }
+
+
+def test_shadow_report_describes_the_module_aware_decision():
+    """The module-aware decision is sized like the others, with its modules
+    entry, and logged against the own template-aware decision."""
+    own = module_own((MODULE_SELECTION, "own module why"))
+    report = qs.shadow_report((None, "s"), (None, "r"), 29, 3, None, own)
+    described = report["own"]["module"]
+    each = qs.estimated_seconds(TESTS[0])
+    assert described["decision"] == "subset" and described["elapsed_seconds"] == 2.0
+    assert described["modules"] == {
+        "paths": {FORMS: {"rule": "module"}},
+        "only": {"tests": 1, "files": 1, "seconds": each},
+        "only_files": [f"{DB}/test_a.py"],
+    }
+    assert qs.module_message(report) == (
+        f"CI_DATABASE_SHADOW_OWN_MODULE subset: 1 of 3 known tests in 1 of 2 "
+        f"files, about {each} of {qs._size(TESTS)['seconds']:,} estimated "
+        "seconds, about 4 of 11 jobs; template rules: all; module rules added 2 s"
+    )
+    assert json.loads(json.dumps(report)) == report
+    own = module_own((None, "own module why"))
+    report = qs.shadow_report((None, "s"), (None, "r"), 29, 3, None, own)
+    assert qs.module_message(report) == (
+        "CI_DATABASE_SHADOW_OWN_MODULE all: own module why; module rules added 2 s"
+    )
+    # Without a module-aware decision there is nothing to describe or log.
+    report = qs.shadow_report((None, "s"), (None, "r"), 29, 3, None)
+    assert report["own"] is None and qs.module_message(report) is None
+
+
+def test_shadow_report_degrades_an_undescribable_module_decision():
+    """A module-aware selection that cannot be described becomes 'module
+    rule error' in the report; the template-aware decisions stand."""
+    own = module_own(({"bogus": True}, "own module why"), (SELECTION, "t"))
+    template = {"decision": (SELECTION, "template why"), "seconds": 0.0}
+    report = qs.shadow_report(
+        (None, "s"), (SELECTION, "r"), 14, 1.0, None, own, template
+    )
+    assert report["own"]["module"]["reason"] == "module rule error: KeyError"
+    assert report["own"]["module"]["decision"] == "all"
+    assert report["own"]["template"]["decision"] == "subset"
+    assert report["template"]["decision"] == "subset"
+
+
+def test_shadow_main_keeps_the_module_aware_selection(tmp_path, monkeypatch, capsys):
+    """A narrowed module-aware selection is written beside the others, with
+    its output and its line last; its time is not the selector's."""
+    own = module_own((MODULE_SELECTION, "own module why"))
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own)
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    assert (tmp_path / "output").read_text() == (
+        "database_shadow=all\ndatabase_shadow_own=all\n"
+        "database_shadow_template=all\ndatabase_shadow_own_template=all\n"
+        "database_shadow_own_module=subset\n"
+    )
+    shadow = tmp_path / "shadow"
+    assert json.loads((shadow / qs.SHADOW_OWN_MODULE_SELECTION).read_text()) == (
+        MODULE_SELECTION
+    )
+    lines = capsys.readouterr().out.splitlines()
+    tokens = [line.split(" ", 1)[0] for line in lines if line.startswith("CI_")]
+    assert tokens[-1] == qs.SHADOW_OWN_MODULE_LINE and len(tokens) == 5
+    report = json.loads((shadow / qs.SHADOW_REPORT).read_text())
+    assert report["own"]["module"]["elapsed_seconds"] == 2.0
+    assert report["elapsed_seconds"] < 2.0
+
+
+def test_shadow_main_degrades_a_module_reporting_error(tmp_path, monkeypatch):
+    """A failure while logging the module-aware decision degrades it alone
+    to 'module rule error' and writes no module selection; the other
+    decisions, the template-aware ones included, keep theirs."""
+    own = module_own((MODULE_SELECTION, "own module why"), (SELECTION, "t"))
+    template = {"decision": (SELECTION, "template why"), "seconds": 0.0}
+    fake_decisions(monkeypatch, (None, "strict"), (SELECTION, "why"), own, template)
+    message = qs.module_message
+
+    def broken(report):
+        """Fail on a narrowed module-aware decision, as a bug might."""
+        if report["own"]["module"]["decision"] == "subset":
+            raise RuntimeError("/home/runner/work/secret/path")
+        return message(report)
+
+    monkeypatch.setattr(qs, "module_message", broken)
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    assert (tmp_path / "output").read_text() == (
+        "database_shadow=subset\ndatabase_shadow_own=all\n"
+        "database_shadow_template=subset\ndatabase_shadow_own_template=subset\n"
+        "database_shadow_own_module=all\n"
+    )
+    shadow = tmp_path / "shadow"
+    assert not (shadow / qs.SHADOW_OWN_MODULE_SELECTION).exists()
+    for name in (qs.SHADOW_TEMPLATE_SELECTION, qs.SHADOW_OWN_TEMPLATE_SELECTION):
+        assert json.loads((shadow / name).read_text()) == SELECTION
+    summary = (tmp_path / "summary").read_text()
+    assert f"{qs.SHADOW_OWN_MODULE_LINE} all: module rule error: RuntimeError" in (
+        summary
+    )
+    assert "secret" not in summary
+
+
+def test_module_aware_decision_says_when_the_budget_was_spent(tmp_path, monkeypatch):
+    """A spent shadow budget is named on the module-aware line too."""
+    monkeypatch.setattr(qs, "SHADOW_BUDGET_SECONDS", 0)
+    own = module_own((None, "no map"))
+    fake_decisions(monkeypatch, (None, "no map"), (None, "no map"), own)
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    summary = (tmp_path / "summary").read_text()
+    assert (
+        f"{qs.SHADOW_OWN_MODULE_LINE} all: shadow skipped: its 0 s budget was spent"
+        in summary
+    )
+
+
+def test_shadow_main_judges_each_decision_by_when_it_finished(tmp_path, monkeypatch):
+    """Module rule time that pushes the total past the budget marks only the
+    module-aware decision skipped: every decision that finished in time
+    keeps its own reason (#2844 review L3)."""
+    monkeypatch.setattr(qs, "SHADOW_BUDGET_SECONDS", 100)
+    now = [0.0]
+    monkeypatch.setattr(qs, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    own = {**module_own((None, "module why")), "module_seconds": 100.0}
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own)
+    decide = qs.decide_shadow
+
+    def late(*args, **kwargs):
+        """Answer as the fake does, 150 s after main started."""
+        now[0] = 150.0
+        return decide(*args, **kwargs)
+
+    monkeypatch.setattr(qs, "decide_shadow", late)
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    summary = (tmp_path / "summary").read_text()
+    assert summary.count("shadow skipped") == 1
+    assert (
+        f"{qs.SHADOW_OWN_MODULE_LINE} all: shadow skipped: its 100 s budget was "
+        "spent; module why"
+    ) in summary
+
+
+def test_select_compares_rules_only_with_a_rule_to_report(monkeypatch):
+    """Without a template or module rule, select never sizes what one rule
+    alone added (an applied selection's path stays as it was)."""
+
+    def refuse(selection):
+        """Fail if called."""
+        raise AssertionError("known_selected called")
+
+    monkeypatch.setattr(qs, "known_selected", refuse)
+    selection, _ = qs.select([f"{DB}/test_a.py"], MAP)
+    assert selection["files"] == [f"{DB}/test_a.py"]
+    with pytest.raises(AssertionError):
+        qs.select(
+            [f"{DB}/test_a.py"],
+            MAP,
+            modules=fixed_modules(set(), set()),
+        )
+
+
+def test_module_aware_misses_are_attributed(tmp_path, capsys):
+    """A miss of a selection whose module rule judged files ends in
+    "module" (after "template" when that rule judged templates too);
+    --own-module-selection adds its own block."""
+    partitions = tmp_path / "partitions"
+    write_failures(partitions, 1, [TESTS[1]])
+    both = {
+        **MODULE_SELECTION,
+        "templates": {"paths": {PAGE: {}}, "only": []},
+    }
+    paths = {}
+    for name, document in (("m", MODULE_SELECTION), ("b", both), ("s", SELECTION)):
+        paths[name] = tmp_path / f"{name}.json"
+        paths[name].write_text(json.dumps(document))
+    arguments = ["--misses", str(partitions), "--shadow-selection", str(paths["b"])]
+    arguments += ["--own-module-selection", str(paths["m"])]
+    assert qs.main(arguments) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert f"CI_DATABASE_SHADOW_MISS {TESTS[1]} template module" in out
+    assert f"CI_DATABASE_SHADOW_OWN_MODULE_MISS {TESTS[1]} module" in out
+    assert out[-1].startswith("CI_DATABASE_SHADOW_OWN_MODULE misses: 1 of 1 failed")
+    assert out[-1].endswith(
+        "fall outside the own-diff module-aware selection "
+        "(would-be misses: explain each before enabling)"
+    )
+    assert qs.load_selection(paths["s"])["modules"] == frozenset()
+
+
+def test_real_tree_module_rule_with_a_synthetic_map():
+    """On the real tree, with every src file mapped to test 0: a changed
+    Admin context constant selects the database test files using it, its
+    readers named; an added function selects only its own file; a new
+    @register template tag runs the whole group; and field_rules'
+    LINE_BREAKS, which setup_forms reads at import through
+    email_lines_pattern, runs the whole group (#2844 review M2)."""
+    test_map = {
+        "tests": ["t"],
+        "files": {
+            path.relative_to(ROOT).as_posix(): [0]
+            for path in (ROOT / "src").rglob("*.py")
+        },
+    }
+    graph = qs.import_graph(ROOT)
+    texts = {
+        item.relative_to(ROOT).as_posix(): item.read_text()
+        for item in qs._graph_files(ROOT)
+    }
+    edits = {}
+    rules = qs.ModuleRules(
+        ROOT,
+        test_map,
+        lambda path: ((ROOT / path).read_text(), edits[path]),
+        lambda path: qs.importers_of(path, graph),
+        lambda: texts,
+    )
+    context = "src/parishkit/stewardship/accounts/admin_context.py"
+    text = (ROOT / context).read_text()
+    assert 'ENTRY_COUNT = "ministry_entry"\n' in text
+    edits[context] = text.replace('= "ministry_entry"\n', '= "ministry_entry2"\n')
+    numbers, files, entry = rules(context)
+    assert numbers == {0} and entry["names"] == ["ENTRY_COUNT"]
+    assert entry["readers"] and files
+    assert all(item.startswith(f"{DB}/") for item in files)
+    edits[context] = text + "\n\ndef brand_new_helper():\n    return 1\n"
+    numbers, files, entry = rules(context)
+    assert entry["names"] == ["brand_new_helper"] and entry["importers"] == []
+    rules_path = "src/parishkit/stewardship/web/field_rules.py"
+    text = (ROOT / rules_path).read_text()
+    line = next(item for item in text.splitlines() if item.startswith("LINE_BREAKS ="))
+    edits[rules_path] = text.replace(line, line.replace("\\x0b", ""), 1)
+    assert edits[rules_path] != text
+    names, _ = qs.module_change(text, edits[rules_path], rules_path)
+    assert names["LINE_BREAKS"] == "changed"
+    assert names["email_lines_pattern"] == "reader"
+    forms = "src/parishkit/stewardship/accounts/setup_forms.py"
+    assert "email_lines_pattern" in rules.summary(forms)["calls"]
+    numbers, files, why = rules(rules_path)
+    assert numbers is None and why.endswith(" at import")
+    tags = "src/parishkit/stewardship/accounts/templatetags/stewardship.py"
+    edits[tags] = (ROOT / tags).read_text() + (
+        "\n\n@register.filter\ndef brand_new_filter(value):\n    return value\n"
+    )
+    numbers, files, why = rules(tags)
+    assert numbers is None and "other than undecorated functions" in why

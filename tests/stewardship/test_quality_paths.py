@@ -224,6 +224,10 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         "database_shadow_own_template": (
             "${{ steps.select.outputs.database_shadow_own_template }}"
         ),
+        # ... and the own diff with the module rule too (#2844 proposal 4).
+        "database_shadow_own_module": (
+            "${{ steps.select.outputs.database_shadow_own_module }}"
+        ),
         # tools/ci/affected.py's switch for the sync-tests job (#2207).
         "sync": "${{ steps.paths.outputs.sync }}",
         # ... for Sync's browser jobs (#2665) ...

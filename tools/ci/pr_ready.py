@@ -33,10 +33,11 @@ ENGINES``. Pull-request runs test Chromium only unless the PR carries the
 but does not judge them. ``quality_select`` prints a ``CI_DATABASE_SHADOW``
 line with what the database test selection would have run (shadow mode,
 #2844), a ``CI_DATABASE_SHADOW_OWN`` line with what it would have run
-for the pull request's own diff alone, and ``CI_DATABASE_SHADOW_TEMPLATE``
+for the pull request's own diff alone, ``CI_DATABASE_SHADOW_TEMPLATE``
 and ``CI_DATABASE_SHADOW_OWN_TEMPLATE`` lines with both again under the
-template rule; the tool reports them without judging them, since every
-database test still runs.
+template rule, and a ``CI_DATABASE_SHADOW_OWN_MODULE`` line with the own
+diff under the module rule too; the tool reports them without judging them,
+since every database test still runs.
 """
 
 import argparse
@@ -93,6 +94,9 @@ SHADOW_TEMPLATE_LINE = re.compile(
 SHADOW_OWN_TEMPLATE_LINE = re.compile(
     r"^\S+ CI_DATABASE_SHADOW_OWN_TEMPLATE ((?:subset|all): .*?)\s*$"
 )
+SHADOW_OWN_MODULE_LINE = re.compile(
+    r"^\S+ CI_DATABASE_SHADOW_OWN_MODULE ((?:subset|all): .*?)\s*$"
+)
 # The shadow decisions' lines and how the report names each (#2844).
 SHADOW_LINES = (
     (SHADOW_LINE, "database selection (shadow, not applied)"),
@@ -101,6 +105,10 @@ SHADOW_LINES = (
     (
         SHADOW_OWN_TEMPLATE_LINE,
         "database selection, own diff, template rule (shadow, not applied)",
+    ),
+    (
+        SHADOW_OWN_MODULE_LINE,
+        "database selection, own diff, module rule (shadow, not applied)",
     ),
 )
 ENGINE_IN_NAME = re.compile(r"(\w+):\d+/\d+")

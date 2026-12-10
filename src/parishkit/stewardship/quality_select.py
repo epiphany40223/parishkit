@@ -86,10 +86,21 @@ instead of running the whole group. They are reported, kept in the shadow
 artifact and checked for would-be misses like the others, and nothing
 applies them: neither ``--refine`` nor the strict rules use the template
 rule.
+
+Last, it makes a module-aware decision from the own diff
+(``CI_DATABASE_SHADOW_OWN_MODULE``, #2844 proposal 4): the own-diff
+template-aware rules plus ``ModuleRules``, which narrow a mapped file's
+change outside function bodies when it only adds, removes or re-signs
+undecorated top-level functions, or changes imports and simple constants
+and tables. It selects the file's mapped tests plus those of every file
+importing a changed name, and keeps every other module-level change
+whole-group. It is reported and checked for would-be misses like the
+others, and nothing applies it.
 """
 
 import argparse
 import ast
+import copy
 import glob
 import json
 import math
@@ -144,6 +155,10 @@ SHADOW_BUDGET_SECONDS = 2 * 60
 # (with the limit and the time spent), and the decisions before them keep
 # their outputs.
 TEMPLATE_BUDGET_SECONDS = 60
+# The module-aware decision's own cap on its pure-Python work (#2844
+# proposal 4), like TEMPLATE_BUDGET_SECONDS: past it, it reports "module
+# rule over budget", and every decision before it keeps its outputs.
+MODULE_BUDGET_SECONDS = 60
 # Each database run's record of prepared-snapshot use (#2742), beside its
 # tests.json: one JSON object per line with the snapshot's ``key``, the
 # coverage ``context`` (``<nodeid>|<phase>``) of the test phase that built or
@@ -215,6 +230,20 @@ PHASES = ("setup", "run", "teardown")
 # Functions whose body runs once per process and is then served from a
 # cache, so coverage credits only the first test that called them.
 CACHE_DECORATORS = frozenset({"cache", "lru_cache", "cached_property"})
+# global_change's reason for a change outside function bodies: the only one
+# the module rule (#2844 proposal 4, shadow only) looks at again.
+OUTSIDE_BODIES = "changes code outside function bodies"
+# The calls a module-level assignment may make and still count as a simple
+# constant or table for the module rule: each only builds a value from its
+# arguments (containers, compiled patterns, lazy translations, durations).
+# A call to the module's own plain data classes counts too
+# (``_plain_data_classes``); any other call is module-level code.
+PURE_CALLS = frozenset(
+    {"frozenset", "set", "tuple", "list", "dict", "str", "int", "float", "bool"}
+    | {"bytes", "range", "sorted", "compile", "Decimal", "timedelta", "Path"}
+    | {"MappingProxyType", "_", "gettext_lazy", "gettext_noop", "pgettext_lazy"}
+    | {"format", "fromkeys", "fromhex", "join", "items", "keys", "values"}
+)
 
 # Shared builders, fixtures and conftests feed many tests that coverage of
 # src/ cannot attribute, so any change to them runs the whole group.
@@ -277,9 +306,21 @@ SHADOW_TEMPLATE_LINE = "CI_DATABASE_SHADOW_TEMPLATE"
 SHADOW_TEMPLATE_SELECTION = "database-shadow-template-selection.json"
 SHADOW_OWN_TEMPLATE_LINE = "CI_DATABASE_SHADOW_OWN_TEMPLATE"
 SHADOW_OWN_TEMPLATE_SELECTION = "database-shadow-own-template-selection.json"
+# The module-aware decision's line and selection (#2844 proposal 4): the own
+# diff under the refined rules, the template rule and the module rule. It
+# is only reported; nothing applies it.
+SHADOW_OWN_MODULE_LINE = "CI_DATABASE_SHADOW_OWN_MODULE"
+SHADOW_OWN_MODULE_SELECTION = "database-shadow-own-module-selection.json"
 # Inputs that decide database grants and roles: a change here also runs the
 # sql_rules tests. (Schema and migrations already run everything.)
 SQL_RULE_INPUTS = ("src/*grants*.py", "src/*provisioning*.py")
+# Calls that only store their view argument (``django.urls.path(route,
+# view)``): a function passed there is not called at import, so the module
+# rule's reader check (``module_summary``'s ``calls``) leaves it out.
+STORING_CALLS = frozenset({"path", "re_path"})
+# A star import (``from x import *``) rebinds every public name of ``x``,
+# so the module rule follows its file whatever names its text spells.
+STAR_IMPORT = re.compile(r"\bimport\s+\*")
 
 
 def _matches(path, patterns):
@@ -1195,6 +1236,7 @@ def select(
     mentions=None,
     database=None,
     templates=None,
+    modules=None,
 ):
     """Return ``(selection, reason)``; a None selection runs the whole group.
 
@@ -1224,13 +1266,21 @@ def select(
     changed template file; without it, a template has no coverage record.
     The selection then also has a ``templates`` entry: each judged path's
     entry and the ``only`` tests nothing but the template rule selected.
+
+    ``modules`` (a ``ModuleRules``, shadow-measured only) judges each
+    mapped file whose ``global_change`` is ``OUTSIDE_BODIES``, instead of
+    running the whole group; the selection then has a ``modules`` entry
+    shaped like ``templates``. Any other ``global_change`` reason still
+    runs the whole group.
     """
     if not paths:
         return None, "the diff lists no paths"
     tests, files = test_map["tests"], test_map["files"]
     picked, changed, sql_rules = set(), set(), False
-    # What the template rule alone selected, kept apart for the report.
+    # What the template and module rules selected, each kept apart for the
+    # report.
     by_template, template_files, judged = set(), set(), {}
+    by_module, module_files, module_judged = set(), set(), {}
     for path in paths:
         if _matches(path, SYNC_OWN):
             continue
@@ -1256,9 +1306,20 @@ def select(
                 return None, reason
             changed |= dependents
         elif path.endswith(".py") and path in files:
-            if reason := global_change(path):
+            reason = global_change(path)
+            if reason and (modules is None or reason != OUTSIDE_BODIES):
                 return None, f"{path} {reason}"
-            picked.update(files[path])
+            if reason:
+                numbers, dependents, entry = modules(path)
+                if numbers is None:
+                    return None, entry
+                by_module |= numbers
+                module_files |= dependents
+                module_judged[path] = entry
+                # A grants or provisioning file using a changed name.
+                sql_rules = sql_rules or entry.get("sql_rules") is True
+            else:
+                picked.update(files[path])
             sql_rules = sql_rules or _matches(path, SQL_RULE_INPUTS)
         elif templates is not None and _template_file(path):
             numbers, dependents, entry = templates(path)
@@ -1271,9 +1332,9 @@ def select(
             return None, f"{path} has no coverage record"
     selection = {
         "schema": MAP_SCHEMA,
-        "tests": sorted(tests[number] for number in picked | by_template),
+        "tests": sorted(tests[number] for number in picked | by_template | by_module),
         "known": tests,
-        "files": sorted(changed | template_files),
+        "files": sorted(changed | template_files | module_files),
         "sql_rules": sql_rules,
     }
     reason = (
@@ -1281,23 +1342,38 @@ def select(
         f"{len(selection['files']):,} changed or importing test files, "
         f"unmapped sql_rules tests {'included' if sql_rules else 'skipped'}"
     )
-    if templates is None:
+    if templates is None and modules is None:
         return selection, reason
-    without = known_selected(
-        {"known": tests, "tests": [tests[n] for n in picked], "files": changed}
-    )
-    only = sorted(set(known_selected(selection)) - set(without))
-    selection["templates"] = {"paths": judged, "only": only}
-    return selection, (
-        f"{reason}, {len(judged):,} templates selecting {len(only):,} more tests"
-    )
+    everything = set(known_selected(selection))
+
+    def only(numbers, names):
+        """The selected tests one rule alone added: everything less what
+        the other rules' test ``numbers`` and test file ``names`` select."""
+        without = known_selected(
+            {"known": tests, "tests": [tests[n] for n in numbers], "files": names}
+        )
+        return sorted(everything - set(without))
+
+    if templates is not None:
+        alone = only(picked | by_module, changed | module_files)
+        selection["templates"] = {"paths": judged, "only": alone}
+        reason += f", {len(judged):,} templates selecting {len(alone):,} more tests"
+    if modules is not None:
+        alone = only(picked | by_template, changed | template_files)
+        selection["modules"] = {"paths": module_judged, "only": alone}
+        reason += (
+            f", {len(module_judged):,} modules selecting {len(alone):,} more tests"
+        )
+    return selection, reason
 
 
 def load_selection(path):
     """Read a selection file into sets for fast per-test lookups.
 
     ``templates`` holds the template paths a template-aware selection's
-    template rule judged (#2844 step 2); it is empty for any other.
+    template rule judged (#2844 step 2), and ``modules`` the paths a
+    module-aware selection's module rule judged (proposal 4); each is empty
+    for any other.
     """
     document = json.loads(Path(path).read_text(encoding="utf-8"))
     if document["schema"] != MAP_SCHEMA:
@@ -1308,6 +1384,7 @@ def load_selection(path):
         "files": frozenset(document["files"]),
         "sql_rules": document["sql_rules"] is True,
         "templates": frozenset(document.get("templates", {}).get("paths", ())),
+        "modules": frozenset(document.get("modules", {}).get("paths", ())),
     }
 
 
@@ -1513,17 +1590,51 @@ def import_time_functions(tree):
     file's own functions are followed (by name, so a shared name errs toward
     running). Changing one of these is credited by coverage to no test.
     """
+    return _reached(_function_bodies(tree), _import_time_roots(tree.body))
+
+
+def _function_bodies(tree):
+    """Map each function name in a module to the names its bodies use."""
     bodies = {}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             bodies.setdefault(node.name, set()).update(_names(node.body))
-    reached, pending = set(), list(_import_time_roots(tree.body))
+    return bodies
+
+
+def _reached(bodies, roots):
+    """The functions of ``bodies`` that ``roots`` name, followed through
+    the names each reached function's body uses."""
+    reached, pending = set(), list(roots)
     while pending:
         name = pending.pop()
         if name in bodies and name not in reached:
             reached.add(name)
             pending.extend(bodies[name])
     return reached
+
+
+def _function_change(before, after):
+    """Why a changed function cannot be credited to its tests, or None.
+
+    ``global_change``'s per-function checks: a changed ``ready()``, a
+    function that runs while the module is imported, or a cached one. It
+    needs the parsed trees with their function bodies.
+    """
+    old_functions, new_functions = _functions(before), _functions(after)
+    import_time = import_time_functions(before) | import_time_functions(after)
+    for name, (dump, node) in new_functions.items():
+        if old_functions.get(name, (None,))[0] == dump:
+            continue
+        if node.name == "ready":
+            return f"changes {name}(), which runs once per process"
+        if node.name in import_time:
+            return f"changes {name}, which runs when the module is imported"
+        if any(
+            _decorator_name(item) in CACHE_DECORATORS for item in node.decorator_list
+        ):
+            return f"changes cached {name}, which runs once per process"
+    return None
 
 
 def global_change(old, new, since="the map"):
@@ -1544,23 +1655,819 @@ def global_change(old, new, since="the map"):
         before, after = ast.parse(old), ast.parse(new)
     except (SyntaxError, ValueError):
         return "cannot be parsed"
-    old_functions, new_functions = _functions(before), _functions(after)
     # Before _skeleton strips the bodies this needs.
-    import_time = import_time_functions(before) | import_time_functions(after)
+    function = _function_change(before, after)
     if _skeleton(before) != _skeleton(after):
-        return "changes code outside function bodies"
-    for name, (dump, node) in new_functions.items():
-        if old_functions.get(name, (None,))[0] == dump:
+        return OUTSIDE_BODIES
+    return function
+
+
+def _signature(node):
+    """What a call of an undecorated function sees of it: its kind,
+    arguments (with their defaults), return annotation and type
+    parameters, without its body."""
+    return (
+        type(node).__name__,
+        ast.dump(node.args),
+        ast.dump(node.returns) if node.returns else "",
+        [ast.dump(item) for item in getattr(node, "type_params", ())],
+    )
+
+
+def _plain_data_classes(body):
+    """Top-level classes whose instances only hold their arguments.
+
+    That is a ``@dataclass`` class with no bases, or an undecorated class
+    whose only base is ``NamedTuple``, with no keywords (``metaclass=``) and
+    no ``__init__``, ``__new__`` or ``__post_init__`` of its own, such as
+    the ``MenuItem`` rows of the Admin navigation tables: building one at
+    import runs no code of the module's own. Any other base, local or
+    imported, can run code of its own when an instance is built (an
+    inherited ``__post_init__``), so its class is left out.
+    """
+    found = set()
+    for node in body:
+        if not isinstance(node, ast.ClassDef):
             continue
-        if node.name == "ready":
-            return f"changes {name}(), which runs once per process"
-        if node.name in import_time:
-            return f"changes {name}, which runs when the module is imported"
-        if any(
-            _decorator_name(item) in CACHE_DECORATORS for item in node.decorator_list
+        bases = [_decorator_name(item) for item in node.bases]
+        data = any(_decorator_name(item) == "dataclass" for item in node.decorator_list)
+        plain = (data and not bases) or (
+            bases == ["NamedTuple"] and not node.decorator_list
+        )
+        methods = {
+            item.name
+            for item in node.body
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        if (
+            plain
+            and not node.keywords
+            and not methods & {"__init__", "__new__", "__post_init__"}
         ):
-            return f"changes cached {name}, which runs once per process"
+            found.add(node.name)
+    return found
+
+
+def _simple_value(node, constructors):
+    """Whether a module-level value only builds a constant or a table.
+
+    It may call only ``PURE_CALLS`` and, by bare name, the module's plain
+    data classes (``constructors``); a lambda, an assignment expression or
+    any other call is module-level code.
+    """
+    for item in ast.walk(node):
+        if isinstance(item, (ast.Lambda, ast.NamedExpr, ast.Await, ast.Yield)):
+            return False
+        if isinstance(item, ast.YieldFrom):
+            return False
+        if isinstance(item, ast.Call):
+            named = isinstance(item.func, ast.Name) and item.func.id in constructors
+            if not named and _decorator_name(item.func) not in PURE_CALLS:
+                return False
+    return True
+
+
+def _simple_targets(node, constructors):
+    """The names a simple module-level assignment binds, or none.
+
+    ``NAME = value`` (or ``A = B = value``) and ``NAME: type = value`` whose
+    value is ``_simple_value``; unpacking, augmented assignment and any
+    other statement bind none here.
+    """
+    if (
+        isinstance(node, ast.Assign)
+        and all(isinstance(target, ast.Name) for target in node.targets)
+        and _simple_value(node.value, constructors)
+    ):
+        return [target.id for target in node.targets]
+    if (
+        isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.value is not None
+        and _simple_value(node.value, constructors)
+    ):
+        return [node.target.id]
+    return []
+
+
+def _import_bodies(tree):
+    """``_function_bodies`` plus each class: the names its whole body uses
+    (methods included) and its bases and keywords.
+
+    So reaching a class (an instance built, ``format`` or ``str`` of one, a
+    ``sorted`` key) reaches every method it has, and its local bases'
+    methods through their names. The module rule uses it; the per-function
+    checks of ``global_change`` keep ``_function_bodies``.
+    """
+    bodies = _function_bodies(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            bodies.setdefault(node.name, set()).update(
+                _names([*node.bases, *node.keywords, *node.body])
+            )
+    return bodies
+
+
+def _value_roots(node):
+    """The names a simple value's evaluation can run code of (#2844).
+
+    Every name but one a list or tuple element, a dict value or the whole
+    value only stores: ``{"a": handler}`` calls nothing, while a call's
+    arguments (a ``sorted`` key, an instance whose ``__format__`` runs) and
+    a dict key or set element (hashed) may run their code.
+    """
+    if isinstance(node, ast.Name):
+        return set()
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return set().union(*(_value_roots(item) for item in node.elts))
+    if isinstance(node, ast.Dict):
+        found = _names([key for key in node.keys if key is not None])
+        for key, value in zip(node.keys, node.values, strict=True):
+            found |= _names([value]) if key is None else _value_roots(value)
+        return found
+    return _names([node])
+
+
+def _stored_views(node):
+    """A copy of a statement with each ``STORING_CALLS`` view argument (a
+    bare or dotted name, never a call such as ``View.as_view()``) blanked,
+    as Django only stores it at import. Without such a call, the statement
+    itself."""
+    if not any(
+        isinstance(item, ast.Call) and _decorator_name(item.func) in STORING_CALLS
+        for item in ast.walk(node)
+    ):
+        return node
+    node = copy.deepcopy(node)
+    for item in ast.walk(node):
+        if isinstance(item, ast.Call) and _decorator_name(item.func) in STORING_CALLS:
+            if len(item.args) > 1 and isinstance(
+                item.args[1], (ast.Name, ast.Attribute)
+            ):
+                item.args[1] = ast.Constant(None)
+            for keyword in item.keywords:
+                if keyword.arg == "view" and isinstance(
+                    keyword.value, (ast.Name, ast.Attribute)
+                ):
+                    keyword.value = ast.Constant(None)
+    return node
+
+
+def _join(base, name):
+    """``base.name`` for an import's module spec (``.`` alone for a bare
+    relative import's package, so ``from . import x`` is ``.x``)."""
+    return f"{base}{name}" if not base or base.endswith(".") else f"{base}.{name}"
+
+
+def module_summary(tree):
+    """Split a module's top-level code for the module rule (#2844).
+
+    Returns a dict:
+
+    * ``bindings``: each name an import or a simple assignment
+      (``_simple_targets``) binds, to that statement's dump; ``import a.b``
+      binds ``a``, and several plain ``import a.…`` statements bind it once;
+    * ``values``: each simple assignment's name, to the names its value
+      reads;
+    * ``defs``: each undecorated top-level function, to its ``_signature``;
+    * ``others``: every other top-level statement (classes, decorated
+      functions, calls, star imports, other assignments, ``if``, ``try``),
+      in order; the module docstring is left out;
+    * ``twice``: names bound by more than one of the binding statements;
+    * ``modules``: what the top-level imports load, as ``("module", spec)``
+      for a module surely imported and ``("maybe", spec)`` for a name taken
+      from one, which may be a submodule; a relative spec keeps its dots;
+    * ``bodies``: ``_import_bodies``;
+    * ``reached``: the functions and classes import-time code can run:
+      those the other statements (``_import_time_roots``), a default value
+      or a simple value's evaluation (``_value_roots``: a ``sorted`` key or
+      an instance's ``__format__`` runs code without a direct call) name,
+      followed through ``bodies`` and through the simple values reached
+      (a table of functions that module code calls);
+    * ``reads``: names import-time code reads, other than through a simple
+      assignment: what the other statements reference (so their own
+      bindings count too) and what the ``reached`` bodies use;
+    * ``calls``: ``reads`` with every view argument of a ``STORING_CALLS``
+      call (a URL pattern) left out, for the names only calling can change
+      (the readers ``ModuleRules`` follows into other files);
+    * ``top``: every name the module binds at top level.
+    """
+    body = tree.body
+    if (
+        body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        body = body[1:]
+    constructors = _plain_data_classes(body)
+    bindings, values, defs, others = {}, {}, {}, []
+    twice, roots, modules = set(), set(), set()
+
+    def bind(name, dump):
+        """Record one binding, noting a name bound before."""
+        if name in bindings or name in defs:
+            twice.add(name)
+        bindings[name] = dump
+
+    for node in body:
+        targets = _simple_targets(node, constructors)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not (
+            node.decorator_list
+        ):
+            if node.name in bindings or node.name in defs:
+                twice.add(node.name)
+            defs[node.name] = _signature(node)
+            # A default value runs at import: what it calls is reached.
+            arguments = node.args
+            roots |= _names(
+                [*arguments.defaults, *(i for i in arguments.kw_defaults if i)]
+            )
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                modules.add(("module", alias.name))
+                if alias.asname:
+                    bind(alias.asname, f"import:{alias.name}")
+                    continue
+                # ``import a.b`` binds ``a``; ``import a.b`` and ``import
+                # a.c`` bind the same package object, so not twice.
+                first = alias.name.partition(".")[0]
+                plain = bindings.get(first, "")
+                if plain.startswith("plain:"):
+                    loaded = {*plain.removeprefix("plain:").split(","), alias.name}
+                    bindings[first] = "plain:" + ",".join(sorted(loaded))
+                else:
+                    bind(first, f"plain:{alias.name}")
+        elif isinstance(node, ast.ImportFrom) and all(
+            alias.name != "*" for alias in node.names
+        ):
+            base = "." * node.level + (node.module or "")
+            modules.add(("module", base))
+            for alias in node.names:
+                modules.add(("maybe", _join(base, alias.name)))
+                bind(alias.asname or alias.name, f"from:{base}:{alias.name}")
+        elif targets:
+            dump = ast.dump(node)
+            for name in targets:
+                bind(name, dump)
+                values[name] = _names([node.value])
+            roots |= _value_roots(node.value)
+        else:
+            others.append(node)
+    bodies = _import_bodies(tree)
+
+    def read_at_import(statements):
+        """What ``statements`` and the functions they reach read, and the
+        functions and classes reached."""
+        found = _import_time_roots(statements)
+        reached = _reached({**values, **bodies}, roots | found) & bodies.keys()
+        for name in reached:
+            found |= bodies[name]
+        return found, reached
+
+    reads, reached = read_at_import(others)
+    stored = [_stored_views(node) for node in others]
+    calls = reads if stored == others else read_at_import(stored)[0]
+    top = bindings.keys() | defs.keys()
+    top |= {
+        node.name
+        for node in others
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    }
+    return {
+        "bindings": bindings,
+        "values": values,
+        "defs": defs,
+        "others": others,
+        "twice": twice,
+        "modules": modules,
+        "bodies": bodies,
+        "reached": reached,
+        "reads": reads,
+        "calls": calls,
+        "top": top,
+    }
+
+
+def _derived(names, values, bodies=None):
+    """``names`` plus each simple assignment (``values``: name to the names
+    its value reads) and, with ``bodies``, each function or class whose
+    body reads one of them, followed until none is left.
+
+    A function reading a changed constant behaves differently too, so a
+    module calling it at import reads the change (``ModuleRules``).
+    """
+    found = set(names)
+    tables = (values, bodies or {})
+    grown = True
+    while grown:
+        grown = False
+        for table in tables:
+            for target, refs in table.items():
+                if target not in found and refs & found:
+                    found.add(target)
+                    grown = True
+    return found
+
+
+def _package(path):
+    """The dotted parts of the package a Python file's relative imports
+    start from (``src/`` dropped); empty for no path."""
+    parts = PurePosixPath(path).with_suffix("").parts if path else ()
+    return (parts[1:] if parts and parts[0] == "src" else parts)[:-1]
+
+
+def _absolute(spec, package):
+    """An import spec (``..a.b``) resolved from ``package`` (``_package``),
+    or None for a relative spec without one."""
+    level = len(spec) - len(spec.lstrip("."))
+    if not level:
+        return spec
+    if not package or level > len(package):
+        return None
+    rest = spec[level:]
+    return ".".join([*package[: len(package) - level + 1], *([rest] if rest else [])])
+
+
+def _loaded_module(first, second, path=None, exists=None):
+    """A module a top-level import starts or stops loading, or None.
+
+    Importing a module can register code (models, signal receivers, system
+    checks, template tags), so adding or removing that import is more than
+    a name binding. Standard-library modules register nothing of ours and
+    stay attributable. A name taken from a module (``from a import b``) is
+    a module only when ``exists`` says ``a.b`` is a checkout file; without
+    ``exists`` every such name may be one. A relative import that cannot
+    be resolved (no ``path``) counts as a module.
+    """
+    package = _package(path)
+    resolved = [
+        {(kind, _absolute(spec, package) or spec) for kind, spec in summary["modules"]}
+        for summary in (first, second)
+    ]
+    for kind, dotted in sorted(resolved[0] ^ resolved[1]):
+        if dotted.startswith("."):
+            return dotted
+        if dotted.partition(".")[0] in sys.stdlib_module_names:
+            continue
+        if kind == "maybe" and exists is not None and not exists(dotted):
+            continue
+        return dotted
     return None
+
+
+def _changed_method(before, after, reached):
+    """The first changed method (or nested function) of a class or function
+    that import-time code can run (``reached``), or None."""
+    old_functions, new_functions = _functions(before), _functions(after)
+    for name in sorted(old_functions.keys() | new_functions.keys()):
+        owner = name.partition(".")[0]
+        old, new = old_functions.get(name, (None,)), new_functions.get(name, (None,))
+        if name != owner and owner in reached and old[0] != new[0]:
+            return name
+    return None
+
+
+def module_change(old, new, path=None, exists=None):
+    """Return ``(names, None)`` or ``(None, reason)`` (#2844 proposal 4).
+
+    The module rule's verdict on a mapped file's change that
+    ``global_change`` calls ``OUTSIDE_BODIES``. The change is attributable
+    only when every top-level statement outside the binding kinds of
+    ``module_summary`` (undecorated functions, imports, simple constants and
+    tables) is unchanged, no import starts or stops loading a module other
+    than the standard library's (``_loaded_module``, with ``path`` and
+    ``exists``), and nothing that runs at import reads a changed name.
+
+    ``names`` then maps each top-level name other files may read to how it
+    changed. ``"changed"``: the imports and simple assignments that
+    changed, appeared or went, the added or removed undecorated functions,
+    and every simple assignment reading one (in either version); a file
+    reading one of these needs its own tests. ``"reader"``: every other
+    function or class whose body reads a changed name, a re-signed
+    function, and a simple assignment holding one of them. Calling one
+    runs this file's lines, so coverage credits every test that does to
+    this file's map, except a call while another module is imported:
+    ``ModuleRules`` checks only that for a reader.
+
+    The reason names the first thing that
+    stays whole-group: a changed class body, decorator, module-level call
+    or other statement, a name bound twice, an import loading a module, a
+    changed name module-level code or an import-time function reads, a
+    change to a function or a method of a class that runs at import, and
+    every per-function reason of ``global_change``.
+
+    Moving statements is not judged: an order that breaks the import fails
+    every test of the file, which the file's own tests are.
+    """
+    if old is None or new is None:
+        return None, "was added or deleted"
+    try:
+        before, after = ast.parse(old), ast.parse(new)
+    except (SyntaxError, ValueError):
+        return None, "cannot be parsed"
+    if reason := _function_change(before, after):
+        return None, reason
+    first, second = module_summary(before), module_summary(after)
+    if twice := sorted(first["twice"] | second["twice"]):
+        return None, f"binds {twice[0]} more than once at module level"
+    if [_skeleton(copy.deepcopy(node)) for node in first["others"]] != [
+        _skeleton(copy.deepcopy(node)) for node in second["others"]
+    ]:
+        return None, (
+            f"{OUTSIDE_BODIES} other than undecorated functions, imports and "
+            "simple assignments"
+        )
+    if loaded := _loaded_module(first, second, path, exists):
+        return None, f"adds or removes an import of {loaded}, which can register code"
+    changed = {
+        name
+        for kind in ("bindings", "defs")
+        for name in first[kind].keys() | second[kind].keys()
+        if first[kind].get(name) != second[kind].get(name)
+    }
+    defs = changed & (first["defs"].keys() | second["defs"].keys())
+    resigned = {
+        name for name in defs if name in first["defs"] and name in second["defs"]
+    }
+    values, bodies = (
+        {
+            name: first[kind].get(name, set()) | second[kind].get(name, set())
+            for name in first[kind].keys() | second[kind].keys()
+        }
+        for kind in ("values", "bodies")
+    )
+    top = first["top"] | second["top"]
+    found = _derived(changed, values, bodies)
+    full = _derived(changed - resigned, values)
+    # A reader this file's own import-time code reaches reads a changed
+    # name there too, so a URL pattern here (``calls``) changes nothing.
+    if read := sorted(found & (first["reads"] | second["reads"])):
+        return None, f"changes {read[0]}, which code run at import reads"
+    reached = first["reached"] | second["reached"]
+    import_time = import_time_functions(before) | import_time_functions(after)
+    if hit := sorted(defs & import_time):
+        return None, f"changes {hit[0]}, which runs when the module is imported"
+    if method := _changed_method(before, after, reached):
+        return None, f"changes {method}, which can run when the module is imported"
+    return {name: "changed" if name in full else "reader" for name in found & top}, None
+
+
+def module_name(path):
+    """A Python file's dotted module name (``src/`` dropped, ``__init__``
+    as its package)."""
+    parts = PurePosixPath(path).with_suffix("").parts
+    if parts and parts[0] == "src":
+        parts = parts[1:]
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def module_references(path, text):
+    """How one Python file can refer to another module's names.
+
+    Returns its tree; its imports, anywhere in the file (``("import",
+    name, alias)`` or ``("from", resolved module, imported name, alias)``,
+    relative imports resolved from the file's package); its attribute
+    uses as ``(owner, attribute)``, the owner being the dotted name the
+    attribute is read from (``nav.MENU`` is ``("nav", "MENU")``) or ``""``;
+    and the bare names and string constants it uses. Raises SyntaxError or
+    ValueError for unparsable source.
+    """
+    tree = ast.parse(text)
+    package = _package(path)
+    imports, attributes, names, strings = [], set(), set(), set()
+    for node in ast.walk(tree):
+        kind = type(node)
+        if kind is ast.Import:
+            imports.extend(
+                ("import", alias.name, alias.name, alias.asname) for alias in node.names
+            )
+        elif kind is ast.ImportFrom:
+            base = node.module or ""
+            if node.level:
+                anchor = package[: len(package) - node.level + 1]
+                base = ".".join([*anchor, *([base] if base else [])])
+            imports.extend(
+                ("from", base, alias.name, alias.asname) for alias in node.names
+            )
+        elif kind is ast.Attribute:
+            attributes.add((_dotted(node.value), node.attr))
+        elif kind is ast.Name:
+            names.add(node.id)
+        elif kind is ast.Constant and isinstance(node.value, str):
+            strings.add(node.value)
+    return {
+        "tree": tree,
+        "imports": imports,
+        "attributes": attributes,
+        "names": names,
+        "strings": strings,
+    }
+
+
+def _dotted(node):
+    """``a.b.c`` for a chain of names and attributes, else ``""``."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return ""
+    return ".".join([node.id, *reversed(parts)])
+
+
+def local_names(references, module, name):
+    """The names by which a file (``module_references``) refers to
+    ``module``'s ``name``; empty when it does not.
+
+    ``from module import name [as alias]`` refers by the alias. Every other
+    import binds a local name to a module path: ``import a.b`` binds ``a``
+    to ``a``, ``import a.b as m`` binds ``m`` to ``a.b``, and ``from a
+    import b [as m]`` binds ``b`` (or ``m``) to ``a.b``. An attribute chain
+    read from such a name refers by the name when it spells ``module``
+    (``m.name``, ``package.module.name``, ``pkg.sub.module.name`` through a
+    parent package). A file holding the module or a parent package that
+    way, or naming the module's dotted name in a string (``importlib``),
+    refers by the name when it names it in a string (``getattr``,
+    ``monkeypatch.setattr``); a string naming ``module.name``
+    (``mock.patch``) refers by the name too. A star import always refers by
+    the bare name: it rebinds every public name (and ``__all__`` decides
+    which), so the importer is followed as a re-export. Other dynamic access
+    (a computed name or module name, ``globals()``) is not seen.
+    """
+    bound, local, star = {}, set(), False
+    for kind, base, imported, alias in references["imports"]:
+        if kind == "import":
+            target = base if alias else base.partition(".")[0]
+            bound.setdefault(alias or target, set()).add(target)
+        elif imported == "*":
+            star = star or base == module
+        else:
+            if base == module and imported == name:
+                local.add(alias or name)
+            bound.setdefault(alias or imported, set()).add(f"{base}.{imported}")
+    if star:
+        local.add(name)
+    strings = references["strings"]
+    if f"{module}.{name}" in strings:
+        local.add(name)
+    for owner, attribute in references["attributes"]:
+        if attribute != name:
+            continue
+        head, _, rest = owner.partition(".")
+        if any(
+            (f"{target}.{rest}" if rest else target) == module
+            for target in bound.get(head, ())
+        ):
+            local.add(name)
+    holds = any(
+        target == module or module.startswith(f"{target}.")
+        for targets in bound.values()
+        for target in targets
+    )
+    if (holds or module in strings) and name in strings:
+        local.add(name)
+    return local
+
+
+class ModuleBudget(Exception):
+    """The module-aware decision spent ``MODULE_BUDGET_SECONDS``."""
+
+
+class ModuleRules:
+    """The module rule (#2844 proposal 4), shadow-measured only.
+
+    ``select`` calls it, when given one, for each mapped file whose change
+    ``global_change`` calls ``OUTSIDE_BODIES``. It returns ``(test indexes,
+    database test files, entry)``, where the entry describes the judgement
+    for the shadow report, or ``(None, None, reason)`` to run the whole
+    group.
+
+    ``module_change`` decides whether the change is attributable at all. If
+    it is, the file's own mapped tests are selected, and for each changed
+    name every file that refers to it (``users``):
+
+    * a database test file is selected, and any other test-tree module
+      selects the database test files importing it (``_refined``: a
+      conftest or shared builder among them runs the whole group);
+    * a ``src`` file whose import-time code reads the name, other than
+      through a simple assignment, runs the whole group, as does one the
+      map does not cover, unless ``map_text`` shows it unchanged since the
+      map's commit (then no database test ran its code, and it adds none);
+      a mapped one adds its mapped tests, and a grants or provisioning file
+      (``SQL_RULE_INPUTS``) the ``sql_rules`` tests; the names it rebinds
+      it under (by import, by a star import or by a simple assignment) are
+      followed the same way in turn.
+
+    A reader (a function or class reading a changed name, or a re-signed
+    function) only matters where it is called while a module is imported:
+    a ``src`` file whose import-time code reads it runs the whole group,
+    and a test-tree module whose import-time code does is selected as
+    above. Readers are followed through every rebinding, and every
+    function or class reading a followed name is followed as a reader.
+
+    ``versions(path)`` returns a file's ``(old, new)`` texts, as
+    ``global_change`` compared them, and ``map_text(path)`` a file's text
+    at the map's commit, or None (without it, every unmapped user runs the
+    whole group). The checkout's scans are kept in ``cache``. Past
+    ``deadline`` (a ``time.monotonic`` value), a judgement raises
+    ``ModuleBudget``.
+    """
+
+    def __init__(
+        self,
+        root,
+        test_map,
+        versions,
+        reach,
+        sources,
+        deadline=None,
+        cache=None,
+        map_text=None,
+    ):
+        """Keep the map's files, the scanners and a scan cache."""
+        self.root = Path(root)
+        self.files = test_map["files"]
+        self.versions, self.reach, self.sources = versions, reach, sources
+        self.deadline = deadline
+        self.cache = {} if cache is None else cache
+        self.map_text = map_text
+
+    def _check(self):
+        """Raise ``ModuleBudget`` once the deadline has passed."""
+        if self.deadline is not None and time.monotonic() > self.deadline:
+            raise ModuleBudget
+
+    def __call__(self, path):
+        """Judge one mapped file's change outside function bodies.
+
+        Each name is followed as ``"changed"`` or, when only calling it can
+        differ, as a ``"reader"`` (``module_change``): a reader's users add
+        no tests of their own, as coverage credits the calls to the file
+        that changed, unless their import-time code reads it.
+        """
+        self._check()
+        names, reason = module_change(*self.versions(path), path, self.exists)
+        if names is None:
+            return None, None, f"{path} {reason}"
+        indexes, tests = set(self.files[path]), set()
+        importers, unmapped, sql_rules = set(), set(), False
+        pending = [
+            (path, name, kind == "reader") for name, kind in sorted(names.items())
+        ]
+        # (file, name) to whether it was followed only as a reader.
+        seen = {}
+        while pending:
+            self._check()
+            where, name, reader = pending.pop()
+            if (where, name) in seen and (reader or not seen[(where, name)]):
+                continue
+            seen[(where, name)] = reader
+            users = self.users(where, name)
+            if users is None:
+                return None, None, f"cannot scan which files use {name} of {where}"
+            for item, local in sorted(users.items()):
+                summary = self.summary(item)
+                full = set() if reader else _derived(local, summary["values"])
+                every = _derived(local, summary["values"], summary["bodies"])
+                early = (full & summary["reads"]) | ((every - full) & summary["calls"])
+                early = sorted(early)
+                if not item.startswith("src/"):
+                    # A test module's import-time use runs with its tests,
+                    # so it selects them, as a changed name's use does.
+                    if not (full or early):
+                        continue
+                    if _shared(item):
+                        why = f"{path}: {name} is used by shared test code {item}"
+                        return None, None, why
+                    found, why = _refined(item, self.reach)
+                    if found is None:
+                        return None, None, why
+                    tests |= found
+                    if _matches(item, DATABASE_TEST_FILES):
+                        tests.add(item)
+                    continue
+                if early:
+                    why = f"{path}: {item} reads {name} (as {early[0]}) at import"
+                    return None, None, why
+                if full:
+                    if item in self.files:
+                        indexes.update(self.files[item])
+                        importers.add(item)
+                    elif self.unchanged_since_map(item):
+                        unmapped.add(item)
+                    else:
+                        why = f"{path}: {name} is used by {item}, which the map lacks"
+                        return None, None, why
+                    sql_rules = sql_rules or _matches(item, SQL_RULE_INPUTS)
+                    pending.extend(
+                        (item, alias, False)
+                        for alias in sorted(local | (full & summary["top"]))
+                    )
+                # Its functions and classes reading the name are followed
+                # as readers, under top-level names only.
+                readers = (every - full) & summary["top"]
+                readers |= local if reader else set()
+                pending.extend((item, alias, True) for alias in sorted(readers))
+        entry = {
+            "rule": "module",
+            "names": sorted(name for name, kind in names.items() if kind == "changed"),
+            "readers": sorted(name for name, kind in names.items() if kind == "reader"),
+            "tests": len(indexes),
+            "files": sorted(tests),
+            "importers": sorted(importers),
+            "unmapped": sorted(unmapped),
+            "sql_rules": sql_rules,
+        }
+        return indexes, tests, entry
+
+    def exists(self, dotted):
+        """Whether a dotted module name is a file of the checkout's src."""
+        base = self.root.joinpath("src", *dotted.split("."))
+        return base.with_suffix(".py").is_file() or (base / "__init__.py").is_file()
+
+    def unchanged_since_map(self, item):
+        """Whether a checkout file's text is the same at the map's commit
+        (so the map's lack of it means no database test ran its code)."""
+        if self.map_text is None:
+            return False
+        known = self.cache.setdefault("module_map_texts", {})
+        if item not in known:
+            text = self.map_text(item)
+            known[item] = text is not None and (
+                text.splitlines() == self.texts()[item].splitlines()
+            )
+        return known[item]
+
+    def texts(self):
+        """Every checkout Python file a changed name can reach, to its text.
+
+        That is every ``src`` file but Sync's, and every test-tree module
+        a database test can reach (``sources``). None when the tree cannot
+        be read.
+        """
+        if "module_texts" not in self.cache:
+            found = {}
+            try:
+                for item in _python_files(self.root / "src"):
+                    relative = item.relative_to(self.root).as_posix()
+                    if not _matches(relative, SYNC_OWN):
+                        found[relative] = item.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                found = None
+            tests = self.sources()
+            self.cache["module_texts"] = (
+                None if found is None or tests is None else {**found, **tests}
+            )
+        return self.cache["module_texts"]
+
+    def references(self, item):
+        """``module_references`` of one checkout file, parsed once."""
+        parsed = self.cache.setdefault("module_references", {})
+        if item not in parsed:
+            parsed[item] = module_references(item, self.texts()[item])
+        return parsed[item]
+
+    def summary(self, item):
+        """``module_summary`` of one checkout file, made once."""
+        made = self.cache.setdefault("module_summaries", {})
+        if item not in made:
+            made[item] = module_summary(self.references(item)["tree"])
+        return made[item]
+
+    def users(self, where, name):
+        """Each other checkout file referring to ``where``'s ``name``, to
+        the names it refers to it by (``local_names``); None when the tree
+        cannot be read or a candidate cannot be parsed. Only files whose
+        text holds the module's last part, and the name or a star import,
+        are parsed."""
+        texts = self.texts()
+        if texts is None:
+            return None
+        module, found = module_name(where), {}
+        if "module_stars" not in self.cache:
+            self.cache["module_stars"] = {
+                item for item, text in texts.items() if STAR_IMPORT.search(text)
+            }
+        stars = self.cache["module_stars"]
+        # Every way to reach a module's name but a package's own relative
+        # imports (``from . import name``) spells the module's last part.
+        stem = "" if where.endswith("/__init__.py") else module.rpartition(".")[2]
+        for item, text in texts.items():
+            self._check()
+            if item == where or stem not in text:
+                continue
+            if name not in text and item not in stars:
+                continue
+            try:
+                local = local_names(self.references(item), module, name)
+            except (SyntaxError, ValueError):
+                return None
+            if local:
+                found[item] = local
+        return found
 
 
 def bounded(tool, budget=BUDGET_SECONDS):
@@ -1699,6 +2606,13 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
     becomes a ``template rule error`` decision. Only the own-diff one runs
     the drift check, against the map's commit.
 
+    The own decision also holds the module-aware decision (#2844 proposal
+    4) as ``module``, with its ``module_seconds``: the own diff under the
+    template-aware rules plus ``ModuleRules``, made after everything else
+    under ``MODULE_BUDGET_SECONDS``. An exception in it becomes ``module
+    rule error``, and its spent cap ``module rule over budget``; without an
+    own diff it is the own refined decision.
+
     All tool calls share ``BUDGET_SECONDS`` (see ``bounded``), and every
     selection shares the import graph and the test sources; the map-commit
     selections also share each ``git show``, so the refined pass costs
@@ -1715,8 +2629,10 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
             "strict": doubt,
             "refined": doubt,
             "template": doubt,
+            "module": doubt,
             "base": None,
             "seconds": 0.0,
+            "module_seconds": 0.0,
         }
         return doubt, doubt, None, mine, {"decision": doubt, "seconds": 0.0}
 
@@ -1789,23 +2705,30 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
 
         The map-commit decisions compare with the map's commit; the own-diff
         one with the pull request's base parent, so main's own changes to
-        the file since the map are not judged as the pull request's.
+        the file since the map are not judged as the pull request's. The
+        returned function's ``versions`` gives the two texts it compared,
+        for the module rule.
         """
-        verdicts = {}
+        verdicts, texts = {}, {}
 
-        def changed(path):
-            """Compare base's version of a mapped file with the checkout's."""
-            if path not in verdicts:
+        def versions(path):
+            """Base's version of a file and the checkout's, read once."""
+            if path not in texts:
                 old = tool(root, "git", "show", f"{base}:{path}")
                 try:
                     new = (root / path).read_text(encoding="utf-8")
                 except (OSError, UnicodeDecodeError):
                     new = None
-                verdicts[path] = global_change(
-                    None if old is None else "\n".join(old), new, since
-                )
+                texts[path] = (None if old is None else "\n".join(old), new)
+            return texts[path]
+
+        def changed(path):
+            """Compare base's version of a mapped file with the checkout's."""
+            if path not in verdicts:
+                verdicts[path] = global_change(*versions(path), since)
             return verdicts[path]
 
+        changed.versions = versions
         return changed
 
     def loaded(paths):
@@ -1836,8 +2759,9 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         )
         return (strict[0], prefix + strict[1]), (refined[0], prefix + refined[1])
 
-    def templated(paths, changed, prefix, rules):
-        """The template-aware decision for one diff, with ``prefix``."""
+    def templated(paths, changed, prefix, rules, modules=None):
+        """The template-aware decision for one diff, with ``prefix``, and
+        with ``modules`` the module-aware one."""
         paths = [path for path in paths if path]
         chosen_tests, reason = select(
             paths,
@@ -1848,6 +2772,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
             mentions=mentions,
             database=loaded(paths),
             templates=rules,
+            modules=modules,
         )
         return chosen_tests, prefix + reason
 
@@ -1906,8 +2831,10 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         "strict": pair[0],
         "refined": pair[1],
         "template": pair[1],
+        "module": pair[1],
         "base": base,
         "seconds": time.monotonic() - began,
+        "module_seconds": 0.0,
     }
 
     def map_text(path):
@@ -1917,8 +2844,8 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
 
     began = time.monotonic()
     deadline = began + TEMPLATE_BUDGET_SECONDS
+    cache = {}  # The checkout's scans, shared by the last two sections.
     try:
-        cache = {}
         rules = TemplateRules(
             root, test_map, reach, mentions, test_sources, None, cache, deadline
         )
@@ -1942,6 +2869,38 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         template = doubt
         decision["template"] = doubt if mine is not None else decision["template"]
     seconds = time.monotonic() - began
+
+    # The module-aware decision (#2844 proposal 4) comes last of all, from
+    # the own diff only: the template-aware rules plus the module rule,
+    # under its own cap. Like the template-aware ones, an error in it,
+    # or its spent cap, is its own "all" and changes nothing before it.
+    began = time.monotonic()
+    deadline = began + MODULE_BUDGET_SECONDS
+    try:
+        if mine is not None:
+            rules = TemplateRules(
+                root, test_map, reach, mentions, test_sources, map_text, cache, deadline
+            )
+            modules = ModuleRules(
+                root,
+                test_map,
+                on_base.versions,
+                reach,
+                test_sources,
+                deadline,
+                cache,
+                map_text,
+            )
+            decision["module"] = templated(mine, on_base, prefix, rules, modules)
+    except Exception as error:
+        decision["module"] = (
+            None,
+            f"module rule over budget: its {MODULE_BUDGET_SECONDS} s cap "
+            f"was spent after {time.monotonic() - began:.1f} s"
+            if isinstance(error, (ModuleBudget, TemplateBudget))
+            else f"module rule error: {type(error).__name__}",
+        )
+    decision["module_seconds"] = time.monotonic() - began
     return strict, refined, found, decision, {"decision": template, "seconds": seconds}
 
 
@@ -1983,7 +2942,8 @@ def _describe(decision, count):
     of what #2844's later job scaling could run, not a plan. A template-aware
     subset also has ``templates``: each judged template path's entry
     (``TemplateRules``) and the size and files of the tests only the
-    template rule selected.
+    template rule selected; a module-aware one has ``modules`` alike
+    (``ModuleRules``).
     """
     selection, jobs = decision[0], job_count(count)
     described = {
@@ -2000,13 +2960,14 @@ def _describe(decision, count):
             "would_jobs": min(jobs, max(carriers(count), math.ceil(jobs * share))),
             "selected_files": sorted({node.split("::", 1)[0] for node in nodes}),
         }
-        if "templates" in selection:
-            only = selection["templates"]["only"]
-            described["templates"] = {
-                "paths": selection["templates"]["paths"],
-                "only": _size(only),
-                "only_files": sorted({node.split("::", 1)[0] for node in only}),
-            }
+        for key in ("templates", "modules"):
+            if key in selection:
+                only = selection[key]["only"]
+                described[key] = {
+                    "paths": selection[key]["paths"],
+                    "only": _size(only),
+                    "only_files": sorted({node.split("::", 1)[0] for node in only}),
+                }
     return described
 
 
@@ -2032,7 +2993,8 @@ def shadow_report(strict, refined, count, elapsed, found, own=None, template=Non
     template-aware decision (#2844 step 2), described (``_describe``) under
     ``"template"`` with the seconds both template-aware decisions took, and
     the own-diff one under ``"own"``'s ``"template"``; each is None when it
-    was not made.
+    was not made. The module-aware decision (#2844 proposal 4) is under
+    ``"own"``'s ``"module"``, with the seconds it took, or None.
     """
     report = {
         "schema": MAP_SCHEMA,
@@ -2049,6 +3011,7 @@ def shadow_report(strict, refined, count, elapsed, found, own=None, template=Non
             "base": own["base"],
             "elapsed_seconds": round(own["seconds"], 1),
             "template": None,
+            "module": None,
         }
     try:
         _describe_templates(report, count, own, template)
@@ -2057,7 +3020,33 @@ def shadow_report(strict, refined, count, elapsed, found, own=None, template=Non
         # must not cost the decisions above their report.
         template_failed(error, own, template)
         _describe_templates(report, count, own, template)
+    try:
+        _describe_module(report, count, own)
+    except Exception as error:
+        # Likewise for the module-aware decision, apart from the others.
+        module_failed(error, own)
+        _describe_module(report, count, own)
     return report
+
+
+def _describe_module(report, count, own):
+    """Add the module-aware decision to ``shadow_report``'s ``report``."""
+    if own is not None and own.get("module") is not None:
+        report["own"]["module"] = {
+            **_describe(own["module"], count),
+            "elapsed_seconds": round(own.get("module_seconds", 0.0), 1),
+        }
+
+
+def module_failed(error, own):
+    """Turn the module-aware decision into ``module rule error``.
+
+    For a failure after ``decide_shadow``, as ``template_failed``: ``own``
+    is changed in place, so nothing writes its selection, and only the
+    exception's type is kept.
+    """
+    if own is not None and own.get("module") is not None:
+        own["module"] = (None, f"module rule error: {type(error).__name__}")
 
 
 def _describe_templates(report, count, own, template):
@@ -2087,12 +3076,13 @@ def template_failed(error, own, template):
         template["decision"] = doubt
 
 
-def _message(token, described, jobs, tail, twin="strict"):
+def _message(token, described, jobs, tail, twin="strict", rules="refined"):
     """One decision's log line: ``TOKEN all: reason`` or a subset's size.
 
     ``twin`` names the rules the subset line compares with: the strict
-    rules for a refined decision, the refined rules (``twin`` is then
-    their decision) for a template-aware one.
+    rules for a refined decision, or else the decision of the ``rules``
+    it extends: the refined rules for a template-aware one, the template
+    rules for the module-aware one.
     """
     if described["decision"] == "all":
         return f"{token} all: {described['reason']}; {tail}"
@@ -2100,7 +3090,7 @@ def _message(token, described, jobs, tail, twin="strict"):
     other = (
         f"strict rules: {described['strict']['decision']}"
         if twin == "strict"
-        else f"refined rules: {twin}"
+        else f"{rules} rules: {twin}"
     )
     return (
         f"{token} subset: {part['tests']:,} of {whole['tests']:,} known "
@@ -2156,6 +3146,32 @@ def template_messages(report):
     return lines
 
 
+def module_message(report):
+    """The ``CI_DATABASE_SHADOW_OWN_MODULE`` line, or None without a
+    module-aware decision; it compares with the own template-aware one."""
+    own = report.get("own")
+    if own is None or own.get("module") is None:
+        return None
+    module, template = own["module"], own.get("template")
+    twin, rules = (
+        (template["decision"], "template") if template else (own["decision"], "refined")
+    )
+    tail = f"module rules added {module['elapsed_seconds']:.0f} s"
+    return _message(SHADOW_OWN_MODULE_LINE, module, report["jobs"], tail, twin, rules)
+
+
+def _module_outputs(report, own):
+    """Return ``(selection, (outputs, messages))`` for the module-aware
+    decision, its selection checked to serialize first (as
+    ``_template_outputs``); ``(None, ([], []))`` without one."""
+    if own is None or report["own"]["module"] is None:
+        return None, ([], [])
+    selection = own["module"][0]
+    json.dumps(selection)
+    output = f"database_shadow_own_module={report['own']['module']['decision']}"
+    return selection, ([output], [module_message(report)])
+
+
 def _template_outputs(report, own, template):
     """Return ``(selections, (outputs, messages))`` for the template-aware
     decisions: their selections for ``write_shadow`` (checked to serialize
@@ -2177,11 +3193,14 @@ def _template_outputs(report, own, template):
     return selections, (outputs, template_messages(report))
 
 
-def write_shadow(directory, report, selection, own_selection=None, templates=()):
+def write_shadow(
+    directory, report, selection, own_selection=None, templates=(), module=None
+):
     """Write the shadow report, and each selection that narrowed.
 
     ``templates`` holds the template-aware selections, map-commit then own
-    diff (``SHADOW_TEMPLATE_SELECTION``, ``SHADOW_OWN_TEMPLATE_SELECTION``).
+    diff (``SHADOW_TEMPLATE_SELECTION``, ``SHADOW_OWN_TEMPLATE_SELECTION``),
+    and ``module`` the module-aware one (``SHADOW_OWN_MODULE_SELECTION``).
     """
     directory.mkdir(parents=True, exist_ok=True)
     (directory / SHADOW_REPORT).write_text(json.dumps(report), encoding="utf-8")
@@ -2193,6 +3212,7 @@ def write_shadow(directory, report, selection, own_selection=None, templates=())
             templates,
             strict=False,
         ),
+        (SHADOW_OWN_MODULE_SELECTION, module),
     ):
         if chosen_tests is not None:
             (directory / name).write_text(json.dumps(chosen_tests), encoding="utf-8")
@@ -2237,7 +3257,8 @@ def report_misses(directory, path, token=SHADOW_LINE, label="shadow"):
     When the selection's template rule judged changed templates, each miss
     line ends in `` template``: the miss may be the template rule's (a
     render the record did not credit), not coverage's, and is explained
-    apart from coverage misses.
+    apart from coverage misses. Likewise `` module`` when its module rule
+    judged changed files (a changed name read where the rule cannot see).
     """
     failed = failed_tests(directory)
     if not failed:
@@ -2250,7 +3271,11 @@ def report_misses(directory, path, token=SHADOW_LINE, label="shadow"):
     except (OSError, ValueError, KeyError, TypeError) as error:
         return [f"{token} misses: no {label} selection to compare ({error})"]
     missed = misses(failed, selection)
-    blame = " template" if selection["templates"] else ""
+    blame = "".join(
+        f" {word}"
+        for key, word in (("templates", "template"), ("modules", "module"))
+        if selection[key]
+    )
     lines = [f"{token}_MISS {node}{blame}" for node in missed]
     lines.append(
         f"{token} misses: {len(missed):,} of {len(failed):,} failed "
@@ -2276,10 +3301,12 @@ def main(argv=None):
     ``--shadow`` also the own-diff decision's ``database_shadow_own``.
     Under ``--shadow`` it also writes the template-aware decisions'
     ``database_shadow_template`` and ``database_shadow_own_template``
-    (#2844 step 2). ``--misses`` compares a shard's failed tests with
-    ``--shadow-selection`` (and ``--own-selection``,
-    ``--template-selection`` and ``--own-template-selection``, when given)
-    instead.
+    (#2844 step 2), and the module-aware decision's
+    ``database_shadow_own_module`` (proposal 4). ``--misses`` compares a
+    shard's failed tests with ``--shadow-selection`` (and
+    ``--own-selection``, ``--template-selection``,
+    ``--own-template-selection`` and ``--own-module-selection``, when
+    given) instead.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int)
@@ -2307,6 +3334,11 @@ def main(argv=None):
         type=Path,
         help="the own diff's template-aware selection",
     )
+    parser.add_argument(
+        "--own-module-selection",
+        type=Path,
+        help="the own diff's module-aware selection",
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args(argv)
@@ -2321,6 +3353,11 @@ def main(argv=None):
                 args.own_template_selection,
                 SHADOW_OWN_TEMPLATE_LINE,
                 "own-diff template-aware",
+            ),
+            (
+                args.own_module_selection,
+                SHADOW_OWN_MODULE_LINE,
+                "own-diff module-aware",
             ),
         ):
             if path is not None:
@@ -2345,10 +3382,12 @@ def main(argv=None):
         base_ref=os.environ.get("GITHUB_BASE_REF"),
     )
     total = time.monotonic() - start
-    # The map-commit decisions' own time: the own-diff and template-aware
-    # decisions come last.
-    elapsed = total - (own["seconds"] if own else 0)
-    elapsed -= template["seconds"] if template else 0
+    # Each decision is judged by the time it finished, in decide_shadow's
+    # order: the map-commit decisions, the own diff's, the template-aware
+    # ones, then the module-aware one (at ``total``).
+    templated_at = total - (own.get("module_seconds", 0) if own else 0)
+    own_at = templated_at - (template["seconds"] if template else 0)
+    elapsed = own_at - (own["seconds"] if own else 0)
     if args.shadow and refined[0] is None and elapsed >= budget:
         # Say plainly that the shadow gave up, not that the change needs
         # every test; the real run is unaffected either way.
@@ -2357,14 +3396,17 @@ def main(argv=None):
             f"shadow skipped: its {budget} s budget was spent; {refined[1]}",
         )
     skipped = f"shadow skipped: its {budget} s budget was spent; "
-    if own and own["refined"][0] is None and total >= budget:
+    if own and own["refined"][0] is None and own_at >= budget:
         own["refined"] = (None, skipped + own["refined"][1])
-    # The template-aware decisions come last, so they are the likeliest to
-    # meet a spent budget; they say so the same way.
-    if template and template["decision"][0] is None and total >= budget:
+    # The template-aware decisions come last but one, so they are likelier
+    # to meet a spent budget; they say so the same way.
+    late = templated_at >= budget
+    if template and template["decision"][0] is None and late:
         template["decision"] = (None, skipped + template["decision"][1])
-    if own and own.get("template") and own["template"][0] is None and total >= budget:
+    if own and own.get("template") and own["template"][0] is None and late:
         own["template"] = (None, skipped + own["template"][1])
+    if own and own.get("module") and own["module"][0] is None and total >= budget:
+        own["module"] = (None, skipped + own["module"][1])
     outputs, messages = [], []
     if not args.shadow:
         selection, reason = refined if args.refine else strict
@@ -2390,15 +3432,24 @@ def main(argv=None):
                 strict, refined, args.count, elapsed, found, own, template
             )
             templates, template_lines = _template_outputs(report, own, template)
+        try:
+            module, module_lines = _module_outputs(report, own)
+        except Exception as error:
+            # Likewise for the module-aware decision alone.
+            module_failed(error, own)
+            report = shadow_report(
+                strict, refined, args.count, elapsed, found, own, template
+            )
+            module, module_lines = _module_outputs(report, own)
         own_selection = own["refined"][0] if own else None
-        write_shadow(args.report, report, refined[0], own_selection, templates)
+        write_shadow(args.report, report, refined[0], own_selection, templates, module)
         outputs.append(f"database_shadow={report['decision']}")
         messages.append(shadow_message(report))
         if own is not None:
             outputs.append(f"database_shadow_own={report['own']['decision']}")
             messages.append(own_message(report))
-        outputs.extend(template_lines[0])
-        messages.extend(template_lines[1])
+        outputs.extend(template_lines[0] + module_lines[0])
+        messages.extend(template_lines[1] + module_lines[1])
         if args.shadow:
             messages.append(
                 "Database tests: shadow only (#2844); every database test still runs."
