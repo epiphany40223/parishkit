@@ -11,12 +11,19 @@ icon beside its words, and no axe violation. What each page does is held by
 its own tests (``test_financial_report.py``, ``test_directories.py``,
 ``test_response_dashboard.py``, ``test_campaign_comparison.py``); that every
 visible colour follows the scheme is ``test_dark_scheme.py``'s.
+
+Part 3 (#2761) adds a Family's Timeline, on its Timeline tab and its hub
+tabs, and the report export pages (``PART_3``), whose notices are checked
+where they have one; and the parts of them a stray rule would break: the
+tab row and its panels in the family look, the hub's panels as Review one
+at a time draws them, and the summary's labels beside their values.
 """
 
 import pytest
 
 from .test_components import axe_violations
-from .waits import styled, visible
+from .timeline_components import ADMIN, HUB_ACTIONS, HUB_PLEDGE, TAB
+from .waits import has_attribute, same_place, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -32,6 +39,28 @@ PAGES = (
     "/family-directory",
     "/directory-error-400",
 )
+# Part 3 (#2761): the Timeline tab, the Family tab with its review actions,
+# the Additional tab, the Financial tab with its pledge, and the export
+# page in each of its states, its refusal and its "no longer available"
+# page. Not every one shows a notice (PART_3_NOTICES, below, must).
+PART_3 = (
+    ADMIN,
+    HUB_ACTIONS,
+    TAB["other"],
+    HUB_PLEDGE,
+    "/report-export",
+    "/report-export-pending",
+    "/report-export-failed",
+    "/report-export-busy",
+    "/report-export-expired",
+)
+# The part 3 pages that must show a family notice: the failed export's, the
+# refusal and the "no longer available" sentence.
+PART_3_NOTICES = {
+    "/report-export-failed",
+    "/report-export-busy",
+    "/report-export-expired",
+}
 # Each family notice in the page's content: whether its icon sits before its
 # words on the same line, and whether it ends inside the window.
 NOTICES = """() => [...document.querySelectorAll('main .notice')]
@@ -50,22 +79,23 @@ NOTICES = """() => [...document.querySelectorAll('main .notice')]
   })"""
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize("width", [1366, 320])
-@pytest.mark.parametrize("path", PAGES)
-def test_each_page_fits_and_is_accessible(
-    page, component_origin, axe_source, path, width, scheme
-):
-    """The page is converted, fits its window and is axe-clean, its notices
-    each with the icon beside the words, in either scheme."""
+def converted(page, origin, path, width, scheme="light"):
+    """Open ``path`` at ``width`` in ``scheme``, styled, with its errors
+    collected in the list returned; it must stand on the converted base."""
     problems = []
     page.on("pageerror", lambda error: problems.append(str(error)))
     page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + path)
+    page.goto(origin + path)
     styled(page)
     visible(page.locator("main h1"))
     assert page.locator(".classic-body").count() == 0
+    return problems
+
+
+def fits_and_is_clean(page, axe_source, problems, *, notices_required=True):
+    """No page-level sideways scroll, every notice's icon beside its words,
+    no axe violation and no script error."""
     # The page never scrolls sideways; a wide table may still scroll in its
     # own box (UI-R-030). Financial stewardship's typical rows (long names,
     # every share method's chip, Edited and Staff chips, all on one line,
@@ -74,8 +104,176 @@ def test_each_page_fits_and_is_accessible(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
     )
     notices = page.evaluate(NOTICES)
-    # Each page shows at least one notice: the refusal, or a report's own.
-    assert notices, path
+    if notices_required:
+        # Each page shows at least one notice: the refusal, or a report's own.
+        assert notices
     assert [n for n in notices if not (n["beside"] and n["inside"])] == []
     assert axe_violations(page, axe_source) == []
+    assert problems == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1366, 320])
+@pytest.mark.parametrize("path", PAGES)
+def test_each_page_fits_and_is_accessible(
+    page, component_origin, axe_source, path, width, scheme
+):
+    """The page is converted, fits its window and is axe-clean, its notices
+    each with the icon beside the words, in either scheme."""
+    problems = converted(page, component_origin, path, width, scheme)
+    fits_and_is_clean(page, axe_source, problems)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1366, 320])
+@pytest.mark.parametrize("path", PART_3)
+def test_each_part_3_page_fits_and_is_accessible(
+    page, component_origin, axe_source, path, width, scheme
+):
+    """Part 3's pages, as part 1's and 2's (#2761)."""
+    problems = converted(page, component_origin, path, width, scheme)
+    fits_and_is_clean(
+        page, axe_source, problems, notices_required=path in PART_3_NOTICES
+    )
+
+
+# Each tab's box, and the row's and the panel area's.
+TAB_BOXES = """() => {
+  const box = (node) => {
+    const r = node.getBoundingClientRect();
+    return {x: r.x, y: r.y, width: r.width, height: r.height};
+  };
+  return {
+    tabs: [...document.querySelectorAll('#family-tabs [role=tab]')].map(box),
+    list: box(document.querySelector('#family-tabs .tabs-list')),
+    panels: box(document.querySelector('#family-tabs .tabs-panels')),
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", [1366, 320])
+def test_the_hub_tabs_are_the_familys_row_above_its_panels(
+    page, component_origin, width
+):
+    """The tab row is the family's (UI conventions "Family components"):
+    the panels stand under it, not beside it; the chosen tab is marked by
+    its accent underline, not filled; every tab is one weight; and choosing
+    another tab moves no tab (UI-R-011). On a phone the row scrolls inside
+    its own box, never the page."""
+    problems = converted(page, component_origin, ADMIN, width)
+    before = page.evaluate(TAB_BOXES)
+    assert before["panels"]["y"] >= before["list"]["y"] + before["list"]["height"]
+    chosen = page.locator("#family-tabs [role=tab][aria-selected=true]")
+    other = page.locator("#family-tabs [role=tab][aria-selected=false]").first
+    style = "(node, name) => getComputedStyle(node)[name]"
+    accent = page.evaluate(
+        "getComputedStyle(document.documentElement).getPropertyValue('--accent')"
+    )
+    probe = page.evaluate(
+        """(colour) => { const p = document.createElement('i');
+        p.style.color = colour; document.body.append(p);
+        const value = getComputedStyle(p).color; p.remove(); return value; }""",
+        accent.strip(),
+    )
+    assert chosen.evaluate(style, "borderBottomColor") == probe
+    assert chosen.evaluate(style, "backgroundColor") == other.evaluate(
+        style, "backgroundColor"
+    )
+    assert (
+        len(
+            {
+                tab.evaluate(style, "fontWeight")
+                for tab in page.locator("#family-tabs [role=tab]").all()
+            }
+        )
+        == 1
+    )
+    key = other.get_attribute("data-tab")
+    other.click()
+    visible(page.locator("#family-tabs [role=tabpanel][data-tab-loaded]:not([hidden])"))
+    chosen = page.locator(f"#family-tabs [role=tab][data-tab={key}]")
+    has_attribute(chosen, "aria-selected", "true")
+    after = page.evaluate(TAB_BOXES)
+    assert same_place(after["tabs"], before["tabs"])
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+    assert problems == []
+
+
+def test_the_hub_panels_draw_as_on_review_one_at_a_time(page, component_origin):
+    """The Family tab's census section is the shared partial that Review one
+    at a time draws (stewardship-parts.css), not restyled by the Reports
+    sheet: its table's cells wrap and its table box keeps the shared
+    spacing (#2761)."""
+    problems = converted(page, component_origin, HUB_ACTIONS, 1366)
+    region = page.locator("#hub-family-content")
+    cell = region.locator(".data-table tbody td").first
+    visible(cell)
+    assert cell.evaluate("node => getComputedStyle(node).whiteSpace") == "normal"
+    box = region.locator(":scope > .table-scroll").first
+    shared = page.evaluate(
+        """() => { const p = document.createElement('div');
+        p.style.marginTop = 'var(--s3)'; document.body.append(p);
+        const value = getComputedStyle(p).marginTop; p.remove(); return value; }"""
+    )
+    assert box.evaluate("node => getComputedStyle(node).marginTop") == shared
+    assert problems == []
+
+
+@pytest.mark.parametrize("width", [1366, 320])
+def test_the_summary_puts_each_label_beside_its_value(page, component_origin, width):
+    """On a desktop each summary field's label sits beside its value, the
+    labels in one column; on a phone the value goes under its label."""
+    problems = converted(page, component_origin, ADMIN, width)
+    pairs = page.locator("#timeline-summary dt").evaluate_all(
+        """(terms) => terms.map((term) => {
+          const t = term.getBoundingClientRect();
+          const d = term.nextElementSibling.getBoundingClientRect();
+          return {left: t.left, beside: t.right <= d.left && t.top === d.top,
+                  under: d.top >= t.bottom};
+        })"""
+    )
+    assert len(pairs) >= 4
+    if width == 1366:
+        assert all(pair["beside"] for pair in pairs)
+        assert len({pair["left"] for pair in pairs}) == 1
+    else:
+        assert all(pair["under"] for pair in pairs)
+    assert problems == []
+
+
+# A link's look: colour, underline and padding, and the family's own link
+# colour (--accent-text) read through a probe, as the page resolves it.
+LINK_LOOK = """(node) => { const s = getComputedStyle(node);
+  const p = document.createElement('a'); p.href = '#';
+  p.style.color = 'var(--accent-text)'; document.querySelector('main').append(p);
+  const accent = getComputedStyle(p).color; p.remove();
+  return {colour: s.color, accent, line: s.textDecorationLine,
+          padding: s.padding, border: s.borderBottomWidth}; }"""
+
+
+@pytest.mark.parametrize(
+    ("path", "link"),
+    [
+        (ADMIN, "#family-tabs [role=tabpanel] tbody th[scope=row] a"),
+        (HUB_ACTIONS, "#family-tabs [role=tabpanel] a:text-is('Open Census changes')"),
+    ],
+)
+def test_a_link_inside_a_tab_panel_looks_like_a_link(
+    page, component_origin, path, link
+):
+    """The family's tab look stays on the tab row: a link inside a panel
+    (the Timeline table's Mail message links, the Family tab's Open Census
+    changes) keeps the family's link look, its accent colour and underline
+    with no tab padding or underline border, so it reads as a link (WCAG
+    1.4.1, #2761)."""
+    problems = converted(page, component_origin, path, 1366)
+    anchor = page.locator(link).first
+    visible(anchor)
+    look = anchor.evaluate(LINK_LOOK)
+    assert look["colour"] == look["accent"]
+    assert look["line"] == "underline"
+    assert look["padding"] == "0px"
+    assert look["border"] == "0px"
     assert problems == []

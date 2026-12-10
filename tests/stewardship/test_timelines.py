@@ -332,11 +332,15 @@ def test_administrator_page_shows_summary_and_timeline():
     assert "<h1>Adams, Ann</h1>" in page
     assert "Family timeline" not in page
     assert page.index("<h1>") < page.index('data-about-page="timeline"')
-    # The header strip's Last portal action: the newest submission.
+    # The header strip's Last portal action: the newest submission. On the
+    # converted page (#2761) the strip's two lines are the heading's data
+    # line, the campaign's name and Counted at on the second.
     assert (
-        "<p>Family DUID 1234 · Envelope number 101 · Last portal action: "
-        f'Submitted a response, <time datetime="{SECOND.at.isoformat()}"'
+        '<p class="data-line">Family DUID 1234 · Envelope number 101 · Last '
+        f'portal action: Submitted a response, <time datetime="{SECOND.at.isoformat()}"'
     ) in page
+    strip = page.split('<p class="data-line">')[1].split("</p>")[0]
+    assert "</time><br>" in strip and " · Counted at <time " in strip.split("<br>")[1]
     # One shared table region: the filter bar and the When heading both
     # refresh it in place. No Production / Testing control is drawn.
     assert '<div id="table" data-table-region data-reread-seen="' in page
@@ -788,7 +792,7 @@ def test_last_portal_action_ignores_what_an_email_reader_makes():
     lines = events([INVITATION], [], sign_ins=[later], forms=[later])
     assert Timeline(summary([INVITATION], []), lines).last_action is None
     page = render(Timeline(summary([INVITATION], []), lines))
-    assert "Last portal action: None recorded</p>" in page
+    assert "Last portal action: None recorded<br>" in page
     # The reduced view (no role today) reads none of these lines and
     # shows no value.
     assert Timeline(TIMELINE.summary).last_action is None
@@ -884,7 +888,7 @@ def test_the_page_is_a_hub_with_the_timeline_tab():
     ) in page
     assert 'id="table-filters"' not in page
     page = render(Timeline(TIMELINE.summary), full=False, sections=("financial",))
-    assert "Last portal action: None recorded</p>" in page
+    assert "Last portal action: None recorded<br>" in page
 
 
 def test_the_familys_users_link_their_timelines_when_given():
@@ -947,7 +951,9 @@ def test_the_table_updates_itself_with_a_digest_of_its_lines():
 
 def test_what_happened_keeps_its_words_whole_on_both_timelines():
     """The Family and user Timelines' tables are marked for the What
-    happened column's minimum width (#2197, ui-v1.css .timeline-table)."""
+    happened column's minimum width (#2197; ui-v1.css .timeline-table on the
+    classic user Timeline, stewardship-reports.css on the converted Family
+    Timeline, #2761, in the family's table)."""
     page = render(TIMELINE)
-    assert '<table class="data-table timeline-table">' in page
+    assert '<table class="table timeline-table">' in page
     assert '<th scope="col" class="timeline-what">What happened</th>' in page

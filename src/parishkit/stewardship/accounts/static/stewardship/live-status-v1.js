@@ -46,7 +46,7 @@
 //
 // A status read answered 410 Gone settles the region: the answer's
 // [data-live-gone] element (an ended export's "no longer available"
-// sentence, #1398) replaces the region's contents and watching stops; a 410
+// notice, #1398) replaces the region's contents and watching stops; a 410
 // without one is treated as a refusal (below).
 //
 // A status read answered 409 with the closed not_available code (the
@@ -905,7 +905,7 @@
         if (response.status === 410) {
           // Gone for good, such as an export that ended while it was being
           // prepared (cancelled elsewhere, #1398): a settled answer, never
-          // retried. Its page's [data-live-gone] sentence takes the
+          // retried. Its page's [data-live-gone] notice takes the
           // region's place, so the page says why and links back.
           const parsed = new DOMParser().parseFromString(await response.text(), "text/html");
           if (stopped || gone()) return;

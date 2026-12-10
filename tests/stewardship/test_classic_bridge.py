@@ -63,6 +63,11 @@ SHARED_CLASSES = {
     "tabs",
     "visually-hidden",
 }
+# Shared names that classic markup carries but ui-v1.css no longer names:
+# the shared tab component puts the family's tabs class on its row
+# (#2761), and ui-v1.css draws that row by its own tabs-list, so the
+# bridge must still take the family's tab look back there.
+MARKUP_ONLY = {"tabs"}
 SHARED_TOKENS = {"border", "radius", "warning-border"}
 # The classes {% button %} adds to a classic page's buttons.
 BUTTONS = {
@@ -92,7 +97,7 @@ SAME = {(".visually-hidden", "position"), ("[hidden]", "display")}
 
 def test_the_sheets_share_exactly_the_known_names():
     """A new shared class or token name must be bridged before it ships."""
-    assert class_names(FAMILY) & class_names(CLASSIC) == SHARED_CLASSES
+    assert class_names(FAMILY) & class_names(CLASSIC) == SHARED_CLASSES - MARKUP_ONLY
     family = {name for name, _ in TOKEN.findall(FAMILY)}
     classic = {name for name, _ in TOKEN.findall(CLASSIC)}
     assert family & classic == SHARED_TOKENS

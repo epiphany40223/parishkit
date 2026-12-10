@@ -576,11 +576,16 @@ def test_remaining_live_status_pages_update_themselves():
             r"\{% include 'stewardship/[\w-]+-status\.html' %\}", head
         ), name
         if name.startswith("report-"):
-            assert re.search(
-                r'<div id="export-lock" data-in-place-region>\{% if not mutable %\}'
-                r'<p class="notice" id="export-locked">',
-                text,
-            ), name
+            # The converted export page's lock is a family warning notice
+            # (#2761); classic Exact values keeps its plain notice.
+            notice = {
+                "report-export.html": "notice notice-warning",
+                "report-exact.html": "notice",
+            }[name]
+            assert (
+                '<div id="export-lock" data-in-place-region>{% if not mutable %}'
+                f'<p class="{notice}" id="export-locked">'
+            ) in text, name
 
 
 def test_task_page_regions_survive_its_quiet_refresh():
