@@ -1,0 +1,354 @@
+"""Downloads by curl, against the fake curl (tier L).
+
+The pinned argument list, whole (R-OTH-8); the builder's guards
+(R-REF-14); curl's answer read by its one rule, words then the HTTP
+code (R-REF-10), in the words of each class of its statuses; and the
+downloaded file read through descriptors. What curl's flags do is
+tier P's (``process/test_download.py``). Nothing here starts a program:
+the guard holds every test to that.
+"""
+
+import contextlib
+import errno
+from pathlib import PurePosixPath
+
+import pytest
+
+from parishkit.sync.host import download, paths, syscalls
+from parishkit.sync.host.supervise import Ended, Interrupted, Result
+
+from .fakecurl import scripted
+from .fakehost import FakeHost
+
+URL = "https://github.com/epiphany40223/parishkit/releases/download/x/release.json"
+OUTPUT = paths.WORK_DIR / "release.json"
+LIMIT = 65536
+
+
+def fetching(host, *answers):
+    """Script ``answers`` and fetch ``URL`` into ``OUTPUT`` on ``host``,
+    in its working directory (made if missing); return what was read."""
+    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    host.curl.scripted.extend(answers)
+    store = host.durable()
+    work = store.open_trusted(paths.WORK_DIR)
+    download.fetch(host.run, store, work, "release.json", URL, OUTPUT, LIMIT, 60)
+    return download.received(store, work, OUTPUT.name, LIMIT)
+
+
+def failure(*answers):
+    """What a fetch answered so refuses with."""
+    with pytest.raises(download.Failed) as raised:
+        fetching(FakeHost(), *answers)
+    return raised.value
+
+
+def test_the_call_is_curls_pinned_argument_list_in_the_base_environment():
+    call = download.call("release.json", URL, OUTPUT, LIMIT, 60)
+    assert call.argv == (
+        *("/usr/bin/curl", "-q", "--noproxy", "*"),
+        *("--proto", "=https", "--proto-redir", "=https"),
+        *("--globoff", "--disallow-username-in-url"),
+        *("--location", "--max-redirs", "5"),
+        *("--max-time", "60", "--connect-timeout", "10"),
+        *("--max-filesize", "65536"),
+        *("--cacert", "/etc/ssl/certs/ca-certificates.crt"),
+        *("--capath", "/dev/null/nonexistent"),
+        *("--fail", "--silent", "--show-error"),
+        *("-w", "%{http_code}", "-o", "/run/parishkit-sync-install/release.json"),
+        URL,
+    )
+    assert (call.limit, call.grace, call.env) == (70, 10.0, ())
+    assert syscalls.environment_for(call) == syscalls.BASE_ENVIRONMENT
+
+
+@pytest.mark.parametrize(
+    ("url", "output", "limit", "total"),
+    [
+        ("http://example.org/x", OUTPUT, 1, 1),
+        ("https://", OUTPUT, 1, 1),
+        ("https://example.org/a b", OUTPUT, 1, 1),
+        ("https://example.org/[1-9]", OUTPUT, 1, 1),
+        ("https://example.org/{a,b}", OUTPUT, 1, 1),
+        ("https://example.org/a\\b", OUTPUT, 1, 1),
+        ("https://example.org/\x1b", OUTPUT, 1, 1),
+        ("https://example.org/é", OUTPUT, 1, 1),
+        (URL, PurePosixPath("/run/release.json"), 1, 1),
+        (URL, paths.WORK_DIR, 1, 1),
+        (URL, paths.WORK_DIR / "..", 1, 1),
+        (URL, paths.WORK_DIR / "a" / "b", 1, 1),
+        (URL, f"{paths.WORK_DIR}x/y", 1, 1),
+        (URL, "/tmp/parishkit-sync-install/release.json", 1, 1),
+        ("https://h/" + "x" * 2039, OUTPUT, 1, 1),
+        (URL, OUTPUT, 0, 1),
+        (URL, OUTPUT, True, 1),
+        (URL, OUTPUT, 1, 0),
+        (URL, OUTPUT, 1, 901),
+        (URL, OUTPUT, 1, 60.0),
+    ],
+)
+def test_the_builder_refuses_what_its_flow_should_never_give(url, output, limit, total):
+    with pytest.raises(ValueError):
+        download.call("x", url, output, limit, total)
+
+
+def test_the_builders_bounds_are_its_own():
+    call = download.call("x", "https://h/" + "x" * 2038, OUTPUT, 16 << 20, 900)
+    assert call.argv[17:19] == ("--max-filesize", "16777216")
+    assert (call.argv[14], len(call.argv[-1])) == ("900", 2048)
+    # /run is a RAM tmpfs others share (R-PROC-22): 16 MiB at most there.
+    with pytest.raises(ValueError, match="a RAM tmpfs others share, is 1 to 16777216"):
+        download.call("x", URL, OUTPUT, (16 << 20) + 1, 60)
+
+
+def test_a_200_downloads_and_the_file_is_read_through_descriptors():
+    host = FakeHost()
+    assert fetching(host, scripted(body=b"{}")) == b"{}"
+    assert host.curl.calls == [download.call("x", URL, OUTPUT, LIMIT, 60).argv]
+    assert fetching(FakeHost(), scripted(body=b"")) == b""
+
+
+def test_an_earlier_tries_file_is_removed_before_the_call_never_read():
+    # A partial file a failed try left (M1): gone before curl runs, so a
+    # 200 that wrote nothing refuses rather than read it.
+    host = FakeHost()
+    host.plant(OUTPUT, b"partial")
+    with pytest.raises(download.Failed, match="curl wrote no file at"):
+        fetching(host, scripted())
+    assert host.read(OUTPUT) is None
+
+
+def test_the_fake_curl_writes_over_a_file_at_its_output_as_curl_does():
+    host = FakeHost()
+    host.plant(OUTPUT, b"older and longer")
+    host.curl.scripted.append(scripted(body=b"new"))
+    host.run(download.call("x", URL, OUTPUT, LIMIT, 60))
+    assert host.read(OUTPUT) == b"new"
+
+
+@pytest.mark.parametrize(
+    "ends", [{"status": 6}, {"raises": FileNotFoundError(errno.ENOENT, "gone")}]
+)
+def test_a_long_url_is_shown_bounded(ends):
+    url = "https://h/" + "x" * 290
+    host = FakeHost()
+    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    host.curl.scripted.append(scripted(code=b"000", **ends))
+    store = host.durable()
+    work = store.open_trusted(paths.WORK_DIR)
+    with pytest.raises(download.Failed, match=r"x\.\.\. \(300 characters\): "):
+        download.fetch(host.run, store, work, "x", url, OUTPUT, LIMIT, 60)
+
+
+def test_curl_that_cannot_be_started_refuses_in_words():
+    gone = FileNotFoundError(errno.ENOENT, "No such file or directory")
+    with pytest.raises(download.Failed) as raised:
+        fetching(FakeHost(), scripted(raises=gone))
+    assert str(raised.value) == (
+        f"Could not download release.json from {URL}: could not run "
+        "/usr/bin/curl (No such file or directory)."
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [
+        (b"204", "answered HTTP 204, not 200"),
+        (b"302", "answered HTTP 302, not 200"),
+        (b"200x", "could not be read (200x)."),
+        (b"0200", "could not be read (0200)."),
+        (b"20", "could not be read (20)."),
+        (b"", "could not be read (nothing)."),
+        (b"warning\n200", "could not be read (warning\\x0a200)."),
+    ],
+)
+def test_status_0_succeeds_only_with_exactly_200(code, said):
+    refused = failure(scripted(code=code))
+    assert said in str(refused) and refused.status == 0
+
+
+# Every status of each class, written out, and what its class says.
+TLS = (
+    "the secure (TLS) connection failed, or the server's certificate is not "
+    "one this host's certificate authorities (/etc/ssl/certs/ca-certificates.crt) "
+    "trust, as when a proxy or firewall intercepts HTTPS"
+)
+REDIRECTED = "it was redirected more than 5 times, or to an address that is not HTTPS"
+LOST = "the connection failed before the whole file came"
+CLASSES = [
+    (6, "this host could not resolve the server's name; check its DNS settings"),
+    (
+        7,
+        "this host could not connect to the server; check that it reaches the "
+        "internet over HTTPS directly (the installer uses no proxy)",
+    ),
+    (
+        28,
+        "it did not finish within its time limits (60 s in all, 10 s to "
+        "connect); curl gave up after 0.0 s",
+    ),
+    *((status, TLS) for status in (35, 51, 53, 54, 58, 59, 60, 77, 83, 90, 91)),
+    (22, "the server answered HTTP 404"),
+    (1, REDIRECTED),
+    (47, REDIRECTED),
+    (63, "it is larger than 65536 bytes"),
+    *(
+        (
+            status,
+            f"this host could not write the download into {paths.WORK_DIR}, "
+            "or ran short of memory",
+        )
+        for status in (23, 26, 27)
+    ),
+    *((status, LOST) for status in (16, 18, 52, 55, 56, 92)),
+    (2, "curl failed with status 2"),
+    (99, "curl failed with status 99"),
+]
+
+
+@pytest.mark.parametrize(("status", "words"), CLASSES)
+def test_each_curl_status_says_its_class_and_curls_own_first_line(status, words):
+    code = b"404" if status == 22 else b"000"
+    said = f"curl: ({status}) what curl said\nmore\n".encode()
+    refused = failure(scripted(status, said, code))
+    assert str(refused) == (
+        f"Could not download release.json from {URL}: {words}; curl said: "
+        f"curl: ({status}) what curl said."
+    )
+    assert (refused.status, refused.http) == (status, code.decode())
+
+
+def test_curls_own_timeout_says_its_limits_and_the_time_it_took():
+    # R-PROC-1: what, the limit and the elapsed time, for curl's own 28.
+    ended = Result(Ended(28, 10.04), b"curl: (28) Failed to connect\n000")
+    assert str(download.refusal(ended, "x", URL, LIMIT, 45)) == (
+        f"Could not download x from {URL}: it did not finish within its time "
+        "limits (45 s in all, 10 s to connect); curl gave up after 10.0 s; "
+        "curl said: curl: (28) Failed to connect."
+    )
+
+
+def test_curls_line_is_shown_bounded_and_plain_and_a_code_it_lacks_is_said():
+    refused = failure(scripted(22, b"\x1b[2J" + b"x" * 300 + b"\n", b""))
+    assert (
+        "the server answered with an HTTP error (its code could not be read); "
+        "curl said: \\x1b[2Jxxx"
+    ) in str(refused)
+    assert "... (304 characters)." in str(refused)
+    assert str(failure(scripted(6, b"", b"000"))).endswith("DNS settings.")
+    # Exactly three digits last: a fourth before them is no code.
+    assert failure(scripted(22, b"curl: (22) x\n", b"1404")).http is None
+
+
+@pytest.mark.parametrize(
+    ("ends", "said"),
+    [
+        ({"timed_out": True}, "it did not finish within its limit"),
+        ({"overflowed": True}, "it wrote more output than its limit"),
+        ({"status": -9}, "curl was ended by signal 9"),
+    ],
+)
+def test_a_call_stopped_or_signalled_says_so(ends, said):
+    refused = failure(scripted(**{"status": 0, **ends}))
+    assert said in str(refused)
+
+
+def test_an_interrupt_goes_on():
+    with pytest.raises(Interrupted):
+        fetching(FakeHost(), scripted(raises=Interrupted(15)))
+
+
+def received(plant, limit=LIMIT):
+    """What ``received`` gives for what ``plant(host)`` put in the work
+    directory at ``got``, or the refusal's words."""
+    host = FakeHost()
+    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    plant(host, paths.WORK_DIR / "got")
+    work = host.durable().open_trusted(paths.WORK_DIR)
+    try:
+        return download.received(host.durable(), work, "got", limit)
+    except download.Failed as refused:
+        return str(refused)
+
+
+def test_the_download_is_read_whole_up_to_its_limit_and_refused_past_it():
+    assert received(lambda host, at: host.plant(at, b"x" * 10), limit=10) == b"x" * 10
+    assert received(lambda host, at: host.plant(at)) == b""
+    assert received(lambda host, at: None) == (
+        f"curl wrote no file at {paths.WORK_DIR}/got."
+    )
+    assert received(lambda host, at: host.plant(at, b"x" * 11), limit=10) == (
+        f"The download {paths.WORK_DIR}/got is larger than 10 bytes, which "
+        "curl's limit should have stopped."
+    )
+
+
+@pytest.mark.parametrize(
+    ("plant", "said"),
+    [
+        (
+            lambda host, at: host.plant_link(at, "/etc/shadow"),
+            "a link, which is never followed.",
+        ),
+        (lambda host, at: host.plant_fifo(at), "is not a regular file."),
+        (lambda host, at: host.plant(at, uid=1000), "not root's alone"),
+        (
+            lambda host, at: (host.plant(at), host.fs_link(at, at.parent / "also")),
+            "not root's alone, with one name",
+        ),
+    ],
+)
+def test_the_download_is_refused_unless_root_s_alone_and_regular(plant, said):
+    assert said in received(plant)
+
+
+@pytest.mark.parametrize(
+    ("at", "said"),
+    [
+        (0, "could not be opened (I/O error)."),
+        (1, "could not be read (I/O error)."),
+        (2, "could not be read (I/O error)."),
+    ],
+)
+def test_a_failed_open_or_read_says_why(at, said):
+    # Operations from the open: fs_open_read_at, fs_fstat, fs_read.
+    host = FakeHost()
+    host.plant(paths.WORK_DIR / "got")
+    work = host.durable().open_trusted(paths.WORK_DIR)
+    host.failures[len(host.operations) + at] = OSError(errno.EIO, "I/O error")
+    with pytest.raises(download.Failed) as raised:
+        download.received(host.durable(), work, "got", LIMIT)
+    assert str(raised.value) == f"The download {paths.WORK_DIR}/got {said}"
+
+
+def test_a_failed_removal_of_an_earlier_tries_file_says_why():
+    host = FakeHost()
+    host.plant(OUTPUT, b"partial")
+    store = host.durable()
+    work = store.open_trusted(paths.WORK_DIR)
+    host.failures[len(host.operations)] = OSError(errno.EROFS, "Read-only")
+    with pytest.raises(download.Failed) as raised:
+        download.fetch(host.run, store, work, "x", URL, OUTPUT, LIMIT, 60)
+    assert str(raised.value) == (
+        f"Could not download x from {URL}: could not remove an earlier try's "
+        f"file {OUTPUT} (Read-only)."
+    )
+    assert host.curl.calls == []
+
+
+@pytest.mark.parametrize(
+    ("size", "limit", "asked"),
+    [
+        (150_000, 200_000, [65536, 65536, 65536, 50_001]),
+        (150_000, 100_000, [65536, 34_465, 0]),
+    ],
+)
+def test_the_download_is_read_in_chunks_never_more_than_one_past(size, limit, asked):
+    # Each read allocates what it asks: 64 KiB at most, never the limit.
+    host = FakeHost()
+    host.plant(paths.WORK_DIR / "got", b"x" * size)
+    work = host.durable().open_trusted(paths.WORK_DIR)
+    with contextlib.suppress(download.Failed):
+        download.received(host.durable(), work, "got", limit)
+    reads = [op[2] for op in host.operations if op[0] == "fs_read"]
+    assert reads == asked

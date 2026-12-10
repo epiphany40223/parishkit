@@ -403,7 +403,7 @@ class Host(Disk):
     ``durable`` is given the host itself), its clocks, randomness, process
     and user IDs, and its programs, run under ``supervisor`` (a
     ``supervise.Supervisor`` over the real ``syscalls``). Each later task
-    adds the effects its flow needs (the terminal, HTTPS, ...);
+    adds the effects its flow needs (the terminal, ...);
     ``FakeHost`` in the tests answers each the same way. Only each tool's
     entry point builds one, rooted at ``/``, and it has no test hook.
     """

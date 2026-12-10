@@ -71,10 +71,11 @@ class Tool:
 
 # Each tool's pull request adds it here (the end-to-end test in 8.1). The
 # host command is built into Sync's image (deploy/sync/Dockerfile) and
-# installed from it; the installer is a release asset (9.1). The
-# installer needs ``ssl`` for the HTTPS client planned for 7.2 (7.2c
-# downloads with curl instead, and decides whether ``ssl`` stays), so a
-# host without it is refused before the installer starts (B-27).
+# installed from it; the installer is a release asset (9.1). Neither
+# needs ``ssl``: the installer downloads with curl (R-OTH-8), so B-27's
+# check for it, made for an HTTPS client of its own, is gone. Its
+# successor is 7.2b's apt step, which installs curl and ca-certificates
+# before any download: a host without them gets them, not a refusal.
 TOOLS: dict[str, Tool] = {
     "parishkit-sync": Tool(
         "parishkit-sync",
@@ -87,12 +88,11 @@ TOOLS: dict[str, Tool] = {
     "parishkit-sync-install": Tool(
         "parishkit-sync-install",
         (
-            *("backup", "durable", "flow", "host", "installer", "locks", "oneoff"),
-            *("output", "packages", "paths", "preflight", "state", "supervise"),
-            "syscalls",
+            *("backup", "download", "durable", "flow", "host", "installer"),
+            *("locks", "oneoff", "output", "packages", "paths", "preflight"),
+            *("state", "supervise", "syscalls"),
         ),
         "installer",
-        needs=("ssl",),
     ),
 }
 

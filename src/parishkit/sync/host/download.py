@@ -1,0 +1,282 @@
+"""Downloads, by curl: one bounded, supervised call, and its answer in words.
+
+The host-tooling spec's Layout (``download``) and R-OTH-8. No module of
+the tools opens a socket (a structural test holds that): a download is
+``/usr/bin/curl``, run as any other program is, under the supervisor,
+bounded and interruptible, in the base environment alone (``env=()``:
+``PATH`` and ``LC_ALL``), with a fixed argument list (``call``):
+
+- ``-q`` first, so no curlrc is read, and ``--noproxy *``, so no proxy
+  is used, whatever got through;
+- ``--globoff`` and ``--disallow-username-in-url``: the URL is taken as
+  it is, never as a pattern, and never with a user name in it (the
+  builder's own guard refuses curl's globbing characters too);
+- HTTPS only, redirects included, at most ``REDIRECTS`` of them;
+- one deadline over every hop (``--max-time``), ``CONNECT`` seconds for
+  each connection, and the most the file may be (``--max-filesize``),
+  which ``received`` checks again;
+- the system's certificate authorities alone (``paths.CA_BUNDLE``, and
+  ``paths.NO_CA_DIR`` in place of curl's own default directory);
+- ``--fail``, so an HTTP error is curl's status 22, and ``-w`` writing
+  the last response's code after everything else.
+
+curl's answer is read by one rule (``refusal``): its output ends with
+the HTTP code, exactly three digits (``000`` when no response came),
+which curl writes last, at its exit; what comes before is curl's own
+words, its error line. Only status 0 with the output exactly ``200``
+succeeds (R-REF-10). Every other end refuses (``Failed``) in the words
+of its class of curl's statuses (``CLASSES``), with curl's own first
+line after them, shown bounded.
+
+Before each call ``fetch`` removes whatever is at the output's name, so
+no file an earlier, failed try left (a partial one, after 63 or 28) is
+ever read as this one's; ``-o`` follows a link, and nothing is left at
+the name for it to follow. A 200 with an empty body still gives a file:
+curl makes an empty one ("force creation of an empty output file", its
+``post_per_transfer``), so a file missing after it refuses.
+
+Pure logic: ``fetch`` takes ``run`` (a host's) and the ``durable`` store
+it removes and reads through, so all of it is tested against the fake
+curl of the tests' harness.
+"""
+
+import errno
+import re
+
+from . import paths, supervise
+from .durable import NOT_REGULAR
+from .output import reason, shown
+from .supervise import Call
+
+# The longest a download may take in all, in seconds, and its URL: the
+# builder's own bounds (R-REF-14). Each connection gets ``CONNECT``
+# seconds; at most ``REDIRECTS`` redirects are followed.
+TOTAL_LIMIT = 900
+URL_LIMIT = 2048
+# The most bytes a download into ``paths.WORK_DIR`` may be: /run is a
+# small RAM tmpfs that systemd, Podman and the locks share (R-PROC-22),
+# and release.json is 64 KiB. cosign goes to a trusted directory on
+# disk instead (7.2d widens the builder for that one destination).
+WORK_LIMIT = 16 << 20
+# What each read of a download asks for: a read allocates what it asks.
+CHUNK = 64 << 10
+CONNECT = 10
+REDIRECTS = 5
+# The call's limit is curl's own ``--max-time`` and this much more, so
+# curl's own end at its deadline (status 28), in its words, comes first;
+# the supervisor's limit is the backstop.
+MARGIN = 10
+GRACE = 10.0
+
+# A URL the builder takes: HTTPS, then printable ASCII with no space,
+# and none of curl's globbing characters (``[ ] { }``) or ``\``.
+URL = re.compile(r"https://[!-Z^-z|~]+")
+# curl's output: its words, then the HTTP code, exactly three digits.
+ANSWER = re.compile(rb"(.*?)(?<![0-9])([0-9]{3})", re.DOTALL)
+
+# curl's exit statuses (curl(1), EXIT CODES), by class, and what each
+# class says, in "Could not download WHAT from URL: ...". Any other is
+# ``OTHER``. ``{http}`` is the HTTP code, ``{limit}`` the most bytes.
+CLASSES = (
+    ((6,), "this host could not resolve the server's name; check its DNS settings"),
+    (
+        (7,),
+        "this host could not connect to the server; check that it reaches the "
+        "internet over HTTPS directly (the installer uses no proxy)",
+    ),
+    (
+        (28,),
+        "it did not finish within its time limits ({total} s in all, "
+        f"{CONNECT} s to connect); curl gave up after {{elapsed:.1f}} s",
+    ),
+    (
+        (35, 51, 53, 54, 58, 59, 60, 77, 83, 90, 91),
+        "the secure (TLS) connection failed, or the server's certificate is "
+        f"not one this host's certificate authorities ({paths.CA_BUNDLE}) "
+        "trust, as when a proxy or firewall intercepts HTTPS",
+    ),
+    ((22,), "the server answered {http}"),
+    (
+        (1, 47),
+        f"it was redirected more than {REDIRECTS} times, or to an address "
+        "that is not HTTPS",
+    ),
+    ((63,), "it is larger than {limit} bytes"),
+    (
+        (23, 26, 27),
+        f"this host could not write the download into {paths.WORK_DIR}, "
+        "or ran short of memory",
+    ),
+    (
+        (16, 18, 52, 55, 56, 92),
+        "the connection failed before the whole file came",
+    ),
+)
+OTHER = "curl failed with status {status}"
+
+
+class Failed(Exception):
+    """A download that did not give its file, in words; ``status`` is
+    curl's (None if it gave none) and ``http`` the HTTP code it read."""
+
+    def __init__(self, text, status=None, http=None):
+        super().__init__(text)
+        self.status = status
+        self.http = http
+
+
+def call(what, url, output, limit, total):
+    """The call that downloads ``url`` into ``output``: at most ``limit``
+    bytes within ``total`` seconds, with the fixed argument list above.
+
+    Its guards are the flow's own (``ValueError``, R-REF-14): ``url``
+    as ``URL`` says, of at most ``URL_LIMIT`` characters; ``output`` a
+    plain name in ``paths.WORK_DIR``, and so ``limit`` at most
+    ``WORK_LIMIT``; ``total`` at most ``TOTAL_LIMIT``; whole numbers.
+    """
+    if not (isinstance(url, str) and len(url) <= URL_LIMIT and URL.fullmatch(url)):
+        raise ValueError(f"{what}: not a URL curl may be given: {shown(url)}")
+    name_of(what, output)
+    if not (type(limit) is int and 1 <= limit <= WORK_LIMIT):
+        raise ValueError(
+            f"{what}: a download into {paths.WORK_DIR}, a RAM tmpfs others "
+            f"share, is 1 to {WORK_LIMIT} bytes, not {limit!r}"
+        )
+    if not (type(total) is int and 1 <= total <= TOTAL_LIMIT):
+        raise ValueError(f"{what}: {total!r} is not 1 to {TOTAL_LIMIT} seconds")
+    argv = (
+        *(str(paths.CURL), "-q", "--noproxy", "*"),
+        *("--proto", "=https", "--proto-redir", "=https"),
+        *("--globoff", "--disallow-username-in-url"),
+        *("--location", "--max-redirs", str(REDIRECTS)),
+        *("--max-time", str(total), "--connect-timeout", str(CONNECT)),
+        *("--max-filesize", str(limit)),
+        *("--cacert", str(paths.CA_BUNDLE), "--capath", str(paths.NO_CA_DIR)),
+        *("--fail", "--silent", "--show-error"),
+        *("-w", "%{http_code}", "-o", str(output), url),
+    )
+    return Call(what, argv, total + MARGIN, GRACE, env=())
+
+
+def name_of(what, output):
+    """``output``'s one plain name in ``paths.WORK_DIR`` (``ValueError``
+    otherwise): the path rebuilt from it is ``output`` itself, and its
+    parent the working directory."""
+    name = str(output)[len(str(paths.WORK_DIR)) + 1 :]
+    made = paths.WORK_DIR / name
+    if str(made) != str(output) or made.parent != paths.WORK_DIR or name == "..":
+        raise ValueError(f"{what}: not a name in {paths.WORK_DIR}: {output!r}")
+    return name
+
+
+def fetch(run, store, work_fd, what, url, output, limit, total):
+    """Download ``url`` into ``output`` (``call``) through ``run``, its
+    name in the working directory open at ``work_fd`` removed first
+    (``store``'s, none there being fine). A download that did not end
+    with HTTP 200 raises ``Failed``, in words (``refusal``), and so does
+    a removal or a run of curl that fails. An interrupt goes on as
+    ``run`` raises it."""
+    made = call(what, url, output, limit, total)
+    failed = f"Could not download {what} from {shown(url)}"
+    try:
+        store.unlink_at(work_fd, name_of(what, output))
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        raise Failed(
+            f"{failed}: could not remove an earlier try's file "
+            f"{shown(str(output))} ({reason(error)})."
+        ) from None
+    try:
+        result = run(made)
+    except OSError as error:
+        raise Failed(
+            f"{failed}: could not run {paths.CURL} ({reason(error)})."
+        ) from None
+    if supervise.status(result) == 0 and result.output == b"200":
+        return
+    raise refusal(result, what, url, limit, total)
+
+
+def refusal(result, what, url, limit, total):
+    """What a download that did not end with HTTP 200 says (``Failed``).
+
+    The output is read by the one rule: curl's words, then the HTTP code
+    last. Stopped by the supervisor, it says so (``supervise.said``);
+    ended by a signal, that signal. Status 0 with any other code says
+    it, and an output of any other form cannot be read (R-REF-10). Any
+    other status says its class's words, and curl's first line; its
+    timeout (28) its limits, ``total`` seconds in all, and the time it
+    took (R-PROC-1).
+    """
+    status = supervise.status(result)
+    said = result.output or b""
+    found = ANSWER.fullmatch(said)
+    words, http = (found[1], found[2].decode()) if found else (said, None)
+    if status is None:
+        why = supervise.said(result, "curl")
+    elif status < 0:
+        why = f"curl was ended by signal {-status}"
+    elif status == 0:
+        if words or http is None:
+            text = shown(said.decode("utf-8", "replace")) or "nothing"
+            why = f"curl's answer could not be read ({text})"
+        else:
+            why = f"the server answered HTTP {http}, not 200"
+    else:
+        text = next((w for s, w in CLASSES if status in s), OTHER)
+        answered = f"HTTP {http}" if http else "with an HTTP error"
+        if not http:
+            answered += " (its code could not be read)"
+        why = text.format(
+            http=answered,
+            limit=limit,
+            status=status,
+            total=total,
+            elapsed=result.ended.elapsed,
+        )
+        lines = words.decode("utf-8", "replace").strip().splitlines()
+        if lines:
+            why += f"; curl said: {shown(lines[0])}"
+    return Failed(f"Could not download {what} from {shown(url)}: {why}.", status, http)
+
+
+def received(store, work_fd, name, limit):
+    """The bytes of the download ``name`` in the working directory open
+    at ``work_fd``, read through descriptors: no link followed, a regular
+    file, root's, with one name, and at most ``limit`` bytes, read to
+    one more (``Failed`` otherwise, none there included: curl makes a
+    file even for an empty body)."""
+    where = shown(str(paths.WORK_DIR / name))
+    try:
+        fd = store.open_read_at(work_fd, name)
+    except FileNotFoundError:
+        raise Failed(f"curl wrote no file at {where}.") from None
+    except OSError as error:
+        why = {
+            NOT_REGULAR: "is not a regular file",
+            errno.ELOOP: "is a link, which is never followed",
+        }.get(error.errno, f"could not be opened ({reason(error)})")
+        raise Failed(f"The download {where} {why}.") from None
+    try:
+        found = store.fstat(fd)
+        if found.st_uid != 0 or found.st_nlink != 1:
+            raise Failed(f"The download {where} is not root's alone, with one name.")
+        # In chunks, until the file ends or one byte past the limit is in
+        # hand (then the next read asks for none).
+        data, size = [], 0
+        while more := store.read_open(fd, min(CHUNK, limit + 1 - size)):
+            data.append(more)
+            size += len(more)
+    except OSError as error:
+        raise Failed(
+            f"The download {where} could not be read ({reason(error)})."
+        ) from None
+    finally:
+        store.close(fd)
+    if size > limit:
+        raise Failed(
+            f"The download {where} is larger than {limit} bytes, which curl's "
+            "limit should have stopped."
+        )
+    return b"".join(data)

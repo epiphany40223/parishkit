@@ -928,7 +928,7 @@ def test_the_run_gets_the_launcher_of_the_path_the_trust_check_proved(
 
 def test_the_built_zipapp_carries_the_installer():
     built = build.TOOLS["parishkit-sync-install"]
-    assert (built.entry, built.published, built.needs) == ("installer", True, ("ssl",))
+    assert (built.entry, built.published, built.needs) == ("installer", True, ())
     assert not set(built.modules) & build.TEST_ONLY
     assert "command" not in built.modules
     build.check(built, RELEASE)

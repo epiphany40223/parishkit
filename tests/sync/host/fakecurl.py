@@ -1,0 +1,54 @@
+"""The fake curl: what ``FakeHost.run`` answers a curl call with.
+
+The host-tooling spec's Testing (The host boundary). It models none of
+curl's flags: each call is answered with the next of ``scripted``, a
+test's ``Download``: its exit status and its output (curl's words, then
+the HTTP code ``-w`` writes last), or a stop or what the call raises,
+and the file it wrote at ``-o``, if any, put there as another program
+would (``place``), over a regular file already there, as curl's ``-o``
+truncates one. What the flags do is tier P's to prove, against the
+real curl; that the call has them is the pinned argument list's
+(``test_download.py``). A call with nothing scripted fails the test.
+Part of the fake host's harness, held to the structural rules.
+"""
+
+from dataclasses import dataclass, field
+
+from .fakepodman import Outcome, ended
+
+
+@dataclass(frozen=True)
+class Download:
+    """One curl call's scripted end: ``outcome`` (status and output, or
+    a stop or what it raises), and the bytes it wrote at ``-o``, None
+    for no file."""
+
+    outcome: Outcome
+    body: bytes | None = None
+
+
+def scripted(status=0, said=b"", code=b"200", body=None, **ends):
+    """A ``Download`` of status ``status`` whose output is curl's words
+    ``said``, then the code ``code``; ``ends`` are ``Outcome``'s others
+    (``timed_out``, ``overflowed``, ``raises``)."""
+    return Download(Outcome(status, said + code, **ends), body)
+
+
+@dataclass
+class FakeCurl:
+    """The scripted downloads, the calls made of curl, and ``place``, the
+    fake filesystem's way for another program to make a file."""
+
+    place: object
+    scripted: list = field(default_factory=list)
+    calls: list = field(default_factory=list)
+
+    def __call__(self, argv, call):
+        """Answer one call with the next scripted download."""
+        self.calls.append(tuple(argv))
+        if not self.scripted:
+            raise AssertionError(f"no download is scripted for {argv[-1]}")
+        answer = self.scripted.pop(0)
+        if answer.body is not None:
+            self.place(argv[argv.index("-o") + 1], answer.body, truncate=True)
+        return ended(answer.outcome, call)
