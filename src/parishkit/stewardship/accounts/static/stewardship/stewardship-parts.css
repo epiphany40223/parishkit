@@ -352,6 +352,10 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .notice-error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
 .notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
 .notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
+/* Its items a little apart, so the error summary's links to the fields
+   are 24 px apart, one to a line (UI-A-004), as in a refusal listing two
+   fields (#2971). */
+.notice-error > ul > li + li { margin-top: var(--s1); }
 .page > .notice-error { margin-bottom: var(--s4); }
 /* A classic notice a partial or ui-v1.js draws without the family's icon
    and body (the delivery holds notice, a signed-out refusal, a review's

@@ -8,6 +8,8 @@ The browser checks need no database. Every page is the real
   unavailable, and Campaign settings' form, leader roles included. A test answers
   its Review with ``REVIEW`` (the real confirmation fragment) or
   ``REFUSED`` (the page drawn again with the name's error, status 400).
+  ``REFUSED_TWICE`` is the page refused for two fields, the name and the
+  start date, both left empty, so its error summary lists two links.
 - Apply posts to ``PAGE``, which the fixture server redirects to
   ``APPLIED``: the page naming its change, already applied, so the dialog
   stops following at once and redraws the page's region from that address:
@@ -44,6 +46,7 @@ from .stepper_components import PATH as STEPPER
 PAGE = "/campaign-create-confirm"
 REVIEW = "/campaign-create-confirm-review"
 REFUSED = "/campaign-create-confirm-refused"
+REFUSED_TWICE = "/campaign-create-confirm-refused-twice"
 ONWARD = "/campaign-create-confirm-onward"
 REQUEST = UUID("13560000-0000-4000-8000-000000001356")
 APPLIED = f"{PAGE}?request={REQUEST}"
@@ -157,6 +160,7 @@ def components(context, admin):
             ),
         ),
         REFUSED: page(_form(sent)),
+        REFUSED_TWICE: page(_form(sent | {"start_date": ""})),
         APPLIED: page(_form(), applied, created=True),
     }
 

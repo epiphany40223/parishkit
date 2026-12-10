@@ -37,6 +37,7 @@ PAGES = {
     stepper.DIRECT_SETTINGS: "Campaign settings",
     create.PAGE: "Create the campaign",
     create.REFUSED: "Create the campaign",
+    create.REFUSED_TWICE: "Create the campaign",
     create.APPLIED: "Create the campaign",
     create.FAMILIES: "Create the campaign",
 }
@@ -308,3 +309,41 @@ def test_the_flow_steps_draw_as_one_row_of_numbered_rings(
     assert {name: pair[0] for name, pair in found.items()} == {
         name: pair[1] for name, pair in found.items()
     }
+
+
+# The error summary's links (#2971): how many, and the distance between
+# each link's last line and the next link's first, centre to centre. A line
+# of a link is under 24 px tall, so the next link's must sit 24 px away
+# (UI-A-004; WCAG 2.5.8's spacing), whatever the lines' lengths: the
+# summary's lines are links one to a line, not lines of running text.
+CROWDED = """() => {
+  const links = [...document.querySelectorAll('[data-error-summary] li > a')];
+  const middle = (r) => r.top + r.height / 2;
+  const apart = links.slice(1).map((link, index) => {
+    const above = [...links[index].getClientRects()].at(-1);
+    const below = link.getClientRects()[0];
+    return Math.round((middle(below) - middle(above)) * 10) / 10;
+  });
+  return {links: links.length, crowded: apart.filter((d) => d < 24)};
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_error_summarys_links_are_24_px_apart(
+    page, component_origin, axe_source, width, scheme
+):
+    """An error summary listing two fields keeps its links 24 px apart, one
+    to a line (UI-A-004): its items sit a little apart (#2971), and axe's
+    target-size check passes on it."""
+    open_page(page, component_origin, create.REFUSED_TWICE, width=width, scheme=scheme)
+    assert page.evaluate(CROWDED) == {"links": 2, "crowded": []}
+    page.evaluate(axe_source)
+    assert (
+        page.evaluate(
+            """async () => (await axe.run('[data-error-summary]', {
+                runOnly: ['target-size'],
+            })).violations.length"""
+        )
+        == 0
+    )
