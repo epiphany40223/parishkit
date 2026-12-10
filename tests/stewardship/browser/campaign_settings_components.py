@@ -29,6 +29,10 @@ and locks it (``campaign_views.lock_settings``):
 - ``LOCKED``: an archived campaign: nothing can change, so Save
   stays unavailable with its reason.
 
+Every page with a setting open shows the Make changes, Review, Apply step
+indicator at Make changes, as the view places it (``EDIT_STEPS``); the
+locked page shows none.
+
 ``POSTS`` lists the fixture server's answers to the pages' Apply POSTs.
 """
 
@@ -39,7 +43,7 @@ from uuid import UUID
 from django import forms
 from django.template.loader import render_to_string
 
-from parishkit.stewardship.accounts import setup_help
+from parishkit.stewardship.accounts import admin_navigation, setup_help
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.campaign_end_date import (
     CAMPAIGN_END_TEXT,
@@ -91,6 +95,8 @@ VALUES = {
 LIVE_VALUES = VALUES | {"ministry": True, "ministry_duids": ["4", "9"]}
 # The live campaign's open settings.
 LIVE_OPEN = frozenset({"end_date", "ministry_leader_roles", "ministry_duids"})
+# The step indicator the view places on a page with a setting open.
+EDIT_STEPS = admin_navigation.steps(SimpleNamespace(flow="change", step="edit"))
 POSTS = {}
 
 
@@ -122,7 +128,6 @@ def _form(values, *, data=None, open_fields=None, reason=None, reasons=None):
 
 def components(context, admin):
     """Every page above, keyed by its path (see the module docstring)."""
-    values = context | {"admin_chrome": admin}
 
     def page(
         form, *, state, path, refresh=None, live=False, opened=True, scheduled=False
@@ -133,8 +138,10 @@ def components(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/campaign-settings.html",
-                values
+                context
                 | {
+                    "admin_chrome": admin
+                    | {"flow_steps": EDIT_STEPS if opened else []},
                     "campaign": {
                         "pk": REQUEST,
                         "state": state,
@@ -190,7 +197,7 @@ def components(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/configuration-request.html",
-                values | {"receipt": receipt},
+                context | {"admin_chrome": admin, "receipt": receipt},
             ),
         )
 
