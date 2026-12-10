@@ -46,6 +46,7 @@ LOGIC = frozenset(
     words(
         "test_backup.py test_build.py test_command.py test_durable.py test_fakefs.py "
         "test_fakehost.py test_guard.py test_installer.py "
+        "test_installer_preflight.py "
         "test_installer_state.py test_locks.py test_oneoff.py "
         "test_output.py test_runtime.py test_state.py test_supervise.py"
     )
@@ -57,7 +58,8 @@ STRUCTURAL = frozenset(
 # only by the guard's own tests, in pytest runs of their own.
 HELPERS = frozenset(
     words(
-        "__init__.py conftest.py fakefs.py fakehost.py fakepodman.py guard.py "
+        "__init__.py conftest.py fakefs.py fakegetent.py fakehost.py fakepodman.py "
+        "fakesystemctl.py guard.py "
         "guard_examples.py guard_stack_examples.py nested.py structure.py tiers.py"
     )
 )

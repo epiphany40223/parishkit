@@ -376,13 +376,17 @@ class NotFlushed(Exception):
 class Untrusted(Exception):
     """A walk refuses a path (R-OTH-11): ``component`` is the directory on
     the way found wanting (the path itself, if the path's form is), and
-    ``why`` says what is wrong with it."""
+    ``why`` says what is wrong with it. ``missing`` is whether that is
+    only that nothing has the component's name: every directory above it
+    then passed, which is all a caller that may yet make the rest needs
+    (the installer's preflight of its own directories, B-18)."""
 
-    def __init__(self, path, component, why):
+    def __init__(self, path, component, why, missing=False):
         super().__init__(f"{component} {why}")
         self.path = path
         self.component = component
         self.why = why
+        self.missing = missing
 
 
 class Mislinked(Exception):
@@ -775,7 +779,10 @@ class Durable:
                 try:
                     child = self.fs.fs_open_dir(fd, name)
                 except OSError as error:
-                    raise Untrusted(path, directory, _unopened(error)) from error
+                    missing = error.errno == errno.ENOENT
+                    raise Untrusted(
+                        path, directory, _unopened(error), missing
+                    ) from error
                 parent, fd = fd, child
                 if parent is not None:
                     self.fs.fs_close(parent)

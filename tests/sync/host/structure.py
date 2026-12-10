@@ -63,7 +63,7 @@ PACKAGE_NAME = "parishkit.sync.host"
 # ``harness.NAME`` here.
 HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
-HARNESS_MODULES = ("fakefs", "fakehost", "fakepodman")
+HARNESS_MODULES = ("fakefs", "fakegetent", "fakehost", "fakepodman", "fakesystemctl")
 
 # Standard modules of pure computation: names from them are not
 # sensitive, unless they lead to another module. typing and functools
@@ -171,6 +171,9 @@ ALLOWED = {
             "posixpath.normpath"
         )
     ),
+    # The installer's checks of the host itself: pure logic over durable
+    # and the run's lookups it is given.
+    "preflight": set(words("import:stat stat.S_ISREG")),
     # Pure logic over the injected filesystem: the only module that calls
     # its primitives (R-DUR-2).
     "durable": set(
@@ -201,7 +204,7 @@ ALLOWED = {
             "import:secrets import:time os.geteuid os.listdir os.lstat "
             "secrets.token_hex stat.S_ISLNK time.monotonic time.time "
             "open os.O_TMPFILE os.SEEK_SET os.dup2 os.getpid "
-            "os.lseek os.pread os.set_inheritable os.stat path:/proc"
+            "os.lseek os.pread os.set_inheritable os.stat path:/proc os.uname"
         )
     ),
     # The only module that spawns, signals, waits or reaps. It reads /proc
@@ -257,18 +260,26 @@ ALLOWED = {
     "harness.fakefs": set(
         words(
             "import:os import:stat os.stat_result os.strerror pathlib.PurePosixPath "
-            "stat.S_IFDIR stat.S_IFIFO stat.S_IFLNK stat.S_IFREG"
+            "stat.S_IFDIR stat.S_IFIFO stat.S_IFLNK stat.S_IFREG stat.S_IFSOCK "
+            "stat.S_IFCHR"
         )
     ),
     "harness.fakehost": set(
         words(
             "relative1:fakefs.Clock relative1:fakefs.FakeFilesystem "
             "relative1:fakefs.Tokens relative1:fakepodman.Container "
-            "relative1:fakepodman.FakePodman"
+            "relative1:fakepodman.FakePodman relative1:fakegetent.FakeGetent "
+            "relative1:fakesystemctl.FakeSystemctl"
         )
     ),
-    # The fake Podman: pure logic over its own state.
+    # The fake programs: pure logic over their own state.
     "harness.fakepodman": set(),
+    "harness.fakegetent": set(
+        words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+    ),
+    "harness.fakesystemctl": set(
+        words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+    ),
     # runtime runs before any module of the package may be imported, so it
     # reads the kernel's name itself and writes its own refusal.
     "runtime": set(

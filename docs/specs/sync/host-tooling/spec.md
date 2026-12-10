@@ -194,6 +194,7 @@ structural tests enforce.
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
+| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account (see [The installer](#the-installer)) |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool |
@@ -338,7 +339,13 @@ start goes through them, and nothing else in the package may import
   it queued in systemd. Units are started and stopped with `--no-block`
   and their state is then polled against the call's deadline; before it
   changes anything, a run waits, bounded, while systemd has a job queued
-  or running for Sync's units, then refuses naming it (R-PROC-20).
+  or running for Sync's units, then refuses naming it (R-PROC-20). The
+  installer's wait is one of its checks before the confirmation
+  ([The installer](#the-installer)). The confirmation may then wait at
+  a terminal, so the installer looks once more after it, with no wait,
+  and refuses, nothing changed, if a job is there. A job that arrives
+  later still is handled by the start and stop themselves (task 7.5),
+  which queue behind it and poll against their deadline.
 - **The lock holder:** a call that may still act after its tool is killed
   outright (a `systemctl` call, a `podman rm`, a one-off's Podman client)
   runs under a holder: the same zipapp in holder mode (its arguments
@@ -930,12 +937,48 @@ runs. That is a denial of service only, as it was when root opened the
 file by its name: nothing is run, and the copy is at the fresh name,
 which the refusal says how to remove.
 
+Next, still before the install log, comes the system (task 7.1c,
+`preflight.supported`): Ubuntu 24.04 on x86_64 or aarch64, or the run
+refuses, saying what is required and what it found. The system is read
+from `/etc/os-release` when that is a regular file, else from
+`/usr/lib/os-release`: on Ubuntu the first is a link to the second, and
+no read follows a link. Each name is looked at first, no link
+followed, and only a regular file is opened: anything else there
+(nothing, a link, a socket, a device) passes on to the second. A
+regular `/etc/os-release` that cannot be read whole (over 64 KiB, an
+error) refuses, never passed over for a file that might say otherwise.
+The machine is the kernel's name for it
+(`Host.machine`). Nothing comes between usage and the trust check, so
+nothing runs from a file not yet proved (the PM's decision of
+2026-12-09); a trust check that passes on another system does no harm.
+The system comes before the log so that an unsupported host is given no
+log directory.
+
 It takes the intent lock, then the deployment lock, both exclusively
 (see [Locks](#locks)); a held call's holder keeps the deployment lock
 alone.
 
 Under the locks, and before any change, it checks what the host holds
-(task 7.1b). Every refusal here says "nothing was changed" (R-REF-12).
+(tasks 7.1b and 7.1c), in the order below. First, before any file of
+Sync's is read, each directory the installer keeps Sync's files in must
+be one only root can change (`preflight.trusted_paths`):
+`/var/lib/parishkit-sync`, `/etc/parishkit-sync`,
+`/etc/containers/systemd` and `/usr/local/sbin`, each walked from `/`
+(`Durable.walk_trusted`) as far as it exists. A name not there yet
+passes, since every directory above it passed and a first install makes
+the rest itself; anything that exists and fails (another owner, group
+or other write, a link, not a directory) refuses, naming it and what
+was found. `state.json` and the record decide the whole run, so this
+comes before they are read, the state directory first. A refusal of
+the state directory itself adds no ways out, also while Sync is held:
+the note would be read from the very directory that is not trusted.
+R-REF-13 is of failures under the locks: before them (usage, the trust
+check, the system, a lock that is busy) nothing is known of the hold,
+and no ways out are named. Under the locks this refusal is its one
+exception, and it says what to put right instead; a refusal of any of
+the other three directories gets the note.
+
+Every refusal here says "nothing was changed" (R-REF-12).
 The install log, its directory and the lock files are not changes, for
 R-REF-12 or for R-REF-15: they are made before the confirmation, and a
 refused run leaves them. The tests' harness (`refused`, in
@@ -1049,6 +1092,98 @@ log's directory, and the log only appended to); the words said.
   a `state.Refused`: lost, or damaged) names its own ways and gets no
   note, since the note would be built from the file refused; any other
   `state.Refused` gets it.
+- **systemd and its jobs** (R-PROC-20; task 7.1c). A host with nothing
+  at `/usr/bin/systemctl` is refused first: systemd is required.
+  Then (`preflight.wait_for_jobs`)
+  `systemctl list-jobs --no-legend --no-pager` is asked every 2 s for at
+  most 60 s while it lists a job of one of Sync's units: a name that
+  is the units' prefix (`state.UNIT_PREFIX`, `parishkit-sync`) followed
+  by `.` or `-`. The wait is said once, and at the limit the run
+  refuses, naming each job, the limit and the time spent. A signal ends
+  the wait at once. The whole wait is at most 60 s, stopping a lookup
+  included: a lookup that passes its limit is stopped with a grace of
+  1 s after TERM and 1 s more after KILL, so each lookup's limit is the
+  time left less 2 s, and with none left no lookup is started and the
+  jobs last listed are refused (after 58 s, when systemctl answers at
+  once). An answer that still comes after the deadline is refused as
+  not told in time, whatever it says. Only status
+  0 answers, with no job as no output or exactly "No jobs running.",
+  and otherwise lines of a job's four fields: anything else refuses
+  (R-REF-10).
+- **The account** (R-REF-14; `preflight.account`). `getent passwd` and
+  `getent group`, each for `10001` and for `parishkit-sync`: the uid
+  and the gid must be free or `parishkit-sync`'s, and the account, if
+  it exists, must have uid 10001 and primary gid 10001, and the group
+  gid 10001. A refusal names the name and the numbers found. Status 2
+  alone is "no such entry". A timeout or any other status refuses, and
+  so does an answer that is not exactly one entry: seven fields for
+  `passwd`, four for `group`, decimal IDs, the key asked for at its
+  place, nothing after it (R-REF-10). A restore's staged copy is
+  readable by gid 10001, so the group a keyed lookup gives must list
+  no members: a directory service that does not enumerate (sssd with
+  `enumerate = false`, LDAP) answers a keyed lookup alone. And a keyed
+  lookup gives only the first entry that matches, so both are checked:
+  the keyed entries, and both databases listed whole
+  (`preflight.listing`): `getent passwd` and `getent group` with no
+  key, each bounded to 60 s and 4 MiB. The accounts must hold no other
+  with uid or primary gid 10001, nor `parishkit-sync` twice; the
+  groups, of those with gid 10001 or that name, only one,
+  `parishkit-sync` with no members. Past either bound the run refuses,
+  saying which: the database is too large to check whole, and Sync
+  wants a dedicated host, without a large directory service enumerated
+  into it. That is accepted for v1. A listed line that is not an entry
+  of its database's form (the count of fields, decimal IDs) refuses,
+  naming the line's number and what is wrong, never its text, which
+  names the host's accounts; nor is getent's output said when a
+  listing fails. NIS's compat entries (`+::::::`, `+@group`) are the
+  known case: a listed name that starts with `+` or `-` refuses, as
+  the entry stands for accounts that cannot be checked (task 8.1
+  confirms how a real getent writes them). What is left: a directory
+  service that does not enumerate (sssd with `enumerate = false`, LDAP)
+  can hide an account or a group from the listings; task 8.1 checks a
+  stock host.
+- **The subordinate IDs** (R-REF-14; `preflight.subordinate`), with the
+  account. A range in `/etc/subuid` or `/etc/subgid` lets its owner
+  map those IDs into a user namespace (`newuidmap`), so none may
+  contain 10001. Each file is read through `durable`: `/etc` walked
+  from `/`, the file opened there with no link followed, a regular
+  file, root's and writable by no one else, of at most 1 MiB; a missing
+  file passes. Every line must be `NAME:START:COUNT` with decimal
+  numbers, a count of at least 1 and an end no larger than 4294967295;
+  a blank line is passed over, and the last line may end with a
+  newline or not. Any other line refuses, a `#` comment too (it could
+  be a range this cannot read), naming the file, the line's number and
+  what is wrong, never its text. A range that contains 10001 refuses,
+  naming the file, the line and the range, and its owner when that is
+  a plain login name.
+
+A lookup that will not end after KILL, or cannot be watched, ends the
+run in the supervisor's words (R-PROC-19). While the run has only
+looked (`Installer.looking`, every step up to the confirmation), the
+installer adds that nothing was changed, since that lookup only looks
+too (R-REF-12).
+
+The checks after the state's go from what only the host can put right
+to what the administrator answers: jobs, the account, ports and disk
+(task 7.1d), and the DNS name last (task 7.1e). The name is the only
+check that may wait at a terminal, so nothing is asked of an
+administrator whose host would be refused anyway, and only the name's
+own resolution can refuse after it is typed.
+
+The fakes encode what these programs answer, and task 8.1 proves each
+on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a
+key not found (`passwd`, `group`, and `ahosts`, task 7.1e), its
+listings of every account and group by `getent passwd` and
+`getent group` with no key, and how it writes a compat entry;
+`systemctl is-active`'s 3 for a unit inactive or unknown (task 7.1d);
+and `systemctl list-jobs --no-legend --no-pager`'s output, one line a
+job as `JOB UNIT TYPE STATE` with status 0, and with no job either
+nothing at all (what systemd 255's source does with `--no-legend`,
+and what the fake answers) or the line "No jobs running.": the
+installer takes both, and 8.1 records which a real host gives. Tier P
+proves `getent`'s two statuses and both listings, the os-release link
+and the stock `/etc/subuid` and `/etc/subgid` in its Ubuntu 24.04
+container; systemctl needs a running systemd.
 
 Holder mode is reachable by anyone who may run the installer, as root,
 and checks what the host command's does, before it starts anything,
@@ -1787,7 +1922,10 @@ makes unnecessary, kept so its number is not reused.
   is held, telling the administrator to run the installer again.
 - **R-REF-12** Every refusal comes before any change of the run's own and
   says "nothing was changed" only when true.
-- **R-REF-13** While Sync is held, every failure names the ways out.
+- **R-REF-13** While Sync is held, every failure under the locks names
+  the ways out, but for the installer's refusal of a state directory
+  that is not trusted ([The installer](#the-installer)); before the
+  locks nothing is known of the hold.
 - **R-REF-14** Limits are bounded; only root runs the tools; an account or
   group that clashes with uid/gid 10001 is refused.
 - **R-REF-15** The installer changes nothing until the administrator

@@ -573,9 +573,10 @@ CI pin tests updated.
   installer installs and Sync's data volume, the strongest mark: a host
   installed once and never upgraded has no snapshot, rollback copy,
   record or pending list, so with no marks a lost `state.json` there
-  reads as a first install over a live database. Three pull requests,
-  in this order, each branched from `main` once the one before merges;
-  the questions they settle are B-1 to B-30 of the 2026-12-09 reading,
+  reads as a first install over a live database. Five pull requests
+  (7.1a to 7.1e), landing in this order: 7.1a and 7.1b each branched
+  from `main`, and 7.1c to 7.1e are stacked, each on the one before.
+  The questions they settle are B-1 to B-30 of the 2026-12-09 reading,
   each recorded in the spec by the pull request that implements it:
   - [x] 7.1a **Entry point, options, locks and holder mode** (needs 6.2):
     first, three commits of their own to merged code: the install log
@@ -617,7 +618,7 @@ CI pin tests updated.
       option (B-11). `--host` must be ASCII, is lowercased and must be a
       public DNS name: two labels or more, the last starting with a
       letter, at most 253 characters (B-12; its resolution and the
-      prompt are 7.1c's);
+      prompt are 7.1e's);
     - holder mode proves the deployment lock exclusive at descriptor 3
       (`check_inherited`), with the launcher `/usr/bin/python3 -IS` and
       the proved path, as 6.1's; it runs only `/usr/bin/podman`, in
@@ -654,21 +655,42 @@ CI pin tests updated.
     with `--rollback` finishes an unrestored rollback (7.6 tightens
     it); a refusal of `state.json` or the record names its own ways;
     7.2's `to_image` refusal says "nothing of the portal's was changed".
-  - [ ] 7.1c **Preflight, the confirmation and the sweep** (about 1,500;
-    needs 7.1b): B-9's full order (the spec says the log, its directory
-    and the lock files are no change for R-REF-12 and R-REF-15), the
-    trusted-path preflight of `/var/lib/parishkit-sync`,
-    `/etc/parishkit-sync`, `/etc/containers/systemd` and
-    `/usr/local/sbin` (B-18), OS and architecture (B-17), the account,
-    ports through `/proc` with Caddy's unit's `is-active` (B-15 a,
-    B-19), the DNS name's resolution and prompt (B-12, B-20), disk
-    (B-21), the confirmation on standard input (B-13, B-14), R-PROC-20's
-    bounded wait-and-refuse on systemd's jobs (`list-jobs`, moved here
-    from 7.5, B-15 b), the absent statuses in the spec (B-16), and
-    R-DUR-26's two-pass sweep (B-24), with fake systemctl and getent.
-    R-REF-10, R-REF-14 (the account), R-REF-15, R-PROC-20 (the wait
-    before any change), R-DUR-26. Tiers L, P.
-- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1c): apt, the pinned
+  - 7.1c to 7.1e **Preflight, the confirmation and the sweep** (planned
+    as one 7.1c of about 1,500; about 4,000 as read on 2026-12-09, so
+    split in three, the PM's decision of that day, each stacked on the
+    one before):
+    - [x] 7.1c **The host's own checks** (planned as about 1,325;
+      2,349 changed lines as built, review fixes included; needs 7.1b): a
+      `preflight` module (in place of B-26); the system, Ubuntu 24.04
+      on x86_64 or aarch64 (B-17), after the trust check and before the
+      log; under the locks, the trusted-path preflight of
+      `/var/lib/parishkit-sync`, `/etc/parishkit-sync`,
+      `/etc/containers/systemd` and `/usr/local/sbin`, each as far as
+      it exists, before `state.json` is read (B-18); R-PROC-20's
+      bounded wait-and-refuse on systemd's jobs (`list-jobs`, moved
+      here from 7.5, B-15 b), on a host that has systemd; the account
+      and its primary gid, both databases listed whole, and the
+      subordinate ID ranges; fake getent and systemctl;
+      the order's reason and the facts 8.1 proves in the spec (B-16).
+      R-REF-10, R-REF-14 (the account), R-PROC-20 (the wait before any
+      change). Tiers L, S, P.
+    - [ ] 7.1d **Ports, disk and the terminal answer** (about 1,455;
+      needs 7.1c): ports 80 and 443 through `/proc` with Caddy's unit's
+      `is-active` (B-15 a, B-19); disk (B-21: a rollback counts the
+      backup twice and the database once; the database's size, or "not
+      found (counted 0)", is logged); the bounded, interruptible answer
+      on standard input (B-13, B-14), which no flow calls yet. R-REF-10,
+      R-REF-14, R-REF-15 (the bounded wait). Tiers L, S, P.
+    - [ ] 7.1e **The DNS name, the confirmation and the sweep** (about
+      1,225; needs 7.1d): the name's resolution and prompt (B-12,
+      B-20), the banner and the confirmation (an answer too long or not
+      UTF-8 refuses, never asked again), one more look at systemd's
+      jobs after it with no wait, R-DUR-26's two-pass sweep (B-24), and
+      an interim end that names what the sweep removed; the sweep, the
+      first change, clears `Installer.looking`, so "Nothing was changed"
+      is no longer said once anything is removed (7.1c's N-5). R-REF-10,
+      R-REF-15, R-PROC-20, R-DUR-26. Tiers L, S.
+- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1e): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
   8, 9, R-DUR-23 (cosign), 26 (cosign's name in `paths`' table). Tiers
@@ -700,12 +722,14 @@ CI pin tests updated.
   only an upgrade or rollback makes, join `state.NEVER_FIRST` (R-REF-2).
   Tier L.
 - [ ] 7.5 **A change, part 2** (about 1,300; needs 7.4): the start through
-  systemd's jobs (`--no-block` start and stop, and the polling; the wait
-  and refusal before any change is 7.1c's), the HTTPS check, the setup
-  code; first install and upgrade end to end, with the power-cut sweep
-  and the reboot invariant over both, a later run removing a mid-write
-  temporary included. R-DUR-17, 25, 26, R-PROC-11, 20 (the start and
-  stop), R-REF-7, R-OTH-17. Tier L.
+  systemd's jobs (`--no-block` start and stop, and the polling against
+  the call's deadline, which also covers a job that arrives after the
+  installer's looks; the wait and refusal before any change is 7.1c's,
+  and the one look after the confirmation 7.1e's, B-15), the HTTPS
+  check, the setup code; first install and upgrade end to end, with the
+  power-cut sweep and the reboot invariant over both, a later run
+  removing a mid-write temporary included. R-DUR-17, 25, 26, R-PROC-11,
+  20 (the start and stop), R-REF-7, R-OTH-17. Tier L.
 - [ ] 7.6 **Going back** (about 1,500; needs 7.5): `--rollback`, the
   copy's whole life (staging, kept copies, retiring, restore), the sweep
   over every rollback scenario. R-DUR-7, 12, 13, R-REF-6 (the retry).
@@ -729,6 +753,9 @@ CI pin tests updated.
   install, a rerun and the refusals, the quadlet generator over the
   filled-in units and `podman healthcheck run` on both, no setup code in
   any log; its own CI job, gated on host-tooling paths and full runs.
+  It also proves, on the real machine, what the fakes encode of getent's
+  and systemctl's answers (B-16; listed in
+  [The installer](../host-tooling/spec.md#the-installer)).
   R-REF-8, R-LCK-15, R-OTH-15, R-OTH-3 (the test's own scrubbing), R-OTH-21
   (the split of the builds). Tiers L, E.
 - [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a
@@ -778,8 +805,8 @@ CI pin tests updated.
   guide says what to do when the check fails (`sudo rm -f` the fresh
   copy, as the refusal says).
 
-That is twenty-two pull requests after the design: 5.1a to 5.1c, 5.2 to
-5.6, 6.1 and 6.2, 7.1a to 7.1c, 7.2 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
+That is twenty-four pull requests after the design: 5.1a to 5.1c, 5.2 to
+5.6, 6.1 and 6.2, 7.1a to 7.1e, 7.2 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
 
 ### Follow-ups this plan changes
 

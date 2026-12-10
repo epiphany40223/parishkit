@@ -271,15 +271,22 @@ def _status(result):
     return None if ended.timed_out or ended.overflowed else ended.status
 
 
-def _said(result):
-    """What Podman's end said, for a refusal: a timeout, or its status and
-    its output, shown bounded."""
+def answer(result, program):
+    """A lookup's answer by another program than Podman (``preflight``'s
+    getent and systemctl), read as Podman's are: its status (None if it
+    was stopped) and what its end said, for a refusal."""
+    return _status(result), _said(result, program)
+
+
+def _said(result, program="podman"):
+    """What a program's end said, for a refusal: a timeout, or its status
+    and its output, shown bounded."""
     if result.ended.timed_out:
         return "it did not finish within its limit"
     if result.ended.overflowed:
         return "it wrote more output than its limit, so it was stopped"
     said = (result.output or b"").decode("utf-8", "replace").strip()
-    return f"podman exited with status {result.ended.status}" + (
+    return f"{program} exited with status {result.ended.status}" + (
         f": {shown(said)}" if said else ""
     )
 

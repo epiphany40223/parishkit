@@ -116,7 +116,7 @@ from .durable import ROOT, Mislinked, NotFlushed, TimedOut, Untrusted
 
 # The image's user and group (deploy/sync/Dockerfile's USER), who writes a
 # backup's copy and reads a restore's.
-IMAGE_USER = 10001
+IMAGE_USER = paths.ACCOUNT_ID
 
 # A backup's working directory in DIR: this prefix, then the one-off's
 # process ID and token. The dot keeps the name from ever being one run of

@@ -10,8 +10,11 @@ here only to check their forms.
 import os
 from pathlib import PurePosixPath
 
+import pytest
+
 from parishkit.sync.host import durable, paths
 from parishkit.sync.host.host import Disk, Host
+from parishkit.sync.host.supervise import Call
 
 from . import structure
 from .fakefs import FakeFilesystem, token
@@ -76,9 +79,11 @@ def test_durable_over_a_fake_host_uses_its_tokens_and_the_power_cut_model():
 
 def test_a_fake_host_reboots_into_fake_hosts():
     host = FakeHost(uid=7)
+    host.architecture = "aarch64"
     host.plant_dir("/srv")
     rebooted = host.reboots()
     assert {type(r) for r in rebooted} == {FakeHost}
+    assert {r.machine() for r in rebooted} == {"aarch64"}
     assert {r.euid() for r in rebooted} == {7}
 
 
@@ -103,6 +108,61 @@ def test_podmans_images_and_containers_outlast_a_reboot_none_running():
         assert after.podman.containers is not host.podman.containers
         assert after.programs[str(paths.PODMAN)] is after.podman
     assert host.podman.containers[left].running
+
+
+def call(host, program, *arguments):
+    """Run ``program`` with ``arguments`` on the fake host; return its
+    status and output."""
+    result = host.run(Call("x", (str(program), *arguments), 5, 1))
+    return result.ended.status, result.output
+
+
+def test_the_fake_getent_answers_by_name_or_number_and_2_for_no_entry():
+    host = FakeHost()
+    assert host.machine() == host.architecture == "x86_64"
+    host.getent.accounts["parishkit-sync"] = (10001, 10002)
+    host.getent.groups["staff"] = 50
+    entry = (0, b"parishkit-sync:x:10001:10002:::\n")
+    assert call(host, paths.GETENT, "passwd", "10001") == entry
+    assert call(host, paths.GETENT, "passwd", "parishkit-sync") == entry
+    assert call(host, paths.GETENT, "group", "50") == (0, b"staff:x:50:\n")
+    assert call(host, paths.GETENT, "group", "staff") == (0, b"staff:x:50:\n")
+    # A key of digits is a number only, as glibc's getent reads it.
+    host.getent.accounts["777"] = (5, 5)
+    assert call(host, paths.GETENT, "passwd", "5")[0] == 0
+    for database, key in (("passwd", "777"), ("passwd", "staff"), ("group", "9")):
+        assert call(host, paths.GETENT, database, key) == (2, b"")
+    listed = b"parishkit-sync:x:10001:10002:::\n777:x:5:5:::\n"
+    assert call(host, paths.GETENT, "passwd") == (0, listed)
+    assert call(host, paths.GETENT, "group") == (0, b"staff:x:50:\n")
+    for unmodelled in (("ahosts", "example.org"), ("hosts",), ("passwd", "a", "b")):
+        with pytest.raises(AssertionError, match="does not model"):
+            call(host, paths.GETENT, *unmodelled)
+
+
+def test_the_fake_systemctl_lists_jobs_one_a_line_and_nothing_for_none():
+    host = FakeHost()
+    listing = ("list-jobs", "--no-legend", "--no-pager")
+    assert call(host, paths.SYSTEMCTL, *listing) == (0, b"")
+    asked = []
+    host.systemctl.during = asked.append
+    host.systemctl.jobs = [
+        (12, "a.service", "start", "running"),
+        (7, "b.timer", "stop", "waiting"),
+    ]
+    listed = b"    12 a.service start running\n     7 b.timer stop waiting\n"
+    host.systemctl.finish_after = 2
+    assert call(host, paths.SYSTEMCTL, *listing) == (0, listed)
+    assert call(host, paths.SYSTEMCTL, *listing) == (0, listed)
+    assert asked == host.calls[1:]
+    assert call(host, paths.SYSTEMCTL, *listing) == (0, b"")
+    for unmodelled in (
+        ("list-jobs",),
+        ("list-jobs", "--no-legend"),
+        ("is-active", "x"),
+    ):
+        with pytest.raises(AssertionError, match="does not model"):
+            call(host, paths.SYSTEMCTL, *unmodelled)
 
 
 def test_the_wall_clock_does_not_go_back_across_a_reboot():

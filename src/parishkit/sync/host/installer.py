@@ -9,9 +9,9 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (tasks 7.1a and 7.1b; 7.1c adds preflight, the
-confirmation and the sweep before any change, and 7.2 to 7.6 the change
-itself):
+The run, in order (tasks 7.1a to 7.1c; 7.1d adds the ports and disk
+checks, 7.1e the DNS name, the confirmation and the sweep, all before
+any change, and 7.2 to 7.6 the change itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
    or ``-h``/``--help`` alone; each at most once, as ``--opt VALUE`` or
@@ -38,12 +38,26 @@ itself):
    file and fails unless it matches), rename it to the release's name
    and run it, each only if the one before succeeded (``checked_run``,
    ``untrusted``). When ``/root`` itself is what fails, no copy there
-   could run, so the refusal says to put that right first.
-3. The run's skeleton (``flow.Run``): the supervisor's handlers, the
+   could run, so the refusal says to put that right first. Nothing
+   comes between usage and this check: whatever ran before it would run
+   from a file not yet proved.
+3. The system (``preflight.supported``, B-17): Ubuntu 24.04 on x86_64
+   or aarch64, or the run refuses, naming what it found, before the
+   install log is opened: an unsupported host gets no log directory.
+4. The run's skeleton (``flow.Run``): the supervisor's handlers, the
    install log, then the locks (R-LCK-1 to 4): the intent lock, then the
    deployment lock, both exclusive (``locks.Locks.for_installer``),
    waiting a bounded time for a running host command.
-4. The host's state, under the locks (``Installer.read_state``):
+5. The installer's own directories (``preflight.trusted_paths``, B-18),
+   first under the locks: Sync's state and configuration directories,
+   the quadlet directory and the host command's, each walked from ``/``
+   as far as it exists. It comes before ``state.json`` or the record is
+   read, since what is read there decides the whole run. The state
+   directory is walked first: its refusal adds no ways out
+   (``Installer.note``), which would be read from the very directory
+   in question. R-REF-13 is of failures under the locks (before them
+   nothing is known of the hold), and this is its one exception there.
+6. The host's state, under the locks (``Installer.read_state``):
    ``state.json`` (R-REF-1) and the unfinished change's record
    (R-REF-3), read as the host command reads them. A missing
    ``state.json`` on a host that holds an installation is refused, never
@@ -58,10 +72,10 @@ itself):
    7.3's units or the volume, so an interrupted one always has its
    record and its hold, and that installer is run again. Not held, the
    marks count: that first install finished, and ``state.json`` is lost.
-5. The one-offs' first look (R-LCK-12, ``Installer.check_one_offs``):
+7. The one-offs' first look (R-LCK-12, ``Installer.check_one_offs``):
    while any exists the run refuses, naming each one's removal. Without
    Podman there is none, and nothing is run.
-6. The unfinished change and the release order
+8. The unfinished change and the release order
    (``Installer.check_change``). While a change is unfinished, only the
    run that finishes it goes on (``unfinished``, R-REF-4, B-8: its
    release is the record's ``to_release``, and a rollback whose backup
@@ -74,16 +88,30 @@ itself):
    once ``release.json`` is read: that is after the confirmation and
    apt, so its refusal says "nothing of the portal's was changed", not
    "nothing was changed" (R-REF-12).
-7. ``--rollback``'s backup (``rollback_file``, R-REF-6's checks, B-22):
+9. ``--rollback``'s backup (``rollback_file``, R-REF-6's checks, B-22):
    an absolute, plain path, its directory walked to from ``/``
    (``Durable.open_trusted``), the file opened there with no link
    followed, a regular file that starts with SQLite's header, root's
    and writable by neither its group nor others (the restore reads it
    by its path later); its size is kept for the disk check. The retry's
    kept copy is 7.6's.
-8. Then, for now, the end: until 7.1c adds the rest of the checks and
-   7.2 on the change, the run refuses there, saying nothing was changed
-   (``NOT_YET``).
+10. systemd (``preflight.systemd``: a host without ``systemctl`` is
+    refused) and its jobs (``preflight.wait_for_jobs``, R-PROC-20,
+    B-15): a job queued or running for Sync's units is waited for,
+    bounded, lookups included, then refused, naming it.
+11. The account (``preflight.account``, R-REF-14): uid and gid 10001
+    free, or ``parishkit-sync``'s, the account's primary gid included,
+    its group without members, and no other account or group the
+    host lists with either number, nor a range of subordinate IDs
+    (``preflight.subordinate``) with 10001 in it.
+12. Then, for now, the end: until 7.1d and 7.1e add the rest of the
+    checks and 7.2 on the change, the run refuses there, saying nothing
+    was changed (``NOT_YET``).
+
+The checks after the state's go from what only the host can put right
+to what the administrator answers: jobs, the account, then ports and
+disk (7.1d), and the DNS name last (7.1e), so that nothing is asked at
+the terminal of a host that would be refused anyway.
 
 Every refusal up to the confirmation comes before any change of the
 run's own, and says "nothing was changed" (R-REF-12); the install log
@@ -117,9 +145,9 @@ import re
 import shlex
 import sys
 
-from . import backup, durable, flow, locks, oneoff, output, paths, state
+from . import backup, durable, flow, locks, oneoff, output, paths, preflight, state
 from .host import Host, report_stream, standard_descriptors
-from .supervise import Supervisor
+from .supervise import Supervisor, Unfinished, Unwatched
 from .syscalls import HELD as FIRST_LOCK
 from .syscalls import REPORT, Syscalls
 
@@ -147,11 +175,18 @@ HOST = re.compile(
 # holder has the deployment lock shared at 3, which this refuses (B-4).
 INHERITED = ((FIRST_LOCK, paths.DEPLOYMENT_LOCK, True),)
 
-# Where the run ends until later tasks give it the rest (7.1c, then the
-# change, 7.2 to 7.6).
+# Where the run ends until later tasks give it the rest (7.1d and 7.1e,
+# then the change, 7.2 to 7.6).
 NOT_YET = (
     "This installer ends here: the rest of its checks of the host and the "
     "change itself are not written yet (#2225). Nothing was changed."
+)
+# What is added when a lookup could not be stopped (R-PROC-19) or
+# watched while the run had only looked (R-REF-12): true of the
+# installer, and of that program, which is one of its lookups.
+ONLY_LOOKED = (
+    "Nothing was changed: the installer had only looked at this host, and "
+    "the lookup this run ended on only looks too."
 )
 
 # A release's page, this and then its tag (``state.TAG`` and its version),
@@ -364,8 +399,14 @@ def run(arguments, host, supervisor, zipapp, release, terminal=None, errors=None
         return USAGE_STATUS
     try:
         path = trusted_zipapp(host.durable(), zipapp)
+        # After the trust check and nothing before it (B-1); before the
+        # log, which an unsupported host is not given (B-17).
+        preflight.supported(host.durable(), host.machine())
     except durable.Untrusted as refusal:
         out.say(untrusted(refusal, release))
+        return 1
+    except preflight.Refused as refusal:
+        out.say(str(refusal))
         return 1
     installer = Installer(host, supervisor, launcher(path), terminal, errors)
     return installer.perform(options, release)
@@ -927,25 +968,41 @@ class Installer(flow.Run):
     """One installer's run (``flow.Run``): the locks it holds, the
     release it installs, and what its checks found."""
 
-    REFUSALS = (Refusal, *flow.Run.REFUSALS)
+    REFUSALS = (Refusal, preflight.Refused, *flow.Run.REFUSALS)
 
     # The release this run installs (``sync-vX.Y.Z``), once ``go`` has
     # it, and ``--rollback``'s backup once checked: its path and size.
     target = rollback_backup = None
+    # Whether the state directory has passed its check
+    # (``preflight.trusted_paths``): until then nothing in it is read.
+    proved = False
+    # Whether the run has only looked so far, as every step up to the
+    # confirmation does: the first step that changes anything (7.1e's
+    # sweep on) clears it, and ``note`` no longer says nothing changed.
+    looking = True
 
     def go(self, options, version):
-        """Take the locks and check the host (the module's steps 3 to 7),
-        then (for now) end, nothing changed; later tasks add the rest of
-        the checks and the change before that end."""
+        """Take the locks and check the host (the module's steps 4 to
+        11), then (for now) end, nothing changed; later tasks add the
+        rest of the checks and the change before that end."""
         self.target = f"{state.TAG}{version}"
         self.step = "taking the locks"
         self.held = self.locks.for_installer()
+        self.step = "checking the installer's own directories"
+        preflight.trusted_paths(self.store, paths.STATE_DIR)
+        self.proved = True
+        # The rest: the state directory, the first, has just passed.
+        preflight.trusted_paths(self.store, *paths.OWN_DIRS[1:])
         self.step = "reading the host's state"
         installed, record = self.read_state()
         self.check_one_offs()
         self.step = "checking the release against the host's"
         given = options.get("rollback")
         self.rollback_backup = self.check_change(installed, record, given)
+        preflight.systemd(self.store)
+        preflight.wait_for_jobs(self.plain_run, self.supervisor, self.say)
+        preflight.account(self.plain_run)
+        preflight.subordinate(self.store)
         raise Refusal(NOT_YET)
 
     def note(self, ending):
@@ -955,10 +1012,20 @@ class Installer(flow.Run):
         a ``state.OwnWays``: a refusal of ``state.json`` or the record
         itself, lost or damaged, names its own ways, and the note would
         be built from the very file that is refused. Any other
-        ``state.Refused`` (a directory at the hold's name) gets it."""
-        if not self.held or isinstance(ending, state.OwnWays):
-            return ""
-        return ways_out(self.store, self.target)
+        ``state.Refused`` (a directory at the hold's name) gets it. Nor
+        before the state directory is proved one only root can change
+        (``proved``, B-18): the hold and the record would be read from a
+        directory another account may have written.
+
+        Before them, for a lookup that would not die or could not be
+        watched (``Unfinished``, ``Unwatched``): the supervisor says
+        only that, so this adds that nothing was changed, while that is
+        so (``looking``, R-REF-12)."""
+        unended = isinstance(ending, (Unfinished, Unwatched))
+        only = ONLY_LOOKED if unended and self.looking else ""
+        if not self.proved or isinstance(ending, state.OwnWays):
+            return only
+        return f"{only} {ways_out(self.store, self.target)}".strip()
 
     def podman(self):
         """Whether Podman is installed: anything at its path. Without it

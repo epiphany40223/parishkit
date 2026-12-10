@@ -100,7 +100,8 @@ NEVER_FIRST = (paths.SNAPSHOT,)
 # The units' pattern (R-OTH-13), defined here once: the name of every
 # unit a release of Sync installs in the quadlet directory, so one an
 # older or newer release shipped is still Sync's (B-7).
-UNIT = re.compile(r"parishkit-sync[a-z0-9-]*\.(?:container|volume|network)")
+UNIT_PREFIX = "parishkit-sync"
+UNIT = re.compile(UNIT_PREFIX + r"[a-z0-9-]*\.(?:container|volume|network)")
 NOT_FIRST = (paths.CHANGING, paths.PENDING)
 
 
