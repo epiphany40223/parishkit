@@ -2386,7 +2386,9 @@
     }
     target.focus({preventScroll: true});
     // Focus without scrolling kept the reader's place; if the control itself
-    // is just outside the viewport, bring it (and nothing more) into view.
+    // is just outside the viewport, bring it into view, with no more than
+    // its own scroll margin (a review card's decision brings its card's
+    // first line, #2945).
     target.scrollIntoView({block: "nearest"});
     // A form marked data-in-place-spoken (Load ParishSoft data's button,
     // #1404 PR 5) says nothing on success: the region it changes reads out
@@ -10451,4 +10453,53 @@
   document.fonts?.ready.then(() => measure(document));
   document.addEventListener("parishkit:swap", (event) => measure(event.target));
   window.addEventListener("resize", again);
+})();
+
+// A review card's decision brings its row's first line into view with it
+// (#2945, UI-A-005). Focus scrolling (Tab, Shift+Tab, the in-place redraw's
+// scrollIntoView) stops a decision just below the shell's sticky top bar,
+// which would leave the row's name and selection box, saying which row it
+// acts on, hidden under the bar. Each decision's scroll-margin-top is set
+// here to its distance below its row's top (and a small gap), measured, as
+// the Member cell's height (a Ministry request's contact lines), the
+// decision's line and the text size all change it; stewardship-review.css
+// gives a fixed margin for the moment before this runs. Measured for each
+// table when it changes size (a ResizeObserver: fonts, text size, window
+// width, an opened disclosure) and at once when an in-place answer swaps
+// rows in (parishkit:swap), before the redraw's focus scrolls. A scroll
+// margin moves nothing, so the observer never loops.
+(() => {
+  const GAP = 4;
+  // All reads, then all writes, so the browser lays the page out once.
+  const measure = (tables) => {
+    const leads = [];
+    tables.forEach((table) => table.querySelectorAll(".decision-buttons > *").forEach((button) => {
+      const row = button.closest("tr")?.getBoundingClientRect();
+      // A hidden table (a closed disclosure's) keeps the margin it had.
+      if (row?.height) leads.push([button, button.getBoundingClientRect().top - row.top + GAP]);
+    }));
+    leads.forEach(([button, lead]) => { button.style.scrollMarginTop = `${Math.max(0, Math.round(lead))}px`; });
+  };
+  // Resizes are taken once a frame, outside the observer's own callback.
+  const queued = new Set();
+  const observer = new ResizeObserver((entries) => {
+    // A table an in-place answer replaced is let go.
+    entries.filter((entry) => !entry.target.isConnected).forEach((entry) => observer.unobserve(entry.target));
+    const live = entries.filter((entry) => entry.target.isConnected);
+    if (live.length && !queued.size) requestAnimationFrame(() => { measure([...queued]); queued.clear(); });
+    live.forEach((entry) => queued.add(entry.target));
+  });
+  // Watch (and measure now) the review tables in or around root.
+  const watch = (root) => {
+    const around = root.closest?.(".review-table");
+    const tables = around ? [around] : [...(root.querySelectorAll?.(".review-table") || [])];
+    tables.forEach((table) => observer.observe(table));
+    measure(tables);
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => watch(document));
+  } else {
+    watch(document);
+  }
+  document.addEventListener("parishkit:swap", (event) => watch(event.target));
 })();
