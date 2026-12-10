@@ -814,6 +814,13 @@ has no bar, keeps the padding too: it costs nothing there.
 - The closed drawer is out of view and out of the tab order. Under the
   reduced-motion preference it does not slide ([UI-A-007](#accessibility)).
 
+At any width, a control that sits below its row's first line, as a review
+card's decisions sit under its name and selection box, keeps a scroll
+margin that covers that line. Reached by Tab or scrolled into view by a
+script, it keeps the row's first line in view with it, below the top bar
+where there is one, so the reader still sees which row it acts on
+([UI-A-005](#accessibility)).
+
 **Collapsible groups** ([UI-R-008](#pages-and-navigation)) are an opt-in
 part of the shell: `nav-groups.css` and `nav-groups.js` in the same shared
 app. They are files of their own, so a product links them only when it
