@@ -1285,7 +1285,15 @@ def test_sync_browser_runs_every_shard_of_every_engine():
 
 @pytest.mark.parametrize(
     ("status", "elapsed", "stopped"),
-    [(0, 0, False), (1, 5, False), (124, 660, True), (137, 690, True), (0, 661, False)],
+    [
+        (0, 0, False),
+        (1, 5, False),
+        (124, 660, True),
+        (124, 659, True),
+        (137, 690, True),
+        (0, 661, False),
+        (1, 700, False),
+    ],
 )
 def test_a_sync_browser_run_past_its_limit_says_so(tmp_path, status, elapsed, stopped):
     """The step fails as pytest did; a run its limit ended says what was
@@ -1307,6 +1315,10 @@ def test_a_sync_browser_run_past_its_limit_says_so(tmp_path, status, elapsed, st
         check=False,
     )
     assert result.returncode == status, result.stderr
+    # Told by timeout's statuses, never by elapsed time, which $SECONDS
+    # rounds down (#2929).
+    assert '[ "$status" -eq 124 ] || [ "$status" -eq 137 ]' in step["run"]
+    assert '-ge "$LIMIT"' not in step["run"]
     message = re.search(
         r"^::error::Sync browser tests stopped: limit 660s, elapsed (\d+)s "
         rf"\(status {status}\)$",
