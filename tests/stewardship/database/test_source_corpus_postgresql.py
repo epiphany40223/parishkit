@@ -17,8 +17,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 from parishkit.stewardship.source.version_models import ENTITY_MODELS
 
-from ..test_source_corpus import TODAY, source
-from ..test_source_giving import contribution, pledge, window
+from ..source_samples import TODAY, contribution, pledge, source, window
 from .source_builders import running_source_task
 
 pytestmark = pytest.mark.django_db(transaction=True)

@@ -4,7 +4,6 @@ from datetime import date
 
 import pytest
 
-from parishkit.parishsoft import ParishSoftData
 from parishkit.stewardship.source.canonical import (
     InvalidSourcePayload,
     SourceReferenceSkew,
@@ -12,76 +11,7 @@ from parishkit.stewardship.source.canonical import (
 )
 from parishkit.stewardship.source.corpus import normalize_core
 
-TODAY = date(2026, 9, 11)
-
-
-def source():
-    """Build the shared loader's plain collections without needing its derived links."""
-    return ParishSoftData(
-        organization_id=5,
-        families={
-            1: {
-                "familyDUID": 1,
-                "familyID": 11,
-                "registeredOrganizationID": 5,
-                "famGroupID": 7,
-                "lastName": " Example ",
-                "firstName": "Household",
-                "primaryAddress1": "1 Example Street",
-                "primaryCity": "Town",
-                "primaryState": "KY",
-                "primaryPostalCode": "40000",
-                "primaryPublishAddress": True,
-                "eMailAddress": "family@example.org",
-            },
-            2: {"familyDUID": 2, "registeredOrganizationID": 5, "lastName": "Empty"},
-        },
-        members={
-            3: {
-                "memberDUID": 3,
-                "familyDUID": 1,
-                "firstName": "Member",
-                "lastName": "Example",
-                "memberType": "Head",
-                "memberStatus": "Active",
-                "emailAddress": " VALID@EXAMPLE.ORG ; not-an-address ",
-                "homePhone": " 202-555-0123 ",
-                "family_PublishEMail": False,
-                "family_PublishPhone": True,
-                "birthdate": date(1960, 1, 1),
-            },
-        },
-        family_groups={7: "Active"},
-        family_workgroups={},
-        family_workgroup_memberships={},
-        member_workgroups={},
-        member_workgroup_memberships={},
-        member_contactinfos={3: {"memberDUID": 3, "middleName": "Middle"}},
-        ministry_types={4: {"id": 4, "name": "Choir"}},
-        ministry_type_memberships={
-            4: {
-                "membership": [
-                    {
-                        "memberId": 3,
-                        "ministryRoleId": 2,
-                        "ministryRoleName": "Chairperson",
-                        "startDate": "2026-01-01",
-                        "endDate": None,
-                    },
-                ]
-            }
-        },
-        funds={
-            9: {
-                "fundId": 9,
-                "name": "Offertory",
-                "active": True,
-                "fundStartDate": "2026-01-01T00:00:00",
-            }
-        },
-        pledges={},
-        contributions={},
-    )
+from .source_samples import TODAY, source
 
 
 def test_corpus_has_separate_canonical_contacts_addresses_and_all_collections():

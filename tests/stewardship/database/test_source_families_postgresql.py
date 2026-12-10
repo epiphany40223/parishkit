@@ -35,7 +35,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 from parishkit.stewardship.storage import StorageInvariantError
 
-from ..test_source_corpus import TODAY, source
+from ..source_samples import TODAY, source
 from .campaign_builders import draft_campaign
 from .credential_builders import keys
 from .source_builders import running_source_task

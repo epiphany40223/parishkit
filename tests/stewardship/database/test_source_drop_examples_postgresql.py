@@ -41,7 +41,7 @@ from parishkit.stewardship.source.loading import (
 )
 from parishkit.stewardship.source.snapshot_names import snapshot_family_names
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .test_background_grants_postgresql import task_login
 from .test_source_attempts_postgresql import setup
 from .test_source_drop_acceptance_postgresql import (

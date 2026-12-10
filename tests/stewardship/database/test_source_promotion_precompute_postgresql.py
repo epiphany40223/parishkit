@@ -41,7 +41,7 @@ from parishkit.stewardship.source.snapshots import (
     reconstruct_snapshot,
 )
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .source_builders import running_source_task
 from .test_source_families_postgresql import (  # noqa: F401
     prepare,

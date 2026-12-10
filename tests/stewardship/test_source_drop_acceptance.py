@@ -23,8 +23,8 @@ from parishkit.stewardship.source.loading import (
 )
 from parishkit.stewardship.source.windows import RefreshWindow
 
-from .test_source_corpus import TODAY
-from .test_source_loading import client_factory, counts, provider_pages
+from .source_samples import TODAY, provider_pages
+from .test_source_loading import client_factory, counts
 
 
 def check(measure, before, after, failed):

@@ -300,8 +300,8 @@ def test_email_source_baseline_matches_a_saved_unchanged_form(raw):
     from parishkit.stewardship.responses.publication import decode_member_value
     from parishkit.stewardship.source.corpus import normalize_core
 
-    from .test_source_corpus import TODAY as SOURCE_TODAY
-    from .test_source_corpus import source
+    from .source_samples import TODAY as SOURCE_TODAY
+    from .source_samples import source
 
     data = source()
     data.members[3]["emailAddress"] = raw

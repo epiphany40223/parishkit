@@ -12,7 +12,7 @@ from parishkit.stewardship.accounts.request_models import ConfigurationChangeReq
 from parishkit.stewardship.deployment import ServiceRole
 
 from ..policy_factory import address
-from ..test_source_corpus import source
+from ..source_samples import source
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .test_background_grants_postgresql import task_login

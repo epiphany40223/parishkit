@@ -723,6 +723,30 @@ def test_real_suite_import_graph_traces_shared_test_helpers():
     assert f"{DB}/test_boundary_grants_postgresql.py" in importers
 
 
+def test_real_source_test_modules_stay_out_of_shared_test_code():
+    """Shared database code reaches source_samples.py, not test_source_*.py.
+
+    Database tests borrow the source sample builders from
+    ``tests/stewardship/source_samples.py`` (#2979), so the refined rules
+    no longer run the whole group for an edit to the source test modules,
+    while an edit to the helper itself still does.
+    """
+    graph = qs.import_graph(ROOT)
+
+    def reach(path):
+        """Every test-tree module importing ``path`` in the checkout."""
+        return qs.importers_of(path, graph)
+
+    for name in ("corpus", "giving", "loading"):
+        selection, why = qs.select(
+            [f"tests/stewardship/test_source_{name}.py"], MAP, reach=reach
+        )
+        assert selection is not None, why
+    helper = "tests/stewardship/source_samples.py"
+    selection, why = qs.select([helper], MAP, reach=reach)
+    assert selection is None and "is imported by shared test code" in why
+
+
 BODY_ONLY = "def f(x):\n    return x + 1\n"
 
 

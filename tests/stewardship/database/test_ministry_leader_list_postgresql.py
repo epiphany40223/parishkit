@@ -29,7 +29,7 @@ from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .auth_builders import signed_in
 from .automation_builders import as_staff
 from .leader_builders import grant_role, leader

@@ -33,7 +33,7 @@ from parishkit.stewardship.campaigns.models import (
     CampaignConfigurationAbort,
 )
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .admin_cli_helpers.settings import shares_draft
 from .automation_builders import paired
 from .test_admin_generic_postgresql import form, runner
