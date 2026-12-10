@@ -139,16 +139,20 @@ def test_admin_page_in_dark_has_no_contrast_violation(
 
 @pytest.mark.parametrize("path", PREVIEWS)
 def test_email_sample_preview_stays_a_light_card(page, component_origin, path):
-    """An email preview shows the email as sent: light paper and ink."""
+    """An email preview shows the email as sent: the light surface and
+    text. Preview and test email is on the converted base (#2773), so its
+    sample takes the family's light values."""
     dark_page(page, component_origin, path)
     cards = page.locator(".light-card")
     assert cards.count() > 0
     for card in cards.all():
         visible(card)
         assert card.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
-            COLORS["paper"]
+            FAMILY_COLORS["light"]["surface"]
         )
-        assert card.evaluate("el => getComputedStyle(el).color") == rgb(COLORS["ink"])
+        assert card.evaluate("el => getComputedStyle(el).color") == rgb(
+            FAMILY_COLORS["light"]["text"]
+        )
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

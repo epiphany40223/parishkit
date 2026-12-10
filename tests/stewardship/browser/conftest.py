@@ -117,6 +117,7 @@ from .chart_components import components as chart_components
 from .comparison_components import components as comparison_components
 from .content_catalog_components import POSTS as CONTENT_CATALOG_POSTS
 from .content_catalog_components import components as content_catalog_components
+from .content_page_components import components as content_page_components
 from .content_review_components import POSTS as CONTENT_REVIEW_POSTS
 from .content_review_components import components as content_review_components
 from .data_to_fix_components import components as data_to_fix_components
@@ -2269,6 +2270,7 @@ def component_responses():
     responses.update(schedule_list_components(context, admin))
     responses.update(content_catalog_components(context, admin))
     responses.update(content_review_components(context, admin))
+    responses.update(content_page_components(context, admin))
     responses.update(in_place_components(context, admin))
     responses.update(live_status_components(context, admin))
     responses.update(

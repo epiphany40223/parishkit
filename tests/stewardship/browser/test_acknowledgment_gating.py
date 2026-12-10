@@ -9,14 +9,28 @@ pytestmark = pytest.mark.parametrize(
 FINISH = "Check readiness and finish setup"
 
 
+# How an unavailable button looks: the classic page mutes it; the converted
+# Preview and test email (#2773) draws the family's unavailable look, its
+# fill at full opacity with the not-allowed pointer.
+MUTED = "node => getComputedStyle(node).opacity"
+UNAVAILABLE = "node => [getComputedStyle(node).opacity, getComputedStyle(node).cursor]"
+
+
 @pytest.mark.parametrize(
-    "path,button",
+    "path,button,look,expected",
     [
-        ("/setup-confirmation", FINISH),
-        ("/campaign-mail-unknown", "Send this test email"),
+        ("/setup-confirmation", FINISH, MUTED, "0.55"),
+        (
+            "/campaign-mail-unknown",
+            "Send this test email",
+            UNAVAILABLE,
+            ["1", "not-allowed"],
+        ),
     ],
 )
-def test_submit_waits_for_the_acknowledgment(page, component_origin, path, button):
+def test_submit_waits_for_the_acknowledgment(
+    page, component_origin, path, button, look, expected
+):
     """Muted and disabled until checked; unchecking disables it again."""
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
@@ -24,7 +38,7 @@ def test_submit_waits_for_the_acknowledgment(page, component_origin, path, butto
     submit = page.get_by_role("button", name=button)
     checkbox = page.locator("input[data-acknowledgment]")
     assert submit.is_disabled()
-    assert submit.evaluate("node => getComputedStyle(node).opacity") == "0.55"
+    assert submit.evaluate(look) == expected
     checkbox.check()
     assert submit.is_enabled()
     checkbox.uncheck()

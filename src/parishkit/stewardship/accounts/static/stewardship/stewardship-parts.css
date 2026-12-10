@@ -586,13 +586,42 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
    refusal in view while a long review scrolls in its body; it stops short
    of the height limit by a refusal's room, which it grows into once a
    refusal shows (#1482), and a recorded change's Apply keeps its space,
-   so Cancel never moves. Held to .schedule-page, so the review dialogs on
-   pages already approved in the family look (Campaign settings, Create
-   the campaign, Mail's Deliveries) keep the shared dialog above. */
-.schedule-page dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
-.schedule-page dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
-.schedule-page dialog.review-dialog[open] { display: flex; flex-direction: column; }
-.schedule-page .review-dialog > * { flex: none; }
-.schedule-page .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
-.schedule-page .review-dialog .dialog-body > :first-child { margin-top: 0; }
-.schedule-page .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
+   so Cancel never moves. Held to the schedule pages' and the Pages and
+   emails pages' wrappers (#2773), so the review dialogs on pages already
+   approved in the family look (Campaign settings, Create the campaign,
+   Mail's Deliveries) keep the shared dialog above. */
+:is(.schedule-page, .content-page) dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
+:is(.schedule-page, .content-page) dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
+:is(.schedule-page, .content-page) dialog.review-dialog[open] { display: flex; flex-direction: column; }
+:is(.schedule-page, .content-page) .review-dialog > * { flex: none; }
+:is(.schedule-page, .content-page) .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
+:is(.schedule-page, .content-page) .review-dialog .dialog-body > :first-child { margin-top: 0; }
+:is(.schedule-page, .content-page) .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
+
+/* ---- More shared partials, first drawn by the Pages and emails pages (#2773) */
+
+/* The HTML content editor (components/html-content-editor.html), which the
+   Report email editor draws too: its heading, the formatting tools as the
+   family's small buttons, and the editable pane as a text box the
+   section's width, a reader's edit shown in place. */
+[data-visual-content] > :is(h2, h3) { margin: 0 0 var(--s2); font-size: var(--text-md); font-weight: 600; }
+[data-content-toolbar] { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s2); }
+[data-content-toolbar] .btn { min-height: var(--control-h-sm); padding-inline: var(--s3); font-size: var(--text-sm); }
+.panel.content-editor { min-height: 12rem; padding: var(--s3); border-color: var(--border-control); border-radius: var(--radius); overflow-wrap: anywhere; }
+.panel.content-editor:hover { border-color: var(--text-muted); }
+.panel.content-editor:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+.panel.content-editor[aria-invalid="true"] { border-color: var(--danger); }
+.panel.content-editor[aria-disabled="true"] { background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+/* While the pane waits for the server's sanitized copy it fades in place. */
+[data-visual-content][aria-busy="true"] .content-editor { opacity: .55; }
+[data-visual-content] > :is(.help, .notice) { margin: var(--s2) 0 0; }
+/* The HTML source, folded under the pane while the visual editor is used. */
+details[data-html-source] > summary { min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
+/* An email sample's plain-text version (content-sample.html), under the
+   sample: its words wrap, so a long line never widens a phone's page. The
+   schedule pages' review draws the partial too (schedule-review.html), so
+   these rules reach it there. */
+.content-sample + details { margin: var(--s2) 0 0; }
+.content-sample + details > summary { min-height: 1.5rem; font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+.content-sample + details > pre { margin: var(--s2) 0 0; padding: var(--s3); border-radius: var(--radius); background: var(--surface-subtle); font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
