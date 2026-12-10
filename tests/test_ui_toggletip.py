@@ -231,21 +231,31 @@ def test_a_tip_in_the_wrong_place_is_named():
     assert any("describes its own" in p for p in contract_problems(inside))
 
 
-# The Stewardship files that use it: the Family form (#2648).
-ADOPTED = {"family.html", "family-v1.js", "stewardship-family-form.css"}
-
-
-def test_stewardship_loads_it_only_where_adopted():
-    """Its pages keep their own toggletip until they adopt this one."""
+def test_stewardship_loads_it_and_keeps_no_copy_of_its_own():
+    """Stewardship's pages run this toggletip (#2728): both Admin bases and
+    the Family form (#2648) load the script, and none of its own scripts
+    handles a tip or names the old copy's classes, which would be a second
+    implementation to keep in step."""
     root = Path(stewardship.__file__).parent
+    templates = root / "accounts/templates/stewardship"
+    for base in ("admin-base.html", "admin-page.html", "family.html"):
+        text = (templates / base).read_text(encoding="utf-8")
+        assert "{% static 'parishkit/toggletip.js' %}\" defer>" in text, base
+    scripts = sorted((root / "accounts/static/stewardship").glob("*.js"))
+    assert len(scripts) > 20
     files = [
         path
         for path in sorted(root.rglob("*"))
-        if path.suffix in (".html", ".css", ".js", ".py")
-        and path.is_file()
-        and path.name not in ADOPTED
+        if path.suffix in (".html", ".css", ".js", ".py") and path.is_file()
     ]
     assert len(files) > 500
-    for name in ("parishkit/toggletip", "toggletip.css", "data-tip-toggle", "tip-note"):
+    for name in ("toggletip-button", "toggletip-bubble", "toggletip-open"):
         stale = [p.name for p in files if name in p.read_text(encoding="utf-8")]
         assert stale == [], name
+    for script in scripts:
+        text = script.read_text(encoding="utf-8")
+        assert "StewardshipToggletip" not in text, script.name
+        # Only the shared script listens for a tip's button.
+        assert not re.search(r"closest\??\.?\(\s*['\"]\[data-tip-toggle", text), (
+            script.name
+        )

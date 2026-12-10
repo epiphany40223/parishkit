@@ -43,8 +43,8 @@ DARK_BRIDGED = DARK_COLORS | block(BLOCKS["dark"])
 # System health dashboard, System logs (a shared table) and the Response
 # charts (test_chart_scheme.py checks every chart page's drawing); the
 # converted Reports pages, whose shared partials stewardship-reports.css
-# draws (#2759); then an email sample preview (Preview and test email's
-# reviewed sample).
+# draws (#2759, #2760); then an email sample preview (Preview and test
+# email's reviewed sample).
 ADMIN_PAGES = (
     "/home",
     "/campaign-settings",
@@ -55,6 +55,8 @@ ADMIN_PAGES = (
     "/charts",
     "/response-dashboard",
     COMPARISON,
+    "/financial-report",
+    "/family-directory",
 )
 PREVIEWS = ("/campaign-mail",)
 

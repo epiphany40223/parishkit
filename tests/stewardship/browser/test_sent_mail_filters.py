@@ -41,17 +41,15 @@ CHOICES_ABOVE_THE_BAR = """() => {
         && pills.every(box => box.bottom <= bar.top);
 }"""
 
-# The mode choices share the heading's line, after its About summary.
-CHOICES_BESIDE_THE_HEADING = """() => {
-    const heading = document.querySelector('h1').getBoundingClientRect();
+# The mode choices head the filter panel, under the About summary and
+# inside the panel with the bar (#2770).
+CHOICES_HEAD_THE_PANEL = """() => {
     const about = document.querySelector('details[data-about-page] > summary')
         .getBoundingClientRect();
-    return [...document.querySelectorAll('#delivery-mode button')].every(node => {
-        const box = node.getBoundingClientRect();
-        const middle = (box.top + box.bottom) / 2;
-        return middle > heading.top && middle < heading.bottom
-            && box.left >= about.right;
-    });
+    const panel = document.querySelector('.mail-filter-panel');
+    return [...document.querySelectorAll('#delivery-mode button')].every(node =>
+        node.getBoundingClientRect().top >= about.bottom
+        && panel.contains(node));
 }"""
 
 
@@ -138,11 +136,10 @@ def test_the_bar_fits_one_row_and_wraps_on_a_phone(page, component_origin):
             })"""
     )
     assert all(inner >= text + 28 for inner, text in room), room
-    # Production / Testing sits at the end of the heading's line, above the
-    # bar: beside the five filters and Apply it would not fit this row, and
-    # a line of its own would push the first rows off a laptop screen.
+    # Production / Testing heads the filter panel, above the bar: beside the
+    # five filters and Apply it would not fit this row (#227, #2770).
     assert page.evaluate(CHOICES_ABOVE_THE_BAR)
-    assert page.evaluate(CHOICES_BESIDE_THE_HEADING)
+    assert page.evaluate(CHOICES_HEAD_THE_PANEL)
     page.set_viewport_size({"width": 390, "height": 800})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.evaluate(
@@ -150,9 +147,9 @@ def test_the_bar_fits_one_row_and_wraps_on_a_phone(page, component_origin):
             '#table-filters > *, #delivery-mode button')]
             .every(node => node.getBoundingClientRect().right <= innerWidth)"""
     )
-    # On a phone it takes its own line under the heading.
+    # On a phone too.
     assert page.evaluate(CHOICES_ABOVE_THE_BAR)
-    assert not page.evaluate(CHOICES_BESIDE_THE_HEADING)
+    assert page.evaluate(CHOICES_HEAD_THE_PANEL)
     assert page.evaluate(
         """() => document.querySelector('#delivery-mode button')
             .getBoundingClientRect().top
@@ -169,7 +166,7 @@ def test_the_zone_is_named_in_a_toggletip_on_from(page, component_origin):
 
     open_list(page, component_origin)
     bubble = page.locator("#delivery-zone-help")
-    button = page.locator("#delivery-start-label + .toggletip .toggletip-button")
+    button = page.locator("#delivery-start-label + .toggletip .tip-toggle")
     visible(button)
     expect(bubble).to_be_hidden()
     assert (

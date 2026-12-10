@@ -20,7 +20,9 @@ Until a page is on a new base its own content keeps its look, so only the
 bases may name the family layer, the new sheets and the bridge. Both Admin
 bases stand in the family's shared shell (#2627): the converted one links
 the family's sheets, and the classic one (#2662) loads them through the
-bridge, round a classic body. Both keep the shell's markup contract.
+bridge, round a classic body. Both keep the shell's markup contract. Both
+run the family's shared toggletip script (#2728); only the converted one
+links its sheet, so a classic page's tips keep Stewardship's look.
 """
 
 import importlib.util
@@ -81,8 +83,15 @@ CONVERTED_GROUPS = {
         "review-wizard-start.html",
         "review-wizard-page.html",
     ),
-    # A3: the review worklists (#2767, #2768).
-    "worklists": (),
+    # A3: the review worklists (#2767, #2768): Ministry requests, a Ministry
+    # leader's Review in bulk (A3a); Staff's other four (A3b).
+    "worklists": (
+        "ministry-requests.html",
+        "census-changes.html",
+        "pledges-to-enter.html",
+        "information.html",
+        "limitations-report.html",
+    ),
     # A4: Home (#2757).
     "home": ("home.html",),
     # A5: the Reports pages (#2759, #2760).
@@ -91,11 +100,30 @@ CONVERTED_GROUPS = {
         "report-empty.html",
         "campaign-comparison.html",
         "campaign-comparison-error.html",
+        "financial-report.html",
+        "financial-report-error.html",
+        "directory.html",
+        "directory-error.html",
     ),
     # A5m: the Mail pages (#2766, #2770).
-    "mail": (),
-    # A5c: the Campaign setup pages (#2776).
-    "campaign": (),
+    "mail": (
+        "delivery-control.html",
+        "mail-queue.html",
+        "family-email-sends.html",
+        "family-portal-maintenance.html",
+        "presence.html",
+        "deliveries.html",
+        "delivery.html",
+        "delivery-refusals.html",
+        "delivery-refusal.html",
+        "held-emails.html",
+    ),
+    # A5c: the Campaign setup pages; part 1, Campaign settings and Create
+    # the campaign (#2776).
+    "campaign": (
+        "campaign-settings.html",
+        "campaign-create.html",
+    ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
         "help-centre.html",
@@ -121,7 +149,13 @@ CONVERTED_PARTS_GROUPS = {
         "campaign-comparison-bands.html",
     },
     # A5m.
-    "mail": set(),
+    "mail": {
+        "family-send-progress.html",
+        "mail-queue-stop.html",
+        "mail-queue-rest.html",
+        "mail-queue-status.html",
+        "delivery-answer.html",
+    },
     # A5c.
     "campaign": set(),
     # H2.
@@ -306,6 +340,10 @@ def test_a_classic_page_loads_the_bridge_then_its_classic_sheets():
         "/static/stewardship/admin-gate-v1.js",
     ]
     assert ("/static/parishkit/shell.js", " defer") in scripts
+    # The shared toggletip's script (#2728), as ui-v1.js no longer has one;
+    # its sheet stays out, so ui-v1.css draws a classic page's tips.
+    assert ("/static/parishkit/toggletip.js", " defer") in scripts
+    assert "toggletip.css" not in html
     assert html.index("admin-gate-v1.js") < html.index("classic-bridge.css")
     assert '<html lang="en" class="admin-document js-required">' in html
     # The page's own content stands in the one classic body, in main.
@@ -344,6 +382,7 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/parishkit/fallback-light.css",
         "/static/parishkit/shell.css",
         "/static/parishkit/nav-groups.css",
+        "/static/parishkit/toggletip.css",
         "/static/stewardship/stewardship-accent.css",
         "/static/stewardship/stewardship-admin.css",
         "/static/stewardship/stewardship-parts.css",
@@ -354,6 +393,8 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/stewardship/admin-gate-v1.js",
     ]
     assert ("/static/parishkit/shell.js", " defer") in scripts
+    # The shared toggletip (#2728), as ui-v1.js no longer has one.
+    assert ("/static/parishkit/toggletip.js", " defer") in scripts
     assert html.index("admin-gate-v1.js") < html.index("parishkit.css")
     assert html.count("<script") == len(scripts)
     assert "<style" not in html and not re.search(r"\s(style|on\w+)=", html)
@@ -470,3 +511,23 @@ def test_a_converted_page_keeps_its_breadcrumbs_as_the_familys():
     assert html.index('class="breadcrumb"') < html.index("<h1>Test page</h1>")
     html = engines["django"].from_string(CLASSIC_PAGE).render({"admin_chrome": chrome})
     assert '<nav class="breadcrumbs" aria-label="Breadcrumb">' in html
+
+
+def test_the_converted_base_draws_the_campaign_setup_stepper():
+    """A converted Campaign setup step keeps its stepper (#2776): the base
+    includes the stepper under the breadcrumbs and its action row after the
+    content, as the classic base does, and links the stepper's family sheet
+    only while the stepper shows."""
+    base = source("admin-page.html")
+    crumbs = base.index("stewardship/admin-breadcrumbs.html")
+    stepper = base.index("stewardship/campaign-stepper.html")
+    content = base.index("{% block content %}")
+    actions = base.index("stewardship/campaign-step-actions.html")
+    assert crumbs < stepper < base.index('<div class="page-header') < content < actions
+    assert (
+        '{% if admin_chrome.campaign_wizard %}<link rel="stylesheet" '
+        "href=\"{% static 'stewardship/stewardship-stepper.css' %}\">{% endif %}"
+    ) in base
+    classic = source("admin-base.html")
+    assert "stewardship/campaign-stepper.html" in classic
+    assert "stewardship/campaign-step-actions.html" in classic

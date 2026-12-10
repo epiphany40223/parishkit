@@ -14,12 +14,12 @@ changes there afterwards. Ministry leaders know this page as Review in bulk.
 ## Decide a request {#decide}
 
 1. Leave **Stage** on **To review** to see the requests nobody has decided.
-2. Choose an icon in the request's row: **Accept**, **Ignore** to decline it,
-   or **Edit** to accept it for a different Ministry.
+2. Choose a button in the request's row: **Accept**, **Ignore** to decline
+   it, or **Edit** to accept it for a different Ministry.
 3. In the window that opens, add a note if you like, and confirm.
 
-Changed your mind? Choose the filled icon again to send the request back to
-review. If it is greyed out, its tip says why: point at it, or hear it with a
+Changed your mind? Choose the filled button again to send the request back
+to review. If it is greyed out, its tip says why: point at it, or hear it with a
 screen reader. For example, Staff may already have marked the change entered
 in ParishSoft.
 

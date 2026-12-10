@@ -497,6 +497,7 @@ sections:
     "Stewardship's own rules": [DOM-04]
     "Dropped on converted pages": [DOM-04]
     "Exceptions": [DOM-04]
+    "Labelled decisions": [ADM-03, DOM-04]
   ui-conventions/spec.md:
     "Precedence and scope": [DOM-04]
     "Convention index": [DOM-04]

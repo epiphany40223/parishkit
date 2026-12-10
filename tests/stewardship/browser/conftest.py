@@ -2409,7 +2409,8 @@ def component_responses():
     sheets = Path(finders.find("stewardship/stewardship-admin.css")).parent
     for path in sorted(sheets.glob("stewardship-*.css")):
         responses[f"/static/stewardship/{path.name}"] = ("text/css", path.read_text())
-    # The shared family layer (#2615) and its shell (#2627).
+    # The shared family layer (#2615), its shell (#2627) and its toggletip,
+    # which every page with a tip runs (#2728).
     for filename, kind in (
         ("parishkit.css", "text/css"),
         ("fallback-light.css", "text/css"),

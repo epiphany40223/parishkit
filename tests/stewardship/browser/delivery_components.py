@@ -858,6 +858,23 @@ def components(now):
         "delivery-refusal",
         detail | dict(can_clear=False, clear_blocked="busy"),
     )
+    # A long unbroken address and a pasted link in the note break inside the
+    # page column at 320 px rather than push the page sideways (#2770).
+    long_address = "maximiliana.bartholomew.castellanos.family@example.org"
+    yield (
+        "/delivery-refusal-long",
+        "delivery-refusal",
+        detail
+        | dict(
+            refusal=refusal
+            | dict(
+                address=long_address,
+                kind="reported_bounce",
+                evidence_note="https://mail.example.org/bounces/2054/10/01/"
+                "0f8fad5bd9cb469fa16570867728950e",
+            )
+        ),
+    )
     # A reported bounce (#806 slice 4): marked in the list, and its page
     # names the report, its time and the Administrator's note.
     reported = refusal | dict(

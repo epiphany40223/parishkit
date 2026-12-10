@@ -1,10 +1,12 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}{# A converted page (#2760): its heading on the base's heading line; the refusal, whichever it is, in one family notice. #}
 {% block title %}{% translate "Campaign Family directory unavailable" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">{% endblock %}
+{% block heading %}{% translate "Campaign Family directory unavailable" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Campaign Family directory unavailable" %}</h1>
-{% if no_rehearsal %}<p class="notice notice-error" role="alert">{% translate "That Testing rehearsal is no longer active, so its responses cannot be listed." %}</p>
-{% elif status == 503 %}<p class="notice notice-error" role="alert">{% translate "The report is temporarily unavailable. Your saved data has not changed; please try again shortly." %}</p>
+<div class="notice notice-danger"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
+{% if no_rehearsal %}<p role="alert">{% translate "That Testing rehearsal is no longer active, so its responses cannot be listed." %}</p>
+{% elif status == 503 %}<p role="alert">{% translate "The report is temporarily unavailable. Your saved data has not changed; please try again shortly." %}</p>
 {% elif status == 409 %}{% include 'stewardship/export-request-bound.html' %}
-{% else %}<p class="notice notice-error" role="alert">{% translate "Invalid report filters. Return to the directory and check the values." %}</p>{% endif %}
+{% else %}<p role="alert">{% translate "Invalid report filters. Return to the directory and check the values." %}</p>{% endif %}</div></div>
 <p><a href="{% url 'admin:family_directory' %}">{% translate "Return to Campaign Family directory" %}</a></p>
 {% endblock %}

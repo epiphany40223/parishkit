@@ -548,7 +548,9 @@ wizard's primary dropped to a full-width line of its own. **Shared code.**
 The Family form's sticky bar (`.family-nav` in `ui-v1.css`, drawn by
 `family-v1.js` into `#family-actions`, the last box of the page's `main`,
 which `family.html` provides) and the Admin action rows (`.setup-actions` and
-`.campaign-step-actions` in `stepper-v1.css`, drawn by
+`.campaign-step-actions` in `stepper-v1.css`, and on a converted page in
+`stewardship-stepper.css`
+([#2776](https://github.com/epiphany40223/parishkit/issues/2776)), drawn by
 `setup-navigation.html`, `setup-test-actions.html`,
 `campaign-step-actions.html`, Create the campaign and the Go live pages),
 whose controls name their slot with `data-nav-slot`. **Status.** The Family
@@ -3403,7 +3405,11 @@ leads with its data; explanation sits in the "About this page" panel and in
 field tips, with only short visible text. **Why.** Staff come to a page to do
 a task; long visible prose pushes the data below the fold and is skipped.
 **Shared code.** The `{% aboutpage %}` template tag, the field toggletip
-(`field-tip.html`); `test_admin_help_guards.py`. **Precedent.** #227.
+(`field-tip.html`) and every other "i" (`components/toggletip.html`), which
+draw the markup of the family's shared
+[toggletip](../../ui-conventions/spec.md#family-components) and run its
+script ([#2728](https://github.com/epiphany40223/parishkit/issues/2728));
+`test_admin_help_guards.py`. **Precedent.** #227.
 
 A page keeps its "About this page" panel until a help topic replaces it
 ([help](../ui/spec.md#help)).
@@ -3415,7 +3421,9 @@ Testing mode) and then its data or form; at most a one-line hint that prevents
 a likely mistake stays visible above the data. A line of cross-links to
 related pages the menu does not offer (navigation rule 11) may sit above
 the heading instead, when an About panel left open would otherwise push it
-out of view (#938). An ordinary
+out of view (#938); on a converted page (`admin-page.html`) it is the
+heading's data line, under the heading and above the About panel (#2766).
+An ordinary
 settings or editor page's body does not repeat a menu entry as a plain
 navigation link: the menu is how an Admin moves between pages, so such a body
 links only pages the menu does not offer (such as a child page whose
@@ -3512,9 +3520,12 @@ hint stays there and the rest opens from the "i" beside its words
 (`field_tips`, #2144); Tab reaches the box, then its "i". A legend's "i"
 sits beside the legend's words, as a label's does, never on a line under
 it. The Family portal keeps its own wording rules. Checkbox help is a
-toggletip beside the box. A toggletip in a table heading is described by
-its bubble alone, and it closes when the table's box scrolls its button out of view. An
-export carries no help about how its formats write values (see
+toggletip beside the box. A toggletip in a table heading, a stat tile or
+beside a chip is described by the word it explains (the heading's text, the
+tile's label, the chip's spoken word), never by its note, which is said
+once, as it opens
+([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)). An export
+carries no help about how its formats write values (see
 [Downloaded files](#downloaded-files)).
 
 An "i" button always opens a floating toggletip, on Family and Admin pages
@@ -3524,17 +3535,13 @@ button, or above it when there is no room below, kept inside the browser
 window at every width. The bubble floats over the page, so opening it never
 moves a label or control, never changes the size or scroll of a table's box
 and never scrolls the page ([no layout shift](#no-layout-shift)). It may cover
-the field while open, since a second click on the button, Escape, a click
-or tap elsewhere or a click or tap on the bubble itself closes it (unless the
-reader is selecting its text). A tap elsewhere closes it on plain text and
-the page's background too, and a tap on the bubble closes it on phones and
-tablets as with a mouse, as the shared toggletip's do
-([toggletip](../../ui-conventions/spec.md#family-components),
-[#2706](https://github.com/epiphany40223/parishkit/issues/2706),
-[#2727](https://github.com/epiphany40223/parishkit/issues/2727)). Escape
-returns focus to the button when focus was on the button or in the bubble,
-and otherwise leaves it where it is; the other ways always leave focus where
-it is. Help
+the field while open, since it closes easily: every page runs the family's
+shared [toggletip](../../ui-conventions/spec.md#family-components), whose
+rules ([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)) say in
+full what opens and closes it and where focus goes
+([#2728](https://github.com/epiphany40223/parishkit/issues/2728); those
+rules are Stewardship's own, [#2706](https://github.com/epiphany40223/parishkit/issues/2706),
+[#2727](https://github.com/epiphany40223/parishkit/issues/2727)). Help
 that expands inline and pushes the page down is reserved for text-labelled
 disclosures, such as About this page, never an "i" (#1289).
 
@@ -6115,17 +6122,17 @@ carries its name for screen readers (`stack-line`); a row is then as tall
 as its stacked lines and no taller. Where a row holds several related values
 that may each be long or blank, or that appear only on some rows (a census
 change's ParishSoft value, the Family's answer and an edited value), one
-cell may list them as labelled values instead (`dl.cell-pairs-wrap`): each
+cell may list them as labelled values instead (the
+[review work tables'](#review-work-tables) `value-label` lines): each
 small muted label on its own line above its value, so no label column widens
 the cell, the values wrapping within a readable minimum width, the heading
 naming the group, and a blank value shown as a muted "(blank)" rather than
 an empty line. A value the system never read (not merely empty at its
 source) shows a muted "(not read)" instead, so the two are never confused.
 A downloaded file gives each labelled value its own column.
-A worklist whose rows are acted on one by one, and which may be wider than
-its box, keeps its Actions column in view at the box's end while the rest
-scrolls sideways beneath it (`sticky-actions`), with its icons two to a
-line so it takes little of a narrow box. A money cell may show whole dollars,
+A worklist acted on row by row holds its decisions two to a line, so
+its Actions column takes little of the box
+([review work tables](#review-work-tables)). A money cell may show whole dollars,
 rounded half away from zero, where cents would widen a table; screen readers
 hear the exact amount, and exports and totals keep the cents. Number
 and date cells never wrap (`numeric`, `nowrap`), and a cell that holds only
@@ -6139,7 +6146,7 @@ classes, not from a copy of them; `nowrap` works in any table, #2179, so
 a table with a `nowrap` cell sits, like any table that may not fit a
 phone, in a `table-scroll` box that is a focusable, named region:
 `tabindex="0"`, `role="region"` and a label); the `stack-line` class; the
-`whole_dollars` template tag; `cell-pairs-wrap` and `sticky-actions`;
+`whole_dollars` template tag;
 the button-label browser test at 320 px and 1280 px.
 **Precedent.** #614, #952 (Portal users' rows wrapping to several lines), and
 the Financial stewardship report's stacked ParishSoft totals and whole
@@ -6221,8 +6228,10 @@ shared component:
   freely, still at word boundaries first, so the answer takes two lines
   rather than widening the table. An email address under a name (one long
   word) may break anywhere (`overflow-wrap: anywhere`) rather than widen
-  its column; a phone number stays on one line. Times never wrap. The Actions cell holds its icons two to a line,
-  so it stays narrow. Every Family, Member and Ministry name wraps
+  its column; a phone number stays on one line. Times never wrap. The Actions cell holds its decisions two to a line
+  (labelled buttons on a converted page,
+  [labelled decisions](../ui/spec.md#labelled-decisions)), so it stays
+  narrow. Every Family, Member and Ministry name wraps
   between words to at most two lines, then is clamped, whole in its tip,
   as the [cut-short values](#table-fit-and-row-height) guideline says; a
   Ministry name's column is wide enough that a name as long as any in use
@@ -6255,7 +6264,7 @@ names and values broke letter by letter (Administrator, 2026-10-24).
 `components/clamped-value.html`; `Column.detail`, `Column.dated` and
 `clamp_name` in `web/review_worklist.py` (and `family_link`'s `clamp`);
 the clipped-name tip in `admin-menu-v1.js`; the `review-table` rules in
-`ui-v1.css`; `test_review_worklist_layout.py`. **Precedent.**
+`stewardship-review.css`; `test_review_worklist_layout.py`. **Precedent.**
 [#2124](https://github.com/epiphany40223/parishkit/issues/2124).
 
 ### Short labels in tables

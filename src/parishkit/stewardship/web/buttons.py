@@ -51,7 +51,7 @@ FAMILY_EXTRAS = {
 # The extra classes that only change a button's size.
 FAMILY_SIZES = {"button-small": "btn-sm"}
 # Controls drawn in a look of their own, never as portal buttons.
-OWN_LOOKS = {"health-toggle", "recipient-link", "toggletip-button"}
+OWN_LOOKS = {"health-toggle", "recipient-link", "tip-toggle"}
 
 
 def family_classes(variant, extra=()):

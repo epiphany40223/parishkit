@@ -30,10 +30,12 @@ from .census_components import (
     ENTERED,
     ENTERED_NOTICE,
     INCORRECT,
+    MEMBER_ADD_UNDER_ENTERED,
     MEMBER_CORRECTED,
     MEMBER_CORRECTED_NOTICE,
     MEMBER_ENTERED,
     MEMBER_ENTERED_NOTICE,
+    MEMBER_ID_UNDER_ENTERED,
     NEW_MEMBER,
     PATH,
     REENTERED,
@@ -588,9 +590,12 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     """A New Member's Entered by hand opens its own dialog with an optional
     ParishSoft Member ID (#1749); a refused ID is shown at the field, and
     the recorded mark answers with the row Entered by hand, naming the ID,
-    in place. A refresh Conflict row says why under its stage."""
+    in place, its ID correction added without widening the Actions column
+    (#2768). A refresh Conflict row says why under its stage."""
     page.goto(component_origin + NEW_MEMBER)
     page.evaluate(MARK)
+    actions = page.locator(".review-table thead th").last
+    width = actions.evaluate("node => node.getBoundingClientRect().width")
     has_text(
         row(page, 5).locator(".help"),
         "ParishSoft no longer holds the update.",
@@ -656,6 +661,48 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     has_text(row(page, 4).locator(".stage-chip .status-word"), "Entered by hand")
     has_text(row(page, 4).locator(".help"), "Accepted. ParishSoft Member ID 7.")
     assert page.evaluate(MARKED) == "kept"
+    words = row(page, 4).locator(".decision-word").all_inner_texts()
+    assert words[-1] == "Fix ID", words
+    assert actions.evaluate("node => node.getBoundingClientRect().width") == width
+
+
+# Row 4's Entered by hand and its Member ID correction, which share a column
+# of the Actions cell's grid on these pages: each one's own width (drawn at
+# its start, not stretched to the column), and the column's width (the
+# correction's, stretched to it).
+COLUMN_WIDTHS = """(row) => {
+  const [mark, correct] = row.querySelectorAll('[data-row-action="entered_by_hand"]');
+  const width = (node) => node.getBoundingClientRect().width;
+  const column = width(correct);
+  const left = [mark, correct].map((node) => node.getBoundingClientRect().left);
+  for (const node of [mark, correct]) node.style.justifySelf = "start";
+  const own = [width(mark), width(correct)];
+  for (const node of [mark, correct]) node.style.justifySelf = "";
+  return {left, column, mark: own[0], correct: own[1],
+          word: correct.querySelector(".decision-word").textContent};
+}"""
+
+
+@pytest.mark.parametrize(
+    "path,word",
+    [(MEMBER_ID_UNDER_ENTERED, "Fix ID"), (MEMBER_ADD_UNDER_ENTERED, "Add ID")],
+)
+def test_the_member_id_correction_is_no_wider_than_entered(
+    page, component_origin, path, word
+):
+    """Fix ID and Add ID (#2768), in the same grid column as Entered, leave
+    that column at Entered's own width: a row gaining one once marked never
+    widens the Actions column (UI-R-011). Measured at a 1366 px window,
+    where the buttons draw their icons and words."""
+    page.set_viewport_size({"width": 1366, "height": 900})
+    page.goto(component_origin + path)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    shown = row(page, 4).evaluate(COLUMN_WIDTHS)
+    assert shown["word"] == word, shown
+    # The fixture's own point: the two share a column.
+    assert abs(shown["left"][0] - shown["left"][1]) < 0.5, shown
+    assert shown["correct"] <= shown["mark"], shown
+    assert abs(shown["column"] - shown["mark"]) < 0.5, shown
 
 
 def test_correcting_a_new_members_member_id(page, component_origin, axe_source):
