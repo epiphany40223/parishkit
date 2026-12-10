@@ -13,7 +13,7 @@ document.documentElement.classList.remove("js-required");
 // scheme"). It runs here, before the body is parsed, so a page never shows
 // in the wrong scheme first. data-theme on <html> always holds the scheme in
 // use, "light" or "dark", and ui-v1.css draws the dark tokens from it. The
-// header's Appearance switch saves an explicit choice per browser; with no
+// Admin menu's Appearance choice saves an explicit choice per browser; with no
 // saved choice ("Match this device"), the operating system decides and a
 // change there applies at once. Family pages never load this file and stay
 // light. Storage can be unavailable (a private window, blocked site data),
@@ -37,8 +37,9 @@ document.documentElement.classList.remove("js-required");
   }
 
   // Set data-theme from the choice and check the switch's matching radio.
-  // The choice is also kept as data-theme-choice, from which ui-v1.css shows
-  // the selected icon from the first paint, before the radios are checked.
+  // The choice is also kept as data-theme-choice, from which
+  // admin-menu-state-v1.js checks the sidebar's Appearance radios from the
+  // first paint, before this script's own check once the page is parsed.
   function apply() {
     const root = document.documentElement;
     const chosen = choice();

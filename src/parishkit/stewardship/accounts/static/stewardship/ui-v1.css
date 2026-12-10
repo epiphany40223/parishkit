@@ -235,41 +235,11 @@ a:hover { text-decoration-thickness: .15em; }
 .find-family-name { font-weight: 600; }
 .find-family-detail { display: block; color: var(--muted); font-size: .85rem; }
 .find-family-more { margin: .5rem .5rem .25rem; }
-/* The Appearance switch (#1264, admin-appearance.html): three 36px icon
-   segments at the top right of every Admin header, sign-in and setup too.
-   Each native radio covers its segment, invisible, as in the Basic /
-   Advanced toggle, so the group keeps its keyboard behaviour and names. The
-   selected segment is drawn from data-theme-choice, which admin-gate-v1.js
-   sets in the head, so it is right from the first paint; choosing changes
-   only colours, never a size (no layout shift). */
-.appearance-switch { display: inline-flex; flex: none; margin-block: .25rem; padding: 2px; gap: 2px; border: 1px solid var(--control-border); border-radius: var(--radius-small); background: var(--paper-soft); }
-.appearance-switch label:has(> input[type=radio]) { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 36px; min-height: 0; height: 36px; margin: 0; padding: 0; border-radius: calc(var(--radius-small) - 2px); color: var(--muted); }
-.appearance-switch label:has(> input[type=radio]) > input { inset: 0; width: 100%; height: 100%; opacity: 0; }
-.appearance-switch svg { width: 18px; height: 18px; pointer-events: none; }
-.appearance-switch label:has(> input[type=radio]):hover { background: var(--accent-soft); color: var(--accent-strong); }
-:is(html[data-theme-choice=light] [data-choice=light], html[data-theme-choice=dark] [data-choice=dark], html[data-theme-choice=auto] [data-choice=auto]):is(.appearance-switch label) { background: var(--accent); color: var(--paper); }
-.appearance-switch label:has(> input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
-/* Forced colours drop backgrounds, so the selected segment keeps a system
-   highlight of its own. */
-@media (forced-colors: active) {
-  :is(html[data-theme-choice=light] [data-choice=light], html[data-theme-choice=dark] [data-choice=dark], html[data-theme-choice=auto] [data-choice=auto]):is(.appearance-switch label) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-}
-/* Wider than a phone, the switch is pinned to the header's top right corner,
-   level with the first row, and the header keeps its width clear on every
-   row, so the Find a Family box and status pills wrap before reaching it
-   instead of pushing it onto a lower row. The minimum height is the first
-   row's usual height, for a header with only the parish name (sign-in). */
-@media (width > 40rem) {
-  .site-header:has(> .appearance-switch) { min-height: calc(2.25rem + 52px); padding-inline-end: calc(var(--header-inline) + 118px + 1rem); }
-  .site-header > .appearance-switch { position: absolute; top: calc(1.25rem + 5px); inset-inline-end: var(--header-inline); margin: 0; }
-}
-/* On a phone the header's items each take a row, so the switch follows the
-   parish name on the first row instead (the name wraps to make room, down
-   to a 320px screen) and everything else moves below it. */
+/* On a phone the header's items each take a row: the parish name first (it
+   wraps to fit, down to a 320px screen) and everything else below it. */
 @media (max-width: 40rem) {
   .site-header > .brand { flex-basis: 0; min-width: 0; }
-  .site-header > .appearance-switch { order: 1; }
-  .site-header > :not(.brand, .appearance-switch, [role=status]) { order: 2; }
+  .site-header > :not(.brand, [role=status]) { order: 2; }
 }
 
 /* Generic navigation lists (header and pagination) */
@@ -1514,7 +1484,7 @@ label.limitation { display: block; margin-block: 1rem; font-weight: 600; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 @media print {
-  button, .skip-link, .site-header::before, nav.breadcrumbs, .appearance-switch, .family-nav { display: none; }
+  button, .skip-link, .site-header::before, nav.breadcrumbs, .family-nav { display: none; }
   body { background: white; }
   main { padding: 0; }
   .site-header { box-shadow: none; }
