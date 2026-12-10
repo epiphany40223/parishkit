@@ -791,10 +791,20 @@ CI pin tests updated.
     aarch64 until an arm64 image ships
     ([#2958](https://github.com/epiphany40223/parishkit/issues/2958)).
     R-OTH-9 (C.UTF-8). Tiers L, S.
-  - [ ] 7.2c **The curl call** (about 892 raw, a cap of about 1,204;
-    needs 7.2b): the downloads through curl as a supervised child. The
-    planned 7.2a, an in-process HTTPS client, was dropped for curl (the
-    PM's decision of 2026-12-10). Tiers L, S, P.
+  - [x] 7.2c **The curl call** (planned as about 700 raw, the PM's trim of
+    2026-12-10; about 1,360 changed lines as built, three review rounds
+    included; needs `main` and the `ci.yml` pull request that installs curl
+    in the tier P job; no flow calls it yet): a first, drive-by commit
+    dropping the installer's `needs=("ssl",)` (B-27), as curl downloads;
+    then `download`: `call` (curl's pinned argument list, in the base
+    environment, and its guards), `fetch` and `refusal` (curl's answer read
+    by one rule, words then the HTTP code; one table of its statuses'
+    classes in words), `received` (the file read through descriptors, in 64
+    KiB reads; at most 16 MiB into `/run`); `paths.CURL`, `CA_BUNDLE`,
+    `NO_CA_DIR`, `WORK_DIR`; the fake curl (scripted ends only); no module
+    reaches the network, and only `download` names curl. 7.5's HTTPS check
+    reuses `download.call`, adding `--resolve`. R-OTH-8, R-REF-10,
+    R-REF-14. Tiers L, S, P (six nodes against a local TLS server).
   - [ ] 7.2c2 **`release.json`** (about 775 raw, a cap of about 1,046;
     needs 7.2c): `release.json` and its checks, the `to_image` check.
     Tiers L, S.

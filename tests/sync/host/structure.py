@@ -64,8 +64,8 @@ PACKAGE_NAME = "parishkit.sync.host"
 HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
 HARNESS_MODULES = (
-    *("fakeapt", "fakefs", "fakegetent", "fakehost", "fakepodman"),
-    "fakesystemctl",
+    *("fakeapt", "fakecurl", "fakefs", "fakegetent", "fakehost"),
+    *("fakepodman", "fakesystemctl"),
 )
 
 # Standard modules of pure computation: names from them are not
@@ -176,6 +176,8 @@ ALLOWED = {
     ),
     # The packages Sync needs: pure logic over the run's calls it is given.
     "packages": set(),
+    # Downloads: pure logic over the run and durable store it is given.
+    "download": set(),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
@@ -281,11 +283,14 @@ ALLOWED = {
             "relative1:fakefs.Tokens relative1:fakepodman.Container "
             "relative1:fakeapt.FakeApt "
             "relative1:fakepodman.FakePodman relative1:fakegetent.FakeGetent "
-            "relative1:fakesystemctl.FakeSystemctl"
+            "relative1:fakesystemctl.FakeSystemctl relative1:fakecurl.FakeCurl"
         )
     ),
     # The fake programs: pure logic over their own state.
     "harness.fakepodman": set(),
+    "harness.fakecurl": set(
+        words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+    ),
     "harness.fakegetent": set(
         words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
     ),
@@ -363,6 +368,21 @@ ENVIRONMENT = tuple(
         "os.get_exec_path getpass.getuser ssl.get_default_verify_paths"
     )
 )
+# The network, which no module reaches itself: a download is curl's, a
+# supervised child (R-OTH-8).
+NETWORK = tuple(
+    words(
+        "import:socket socket* import:_socket _socket* import:ssl ssl* "
+        "import:_ssl _ssl* import:http* http* import:urllib* urllib* "
+        "import:ftplib ftplib* import:smtplib smtplib* import:xmlrpc* xmlrpc* "
+        "import:asyncio* asyncio* import:imaplib imaplib* import:poplib poplib* "
+        "import:nntplib nntplib* import:telnetlib telnetlib* "
+        "import:multiprocessing.connection multiprocessing.connection* "
+        "import:socketserver socketserver.* import:logging.handlers "
+        "logging.handlers* import:wsgiref* wsgiref* "
+        "import:multiprocessing.managers multiprocessing.managers*"
+    )
+)
 # Ways to reach names the scanner cannot follow: nobody may declare them.
 INDIRECT = tuple(
     words(
@@ -410,6 +430,7 @@ RULES = (
     # module works over what it is given (supervise over a Syscalls).
     ("building the real machine", REAL_MACHINE_IMPORTS, {"installer", "command"}),
     ("importing by name", ("importlib.import_module",), {"runtime"}),
+    ("reaching the network", NETWORK, set()),
     ("reaching names indirectly", INDIRECT, set()),
     ("reaching another object's private names", ("._*",), set()),
 )

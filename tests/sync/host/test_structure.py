@@ -341,6 +341,7 @@ MACHINE = "building the real machine"
 PRIMITIVES = "calling durable's filesystem primitives"
 PRIVATE = "reaching another object's private names"
 HOLDER = "calling the lock holder's primitives"
+NETWORK = "reaching the network"
 
 
 @pytest.mark.parametrize(
@@ -429,6 +430,31 @@ HOLDER = "calling the lock holder's primitives"
         ("supervise", ".others_running", HOLDER),
         ("supervise", ".end_by", HOLDER),
         ("state", ".spawn_member", HOLDER),
+        # No module reaches the network: downloads are curl's (R-OTH-8).
+        ("download", "import:socket", NETWORK),
+        ("host", "socket.create_connection", NETWORK),
+        ("download", "import:ssl", NETWORK),
+        ("installer", "ssl.create_default_context", NETWORK),
+        ("download", "import:http.client", NETWORK),
+        ("download", "import:urllib.request", NETWORK),
+        ("download", "import:ftplib", NETWORK),
+        ("download", "import:smtplib", NETWORK),
+        ("download", "import:xmlrpc.client", NETWORK),
+        ("download", "import:asyncio", NETWORK),
+        ("syscalls", "asyncio.open_connection", NETWORK),
+        ("download", "import:imaplib", NETWORK),
+        ("download", "import:poplib", NETWORK),
+        ("download", "import:nntplib", NETWORK),
+        ("download", "import:telnetlib", NETWORK),
+        ("download", "import:multiprocessing.connection", NETWORK),
+        ("syscalls", "multiprocessing.connection.Client", NETWORK),
+        ("download", "import:socketserver", NETWORK),
+        ("host", "socketserver.TCPServer", NETWORK),
+        ("download", "import:logging.handlers", NETWORK),
+        ("output", "logging.handlers.SocketHandler", NETWORK),
+        ("download", "import:wsgiref.simple_server", NETWORK),
+        ("download", "import:multiprocessing.managers", NETWORK),
+        ("syscalls", "multiprocessing.managers.BaseManager", NETWORK),
     ],
 )
 def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
@@ -476,6 +502,41 @@ def test_signal_numbers_grant_nothing_beyond_themselves():
     assert structure.misowned({"supervise": {"signal.pthread_kill"}}) == [
         ("supervise", "signal.pthread_kill", PROCESS)
     ]
+
+
+def names_curl(source):
+    """Whether ``source`` names ``paths.CURL``: as an attribute (of
+    ``paths`` or anything else), or imported by its name."""
+    return any(
+        (isinstance(node, ast.Attribute) and node.attr == "CURL")
+        or (
+            isinstance(node, ast.ImportFrom)
+            and any(alias.name == "CURL" for alias in node.names)
+        )
+        for node in ast.walk(ast.parse(source))
+    )
+
+
+def test_only_download_and_the_fake_host_name_curl():
+    # Every download is download's call, with its pinned argument list
+    # (R-OTH-8); the fake host maps curl's path to its fake. A literal
+    # /usr/bin/curl anywhere else is a host path outside paths.
+    assert {m for m, source in SOURCES.items() if names_curl(source)} == {
+        "download",
+        "harness.fakehost",
+    }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from . import paths\nx = paths.CURL\n",
+        "from .paths import CURL\n",
+        "from . import paths as p\np.CURL\n",
+    ],
+)
+def test_naming_curl_is_found(source):
+    assert names_curl(source)
 
 
 def test_runtime_uses_only_old_syntax():

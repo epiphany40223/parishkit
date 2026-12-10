@@ -10,7 +10,8 @@ tables of TCP sockets and of the swap in use, and its programs.
 Fake programs arrive with the flows that first run them (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
 ``fakegetent`` and ``fakesystemctl``, with the installer; apt-get and
-dpkg-query, ``fakeapt``, with its packages); a call of a
+dpkg-query, ``fakeapt``, with its packages; curl, ``fakecurl``, with
+downloads); a call of a
 program with no fake fails the test, so the fakes are the only programs
 a tier L test reaches. ``run`` checks each call as the real host does
 (``oneoff.check``) before answering it. A test checks that it has every
@@ -28,6 +29,7 @@ from parishkit.sync.host.durable import Durable
 from parishkit.sync.host.supervise import PROMPT_LIMIT, question
 
 from .fakeapt import FakeApt
+from .fakecurl import FakeCurl
 from .fakefs import Clock, FakeFilesystem, Tokens
 from .fakegetent import FakeGetent
 from .fakepodman import Container, FakePodman
@@ -81,7 +83,7 @@ HARNESS_ONLY = frozenset(
         *("read", "names", "stat", "snapshot", "reboots", "root"),
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
-        *("process", "podman", "programs", "calls"),
+        *("process", "podman", "programs", "calls", "curl"),
         *("architecture", "getent", "systemctl", "listeners", "tables", "swap"),
         "apt",
         *("mount", "space"),
@@ -108,8 +110,9 @@ class FakeHost(FakeFilesystem):
     order: a line, None (the end of input) or what the real host
     raises; ``asked`` lists each question, its text and its limit.
     ``programs`` maps each program's path to its fake (``podman``,
-    ``getent``, ``systemctl``, and ``apt`` for apt-get and dpkg-query,
-    every package Sync needs installed), and ``calls`` lists every call ``run``
+    ``getent``, ``systemctl``, ``apt`` for apt-get and dpkg-query,
+    every package Sync needs installed, and ``curl``), and ``calls`` lists
+    every call ``run``
     was given. A reboot (``reboots``) gives new FakeHosts with the same
     user ID and the wall clock's reading, as a real host's wall clock does
     not go back across a reboot; the monotonic clock, the tokens and the
@@ -140,12 +143,14 @@ class FakeHost(FakeFilesystem):
         self.getent = FakeGetent()
         self.systemctl = FakeSystemctl()
         self.apt = FakeApt()
+        self.curl = FakeCurl(self.place)
         self.programs = {
             str(paths.PODMAN): self.podman,
             str(paths.GETENT): self.getent,
             str(paths.SYSTEMCTL): self.systemctl,
             str(paths.APT_GET): self.apt,
             str(paths.DPKG_QUERY): self.apt,
+            str(paths.CURL): self.curl,
         }
         self.calls = []
 

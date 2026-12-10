@@ -933,13 +933,19 @@ class FakeFilesystem(durable.Filesystem):
         node = Node(kind, mode, uid, gid, synced_meta=(mode, uid, gid))
         self._planted(path, node)
 
-    def place(self, path, content=b"", mode=0o600, uid=0, gid=0):
+    def place(self, path, content=b"", mode=0o600, uid=0, gid=0, truncate=False):
         """Make a new file as another program would (a one-off, as the
         image's user): not an operation, and neither its name nor its
         content on the disk until a flush puts them there. Its owner and
         mode are its own from the start: the kernel sets them as it
         creates the file (``open`` with ``O_CREAT``), unlike root's
-        adapter, which sets them after."""
+        adapter, which sets them after. With ``truncate``, a regular
+        file already there is written over in place instead, its owner
+        and mode kept (``O_TRUNC``, as curl's ``-o`` opens it)."""
+        found = self._lookup(path) if truncate else None
+        if found is not None and found.kind == "file":
+            found.content = content
+            return
         self._new(path, Node("file", mode, uid, gid, content)).synced_meta = (
             mode,
             uid,

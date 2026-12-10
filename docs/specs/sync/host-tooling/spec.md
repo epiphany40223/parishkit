@@ -195,6 +195,7 @@ structural tests enforce.
 | `release` | `release.json`, cosign and its pin, verification, pulls |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
+| `download` | downloads: curl's one call, its answer in words, and reading what it wrote (see [Processes](#processes-and-signals), Downloads) |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `packages` | the packages Sync needs (Podman, netavark, aardvark-dns, the CA certificates, curl): dpkg's answer read strictly, and apt-get's held calls with their bounded wait for apt's locks (see [The installer](#the-installer)) |
@@ -226,6 +227,40 @@ start goes through them, and nothing else in the package may import
   inherited are made so when it starts, so a child gets only the ones the
   spawn names. `subprocess.Popen` is never used: it reaps a
   child whenever it is signalled or waited for.
+- **Downloads (R-OTH-8):** no module opens a socket. A download is
+  `/usr/bin/curl`, a call like any other (`download.call`), in the base
+  environment alone, with a fixed argument list: `-q` first (no curlrc),
+  `--noproxy '*'`, `--proto =https --proto-redir =https`, `--globoff
+  --disallow-username-in-url` (the URL never a pattern, never with a user
+  name), `--location --max-redirs 5`, `--max-time` (one deadline over every
+  hop), `--connect-timeout 10`, `--max-filesize`, `--cacert` the system's
+  bundle with `--capath /dev/null/nonexistent` (no default directory: no
+  name can ever be made under a device), `--fail --silent --show-error`,
+  `-w '%{http_code}'`, and `-o` into the installer's working directory,
+  `/run/parishkit-sync-install`. `/run` is a small RAM tmpfs that systemd,
+  Podman and the locks share (R-PROC-22), so a download there is at most 16
+  MiB (release.json is 64 KiB; cosign goes to a trusted directory on disk).
+  The URL is at most 2,048 characters. The call's limit is `--max-time` and
+  10 s, so curl's own timeout comes first, said with both limits and the
+  time curl took (R-PROC-1). Its answer is read by one rule: the output
+  ends with the HTTP code, three digits, which `-w` writes last, after
+  curl's words. Only status 0 with the output exactly `200` succeeds
+  (R-REF-10); any other end refuses in the words of its status's class (the
+  name, the connection, the time, TLS and certificates, an HTTP error with
+  its code, redirects, the size, writing or memory, a transfer cut short,
+  or "curl failed with status N"), then curl's own first line, bounded.
+  Before each call the output's name is removed, so a partial file an
+  earlier try left is never read as this one's; that removal, or a run of
+  curl, that fails refuses with the system's reason. What curl wrote is
+  read through descriptors, in 64 KiB reads: no link followed, a regular
+  file, root's with one name, at most its limit; none at all refuses, as
+  curl makes a file even for an empty body. A host that reaches GitHub only
+  through a proxy cannot install; curl's resolver honours `/etc/hosts`,
+  which TLS's check of the name makes harmless, and its OpenSSL the
+  system's `openssl.cnf`, which is not harmless in that way (a
+  `system_default` section can add trust or lower `MinProtocol` and
+  `SECLEVEL`) but is the host's own root-owned TLS policy, trusted as the
+  host's certificate bundle is.
 - **The pidfd:** opened at once after the spawn (`os.pidfd_open`). The
   child cannot have been reaped meanwhile, because nothing reaps but
   `syscalls`, and `SIGCHLD` is at its default. If it cannot be opened, the
@@ -2000,16 +2035,19 @@ call; the installer's (7.1) accepts it.
 The flows never touch the machine directly. Every effect goes through one
 `Host` object: running a program (to `supervise`), the filesystem
 primitives (for `durable`) and plain reads, `/proc` reads, the clock,
-randomness, the process's IDs, user ID and environment, the terminal and
-HTTPS. The real `Host` is built only by each tool's entry point, rooted at
+randomness, the process's IDs, user ID and environment, and the terminal.
+The real `Host` is built only by each tool's entry point, rooted at
 `/`, and has no test hook: no environment variable redirects a path or
 skips a check. Tests build a `FakeHost`:
 
-- **Fake programs** for Podman, systemctl, apt-get, getent, cosign and the
-  rest, as Python objects with state (containers, images, units, jobs,
-  packages), answering exactly as the real programs do, including their
-  "absent" statuses and their failures. Each fake arrives in the pull
-  request whose flow first uses it.
+- **Fake programs** for Podman, systemctl, apt-get, getent, cosign,
+  curl and the rest, as Python objects with state (containers, images,
+  units, jobs, packages), answering exactly as the real programs do,
+  including their "absent" statuses and their failures. Each fake
+  arrives in the pull request whose flow first uses it. The fake curl
+  models none of curl's flags: each call ends as its test scripts it
+  (status, output, the file written), and tier P proves what the flags
+  do.
 - **The power-cut model** above.
 - **Determinism:** the fake clock, randomness and IDs make every run of a
   scenario the same, so the sweep's failures reproduce.
@@ -2072,7 +2110,15 @@ skips a check. Tests build a `FakeHost`:
    namespace of their own (a container), so even a mistaken broadcast
    reaches only the sandbox. Their harness also refuses, before the call,
    any signal to a target it did not start (R-PROC-16). Their CI job lands
-   with the first of them. The one named departure: the Podman fact (that
+   with the first of them. The download tests run Ubuntu's own curl (8.4.0
+   or later; a node fails without it, never skips) against a local TLS
+   server, a child the test starts, with certificates of two throwaway
+   authorities the test makes with `cryptography`; `--max-filesize` is
+   proved with a length, without one, and for a chunked body. What proves
+   curl's environment closed is an `OPENSSL_CONF`, an `SSLKEYLOGFILE` and a
+   curlrc that would each change the answer; the certificate and proxy
+   variables they also set are ones the flags override anyway. The one
+   named departure: the Podman fact (that
    conmon and aardvark-dns leave the Podman client's group, see
    [Processes](#processes-and-signals)) needs Podman, and Podman nested in
    the tier P container would need `--privileged`, so it runs on the CI
@@ -2178,7 +2224,12 @@ closed.
 - the one exception to these is `runtime`, which runs before any module of
   the package may be imported: it reads the kernel's name
   (`/proc/sys/kernel/ostype`) and writes its own refusal;
-- imports: the standard library and the package only.
+- imports: the standard library and the package only;
+- no module reaches the network (`socket`, `ssl`, `http`, `urllib`,
+  `ftplib`, `smtplib`, `xmlrpc`, `asyncio`, `imaplib`, `poplib`,
+  `nntplib`, `telnetlib`, `multiprocessing.connection`), and only
+  `download` names `paths.CURL` (and the fake host, which maps it to its
+  fake), so every download is its call (R-OTH-8).
 
 What a call must contain is checked at run time where it is made: the host
 refuses a `podman run` or `podman create` without `--log-driver none`
@@ -2525,8 +2576,10 @@ makes unnecessary, kept so its number is not reused.
 - **R-OTH-7** Images run by digest only; a reference cannot be read as an
   option.
 - **R-OTH-8** Downloads are HTTPS only, redirects included, under one total
-  deadline, with no proxy and the system's certificate authorities only
-  (no `SSL_CERT_*` or proxy variable is honoured).
+  deadline, with no proxy and the system's certificate authorities only,
+  by `/usr/bin/curl` with a fixed argument list, `-q` first, in the base
+  environment, so no curlrc and no `SSL_CERT_*`, `CURL_*` or proxy
+  variable is honoured.
 - **R-OTH-9** apt runs in the C.UTF-8 locale (every program's fixed
   base, `LC_ALL=C.UTF-8`) with bounded lock waits, and its failures are
   reported with its own words.

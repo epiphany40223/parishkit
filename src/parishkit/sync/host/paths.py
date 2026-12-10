@@ -76,6 +76,18 @@ PYTHON = PurePosixPath("/usr/bin/python3")
 ACCOUNT = "parishkit-sync"
 ACCOUNT_ID = 10001
 
+# Downloads (``download``, R-OTH-8): curl, and the system's certificate
+# authorities alone, the bundle the ca-certificates package keeps and a
+# directory that cannot exist, so curl reads no default directory of its
+# own: nothing, root included, makes a name under a device (ENOTDIR).
+# Each download is written into the installer's working directory in
+# /run, a small RAM tmpfs that systemd, Podman and the locks share
+# (R-PROC-22), so ``download`` holds each to 16 MiB there.
+CURL = PurePosixPath("/usr/bin/curl")
+CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
+NO_CA_DIR = DEV_NULL / "nonexistent"
+WORK_DIR = PurePosixPath("/run/parishkit-sync-install")
+
 # The installer's lookups before any change (``preflight``): accounts
 # and groups, and systemd's jobs.
 GETENT = PurePosixPath("/usr/bin/getent")
