@@ -28,6 +28,7 @@ from parishkit.stewardship.reports import (
     census_changes,
     information_worklist,
     limitations,
+    participation,
     pledge_review_views,
 )
 from parishkit.stewardship.reports.limitation_worklist import OPEN_IN_PLEDGES
@@ -625,14 +626,21 @@ REVIEWED_SHA256 = "93894765ccfd064167d5dd5167fee83f46bcbee0fd4b84a1df29a2ab45c8c
 GIVEN_A_TOPIC = frozenset(
     {
         "campaign_clone",  # Copy campaign removed (#145)
+        "campaign_comparison",
         "census_changes",
+        "family_directory",
+        "financial_report",
         "index",
         "information_item",
         "information_queue",
         "limitations_report",
         "pledges_to_enter",
+        "report_export",
+        "reports",
+        "response_dashboard",
         "review_wizard",
         "review_wizard_page",
+        "timeline",
     }
 )
 # The pages added since with no topic, each with the reason it has none, which
@@ -656,6 +664,10 @@ PAGE_TEMPLATES = TEMPLATES | {
     "ministry_report": "ministry-requests.html",
     "integration_settings": "integration-settings.html",
     "review_wizard_page": "review-wizard-page.html",
+    # The Reports root only opens the Response dashboard, and an export's
+    # page is named after its report.
+    "reports": "response-dashboard.html",
+    "report_export": "report-export.html",
 }
 # The templates a page's module names, which no include tag of its own does.
 MODULE_TEMPLATES = {
@@ -663,6 +675,8 @@ MODULE_TEMPLATES = {
     "information_queue": ("information-worklist-export.html",),
     "limitations_report": ("limitations-worklist-filters.html",),
     "ministry_report": ("ministry-worklist-filters.html",),
+    # The Timeline tab, one of the tabs the view names.
+    "timeline": ("timeline-panel.html",),
 }
 # What a page that shares its template with others is known to be, so that
 # the branches drawn only for another are left out.
@@ -684,8 +698,15 @@ def worklist_labels(stream, stages, *others):
     }
 
 
+# The Families counted choice and its two populations, in their one place.
+SCOPE_LABELS = {
+    str(participation.SCOPE_CHOICE_LABEL),
+    *(str(label) for label in participation.SCOPE_LABELS.values()),
+}
 # The controls a page's modules word, from the tables the page draws them from.
 TABLE_LABELS = {
+    "response_dashboard": SCOPE_LABELS,
+    "financial_report": SCOPE_LABELS,
     "census_changes": worklist_labels(
         Stream.CENSUS,
         (*census_changes.STAGES, Stage.HISTORY),
@@ -929,8 +950,11 @@ def template_labels(name, seen, facts):
         )
     }
     # A translated argument of a tag: {% include … with legend=_("Filters") %}.
+    # An export row's label names its group for screen readers only; its
+    # buttons say "Export XLSX" and so on.
     for tag in re.findall(r"{%.*?%}", text, re.S):
-        labels |= set(re.findall(r"""\b_\("([^"]*)"\)""", tag))
+        if not tag.startswith("{% export_actions"):
+            labels |= set(re.findall(r"""\b_\("([^"]*)"\)""", tag))
     for included in re.findall(r"""{% include ["']stewardship/([^"']+)""", text):
         labels |= template_labels(included, seen, facts)
     return labels
@@ -960,6 +984,10 @@ def test_a_label_is_of_its_own_page():
     assert not information & {"Edit", "Entered by hand", "Conflict"}
     wizard = page_labels(topics.PageRef("review_wizard"))
     assert wizard >= {"Stream", "Filters", "Basic", "Advanced", "Start"}
+    # An export row's group name is not drawn, so it is no label.
+    assert not page_labels(topics.PageRef("family_directory")) & {
+        "Export complete results"
+    }
     parishsoft = page_labels(topics.PageRef("integration_settings", "parishsoft"))
     assert parishsoft >= {"New ParishSoft API key", "Save", "Apply", "Basic schedule"}
     assert not parishsoft & {
