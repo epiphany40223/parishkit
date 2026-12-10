@@ -7,6 +7,7 @@ real ``Host`` touches nothing; its clocks, token and user ID are read
 here only to check their forms.
 """
 
+import dataclasses
 import errno
 import os
 import signal
@@ -14,7 +15,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, paths, syscalls
+from parishkit.sync.host import durable, paths, release, syscalls
 from parishkit.sync.host import host as real
 from parishkit.sync.host.host import Disk, Host
 from parishkit.sync.host.supervise import (
@@ -27,7 +28,7 @@ from parishkit.sync.host.supervise import (
 )
 from parishkit.sync.host.supervise import question as supervise_question
 
-from . import structure
+from . import fakecosign, structure
 from .fakefs import FakeFilesystem, token
 from .fakehost import EPOCH, HARNESS_ONLY, FakeHost
 from .fakepodman import Container, Outcome, ended
@@ -197,6 +198,110 @@ def test_a_call_through_a_held_descriptor_runs_what_it_was_opened_on():
         at = other_host.fs_open_dir(at, name)
     with pytest.raises(AssertionError, match="the fake host does not model"):
         other_host.run(Call("x", (str(cosign),), 5, 1, program_fd=at))
+
+
+# The fake cosign: the release workflow's three checks, and nothing else.
+
+IMAGE = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "a" * 64
+WHO = release.identity("1.2.3")
+
+
+# cosign's HOME as the installer makes it: (kind, mode, uid, gid).
+HOME = ("dir", 0o700, 0, 0)
+
+
+def cosigned(home=HOME, **settings):
+    """A fake host with the fakes' cosign, its HOME planted as ``home``
+    says (None: not at all; the working directory is there, root's
+    0700, either way), and the three checks of ``IMAGE`` through
+    cosign's descriptor, each with ``settings``."""
+    host = FakeHost()
+    host.plant(paths.COSIGN, fakecosign.BINARY, mode=0o755)
+    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    if home is not None:
+        kind, mode, uid, gid = home
+        plant = host.plant_dir if kind == "dir" else host.plant
+        plant(paths.COSIGN_HOME, mode=mode, uid=uid, gid=gid)
+    fd = host.durable().open_read(paths.COSIGN)
+    calls = release.verify_calls(IMAGE, WHO, fd)
+    return host, [dataclasses.replace(call, **settings) for call in calls]
+
+
+def test_the_fake_cosign_answers_each_check_signed_or_not_and_keeps_a_cache():
+    host, calls = cosigned()
+    issuer = release.OIDC_ISSUER
+    host.cosign.signed[IMAGE] = {
+        (fakecosign.SIGNATURE, WHO, issuer),
+        (release.PROVENANCE, WHO, issuer),
+        (release.SBOM, release.identity("1.2.4"), issuer),
+    }
+    results = [host.run(call) for call in calls]
+    assert [result.ended.status for result in results] == [0, 0, 1]
+    said = f"\nVerification for {IMAGE} --\nThe following checks were performed"
+    assert results[0].output.startswith(said.encode())
+    assert results[2].output.startswith(b"Error: no matching attestations: ")
+    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, "https://other")}
+    assert host.run(calls[0]).output.startswith(b"Error: no matching signatures: ")
+    assert host.cosign.calls == [call.argv for call in calls] + [calls[0].argv]
+    # Sigstore's trust root, under HOME, as cosign keeps it: its own
+    # directories root's 0755, its file root's 0644.
+    cache = paths.COSIGN_HOME.joinpath(*fakecosign.CACHE)
+    assert host.read(cache) == b'{"signed": {}}\n'
+    assert host.stat(cache) == ("file", 0o644, 0, 0)
+    for directory in (cache.parent, cache.parent.parent, cache.parents[2]):
+        assert host.stat(directory) == ("dir", 0o755, 0, 0)
+    host.cosign.scripted.append(Outcome(timed_out=True))
+    assert host.run(calls[1]).ended.timed_out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("verify", IMAGE),
+        ("verify", "--certificate-oidc-issuer", release.OIDC_ISSUER)
+        + ("--certificate-identity", WHO, IMAGE),
+        ("verify", "--timeout", "1m", "--certificate-identity", WHO)
+        + ("--certificate-oidc-issuer", release.OIDC_ISSUER, IMAGE),
+        ("verify", "--certificate-identity", WHO)
+        + ("--certificate-oidc-issuer-regexp", ".*", IMAGE),
+        ("verify-attestation", "--type", "spdxjson", "--certificate-identity", WHO)
+        + ("--certificate-oidc-issuer", release.OIDC_ISSUER, IMAGE),
+        ("sign", "--yes", IMAGE),
+    ],
+)
+def test_the_fake_cosign_fails_what_it_does_not_model(argv):
+    host, (call, *_) = cosigned()
+    with pytest.raises(AssertionError, match="the fake cosign does not model"):
+        host.run(dataclasses.replace(call, argv=(str(paths.COSIGN), *argv)))
+
+
+@pytest.mark.parametrize(
+    "home",
+    [None, ("dir", 0o755, 0, 0), ("dir", 0o700, 10001, 0), ("file", 0o700, 0, 0)],
+)
+def test_the_fake_cosign_needs_a_home_of_roots_alone(home):
+    host, (call, *_) = cosigned(home)
+    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
+    for env in (call.env, ()):
+        result = host.run(dataclasses.replace(call, env=env))
+        assert result.ended.status == 1 and b"$HOME" in result.output
+    assert host.names(paths.WORK_DIR) == ([] if home is None else ["home"])
+
+
+def test_the_fake_cosign_is_stopped_for_its_output_unless_quiet():
+    host, (call, *_) = cosigned(quiet=False)
+    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
+    assert host.run(call).ended.overflowed
+
+
+def test_the_fake_cosign_runs_only_as_the_fakes_cosign_it_was_opened_as():
+    host, (call, *_) = cosigned()
+    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
+    host.place(paths.COSIGN, b"\x7fELF another", mode=0o755, fresh=True)
+    # Through the descriptor, the file checked; by its name, the other.
+    assert host.run(call).ended.status == 0
+    by_name = host.run(dataclasses.replace(call, program_fd=None))
+    assert by_name.ended.status == 126 and b"cannot execute" in by_name.output
 
 
 def call(host, program, *arguments):

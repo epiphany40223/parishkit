@@ -61,10 +61,10 @@ STRUCTURAL = frozenset(
 # only by the guard's own tests, in pytest runs of their own.
 HELPERS = frozenset(
     words(
-        "__init__.py conftest.py fakeapt.py fakecurl.py fakefs.py fakegetent.py "
-        "fakehost.py fakepodman.py "
-        "fakesystemctl.py guard.py "
-        "guard_examples.py guard_stack_examples.py nested.py structure.py tiers.py"
+        "__init__.py conftest.py fakeapt.py fakecosign.py fakecurl.py "
+        "fakefs.py fakegetent.py fakehost.py fakepodman.py fakesystemctl.py "
+        "guard.py guard_examples.py guard_stack_examples.py nested.py "
+        "structure.py tiers.py"
     )
 )
 

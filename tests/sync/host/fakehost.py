@@ -11,7 +11,7 @@ Fake programs arrive with the flows that first run them (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
 ``fakegetent`` and ``fakesystemctl``, with the installer; apt-get and
 dpkg-query, ``fakeapt``, with its packages; curl, ``fakecurl``, with
-downloads); a call of a
+downloads; cosign, ``fakecosign``, with its checks); a call of a
 program with no fake fails the test, so the fakes are the only programs
 a tier L test reaches. ``run`` checks each call as the real host does
 (``oneoff.check``) before answering it. A test checks that it has every
@@ -29,6 +29,7 @@ from parishkit.sync.host.durable import Durable
 from parishkit.sync.host.supervise import PROMPT_LIMIT, question
 
 from .fakeapt import FakeApt
+from .fakecosign import FakeCosign
 from .fakecurl import FakeCurl
 from .fakefs import Clock, FakeFilesystem, Tokens
 from .fakegetent import FakeGetent
@@ -80,10 +81,11 @@ def socket_line(family, port, state="0A", at=0):
 HARNESS_ONLY = frozenset(
     {
         *("plant", "plant_dir", "plant_fifo", "plant_link", "grow", "place"),
+        "place_dir",
         *("read", "names", "stat", "snapshot", "reboots", "root"),
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
-        *("process", "podman", "programs", "calls", "curl"),
+        *("process", "podman", "programs", "calls", "curl", "cosign"),
         *("architecture", "getent", "systemctl", "listeners", "tables", "swap"),
         "apt",
         *("mount", "space"),
@@ -111,23 +113,22 @@ class FakeHost(FakeFilesystem):
     raises; ``asked`` lists each question, its text and its limit.
     ``programs`` maps each program's path to its fake (``podman``,
     ``getent``, ``systemctl``, ``apt`` for apt-get and dpkg-query,
-    every package Sync needs installed, and ``curl``), and ``calls`` lists
-    every call ``run``
-    was given. A call run through a descriptor it holds
-    (``Call.program_fd``) must name the path that descriptor was opened
-    by, and ``executed`` gives a fake the bytes it runs: the file open
-    there, as the kernel runs it. A reboot (``reboots``) gives new
-    FakeHosts with the same user ID and the wall clock's reading, as a
-    real host's wall clock does not go back across a reboot; the
-    monotonic clock, the tokens and the
+    every package Sync needs installed, ``curl`` and ``cosign``), and
+    ``calls`` lists every call ``run`` was given. A call run through a
+    descriptor it holds (``Call.program_fd``) must name the path that
+    descriptor was opened by, and ``executed`` gives a fake the bytes
+    it runs: the file open there, as the kernel runs it.
+
+    A reboot (``reboots``) gives new FakeHosts with the same user ID and
+    the wall clock's reading, as a real host's wall clock does not go
+    back across a reboot; the monotonic clock, the tokens and the
     programs start again (accounts are not modelled across one: no flow
-    makes any yet). Podman's containers, images and volumes are kept, as a
-    real host keeps them in ``/var/lib/containers``: an image pulled stays
-    pulled, and dpkg's packages stay installed; a container stays, even
-    one whose ``--rm`` never ran (its
-    client was killed), but none runs, as Podman marks each Exited at
-    boot. So a flow that must refuse a leftover one-off after a crash
-    still finds it.
+    makes any yet). Podman's containers, images and volumes are kept, as
+    a real host keeps them in ``/var/lib/containers``: an image pulled
+    stays pulled, and dpkg's packages stay installed; a container stays,
+    even one whose ``--rm`` never ran (its client was killed), but none
+    runs, as Podman marks each Exited at boot. So a flow that must refuse
+    a leftover one-off after a crash still finds it.
     """
 
     def __init__(self, uid=0):
@@ -148,6 +149,7 @@ class FakeHost(FakeFilesystem):
         self.systemctl = FakeSystemctl()
         self.apt = FakeApt()
         self.curl = FakeCurl(self.place)
+        self.cosign = FakeCosign(self.stat, self.place, self.place_dir, self.executed)
         self.programs = {
             str(paths.PODMAN): self.podman,
             str(paths.GETENT): self.getent,
@@ -155,6 +157,7 @@ class FakeHost(FakeFilesystem):
             str(paths.APT_GET): self.apt,
             str(paths.DPKG_QUERY): self.apt,
             str(paths.CURL): self.curl,
+            str(paths.COSIGN): self.cosign,
         }
         self.calls = []
 

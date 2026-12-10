@@ -57,7 +57,8 @@ Tests set up a tree with ``plant``, ``plant_dir``, ``plant_link`` and
 ``plant_fifo``, which are not operations and are on the disk at once, and
 look at it with ``read``, ``names``, ``stat`` and ``snapshot``. ``place``
 makes a new file as another program would (a one-off writing as the
-image's user): not an operation, and not on the disk until it is flushed.
+image's user), and ``place_dir`` a directory: not an operation, and not
+on the disk until it is flushed.
 
 The walk's primitives (``fs_open_dir`` and the ``…_at`` ones) act through
 a directory's descriptor on one name in it, as the real ones do: a
@@ -969,6 +970,12 @@ class FakeFilesystem(durable.Filesystem):
             uid,
             gid,
         )
+
+    def place_dir(self, path, mode=0o700, uid=0, gid=0):
+        """Make a directory as another program would (cosign its cache),
+        as ``place`` makes a file: not an operation, not on the disk
+        until a flush puts it there, its owner and mode its own."""
+        self._new(path, Node("dir", mode, uid, gid)).synced_meta = (mode, uid, gid)
 
     def grow(self, path, data):
         """Append to a file as some other program would: no operation."""

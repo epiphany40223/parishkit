@@ -1743,6 +1743,12 @@ tests give it endings that are not that.
     directory is one of the installer's own (`paths.OWN_DIRS`) and its
     leftovers are swept. Its pin is amd64's alone until arm64 is
     supported ([#2958](https://github.com/epiphany40223/parishkit/issues/2958)).
+  - **7.2-Q6** cosign's `HOME` is the working directory's `home`
+    (`paths.COSIGN_HOME`), which the installer makes root's, 0700; what
+    cosign makes in it is root's and writable by root alone. That keeps
+    every directory under the working directory root's alone, on which
+    7.2c2's accepted `rmdir` residual in `Durable.remove_tree_at`
+    rests, and no file of the host's is read for cosign's settings.
   - **7.2-Q7** The packages: podman, netavark, aardvark-dns,
     ca-certificates and curl (the downloader from 7.2c on), with
     `--no-install-recommends`.
