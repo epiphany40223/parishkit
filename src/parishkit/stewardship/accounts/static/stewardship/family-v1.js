@@ -12,7 +12,8 @@
   // instead (cancelSlot), so this one is hidden then (#1933).
   const cancelButton = cancel.querySelector("button");
   // The button row's home: main's last child, after the flow, so the row
-  // stays along the bottom of the screen on every page (#2063, ui-v1.css).
+  // stays along the bottom of the screen on every page (#2063,
+  // stewardship-family-form.css).
   // A page from before that change has none; the row then joins the flow.
   const actions = document.getElementById("family-actions") || root;
   const testing = root.dataset.testing === "true";
@@ -240,8 +241,9 @@
     return node("p", "", line, {id, class: "error family-error", hidden: ""});
   }
   function reserveError(line, messages) {
-    // An invisible copy of each message sizes the line (ui-v1.css
-    // .field-error-size); hidden from assistive technology.
+    // An invisible copy of each message sizes the line
+    // (stewardship-family-form.css .field-error-size); hidden from assistive
+    // technology.
     messages.forEach((text) => {
       line.prepend(node("span", text, null, {class: "field-error-size family-error", "aria-hidden": "true"}));
     });
@@ -2997,8 +2999,9 @@
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
     // One three-slot row on every page (#1933): Back left, the action
     // (Cancel and sign out here, Submit on Review) centered, Next right.
-    // Each button names its slot and ui-v1.css places it there, so a hidden
-    // Back or Next leaves its slot empty and nothing else moves.
+    // Each button names its slot and stewardship-family-form.css places it
+    // there, so a hidden Back or Next leaves its slot empty and nothing else
+    // moves.
     const back = navButton("Back", "", nav, {type: "button", class: "button-secondary",
       "data-page-back": "", "data-nav-slot": "back"}, "left");
     back.addEventListener("click", () => {
