@@ -529,6 +529,28 @@ one:
     reads; edited in between, it passes on retry.
   - `contact_list_short`: below.
 
+  Before a refresh or the setup final load gives up on a collection whose
+  pages moved (`total_changed`, `repeated_identity`, `order_discontinuous`
+  or `count_mismatch`), it reads that one collection again from its first
+  page, up to 3 times within the same attempt. Each re-read logs a WARNING
+  `source_provider_failed` line carrying `source_reread`
+  (`docker compose ... logs worker | grep source_reread`), for example
+  `{"failure": "shifted_scan", "check": "total_changed", "collection":
+  "members", "reread": 1, "of": 3}`: that collection's data changed in
+  ParishSoft while it was being read, and `check` says how, in the words
+  above. A load that then succeeds needs nothing; its snapshot's load
+  evidence counts the re-reads under `shift_rereads`. Many such lines for
+  one collection during office hours mean staff are editing it; the
+  nightly refresh normally reads it cleanly. When the collection is not
+  read again, the same grep finds a line carrying `source_reread_stop`,
+  with the same `check` and `collection`, whose `stopped` says why:
+  `collection_cap` (it had its 3 re-reads), `load_cap` (the load had made
+  its 10), `requests` or `bytes` (one more read would pass the load's
+  request or byte bound) or `time` (the pause would reach the load's time
+  bound; the line also gives `limit_seconds` and `elapsed_seconds`). The
+  attempt then fails with `shifted_scan`, naming the last read's check and
+  collection as above, and is retried as before.
+
   A pledge or gift naming a Family or Member ParishSoft no longer lists
   (typically a Family that left the parish and was removed from
   ParishSoft's Family list) no longer causes this with a key that reaches

@@ -193,6 +193,36 @@ def test_final_load_has_new_fences_and_exact_selected_financial_coverage(
     assert not setup_service.configured()
 
 
+def test_a_final_load_logs_a_shifted_collections_reread_with_its_task(
+    setup_service, monkeypatch, tmp_path, config_role, caplog
+):
+    """#2910: the setup final load re-reads in place and logs it with its task.
+
+    The first Member scan declares two Members but returns one; the re-read
+    is clean, the load succeeds and records the re-read in its evidence.
+    """
+    from parishkit import parishsoft_source
+
+    monkeypatch.setattr(parishsoft_source, "_pause", lambda seconds: None)
+    _, _, identifier = prepared(setup_service, monkeypatch, tmp_path)
+    task = queued(setup_service, identifier)
+    responses = pages()
+    responses[4:4] = [[{**responses[4][0], "recordCount": 2}], []]
+    remaining, calls = fake_provider(monkeypatch, responses)
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        snapshot = load(setup_service, task, tmp_path / "parishsoft" / "credential")
+    assert not remaining and len(calls) == len(responses)
+    assert snapshot.state == "ready" and snapshot.counts["member"] == 1
+    assert snapshot.cursor["load"]["shift_rereads"] == {"members": 1}
+    (record,) = [
+        record
+        for record in caplog.records
+        if getattr(record, "extra", {}).get("source_reread")
+    ]
+    assert record.extra["source_reread"] == ("count_mismatch", "members", 1, 3)
+    assert record.extra["task_id"] == task.run_id
+
+
 def test_wrong_mounted_key_prevents_final_provider_reads(
     setup_service, monkeypatch, tmp_path, config_role
 ):

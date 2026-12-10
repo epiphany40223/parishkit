@@ -45,6 +45,8 @@ from .loading import (
     maximum_drop_percent,
     organization_evidence,
     recorded_contact_missing,
+    shift_reread_evidence,
+    shift_reread_reporter,
     valid_derived_counts,
 )
 from .requests import _window
@@ -414,6 +416,8 @@ def load_and_stage_attempt(execution, claim, credential):
             ),
             organization_id=attempt.request.organization_id,
             session=session,
+            # A collection that shifted is read again in place (#2910).
+            on_shift_reread=shift_reread_reporter(execution.claim.run_id),
         )
         execution.progress(0, 0, phase=TaskPhase.FETCHING)
         connections.close_all()
@@ -457,8 +461,11 @@ def load_and_stage_attempt(execution, claim, credential):
     finally:
         session.close()
     # Again after the WorkGroup read, whose list may drop other
-    # organizations' WorkGroups too (#1554); nothing for one organization.
-    evidence = loaded.evidence | organization_evidence(client)
+    # organizations' WorkGroups too (#1554), and may itself have been read
+    # again in place (#2910); nothing for one organization or no re-read.
+    evidence = (
+        loaded.evidence | organization_evidence(client) | shift_reread_evidence(client)
+    )
     log_organizations(evidence, task_id=execution.claim.run_id)
     # Giving left out for a Member or Family ParishSoft does not list (#2921).
     log_unlisted_giving(evidence, task_id=execution.claim.run_id)

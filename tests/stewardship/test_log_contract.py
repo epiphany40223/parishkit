@@ -49,6 +49,8 @@ EMIT_DETAILS = {
     "source_acceptance_lapsed",
     "source_contact_coverage",
     "source_shift",
+    "source_reread",
+    "source_reread_stop",
     "drive_failure",
     "timeout",
     "limit_seconds",
