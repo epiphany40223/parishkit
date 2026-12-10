@@ -32,7 +32,11 @@ from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.request_scope import ACTIVATION_HOLD
-from parishkit.stewardship.source.failure_notice import changed_notice
+from parishkit.stewardship.source.failure_notice import (
+    counted_retry,
+    notice_from,
+    settled_entry,
+)
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -54,11 +58,12 @@ from .task_reads import listing as _listing
 from .task_reads import parse_window as _window
 from .task_wording import (
     REFRESH,
+    RETRY_REASONS,
+    last_restart,
     phase_words,
     refresh_kinds,
     refresh_label,
     refresh_result,
-    retry_reason,
 )
 
 # The region of Refresh from ParishSoft that shows the run it requested
@@ -352,10 +357,17 @@ def _task_read(request, task_id):
         stages = task_stages(task)
     # Why a ParishSoft read is waiting to retry or failed, when its data
     # changed while it was downloaded (#2911); None for any other cause,
-    # which keeps the general retry explanation below.
-    notice = (
-        changed_notice(task) if task["type"] in {REFRESH, "setup_finalize"} else None
-    )
+    # which keeps the general retry explanation below. The failure entry
+    # that settled the run is read once, for the notice and the counted
+    # attempt alike.
+    reads = task["type"] in {REFRESH, "setup_finalize"}
+    entry = settled_entry(task) if reads else None
+    notice = notice_from(task, entry) if reads else None
+    # Otherwise the general retry explanation, from the newest restart
+    # event. A ParishSoft read numbers its attempt as its retry allowance
+    # counts it (#2916): a refresh's held claims do not count, but the task
+    # row's attempt does.
+    restart = None if notice is not None else last_restart(task)
     return result, {
         "work": work,
         "task": task,
@@ -363,7 +375,8 @@ def _task_read(request, task_id):
         "stages": stages,
         "phase_text": phase_words(task["type"], task["progress"]["phase"]),
         "notice": notice,
-        "retry_text": None if notice is not None else retry_reason(task),
+        "retry_text": RETRY_REASONS.get(restart["action"]) if restart else None,
+        "counted": counted_retry(task, restart, entry) if reads else None,
         # Records checked and changed (#242), once a refresh has finished.
         "refresh_result": refresh_result(task["id"])
         if task["type"] == REFRESH and task["state"] == "succeeded"

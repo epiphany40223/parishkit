@@ -655,15 +655,17 @@ def test_only_web_records_a_reported_bounce():
     )
 
 
-def test_web_reads_only_which_task_a_refused_attempt_ran():
+def test_web_reads_only_which_task_and_claim_an_attempt_ran():
     """Accepting a change once acknowledges its refusal's critical problem
-    (#530), whose log entry names the refused task: web may read only an
-    attempt's id and task, never its manifest, configuration or credential
-    fingerprint, and still writes none."""
+    (#530), whose log entry names the refused task, and a refresh's
+    Background task counts its attempts as its allowance does (#2916): web
+    may read only an attempt's id, task and claim fence, never its
+    manifest, configuration or credential fingerprint, and still writes
+    none."""
     tables, columns = runtime_grants(ServiceRole.WEB)
     table = "stewardship_source_refresh_attempt"
     assert table not in tables
-    assert columns[table] == {"SELECT": {"id", "task_id"}}
+    assert columns[table] == {"SELECT": {"id", "task_id", "task_fence"}}
     # It already acknowledges critical problems from the banner.
     assert tables["stewardship_critical_event_ack"] == {"SELECT", "INSERT"}
     assert "SELECT" in tables["stewardship_operational_log"]

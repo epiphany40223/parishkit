@@ -39,7 +39,7 @@
   <p class="help reserve-line" id="rerun-reason">{% if offer.gate %}{{ offer.gate.message }}{% endif %}</p>
 </form>{% endif %}{% endwith %}
 {% include 'stewardship/components/review-outcome.html' with outcome_id="update-outcome" %}
-{% if update_status %}{% with update_status as status %}{% include 'stewardship/background-task-status.html' with task=status.task work=status.work phase_text=status.phase_text retry_text=status.retry_text wait=status.wait is_refresh=False refresh_result=None region_id=status.region_id update_run=True publication_check=False read_unconfirmed=False status_url=status.status_url %}{% endwith %}
+{% if update_status %}{% with update_status as status %}{% include 'stewardship/background-task-status.html' with task=status.task work=status.work phase_text=status.phase_text retry_text=status.retry_text counted=status.counted wait=status.wait is_refresh=False refresh_result=None region_id=status.region_id update_run=True publication_check=False read_unconfirmed=False status_url=status.status_url %}{% endwith %}
 <p><a href="{% url 'admin:background_task_page' update_task_id %}">{% translate "View this update's Background task" %}</a></p>{% endif %}
 {% if view.refreshing %}<p>{% translate "ParishSoft is being refreshed so Census changes shows the new values." %} <a href="{% url 'admin:source_refresh' %}">{% translate "Refresh from ParishSoft" %}</a></p>{% endif %}
 <div id="{{ table.anchor }}" data-table-region>
