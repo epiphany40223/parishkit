@@ -1091,14 +1091,14 @@
   // place, marked data-download-ended-gated (one of ui-v1.js's GATE_MARKS, so
   // no other gate enables it again), and the [data-download-window] line just
   // below it shows its expired sentence instead of "Ready to download until".
-  // Both sentences share the line's one grid cell (ui-v1.css .export-window),
-  // so its height never changes and nothing moves. The end is a server time,
-  // so it is counted by the server's clock (``skew``, above). It is checked
-  // when the page loads, when it is shown again (Back, or a hidden tab),
-  // after every in-place swap and every live poll that changes a region
-  // (adopt(), above), and every second only while some Download is still
-  // open, so a copy shown at or after its end never offers Download and a
-  // page with none runs no timer. This is a convenience: after the end the
+  // Both sentences share the line's one grid cell (stewardship-reports.css
+  // .export-window), so its height never changes and nothing moves. The end is
+  // a server time, so it is counted by the server's clock (``skew``, above).
+  // It is checked when the page loads, when it is shown again (Back, or a
+  // hidden tab), after every in-place swap and every live poll that changes a
+  // region (adopt(), above), and every second only while some Download is
+  // still open, so a copy shown at or after its end never offers Download and
+  // a page with none runs no timer. This is a convenience: after the end the
   // server answers Download with its 410 "no longer available" page.
   let ticking = 0;
   const expire = () => {
