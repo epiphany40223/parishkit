@@ -222,7 +222,7 @@ def test_the_editor_previews_the_form_as_it_is(
     page, component_origin, axe_source, width
 ):
     """Edit's Preview needs no change, posts render=yes and opens its own
-    dialog, never the review's."""
+    dialog, never the review's, wide at a laptop width."""
     page.set_viewport_size({"width": width, "height": 900})
     posted = []
 
@@ -241,6 +241,8 @@ def test_the_editor_previews_the_form_as_it_is(
     visible(preview)
     preview.click()
     dialog = page.locator("#report-preview-dialog")
+    if width == 1280:
+        check_room(dialog)
     check_dialog(page, dialog)
     assert not page.locator("#report-review").evaluate("dialog => dialog.open")
     assert posted and "render=yes" in posted[0] and "action=preview" in posted[0]

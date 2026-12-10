@@ -2192,8 +2192,10 @@ td > .live-changed:not([hidden]) + br { display: none; }
 /* A report email's Preview (#2035): wide enough for the email's desktop
    layout where the window allows; the body scrolls both ways, and the plain
    text keeps its lines, wrapping only what is too long. The pair of buttons
-   between them follow the segmented pair's look (Binary choices). */
-.review-dialog:has([data-report-preview]) { width: min(64rem, calc(100vw - 2rem)); }
+   between them follow the segmented pair's look (Binary choices). The
+   dialog's body holds only the answer's children, never its root
+   (data-report-preview), so the width keys on the email inside it. */
+.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 2rem)); }
 /* The email's panel is the email's white page in either scheme, as a
    recipient sees it: it is a .light-card, which re-declares the light
    tokens on itself. The page's style policy drops the email's inline
