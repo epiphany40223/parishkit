@@ -2197,7 +2197,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | Page | Name | Reached from | Roles | Current names | Current URL | New URL | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home, with no data line (#2757). For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
-| `configuration_request` | Change status | Settings page the change came from (else Home) | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) |  |
+| `configuration_request` | Change status | Settings page the change came from, when this sign-in confirmed it (else Home); another Administrator's live end-date change: System logs | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) | Also opens another Administrator's live end-date change, from System logs, and its "Return to" is then System logs ([#2874](https://github.com/epiphany40223/parishkit/issues/2874); [cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). The reader's own change opened from System logs still returns to its settings page, else Home. |
 | `configuration_request_cancel` | Change status | Change status | Administrator | (new, #2808) | `/admin/changes/<request>/cancellation/` (POST only) | (same) | The Cancel this change dialog posts here ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
 | `campaign_create` | Create the campaign | Home | Administrator | (new, #142) | `/admin/campaign/first/` | (same) | Offered on Home only while the deployment has never had a campaign; refused once one exists. Not linked from a change's status page. |
@@ -2385,7 +2385,9 @@ from. A configuration change's status page sits under the settings page the
 change was confirmed on: confirming remembers that page in the signed-in
 session (never in the URL), and the status page shows its trail and a "Return
 to" link to it. Without that memory, as in another sign-in, the page stands
-under Home. A key change's status and Finish switching are on the settings
+under Home. Another Administrator's live end-date change, which this sign-in
+never confirmed and only System logs links to, stands under System logs
+([#2874](https://github.com/epiphany40223/parishkit/issues/2874)). A key change's status and Finish switching are on the settings
 page of the integration the key belongs to (#1568). Some pages are named in
 trails but never linked, and "Return to" skips them: those that only answer a
 POST (the Import Ministry leaders review); and Finish
@@ -4526,15 +4528,23 @@ abort journal. It is offered only while all of these hold:
   its new settings prepared, prepared, or switched in the configuration file
   but not yet in the database;
 - no cancellation is recorded for it yet; and
-- the reader is the Administrator who made it (Change status shows only a
-  reader's own changes) and still holds the configuration capability.
+- the reader holds the configuration capability.
 
-So Cancel this change acts only on the reader's own started change: another
-Administrator's stuck change is cancelled from that Administrator's own
-session (`pk-admin post` included). The retired `config request cancel`
-command could also cancel another Administrator's change; restoring that on
-this page is
-[#2874](https://github.com/epiphany40223/parishkit/issues/2874).
+The reader need not be the Administrator who made the change
+([#2874](https://github.com/epiphany40223/parishkit/issues/2874)), so a
+stuck change can be cancelled while its maker is away or their account is
+disabled, as the retired `config request cancel` command could. Change
+status shows a reader their own changes, and also any Administrator's live
+end-date change, whatever its state; any other change of another
+Administrator is not found, as before. For another Administrator's change
+the page says "this change" where it would say "your change" ("Applying
+this change…", "Applied: the change is saved"), and a **Made by** line
+under the Request line names who made it, by name, linked to their
+Timeline as every actor is. The line is drawn with the page, so nothing
+moves. [System logs](#logs) opens such a change: the
+`campaign_end_date_requested` and `campaign_end_date_cancelled` entries
+link to the change's Change status ("Open this change"), for a reader who
+holds the configuration capability.
 
 A change that has not started is applied or refused within seconds, so it
 shows no Cancel, and a post naming one is refused as a stale page. Neither
@@ -4569,9 +4579,16 @@ installer moves it, as the installer's log says.
   ran too until #2780, with its checks and lock order. In one durable
   transaction it records the immutable abort journal with the reason and
   the page's `campaign_end_date_cancelled` audit event (subject: the
-  request). An automation session posts the same form
-  (`pk-admin post`, with `--yes`, as its dialog asks first). Repeating the
-  same reason records nothing new. The configuration installer then restores the previous
+  request). Both name the Administrator who cancelled as their actor; the
+  request, their subject, keeps the Administrator who made it, as does
+  its `campaign_end_date_requested` event, so filtering System logs by the
+  same subject shows who made the change and who cancelled it. An
+  automation session posts the same form
+  (`pk-admin post`, with `--yes`, as its dialog asks first). The same
+  Administrator repeating the same reason records nothing new. Another
+  Administrator's cancellation of a change already being cancelled is
+  refused as a stale page, whatever its reason, so no one is told a
+  cancellation was recorded that does not name them. The configuration installer then restores the previous
   settings and records the request as failed, before any other request.
 - **Refusals.** A refusal is said in the dialog under its buttons, in
   plain words, and nothing changes. A blank or too long reason is marked at
@@ -13849,13 +13866,19 @@ Only Admins access the combined log screen. It supports:
   and the same campaign (a calendar, "Show audit records for the same
   campaign"), both audit records only, and, for task entries and views of
   one task's page, the task (an arrow out of a box, "Open this task"), a
-  link to the background task page. Each icon's accessible name is its
+  link to the background task page. A live end-date change's entries
+  (`campaign_end_date_requested`, `campaign_end_date_cancelled`) instead
+  show, in that same slot, the change (the same arrow, "Open this
+  change"), a link to its Change status, for a reader who holds the
+  configuration capability
+  ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)).
+  Each icon's accessible name is its
   tooltip. An entry shows only the icons that have something to link to
   (Administrator decision, 2026-10-11): related entries only when the
   related view, which lists the default kinds of entry (every level but
   DEBUG, and audit records), would list another entry with the same
-  correlation; the actor, subject, campaign and task icons only when the
-  entry has one. An absent icon leaves its slot empty. Only the page reads
+  correlation; the actor, subject, campaign, task and change icons only
+  when the entry has one. An absent icon leaves its slot empty. Only the page reads
   this, for its own entries, in one statement that takes at most two
   entries per correlation from each log through its correlation index; the
   download skips it. Each filter travels in a POST body

@@ -45,12 +45,19 @@ def test_a_blank_or_long_reason_is_refused(given):
         live_end_date.cancel_reason(given)
 
 
-def page(cancel=None, reason=None, state="validating"):
-    """Change status as the view draws it, for ``cancel_offer``'s answer."""
+def page(cancel=None, reason=None, state="validating", author=None, failure=None):
+    """Change status as the view draws it, for ``cancel_offer``'s answer.
+
+    ``author`` is another Administrator's change's maker (#2874);
+    ``failure`` is a failed change's ``failure_code``.
+    """
     return render_to_string(
         "stewardship/configuration-request.html",
         {
-            "receipt": SimpleNamespace(state=state, request_id=REQUEST),
+            "receipt": SimpleNamespace(
+                state=state, request_id=REQUEST, refusal=None, failure_code=failure
+            ),
+            "author": author,
             "cancel": cancel,
             "cancel_reason": reason,
             "cancel_limit": live_end_date.REASON_LIMIT,
@@ -155,9 +162,10 @@ def stubbed(monkeypatch):
     )
     monkeypatch.setattr(
         ministry_views,
-        "request_status",
-        lambda **kwargs: (
-            calls.append(("status", kwargs)) or SimpleNamespace(state="validating")
+        "readable_status",
+        lambda *args: (
+            calls.append(("status", args))
+            or (SimpleNamespace(state="validating"), None)
         ),
     )
     return calls
@@ -196,7 +204,7 @@ def test_a_cancellation_redirects_to_change_status(stubbed, monkeypatch):
         reverse("admin:configuration_request", args=[REQUEST]) + "#change-status"
     )
     assert stubbed == [
-        ("status", {"request_id": REQUEST, "actor_id": ACTOR.identity}),
+        ("status", (REQUEST, ACTOR.identity)),
         ("cancel", REQUEST, "Keep it.", ACTOR.identity),
     ]
 
@@ -293,8 +301,8 @@ def test_a_change_not_started_is_a_stale_page(stubbed, monkeypatch):
     is refused as a stale page and nothing is cancelled."""
     monkeypatch.setattr(
         ministry_views,
-        "request_status",
-        lambda **kwargs: SimpleNamespace(state="staged"),
+        "readable_status",
+        lambda *args: (SimpleNamespace(state="staged"), None),
     )
     monkeypatch.setattr(live_end_date, "cancel_end_edit", pytest.fail)
     status, code, message, _ = answer(
@@ -302,3 +310,139 @@ def test_a_change_not_started_is_a_stale_page(stubbed, monkeypatch):
     )
     assert (status, code) == (409, "stale_version")
     assert message == str(ministry_views.CANCEL_STALE)
+
+
+def test_another_administrators_change_is_cancelled_by_the_reader(stubbed, monkeypatch):
+    """Another Administrator's live end-date change is found as Change
+    status finds it (the real ``readable_status``, over a stubbed request
+    store: not the reader's, then read as its author's), and the
+    cancellation is the reader's (#2874)."""
+    from parishkit.stewardship.accounts import configuration_request_reads as reads
+
+    author = UUID(int=2)
+    store = FakeStatus(author, state="prepared")
+    monkeypatch.setattr(ministry_views, "readable_status", reads.readable_status)
+    monkeypatch.setattr(reads, "request_status", store)
+    monkeypatch.setattr(reads, "end_change_author", lambda request_id: author)
+    calls = []
+    monkeypatch.setattr(
+        live_end_date,
+        "cancel_end_edit",
+        lambda request_id, **kwargs: (
+            calls.append((request_id, kwargs["actor_id"], kwargs["reason"]))
+            or (True, None)
+        ),
+    )
+    assert posted({"request": str(REQUEST), "reason": "Away"}).status_code == 302
+    assert store.calls == [ACTOR.identity, author]
+    assert calls == [(REQUEST, ACTOR.identity, "Away")]
+
+
+def test_another_administrators_staged_change_is_a_stale_page(stubbed, monkeypatch):
+    """Another Administrator's change not started yet is refused as a stale
+    page, as the reader's own is, and nothing is cancelled (#2874)."""
+    from parishkit.stewardship.accounts import configuration_request_reads as reads
+
+    author = UUID(int=2)
+    monkeypatch.setattr(ministry_views, "readable_status", reads.readable_status)
+    monkeypatch.setattr(reads, "request_status", FakeStatus(author, state="staged"))
+    monkeypatch.setattr(reads, "end_change_author", lambda request_id: author)
+    monkeypatch.setattr(live_end_date, "cancel_end_edit", pytest.fail)
+    status, code, _, _ = answer(posted({"request": str(REQUEST), "reason": "Early"}))
+    assert (status, code) == (409, "stale_version")
+
+
+def test_another_administrators_change_names_its_maker():
+    """Another Administrator's change says "this change" and names who made
+    it under its Request line (#2874); the reader's own says "your change"
+    and names nobody."""
+    from parishkit.stewardship.accounts.actor_names import Actor
+
+    other = region(page(author=Actor("Pat Example", "pat@example.org")))
+    assert "Applying this change…" in other and "your change" not in other
+    request = other.index("Request:")
+    made = other.index("<p data-change-author>Made by: Pat Example</p>")
+    assert made > request
+    assert "Applied: the change is saved" in region(
+        page(state="applied", author=Actor("Pat Example"))
+    )
+    own = region(page())
+    assert "Applying your change…" in own and "data-change-author" not in own
+    assert "Applied: your change is saved" in region(page(state="applied"))
+
+
+@pytest.mark.parametrize(
+    ("failure", "own", "others"),
+    [
+        (
+            "stale_base",
+            "The settings changed after you reviewed this change",
+            "The settings changed after this change was reviewed",
+        ),
+        (
+            "actor_unauthorized",
+            "Your account is no longer allowed",
+            "The account that made this change is no longer allowed",
+        ),
+    ],
+)
+def test_another_administrators_failed_change_does_not_say_you(failure, own, others):
+    """A failed change's explanation speaks to its own maker as "you", and
+    never does on another Administrator's change (#2874)."""
+    from parishkit.stewardship.accounts.actor_names import Actor
+
+    mine = region(page(state="failed", failure=failure))
+    assert own in mine and others not in mine
+    theirs = region(page(state="failed", failure=failure, author=Actor("Pat")))
+    assert others in theirs and own not in theirs
+    assert "you" not in theirs.lower()
+
+
+class FakeStatus:
+    """``readable_status``'s calls to ``request_status``, by actor."""
+
+    def __init__(self, owner, state="validating"):
+        self.owner, self.state, self.calls = owner, state, []
+
+    def __call__(self, *, request_id, actor_id):
+        self.calls.append(actor_id)
+        if actor_id != self.owner:
+            raise LookupError("Configuration request is unavailable.")
+        return SimpleNamespace(request_id=request_id, state=self.state)
+
+
+def readable(monkeypatch, owner, author):
+    """``readable_status`` for ``REQUEST`` made by ``owner``, read by
+    ``ACTOR``, when ``end_change_author`` answers ``author``; its answer
+    and the actors ``request_status`` was asked about."""
+    from parishkit.stewardship.accounts import configuration_request_reads as reads
+
+    fake = FakeStatus(owner)
+    monkeypatch.setattr(reads, "request_status", fake)
+    monkeypatch.setattr(reads, "end_change_author", lambda request_id: author)
+    status, found = reads.readable_status(REQUEST, ACTOR.identity)
+    assert status.request_id == REQUEST
+    return found, fake.calls
+
+
+def test_readable_status_finds_the_readers_own_change(monkeypatch):
+    """The reader's own request, with no author to name."""
+    assert readable(monkeypatch, ACTOR.identity, None) == (None, [ACTOR.identity])
+
+
+def test_readable_status_finds_another_administrators_end_date_change(monkeypatch):
+    """Not the reader's: another Administrator's live end-date change is
+    read as its author's, and the author is returned (#2874)."""
+    other = UUID(int=2)
+    assert readable(monkeypatch, other, other) == (other, [ACTOR.identity, other])
+
+
+def test_another_actors_other_change_is_not_found(monkeypatch):
+    """Another actor's change that is not a live end-date change stays not
+    found, as before (#2874)."""
+    from parishkit.stewardship.accounts import configuration_request_reads as reads
+
+    monkeypatch.setattr(reads, "request_status", FakeStatus(UUID(int=2)))
+    monkeypatch.setattr(reads, "end_change_author", lambda request_id: None)
+    with pytest.raises(LookupError):
+        reads.readable_status(REQUEST, ACTOR.identity)

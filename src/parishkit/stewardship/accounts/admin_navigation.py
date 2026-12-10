@@ -968,12 +968,17 @@ def remember_origin(request, request_id, path=None):
     session[ORIGINS_KEY] = dict(list(origins.items())[-ORIGINS_KEPT:])
 
 
-def change_origin(request, request_id):
+def change_origin(request, request_id, *, others=False):
     """``(url name, route arguments)`` of a change's remembered origin, or None.
 
     The stored path is resolved again and must still name a registered
     Admin page, so a stale or unexpected value only loses the trail.
+    ``others`` is true for another Administrator's change (#2874), which
+    this sign-in never confirmed, so it has no remembered origin: its only
+    link is System logs' Open this change, so it stands under System logs.
     """
+    if others:
+        return "logs", {}
     session = getattr(request, "session", None)
     path = session.get(ORIGINS_KEY, {}).get(str(request_id)) if session else None
     if not isinstance(path, str):

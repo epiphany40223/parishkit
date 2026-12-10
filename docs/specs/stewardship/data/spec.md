@@ -370,7 +370,9 @@ stuck change uses the same journal, through Change status's
 [Cancel this change](../admin-portal/spec.md#cancelling-a-stuck-end-date-change),
 which an automation session reaches through `pk-admin post` (the
 `config request cancel` command was retired by #2780); it is the only way
-to cancel an unapplied candidate.
+to cancel an unapplied candidate. Any Administrator may cancel another
+Administrator's change (#2874): the journal is attributed to the one who
+cancelled, and its request keeps the one who made it.
 
 `CampaignBoundaryOccurrence` stores campaign, kind (`start` or `close`),
 resolved UTC boundary, immutable execution revision, state, attempts/lease,

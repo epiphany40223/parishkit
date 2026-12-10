@@ -35,23 +35,30 @@
   poll redraw the region. Once a cancellation is journaled ("recorded") the region says so
   instead, quoting its reason, on the line the dialog focuses once it has
   redrawn the region.
+  Change status also opens another Administrator's live end-date change
+  (#2874), passing author, its maker (an accounts.actor_names.Actor), so a
+  stuck one can be cancelled while its maker is away: its words then say
+  "this change" rather than "your change", and a Made by line under the
+  Request line names who made it. The line is drawn with the page, never
+  added by a poll, so nothing moves.
 {% endcomment %}<section class="panel" role="status" aria-live="polite" data-live-status="configuration"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-state="{{ receipt.state }}"{% if receipt.state != 'applied' and receipt.state != 'failed' and receipt.state != 'cancelled' %} data-live-pending data-live-running{% endif %}>
 {% if receipt.state == 'applied' %}
-  <h2 class="live-done">{% translate "Applied: your change is saved" %}</h2><p>{% translate "The change has been applied and is now in effect." %}</p>
+  <h2 class="live-done">{% if author %}{% translate "Applied: the change is saved" %}{% else %}{% translate "Applied: your change is saved" %}{% endif %}</h2><p>{% translate "The change has been applied and is now in effect." %}</p>
 {% elif receipt.state == 'failed' or receipt.state == 'cancelled' %}
   <h2 class="live-failed">{% translate "Not applied" %}</h2>
   {% if receipt.refusal %}<p>{{ receipt.refusal }} {% translate "Nothing was changed. If the end date still needs to change, review it again on" %} {% menu_link "campaign_settings" _("Campaign settings") %}.</p>
   {% elif receipt.failure_code == 'invalid_candidate' %}<p>{% translate "This change could not be applied because it did not pass validation against the saved settings. Nothing was changed. Start the change again; if it keeps failing, check" %} {% menu_link "logs" _("System logs") %}.</p>
-  {% elif receipt.failure_code == 'stale_base' %}<p>{% translate "The settings changed after you reviewed this change, so it was not applied. Nothing was changed. Start the change again from the current settings." %}</p>
-  {% elif receipt.failure_code == 'actor_unauthorized' %}<p>{% translate "Your account is no longer allowed to make this change, so it was not applied. Nothing was changed." %}</p>
+  {% elif receipt.failure_code == 'stale_base' %}<p>{% if author %}{% translate "The settings changed after this change was reviewed, so it was not applied. Nothing was changed. Start the change again from the current settings." %}{% else %}{% translate "The settings changed after you reviewed this change, so it was not applied. Nothing was changed. Start the change again from the current settings." %}{% endif %}</p>
+  {% elif receipt.failure_code == 'actor_unauthorized' %}<p>{% if author %}{% translate "The account that made this change is no longer allowed to make it, so it was not applied. Nothing was changed." %}{% else %}{% translate "Your account is no longer allowed to make this change, so it was not applied. Nothing was changed." %}{% endif %}</p>
   {% else %}<p>{% translate "Review the current configuration before starting a new change." %}</p>{% endif %}
 {% else %}
-  {% translate "Applying your change…" as running %}{% include 'stewardship/live-running.html' with message=running %}
+  {% if author %}{% translate "Applying this change…" as running %}{% else %}{% translate "Applying your change…" as running %}{% endif %}{% include 'stewardship/live-running.html' with message=running %}
   <p>{% translate "This usually takes a few seconds. The change is not saved until this page says Applied." %}</p>
   <template data-live-refused><h2>{% translate "Status unavailable" %}</h2><p>{% translate "This page can no longer check the change, because your sign-in ended or your account no longer has access to its status. If the change removed your own access, it was probably applied; another Administrator can confirm it." %}</p><p>{% translate "Request:" %} {{ receipt.request_id }}</p></template>
 {% endif %}
   <p>{% translate "Request:" %} {{ receipt.request_id }}</p>
-{% if cancel == "offer" %}<div class="change-cancel" data-live-keep="change-cancel">{% button type="button" variant="secondary" name="request" value=receipt.request_id data-confirm-open="change-cancel-dialog" %}{% translate "Cancel this change" %}{% endbutton %}<template data-live-mirror="change-cancel">{% include "stewardship/components/change-cancel-form.html" %}</template></div>
+{% if author %}<p data-change-author>{% translate "Made by:" %} {% actor_link author %}</p>
+{% endif %}{% if cancel == "offer" %}<div class="change-cancel" data-live-keep="change-cancel">{% button type="button" variant="secondary" name="request" value=receipt.request_id data-confirm-open="change-cancel-dialog" %}{% translate "Cancel this change" %}{% endbutton %}<template data-live-mirror="change-cancel">{% include "stewardship/components/change-cancel-form.html" %}</template></div>
 {% elif cancel == "recorded" %}<p id="change-cancel-done" tabindex="-1">{% blocktranslate trimmed with reason=cancel_reason %}Cancellation recorded, with the reason “{{ reason }}”. The previous settings are being restored; this page then says Not applied.{% endblocktranslate %}</p>
 {% endif %}{% if refresh_key %}<div class="next-step" data-campaign-refresh><p><strong>{% translate "Next: load the campaign's ParishSoft data." %}</strong> {% translate "A full refresh adds the campaign's Families, Family codes and giving. It usually takes a few minutes." %}</p>
 <form method="post" action="{% url 'admin:source_refresh' %}">{% csrf_token %}<input type="hidden" name="request_key" value="{{ refresh_key }}">{% button type="submit" data-submit-waits %}{% translate "Load the campaign's ParishSoft data" %}{% endbutton %}</form></div>{% endif %}
