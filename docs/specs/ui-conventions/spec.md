@@ -808,7 +808,14 @@ The top bar stays at the top as the page scrolls, so the page keeps a
 scroll padding a little taller than the bar: an in-page link's target, a
 control reached by Tab and one a script scrolls into view stop below the
 bar, never under it ([UI-A-005](#accessibility)). The bare shell, which
-has no bar, keeps the padding too: it costs nothing there.
+has no bar, keeps the padding too: it costs nothing there. A control
+under 24 px that the page scrolls partly under the bar is obscured there,
+and WCAG's Understanding of 2.5.8 exempts a target while content obscures
+it after a user interaction (here, scrolling under the bar), so
+Stewardship's axe checks ([UI-A-002](#accessibility)) leave every control
+under 24 px across the bar's lower edge or the window's top out of the
+target-size rule
+([#2952](https://github.com/epiphany40223/parishkit/issues/2952)).
 
 - The drawer opens below the top bar, over a scrim, so the menu button
   stays in view; focus moves to the drawer's first control.
