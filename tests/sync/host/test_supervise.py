@@ -1229,10 +1229,12 @@ class Keyboard(Fake):
             raise self.not_ready
 
     def flush_input(self, what, fd):
-        """Note the call, and refuse if the test says so."""
+        """Note the call, and refuse if the test says so; else discard
+        every line typed by now."""
         self.events.append(("flush", what, fd))
         if self.no_flush is not None:
             raise self.no_flush
+        self.typed = [(when, line) for when, line in self.typed if when > self.clock]
 
     def await_input(self, fd, deadline):
         """Wait as ``wait`` does, also for the next line typed."""
@@ -1248,13 +1250,28 @@ class Keyboard(Fake):
         return self.typed.pop(0)[1]
 
 
-def asking(typed=(), **settings):
+def asking(typed=(), blocked=0, **settings):
     """A prepared supervisor over a ``Keyboard`` with ``typed``, and a
-    prompt that notes when it was shown among the keyboard's events."""
+    prompt that notes each try among the keyboard's events: the first
+    ``blocked`` find the terminal taking no output, then it is shown."""
     keyboard = Keyboard(typed=list(typed), **settings)
     sup = supervise.Supervisor(keyboard, None)
     sup.prepare()
-    return sup, keyboard, lambda: keyboard.events.append(("prompt",))
+    left = [blocked]
+
+    def prompt():
+        """One try at showing the question: whether it was taken."""
+        if left[0] > 0:
+            left[0] -= 1
+            keyboard.events.append(("blocked", keyboard.clock))
+            return False
+        keyboard.events.append(("prompt",))
+        return True
+
+    return sup, keyboard, prompt
+
+
+FLUSH = ("flush", "the confirmation", 7)
 
 
 @pytest.mark.parametrize(
@@ -1329,7 +1346,10 @@ def test_a_signal_ends_the_wait_for_an_answer_at_once(signum):
         sup.read_answer(WHAT, FD, prompt)
     assert interrupted.value.signum == signum and keyboard.clock == START + 2
     assert keyboard.kinds("read") == []
-    # A run already interrupted asks nothing.
+    # What was typed is not left for the shell: HUP and TERM flush
+    # nothing themselves (N-5).
+    assert keyboard.events[-1] == FLUSH
+    # A run already interrupted asks nothing, and discards nothing.
     del keyboard.events[:]
     with pytest.raises(Interrupted):
         sup.read_answer(WHAT, FD, prompt)
@@ -1341,6 +1361,69 @@ def test_a_signal_that_comes_with_the_answer_still_interrupts():
     keyboard.signals_at.append((START + 2, signal.SIGTERM))
     with pytest.raises(Interrupted):
         sup.read_answer(WHAT, FD, prompt)
+    assert keyboard.events[-2:] == [("read", 7, START + 2), FLUSH]
+
+
+# The question's write, tried again while the terminal takes no output
+# (7.1e1's review, S-1, and #2927).
+
+NOT_TAKEN = (
+    "the confirmation could not be asked: the terminal took no output within "
+    "its limit (5.0 s; stopped with Ctrl-S, which Ctrl-Q undoes, or full)"
+)
+
+
+def test_a_question_not_taken_is_tried_again_a_poll_apart_within_the_limit():
+    # "no" is typed blind, while the terminal takes no output.
+    sup, keyboard, prompt = asking([(START + 0.3, b"no\n")], blocked=3)
+    with pytest.raises(Unanswered, match=r"\(5.0 s\); gave up after 5.0 s"):
+        sup.read_answer(WHAT, FD, prompt, 5)
+    # Typed input is discarded before each new try: a line typed blind
+    # never answers a question not yet shown. The limit runs from the
+    # terminal's being ready, the wait to show it included.
+    assert keyboard.events[1:9] == [
+        ("ready", "the confirmation", 7),
+        ("blocked", START),
+        FLUSH,
+        ("blocked", START + 0.25),
+        FLUSH,
+        ("blocked", START + 0.5),
+        FLUSH,
+        ("prompt",),
+    ]
+    assert supervise.SHOW_POLL == 0.25 and keyboard.clock == START + 5
+
+
+# Never taken, or taken only at the limit, which leaves no time to answer.
+@pytest.mark.parametrize("blocked", [10**6, 20])
+def test_a_question_not_taken_within_the_limit_refuses_naming_it(blocked):
+    sup, keyboard, prompt = asking([(START + 1, b"yes\n")], blocked=blocked)
+    with pytest.raises(NoTerminal) as refused:
+        sup.read_answer(WHAT, FD, prompt, 5)
+    assert str(refused.value) == NOT_TAKEN
+    # Tried at once and every 0.25 s, never at the limit itself; nothing
+    # shown or read, what was typed meanwhile discarded.
+    tries = keyboard.kinds("blocked")
+    assert len(tries) == 20 and tries[-1] == ("blocked", START + 4.75)
+    assert keyboard.kinds("read", "prompt") == [] and keyboard.events[-1] == FLUSH
+
+
+def test_the_last_wait_to_show_the_question_is_cut_to_the_limit():
+    # A limit that is no multiple of the poll (N-1).
+    sup, keyboard, prompt = asking(blocked=10**6)
+    with pytest.raises(NoTerminal, match=r"limit \(0\.6 s;"):
+        sup.read_answer(WHAT, FD, prompt, 0.6)
+    assert keyboard.clock == START + 0.6
+    assert keyboard.kinds("blocked")[-1] == ("blocked", START + 0.5)
+
+
+def test_a_signal_ends_the_wait_to_show_the_question_at_once():
+    sup, keyboard, prompt = asking(blocked=10**6)
+    keyboard.signals_at.append((START + 0.6, signal.SIGTERM))
+    with pytest.raises(Interrupted):
+        sup.read_answer(WHAT, FD, prompt)
+    assert keyboard.clock == START + 0.6 and keyboard.events[-1] == FLUSH
+    assert len(keyboard.kinds("blocked")) == 3
 
 
 @pytest.mark.parametrize(

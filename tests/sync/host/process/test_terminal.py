@@ -614,12 +614,12 @@ NOTHING_LEFT = "say(queued=queued(0), left=left())"
         (b" \xc3\xa9t\xc3\xa9\n", {"answer": " été"}, 0, 6),
         (b"\n", {"answer": ""}, 0, 1),
         # A second line pasted with the answer must not stay queued.
-        (b"yes\nrm -rf /\n", {"answer": "yes"}, 0, 13),
+        (b"yes\necho boo\n", {"answer": "yes"}, 0, 13),
         # Ctrl-D is the end of input; Ctrl-C ends the wait at once.
         (b"\x04", {"answer": None}, 0, 0),
         # Ctrl-D ends one read: the line pasted after it (9 bytes; the
         # terminal does not count Ctrl-D itself) must not stay queued.
-        (b"\x04rm -rf /\n", {"answer": None}, 0, 9),
+        (b"\x04echo boo\n", {"answer": None}, 0, 9),
         (b"\x03", {"interrupted": signal.SIGINT}, 128 + signal.SIGINT, 0),
     ],
     ids=[
@@ -663,66 +663,205 @@ def test_the_question_goes_to_the_terminal_and_not_to_a_piped_standard_output(
 
 
 NO_OUTPUT = (
-    "the confirmation could not be asked: the terminal takes no output now "
-    "(stopped with Ctrl-S, which Ctrl-Q undoes, or full), and the question is "
-    "written once and never waited for"
+    "the confirmation could not be asked: the terminal took no output within "
+    "its limit (2.0 s; stopped with Ctrl-S, which Ctrl-Q undoes, or full)"
 )
 # Output stopped as Ctrl-S stops it (TCOOFF), then started again so
 # that the result can be said. The 2 s limit here and in the full
-# node is never waited out: it only ends a tool that wrongly counted
-# its question as shown, well inside the tier P job's step (#2225).
+# node is waited out, the write tried again meanwhile (#2225): short,
+# to stay well inside the tier P job's step, yet several tries long.
 TOOL_ASKS_WITH_ITS_OUTPUT_STOPPED = """
 termios.tcflow(0, termios.TCOOFF)
+began = time.monotonic()
 found = asked(2)
+termios.tcflow(0, termios.TCOON)
+say(waited=time.monotonic() - began >= 2, **found)
+"""
+
+
+def test_a_terminal_whose_output_is_stopped_refuses_the_question_at_its_limit(
+    terminal,
+):
+    # The write is tried again until the limit, never shown, then
+    # refused; a question counted as shown would end Unanswered.
+    tool = terminal(ASK + TOOL_ASKS_WITH_ITS_OUTPUT_STOPPED + NOTHING_LEFT + END)
+    assert tool.result() == {"waited": True, "refused": "NoTerminal", "said": NO_OUTPUT}
+    assert tool.result() == {"queued": 0, "left": 0}
+    assert tool.finish() == 0 and b"go on?" not in tool.shown
+
+
+# Nobody reads the terminal until the tool has asked (it makes MARKER
+# then), so it fills. The kernel moves what it holds on toward its
+# reader for a while, freeing room, so it is filled again a tenth of a
+# second apart until a round takes nothing. Both bounds guard a stuck
+# harness only (#2225), and passing one fails the node, saying so.
+TOOL_ASKS_WITH_ITS_TERMINAL_FULL = """
+fd = host.terminal_input("filling the terminal")
+
+
+def stuck(why):
+    # A stuck harness: say so once the test reads (MARKER), and fail.
+    open(MARKER, "w").close()
+    say(harness=why)
+    sys.exit(98)
+
+
+def fill():
+    # Write until the terminal takes no more: how much it took.
+    taken = 0
+    try:
+        while taken < 64 * 1024 * 1024:
+            taken += os.write(fd, b"x" * 4096)
+    except BlockingIOError:
+        return taken
+    stuck("the terminal took 64 MiB and was not full")
+
+
+fill()
+settling = time.monotonic() + 10
+while fill():
+    if time.monotonic() >= settling:
+        stuck("the terminal did not settle full within 10 s")
+    time.sleep(0.1)
+os.close(fd)
+found = asked(2)
+with open(MARKER, "w"):
+    pass
+say(**found)
+"""
+
+
+def test_a_terminal_that_is_full_refuses_the_question_at_its_limit(terminal, tmp_path):
+    """A terminal filled until it takes nothing either stays full for the
+    whole limit, and the question is refused with nothing of it shown, or
+    frees room within it and shows the question whole, which then ends
+    unanswered. Both are real: even settled, the kernel's flush_to_ldisc
+    work can move what the terminal holds on toward its reader, freeing
+    room, at any moment (seen on CI, #2225). Either way the question is
+    shown once and whole or not at all: a part, a second try, or the
+    question after a part fails the node. The newline after a question
+    left unanswered is best effort, so it may be missing if the
+    terminal is full again by then. A part written (CutShort)
+    cannot be made on a real terminal, whose room frees in chunks, so
+    tier L proves it."""
+    marker = tmp_path / "asked"
+    setting = f"MARKER = {str(marker)!r}\n"
+    tool = terminal(ASK + setting + TOOL_ASKS_WITH_ITS_TERMINAL_FULL + END)
+    appears(marker)
+    found = tool.result()
+    assert tool.finish() == 0
+    # What the terminal showed after the filler and before the result.
+    filler, _, _ = tool.shown.partition(b"RESULT ")
+    tail = filler.lstrip(b"x")
+    assert len(tail) < len(filler), filler[-16:]
+    if found["refused"] == "NoTerminal":
+        assert found["said"] == NO_OUTPUT
+        assert tail == b"", tail
+    else:
+        unanswered(found, "2.0")
+        assert tail in (b"go on? \r\n", b"go on? "), tail
+
+
+# The real write, marked: at the question's first EAGAIN the tool makes
+# MARKER, waits (bounded, in ``typed``) until BLIND bytes typed blind
+# are queued, then makes MARKER.queued.
+MARKED = """
+show = host.show
+
+
+def marked(what, fd, data):
+    taken = show(what, fd, data)
+    if not taken and not os.path.exists(MARKER):
+        open(MARKER, "w").close()
+        typed(fd, BLIND)
+        open(MARKER + ".queued", "w").close()
+    return taken
+
+
+host.show = marked
+"""
+
+
+def appears(path):
+    """Wait until ``path`` exists. The 20 s deadline guards against a
+    stuck harness only (#2225): it is no assertion about latency, and
+    passing it fails the test, saying so."""
+    deadline = time.monotonic() + 20
+    while not path.exists():
+        assert time.monotonic() < deadline, f"no {path.name} within 20 s"
+        time.sleep(0.01)
+
+
+# Ctrl-S as the administrator types it (IXON): written to until the
+# write is refused, so the question's first try finds output stopped.
+TOOL_ASKS_AFTER_CTRL_S = """
+say(ixon=bool(termios.tcgetattr(0)[0] & termios.IXON))
+# Ctrl-S takes hold in milliseconds: 10 s guards a stuck harness only
+# (#2225), and a question shown at once then fails the node.
+probe, until = host.terminal_input("the probe"), time.monotonic() + 10
+try:
+    while time.monotonic() < until:
+        os.write(probe, b"\\r")
+        time.sleep(0.01)
+except BlockingIOError:
+    pass
+ask()
+"""
+
+
+def test_ctrl_q_shows_the_question_and_a_line_typed_blind_never_answers(
+    terminal, tmp_path
+):
+    # 7.1e1's review, S-1: the question waits for Ctrl-Q, within its
+    # limit, and what was typed before it shows is discarded.
+    marker = tmp_path / "blocked"
+    setting = f"MARKER = {str(marker)!r}\nBLIND = 3\n"
+    code = ASK + setting + MARKED + TOOL_ASKS_AFTER_CTRL_S + NOTHING_LEFT
+    tool = terminal(code + END)
+    assert tool.result() == {"ixon": True}
+    tool.type(b"\x13")  # Ctrl-S
+    appears(marker)
+    tool.type(b"no\n\x11")  # typed blind, then Ctrl-Q
+    tool.expect(b"go on? ")
+    tool.type(b"yes\n")
+    assert tool.result() == {"answer": "yes"}
+    assert tool.result() == {"queued": 0, "left": 0}
+    assert tool.finish() == 0
+    # A write the stopped terminal refused showed nothing: shown once.
+    assert tool.shown.count(b"go on? ") == 1
+
+
+# Ctrl-C with NOFLSH set: INT reaches the tool's group and the kernel
+# flushes nothing, so only the tool's own discard empties what was
+# typed. The poll is made longer than the 20 s limit, so no discard
+# between tries can empty it first: only the signal ends that wait,
+# well before the limit (#2225).
+TOOL_IS_STOPPED_ASKING = """
+modes = termios.tcgetattr(0)
+modes[3] |= termios.NOFLSH
+termios.tcsetattr(0, termios.TCSANOW, modes)
+supervise.SHOW_POLL = 30
+termios.tcflow(0, termios.TCOOFF)
+found = asked(20)
 termios.tcflow(0, termios.TCOON)
 say(**found)
 """
 
 
-def test_a_terminal_whose_output_is_stopped_refuses_the_question_at_once(terminal):
-    # The one write is refused (EAGAIN), not waited for: a question
-    # counted as shown would end Unanswered at its limit instead.
-    tool = terminal(ASK + TOOL_ASKS_WITH_ITS_OUTPUT_STOPPED + END)
-    assert tool.result() == {"refused": "NoTerminal", "said": NO_OUTPUT}
-    assert tool.finish() == 0 and b"go on?" not in tool.shown
-
-
-# Nobody reads the terminal until the tool has asked (it makes MARKER
-# then), so it fills: bounded, in case it never does. The last write
-# into a nearly full terminal may be a short one; the next is refused.
-TOOL_ASKS_WITH_ITS_TERMINAL_FULL = """
-fd = host.terminal_input("filling the terminal")
-filled, full = 0, False
-while not full and filled < 64 * 1024 * 1024:
-    try:
-        filled += os.write(fd, b"x" * 4096)
-    except BlockingIOError:
-        full = True
-os.close(fd)
-found = asked(2)
-with open(MARKER, "w"):
-    pass
-say(full=full, **found)
-"""
-
-
-def test_a_terminal_that_is_full_refuses_the_question_at_once(terminal, tmp_path):
-    marker = tmp_path / "asked"
-    setting = f"MARKER = {str(marker)!r}\n"
-    tool = terminal(ASK + setting + TOOL_ASKS_WITH_ITS_TERMINAL_FULL + END)
-    # The deadline guards against a stuck harness only (#2225): it is no
-    # assertion about latency, and passing it fails the test, saying so.
-    deadline = time.monotonic() + 20
-    while not marker.exists():
-        assert time.monotonic() < deadline, "the tool did not ask within 20 s"
-        time.sleep(0.01)
-    found = tool.result()
-    assert (found["full"], found["refused"]) == (True, "NoTerminal")
-    # A terminal with no room takes nothing; had it room for a part,
-    # the refusal would say how much it took. Which is the kernel's.
-    part = r"the terminal took only [0-6] of the question's 7 bytes \(its output"
-    assert found["said"] == NO_OUTPUT or re.search(part, found["said"])
-    assert tool.finish() == 0 and b"go on? " not in tool.shown
+def test_a_ctrl_c_ends_the_wait_to_show_the_question_and_leaves_nothing_typed(
+    terminal, tmp_path
+):
+    marker = tmp_path / "blocked"
+    setting = f"MARKER = {str(marker)!r}\nBLIND = 9\n"
+    code = ASK + setting + MARKED + TOOL_IS_STOPPED_ASKING + NOTHING_LEFT
+    tool = terminal(code + END)
+    appears(marker)
+    tool.type(b"echo boo\n")  # typed blind
+    appears(tmp_path / "blocked.queued")
+    tool.type(b"\x03")  # Ctrl-C, while the tool waits to show the question
+    assert tool.result() == {"interrupted": signal.SIGINT}
+    assert tool.result() == {"queued": 0, "left": 0}
+    assert tool.finish() == 128 + signal.SIGINT
 
 
 def unanswered(found, limit):
@@ -767,7 +906,7 @@ sup.syscalls.read_line = once_typed
 @pytest.mark.parametrize(
     ("typed", "wrong"),
     [
-        (b"y" * 256 + b"\nrm -rf /\n", "longer than 255 bytes"),
+        (b"y" * 256 + b"\necho boo\n", "longer than 255 bytes"),
         (b"y" * 3000 + b"\nreboot\n", "longer than 255 bytes"),
         (b"y\xff\nreboot\n", "not UTF-8 text"),
     ],

@@ -84,6 +84,9 @@ SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
 # namespace (subuid(5), subgid(5)): none may contain Sync's.
 SUBUID = PurePosixPath("/etc/subuid")
 SUBGID = PurePosixPath("/etc/subgid")
+# The static table of names (hosts(5)): never read, only named to the
+# administrator, since an entry there passes the name's check.
+HOSTS = PurePosixPath("/etc/hosts")
 
 # What says which system this is (os-release(5)): the first when it is a
 # regular file, else the second, which Ubuntu's first is a link to (B-17).

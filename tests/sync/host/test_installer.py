@@ -261,7 +261,7 @@ def test_a_usage_mistake_is_said_and_nothing_is_done(host, arguments, said):
         (["--yes"], {"yes": True}),
         (["--host", "Sync.Example.ORG"], {"host": "sync.example.org"}),
         (["--host=sync.example.org"], {"host": "sync.example.org"}),
-        (["--host", "a1.b-2.example"], {"host": "a1.b-2.example"}),
+        (["--host", "a1.b-2.example.org"], {"host": "a1.b-2.example.org"}),
         (["--rollback", "/srv/b=1", "--yes"], {"rollback": "/srv/b=1", "yes": True}),
         (["--rollback=/srv/b=1"], {"rollback": "/srv/b=1"}),
         # A value that starts with a dash is given after "=", whatever it
@@ -294,11 +294,11 @@ def test_a_host_name_may_be_253_characters_and_no_more():
 
 
 @pytest.mark.parametrize(
-    "name", ["sync.example.org", "a.b", "x-1.y-2.example", "a" * 63 + ".org"]
+    "name", ["sync.example.org", "a.b", "x-1.y-2.example.org", "a" * 63 + ".org"]
 )
 def test_every_host_the_installer_takes_is_one_state_json_takes(name):
-    # The installer's form is the stricter: state.json can hold its name.
-    assert tool.HOST.fullmatch(name) and state.HOSTNAME.fullmatch(name)
+    # The installer's rule is the stricter: state.json can hold its name.
+    assert tool.public(name) and state.HOSTNAME.fullmatch(name)
 
 
 # The trust check (B-1): before any lock or log line.
@@ -368,7 +368,7 @@ def test_a_zipapp_in_any_directory_only_root_can_change_passes():
     host.plant(elsewhere, b"PK zipapp", mode=0o644)
     assert tool.trusted_zipapp(host.durable(), str(elsewhere)) == elsewhere
     status, out, _ = installer_run(host, "--yes", zipapp=str(elsewhere))
-    assert (status, out) == (1, f"{tool.NOT_YET}\n")
+    assert status == 1 and out.endswith(f"\n{tool.NOT_YET}\n")
 
 
 def test_a_relative_path_from_a_removed_working_directory_is_refused(monkeypatch):
@@ -756,7 +756,8 @@ def test_a_run_takes_both_locks_and_ends_with_nothing_changed(host):
     supervisor = Supervisor(Fake(), None)
     status, out, errors = installer_run(host, "--yes", supervisor=supervisor)
     assert (status, errors) == (1, "")
-    assert out == f"{tool.NOT_YET}\n"
+    # After the confirmation's summary (test_installer_confirm).
+    assert out.startswith("Ready to install") and out.endswith(f"\n{tool.NOT_YET}\n")
     assert tool.NOT_YET in log_of(host)
     assert supervisor.syscalls.events[0] == ("prepare",)
     # Both locks taken, intent first, each exclusively, and let go after.
@@ -778,6 +779,8 @@ def test_a_run_takes_both_locks_and_ends_with_nothing_changed(host):
         ((getent, "passwd"), ()),
         ((getent, "group"), ()),
         ((getent, "ahosts", "sync.example.org"), ()),
+        # systemd's jobs once more, after the confirmation.
+        ((str(paths.SYSTEMCTL), "list-jobs", "--no-legend", "--no-pager"), ()),
     ]
 
 

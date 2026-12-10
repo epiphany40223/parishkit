@@ -63,6 +63,23 @@ def test_a_question_is_asked_once_and_logged_and_its_answer_never_is(got, answer
     assert logged == [ASKING, "Nothing was changed."]
 
 
+def test_a_questions_tries_are_logged_and_never_said(got):
+    # The host notes how many tries a question took through the log
+    # alone: standard output may be the very terminal that took none.
+    host = host_with()
+    tried = "The question for the confirmation was tried 3 times."
+
+    def answer(what, text, limit=600.0, record=None):
+        """Note the tries as the real host does, then answer."""
+        record(tried)
+        return "yes"
+
+    host.answer = answer
+    assert refused(host) == "Nothing was changed.\n" and got == ["yes"]
+    logged = [line.partition(" ")[2] for line in log_of(host).splitlines()]
+    assert logged == [ASKING, tried, "Nothing was changed."]
+
+
 @pytest.mark.parametrize("held", [False, True])
 @pytest.mark.parametrize(
     ("raised", "said"),
@@ -121,6 +138,23 @@ QUESTION = (
     "The portal's public DNS name (it must already point at this machine): ",
     600.0,
 )
+# The confirmation's question, after a name's (test_installer_confirm):
+# it ends pointing at the changes the summary lists, and the log's copy.
+LISTED = (
+    ", making the changes listed above (they are also in "
+    "/var/log/parishkit-sync/install.log)? [y/N] "
+)
+AGAIN, FIRST = (
+    (
+        "the confirmation",
+        f"Install Sync sync-v1.2.3 {kind}, {where}{LISTED}",
+        600.0,
+    )
+    for kind, where in (
+        ("again", "for the portal at sync.example.org"),
+        ("for the first time", "for the portal at portal.example.net"),
+    )
+)
 
 
 def resolved(host):
@@ -139,17 +173,21 @@ def test_the_name_is_hosts_else_the_installed_one_else_asked_for_once(installed)
     passes(host, "--host", "Portal.Example.NET", "--yes")
     assert (resolved(host), host.asked) == ([OTHER], [])
     host = host_with(installed)
-    host.answers = [" Portal.Example.NET  "]
-    passes(host)
-    # A typed name is said and logged only as it was normalised.
-    assert not re.search(r"Portal|NET|net  ", log_of(host))
     if installed:
-        # A run again keeps the installed name, with --yes too: unasked.
+        # A run again keeps the installed name, unasked: only the
+        # confirmation is asked, and with --yes nothing is.
+        host.answers = []
+        passes(host)
         passes(host, "--yes")
-        assert (resolved(host), host.asked) == ([RESOLVES, RESOLVES], [])
+        assert (resolved(host), host.asked) == ([RESOLVES, RESOLVES], [AGAIN])
     else:
-        assert (resolved(host), host.asked) == ([OTHER], [QUESTION])
-    assert host.calls[-1].argv == resolved(host)[-1]
+        host.answers = [" Portal.Example.NET  "]
+        passes(host)
+        assert (resolved(host), host.asked) == ([OTHER], [QUESTION, FIRST])
+        # A typed name is said and logged only as it was normalised.
+        assert not re.search(r"Portal|NET|net  ", log_of(host))
+    # Last but for systemd's jobs once more, after the confirmation.
+    assert host.calls[-2].argv == resolved(host)[-1]
 
 
 def test_yes_on_a_first_install_needs_host_and_asks_nothing():
@@ -161,25 +199,70 @@ def test_yes_on_a_first_install_needs_host_and_asks_nothing():
     assert (resolved(host), host.asked) == ([], [])
 
 
-@pytest.mark.parametrize("kept", ["localhost", "10.0.0.1", "sync.example.0rg"])
+# The rule, as every refusal of a name states it.
+RULE = (
+    "two labels or more, the last starting with a letter, and not a "
+    "special-use name such as .local, .internal or .arpa"
+)
+KEPT = (
+    "The installed portal's name, {}, is not a public DNS name (" + RULE + "), "
+    "so this installer does not keep it. Nothing was changed. Give the "
+    "portal's name: --host NAME.\n"
+)
+
+
+@pytest.mark.parametrize(
+    "kept", ["localhost", "10.0.0.1", "sync.example.0rg", "sync.local"]
+)
 def test_an_installed_name_host_would_not_take_refuses_saying_to_give_host(kept):
     # state.json's own rule takes these; --host's does not (Q7).
     host = host_with({**FIELDS, "host": kept})
-    assert state.HOSTNAME.fullmatch(kept) and not tool.HOST.fullmatch(kept)
-    assert refused(host) == (
-        f"The installed portal's name, {kept}, is not a public DNS name (two "
-        "labels or more, the last starting with a letter), so this installer "
-        "does not keep it. Nothing was changed. Give the portal's name: "
-        "--host NAME.\n"
-    )
+    assert state.HOSTNAME.fullmatch(kept) and not tool.public(kept)
+    assert refused(host) == KEPT.format(kept)
     assert (resolved(host), host.asked) == ([], [])
     passes(host, "--host", "portal.example.net")
 
 
 NO_NAME = (
-    "The portal's DNS name must be a public DNS name, such as sync.example.org. "
-    "{}. Nothing was changed. Run the installer again, or give --host NAME.\n"
+    "The portal's DNS name must be a public DNS name (" + RULE + "), such as "
+    "sync.example.org. {}. Nothing was changed. Run the installer again, or "
+    "give --host NAME.\n"
 )
+# Special-use names (N-1), judged by the last label alone: RFC 6761,
+# RFC 6762, RFC 7686, RFC 9476, ICANN's .internal, and RFC 3172's arpa.
+SPECIAL = [
+    *("sync.localhost", "sync.local", "portal.internal", "sync.test"),
+    *("sync.example", "sync.invalid", "sync.onion", "sync.alt"),
+    *("home.arpa", "sync.home.arpa", "myhome.arpa", "10.0.0.10.in-addr.arpa"),
+]
+
+
+@pytest.mark.parametrize("name", SPECIAL)
+def test_a_special_use_name_refuses_given_typed_or_installed(name):
+    with pytest.raises(tool.Usage) as usage:
+        tool.parse(["--host", name.upper()])
+    assert str(usage.value) == (
+        f"--host takes the portal's public DNS name ({RULE}), such as "
+        f"sync.example.org, not {name.upper()}."
+    )
+    host = host_with(None)
+    host.answers = [name]
+    assert refused(host) == NO_NAME.format("What was typed is not one")
+    host = host_with({**FIELDS, "host": name})
+    assert refused(host) == KEPT.format(name)
+    assert resolved(host) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("test.example.org", "sync.internal.example.org", "arpa.example.org"),
+        *("local.example.net", "home.arpa.example.org", "sync.localhost.org"),
+    ],
+)
+def test_a_name_only_near_a_special_use_one_is_taken(name):
+    assert tool.public(name) and tool.typed_name(name.upper()) == name
+    assert tool.parse(["--host", name]) == {"host": name}
 
 
 @pytest.mark.parametrize(
@@ -246,7 +329,8 @@ UNKNOWN = (
     "with status 2, which it gives for a name that does not exist and for a "
     "resolver that failed alike). Nothing was changed. Check the name for a "
     "typo, point its DNS record at this machine, or check this machine's DNS "
-    "settings; then run the installer again."
+    "settings (an entry for the name in /etc/hosts also passes this check); then "
+    "run the installer again."
 )
 UNTOLD = (
     "Could not tell whether portal.example.net resolves from this host "

@@ -240,7 +240,6 @@ DURABLE_CALLS = {
     "read": "data = disk.read(p, limit=1)\n",
     "remove": "disk.remove(p)\n",
     "entries": "found = disk.entries(p)\n",
-    "leftovers": "found = disk.leftovers(p)\n",
     "remove_leftover": "disk.remove_leftover(p)\n",
     "close": "log.close()\n",
     "open_read": "fd = disk.open_read(p)\n",

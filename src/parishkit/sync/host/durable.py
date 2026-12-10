@@ -47,11 +47,11 @@ through here (R-DUR-2). What it provides:
   followed), what is in a directory (``entries``), a whole regular file
   read within a size limit, and a name removed with its directory
   flushed, for ``state``.
-- **The leftovers of atomic writes** (R-DUR-26): ``leftovers`` finds, by
-  exact name, the ``.NAME.TOKEN.tmp`` files beside a name, and
-  ``remove_leftover`` removes one only if its name has that form and it
-  is a regular file, no link followed. ``state.sweep`` uses them over
-  ``paths``' table.
+- **The leftovers of atomic writes** (R-DUR-26): ``leftover_of`` reads
+  a ``.NAME.TOKEN.tmp`` name, and ``remove_leftover`` removes one only
+  if its name has that form and it is a regular file, no link followed.
+  ``state.leftovers`` finds them over ``paths``' table (``entries`` and
+  ``lstat``), and ``Installer.sweep`` removes each.
 - **The walk** (R-OTH-11): ``open_trusted`` reaches a directory from
   ``/`` one component at a time, each opened relative to the one before
   with no link followed (``fs_open_dir``) and required to be root's and
@@ -986,17 +986,6 @@ class Durable:
     def close(self, fd):
         """Close a descriptor."""
         self.fs.fs_close(fd)
-
-    def leftovers(self, path):
-        """The leftovers a power cut mid-write of ``path`` may have left
-        beside it (R-DUR-26): every name in its directory of the exact form
-        ``.NAME.TOKEN.tmp``, NAME being ``path``'s, sorted. A missing
-        directory has none; a link where it should be raises ``ELOOP``."""
-        try:
-            names = self.entries(path.parent)
-        except FileNotFoundError:
-            return []
-        return [path.parent / n for n in names if leftover_of(n) == path.name]
 
     def remove_leftover(self, path):
         """Remove one leftover of an atomic write, checked (R-DUR-26).
