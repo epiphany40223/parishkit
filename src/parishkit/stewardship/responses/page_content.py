@@ -5,6 +5,7 @@ from datetime import date
 from django.db.models import Q
 
 from parishkit.stewardship.accounts.configuration_models import AppliedIntegration
+from parishkit.stewardship.accounts.content_defaults import drawn_page
 from parishkit.stewardship.accounts.content_forms import LEGACY_PAGE_REFERENCES
 from parishkit.stewardship.accounts.content_models import ContentVersion
 from parishkit.stewardship.jobs.campaign_mail_values import (
@@ -111,6 +112,8 @@ def render_pages(configuration_id, campaign, slots, substitutions):
     """Read only selected page revisions, then escape and sanitize every expansion.
 
     Hosted-file placeholders (#346) expand to this deployment's public links.
+    A revision that is exactly an earlier default of a page whose old text
+    no longer fits the form draws today's default (``drawn_page``, #2998).
     """
     from parishkit.stewardship.accounts.hosted_file_content import links_for
     from parishkit.stewardship.accounts.hosted_files import public_origin
@@ -125,8 +128,10 @@ def render_pages(configuration_id, campaign, slots, substitutions):
             slot__in=slots,
         )
     )
-    files = links_for(public_origin(), *(row.html for row in rows))
+    # An untouched earlier default draws as today's (#2998, drawn_page).
+    drawn = {row.slot: drawn_page(row.slot, row.html, row.text)[0] for row in rows}
+    files = links_for(public_origin(), *drawn.values())
     return {
-        row.slot: render_template(row.html, substitutions, html=True, files=files)
-        for row in rows
+        slot: render_template(html, substitutions, html=True, files=files)
+        for slot, html in drawn.items()
     }

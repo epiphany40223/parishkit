@@ -39,12 +39,13 @@
   // "cannot contribute" is checked, restored when it is unchecked again.
   const setAside = new Map();
   const conflicts = new Map();
-  // Per existing Member (#2668): the summary card's answer ("ok" for All
-  // correct, "edit" for Change details) and whether More name fields is
-  // open, kept outside the markup so a rebuilt form draws them the same.
-  // Neither is ever sent: they only show or hide fields.
+  // Per existing Member (#2668): each summary card's answer ("ok" for All
+  // correct, "edit" for Change details), by the Member's id for the census
+  // card and by id + "-ministry" for the Ministry card (#2998), and whether
+  // More name fields is open, kept outside the markup so a rebuilt form
+  // draws them the same. Neither is ever sent: they only show or hide fields.
   const cardChoices = new Map(), moreOpen = new Map();
-  // The cards drawn by the last edit(), by Member id ({choose, paint}).
+  // The cards drawn by the last edit(), by their cardChoices key ({choose, paint}).
   const cards = new Map();
   // The editor is one form split into pages. `currentPage` names the visible
   // page across rebuilds; `pages` is rebuilt by every edit() call.
@@ -387,7 +388,7 @@
     return await response.json();
   }
   function accept(next, preserve) {
-    const previous = answers, before = initial;
+    const previous = answers, before = initial, previousForm = form;
     const previousFinancial = form?.financial;
     const previousRequests = requests, beforeRequests = initialRequests;
     const mailingDraft = separateMailing;
@@ -517,12 +518,17 @@
     if (preserve) enforceLimitations(keptAside, true, before, previousFinancial);
     if (preserve) carryFinancial(openFinancial);
     // A fresh form starts with no card answered and More name fields at its
-    // default. After a refresh, All correct stands only for a Member whose
-    // parish values did not change meanwhile: it confirmed other values.
+    // default. After a refresh, All correct stands only for a card whose
+    // facts did not change meanwhile: it confirmed other ones. For the
+    // census card those are the Member's parish values; for the Ministry
+    // card (#2998), the Member's Ministries (ministryRecord).
     if (!preserve) { cardChoices.clear(); moreOpen.clear(); }
-    cardChoices.forEach((choice, id) => {
-      if (choice === "ok" && canonical(before?.members[id], "member") !== canonical(initial.members[id], "member")) {
-        cardChoices.delete(id);
+    cardChoices.forEach((choice, key) => {
+      const ministry = /^(.+)-ministry$/.exec(key);
+      if (choice === "ok" && (ministry ?
+        ministryRecord(previousForm, before, ministry[1]) !== ministryRecord(form, initial, ministry[1]) :
+        canonical(before?.members[key], "member") !== canonical(initial.members[key], "member"))) {
+        cardChoices.delete(key);
       }
     });
     edit();
@@ -650,7 +656,10 @@
         // A Member's whole-record, Ministry or "cannot participate" error has no single
         // field (#384 L2): name the Member and link to their section. No
         // custom validity is set on the section, which would keep the form
-        // invalid until some field in it was typed in.
+        // invalid until some field in it was typed in. A Ministry or
+        // "cannot participate" refusal also shows the Ministry choices it
+        // is about: the Ministry card's Change details (#2998).
+        if (/^(?:ministries|service)\./.test(path)) cards.get(owner[1] + "-ministry")?.choose("edit");
         first ||= section;
         // The message also sits at the top of the section, which names it,
         // so focus on the section reads the error too. Its line keeps the
@@ -984,8 +993,8 @@
     // and Contact, then Ministry participation. A Member with a household
     // request shows only the household question (and the death date). An
     // existing Member's Name, About and Contact sit under the summary card,
-    // shown by its Change details; Ministry participation always shows
-    // (Administrator, decision 5 on #2420).
+    // shown by its Change details; Ministry participation is its own card
+    // below, built the same way (#2998).
     if (form.household) {
       const terminal = !member.proposed && requests[member.id];
       const card = member.proposed || terminal ? null : memberCard(member, group);
@@ -1028,24 +1037,29 @@
     node("h2", title, panel, {id: id + "-heading"});
     return panel;
   }
-  // What a summary card's answers say on its status line (#2668); "fix" is
+  // What a census card's answers say on its status line (#2668); "fix" is
   // All correct while a field in the hidden panels shows an error. On a
   // page with Ministry participation below the card, the "-ministry"
   // wordings name it before Next, so the line never tells the Family to
-  // move on while that part of the page is still theirs to review (#2997).
-  // They are always true, so nothing guesses whether it was reviewed.
+  // move on while that part of the page is still theirs to answer (#2997;
+  // both shortened on #2998). They are always true, so nothing guesses
+  // whether it was answered.
   const CARD_STATUS = {ok: "Marked correct. Choose Next to continue.",
-    "ok-ministry": "Marked correct. Review this member's ministry participation below, then choose Next.",
+    "ok-ministry": "Marked correct. Ministry participation is next, below.",
     edit: "Change what is different below, then choose Next.",
-    "edit-ministry": "Change what is different below, review this member's ministry participation, then choose Next.",
+    "edit-ministry": "Change details below. Ministry participation is next.",
     fix: "A detail above needs a fix. Choose Change details to fix it."};
+  // What the Ministry card's answers say (#2998): it is the page's last
+  // question, so All correct says Next.
+  const MINISTRY_STATUS = {ok: "Marked correct. Choose Next to continue.",
+    edit: "Change details below, then choose Next."};
   function ministryBelow(member) {
     // Whether an existing Member's page shows Ministry participation under
-    // the card (#2997): the panel, or, for a Member a refresh took off the
-    // campaign's Ministry list, its unanswered "no longer available"
-    // question (Next stops on that). Both stay fixed until the page is
-    // redrawn: answering the question redraws it, as does every change to
-    // the form that could add or remove the panel.
+    // the census card (#2997): the Ministry card, or, for a Member a refresh
+    // took off the campaign's Ministry list, its unanswered "no longer
+    // available" question (Next stops on that). Both stay fixed until the
+    // page is redrawn: answering the question redraws it, as does every
+    // change to the form that could add or remove the card.
     if (!form.ministries) return false;
     const conflict = conflicts.get("ministries.members." + member.id);
     return ministryEligible(member) || Boolean(conflict && conflict.choice === undefined);
@@ -1055,27 +1069,28 @@
   const CARD_FACTS = ["birth_date", "marital_status", "language", "email", "mobile_phone"];
   const CARD_LABELS = {email: "Email", language: "Language"};
   const AWAITING = "Your requested change is awaiting parish review.";
-  function memberCard(member, group) {
-    // An existing Member's summary card (#2668): what the form holds for
-    // them, then "Are these details right?" answered All correct or Change
-    // details. Change details shows the Name, About and Contact panels
-    // (``details``) directly after the card, so nothing above moves; All
-    // correct hides them again and keeps any edit made meanwhile, which the
-    // card then lists as Updated (decision 6 on #2420). Neither answer is
-    // sent or required: every field sends its value either way, so All
-    // correct changes no answer. The card lists the usual facts and every
-    // other field the form marks (Updated, awaiting review, added by the
-    // parish), so a Family never confirms unseen a value that differs from
-    // parish records, such as a reviewed form's shown value (review-pipeline
-    // spec, "Shown items"). Returns {details, settle}; settle() runs once the
-    // fields are drawn.
-    const key = String(member.id), id = "member-" + key;
+  function summaryCard(key, group, {title, question, status, paint}) {
+    // One summary card (#2668): a panel headed ``title`` listing facts, then
+    // ``question`` answered All correct or Change details. The census card
+    // ("What the parish has") and the Ministry card ("Ministry
+    // participation", #2998) are both this one component, so they look and
+    // behave alike. Change details shows ``details`` (filled by the caller)
+    // directly after the card, so nothing above moves; All correct hides it
+    // again, keeps every edit made meanwhile, and repaints the facts, which
+    // then list those edits. Neither answer is sent or required: it only
+    // shows or hides fields. ``status`` holds the wordings this card's
+    // status line can show ({ok, edit} and, for census, fix), fixed for the
+    // page; ``paint(facts)`` fills the facts list and returns whether one
+    // shows an error (All correct then says "fix"). ``key`` names the
+    // answer in cardChoices and the card's ids ("member-" + key + ...).
+    // Returns {details, settle}; settle() runs once the details are drawn.
+    const id = "member-" + key;
     const panel = node("section", null, group, {class: "panel member-card", id: id + "-card",
       "aria-labelledby": id + "-card-heading"});
-    node("h2", "What the parish has", panel, {id: id + "-card-heading"});
+    node("h2", title, panel, {id: id + "-card-heading"});
     const facts = node("dl", null, panel, {class: "member-facts"});
     const choice = node("fieldset", null, panel, {class: "card-choice"});
-    node("legend", "Are these details right?", choice);
+    node("legend", question, choice);
     const options = node("div", null, choice, {class: "card-options"});
     const radios = {};
     [["ok", "All correct"], ["edit", "Change details"]].forEach(([value, words]) => {
@@ -1085,20 +1100,19 @@
       radios[value].addEventListener("change", () => choose(value, label));
     });
     radios.edit.setAttribute("aria-controls", id + "-details");
-    // The status line keeps room for every wording this page can show
+    // The status line keeps room for every wording this card can show
     // (invisible copies in one grid cell), so choosing moves nothing
     // (UI-R-011). Which wordings those are is fixed for the page (#2997).
     const line = node("div", null, choice, {class: "card-status-line"});
-    const suffix = ministryBelow(member) ? "-ministry" : "";
-    ["ok" + suffix, "edit" + suffix, "fix"].forEach((value) =>
+    Object.keys(status).forEach((value) =>
       statusWords(node("p", null, line, {class: "card-status card-status-size", "aria-hidden": "true"}), value));
-    const status = node("p", null, null, {id: id + "-card-status", class: "card-status", role: "status"});
+    const statusLine = node("p", null, null, {id: id + "-card-status", class: "card-status", role: "status"});
     const details = node("div", null, group, {id: id + "-details", class: "member-details",
       "data-member-details": key});
     function statusWords(element, value) {
       element.replaceChildren();
-      if (value.startsWith("ok")) icon("ok", element);
-      if (value) node("span", CARD_STATUS[value], element);
+      if (value === "ok") icon("ok", element);
+      if (value) node("span", status[value], element);
     }
     // Whether the facts showed an error when last painted, and the words
     // the status line holds now.
@@ -1108,57 +1122,18 @@
       // region, so its text is what is announced), only when they change,
       // so nothing is announced twice.
       const value = cardChoices.get(key) || "";
-      const words = value === "ok" && errors ? "fix" : value && value + suffix;
-      if (words !== said) statusWords(status, said = words);
+      const words = value === "ok" && errors && status.fix ? "fix" : value;
+      if (words !== said) statusWords(statusLine, said = words);
     }
-    function paint() {
-      // The facts as the fields hold them now, in the page's order: the
-      // household answer, every usual fact, and every marked field, and
-      // every field showing an error, with that error, so All correct never
-      // hides one unsaid. Returns whether any fact shows an error.
+    function draw() {
+      // The facts as the form holds them now.
       facts.replaceChildren();
-      errors = false;
-      const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
-      const names = MEMBER_GROUPS.flatMap(([, list]) => list);
-      member.fields.forEach(({name}) => { if (!names.includes(name)) names.push(name); });
-      const about = names.indexOf("birth_date");
-      names.splice(about < 0 ? names.length : about, 0, "household");
-      names.forEach((name) => {
-        if (name === "household") {
-          node("dt", "Household", facts);
-          node("dd", "Lives in this household", facts);
-          return;
-        }
-        const definition = byName.get(name), value = memberValues(member)[name];
-        const mark = definition && fieldMark(member, definition, value);
-        const error = definition && shownError(id + "-" + name);
-        if (!definition || (!CARD_FACTS.includes(name) && !mark && !definition.added && !error)) return;
-        node("dt", CARD_LABELS[name] || definition.label, facts);
-        const fact = node("dd", null, facts);
-        // A phone number breaks only at its spaces, never inside "555-0100";
-        // an email address may break before its @ (a 320 px phone's column).
-        const words = node("span", null, fact), text = cardValue(definition, value);
-        if (definition.kind === "phone") {
-          text.split(" ").forEach((part, at) => {
-            if (at) words.append(" ");
-            node("span", part, words, {class: "nowrap"});
-          });
-        } else text.split(/(?=@)/).forEach((part, at) => {
-          if (at) node("wbr", null, words);
-          words.append(part);
-        });
-        if (mark === "review") node("span", AWAITING, fact, {class: "card-mark muted"});
-        if (mark === "updated") updated(fact);
-        if (definition.added) node("span", "Added by the parish", fact, {class: "badge badge-info"});
-        if (error) node("span", error, fact, {class: "family-error card-error"});
-        errors ||= Boolean(error);
-      });
-      return errors;
+      errors = paint(facts);
     }
     function refresh() {
       // Repaint the facts, and say so when All correct now stands over an
       // error (a page shown again after a refusal, for example).
-      paint();
+      draw();
       say();
     }
     function choose(value, anchor = null) {
@@ -1180,22 +1155,121 @@
       details.hidden = value !== "edit";
       // All correct over a field that shows an error lists that error and
       // says so, rather than "Marked correct" (Next would stop on it anyway).
-      if (value === "ok") paint();
+      if (value === "ok") draw();
       say();
       if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
     }
     cards.set(key, {choose, paint: refresh});
-    return {details, settle() {
+    return {details, settle({insist = false} = {}) {
       // The first answer: the Family's earlier one, else Change details while
       // a field needs the Family (a competing-value choice, or a required
       // value the parish record lacks), else none, with the details hidden.
-      // The status joins the page already filled, so a rebuild says nothing.
+      // With ``insist`` (the Ministry card), an unanswered choice inside
+      // outranks an earlier All correct. The status joins the page already
+      // filled, so a rebuild says nothing.
       const needed = unresolvedConflict(details) || details.querySelector(":is(input, select, textarea):invalid");
-      const value = cardChoices.get(key) || (needed ? "edit" : "");
+      const value = (insist && needed ? "edit" : cardChoices.get(key)) || (needed ? "edit" : "");
       if (value) choose(value);
-      else { details.hidden = true; paint(); }
-      line.append(status);
+      else { details.hidden = true; draw(); }
+      line.append(statusLine);
     }};
+  }
+  function memberCard(member, group) {
+    // An existing Member's census card (#2668): what the form holds for
+    // them, then "Are these details right?". Change details shows the Name,
+    // About and Contact panels; All correct lists any edit made meanwhile
+    // as Updated (decision 6 on #2420). Every field sends its value either
+    // way, so All correct changes no answer. The card lists the usual facts
+    // and every other field the form marks (Updated, awaiting review, added
+    // by the parish), so a Family never confirms unseen a value that differs
+    // from parish records, such as a reviewed form's shown value
+    // (review-pipeline spec, "Shown items").
+    const id = "member-" + member.id;
+    const suffix = ministryBelow(member) ? "-ministry" : "";
+    return summaryCard(String(member.id), group, {title: "What the parish has",
+      question: "Are these details right?",
+      status: {ok: CARD_STATUS["ok" + suffix], edit: CARD_STATUS["edit" + suffix], fix: CARD_STATUS.fix},
+      paint: (facts) => memberFacts(member, id, facts)});
+  }
+  function memberFacts(member, id, facts) {
+    // A census card's facts as the fields hold them now, in the page's
+    // order: the household answer, every usual fact, and every marked
+    // field, and every field showing an error, with that error, so All
+    // correct never hides one unsaid. Returns whether any fact shows an error.
+    let errors = false;
+    const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
+    const names = MEMBER_GROUPS.flatMap(([, list]) => list);
+    member.fields.forEach(({name}) => { if (!names.includes(name)) names.push(name); });
+    const about = names.indexOf("birth_date");
+    names.splice(about < 0 ? names.length : about, 0, "household");
+    names.forEach((name) => {
+      if (name === "household") {
+        node("dt", "Household", facts);
+        node("dd", "Lives in this household", facts);
+        return;
+      }
+      const definition = byName.get(name), value = memberValues(member)[name];
+      const mark = definition && fieldMark(member, definition, value);
+      const error = definition && shownError(id + "-" + name);
+      if (!definition || (!CARD_FACTS.includes(name) && !mark && !definition.added && !error)) return;
+      node("dt", CARD_LABELS[name] || definition.label, facts);
+      const fact = node("dd", null, facts);
+      // A phone number breaks only at its spaces, never inside "555-0100";
+      // an email address may break before its @ (a 320 px phone's column).
+      const words = node("span", null, fact), text = cardValue(definition, value);
+      if (definition.kind === "phone") {
+        text.split(" ").forEach((part, at) => {
+          if (at) words.append(" ");
+          node("span", part, words, {class: "nowrap"});
+        });
+      } else text.split(/(?=@)/).forEach((part, at) => {
+        if (at) node("wbr", null, words);
+        words.append(part);
+      });
+      if (mark === "review") node("span", AWAITING, fact, {class: "card-mark muted"});
+      if (mark === "updated") updated(fact);
+      if (definition.added) node("span", "Added by the parish", fact, {class: "badge badge-info"});
+      if (error) node("span", error, fact, {class: "family-error card-error"});
+      errors ||= Boolean(error);
+    });
+    return errors;
+  }
+  function ministryCard(member, group) {
+    // An existing Member's Ministry card (#2998), the census card's twin:
+    // "Ministry participation" lists the Member's current Ministries in this
+    // campaign, then asks "Are these ministries right?". Change details
+    // shows the Ministry choices directly after it; All correct hides them,
+    // keeps every choice made, and the card lists those choices.
+    const key = member.id + "-ministry";
+    return summaryCard(key, group, {title: "Ministry participation",
+      question: "Are these ministries right?", status: MINISTRY_STATUS,
+      paint: (facts) => ministryFacts(member, facts)});
+  }
+  function ministryFacts(member, facts) {
+    // A Ministry card's facts as the choices stand now: the Member's current
+    // Ministries in this campaign (a closed one is not listed, so a Member
+    // whose only Ministries are closed has "None in this campaign"), then
+    // "cannot participate", in the checkbox's words, and the Ministries
+    // being stopped and those being joined, each marked as differing from
+    // parish records. Parish records hold no "cannot participate", so that
+    // line has no mark. Never an error.
+    const choices = ministryChoices(member);
+    const names = (ids) => form.ministries.options.filter((option) => ids.includes(option.id))
+      .map((option) => option.name).join(", ");
+    const fact = (term, text, marked) => {
+      node("dt", term, facts);
+      const value = node("dd", null, facts);
+      node("span", text, value);
+      if (marked) updated(value);
+    };
+    fact("Ministries", names([...ministryCurrent(member)]) || "None in this campaign", false);
+    if (form.service && serviceEntry(member).cannot_serve) {
+      fact("Limitations", "Cannot participate in any ministries", false);
+    }
+    const stopping = names(choices.leave || []), joining = names(choices.join);
+    if (stopping) fact("Stopping", stopping, true);
+    if (joining) fact("Joining", joining, true);
+    return false;
   }
   function fieldMark(member, definition, value) {
     // A Member field's mark (#2668): "review" while a change the Family
@@ -1449,6 +1523,19 @@
   function ministryCurrent(member) {
     return new Set(member.proposed ? [] : form.ministries.members[member.id]?.current || []);
   }
+  function ministryRecord(source, baseline, id) {
+    // What a Member's Ministry card (#2998) stands for in one form and its
+    // baseline: the names of the Member's current Ministries in the
+    // campaign, the stored stops and joins, and "cannot participate". A
+    // refresh that changes any of them clears that card's All correct.
+    const ministries = source?.ministries;
+    if (!ministries) return "";
+    const names = (ids) => ministries.options.filter((option) => (ids || []).includes(option.id))
+      .map((option) => option.name);
+    const entry = baseline?.ministries?.members?.[id] || {};
+    return JSON.stringify([names(ministries.members[id]?.current), names(entry.join), names(entry.leave),
+      Boolean(baseline?.service?.members?.[id]?.cannot_serve)]);
+  }
   function preserveMinistries(previous, before) {
     if (!form.ministries) return;
     const offered = new Set(form.ministries.options.map((option) => option.id));
@@ -1657,8 +1744,8 @@
     });
   }
   function limitationEditor(member, parent) {
-    // "Cannot participate", inside the Ministry panel after the contact
-    // notice and above the Ministry choices it locks.
+    // "Cannot participate", inside the Ministry panel under its heading and
+    // above the Ministry choices it locks.
     if (!form.service) return;
     const entry = serviceEntry(member), prefix = "service-" + member.id;
     const lockId = prefix + "-cannot-serve";
@@ -1696,22 +1783,14 @@
       }
       return;
     }
-    const panel = node("section", null, parent, {class: "panel ministry-panel"});
-    node("h2", "Ministry participation", panel);
-    // Asking to join or stop is consent to be contacted (#1591, #1625): say
-    // so once, before every choice, as plain always-present text (no
-    // tooltip, nothing that appears on click and moves the controls). The
-    // "cannot participate" checkbox, just below, stops every Ministry but
-    // is not consent: while the Family's latest response has it checked,
-    // none of the Member's requests share, earlier ones included
-    // (Administrator, 2026-10-18, #1591). The notice says so, but only
-    // when that box is drawn (the service module is on).
-    // A family info notice (#2668), the same words.
-    const notice = node("div", null, panel, {class: "notice notice-info ministry-notice"});
-    icon("info", notice);
-    node("p", "If you choose to join a ministry or stop participating in one, that ministry's leaders will see this person's email address and phone numbers so they can follow up." +
-      (form.service ? " If the physical limitations box below is checked, they are not shared." : ""),
-    node("div", null, notice, {class: "notice-body"}));
+    // An existing Member's choices sit behind the Ministry card's Change
+    // details (#2998); a proposed Member, who has no parish record to
+    // summarize, keeps the open panel. The leader-contact notice that used
+    // to open the panel is gone (Administrator, 2026-12-10, on #2998): the
+    // leader contact rule itself (#1591) is unchanged.
+    const card = member.proposed ? null : ministryCard(member, parent);
+    const panel = node("section", null, card ? card.details : parent, {class: "panel ministry-panel"});
+    node("h2", card ? "Ministry choices" : "Ministry participation", panel);
     limitationEditor(member, panel);
     const choices = ministryChoices(member), current = ministryCurrent(member);
     const locked = Boolean(form.service && serviceEntry(member).cannot_serve);
@@ -1762,9 +1841,7 @@
       row.classList.toggle("stopping", choices.leave.includes(option.id));
     });
     const details = node("details", null, choicesBox, {class: "ministry-join"});
-    // "Join more ministries" on every device (#2668): the parish's default
-    // Ministry text ("tap or click here to join more ministries") still
-    // names it.
+    // "Join more ministries" on every device (#2668).
     const summary = node("summary", null, details);
     icon("plus", summary);
     summary.append("Join more ministries");
@@ -1811,6 +1888,7 @@
     // Keep the chosen ministries visible even while the list is collapsed.
     panel.append(joining);
     showJoining();
+    card?.settle({insist: true});
   }
   function nameList(heading, names, parent) {
     // One ministry per line: a heading, then a bulleted list.
@@ -2769,9 +2847,11 @@
     const index = pages.indexOf(page);
     session.dataset.presenceSection = page.presence;
     visited.add(page.key);
-    // A Member's card shows the fields as they are now (#2668); nothing is
-    // under the pointer on a page just shown.
-    cards.get(page.key.replace(/^member-/, ""))?.paint();
+    // A Member's cards show the fields and choices as they are now (#2668,
+    // #2998); nothing is under the pointer on a page just shown.
+    const member = page.key.replace(/^member-/, "");
+    cards.get(member)?.paint();
+    cards.get(member + "-ministry")?.paint();
     stepText(root.querySelector("[data-family-step]"), index + 1, pages.length + 1, page.title);
     paintTrack(page.key);
     actions.querySelector("[data-page-back]").hidden = index === 0;

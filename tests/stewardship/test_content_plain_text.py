@@ -68,3 +68,10 @@ def test_the_retired_welcome_default_is_frozen():
     (retired,) = content_defaults.RETIRED_PAGES["welcome"]
     digest = hashlib.sha256(retired.encode()).hexdigest()
     assert digest == "53673b6a9e0fb83d8d2def926c858ec6f6421accbe9cea669554b1de110a5b9f"
+
+
+def test_the_retired_ministry_default_is_frozen():
+    """The retired Ministry text is exactly the text shipped before #2998."""
+    (retired,) = content_defaults.RETIRED_PAGES["ministry"]
+    digest = hashlib.sha256(retired.encode()).hexdigest()
+    assert digest == "a1d31b6118a38c79982d698964c23e49c66ad7427802f2a75b383b468e394aa9"

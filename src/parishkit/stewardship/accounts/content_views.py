@@ -52,7 +52,7 @@ from .artwork_views import artwork_patch
 from .authentication import runtime
 from .campaign_views import _scope, _state
 from .campaign_wizard_models import CampaignSetupReview, item_key
-from .content_defaults import default_initial
+from .content_defaults import default_initial, drawn_values
 from .content_forms import (
     OFFERED_EMAIL_LABELS,
     ContentForm,
@@ -169,7 +169,9 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
         if (kind, slot) == ("email", "confirmation")
         else None
     )
-    shown = previous["values"] if previous else None
+    # The editor opens on the text Families see: an untouched earlier
+    # default whose old text no longer fits the form shows today's (#2998).
+    shown = drawn_values(previous["values"]) if previous else None
     if note is not None:
         shown = fold(shown, note["values"], campaign_id=campaign.pk)
     return labels[slot], previous, note, shown

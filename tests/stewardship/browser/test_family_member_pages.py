@@ -57,7 +57,7 @@ def submit_all(page):
 
 @pytest.mark.parametrize("width", [320, 390, 1366])
 def test_a_member_page_is_four_panels(page, component_origin, axe_source, width):
-    """Name, About, Contact and Ministry participation, in that order."""
+    """Name, About, Contact, then the Ministry card and its choices (#2998)."""
     page.set_viewport_size({"width": width, "height": 844})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -73,6 +73,7 @@ def test_a_member_page_is_four_panels(page, component_origin, axe_source, width)
             "About Alex",
             "Contact",
             "Ministry participation",
+            "Ministry choices",
         ]
     )
     for panel, names in PANELS.items():
@@ -385,18 +386,31 @@ def test_the_details_open_for_what_needs_the_family(page, component_origin):
 
 
 def test_ministry_choices_stay_beside_all_correct(page, component_origin):
-    """All correct hides the census panels only; a proposed Member has no card."""
+    """The census All correct hides the census panels only (#2998).
+
+    The Ministry card below it is answered on its own: its Change details
+    shows the Ministry choices. A proposed Member has no card at all.
+    """
     begin(page, component_origin, ministry_form(), None)
     show(page, page.locator("#member-3-card-ok")).check()
     expect(page.locator("#member-3-details")).to_be_hidden()
     shown = page.locator("[data-page]:not([hidden])")
+    expect(shown.locator("#member-3-ministry-card")).to_be_visible()
+    expect(shown.locator(".ministry-panel")).to_be_hidden()
+    shown.locator("#member-3-ministry-card-edit").check()
     expect(shown.locator(".ministry-panel")).to_be_visible()
     expect(shown.get_by_role("radio", name="Continue in this ministry")).to_be_visible()
+    expect(page.locator("#member-3-details")).to_be_hidden()
     shown.get_by_role("button", name="Add a household member").click()
     expect(page.locator("[data-page]:not([hidden]) .member-card")).to_have_count(0)
     expect(
         page.locator("[data-page]:not([hidden]) .member-panel").first
     ).to_be_visible()
+    # The proposed Member's Ministry choices stay open, under their own
+    # "Ministry participation" heading.
+    proposed = page.locator("[data-page]:not([hidden]) .ministry-panel")
+    expect(proposed).to_be_visible()
+    expect(proposed.locator("> h2")).to_have_text("Ministry participation")
 
 
 def test_more_name_fields_open_for_a_check_and_a_refusal(page, component_origin):

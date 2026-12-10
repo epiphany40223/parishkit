@@ -208,7 +208,9 @@ def test_campaign_year_matches_admin_preview_pages_and_share_labels(monkeypatch,
     monkeypatch.setattr(
         page_content.ContentVersion.objects,
         "filter",
-        lambda *args, **kwargs: [SimpleNamespace(slot="financial", html=html)],
+        lambda *args, **kwargs: [
+            SimpleNamespace(slot="financial", html=html, text=text)
+        ],
     )
     page = presentation._page_content(
         SimpleNamespace(

@@ -244,7 +244,12 @@ def test_family_emails_greet_the_heads_by_the_current_placeholder_name(slot):
 
 
 def test_ministry_instructions_match_the_family_form_controls():
-    """The default names the exact on-page Ministry controls from family-v1.js."""
+    """The default names the Ministry card's exact answers from family-v1.js.
+
+    The Ministry choices sit behind the card's Change details (#2998), so
+    the text names the card's two answers, word for word, and not the
+    choices behind them.
+    """
     from pathlib import Path
 
     import parishkit.stewardship.accounts as accounts
@@ -252,14 +257,17 @@ def test_ministry_instructions_match_the_family_form_controls():
     script = (
         Path(accounts.__file__).parent / "static/stewardship/family-v1.js"
     ).read_text()
-    for label in (
+    assert '[["ok", "All correct"], ["edit", "Change details"]]' in script
+    for label in ("All correct", "Change details"):
+        assert f"<strong>{label}</strong>" in PAGES["ministry"]
+    for hidden in (
         "Continue in this ministry",
         "Stop participating in this ministry",
-        "here to join more ministries",
+        "join more ministries",
+        # The "Current ministries" heading is no longer shown (#292).
+        "Current ministries",
     ):
-        assert label in script and f"<strong>{label}</strong>" in PAGES["ministry"]
-    # The "Current ministries" heading is no longer shown (#292).
-    assert "Current ministries" not in PAGES["ministry"]
+        assert hidden not in PAGES["ministry"]
 
 
 @pytest.mark.parametrize("kind,slot", SLOTS)
@@ -385,7 +393,114 @@ def test_content_saved_from_a_retired_default_still_matches_the_default():
     old_page = page_form.values(campaign_id=owner, slot="welcome")
     assert old_page != default_values("page", "welcome", campaign_id=owner)
     assert matches_default(old_page)
+    # So does the Ministry text from before the Ministry card (#2998).
+    (ministry_data,) = retired_data("page", "ministry")
+    ministry_form = _DefaultForm(ministry_data, kind="page", slot="ministry")
+    assert ministry_form.is_valid()
+    old_ministry = ministry_form.values(campaign_id=owner, slot="ministry")
+    assert old_ministry != default_values("page", "ministry", campaign_id=owner)
+    assert matches_default(old_ministry)
     assert retired_data("page", "login_help") == []
+
+
+def _old_ministry(owner):
+    """The Ministry page as a campaign created before #2998 stored it."""
+    from parishkit.stewardship.accounts.content_defaults import retired_data
+    from parishkit.stewardship.accounts.content_forms import _DefaultForm
+
+    (data,) = retired_data("page", "ministry")
+    form = _DefaultForm(data, kind="page", slot="ministry")
+    assert form.is_valid()
+    return form.values(campaign_id=owner, slot="ministry")
+
+
+def test_an_untouched_earlier_ministry_text_draws_as_todays_default(monkeypatch):
+    """A stored copy of the old Ministry default draws the new one (#2998).
+
+    Each campaign stores its own copy of every default page, so a campaign
+    created before the Ministry card holds text naming controls that are
+    now behind Change details. Drawn on the Family form, in Admin samples
+    and in the editor, that copy is today's default; it is never rewritten,
+    it still reads as Default text, and an edited copy keeps its words.
+    """
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import (
+        content_views,
+        hosted_file_content,
+        hosted_files,
+    )
+    from parishkit.stewardship.accounts.content_defaults import drawn_values
+    from parishkit.stewardship.accounts.content_forms import (
+        default_values,
+        matches_default,
+    )
+    from parishkit.stewardship.responses import page_content
+
+    owner = str(uuid4())
+    old = _old_ministry(owner)
+    current = default_values("page", "ministry", campaign_id=owner)
+    edited = old | {
+        "html": old["html"].replace("Every talent", "Each talent"),
+        "text": old["text"].replace("Every talent", "Each talent"),
+    }
+    assert drawn_values(old) == current
+    assert drawn_values(edited) == edited and drawn_values(current) == current
+    # Only the Ministry page is redrawn; the Welcome page's earlier default
+    # (a straight apostrophe) and emails draw as stored.
+    (welcome,) = content_defaults.retired_data("page", "welcome")
+    welcome = {"kind": "page", "slot": "welcome"} | welcome
+    assert drawn_values(welcome) == welcome
+    email = saved("email", "initial")
+    assert drawn_values(email) == email
+    # The Admin list still says Default text, and the edited copy Edited.
+    assert content_views._content_state({"values": old}) == "default"
+    assert content_views._content_state({"values": edited}) == "edited"
+
+    # The Family form (render_pages), from stored rows; no database.
+    rows = [
+        SimpleNamespace(slot=slot, html=values["html"], text=values["text"])
+        for slot, values in (("ministry", old), ("welcome", edited))
+    ]
+    fake = SimpleNamespace(objects=SimpleNamespace(filter=lambda *a, **k: rows))
+    monkeypatch.setattr(page_content, "ContentVersion", fake)
+    monkeypatch.setattr(hosted_file_content, "links_for", lambda *a, **k: {})
+    monkeypatch.setattr(hosted_files, "public_origin", lambda: "")
+    family = SimpleNamespace(record_id=owner, values={"content_versions": {}})
+    pages = page_content.render_pages(1, family, {"ministry", "welcome"}, {})
+    assert "<strong>Change details</strong>" in pages["ministry"]
+    assert "Continue in this ministry" not in pages["ministry"]
+    # An edited copy, of any page, keeps its own words.
+    assert "Each talent" in pages["welcome"]
+    rows[0] = SimpleNamespace(slot="ministry", html=edited["html"], text="")
+    edited_page = page_content.render_pages(1, family, {"ministry"}, {})["ministry"]
+    assert "Each talent" in edited_page and "Continue in this ministry" in edited_page
+
+    # Every Admin sample (Pages and emails preview, the content review and
+    # history) draws through sample_render.
+    sample = sample_render(old, parish=PARISH, campaign=CAMPAIGN)
+    assert "<strong>All correct</strong>" in sample["html"]
+    assert "Continue in this ministry" not in sample["html"] + sample["text"]
+    sample = sample_render(edited, parish=PARISH, campaign=CAMPAIGN)
+    assert "Continue in this ministry" in sample["html"]
+
+    # The editor opens on today's default too, so an Admin edits the text
+    # Families see; the stored record it replaces is untouched.
+    monkeypatch.setattr(
+        content_views, "_records", lambda *a: [{"id": "r", "values": old}]
+    )
+    monkeypatch.setattr(
+        content_views, "page_slots", lambda *a: {"ministry": "Ministry"}
+    )
+    campaign_row = SimpleNamespace(
+        pk=owner, active_configuration=SimpleNamespace(values={})
+    )
+    label, previous, note, shown = content_views.editor_content(
+        None, campaign_row, "page", "ministry"
+    )
+    assert (label, note) == ("Ministry", None)
+    assert previous["values"] == old and shown == current
+    assert matches_default(previous["values"])
 
 
 @pytest.mark.parametrize("slot", ["initial", "reminder"])

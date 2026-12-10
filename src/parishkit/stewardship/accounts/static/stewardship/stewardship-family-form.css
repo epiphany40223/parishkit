@@ -124,7 +124,7 @@
 
 /* ---- Member pages (#2668) ----------------------------------------------- */
 
-/* Name, About, Contact and Ministry participation: one family panel each.
+/* Name, About, Contact and Ministry choices: one family panel each.
    The first label sits under the panel's heading, not a field's gap below. */
 .fam-form .member-panel > h2 + :is(.label, .tip-line, fieldset) { margin-top: var(--s2); }
 /* "About Francis" follows the first name as it is typed: one line, a long
@@ -148,15 +148,18 @@
 .more-names-body > :first-child { margin-top: var(--s2); }
 @media (prefers-reduced-motion: reduce) { .more-names > summary .icon { transition: none; } }
 
-/* The summary card (#2668): the facts as a term beside its value at every
-   width (a 320 px phone included), then "Are these details right?" with
-   its two answers as boxes holding their own radio button. The chosen box
-   takes the accent tint by a class the script sets (no :has(), which older
-   browsers the form admits lack) and an inside edge, so nothing changes
-   size. Its status line keeps room for either answer's words. */
-/* The card starts the Member's section, so the parish's text above keeps
-   only its own space, and its rows are compact: a phone shows the answers
-   on the first screen even under that text (#292). */
+/* The summary cards (#2668; the Ministry card, #2998, is the same one): the
+   facts as a term beside its value at every width (a 320 px phone
+   included), then the card's question with its two answers as boxes
+   holding their own radio button. The chosen box takes the accent tint by
+   a class the script sets (no :has(), which older browsers the form admits
+   lack) and an inside edge, so nothing changes size. Its status line keeps
+   room for every answer's words. */
+/* The census card starts the Member's section, so the parish's text above
+   keeps only its own space, and its rows are compact: a phone shows the
+   answers on the first screen even under that text (#292). The Ministry
+   card follows a panel or the parish's Ministry text, whose bottom margin
+   keeps them apart. */
 .fam-form .panel.member-card { margin-top: 0; }
 .fam-form .member-card dl { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .125rem var(--s2); margin: 0; }
 .fam-form .member-card :is(dt, dd) { line-height: 1.4; }
@@ -256,7 +259,6 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
    box already (its padding, a full but transparent border and its margin),
    so choosing Stop changes only colours and moves nothing under the
    pointer (#736). */
-.ministry-notice { margin-bottom: var(--s3); }
 .fam-form .ministry-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s5); margin: 2px 0; padding: var(--s2) var(--s3); border: 1px solid transparent; border-bottom-color: var(--border); border-radius: 0; }
 .ministry-choices > h3 + .ministry-row, .ministry-choices > .ministry-row:first-of-type { border-top-color: var(--border); }
 .ministry-row > legend { float: left; flex: 1 1 100%; margin: 0; padding: 0; font-weight: 600; }
