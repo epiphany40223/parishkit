@@ -386,22 +386,12 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   font-size: var(--text-md);
   flex-wrap: wrap;
 }
-/* The family's notice, an icon (or a spinner), a .notice-body and at most
-   one .notice-action, is a grid: the icon in a column of its own beside the
-   text at every width, 320 px included with a classic scrollbar's room
-   reserved (#2420 decision 2, #2643), where a flex body asking for 14rem
-   left the icon alone above its words. Below 40rem the action goes under
-   the text, lined up with it, and wraps only where it is longer than that
-   line; from 40rem it stands at the notice's end. The window, not the
-   notice, sets that width, so in a narrow panel or dialog on a wide window
-   the action's column takes at most half the notice and wraps, and the
-   text keeps the rest. The action always takes the last column, which is
-   the text's when the action is under it. A notice whose body comes first
-   (no icon) gives the text the icon's column too, and a hidden action
-   takes no column. A notice with no .notice-body (a line of text and
-   links) keeps the flex row above, so its words and links are not set in
-   grid cells. Products space a notice but never redraw this layout (UI
-   conventions, "Family components"). */
+/* The family's notice (UI conventions, "Family components"; #2643): a
+   grid, so the icon keeps a column of its own beside the text even at
+   320 px. Below 40rem the action goes under the text; from 40rem (the
+   window's width, not the notice's) it takes at most half the notice, at
+   its end. Without an icon the text takes the icon's column too; a notice
+   with no .notice-body (text and links) keeps the flex row above. */
 .notice:has(> .notice-body) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s3); }
 .notice:has(> .notice-body:first-child) { grid-template-columns: minmax(0, 1fr); }
 .notice > .icon { margin-top: .15rem; }
