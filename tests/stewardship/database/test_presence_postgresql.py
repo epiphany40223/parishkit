@@ -15,7 +15,7 @@ from parishkit.stewardship.campaigns.credential_models import FamilySession
 from parishkit.stewardship.campaigns.family_identity import FamilyStatus
 from parishkit.stewardship.deployment import ServiceRole
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock
 from .credential_builders import populate

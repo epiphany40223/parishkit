@@ -5,7 +5,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
-from test_parishsoft_source import family, member, page
+from test_parishsoft_source import page
 from test_parishsoft_source import source as client_factory
 
 from parishkit.parishsoft_pagination import (
@@ -46,41 +46,14 @@ from parishkit.stewardship.source.loading import (
 )
 from parishkit.stewardship.source.windows import RefreshWindow
 
-from .test_source_corpus import TODAY
-from .test_source_giving import contribution, pledge, window
-
-
-def provider_pages(*, family_change=None, member_change=None):
-    """All core collections are present; the HTTP responses contain no real PII."""
-    return [
-        [{"organizationID": 5}],
-        [
-            family()
-            | {
-                "familyID": 11,
-                "registeredOrganizationID": 5,
-                "lastName": "Example",
-                **(family_change or {}),
-            }
-        ],
-        [],
-        [],
-        [
-            member()
-            | {
-                "familyDUID": 1,
-                "firstName": "Example",
-                "memberType": "Head",
-                "emailAddress": "example@example.org",
-                **(member_change or {}),
-            }
-        ],
-        [],  # end of Members
-        [],  # member contact information: zero-origin probe, page 0
-        [],  # ... and page 1 (family/member workgroups are not requested)
-        page([]),  # ministry types
-        [{"fundId": 9, "name": "Offertory", "active": True}],
-    ]
+from .source_samples import (
+    TODAY,
+    contribution,
+    pledge,
+    provider_pages,
+    window,
+    with_contact_list,
+)
 
 
 def validate_count_trend(counts, *, previous_full_counts, maximum_drop_percent=25):
@@ -901,17 +874,6 @@ def test_a_recorded_contact_baseline_is_read():
     """The count a full load recorded is the next full load's baseline."""
     cursor = {"load": {CONTACT_COVERAGE_KEY: {"members": 9, "missing": 4}}}
     assert recorded_contact_missing(cursor) == 4
-
-
-def with_contact_list(values, *rows):
-    """Replace the fixture's empty contact list pages with ``rows``.
-
-    The zero-origin probe reads page 0 and page 1; equal non-empty pages
-    prove a one-origin list, which then ends on an empty page 2.
-    """
-    probe = 6  # see provider_pages
-    contact_pages = [list(rows), list(rows), []] if rows else [[], []]
-    return values[:probe] + contact_pages + values[probe + 2 :]
 
 
 def test_a_member_the_contact_list_left_out_is_counted_missing(tmp_path):

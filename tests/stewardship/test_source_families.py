@@ -6,7 +6,7 @@ from parishkit.stewardship.source.canonical import InvalidSourcePayload
 from parishkit.stewardship.source.corpus import normalize_core
 from parishkit.stewardship.source.families import family_recipients, family_statuses
 
-from .test_source_corpus import TODAY, source
+from .source_samples import TODAY, source
 
 
 def statuses(data=None, suppressed=frozenset()):

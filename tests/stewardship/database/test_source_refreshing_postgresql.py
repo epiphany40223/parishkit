@@ -30,7 +30,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 from parishkit.stewardship.storage import StorageInvariantError
 
-from ..test_source_loading import provider_pages, with_contact_list
+from ..source_samples import provider_pages, with_contact_list
 from .campaign_builders import add_draft
 from .test_source_attempts_postgresql import setup
 from .test_source_requests_postgresql import claim as claim_request
@@ -397,7 +397,7 @@ def seed_full(credential, execution, lease, *, load=None):
 
     from parishkit.stewardship.source.corpus import normalize_core
 
-    from ..test_source_corpus import source
+    from ..source_samples import source
 
     attempt = begin_refresh_attempt(execution, lease, credential)
     snapshot = attempt.snapshot
@@ -699,7 +699,7 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
     )
     from parishkit.stewardship.source.windows import GivingPeriod, RefreshWindow
 
-    from ..test_source_giving import contribution
+    from ..source_samples import contribution
 
     credential, execution, lease, *_ = setup(tmp_path)
     remaining, _ = fake_provider(monkeypatch, pages())

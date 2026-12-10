@@ -21,7 +21,7 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.runtime_models import CampaignWorkGate
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .archive_builders import archived_campaign
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft

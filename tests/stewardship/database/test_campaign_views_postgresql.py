@@ -18,7 +18,7 @@ from parishkit.stewardship.deployment import ServiceRole
 
 from ..campaign_factory import campaign, financial
 from ..policy_factory import address
-from ..test_source_corpus import source
+from ..source_samples import source
 from .auth_builders import signed_in
 from .campaign_builders import add_draft, change, command
 from .test_admin_navigation_postgresql import STEPS, flow_steps

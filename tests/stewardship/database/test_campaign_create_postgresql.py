@@ -22,7 +22,7 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.models import Campaign
 
 from ..policy_factory import address
-from ..test_source_corpus import source
+from ..source_samples import source
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft, change
 from .test_admin_navigation_postgresql import STEPS, flow_steps

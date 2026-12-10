@@ -36,7 +36,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import Event
 
 from ..policy_factory import address
-from ..test_source_corpus import source
+from ..source_samples import source
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .role_grants import schema_owner, seed_user

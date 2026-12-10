@@ -16,43 +16,7 @@ from parishkit.stewardship.source.corpus import normalize_core
 from parishkit.stewardship.source.giving import _amount, load_giving
 from parishkit.stewardship.source.windows import GivingPeriod, RefreshWindow
 
-from .test_source_corpus import TODAY, source
-
-
-def window(*, year=2026, funds=(9,)):
-    """Select one complete annual period; second-window cases provide it explicitly."""
-    return RefreshWindow(
-        uuid4(), (GivingPeriod(date(year, 1, 1), date(year, 12, 31), funds),)
-    )
-
-
-def pledge(identifier=1, **changes):
-    """A pledge can be recorded before its effective financial start date."""
-    return {
-        "pledgeID": identifier,
-        "fundID": 9,
-        "organizationID": 5,
-        "familyID": 1,
-        "memberID": None,
-        "currentPledgeAmount": 1200,
-        "pledgeDate": "2025-11-15",
-        "pledgeStartDate": "2026-01-01",
-        **changes,
-    }
-
-
-def contribution(identifier=1, **changes):
-    """Contribution DTO spelling differs from the pledge response contract."""
-    return {
-        "contributionID": identifier,
-        "fundId": 9,
-        "organizationId": 5,
-        "familyId": 1,
-        "memberId": 3,
-        "contributionAmount": 100.25,
-        "contributionDate": "2026-08-01",
-        **changes,
-    }
+from .source_samples import TODAY, contribution, pledge, source, window
 
 
 def read(

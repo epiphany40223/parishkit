@@ -74,9 +74,9 @@ from parishkit.stewardship.source.snapshots import (
 )
 
 from ..campaign_factory import campaign as campaign_record
+from ..source_samples import TODAY
 from ..test_campaign_families import ACTIVE
 from ..test_financial_answers import CHECK, OPTIONS
-from ..test_source_corpus import TODAY
 from . import response_builders
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock

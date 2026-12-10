@@ -19,7 +19,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 
 from ..financial_factory import configuration, record
-from ..test_source_corpus import TODAY
+from ..source_samples import TODAY
 from .campaign_builders import change
 from .response_builders import response_source
 from .source_builders import running_source_task

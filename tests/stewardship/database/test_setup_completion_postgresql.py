@@ -79,7 +79,7 @@ def test_first_setup_is_atomic_and_has_real_family_codes(
     if financial:
         from test_parishsoft_source import page
 
-        from ..test_source_giving import contribution, pledge
+        from ..source_samples import contribution, pledge
 
         responses += [
             page([pledge(organizationID=1)]),

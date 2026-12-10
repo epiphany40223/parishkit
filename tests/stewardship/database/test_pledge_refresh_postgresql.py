@@ -38,7 +38,7 @@ from parishkit.stewardship.source.snapshots import (
 from parishkit.stewardship.web.review_worklist import NOT_SEEN
 
 from ..financial_factory import record
-from ..test_source_corpus import TODAY
+from ..source_samples import TODAY
 from .response_builders import response_source
 from .source_builders import running_source_task
 from .test_background_grants_postgresql import task_login

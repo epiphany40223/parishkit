@@ -12,7 +12,7 @@ from parishkit.stewardship.source.families import (
     family_statuses,
 )
 
-from .test_source_corpus import TODAY, source
+from .source_samples import TODAY, source
 
 
 def project(data=None, *, suppressed=frozenset()):
