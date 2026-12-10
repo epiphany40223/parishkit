@@ -9,7 +9,9 @@ path needs it. Unknown paths, CI and test infrastructure, schema, migrations,
 settings, deployment files, a failed or unexpected diff, and any event other
 than a pull request or an explicitly "affected" dispatch run every group. A
 false positive only costs runner time; a false negative would let an untested
-change merge.
+change merge. Two exact checks spare only the PostgreSQL group (#2975,
+``database_free``): a ci.yml change confined to Sync's jobs, and a change to
+the shared UI component checks no database test reaches.
 
 Documentation is not free of tests: several non-database tests read docs,
 workflows and deployment files (traceability, build and release contracts).
@@ -171,6 +173,24 @@ DOTTED = re.compile(r"(?:parishkit|tests)(?:\.\w+)+")
 COMPOSE_DEVELOPMENT = Path("deploy/stewardship/compose.development.yaml")
 WORKFLOW = Path(".github/workflows/ci.yml")
 COMPOSE_JOB = "stewardship-compose-core"
+
+# Sync's jobs in ci.yml: its test, process, Podman, browser and image jobs
+# and its "sync" aggregate (#2207). A change to ci.yml that leaves every
+# other job and every top-level key as it was cannot change what a database
+# shard runs (``sync_only_workflow``, #2975).
+SYNC_JOBS = ("sync", "sync-*")
+
+# The shared UI component checks (#2610). Both products' browser and
+# non-database tests run them; a database test may not (#2975).
+SHARED_UI = ("tests/shared_ui/*",)
+# Where the database tests' import closure starts: every module of the
+# database tree and the conftests pytest loads above it. pathlib glob
+# patterns; "**" spans directories.
+DATABASE_ROOTS = (
+    "tests/conftest.py",
+    "tests/stewardship/conftest.py",
+    "tests/stewardship/database/**/*.py",
+)
 
 # A git query that runs longer than this is abandoned (and logged), which
 # runs every group.
@@ -427,6 +447,127 @@ def compose_inputs(root):
     return frozenset({*mounts, *named, *files, *references})
 
 
+def _sync_job(name):
+    """Whether a ci.yml job name is one of Sync's jobs (``SYNC_JOBS``)."""
+    return isinstance(name, str) and _matches(name, SYNC_JOBS)
+
+
+def _without_sync_jobs(document):
+    """Return a parsed workflow without Sync's jobs, or None when in doubt.
+
+    None when the document is not a mapping with a ``jobs`` mapping, when a
+    remaining job is not a mapping, or when one ``needs`` a Sync job: then
+    a Sync job's outputs could reach it, so Sync's jobs are not separable.
+    """
+    if not isinstance(document, dict) or not isinstance(document.get("jobs"), dict):
+        return None
+    jobs = {name: job for name, job in document["jobs"].items() if not _sync_job(name)}
+    for job in jobs.values():
+        if not isinstance(job, dict):
+            return None
+        required = job.get("needs", [])
+        required = [required] if isinstance(required, str) else required
+        if not isinstance(required, list) or any(map(_sync_job, required)):
+            return None
+    return {**document, "jobs": jobs}
+
+
+def sync_only_workflow(old, new):
+    """Whether a ci.yml change touches nothing but Sync's jobs (#2975).
+
+    ``old`` and ``new`` are the file's text at the diff's base and in the
+    checkout. Both are parsed (which expands YAML aliases, so an anchor
+    shared with another job shows up in that job) and compared whole: every
+    top-level key (``on``, ``env``, ``permissions``, ``concurrency``, ...)
+    and every job but Sync's must be equal. Any parse problem is a doubt,
+    and a doubt returns False, which keeps ci.yml running every group.
+
+    Each side is parsed twice and both comparisons must be equal. PyYAML's
+    YAML 1.1 types make different text compare equal in Python (``1`` and
+    ``true`` or ``1.0``, ``yes`` and ``on``, ``false`` and ``0``, ``40`` and
+    ``40.0``), so BaseLoader keeps every scalar as its exact text (a merge
+    key stays a ``<<`` entry holding the aliased mapping). That text drops
+    quoting, which changes a value's type (``3.10`` is a number, ``"3.10"``
+    a string), so SafeLoader's typed values are compared too.
+    """
+    try:
+        for loader in (yaml.BaseLoader, yaml.SafeLoader):
+            before = _without_sync_jobs(yaml.load(old, Loader=loader))
+            after = _without_sync_jobs(yaml.load(new, Loader=loader))
+            if before is None or before != after:
+                return False
+    except yaml.YAMLError:
+        return False
+    return True
+
+
+def database_reaches_shared_ui(root):
+    """Whether any database test can load or read ``tests/shared_ui`` (#2975).
+
+    Walks the static import closure from ``DATABASE_ROOTS``: ``tests.…``
+    names and relative imports, and bare names pytest resolves from
+    ``tests/`` (it puts that directory on the path, so test modules import
+    ``shared_ui.toggletip`` or ``stewardship.…``). Any module in the closure
+    that names ``shared_ui`` at all, in an import, a dotted string or a
+    path, counts as reaching it. True (keep the PostgreSQL group) when a
+    file cannot be read or parsed, or no root exists.
+
+    The walk does not follow ``parishkit.…`` imports into ``src/``. That is
+    safe while no application module a database test runs reads
+    ``shared_ui``: only ``quality_paths`` and ``quality_select`` name it, and
+    no database test builds ``quality_select``'s import graph (``snapshots``
+    imports only its ``SNAPSHOT_USE`` constant). Revisit this if that changes.
+    """
+    pending = [path for pattern in DATABASE_ROOTS for path in root.glob(pattern)]
+    if not pending:
+        return True
+    seen = set()
+    try:
+        while pending:
+            path = pending.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            if "shared_ui" in path.read_text(encoding="utf-8"):
+                return True
+            for name in _imported_names(path, root):
+                pending.extend(_module_files(root / "tests", name))
+                if name.startswith("tests."):
+                    pending.extend(_module_files(root, name))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return True
+    return False
+
+
+def database_free(paths, root, workflow_base=None):
+    """Return the changed paths no database test can observe (#2975).
+
+    Two kinds, which ``needs`` alone would send to the PostgreSQL group:
+
+    - ci.yml, when ``workflow_base`` (its text at the diff's base) is known
+      and the change touches only Sync's jobs (``sync_only_workflow``);
+    - files under ``tests/shared_ui/``, when no database test reaches that
+      directory (``database_reaches_shared_ui``). Its helpers read each
+      other and their sibling pages, so the check is for the whole
+      directory, not per file.
+
+    Every doubt leaves a path out, so it keeps the group.
+    """
+    free = set()
+    workflow = WORKFLOW.as_posix()
+    if workflow in paths and workflow_base is not None:
+        try:
+            current = (root / WORKFLOW).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            current = None
+        if current is not None and sync_only_workflow(workflow_base, current):
+            free.add(workflow)
+    shared_ui = {path for path in paths if _matches(path, SHARED_UI)}
+    if shared_ui and not database_reaches_shared_ui(root):
+        free |= shared_ui
+    return frozenset(free)
+
+
 def _mounted(path, inputs):
     """Whether a path is an input file or lies under an input directory."""
     return any(path == item or path.startswith(f"{item}/") for item in inputs)
@@ -450,27 +591,38 @@ def needs(path, reachable):
     return EVERY
 
 
-def classify(paths, reachable=None, inputs=None):
+def classify(paths, reachable=None, inputs=None, spared=frozenset()):
     """Return ``{group: must_run}`` for one change's paths.
 
     ``reachable`` is the browser tests' module closure (``browser_modules``);
     without it every application Python change runs the browser engines.
     ``inputs`` are the paths compose-core observes (``compose_inputs``); any
     changed path under one runs compose-core, and without them compose-core
-    always runs. An empty change set runs everything: a diff that lists
-    nothing is more likely a checkout problem than a no-op change.
+    always runs. ``spared`` names changed paths no database test can
+    observe (``database_free``, #2975), which then do not run the
+    PostgreSQL group whatever ``needs`` says. An empty change set runs
+    everything: a diff that lists nothing is more likely a checkout problem
+    than a no-op change.
     """
     paths = [path for path in paths if path]
     if not paths:
         return dict.fromkeys(GROUPS, True)
-    required = set().union(*(needs(path, reachable) for path in paths))
+    required = set().union(
+        *(
+            needs(path, reachable) - ({"postgresql"} if path in spared else set())
+            for path in paths
+        )
+    )
     if inputs is None or any(_mounted(path, inputs) for path in paths):
         required.add("compose")
     return {group: group in required for group in GROUPS}
 
 
-def run_git(root, *args, timeout=GIT_TIMEOUT_SECONDS):
+def run_git(root, *args, timeout=GIT_TIMEOUT_SECONDS, lines=True):
     """Run one git query, returning its stdout lines or None on any failure.
+
+    ``lines=False`` returns stdout as git wrote it, for a file's content
+    (``git show``), which line splitting would alter.
 
     Every failure is logged on stderr, which the CI job log keeps: a query
     past its time limit is stopped and logged with the limit and the elapsed
@@ -509,7 +661,7 @@ def run_git(root, *args, timeout=GIT_TIMEOUT_SECONDS):
             file=sys.stderr,
         )
         return None
-    return result.stdout.splitlines()
+    return result.stdout.splitlines() if lines else result.stdout
 
 
 def merge_parent(root, git=run_git):
@@ -577,15 +729,43 @@ def decide(event, root, jobs="all", git=run_git):
     paths = event_paths(event, root, jobs, git)
     if paths is None:
         return dict.fromkeys(GROUPS, True)
-    return decide_paths(paths, root)
+    return decide_paths(paths, root, base_workflow(event, root, jobs, paths, git))
 
 
-def decide_paths(paths, root):
+def base_workflow(event, root, jobs, paths, git=run_git):
+    """Return ci.yml's text at the commit an event's paths are diffed from.
+
+    That is the base ``event_paths`` diffed from: a pull request's test merge
+    commit's first parent (the base branch head, so a ci.yml change main made
+    after the pull request's own base is on both sides and never counts as
+    the pull request's), or an "affected" dispatch's merge base with main.
+    None, which keeps ci.yml running every group, when ci.yml is not among
+    ``paths`` (git is not asked), for any other event, or when git fails,
+    such as for a ci.yml the change adds.
+    """
+    if WORKFLOW.as_posix() not in paths:
+        return None
+    if event == "pull_request":
+        base = merge_parent(root, git)
+    elif event == "workflow_dispatch" and jobs == "affected":
+        found = git(root, "merge-base", "origin/main", "HEAD")
+        base = found[0] if found is not None and len(found) == 1 else None
+    else:
+        base = None
+    if base is None:
+        return None
+    return git(root, "show", f"{base}:{WORKFLOW.as_posix()}", lines=False)
+
+
+def decide_paths(paths, root, workflow_base=None):
     """Classify known changed paths against the checkout at ``root``.
 
     tools/ci/affected.py calls this with the paths that can affect
     Stewardship (#2207), so both callers share one decision.
+    ``workflow_base`` is ci.yml's text at the diff's base (``base_workflow``),
+    or None when unknown; see ``database_free``.
     """
+    free = database_free(paths, root, workflow_base)
     inputs = compose_inputs(root)
     if inputs is not None:
         # A deleted or renamed file a compose-core test still names is no
@@ -598,13 +778,13 @@ def decide_paths(paths, root):
         }
     # Parsing the application takes a few seconds; only Python needs it.
     if not any(_matches(path, APPLICATION_PYTHON) for path in paths):
-        return classify(paths, inputs=inputs)
+        return classify(paths, inputs=inputs, spared=free)
     reachable = browser_modules(root)
     if reachable is not None:
         # A deleted module's former importers cannot be traced in this tree,
         # so a deleted application module runs the browser engines too.
         reachable |= {path for path in paths if not (root / path).exists()}
-    return classify(paths, reachable, inputs)
+    return classify(paths, reachable, inputs, free)
 
 
 def main(argv=None):
