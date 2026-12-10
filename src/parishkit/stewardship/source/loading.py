@@ -5,6 +5,7 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from parishkit.config import ConfigError
 from parishkit.parishsoft import (
@@ -66,6 +67,10 @@ UNLISTED_LOGGED_FIELDS = ("id", "date", "fund", "family", "member")
 # cleaned ParishSoft name (#1554): ``{"name": "..."}``, or ``{"name": null}``
 # when ParishSoft reports none. Display text only; the ID stays the identity.
 ORGANIZATION_KEY = "organization"
+# Where a load's evidence records the collections it read again in place
+# because their scan shifted (#2910): ``{collection: count}``, counts only,
+# and only when there was at least one.
+SHIFT_REREADS_KEY = "shift_rereads"
 # The closed collection names a skip count may name: the collections whose
 # records name their organization, and the contact rows dropped with them.
 ORGANIZATION_COLLECTIONS = frozenset(
@@ -94,6 +99,55 @@ def organization_evidence(client):
             "families_without_members": client.families_without_members,
         }
     }
+
+
+def shift_reread_evidence(client):
+    """The load evidence of collections read again because they shifted, or {}.
+
+    ``{SHIFT_REREADS_KEY: {collection: count}}`` from the client's
+    ``shift_rereads`` (#2910): counts only, under the closed collection
+    names. A load that re-read nothing records nothing here, so its evidence
+    is exactly as before.
+    """
+    rereads = getattr(client, "shift_rereads", None) or {}
+    return {SHIFT_REREADS_KEY: dict(sorted(rereads.items()))} if rereads else {}
+
+
+def shift_reread_reporter(task_id):
+    """The coherent client's ``on_shift_reread`` hook for one load (#2910).
+
+    Each in-place re-read of a shifted collection logs a WARNING
+    ``source_provider_failed`` line in the process log carrying
+    ``source_reread`` (the check that failed, the collection and "re-read
+    n of m"), so an operator sees which collection changed while it was
+    being read even when a re-read then succeeds. A shifted scan that is
+    not read again logs the same line carrying ``source_reread_stop``
+    instead (the check, the collection, the stop reason and the re-reads
+    made), with the load's time limit and elapsed seconds when its time
+    bound stopped it. The failed attempt's own ``source_shift`` line
+    (``failures.emit_shift``) and durable failure entry stay the refresh's,
+    written only when the load fails.
+    """
+    from parishkit.stewardship.observability import Event, emit
+
+    def report(check, collection, reread, rereads, stop=None, **seconds):
+        """Log one re-read or stop; closed words and counts, never parish data."""
+        if stop is None:
+            detail = {"source_reread": (check, collection, reread, rereads)}
+        else:
+            # ``seconds`` is the time stop's limit_seconds and elapsed_seconds.
+            detail = {
+                "source_reread_stop": (check, collection, stop, reread),
+                **seconds,
+            }
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            task_id=task_id,
+            **detail,
+        )
+
+    return report
 
 
 def organization_name_evidence(client):
@@ -346,6 +400,16 @@ def logged_unlisted_giving(value):
     }
 
 
+def _unbounded_usd(amount):
+    """A validated ``-?digits.dd`` amount beyond Money's bound, shown like usd().
+
+    Same form as ``presentation.usd`` ("-$1,000,000,000.00"): minus first,
+    dollars grouped, two-digit cents.
+    """
+    value = Decimal(amount)
+    return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+
+
 def snapshot_unlisted_giving():
     """What the current snapshot's load left out for an unlisted owner, or None.
 
@@ -372,8 +436,7 @@ def snapshot_unlisted_giving():
             try:
                 amount = usd(Money.from_string(amount))
             except ValueError:
-                # Beyond Money's bound: the exact decimal, still readable.
-                amount = f"${amount}"
+                amount = _unbounded_usd(amount)
         return {
             "date": date.fromisoformat(record["date"]),
             # A fund is named, never shown by its ID (ui-conventions).
@@ -391,6 +454,8 @@ def snapshot_unlisted_giving():
         return None
     return {
         "total": value["pledge"]["count"] + value["contribution"]["count"],
+        # For the notice's "only the first N" line, so it cannot drift.
+        "limit": UNLISTED_RECORD_LIMIT,
         **{
             kind: {
                 "count": entry["count"],
@@ -949,6 +1014,8 @@ def load_full_source(
     # Only when giving was left out for a Member or Family the load does
     # not hold (#2921).
     evidence.update(unlisted_giving_evidence(giving))
+    # Only for a load that read a shifted collection again (#2910).
+    evidence.update(shift_reread_evidence(client))
     if accepted is not None:
         from .drop_acceptance import ACCEPTANCE_KEY
 

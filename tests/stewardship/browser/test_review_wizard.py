@@ -386,6 +386,14 @@ def test_review_work_puts_one_at_a_time_beside_the_tables(
     expect(link).to_have_class("button btn btn-primary")
     expect(link).to_have_attribute("href", "/admin/reports/review/")
     expect(page.locator(".review-work-or")).to_have_attribute("aria-hidden", "true")
+    # The separator reads "or" as drawn: sentence case, no extra spacing
+    # (the Administrator, 2026-12-09); innerText applies text-transform.
+    assert page.evaluate(
+        """() => [...document.querySelectorAll('.review-work-or')].map(el => {
+          const style = getComputedStyle(el);
+          return [el.innerText, style.textTransform, style.letterSpacing];
+        })"""
+    ) == [["or", "none", "normal"]]
     expect(page.locator("[data-review-work-tables]")).to_contain_text("In bulk")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
@@ -475,7 +483,8 @@ def test_accept_on_a_family_page_redraws_its_section_in_place(page, component_or
     """The Family page's section is the hub's: Accept opens Census changes'
     own dialog and posts there, the section is redrawn in place from the
     page's own address with Accept pressed and focused, and neither
-    navigation row moves; nothing reloads."""
+    navigation row moves; nothing reloads. Its decisions are labelled, as
+    on the stream's worklist (#2768), and Accept keeps its word and size."""
     errors = watch(page)
     page.set_viewport_size({"width": 1024, "height": 700})
     page.goto(component_origin + PAGE_PATHS[0])
@@ -507,6 +516,9 @@ def test_accept_on_a_family_page_redraws_its_section_in_place(page, component_or
     )
     accept = row.get_by_role("button", name="Accept Home address for Family")
     has_attribute(accept, "aria-pressed", "false")
+    words = row.locator(".decision-buttons .decision-word").all_inner_texts()
+    assert words[:3] == ["Accept", "Edit", "Ignore"], words
+    box = accept.bounding_box()
     accept.click()
     dialog = page.locator("#review-family-census-decide-dialog")
     visible(dialog)
@@ -520,6 +532,9 @@ def test_accept_on_a_family_page_redraws_its_section_in_place(page, component_or
     accept = row.locator("[data-row-action='accept']")
     has_attribute(accept, "aria-pressed", "true")
     focused(accept)
+    has_text(accept.locator(".decision-word"), "Accept")
+    after = accept.bounding_box()
+    assert (after["width"], after["height"]) == (box["width"], box["height"])
     assert "decide=accept" in sent[-1]
     assert page.evaluate(MARKED) == "kept"
     assert page.url.endswith(PAGE_PATHS[0])

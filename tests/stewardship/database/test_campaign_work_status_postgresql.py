@@ -5,9 +5,12 @@ campaign work holds changes, Campaign settings draws its pending status
 region and Home its pending first-campaign panel; the passive status they
 poll says when the hold ends, never extends the sign-in and records no
 audited view; and Campaign settings' own re-read, sent passively, does not
-extend it either.
+extend it either. Campaign settings' lock notice reads right while a
+setting is open, while work holds them and once nothing can change (#2776).
 """
 
+import html
+import re
 from uuid import uuid4
 
 import pytest
@@ -19,6 +22,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.runtime_models import CampaignWorkGate
 
 from ..test_source_corpus import source
+from .archive_builders import archived_campaign
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import add_draft
 from .test_admin_reachability_postgresql import _sign_in
@@ -35,6 +39,17 @@ STATUS = "/admin/campaign/work-status/"
 SETTINGS = STATUS + "?view=settings"
 HOME = STATUS + "?view=home"
 LOCKED_NOW = "Some settings you changed can no longer change now."
+# Campaign settings' lock notice: while something can change, and once
+# nothing can (campaign-settings.html).
+LOCKS_WHEN = (
+    "These settings lock when the campaign goes live or is scheduled for "
+    "Production. The campaign's days are in its time zone; send times are "
+    "shown and entered in your computer's."
+)
+CANT_CHANGE = (
+    "This campaign's settings can't change now. Each greyed-out setting's "
+    "i button says why."
+)
 
 
 def hold(row):
@@ -123,6 +138,41 @@ def test_a_review_posted_from_before_the_hold_says_to_reload(auth_service, googl
     assert refusal["message"] == LOCKED_NOW
     assert refusal["fix"].startswith("Locked while background work")
     assert refusal["fix"].endswith("Reload this page to start again.")
+
+
+def lock_notice(browser):
+    """Campaign settings' lock notice, unescaped: the words of its one
+    paragraph (campaign-settings.html, the notice with the lock icon)."""
+    page = html.unescape(browser.get("/admin/campaign/settings/").content.decode())
+    found = re.search(r'#i-lock"/></svg><div class="notice-body"><p>(.*?)</p>', page)
+    assert found, "no lock notice"
+    return found.group(1)
+
+
+def test_the_lock_notice_says_when_the_settings_lock(auth_service, google):
+    """Campaign settings' lock notice (#2776): while a setting can change, or
+    background work alone holds them, it says when the settings lock; the
+    held page's work ends with a re-read of the form's region only, so the
+    notice outside it must already read right once the hold ends."""
+    store = auth_service.store
+    add_draft(store, store.active(), uuid4())
+    row = Campaign.objects.get()
+    browser, _ = signed_in()
+    assert lock_notice(browser) == LOCKS_WHEN
+    gate = hold(row)
+    try:
+        assert lock_notice(browser) == LOCKS_WHEN
+    finally:
+        release(gate)
+
+
+def test_the_lock_notice_says_nothing_can_change(auth_service, google):
+    """Once nothing on Campaign settings can change and no background work
+    holds it (an archived campaign, still the current one), its lock notice
+    says so and where to find why, never when the settings lock (#2776)."""
+    archived_campaign(auth_service.store, returned=False)
+    browser, _ = signed_in()
+    assert lock_notice(browser) == CANT_CHANGE
 
 
 def test_home_follows_the_hold_through_the_status(auth_service, google, monkeypatch):

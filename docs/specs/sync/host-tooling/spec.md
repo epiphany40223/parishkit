@@ -182,9 +182,9 @@ structural tests enforce.
 | `runtime` | the checks of [Runtime](#runtime) |
 | `paths` | every host path, in one table |
 | `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing |
-| `supervise` | what to start, signal, wait for and reap, and when: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
+| `supervise` | what to start, signal, wait for and reap, and when; the one reading of a program's answer (its status, and what its end said); the bounded answer at the terminal: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
 | `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
-| `durable` | atomic writes, barriers, publishing: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
+| `durable` | atomic writes, barriers, publishing, and the space left on a filesystem: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
 | `locks` | the deployment, intent and host-command locks, and the lock holder |
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
@@ -194,7 +194,7 @@ structural tests enforce.
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
-| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account (see [The installer](#the-installer)) |
+| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account, ports 80 and 443, and the disk check with its strict reading of the swap in use (see [The installer](#the-installer)) |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool |
@@ -335,6 +335,86 @@ start goes through them, and nothing else in the package may import
   tool in the instant between its foreground check and the hand-over
   would let the call take the terminal from the shell; and a program that
   stops itself again after the one `SIGCONT` waits until its limit.
+- **An answer at the terminal** (the installer's questions, the DNS
+  name of task 7.1e1 and the confirmation of 7.1e2; B-13, B-14) is read
+  by the tool itself, bounded (`Host.answer`,
+  `Supervisor.read_answer`). Standard input must be a terminal whose
+  foreground group is the tool's and which gives its input a line at a
+  time (`ICANON`). Unlike a terminal call, standard output and error
+  need not be terminals, so `sudo … | tee` can still be answered. The
+  terminal is standard input's, never `/dev/tty`, but it is opened
+  again through `/proc/self/fd/0`, with
+  `O_RDWR | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`: a read of standard
+  input itself could block without limit, deaf to signals, when another
+  reader takes the line the wait saw, and `O_NONBLOCK` set on it would
+  be set for the shell that shares it. What is opened must be a terminal
+  with standard input's device number; if it cannot be opened, or is
+  not that, the tool refuses, and never falls back to a read that could
+  block. The question is written to that same descriptor (`host.show`),
+  which is why it is opened to write too (task 7.1d opened it
+  `O_RDONLY`, and left the question to its caller; changed by task
+  7.1e1, the PM's decision of 2026-12-09): standard output may be a
+  pipe to `tee` or a file, where the one who answers never sees the
+  question, and a write to a pipe nobody reads would wait without end,
+  deaf to signals, before the limit had started. The terminal the
+  answer comes from is where its reader surely sees it. The question
+  is one printable line of at most 1,024 bytes, written once the
+  terminal is ready and before the limit starts, with one write that
+  never waits and is never tried again: a terminal that takes none of
+  it (output stopped with Ctrl-S, or full because nothing reads it;
+  `EAGAIN`), takes only a part, or fails the write refuses the run at
+  once, saying which, and nothing is asked. Only the question's write
+  is bounded so: the refusal goes to standard output as every message
+  does, and when that is the same terminal stopped with Ctrl-S (the
+  usual case, under sudo's own pty too), it waits there for Ctrl-Q,
+  the locks held ([#2927](https://github.com/epiphany40223/parishkit/issues/2927)),
+  so the administrator sees the refusal, not the question, after
+  Ctrl-Q; task 7.1e2 waits a bounded time, which a signal ends, for
+  the terminal to take the question before it refuses. A question shown that
+  ends with no line typed gets one newline written the same way, its
+  failure passed over, so the refusal starts a line of its own. The
+  installer notes in the
+  install log that each question was asked, with its text, before it
+  is; the answer is never logged or said as it was typed. What was
+  typed and not read is discarded (`tcflush`,
+  `TCIFLUSH`) before each prompt and after each answer: before, so a
+  key pressed during an earlier wait never answers a question not yet
+  shown; after, good answer or bad, so a second line pasted with one
+  is not left for root's shell to run when the tool ends. A flush that
+  fails (a hang-up) never replaces the question's own outcome. The wait is a supervisor wait on that
+  descriptor, 600 s at most, which HUP, INT or TERM ends at once
+  (R-PROC-2); its timeout says what was asked, the limit and the time
+  spent, also for a line that comes only after the limit, and discards
+  what was typed by then, as every refusal here does. The whole
+  line is read (up to 4,096 bytes, the terminal's own bound) and only
+  then judged: a line of 256 bytes or more, its newline not counted, or
+  one that is not UTF-8, refuses the run, which never asks again; what
+  else was typed is discarded first, so no tail of a refused answer is
+  left for the shell, and nothing of the answer is said. The end of
+  input (Ctrl-D, also after part of a line) is no answer, and what was
+  typed after it is discarded too: Ctrl-D ends one read, not the
+  queue. A terminal that hung up cannot be flushed, and is still the
+  end of input. Known and accepted: bytes still on their way (a paste
+  over ssh, or through sudo's own pty) can arrive after a flush, which
+  discards only what the terminal held then; flushing after each
+  answer and on every other ending is what limits that; a tool put in
+  the background while it waits (Ctrl-Z, then `bg`) is stopped at its
+  read or flush until `fg`, as any program is, and its limit is judged
+  when it resumes; only the question's write is bounded so: every
+  other message is written to standard output as before, and one into
+  a pipe nobody reads, or a terminal stopped with Ctrl-S, waits until
+  it is read, deaf to signals
+  ([#2927](https://github.com/epiphany40223/parishkit/issues/2927));
+  a question a full
+  terminal took a part of is shown cut short, and the refusal says
+  how much; `O_NOCTTY` and `O_CLOEXEC` show in no
+  process test (the tool already has a controlling terminal, and
+  Python opens every descriptor non-inheritable), so a logic test
+  pins the flags; and a hang-up is proved in a process test at the
+  read alone, on a pty whose master closed, which reads 0 bytes on
+  Linux: `EIO`, the other way a terminal that is gone reads, is proved
+  by a logic test only, and no test hangs up a tool's whole run, whose
+  results come through its pty.
 - **systemd's jobs:** killing a `systemctl` client does not cancel the job
   it queued in systemd. Units are started and stopped with `--no-block`
   and their state is then polled against the call's deadline; before it
@@ -465,8 +545,9 @@ create a file exclusively in a directory, read-write (`fs_create_at`,
 where `O_TMPFILE` cannot be used), read an open file at an offset
 (`pread`, `fs_pread`), `link` an open file itself to a new name in a
 directory (`fs_link_open`), `lstat` a name in a directory
-(`fs_stat_at`), `unlink` and `rmdir` a name in a directory, and list a
-directory through its descriptor. Owner and mode are set inside the
+(`fs_stat_at`), `unlink` and `rmdir` a name in a directory, list a
+directory through its descriptor, and read the figures of the
+filesystem a descriptor is on (`fstatvfs`, `fs_statvfs`). Owner and mode are set inside the
 primitives that create a file or directory, before anything else can
 use it, so there is no separate `chown` or `chmod`, and no file is ever
 given to another owner after it is made: the backup copy the image's
@@ -1156,6 +1237,211 @@ log's directory, and the log only appended to); the words said.
   what is wrong, never its text. A range that contains 10001 refuses,
   naming the file, the line and the range, and its owner when that is
   a plain login name.
+- **Ports 80 and 443** (B-19, B-15; `preflight.ports`, task 7.1d),
+  after the account. What listens is read from the kernel's tables of
+  TCP sockets, `/proc/net/tcp` and `/proc/net/tcp6` (`Host.sockets`),
+  rather than by running `ss`, as the old bash installer did, which
+  would need a fake of its own; each is bounded to 4 MiB, about 27,000
+  sockets: a socket in state `0A` (listening) on port 80 or 443, on any
+  address, takes the port. TCP only: Caddy serves HTTP/1.1 and HTTP/2.
+  A table is read strictly. Its first line must be the kernel's heading
+  (`sl`, `local_address` and, fourth, `st`); every other line must have
+  a local address and port of exactly its family's form (8 or 32
+  hexadecimal digits, `:`, 4 more, in capitals) and a state of two. Any
+  other line, a blank one too, could be a listener that cannot be seen,
+  and refuses, naming the table and the line's number, never its text.
+  A missing `tcp6` means no IPv6 listeners; a missing `tcp`, a table
+  past the bound, or one that cannot be read, refuses. Only when a port
+  is taken is systemd asked
+  `systemctl is-active --quiet parishkit-sync-caddy.service`: status 0
+  with no output is active, and the port is taken to be Caddy's (an
+  upgrade); 3 with no output is not, and the run refuses, naming the
+  ports; a timeout, any other status, or any output refuses as not told
+  (R-REF-10). "Activating" is 3: the jobs check has passed, so no start
+  is under way. What is left, in two cases. While Caddy is active, a
+  port another program holds on an address of its own is taken for
+  Caddy's. And a port redirected by the firewall (DNAT: nftables, or a
+  container runtime that publishes ports without a userland proxy) has
+  no listener in either table, so it reads as free. Neither leaves a
+  portal silently wrong after an install: before it prints the setup
+  code, the installer checks the portal's health through HTTPS, by its
+  name (the deployment spec's
+  [Installer](../deployment/spec.md#installer), step 6), and task 7.5
+  holds it to this: a failed HTTPS health check refuses, and no setup
+  code is printed. That check is made from the host itself: a redirect
+  that applies only to connections from outside (the firewall's
+  prerouting) it cannot see, so task 8.1 checks the setup URL from
+  outside the host; on a real install the
+  administrator then meets another service, or none, at the setup URL
+  in a browser.
+- **What the disk check reads** (B-21; task 7.1d2a). Free space is
+  read through the descriptor the trusted walk gave, never a path that
+  could be changed after the walk (`Durable.room`, over `fstatvfs`):
+  the bytes a writer without root's reserve may use (`f_bavail` blocks
+  of `f_frsize` bytes, what `df` shows as available), with the
+  descriptor's device (`st_dev`), so that what is to be written can be
+  added up for each filesystem. It is a reading, not a reservation. A
+  name in a walked-to directory is looked at with no link followed
+  (`Durable.stat_at`). The swap in
+  use is read from the kernel's table of it, `/proc/swaps`
+  (`Host.swaps`, bounded to 64 KiB; `preflight.swaps`), strictly: its
+  first line must be exactly the kernel's heading (`Filename`, `Type`,
+  `Size`, `Used`, `Priority`, parted by spaces or tabs alone), it must
+  end with a line's end, and every other line must be a name,
+  `partition` or `file`, a size and what is used as decimals, and a
+  priority, a decimal that may be negative (the kernel writes a space,
+  a tab, a line's end or a backslash in a name escaped, a space as
+  `\040`, so a line has exactly five fields; a name is otherwise any
+  bytes, kept as they are and never shown). Any other line, a blank
+  one too, refuses, naming the line's number and never its text, as
+  does a table past the bound or one that cannot be read. A host with
+  `/proc` and swap support (every Ubuntu kernel) always has the table,
+  so a missing one is not "no swap" but "cannot tell", which the reader
+  reports apart; the check then counts its swapfile, the careful side.
+  What is left errs the unsafe way: directories that share space
+  under different device numbers (btrfs subvolumes, ZFS datasets or
+  LVM thin volumes of one pool, each of which can report the pool's
+  free space) are each counted with the whole pool's free space, so
+  the check may pass when space is short. Ubuntu's default install is ext4, which has no
+  such case.
+- **The disk check** (`preflight.disk`, B-21 as the PM's decisions of
+  2026-12-09 amend it; task 7.1d2b), after the ports. Each filesystem
+  the run writes to must have, free, the sum of what the run writes
+  there and a margin of 512 MiB:
+  `need(F) = sum of the terms counted on F + 512 MiB`, and the run
+  refuses when `free(F) < need(F)`. The terms, each on the filesystem
+  of the directory it is written in:
+  - **The images**, 1 GiB, in `/var/lib/containers/storage`: counted
+    unless Podman is installed, `state.json` names this release, and
+    `podman image exists` answers 0 for every image it names (Sync's,
+    and Caddy's if named; the first one absent ends the asking). With
+    no `state.json`, a rehearsal or another release they count with no
+    lookup. Podman is asked last, once every filesystem has been
+    walked to and read, so a host that cannot be read refuses before
+    any program is started; and only when the storage's filesystem
+    would be short with the images counted.
+  - **The swapfile**, 1 GiB, in `/`: counted unless swap of any kind is
+    in use, or `/swapfile.parishkit-sync` is already a regular file of
+    exactly 1 GiB with every block on the disk. One of another size, or
+    with holes (which `swapon` refuses), is made again (R-OTH-14), so it
+    counts in full; a link or anything else that is no regular file at
+    that name refuses, whether swap is in use or not. A missing table
+    of swap cannot tell, so the swapfile counts whatever is at its
+    name. No name in the table is compared or shown: any swap in use
+    settles it, so the kernel's escaped form of a name never matters.
+  - **The snapshot**, twice the database's size, in
+    `/var/lib/parishkit-sync`: counted whenever a record exists or
+    `state.json` names another release than this one. Twice, because
+    while the snapshot is made (task 7.4) two copies are there: a
+    one-off writes one as the image's user, and root makes its own
+    copy of that beside it, as a backup does
+    ([Backup and restore](#backup-and-restore)). The size is the database's and its `-wal`
+    file's in the data volume: the volume's directory is reached by
+    the trusted walk, then `_data` is opened and both files looked at
+    with no link followed. Only "not there" is not found, and counts
+    0; anything there but not as expected (an untrusted directory on
+    the way, a link at `_data`, a file that is not regular, any other
+    error) refuses. The run says "The database is N bytes" or "The
+    database was not found … (counted 0)" before it decides, so the
+    install log has it; a run that counts no snapshot (a first
+    install, the installed release run again) says neither.
+  - **A rollback's copies**, the backup's size twice, in
+    `/var/lib/parishkit-sync/rollback` and `…/restoring`: the kept copy
+    and the copy staged for the restore. The database's own size is
+    the snapshot term, which a rollback always counts; it is not added
+    again.
+  - **A rollback's restore**, the larger of the backup's size and the
+    database's, in the data volume. The restore (`dbcopy.restore`)
+    writes the staged copy's pages into the live database itself
+    through SQLite's backup API. A backup into a rollback-journal
+    database grows the live file to the backup's size and journals
+    at most the original pages it overwrites (at most the database's
+    size), so the extra room is at most the larger of the two. That
+    is neither of the two copies above, so it is a term of its own.
+
+  A term's filesystem is the device (`st_dev`) of the deepest
+  directory that exists on the way to its own, reached by the trusted
+  walk and read through that descriptor; an untrusted directory on the
+  way, or a walk that fails, refuses, naming it. The margin is added once to each filesystem
+  with a term, one of 0 bytes included, and always to
+  `/var/lib/parishkit-sync`'s, where every run writes `state.json`. A
+  filesystem that reports no size (`f_blocks` 0: a tmpfs mounted with
+  none, whose free space reads 0 whatever it could hold) cannot be
+  checked, so the run refuses, naming it, rather than take 0 for
+  "full" or pass it unchecked. The refusal of a short host names every
+  short filesystem by the directory its first term's figures were read
+  at (one that is there), with what is
+  free (rounded down to MiB), each term (rounded up) and the margin,
+  and what is needed as the sum of those as shown, so the parts add
+  up; it ends "Nothing was changed". On a stock host all
+  is on `/`: a first install needs 2.5 GiB.
+
+  What is left, each inside the margin or checked again later.
+  A `state.json` without `caddy_image` lets Sync's image alone settle
+  "present", so Caddy's (about 50 MB) may be pulled uncounted. Podman's
+  storage moved by `storage.conf` is still counted at the stock paths,
+  and a database kept elsewhere reads as not found, which the log
+  says. The database may grow between this check and the snapshot, and
+  free space is a reading, not a reservation: tasks 7.4 and 7.6 check
+  again at their point. A snapshot or kept copy an earlier run left is
+  counted again, so a retry on a nearly full host may be refused for
+  space it does not need. The image's user owns `_data`, and the
+  portal still runs as it during this check, so that account can make
+  the database look larger (refusing the install) or absent (renamed
+  away for the moment, so counted 0): the figure here is advisory
+  against that account, and task 7.4's check, made after the portal
+  is stopped, is the one that holds. `_data` is taken to be on the
+  volume directory's filesystem. Podman's pull first writes an image's
+  blobs to `/var/tmp`: where that is a filesystem of its own it is not
+  counted, and task 7.2's pull failing there refuses. What `migrate`,
+  apt and cosign write is not counted beyond the margin.
+- **The portal's DNS name** (B-12, B-20; `Installer.name`,
+  `preflight.resolves`, task 7.1e1), last. It is `--host`'s; else the
+  installed one (`state.json`'s `host`), so a run again keeps it
+  unasked; else, on a first install, it is asked for at the terminal,
+  once ([Processes](#processes-and-signals)). An installed name that
+  `--host` would not take (`state.json` allows `localhost` or an
+  address) refuses, saying to give `--host NAME`. `--yes` asks
+  nothing, so on a first install without `--host` it refuses before
+  any question. A `--host` other than the installed name is taken,
+  and the confirmation says so (task 7.1e2). A typed name may hold
+  anything, so it is held to `--host`'s rule (ASCII first, the spaces
+  around it dropped, lowercased, a public DNS name) and is never
+  shown or logged as typed: one that fails, an empty line or the end
+  of input refuses, and is not asked again. No terminal, no answer
+  within 600 s, and an answer too long or not UTF-8 refuse the same
+  way (`Installer.ask`), each saying "nothing was changed" and to
+  give `--host NAME`.
+
+  The name must then resolve from this host:
+  `getent ahosts NAME`, bounded as every lookup. Status 0 needs one
+  line or more, each exactly an address (one Python's `ipaddress`
+  reads, with its scope if it has one), `STREAM`, `DGRAM` or `RAW`,
+  and at most a name, the last line ended. Status 2 refuses: for
+  `ahosts`, getent gives 2 for a name that does not exist and for a
+  resolver that failed alike, so one refusal says both, and nothing
+  passes on 2 (R-REF-10). A timeout, any other status or any other
+  output refuses as not told. Nothing getent wrote is ever said: the
+  addresses and the canonical name are the resolver's words.
+
+  This check catches a typo and a name that does not resolve. It does
+  not prove that the name reaches this host: any well-formed address
+  passes and none is compared with the host's own (B-20), since a
+  host behind NAT has no public address of its own, and cloud images
+  map the host's own name to `127.0.1.1`. The HTTPS check (task 7.5)
+  and the check from outside (task 8.1) prove that. What is left: a
+  name that resolves only through `/etc/hosts` passes; a name asked
+  without a trailing dot is also tried under `resolv.conf`'s search
+  domains, so a typo can pass on a host whose search domain answers
+  every name. The dot would stop that, but glibc's `files` source then
+  no longer answers the name from `/etc/hosts` (`getent ahosts
+  localhost.` gave 2 in task 7.1e1's container), so the name is asked
+  as given and 8.1 checks a search domain;
+  the question may wait 600 s under both locks, and nothing is looked at again
+  after it but, in 7.1e2, systemd's jobs (ports, disk and the account
+  are as read before it, and later steps fail on their own); and
+  messages other than the question are still written unbounded
+  ([Processes](#processes-and-signals)).
 
 A lookup that will not end after KILL, or cannot be watched, ends the
 run in the supervisor's words (R-PROC-19). While the run has only
@@ -1164,26 +1450,74 @@ installer adds that nothing was changed, since that lookup only looks
 too (R-REF-12).
 
 The checks after the state's go from what only the host can put right
-to what the administrator answers: jobs, the account, ports and disk
-(task 7.1d), and the DNS name last (task 7.1e). The name is the only
-check that may wait at a terminal, so nothing is asked of an
-administrator whose host would be refused anyway, and only the name's
-own resolution can refuse after it is typed.
+to what the administrator answers: jobs, the account, ports (task
+7.1d), disk (task 7.1d2b), and the DNS name last (task 7.1e1). The name
+is the only check that may wait at a terminal, so nothing is asked of
+an administrator whose host would be refused anyway, and only the
+name's own resolution can refuse after it is typed. It waits through
+the bounded answer ([Processes](#processes-and-signals)). So the
+order, to the name (B-9): usage; the trust check; the system; the
+handlers, the log and the locks; the installer's own directories;
+`state.json`, the record and the marks; the one-offs; the unfinished
+change and the release order; `--rollback`'s backup; systemd and its
+jobs; the account and the subordinate IDs; ports; disk; the name and
+its resolution. Until task 7.1e2 adds the confirmation and the sweep,
+the run ends there, saying nothing was changed.
 
 The fakes encode what these programs answer, and task 8.1 proves each
 on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a
-key not found (`passwd`, `group`, and `ahosts`, task 7.1e), its
+key not found (`passwd`, `group`), its
 listings of every account and group by `getent passwd` and
 `getent group` with no key, and how it writes a compat entry;
-`systemctl is-active`'s 3 for a unit inactive or unknown (task 7.1d);
-and `systemctl list-jobs --no-legend --no-pager`'s output, one line a
-job as `JOB UNIT TYPE STATE` with status 0, and with no job either
+`getent ahosts` (task 7.1e1) for a name with A and AAAA records
+(status 0, the line form, IPv6 lines), for one that does not exist
+(status 2, no output), with the resolver down or unreachable (status
+2 too, and how long it takes against the 60 s limit, through
+systemd-resolved's stub and the stock `hosts:` line), and for the
+host's own name through `/etc/hosts` (`127.0.1.1`, status 0);
+`systemctl is-active --quiet`'s 0 for an active unit and 3 for one
+inactive or unknown, with no output either way (task 7.1d); the form
+of `/proc/net/tcp` and `/proc/net/tcp6` (the heading, capitals, `0A`
+for a listener), and that a real host's `lo` has `::1`, so that a
+listener there is in `tcp6`; the form of `/proc/swaps` with a swapfile
+on, and that ext4 keeps blocks for root (`f_bavail` under `f_bfree`),
+read on a second real filesystem too (task 7.1d2a);
+`podman image exists`'s 0 and 1, and that stock Ubuntu's
+`/var/lib/containers/storage`, its `volumes` and a volume's directory
+are root's and writable by no one else, with `_data` the image's
+user's (task 7.1d2b); and
+`systemctl list-jobs --no-legend --no-pager`'s output, one line a job
+as `JOB UNIT TYPE STATE` with status 0, and with no job either
 nothing at all (what systemd 255's source does with `--no-legend`,
 and what the fake answers) or the line "No jobs running.": the
 installer takes both, and 8.1 records which a real host gives. Tier P
 proves `getent`'s two statuses and both listings, the os-release link
 and the stock `/etc/subuid` and `/etc/subgid` in its Ubuntu 24.04
-container; systemctl needs a running systemd.
+container, and, for task 7.1d, both tables' form with listeners of its
+own, the reopen of a pty through `/proc/self/fd/0` without blocking,
+the answer in a pty, and a hung-up pty's read; its container may have
+no `::1` on `lo` (started without a network), so that node asserts
+whichever it finds,
+`::1` listed or the bind refused. For task 7.1d2a it proves `fstatvfs`
+through a descriptor on `/` and on `/dev/shm`, the tmpfs a container
+has, where 8 MiB written is 8 MiB less free (the node requires
+`/dev/shm` to be a filesystem of its own with a size, Docker's
+default, and fails otherwise, so the proof cannot be lost unseen), and
+the real `/proc/swaps` read whole, strictly and bounded, whatever swap
+the container shows. For task 7.1e1 it proves the question's write in
+a pty: that the reopen writes, that the question reaches the terminal
+and not a standard output that is a pipe, and that a terminal whose
+output is stopped (`TCOOFF`, what Ctrl-S does) or that is full refuses
+it at once (`EAGAIN`; a full one may take a part first, and the node
+takes either); and the real `getent ahosts`: `localhost`, answered
+from `/etc/hosts` with status 0 in the form the check reads, a
+loopback address among its lines, and a name under `.invalid`: status
+2 and no output, from a resolver that fails (a container with no
+network) and from one that says there is no such name (CI's job,
+which has one) alike (a public name that resolves is 8.1's). 8.1
+answers the question under real `sudo` with
+standard output piped to `tee` and sent to a file, and with Ctrl-S
+typed before it. systemctl needs a running systemd.
 
 Holder mode is reachable by anyone who may run the installer, as root,
 and checks what the host command's does, before it starts anything,

@@ -15,6 +15,12 @@ from pathlib import PurePosixPath
 # The root, where every walk to a directory starts (R-OTH-11).
 ROOT = PurePosixPath("/")
 
+# Sync's database, by its file's name wherever a copy of it is kept: in
+# its data volume, with its write-ahead log beside it there, in a
+# backup's working directory and in a restore's staging.
+DATABASE = "sync.sqlite3"
+DATABASE_WAL = f"{DATABASE}-wal"
+
 # Sync's state on the host: which release the database is, and the
 # records of an unfinished change.
 STATE_DIR = PurePosixPath("/var/lib/parishkit-sync")
@@ -32,7 +38,7 @@ ROLLBACK_DIR = STATE_DIR / "rollback"
 # (the host-tooling spec's Backup and restore). A fixed name, so a run
 # killed outright leaves nothing a later run cannot find by name.
 RESTORING = STATE_DIR / "restoring"
-RESTORE_COPY = RESTORING / "sync.sqlite3"
+RESTORE_COPY = RESTORING / DATABASE
 # The dedicated backup directory the host command's messages suggest for
 # ``backup DIR`` (root:root, 0700, holding nothing but backups): an
 # example only, as DIR is always the administrator's choice.
@@ -90,10 +96,16 @@ CONFIG_DIR = PurePosixPath("/etc/parishkit-sync")
 SYNC_YAML = CONFIG_DIR / "sync.yaml"
 KEYRING = CONFIG_DIR / "keys"
 # Where Sync's units are installed (quadlet's directory), and where
-# Podman keeps its named volumes, each a directory of the volume's name:
-# what shows an installation when state.json is missing (R-REF-2).
+# Podman keeps its images and, below, its named volumes, each a
+# directory of the volume's name (what shows an installation when
+# state.json is missing, R-REF-2) with the volume's files in ``_data``.
 QUADLET_DIR = PurePosixPath("/etc/containers/systemd")
-VOLUMES_DIR = PurePosixPath("/var/lib/containers/storage/volumes")
+STORAGE_DIR = PurePosixPath("/var/lib/containers/storage")
+VOLUMES_DIR = STORAGE_DIR / "volumes"
+VOLUME_DATA = "_data"
+# The swapfile the installer makes (7.3) on a host without swap: a name
+# of its own, so it is never taken for the administrator's.
+SWAPFILE = PurePosixPath("/swapfile.parishkit-sync")
 
 # Inside Sync's image (deploy/sync/Dockerfile): where its unit mounts the
 # data and static volumes and the bootstrap file, and its private /tmp.

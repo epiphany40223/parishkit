@@ -65,7 +65,11 @@ def test_testing_pause_and_resume_say_testing_and_skip_the_sender_check(
     visible(page.get_by_role("heading", name="Testing email is paused"))
     assert "Provider and sender check" not in main.inner_text()
     assert "No test email is needed before resuming" in main.inner_text()
-    visible(page.get_by_role("button", name="Preview resume"))
+    preview = page.get_by_role("button", name="Preview resume")
+    visible(preview)
+    # The available one submits; the unavailable one is a type="button"
+    # (#2766, test_conditional_actions.py).
+    assert preview.get_attribute("type") == "submit"
     assert (
         "Held Testing emails to release to the Testing recipient: 1,234."
         in main.inner_text()
@@ -79,5 +83,7 @@ def test_closed_resolution_previews_with_ordinary_controls(page, component_origi
     page.get_by_label("Weekly Admin reports", exact=False).check()
     page.get_by_label("Resolution", exact=True).select_option("cancel")
     page.get_by_label("Reason", exact=True).fill("Cancel after staff review")
-    visible(page.get_by_role("button", name="Preview held-message resolution"))
+    preview = page.get_by_role("button", name="Preview held-message resolution")
+    visible(preview)
+    assert preview.get_attribute("type") == "submit"
     assert page.locator('form input[name="preview"]').get_attribute("value")

@@ -26,7 +26,7 @@ import secrets
 import stat
 import time
 
-from . import oneoff, paths
+from . import oneoff, paths, supervise
 from .durable import (
     HARD_LINKED,
     NOT_ITS_OWN,
@@ -35,7 +35,8 @@ from .durable import (
     Durable,
     Filesystem,
 )
-from .supervise import OUTPUT_LIMIT, Result
+from .output import reason
+from .supervise import OUTPUT_LIMIT, PROMPT_LIMIT, NoTerminal, Result, question
 
 NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 # A new file root reads back what it wrote to (a backup's root copy, where
@@ -56,6 +57,18 @@ DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 # holds it (``durable.Durable.write_note``).
 LOCK = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
 NEW_LOCK = LOCK | os.O_CREAT | os.O_EXCL
+# Standard input, by the kernel's own name for it, and how its terminal
+# is opened again for a question and its answer (``terminal_input``):
+# to write the one and read the other, never blocking, and never
+# becoming a controlling terminal.
+STANDARD_INPUT = "/proc/self/fd/0"
+ANSWER = os.O_RDWR | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+# The kernel's tables of TCP sockets, one a family (proc_pid_net(5)):
+# what the installer's port check reads (``Host.sockets``, B-19).
+SOCKETS = {"tcp": "/proc/net/tcp", "tcp6": "/proc/net/tcp6"}
+# The kernel's table of the swap in use (proc_swaps(5)): what the
+# installer's disk check reads (``Host.swaps``, B-21).
+SWAPS = "/proc/swaps"
 
 
 class Disk(Filesystem):
@@ -369,6 +382,9 @@ class Disk(Filesystem):
     def fs_stat_at(self, at, name):
         return os.stat(name, dir_fd=at, follow_symlinks=False)
 
+    def fs_statvfs(self, fd):
+        return os.fstatvfs(fd)
+
     def fs_unlink_at(self, at, name):
         os.unlink(name, dir_fd=at)
 
@@ -444,11 +460,157 @@ class Host(Disk):
         -m``: ``x86_64``, ``aarch64``)."""
         return os.uname().machine
 
+    def sockets(self, family, limit):
+        """The kernel's table of ``family``'s TCP sockets (``tcp`` or
+        ``tcp6``, ``SOCKETS``), as bytes, or None if the kernel has no
+        such table (no IPv6). At most ``limit`` bytes and one more are
+        read, so a caller can tell a table past its limit without
+        holding all of it."""
+        return _table(SOCKETS[family], limit)
+
+    def swaps(self, limit):
+        """The kernel's table of the swap in use (``SWAPS``), as bytes,
+        bounded as ``sockets`` is; None if there is no such file, which
+        a host with ``/proc`` and swap support (every Ubuntu kernel)
+        always has, so a caller cannot tell."""
+        return _table(SWAPS, limit)
+
+    def answer(self, what, text, limit=PROMPT_LIMIT):
+        """Ask at the tool's terminal, standard input's (B-14), and wait
+        at most ``limit`` seconds for one line: the line as text, or
+        None at the end of input (``Supervisor.read_answer``, which says
+        what it raises). ``what`` names the question in messages, and
+        ``text`` is the question (``supervise.question``'s one line),
+        written to that terminal itself (``show``) once what was typed
+        before is discarded: never to standard output, which may be a
+        pipe or a file that the one who answers does not see.
+        ``NoTerminal`` refuses a tool whose standard input is not a
+        terminal it can read and write so (``terminal_input``), before
+        anything is shown, and one whose terminal does not take the
+        question. A run already interrupted ends as that
+        (``Interrupted``), before its terminal is looked at. A question
+        shown that ends with no line typed has its line ended, so that
+        what is said next starts its own."""
+        data = question(what, text)
+        self.supervisor.check()
+        fd = terminal_input(what)
+        shown = []  # not empty while the terminal is on the question's line
+        try:
+            answer = self.supervisor.read_answer(
+                what, fd, lambda: shown.append(show(what, fd, data)), limit
+            )
+            if answer is not None:
+                shown.clear()  # a line was typed, and its end echoed
+            return answer
+        except supervise.BadAnswer:
+            shown.clear()
+            raise
+        finally:
+            # One newline, as well as it can: never waited for or tried
+            # again, and its failure changes nothing of the outcome.
+            with contextlib.suppress(OSError):
+                if shown:
+                    os.write(fd, b"\n")
+            os.close(fd)
+
     def durable(self, stop=None):
         """``durable`` over this host, with its tokens and clock, and
         ``stop`` (the supervisor's ``check``) between a bounded copy's
         chunks."""
         return Durable(self, self.token, self.clock, stop)
+
+
+def _table(path, limit):
+    """One of the kernel's tables under ``/proc``, as bytes, or None if
+    there is no such file: at most ``limit`` bytes and one more."""
+    try:
+        fd = os.open(path, READ)
+    except FileNotFoundError:
+        return None
+    try:
+        # The kernel gives a table a piece a read; nothing ends it early.
+        chunks, left = [], limit + 1
+        while left > 0 and (chunk := os.read(fd, min(left, 1 << 16))):
+            chunks.append(chunk)
+            left -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def show(what, fd, data):
+    """Write a question's bytes ``data`` to the terminal open,
+    non-blocking, at ``fd``: one write, never waited for and never
+    tried again, so nothing is shown twice and a terminal that takes no
+    output (stopped with Ctrl-S, or full because nothing reads it)
+    cannot hold the run, as a write to standard output could, deaf to
+    signals. Anything but the whole question written refuses
+    (``NoTerminal``), saying which: nothing taken, a part taken (which
+    the terminal then shows), or the system's reason."""
+    try:
+        written = os.write(fd, data)
+    except BlockingIOError:
+        raise NoTerminal(
+            f"{what} could not be asked: the terminal takes no output now "
+            "(stopped with Ctrl-S, which Ctrl-Q undoes, or full), and the "
+            "question is written once and never waited for"
+        ) from None
+    except OSError as error:
+        raise NoTerminal(
+            f"{what} could not be asked: the question could not be written "
+            f"to the terminal ({reason(error)})"
+        ) from None
+    if written != len(data):
+        raise NoTerminal(
+            f"{what} could not be asked: the terminal took only {written} of "
+            f"the question's {len(data)} bytes (its output is stopped or "
+            "full), and the rest is never waited for"
+        )
+
+
+def terminal_input(what):
+    """Standard input's own terminal, opened again for a question and
+    its answer, as a descriptor of the caller's to close;
+    ``NoTerminal`` if there is none to read and write so.
+
+    A read of standard input itself could block without limit, deaf to
+    signals, when another reader takes the line the wait saw, and
+    ``O_NONBLOCK`` set on it would be set for every process that shares
+    it (the shell the tool returns to). So the terminal is opened again
+    through the kernel's name for standard input (``ANSWER``): the same
+    terminal, never ``/dev/tty``, in an open file description that is
+    the tool's alone. It is opened to write as well (``O_RDWR``): the
+    question goes to the terminal the answer comes from, where the one
+    who answers surely sees it, whatever standard output is. What is
+    opened must be a terminal, and the very one standard input is
+    (``_identity``). If it cannot be opened, or is not that, the tool
+    refuses: it never falls back to a read that could block.
+    """
+    try:
+        fd = os.open(STANDARD_INPUT, ANSWER)
+    except OSError:
+        fd = None
+    try:
+        same = fd is not None and os.isatty(fd) and _identity(fd) == _identity(0)
+    except OSError:
+        same = False
+    if same:
+        return fd
+    if fd is not None:
+        os.close(fd)
+    raise NoTerminal(
+        f"{what} needs an answer at a terminal, and the tool's standard "
+        "input is not a terminal it can read (piped or redirected?): run "
+        "it directly in a terminal"
+    )
+
+
+def _identity(fd):
+    """What tells the file open at ``fd`` from any other: its filesystem
+    and number there, and the device it is (a device number alone is
+    reused across instances of devpts)."""
+    found = os.fstat(fd)
+    return found.st_dev, found.st_ino, found.st_rdev
 
 
 def read_all(fd, limit=OUTPUT_LIMIT):

@@ -2,12 +2,12 @@
 
 Its filters sit on one row at laptop width, so with the Testing banner
 shown the first table row starts inside a 1366×768 window on Census
-changes, Additional information, Pledges and Ministry requests (where it
-started about 1,037 px down). Ministry requests' By Ministry counts are a
-closed disclosure on the heading's row, remembered open per browser
-(remember-open-v1.js) without moving the page after it shows, and
-opening About this page, by hand or remembered, never moves its
-control. At phone widths the fields stack with no sideways scroll, and
+changes, Additional information, Pledges, Limitations and Ministry
+requests (where it started about 1,037 px down). Ministry requests' By
+Ministry counts are a closed disclosure on the heading's row, remembered
+open per browser (remember-open-v1.js) without moving the page after it
+shows, and opening About this page, by hand or remembered, never moves
+its control. At phone widths the fields stack with no sideways scroll, and
 the dark scheme passes axe's contrast checks. In Chromium and WebKit.
 """
 
@@ -16,6 +16,7 @@ import pytest
 from .census_components import PATH as CENSUS
 from .followup_components import ENTRY, REQUESTS
 from .information_components import PATH as INFORMATION
+from .limitations_components import PATH as LIMITATIONS
 from .pledges_components import PATH as PLEDGES
 from .test_charts import assert_clean, watch
 from .waits import eventually
@@ -23,7 +24,7 @@ from .waits import eventually
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
 )
-PAGES = (CENSUS, INFORMATION, PLEDGES, REQUESTS, ENTRY)
+PAGES = (CENSUS, INFORMATION, PLEDGES, LIMITATIONS, REQUESTS, ENTRY)
 AXE = """async () => (await axe.run(document, {
   runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
 })).violations.map(({id,impact}) => ({id,impact}))"""
@@ -83,8 +84,9 @@ def test_narrow_windows_stack_the_fields(page, component_origin, width):
 
 
 def test_by_ministry_opens_in_place_on_the_heading_line(page, component_origin):
-    """By Ministry starts closed, its control on the heading's line after
-    About this page. Opening it shows the counts below that line without
+    """By Ministry starts closed, its control after About this page on the
+    line under the heading (a converted page's heading line holds its Help
+    slot, #2767). Opening it shows the counts below that line without
     moving the heading, either control or the filters' row, which only
     moves down by the counts' height; closing it puts everything back."""
     page.set_viewport_size({"width": 1366, "height": 768})
@@ -96,10 +98,11 @@ def test_by_ministry_opens_in_place_on_the_heading_line(page, component_origin):
     heading = page.locator("h1").bounding_box()
     about = page.locator("details.about-page > summary").bounding_box()
     closed = summary.bounding_box()
-    # On the heading's line, to the right of About this page.
+    # On About this page's line under the heading, to its right.
     assert closed["x"] >= about["x"] + about["width"]
-    assert closed["y"] < heading["y"] + heading["height"]
-    assert closed["y"] + closed["height"] > heading["y"]
+    assert closed["y"] >= heading["y"] + heading["height"] - 1
+    assert closed["y"] < about["y"] + about["height"]
+    assert closed["y"] + closed["height"] > about["y"]
     cells = page.evaluate(CELLS)
     filters = top(page, "#table-filters")
     summary.click()

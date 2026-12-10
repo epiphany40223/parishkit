@@ -172,8 +172,10 @@ ALLOWED = {
         )
     ),
     # The installer's checks of the host itself: pure logic over durable
-    # and the run's lookups it is given.
-    "preflight": set(words("import:stat stat.S_ISREG")),
+    # and the run's lookups it is given; ipaddress reads an address's form.
+    "preflight": set(
+        words("import:ipaddress ipaddress.ip_address import:stat stat.S_ISREG")
+    ),
     # Pure logic over the injected filesystem: the only module that calls
     # its primitives (R-DUR-2).
     "durable": set(
@@ -183,7 +185,7 @@ ALLOWED = {
             ".fs_read .fs_rename .fs_unlink .fs_write "
             ".fs_fstat .fs_link_open .fs_list_dir .fs_mkdir_at .fs_mkdir_plain_at "
             ".fs_open_dir "
-            ".fs_open_read_at .fs_rmdir_at .fs_stat_at .fs_unlink_at "
+            ".fs_open_read_at .fs_rmdir_at .fs_stat_at .fs_statvfs .fs_unlink_at "
             ".fs_create_at .fs_pread .fs_tmpfile_at "
             "contextlib.suppress import:contextlib import:stat stat.S_ISREG"
         )
@@ -199,12 +201,14 @@ ALLOWED = {
             "os.O_APPEND os.O_CLOEXEC os.O_CREAT os.O_DIRECTORY os.O_EXCL "
             "os.O_NOCTTY os.O_NOFOLLOW os.O_NONBLOCK os.O_RDONLY os.O_RDWR "
             "os.O_WRONLY os.close "
-            "os.fchmod os.fchown os.fstat os.fsync os.link os.mkdir os.open "
+            "os.fchmod os.fchown os.fstat os.fstatvfs os.fsync os.link os.mkdir "
+            "os.open "
             "os.read os.rename os.rmdir os.strerror os.unlink os.write stat.S_ISREG "
             "import:secrets import:time os.geteuid os.listdir os.lstat "
             "secrets.token_hex stat.S_ISLNK time.monotonic time.time "
             "open os.O_TMPFILE os.SEEK_SET os.dup2 os.getpid "
-            "os.lseek os.pread os.set_inheritable os.stat path:/proc os.uname"
+            "os.lseek os.pread os.set_inheritable os.stat path:/proc os.uname "
+            "os.isatty"
         )
     ),
     # The only module that spawns, signals, waits or reaps. It reads /proc
@@ -227,7 +231,8 @@ ALLOWED = {
             "signal.pidfd_send_signal signal.pthread_sigmask signal.raise_signal "
             "signal.set_wakeup_fd "
             "signal.signal signal.valid_signals termios.TCSANOW termios.error "
-            "termios.tcgetattr termios.tcsetattr time.monotonic"
+            "termios.tcgetattr termios.tcsetattr time.monotonic "
+            "termios.ICANON termios.TCIFLUSH termios.tcflush"
         )
     ),
     # Signal numbers only, which the spec allows: every action goes
@@ -259,7 +264,8 @@ ALLOWED = {
     # OSErrors and lstat's answers as the system does, and nothing else.
     "harness.fakefs": set(
         words(
-            "import:os import:stat os.stat_result os.strerror pathlib.PurePosixPath "
+            "import:os import:stat os.stat_result os.statvfs_result os.strerror "
+            "pathlib.PurePosixPath "
             "stat.S_IFDIR stat.S_IFIFO stat.S_IFLNK stat.S_IFREG stat.S_IFSOCK "
             "stat.S_IFCHR"
         )

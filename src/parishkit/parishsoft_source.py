@@ -6,6 +6,7 @@ refuses partial collections and disables every disk-cache operation. Pair it
 with BoundedSourceSession for finite per-attempt transport and owning fences.
 """
 
+import logging
 import re
 import time
 from dataclasses import replace
@@ -19,11 +20,36 @@ from parishkit.parishsoft_pagination import (
     SourceLoadBudgetExceeded,
     read_pages,
 )
+from parishkit.retry import RetryPolicy
 
 PAGE = PageContract("PageSize", "PageNumber", envelope=True)
 # The most organization records one key may reach (#1554): far above any
 # diocese, and a bound on a malformed or hostile answer.
 MAXIMUM_ORGANIZATIONS = 10000
+# In-place re-reads of one paged collection whose scan shifted (#2910):
+# ParishSoft pages by position with no sort key or snapshot, so a record
+# added, removed or moved while a collection is paged fails that scan. The
+# collection is read again, whole and from its first page, up to
+# ``attempts - 1`` (3) times, after pauses of 2, 5 and 10 seconds. A scan
+# that keeps shifting through 3 re-reads (four scans over about 17 seconds
+# of pauses) is a steady edit stream, which the refresh's own spaced
+# retries (30 to 240 seconds apart) handle better than more quick re-reads.
+# So one collection costs at most 4 times its pages. The shared retry policy
+# gives the pause schedule; the loop is the client's own, since a re-read
+# must log, count and re-raise the scan's own error.
+SHIFT_REREAD_POLICY = RetryPolicy(
+    attempts=4, initial_delay=2.0, backoff=2.5, max_delay=10.0
+)
+# The most re-reads one load makes across all its collections, so several
+# churning collections cannot spend the load's time budget on re-reads.
+MAXIMUM_LOAD_SHIFT_REREADS = 10
+# Why a shifted collection was not read again (#2910), logged before the
+# scan's own error is raised: the collection had its re-reads
+# (``collection_cap``), the load had made ``MAXIMUM_LOAD_SHIFT_REREADS``
+# (``load_cap``), one more read would pass the load's request or byte bound
+# (``requests``, ``bytes``), or its pause would reach the time bound
+# (``time``).
+REREAD_STOPS = frozenset({"collection_cap", "load_cap", "requests", "bytes", "time"})
 
 
 class SourceOrganizationMismatch(IncompleteSourceCollection):
@@ -143,6 +169,11 @@ def collection_name(endpoint):
     )
 
 
+def _pause(seconds):
+    """Wait before a re-read; a seam so tests never sleep."""
+    time.sleep(seconds)
+
+
 def _identifier(row, field):
     """Do not coerce strings, booleans or nullable primary source identities."""
     value = row.get(field)
@@ -179,8 +210,22 @@ class CoherentParishSoftClient(ParishSoftClient):
         maximum_requests=10000,
         maximum_bytes=128 * 1024 * 1024,
         maximum_seconds=900,
+        on_shift_reread=None,
     ):
-        """Resource limits fail the whole scan; none truncates a successful result."""
+        """Resource limits fail the whole scan; none truncates a successful result.
+
+        ``on_shift_reread(check, collection, reread, rereads, **stopped)``,
+        when given, is told just before each in-place re-read of a collection
+        whose scan shifted (``_read_whole``): the check that failed and the
+        collection's name (the closed ``parishsoft_pagination.SHIFT_CHECKS``
+        and ``SOURCE_COLLECTIONS`` words; the check may be None), and that
+        this is re-read ``reread`` of at most ``rereads``. When a shifted
+        scan is not read again, it is told once more with ``reread`` the
+        re-reads already made and ``stopped`` the reason (``_reread_stop``:
+        ``stop``, and for a time stop ``limit_seconds`` and
+        ``elapsed_seconds``). Without it the client logs the same facts at
+        WARNING on its module logger.
+        """
         if (
             type(organization_id) is not int
             or not 1 <= organization_id < 2**31
@@ -190,6 +235,7 @@ class CoherentParishSoftClient(ParishSoftClient):
             or not 1 <= maximum_bytes <= 1024**3
             or type(maximum_seconds) is not int
             or not 1 <= maximum_seconds <= 7200
+            or (on_shift_reread is not None and not callable(on_shift_reread))
         ):
             raise ValueError("Invalid coherent source identity or resource bounds.")
         super().__init__(
@@ -202,6 +248,10 @@ class CoherentParishSoftClient(ParishSoftClient):
         self.maximum_seconds = maximum_seconds
         self.deadline = time.monotonic() + maximum_seconds
         self.request_count = self.response_bytes = 0
+        self.on_shift_reread = on_shift_reread
+        # In-place re-reads this load made, per collection name (#2910); the
+        # load's evidence records them.
+        self.shift_rereads = {}
 
     def _budget_exceeded(self):
         """The time-bound error, with the bound and the time the load ran."""
@@ -341,6 +391,122 @@ class CoherentParishSoftClient(ParishSoftClient):
             "POST", endpoint, payload, contract, identity, legacy_options
         )
 
+    def _read_whole(self, endpoint, read):
+        """Return ``read()``, read again whole when its scan shifted (#2910).
+
+        ``read`` scans one collection from its first page (and probe) and
+        returns its rows only when every page check passed. A
+        ``ShiftedSourceScan`` from it means ParishSoft's data changed while
+        that collection was being read. The page reader knows which check
+        failed (``error.check``) but not what it read, so the collection is
+        stamped on the error here (#2911) before anything reports or raises
+        it. The rows of a shifted scan are never kept or merged: the
+        collection is read again from its first page, so the rows returned
+        always come from one clean, complete scan.
+
+        Each re-read is reported first (``_report_reread``, with the check
+        that failed), then waits its pause (``SHIFT_REREAD_POLICY``). Its
+        "of m" is fixed at the first shift: the policy's 3, or fewer when
+        the load's own re-read bound leaves fewer. When ``_reread_stop``
+        finds a reason not to read again, that reason is reported and the
+        scan's own error is raised as before, so the refresh's retries still
+        apply. Every other error, a slow provider included, is never re-read.
+        Each re-read still counts against the load's request, byte and time
+        bounds.
+        """
+        rereads = None
+        reread = 0
+        # The most requests and bytes one scan of this collection has cost
+        # so far: the estimate of what one more read costs.
+        cost = (0, 0)
+        while True:
+            requests, received = self.request_count, self.response_bytes
+            try:
+                return read()
+            except ShiftedSourceScan as error:
+                if error.collection is None:
+                    error.collection = collection_name(endpoint)
+                shifted = (error.check, error.collection)
+                cost = (
+                    max(cost[0], self.request_count - requests),
+                    max(cost[1], self.response_bytes - received),
+                )
+                if rereads is None:
+                    left = MAXIMUM_LOAD_SHIFT_REREADS - sum(self.shift_rereads.values())
+                    rereads = max(0, min(SHIFT_REREAD_POLICY.attempts - 1, left))
+                pause = SHIFT_REREAD_POLICY.delay_for_attempt(reread)
+                stop = self._reread_stop(reread, rereads, pause, cost)
+                if stop is not None:
+                    self._report_reread(*shifted, reread, rereads, **stop)
+                    raise
+            reread += 1
+            collection = shifted[1]
+            self.shift_rereads[collection] = self.shift_rereads.get(collection, 0) + 1
+            self._report_reread(*shifted, reread, rereads)
+            _pause(pause)
+
+    def _reread_stop(self, reread, rereads, pause, cost):
+        """Why a shifted collection is not read again now, or None (#2910).
+
+        Returns the ``on_shift_reread`` stop keywords: ``stop``, a
+        ``REREAD_STOPS`` word, and for ``time`` the load's ``limit_seconds``
+        and ``elapsed_seconds``. ``reread`` re-reads of at most ``rereads``
+        are done, the next would wait ``pause`` seconds, and ``cost`` is the
+        (requests, bytes) of the costliest scan of this collection so far.
+
+        The request and byte checks run before the re-read, not during it: a
+        load that passes either bound fails as ``incomplete_collection``,
+        which is never retried, so a re-read that would likely pass one must
+        not start. The scan's own retryable ``shifted_scan`` is raised
+        instead. A shift found early in a scan makes ``cost`` an
+        underestimate, so the bound itself still applies to the re-read.
+        """
+        if reread >= rereads:
+            capped = reread >= SHIFT_REREAD_POLICY.attempts - 1
+            return {"stop": "collection_cap" if capped else "load_cap"}
+        if self.request_count + cost[0] > self.maximum_requests:
+            return {"stop": "requests"}
+        if self.response_bytes + cost[1] > self.maximum_bytes:
+            return {"stop": "bytes"}
+        elapsed = time.monotonic() - (self.deadline - self.maximum_seconds)
+        if elapsed + pause >= self.maximum_seconds:
+            return {
+                "stop": "time",
+                "limit_seconds": self.maximum_seconds,
+                "elapsed_seconds": int(elapsed),
+            }
+        return None
+
+    def _report_reread(self, check, collection, reread, rereads, **stopped):
+        """Tell ``on_shift_reread`` of a re-read or a stop, else log a WARNING."""
+        if self.on_shift_reread is not None:
+            self.on_shift_reread(check, collection, reread, rereads, **stopped)
+        elif stopped:
+            # A time stop names its limit and the time the load ran.
+            timing = "".join(
+                f", {name} {stopped[name]}"
+                for name in ("limit_seconds", "elapsed_seconds")
+                if name in stopped
+            )
+            logging.getLogger(__name__).warning(
+                "ParishSoft %s changed while it was being read (%s); not reading "
+                "it again (stopped: %s after %d re-reads%s).",
+                collection,
+                check,
+                stopped["stop"],
+                reread,
+                timing,
+            )
+        else:
+            logging.getLogger(__name__).warning(
+                "ParishSoft %s changed while it was being read (%s); reading it "
+                "again from its first page (re-read %d of %d).",
+                collection,
+                check,
+                reread,
+                rereads,
+            )
+
     def _pages(self, method, endpoint, parameters, contract, identity, legacy_options):
         """Use contract paging fields, never permit inherited caller paging filters."""
         if set(legacy_options) - {"limit", "limit_name", "offset_name", "offset_type"}:
@@ -411,21 +577,17 @@ class CoherentParishSoftClient(ParishSoftClient):
                 )
             return super(CoherentParishSoftClient, self).get_uncached(endpoint, values)
 
-        try:
-            rows = read_pages(
+        rows = self._read_whole(
+            endpoint,
+            lambda: read_pages(
                 fetch,
                 contract=contract,
                 identify=_roster_identity
                 if identity == "roster"
                 else lambda row: _identifier(row, identity),
                 page_size=legacy_options.get("limit", 500),
-            )
-        except ShiftedSourceScan as error:
-            # The page reader knows which check failed but not what it read;
-            # name the collection here, so the log says which one shifted.
-            if error.collection is None:
-                error.collection = collection_name(endpoint)
-            raise
+            ),
+        )
         # Legacy normalization accepts a sequence of email strings for general
         # tool callers. The provider DTO requires one text field: validate it
         # before that helper could erase the evidence of a malformed response.

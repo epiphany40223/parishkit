@@ -27,6 +27,13 @@
   The breadcrumbs (admin-breadcrumbs.html, drawn as the family's
   .breadcrumb) stand above the heading, as on a classic page.
 
+  While the current campaign is a Testing draft, a Campaign setup step page
+  draws the Campaign setup stepper under the breadcrumbs and its action row
+  after the content, as admin-base.html does (campaign-stepper.html and
+  campaign-step-actions.html, shared with classic pages; #2776). Their
+  family look is stewardship-stepper.css, linked only while the stepper
+  shows, as admin-base.html links stepper-v1.css.
+
   Blocks: title, head, heading and heading_attrs (the h1's text and any
   attributes of its own), data_line and data_line_attrs, help_control (the
   place of the page's Help control, on its heading's line), banners,
@@ -47,6 +54,7 @@
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-accent.css' %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-admin.css' %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-parts.css' %}">
+  {% if admin_chrome.campaign_wizard %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-stepper.css' %}">{% endif %}
   <script src="{% static 'stewardship/date-format-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/ui-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/admin-menu-v1.js' %}" defer></script>
@@ -70,7 +78,7 @@
         <div class="page">
           {% if admin_chrome %}{% include 'stewardship/admin-notices.html' %}{% include 'stewardship/admin-flow-steps.html' %}{% include 'stewardship/admin-session.html' %}{% endif %}
           {% block banners %}{% endblock %}
-          {% if admin_chrome %}{% include 'stewardship/admin-breadcrumbs.html' with crumbs_class="breadcrumb" %}{% endif %}
+          {% if admin_chrome %}{% include 'stewardship/admin-breadcrumbs.html' with crumbs_class="breadcrumb" %}{% include 'stewardship/campaign-stepper.html' %}{% endif %}
           <div class="page-header page-header-help">
             <h1{% block heading_attrs %}{% endblock %}>{% block heading %}{% endblock %}</h1>
             <div class="help-slot">{% block help_control %}{% endblock %}</div>
@@ -78,6 +86,7 @@
           </div>
           {% include 'stewardship/components/errors.html' %}
           {% block content %}{% endblock %}
+          {% if admin_chrome %}{% include 'stewardship/campaign-step-actions.html' %}{% endif %}
           <div class="page-foot">{% include 'stewardship/site-footer.html' %}</div>
         </div>
       </main>

@@ -348,20 +348,3 @@
   });
   window.addEventListener("scroll", () => { if (shown) place(); }, {capture: true, passive: true});
 })();
-
-// An Escape pressed in a dialog belongs to the dialog (#2662). Below 60rem a
-// dialog can open from the drawer (Sign out's setup dialog), and the shared
-// shell.js closes the drawer on an Escape that reaches the document, using
-// it up (preventDefault), which would leave the dialog open. Stopping the
-// Escape at the body, before the document, only while the drawer is open,
-// lets the browser close the dialog as usual, while the dialog's own
-// listeners still see it; the drawer stays open behind. One listener on the
-// body covers a dialog a script adds later too.
-(() => {
-  const drawerOpen = () => document.querySelector("[data-shell][data-nav-open]");
-  document.body.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && event.target.closest?.("dialog") && drawerOpen()) {
-      event.stopPropagation();
-    }
-  });
-})();

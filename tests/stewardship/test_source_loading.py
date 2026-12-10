@@ -1,5 +1,6 @@
 """Whole-load validation never treats a partial/large-loss source as new truth."""
 
+import json
 from dataclasses import replace
 from uuid import uuid4
 
@@ -126,6 +127,87 @@ def test_full_shared_pipeline_loads_catalogs_without_unscoped_giving(tmp_path):
     assert result.evidence["requests"] == len(provider_pages())
     assert result.evidence["response_bytes"] > 0
     assert not client.session.responses and not client.config.cache_dir.exists()
+
+
+def test_a_member_search_that_shifts_once_is_read_again_and_recorded(
+    tmp_path, monkeypatch, caplog
+):
+    """#2910: the load succeeds on the clean re-read; evidence and log say so.
+
+    The first Member scan declares two Members but returns one (the total
+    moved mid-read, so its count does not match); the re-read is clean.
+    """
+    from parishkit import parishsoft_source
+    from parishkit.stewardship.observability import SafeJsonFormatter
+
+    monkeypatch.setattr(parishsoft_source, "_pause", lambda seconds: None)
+    pages = provider_pages()
+    # Insert the shifted scan (probe pages 0 and 1) before the clean one.
+    shifted = [{**pages[4][0], "recordCount": 2}]
+    pages[4:4] = [shifted, []]
+    task = uuid4()
+    client = client_factory(
+        tmp_path, pages, on_shift_reread=loading.shift_reread_reporter(task)
+    )
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        result = load_full_source(client, window=RefreshWindow(None, ()), as_of=TODAY)
+    assert result.counts["member"] == 1
+    assert result.evidence[loading.SHIFT_REREADS_KEY] == {"members": 1}
+    assert result.evidence["requests"] == len(pages)
+    (line,) = [
+        json.loads(SafeJsonFormatter().format(record)) for record in caplog.records
+    ]
+    assert line["level"] == "WARNING" and line["extra"]["task_id"] == str(task)
+    assert line["extra"]["source_reread"] == {
+        "failure": "shifted_scan",
+        "check": "count_mismatch",
+        "collection": "members",
+        "reread": 1,
+        "of": 3,
+    }
+
+
+def test_the_reporter_logs_a_reread_stop_with_its_timing(caplog):
+    """#2910: a stopped re-read names the stop; a time stop its limit and elapsed."""
+    from parishkit.stewardship.observability import SafeJsonFormatter
+
+    task = uuid4()
+    report = loading.shift_reread_reporter(task)
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        report(
+            "count_mismatch",
+            "members",
+            2,
+            3,
+            stop="time",
+            limit_seconds=900,
+            elapsed_seconds=895,
+        )
+        report("total_changed", "families", 0, 3, stop="bytes")
+    timed, sized = (
+        json.loads(SafeJsonFormatter().format(record)) for record in caplog.records
+    )
+    assert timed["level"] == "WARNING" and timed["extra"]["task_id"] == str(task)
+    assert timed["extra"]["source_reread_stop"] == {
+        "failure": "shifted_scan",
+        "check": "count_mismatch",
+        "collection": "members",
+        "stopped": "time",
+        "rereads": 2,
+    }
+    assert timed["extra"]["limit_seconds"] == 900
+    assert timed["extra"]["elapsed_seconds"] == 895
+    assert "source_reread" not in timed["extra"]
+    assert sized["extra"]["source_reread_stop"]["stopped"] == "bytes"
+    assert "limit_seconds" not in sized["extra"]
+
+
+def test_a_load_without_rereads_records_no_reread_evidence(tmp_path):
+    """Evidence stays exactly as before when nothing was read again."""
+    client = client_factory(tmp_path, provider_pages())
+    result = load_full_source(client, window=RefreshWindow(None, ()), as_of=TODAY)
+    assert loading.SHIFT_REREADS_KEY not in result.evidence
+    assert loading.shift_reread_evidence(object()) == {}
 
 
 def test_full_pipeline_adds_only_scoped_exact_giving(tmp_path):
@@ -830,3 +912,17 @@ def test_a_contact_list_rise_past_the_baseline_is_refused_before_giving(
         previous_contact_missing=None,
     )
     assert result.evidence[CONTACT_COVERAGE_KEY]["missing"] == 1
+
+
+@pytest.mark.parametrize(
+    ("amount", "shown"),
+    [
+        ("1000000000.00", "$1,000,000,000.00"),
+        ("-1000000000.00", "-$1,000,000,000.00"),
+        ("12345678901.50", "$12,345,678,901.50"),
+    ],
+)
+def test_an_amount_beyond_moneys_bound_is_shown_like_other_amounts(amount, shown):
+    """#2928: past Money's bound the page still groups digits and puts the
+    minus sign before the dollar sign, as ``usd`` does."""
+    assert loading._unbounded_usd(amount) == shown

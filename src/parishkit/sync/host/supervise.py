@@ -56,12 +56,26 @@ The decisions:
   tools' lock files share. So what it writes is bounded by the limit and
   what it writes within one poll, and the outcome never hangs on when
   the last poll fell.
+- **An answer at the terminal** (B-13, B-14, R-REF-15;
+  ``Supervisor.read_answer``): one line, read from a descriptor the
+  host opened for it (standard input's own terminal, opened again so
+  that no read of it can block), waited for with the same wait a call
+  is, so a signal ends it at once and its limit is kept (what, the
+  limit and the time spent are said). What was typed before the
+  question is discarded first; the question itself is the host's to
+  write there, once and never waiting (``question`` holds it to one
+  short line). The whole line is read, then judged:
+  one of more than ``ANSWER_LIMIT`` bytes, or not UTF-8, is refused
+  (``BadAnswer``) with what else was typed discarded, and nothing of
+  it is ever said.
 """
 
 import contextlib
 import math
 import signal
 from dataclasses import dataclass
+
+from .output import shown
 
 # The signals a tool handles by counting them (R-PROC-2).
 INTERRUPTS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
@@ -81,6 +95,17 @@ UNFINISHED_STATUS = 1
 # Podman's runtime state and the tools' lock files share: a runaway call
 # must not fill it. It also bounds what the host reads back.
 OUTPUT_LIMIT = 4 * 1024 * 1024
+
+# How long an answer at the terminal is waited for, in seconds (B-13);
+# the most bytes of one, its newline not counted; and the most a
+# terminal gives as one line, which is read whole so that no tail of a
+# long line is left for the shell the tool returns to.
+PROMPT_LIMIT = 600.0
+ANSWER_LIMIT = 255
+LINE_LIMIT = 4096
+# The most bytes of a question: far under what a terminal takes in one
+# write (4,096), so one write shows it whole or the terminal is full.
+QUESTION_LIMIT = 1024
 
 
 class Refused(Exception):
@@ -108,12 +133,45 @@ class NoTerminal(Exception):
     or is not its terminal's foreground group."""
 
 
+class Unanswered(Exception):
+    """No answer came at the terminal within the limit: what was asked,
+    the limit and the time spent, in seconds (B-13)."""
+
+    def __init__(self, what, limit, elapsed):
+        """Say what was asked, the limit and the time spent, and keep them."""
+        super().__init__(
+            f"No answer to {what} came within its limit ({_seconds(limit)}); "
+            f"gave up after {_seconds(elapsed)}."
+        )
+        self.what, self.limit, self.elapsed = what, limit, elapsed
+
+
+class BadAnswer(Exception):
+    """An answer at the terminal that is too long or not UTF-8: the
+    caller refuses the run and never asks again. Its message holds
+    nothing of the answer."""
+
+
 class Unfinished(Exception):
     """A call's group would not empty after KILL and a grace (R-PROC-19)."""
 
     def __init__(self, what):
         super().__init__(f"the run did not finish: {what} could not be stopped")
         self.what = what
+
+
+def question(what, text):
+    """The bytes of a question for the terminal: ``text`` must be one
+    printable line of at most ``QUESTION_LIMIT`` bytes, so that a
+    single write shows all of it; ``ValueError`` otherwise, since the
+    question is the tool's own text, never a value read from outside."""
+    data = text.encode("utf-8")
+    if not text.isprintable() or not 0 < len(data) <= QUESTION_LIMIT:
+        raise ValueError(
+            f"{what}: a question is one printable line of at most "
+            f"{QUESTION_LIMIT} bytes"
+        )
+    return data
 
 
 @dataclass(frozen=True)
@@ -255,6 +313,33 @@ class Result:
     output: bytes | None
 
 
+def status(result):
+    """A call's exit status, or None if it was stopped (at its limit, or
+    for writing too much, R-PROC-22): then it gave no answer."""
+    ended = result.ended
+    return None if ended.timed_out or ended.overflowed else ended.status
+
+
+def said(result, program):
+    """What ``program``'s end said, for a refusal: a timeout, or its
+    status and its output, shown bounded."""
+    if result.ended.timed_out:
+        return "it did not finish within its limit"
+    if result.ended.overflowed:
+        return "it wrote more output than its limit, so it was stopped"
+    wrote = (result.output or b"").decode("utf-8", "replace").strip()
+    return f"{program} exited with status {result.ended.status}" + (
+        f": {shown(wrote)}" if wrote else ""
+    )
+
+
+def program_answer(result, program):
+    """A lookup's answer, read one way whatever the program (Podman,
+    getent, systemctl; R-REF-10): its status (None if it was stopped)
+    and what its end said, for a refusal."""
+    return status(result), said(result, program)
+
+
 class Syscalls:
     """What ``supervise`` asks of the machine. ``syscalls`` implements it,
     checking the group-target rules again before every ``killpg``
@@ -330,6 +415,33 @@ class Syscalls:
     def output_size(self, fd):
         """Return the size, in bytes, of a call's output file, open at
         descriptor ``fd``."""
+        raise NotImplementedError
+
+    # For an answer at the terminal (``Supervisor.read_answer``): ``fd``
+    # is the descriptor the host opened for it, non-blocking.
+
+    def ready_input(self, what, fd):
+        """Make the terminal open at ``fd`` ready for a question: refuse
+        (``NoTerminal``) unless the tool is its foreground group and it
+        gives its input a line at a time, then discard what was typed
+        before now."""
+        raise NotImplementedError
+
+    def flush_input(self, what, fd):
+        """Discard what was typed at the terminal open at ``fd`` and not
+        yet read; ``NoTerminal`` if it cannot be."""
+        raise NotImplementedError
+
+    def await_input(self, fd, deadline):
+        """As ``wait``, for ``fd``: return when it has something to
+        read, a signal arrived or the clock reached ``deadline``;
+        whether it has something to read."""
+        raise NotImplementedError
+
+    def read_line(self, fd):
+        """Read one line from ``fd``, at most ``LINE_LIMIT`` bytes,
+        never waiting: its bytes (none at the end of input), or None if
+        nothing is there to read after all."""
         raise NotImplementedError
 
     # For the lock holder (``locks.Holder``) only: ``Supervisor`` never
@@ -514,6 +626,87 @@ class Supervisor:
             self.syscalls.wait([], until)
         if self._acts_on_interrupts():
             raise Interrupted(self.interrupts.first)
+
+    def read_answer(self, what, fd, prompt, limit=PROMPT_LIMIT):
+        """Ask at the terminal open at ``fd`` and wait, at most ``limit``
+        seconds, for one line; return it as text, without its newline,
+        or None if the input ended instead (Ctrl-D, a line cut short by
+        one).
+
+        ``what`` names the question in messages, and ``prompt()`` shows
+        it, once the terminal is ready and what was typed before is
+        discarded (``Syscalls.ready_input``): a key pressed during an
+        earlier wait never answers a question not yet shown. The wait
+        is the supervisor's own, so a signal ends it at once
+        (``Interrupted``, R-PROC-2), and it never passes its limit:
+        ``Unanswered`` says what, the limit and the time spent, also
+        for a line that came only after the limit, and what was typed
+        by then is discarded, as after every refusal. The read never
+        waits: a line something else read first leaves the wait
+        running to its limit.
+
+        The line is read whole, then judged: more than ``ANSWER_LIMIT``
+        bytes, or bytes that are not UTF-8, raise ``BadAnswer``; the
+        message says nothing of the answer. Whatever else was typed is
+        discarded after every answer, good or bad (``_discard``), so
+        nothing pasted with one is left for the shell to run.
+
+        ``prompt()`` comes before the limit starts, so it must never
+        wait: the host's is one write to ``fd`` itself, which is open
+        non-blocking (``host.show``), and its refusal (``NoTerminal``:
+        a terminal that takes no output) ends the question unasked.
+        """
+        if not self._prepared:
+            raise RuntimeError("prepare() must come before a wait")
+        if isinstance(limit, bool) or not (math.isfinite(limit) and limit > 0):
+            raise ValueError(f"{what}: limit must be a positive number")
+        if self._acts_on_interrupts():
+            raise Interrupted(self.interrupts.first)
+        self.syscalls.ready_input(what, fd)
+        prompt()
+        start = self.syscalls.now()
+        line = None
+        while line is None:
+            if self._acts_on_interrupts():
+                raise Interrupted(self.interrupts.first)
+            elapsed = self.syscalls.now() - start
+            if elapsed >= limit:
+                self._discard(what, fd)
+                raise Unanswered(what, limit, elapsed)
+            if self.syscalls.await_input(fd, start + limit):
+                line = self.syscalls.read_line(fd)
+        if self._acts_on_interrupts():
+            raise Interrupted(self.interrupts.first)
+        elapsed = self.syscalls.now() - start
+        if elapsed > limit:
+            self._discard(what, fd)
+            raise Unanswered(what, limit, elapsed)
+        if not line.endswith(b"\n"):
+            # Ctrl-D ends one read, not the queue.
+            self._discard(what, fd)
+            return None
+        wrong, answer = f"longer than {ANSWER_LIMIT} bytes", None
+        if len(line) - 1 <= ANSWER_LIMIT:
+            try:
+                answer = line[:-1].decode("utf-8")
+            except UnicodeDecodeError:
+                wrong = "not UTF-8 text"
+        # After a good answer too: a second line pasted with it would
+        # outlast the run, and root's shell would then run it.
+        self._discard(what, fd)
+        if answer is None:
+            raise BadAnswer(f"The answer to {what} was {wrong}.")
+        return answer
+
+    def _discard(self, what, fd):
+        """Discard what was typed at the terminal and not read: after
+        every end of a question (an answer, good or bad, the end of
+        input, a timeout), so that nothing typed or pasted is left for
+        the shell the tool returns to. A flush that fails (the terminal
+        hung up, and holds nothing) is passed over: the line was read
+        whole, so the question's own outcome stands."""
+        with contextlib.suppress(NoTerminal):
+            self.syscalls.flush_input(what, fd)
 
     def _follow(self, child):
         """Wait for a child's end, stopping it at its limit, an interrupt or

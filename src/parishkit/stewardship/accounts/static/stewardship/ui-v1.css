@@ -502,7 +502,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
 .review-work-wizard .review-work-kicker { color: var(--accent-strong); }
 .review-work-wizard-help, .review-work-wizard-off { font-size: .9rem; line-height: 1.45; color: var(--muted); }
 .review-work-wizard > .button, .review-work-wizard-off { flex: 0 1 auto; max-width: 100%; margin-block: 0; }
-.review-work-or { display: flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.review-work-or { display: flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 600; color: var(--muted); }
 .review-work-or::before, .review-work-or::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--border); }
 .review-work-tables { min-width: 0; }
 .review-work-tables > .review-work-kicker { margin-bottom: .4rem; }
@@ -585,10 +585,6 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
   .stat-tiles:has(> [data-stat]:nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(clamp(12.5rem, (65.5rem - 100%) * 100000, (100% - 1.5rem) / 3), min(100%, (39rem - 100%) * 100000)), 1fr)); }
 }
 .stat-detail { color: var(--muted); font-size: .875rem; }
-/* Mail queue (#1562): the other mode's line keeps one line's height while empty, so the
-   table below never moves when it appears (no layout shift); a kind's zero counts are muted. */
-.mail-queue-other { min-height: 1.6em; min-height: 1lh; margin-block: .5rem 0; }
-.mail-queue-zero { color: var(--muted); }
 /* An unknown value's "—" carries its reason in a toggletip beside it (#1540), its "i" at the
    size it has elsewhere. The 1.75rem button is centred in the value's 2.1rem line from its top,
    so it never makes the line taller: a value that becomes unknown in place moves nothing. */
@@ -689,25 +685,6 @@ input[aria-invalid=true], textarea[aria-invalid=true], select[aria-invalid=true]
 /* A choice group (checkboxes or radios) with an unanswered required choice;
    only groups marked .choice-group, never a whole Member section or panel. */
 fieldset.choice-group:has(> label > input:is([type=checkbox], [type=radio])[aria-invalid=true]) { border: 2px solid var(--error-border); }
-/* The Mail message page's resolution question (#1563). Every answer of one
-   question shares one grid cell (.choice-slot), so the cell is as tall as
-   its tallest answer before anything is chosen, and choosing or changing an
-   answer never moves what follows (no layout shift, #736). An answer not
-   chosen keeps its space but is invisible (ui-v1.js also makes it inert);
-   each answer's button sits at the bottom of the cell, a nested question's
-   cell filling the rest of its answer. The note starts two lines tall and
-   grows with what is typed, where the browser can. */
-.choice-slot { display: grid; }
-.choice-slot > [data-choice-panel] { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; margin: 0; }
-.choice-slot > [data-choice-panel] > .choice-slot { flex: 1; }
-[data-choice-panel][data-choice-hidden] { visibility: hidden; }
-.choice-answer > .choice-submit { margin-top: auto; padding-top: .5rem; }
-.choice-answer textarea { field-sizing: content; min-height: 3lh; max-height: 12lh; }
-/* The questions are compact, so the reserved slot stays short: the
-   answers sit side by side (wrapping on a phone) and a question inside the
-   outcome panel draws no card of its own. */
-.outcome-panel fieldset.choice-question { border: 0; background: none; padding: 0; margin-block: .75rem; }
-.choice-question > .choice-options { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
 
 /* Field sizing. A field is only as wide as its content needs: dates, times
    and numbers are short, dropdowns medium, free text wider, and long text
@@ -762,12 +739,6 @@ input[data-time-entry=list] { max-width: 24rem; }
 /* Not in a filter bar, whose gap spaces its items (below, #1332). */
 .hint-row-messages:not(.filter-bar > *):has(> [data-complete-hint]:not([hidden]), > .field-error-line > .field-error-size:not(:empty)) { margin-block: 0 1rem; }
 .hint-row-messages:has(> .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
-/* A form whose message line sits apart from its gate's reserved hint row
-   (the Additional information queue's Submitted dates, #1469): the hint,
-   in the server's words, is held hidden while the line shows them, so the
-   form says it once. Both keep their room, so nothing moves either way and
-   an unrefused page lays out as before. */
-.filter-line-hides-hint:has(> .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
 /* A reason line that keeps one line's height while empty, so its text
    coming or going never moves what follows (no layout shift; the Restore
    review's held-email rows, #537). */
@@ -776,26 +747,6 @@ input[data-time-entry=list] { max-width: 24rem; }
    data-live-stale; System health's Accept this change once, #530) says so
    on a reserved line (reserve-lines-wrap), in the error colour. */
 [data-live-stale-note] { color: var(--error-ink); font-weight: 600; }
-/* The answer to a row's action on a worklist (#528, Census changes and Roster
-   changes to enter): two lines kept while empty, so the answer appearing
-   never moves the table under the pointer. */
-.action-status { min-height: 3.2em; min-height: 2lh; margin-block: .5rem; font-weight: 600; }
-.action-status > p { margin: 0; }
-/* A review worklist's notice (#1681) sits between its filters and its
-   table and is one line, kept while empty (R38 finding 10): it answers the
-   reader's own last decision, so it needs no second line, and its margins
-   are the gap the table would have under the filters anyway. */
-/* A longer notice (a long item name; Linux's wider fonts wrapped the
-   overtaken-decision notice at 700 and 1024 px) is cut short with an
-   ellipsis rather than taking another line, as .review-outcome is. The
-   line is not a live region: the element still holds the whole text, so
-   a screen reader reading it hears it whole, and the decision itself is
-   announced by ui-v1.js's shared announce(). */
-.action-status.worklist-notice { min-height: 1.6em; min-height: 1lh; margin-block: 0 .5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* On a phone a notice naming its item can wrap (Linux's wider fonts wrap
-   it at 390 px), so the line keeps two lines there, still with no margin
-   above it. */
-@media (max-width: 40rem) { .action-status.worklist-notice { min-height: 3.2em; min-height: 2lh; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; } }
 /* A status line that wraps keeps the lines it can take (#757): two, or
    three on a phone, where a long sentence in a wide font needs a third. Its
    emptying then never moves the buttons below it. */
@@ -820,8 +771,8 @@ textarea { max-width: 56rem; }
    directly under the control, in the smaller muted help style. The help keeps
    its aria-describedby link, so the reading order for assistive technology is
    unchanged in meaning. */
-:is(form, fieldset, :where(.field-pair)) > div:has(> .helptext):not(:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden]))))) { display: flex; flex-direction: column; clear: both; }
-:is(form, fieldset, :where(.field-pair)) > div:has(> .helptext):not(:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden]))))) > .helptext { order: 1; margin: .35rem 0 0; }
+:is(form, fieldset) > div:has(> .helptext):not(:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden]))))) { display: flex; flex-direction: column; clear: both; }
+:is(form, fieldset) > div:has(> .helptext):not(:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden]))))) > .helptext { order: 1; margin: .35rem 0 0; }
 /* A single yes/no checkbox sits beside its label, with any help below the
    label, instead of on a line of its own; so does each box of a group that
    needs one ticked (data-require-one, Campaign settings' modules, #2144), so
@@ -854,24 +805,15 @@ textarea { max-width: 56rem; }
    (!important: it must win over the help-text column rule above, whose
    selector is necessarily more specific.) */
 @media (min-width: 48rem) {
-  :is(form, fieldset, :where(.field-pair)) > div:has(> input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=number], [data-time-entry=time])):not(:has(> :is(select, textarea))):not([hidden]) { display: inline-flex !important; flex-direction: column; vertical-align: top; min-width: 12rem; margin-inline-end: 1.5rem; }
-  :is(form, fieldset, :where(.field-pair)) > div:has(> input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=number], [data-time-entry=time])) > :is(input, .helptext, .time-reading) { max-width: 14rem; }
+  :is(form, fieldset) > div:has(> input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=number], [data-time-entry=time])):not(:has(> :is(select, textarea))):not([hidden]) { display: inline-flex !important; flex-direction: column; vertical-align: top; min-width: 12rem; margin-inline-end: 1.5rem; }
+  :is(form, fieldset) > div:has(> input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=number], [data-time-entry=time])) > :is(input, .helptext, .time-reading) { max-width: 14rem; }
   /* A short field's reserved answer line (.field-error-line, drawn before
      the control) sits under its control, not above it, so every short field
      in a row (a date beside a time, which keeps its reading line below) puts
      its box at the same height under its label (#1851). The help
      follows it, as it follows a time's reading. */
-  :is(form, fieldset, :where(.field-pair)) > div:has(> input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=number], [data-time-entry=time])):not(:has(> :is(select, textarea))):not([hidden]) > .field-error-line { order: 1; }
-  :is(form, fieldset, :where(.field-pair)) > div:has(> input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=number], [data-time-entry=time])):not(:has(> :is(select, textarea))):not([hidden]) > .helptext { order: 2; }
-  /* Two short fields that belong together (Campaign settings' start and
-     end dates, #2144) always share one row on desktop. A date checked as it
-     is typed whose answer line has no Review beside it (a live campaign's
-     end date, .field-live, #1119) takes the rest of that row, so its
-     reserved line holds the longest answer in as few lines as it can; the
-     line never grows past that room. At phone width each takes its own
-     row, as every short field does. */
-  .field-pair { display: flex; align-items: start; }
-  .field-pair > div.field-live:has(> input[type=date]):not([hidden]) { display: flex !important; flex: 1 1 0; margin-inline-end: 0; }
+  :is(form, fieldset) > div:has(> input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=number], [data-time-entry=time])):not(:has(> :is(select, textarea))):not([hidden]) > .field-error-line { order: 1; }
+  :is(form, fieldset) > div:has(> input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=number], [data-time-entry=time])):not(:has(> :is(select, textarea))):not([hidden]) > .helptext { order: 2; }
 }
 /* Forms read best at a comfortable measure; forms holding a table keep the
    page width. */
@@ -919,8 +861,7 @@ button, .button { display: inline-block; vertical-align: middle; border: var(--b
 button, .button, .link-button, .sort-link, input[type=submit], input[type=button] { overflow-wrap: normal; word-break: normal; }
 /* :where() keeps the aria-disabled exclusion at zero specificity, so the
    hover rule stays as weak as before and the per-class hover overrides
-   (.button-danger, .icon-button-danger, .tip-toggle, .recipient-link)
-   still win. */
+   (.button-danger, .icon-button-danger, .tip-toggle) still win. */
 button:not(:disabled):not(:where([aria-disabled=true])):hover, .button:not(:where([aria-disabled=true])):hover { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--paper); box-shadow: 0 2px 6px rgb(16 24 40 / 16%); }
 button:not(:disabled):active { box-shadow: none; }
 button:disabled { cursor: not-allowed; opacity: .55; box-shadow: none; }
@@ -968,7 +909,7 @@ button.is-busy[aria-disabled=true], .button.is-busy[aria-disabled=true], input[t
    data-clear-unavailable, ui-v1.js), and its reason is a floating tip like
    an unavailable control's, so its state never moves anything (no layout
    shift). The pair's own rules name the form's id, so they outrank a
-   page's rules for its filter-bar cells (Sent mail's grow from 6.5rem),
+   page's rules for its filter-bar cells (the Timeline's grow from 12rem),
    which would otherwise size the pair as one more field. */
 .filter-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; vertical-align: bottom; max-width: 100%; }
 #table-filters .filter-actions { flex: 0 0 auto; align-self: end; min-width: 0; margin: 0; }
@@ -1169,17 +1110,16 @@ td > :last-child { margin-bottom: 0; }
    scrolls inside its .table-scroll region instead (the page never does).
    Their rows often hold several lines, so cells align to the top and the
    padding is a little narrower, so a table fits beside the Admin menu.
-   .nowrap keeps a date, time or short code on one line; .cell-line puts one
-   of several values on its own line; .cell-detail is a muted secondary line
-   under a cell's main value. A dl.cell-pairs lists several labelled values
-   in one cell as an aligned grid at every width (the page-wide dl grid's
-   zero-minimum value column would collapse in a table cell): muted labels,
-   which may wrap between words, beside values that never wrap. .nowrap
-   works in any table, as several plain tables (Signed-in sessions,
+   .nowrap keeps a date, time or short code on one line; .cell-detail is a
+   muted secondary line under a cell's main value. (A .cell-line, one of
+   several values on its own line, and a dl.cell-pairs, labelled values in
+   one cell, are drawn only on converted pages: stewardship-parts.css,
+   #2766.)
+   .nowrap works in any table, as several plain tables (Signed-in sessions,
    Automation access, the directory) carry it too (#2179). */
 .data-table.whole-words th, .data-table.whole-words td { overflow-wrap: normal; padding-inline: .6rem; }
 .data-table.whole-words tbody th, .data-table.whole-words tbody td { vertical-align: top; }
-table .nowrap, .data-table .cell-line { white-space: nowrap; }
+table .nowrap { white-space: nowrap; }
 /* An amount of money never breaks across lines (#2258): main's
    overflow-wrap: anywhere broke "$3,000.00" in the hub's pledge table when a
    long Share methods cell squeezed its column. The keep_money template
@@ -1201,47 +1141,13 @@ table .nowrap, .data-table .cell-line { white-space: nowrap; }
 table td.numeric, table tbody th.numeric, table tfoot th.numeric { white-space: nowrap; }
 table td.numeric :is(.help, .tip-note) { white-space: normal; }
 .num { white-space: nowrap; }
-.data-table .cell-line { display: block; }
 /* A Member's contact details (components/member-contact.html, #2398): one
    email or phone to a line, the phone's kind muted before its number, and
    a muted "No email or phone given" when there are none (#2414). */
 .contact-line { display: block; }
 .contact-kind, .contact-none { color: var(--muted); }
 .data-table .cell-detail { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; }
-.data-table dl.cell-pairs { display: grid; grid-template-columns: auto max-content; gap: .1rem .6rem; margin: 0; }
-.data-table dl.cell-pairs dt { grid-column: 1; color: var(--muted); font-weight: 400; }
-.data-table dl.cell-pairs dd { grid-column: 2; margin: 0; white-space: nowrap; }
-.data-table dl.cell-counts dd { text-align: end; }
-/* Labelled values that may be long (Census changes' Values and Last
-   recorded, #1472): each small muted label sits on its own line above its
-   value, so no label column widens the cell. The values wrap, and a long
-   address or email may break anywhere, but the list keeps a readable
-   minimum width, so the table scrolls inside its box rather than squeezing
-   the values into strips. A value with none says (blank), muted. */
-.data-table dl.cell-pairs-wrap { display: block; min-width: 11rem; max-width: 17rem; }
-.data-table dl.cell-pairs-wrap dt { font-size: .8125rem; line-height: 1.3; }
-.data-table dl.cell-pairs-wrap dd { white-space: normal; overflow-wrap: anywhere; margin-block-end: .3rem; }
-.data-table dl.cell-pairs-wrap dd:last-child { margin-block-end: 0; }
-.data-table dl.cell-pairs-wrap dd.nowrap { white-space: nowrap; }
 .cell-blank { color: var(--muted); }
-/* A worklist acted on row by row (Census changes, #1472) keeps its Actions
-   column in view at the table's end while the table scrolls sideways in
-   its box, so a row's actions never scroll out of reach. The cell is opaque
-   (the row's hover or selected tint painted over the paper), so the
-   scrolled columns pass beneath it, and a line marks its edge. Its icons
-   wrap two to a line, so it takes little of the box: the rows are already
-   several lines tall with their labelled values. An empty table's one
-   message cell (colspan) is left alone. The edge line is drawn by the
-   cell's own ::before on its inline-start side (so a right-to-left page
-   gets it on the correct side), not as a border, since the table's
-   collapsed borders would not travel with the sticky cell. */
-.sticky-actions > * > tr > :last-child:not([colspan]) { position: sticky; inset-inline-end: 0; z-index: 1; background: var(--paper); }
-.sticky-actions > * > tr > :last-child:not([colspan])::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; border-inline-start: 1px solid var(--border); pointer-events: none; }
-.sticky-actions > thead > tr > :last-child { background: var(--paper-soft); }
-.sticky-actions > tbody > tr:hover > :last-child { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--paper); }
-.sticky-actions > tbody > tr:has(input[data-select-row]:checked) > :last-child { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--paper); }
-.sticky-actions .table-actions { white-space: normal; width: calc(2 * var(--button-min-height) + 1rem); min-width: calc(2 * var(--button-min-height) + 1rem); box-sizing: content-box; }
-.sticky-actions .table-actions .icon-button { margin-block: 0 .35rem; }
 /* A long name in a table cell (the Ministry follow-up queue's Member, #932,
    and the Users page, #952) is cut short with an ellipsis, so it never
    makes its row several lines tall; the whole value stays the cell's text
@@ -1542,64 +1448,6 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
    height while empty, three on a phone (.reserve-lines-wrap), and ui-v1.js
    says at most two sentences there, so its text never moves the page. */
 .export-status { margin-block: 0 .25rem; }
-/* A worklist's always-open Filters box (Census changes, #1682): the open
-   disclosure's box, its title a heading the size and place of a disclosure's
-   summary line, so the page reads as the other reports do with their panels
-   open. */
-section.filter-panel { border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--paper); padding: 0 1rem 1rem; margin-block: 1rem; }
-section.filter-panel > h2 { margin: 0; padding-block: .6rem; font-size: 1rem; line-height: 1.5; }
-/* A report's Filters panel (#227, the filterpanel tag). At phone width its
-   box gives up its side gutters and borders, so its filter bar keeps the
-   full width it had before the panel and a label and its "i" keep one line. */
-@media (max-width: 40rem) { :is(details, section).filter-panel { padding-inline: 0; border-inline: 0; border-radius: 0; } }
-/* A long filter form in the panel is a grid (#1411), so it takes a few rows
-   rather than one per field: one column on a phone, and from 40rem as many
-   14rem columns as fit (two or three on a tablet, four on a laptop, where
-   the form's 60rem cap stops it). Each field is a div cell with its label
-   tight above its box, without the theme's 1rem gap above a label; cells
-   align at the bottom, so the boxes line up when a label wraps. Apply takes
-   the next cell, beside the last field when there is room. The reserved
-   complete-gate hint and the time-zone note each take a full row, as
-   before, so nothing moves when they fill. A range fieldset (Financial
-   stewardship's dates and amounts) spans two columns, its two ends side by
-   side, and on a phone stacks them; the theme floats a legend, which in a
-   grid fieldset makes it a plain item, so it is given the fieldset's first
-   row. A search keeps one cell, its long label wrapping, so the fields
-   after it fill the row instead of leaving a hole at its end. The Family
-   directory's form keeps its filter bar (.filter-bar, below): its short
-   fields already share rows, and in the grid's equal columns it measured
-   taller. */
-:is(details, section).filter-panel > form:not(.filter-bar) { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem 1rem; align-items: end; margin-top: .25rem; }
-:is(details, section).filter-panel > form:not(.filter-bar) label { margin: 0 0 .25rem; font-size: .925rem; }
-:is(details, section).filter-panel > form:not(.filter-bar) > :is(p, [data-complete-hint]) { grid-column: 1 / -1; margin: 0; }
-:is(details, section).filter-panel > form:not(.filter-bar) > button { justify-self: start; margin: 0; }
-:is(details, section).filter-panel > form:not(.filter-bar) > fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem 1rem; align-items: end; margin: 0; padding: .5rem .75rem .75rem; }
-:is(details, section).filter-panel > form:not(.filter-bar) > fieldset > legend { grid-column: 1 / -1; margin: 0; font-size: .925rem; }
-/* A range's reserved message line (#1332) spans its fieldset after both
-   ends, or the form after Apply when the range has no fieldset. */
-:is(details, section).filter-panel > form:not(.filter-bar) > .field-error-line,
-:is(details, section).filter-panel > form:not(.filter-bar) > fieldset > .field-error-line { grid-column: 1 / -1; margin: 0; }
-/* A range whose message line sits in its fieldset, apart from the gate's
-   reserved hint row (Financial stewardship's dates and amounts, #1469):
-   the hint, in the server's words, is held hidden while a line shows them,
-   so the form says it once. Both keep their room (visibility only), so
-   nothing moves either way and an unrefused page lays out as before. The
-   class is the one the Additional information queue's form uses for a
-   line that is the form's own child. */
-.filter-line-hides-hint:has(> fieldset > .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
-/* The theme's short-field rule (a date's div, from 48rem, above) gives a
-   date cell an end margin and caps its box at 14rem, which left the dates
-   narrower than the selects beside them and ragged against the row above.
-   The attribute selector outranks that rule, so every cell fills its
-   track and every box fills its cell. */
-:is(details, section).filter-panel[data-filter-panel] > form:not(.filter-bar) > div,
-:is(details, section).filter-panel[data-filter-panel] > form:not(.filter-bar) > fieldset > div { margin: 0; }
-:is(details, section).filter-panel[data-filter-panel] > form:not(.filter-bar) > div > input,
-:is(details, section).filter-panel[data-filter-panel] > form:not(.filter-bar) > fieldset > div > input { max-width: none; }
-@media (min-width: 40rem) {
-  :is(details, section).filter-panel > form:not(.filter-bar) { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
-  :is(details, section).filter-panel > form:not(.filter-bar) > fieldset { grid-column: span 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 /* Compact filter bars: short fields share one row on wider screens. */
 .filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem 1rem; }
 .filter-bar label { margin: 0 0 .25rem; font-size: .925rem; }
@@ -1610,34 +1458,14 @@ section.filter-panel > h2 { margin: 0; padding-block: .6rem; font-size: 1rem; li
 /* A field as wide as its longest choice, so a long option reads whole
    (Limitations' Show, #227); it still shrinks to the row on a phone. */
 .filter-bar > div.fit { flex: 0 1 auto; }
-/* Sent mail's five filters share one row beside the Admin menu at desktop
-   width (#1562): each grows from a short basis instead of starting at
-   its widest choice. The bar takes the page's width, not the 60rem form
-   cap, with a slightly smaller gap, so that on a 1366 px laptop Apply
-   filters and Clear filters (#1651) fit beside the five filters even with
-   Linux's wider fonts, and the first rows still start on the screen. */
-.filter-bar.mail-filters { max-width: none; column-gap: .75rem; }
-.filter-bar.mail-filters > div { flex: 1 1 6.5rem; min-width: 6.5rem; }
-/* A field whose label row carries an "i" button (Recipient) is never
-   narrower than that row: when the filters shrink toward their minimum to
-   leave Apply filters and Clear filters room beside them, "Recipient", the
-   gap and the button (about 113 px with Linux's wider fonts) no longer fit
-   6.5rem, so the button wrapped and pushed that field's control below the
-   others'. */
-.filter-bar.mail-filters > div:not(.short):has(> .label-row) { min-width: 7.5rem; }
-/* Sent mail's hint row (the gate's hint and a refused Recipient's message,
-   #1562) keeps its own full-width line under the fields, as the plain hint
-   paragraph did, rather than taking a field's share of the row. */
-.filter-bar.mail-filters > .hint-row-messages { flex: 0 1 100%; }
-/* From and Through are wide enough for the empty "mm/dd/yyyy" placeholder
-   beside the calendar button, with Linux's wider fonts too. They drop the
-   desktop short-field rule's end margin: the bar's gap spaces them, and
-   that margin kept Apply off the row at 1280 px with those fonts. The
-   Timeline's From and Through (#1570) are sized the same way, so its Kind,
-   days, Apply filters and Clear filters (#1651) share one row at 1280 px. */
-.filter-bar:is(.mail-filters, .timeline-filters) > div.short { flex: 0 1 10rem; min-width: 10rem; margin-inline-end: 0; }
-/* The Timeline's Kind grows from a short basis into the row's room, as
-   Sent mail's filters do, rather than starting at its widest choice: with
+/* From and Through on the Timeline (#1570) are wide enough for the empty
+   "mm/dd/yyyy" placeholder beside the calendar button, with Linux's wider
+   fonts too, and drop the desktop short-field rule's end margin, so its
+   Kind, days, Apply filters and Clear filters (#1651) share one row at
+   1280 px. */
+.filter-bar.timeline-filters > div.short { flex: 0 1 10rem; min-width: 10rem; margin-inline-end: 0; }
+/* The Timeline's Kind grows from a short basis into the row's room
+   rather than starting at its widest choice: with
    "Census and Ministry requests" (#2023) and Linux's wider fonts, the
    widest-choice basis pushed Apply filters and Clear filters onto a second
    line at 1280 px. The smaller gap leaves Kind the room to show that
@@ -1645,33 +1473,6 @@ section.filter-panel > h2 { margin: 0; padding-block: .6rem; font-size: 1rem; li
 .filter-bar.timeline-filters { column-gap: .75rem; }
 .filter-bar.timeline-filters > div.fit { flex: 1 1 12rem; }
 .filter-bar.timeline-filters > div.fit > select { width: 100%; }
-.filter-bar.mail-filters > div > :is(input, select) { width: 100%; }
-/* Every label sits on one line of the toggletip's height, and the fields
-   line up at their tops, so Recipient's label (with its toggletip) and the
-   plain labels share one baseline although a date control is a little
-   taller than a text box; Apply still sits at the fields' foot. */
-.filter-bar.mail-filters { align-items: start; }
-.filter-bar.mail-filters > button { align-self: end; }
-.filter-bar.mail-filters > div > :is(label, .label-row) { display: flex; align-items: center; min-height: 1.75rem; margin: 0 0 .25rem; }
-/* Sent mail's Production / Testing choice sits at the end of the heading's
-   line on a wider screen, out of the flow, so it takes no line of its own
-   and the first rows start on a laptop screen (#227, #1562); the heading
-   and its About summary are short enough to leave it the room. The line
-   is at least the pair's height (its segments and their border), so the
-   filter bar below never meets it. On a phone it keeps its own line under
-   the heading. */
-@media (min-width: 40rem) {
-  .mail-title { position: relative; min-height: calc(var(--button-min-height) + 2 * var(--button-border-width)); }
-  .mail-title > #delivery-mode { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
-  .mail-title > #delivery-mode .segmented-choice { margin: 0; }
-}
-/* A row's Recipient is a link-styled button posting the private recipient
-   (#1562): it reads as a link in its cell, never as a portal button. The
-   resting selector names .data-table so it outranks the table's compact
-   button rule (.data-table button), as the hover selector outranks the
-   portal hover: otherwise the rest look had that rule's padding and the
-   hover look had none, and the name moved under the pointer (#736). */
-.data-table .recipient-link, .recipient-link:not(:disabled):hover { min-height: 0; margin: 0; padding: 0; border: 0; vertical-align: baseline; background: none; box-shadow: none; color: var(--link); line-height: inherit; text-align: start; }
 .filter-bar button { margin: 0; }
 /* A filter bar's hint row with the server's refusal over the gate's hint
    (.hint-row-messages, the Family directory's Exact Family code, #1332)
@@ -1805,11 +1606,12 @@ details.log-more-filters { margin-block: .75rem 0; }
 details.log-more-filters > .filter-bar { margin-top: .5rem; }
 /* System logs' cross-link icons (#1065): the row-action icon buttons'
    height and look, a little narrower, in five fixed slots (related, actor,
-   subject, campaign, task) so each kind lines up down the column and an
-   absent icon leaves its slot empty. The slots are three across and two
-   down (#2280: five across left too little width for the table to fit at
-   1280 px), each kind in its own cell, so the column keeps one width; a
-   row is two icons tall only when it has a campaign or task icon. */
+   subject, campaign, and task or change: no entry has both, #2874) so
+   each kind lines up down the column and an absent icon leaves its slot
+   empty. The slots are three across and two down (#2280: five across left
+   too little width for the table to fit at 1280 px), each kind in its own
+   cell, so the column keeps one width; a row is two icons tall only when
+   it has a campaign, task or change icon. */
 .log-link-slots { display: grid; grid-template-columns: repeat(3, 2.25rem); gap: .25rem; }
 /* A form slot lays its button out as a flex item, not on a text line whose
    baseline would drop it below the task link beside it. */
@@ -1818,7 +1620,7 @@ details.log-more-filters > .filter-bar { margin-top: .5rem; }
 .log-link-actor { grid-area: 1 / 2; }
 .log-link-subject { grid-area: 1 / 3; }
 .log-link-campaign { grid-area: 2 / 1; }
-.log-link-task { grid-area: 2 / 2; }
+.log-link-task, .log-link-change { grid-area: 2 / 2; }
 .data-table .log-link-slots .icon-button { width: 2.25rem; margin: 0; }
 details.inline-help { margin: .35rem 0 0; padding: 0; border: 0; background: none; font-size: .875rem; }
 details.inline-help[open] { padding-bottom: 0; }
@@ -1834,13 +1636,6 @@ details.inline-help[open] { padding-bottom: 0; }
 .content-sample, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
 .light-card { background: var(--paper); color: var(--ink); }
 .content-sample { padding: 1rem; border: 1px dashed var(--control-border); border-radius: var(--radius-small); background: var(--paper); }
-/* Send to the rest's offer line (#2546): its space is always at least one
-   button high, so its coming or going never moves what is above it
-   (UI-R-011). It is last on the page, and a longer state's words that wrap
-   at phone width only grow it downward, under the region's hover hold. */
-.send-rest-slot { min-height: calc(var(--button-min-height) + 1.5rem); }
-.send-rest-slot p { margin: 0; }
-.rest-sample { margin-top: 1rem; }
 /* A report email's saved copy keeps the email as it was sent (#1946). The
    page's style policy drops the email's inline styles, so its closing button
    (a bgcolor cell holding a link) takes the portal button's colours, which
@@ -2141,44 +1936,10 @@ label.limitation { display: block; margin-block: 1rem; font-weight: 600; }
   font: inherit;
 }
 
-/* The Financial stewardship report's Family table (#1544, ui-conventions
-   "Table fit and row height"): short rows that fit beside the Admin menu
-   at laptop width. The table
-   is a .data-table.whole-words (#931), which already gives it the .nowrap
-   and .numeric cell classes and between-word wrapping, so a table wider than
-   the screen scrolls in its .table-scroll box. Only what is specific to
-   this report is here: one-line rows are centred vertically (the shared
-   table aligns to the top for multi-line rows) with tighter padding and a
-   slightly smaller body, so typical rows fit beside the Admin menu; a tip's
-   bubble inside a no-wrap cell wraps its own text again; cells are
-   positioned so the Staff chip's absolutely placed screen-reader text stays
-   inside its cell and the scroll box, never widening the page (as in #933). */
-.financial-table.data-table th, .financial-table.data-table td,
-.financial-table.data-table tbody th, .financial-table.data-table tbody td { position: relative; padding: .45rem .5rem; vertical-align: middle; }
-.financial-table tbody { font-size: .9375rem; }
-.financial-table .tip-note { white-space: normal; }
-
 /* Two related values stacked in one table cell, each on its own line
    (ui-conventions "Table fit and row height", #1544), with the heading
    naming them in the same order on its own stacked lines. */
 .data-table .stack-line { display: block; }
-
-/* Family codes are short fixed-length tokens; never wrap one mid-code. */
-td.family-code, td.family-code code { white-space: nowrap; }
-/* The Open form link's screen-reader text is positioned absolutely; keep it
-   inside its cell, so a wide table scrolls in its region instead of widening
-   the page when the code column is off-screen (#933). */
-td.family-code { position: relative; }
-/* Contact details open inside the last column. The two-column dl grid used
-   elsewhere gives its value column a zero minimum, so in an auto-width table
-   cell the long labels took all the room and the values collapsed to zero
-   width. Stack label and value here, and keep the column from collapsing. */
-td.contact-details { min-width: 16rem; }
-/* The visually hidden Family names are absolutely positioned; anchor them to
-   the summary so they cannot widen the page (#1654). */
-td.contact-details summary { position: relative; }
-td.contact-details dl { display: block; }
-td.contact-details dd { margin: 0 0 .5rem; }
 
 /* Hosted files (#346): images in parish content fit their column, and the
    library's placeholder fields are wide enough to read. */
@@ -2271,25 +2032,6 @@ th:not([aria-sort]) .sort-indicator { opacity: .45; }
 :where(.admin-body) th, :where(.admin-body) td { padding: .5rem .85rem; }
 /* Narrower filter fields, so a short filter form fits on one row. */
 :where(.admin-body) .filter-bar > div { flex-basis: 18rem; }
-/* The Ministry follow-up queue (#1064). Its six filters take two rows at
-   laptop widths, Search the widest; the fields grow to fill each row, and
-   at phone width each takes its own. Its table keeps rows short: the cells
-   that are not names never wrap (.nowrap), the Member name is one line, a
-   little narrower than elsewhere so the table fits beside the Admin menu
-   at laptop width, and the Ministry name takes at most two (#1136), its
-   "Removed" badge beside it. */
-.followup-filters > div { flex: 1 1 12rem; }
-.followup-filters > div.followup-search { flex: 2 1 26rem; }
-.followup-table .cell-ellipsis { max-width: 13rem; }
-/* Ministry requests' By Ministry counts (#1133): a long scope scrolls inside
-   its own box, with its column headings kept in view, so the queue table
-   below stays near; a scope of a few Ministries never reaches the limit. */
-.by-ministry-scroll { max-height: 18rem; overflow-y: auto; }
-.by-ministry-scroll thead th { position: sticky; top: 0; background: var(--paper-soft); }
-/* By Ministry's Leaders cell (#1594): a small status indicator, its word
-   and icon on its state's background, so the token pairs the contrast test
-   checks are the ones drawn. One line, so the row keeps its height. */
-.leader-status { display: inline-flex; align-items: center; gap: .3rem; padding: 0 .4rem; border-radius: .25rem; color: var(--status-ink); background: var(--status-bg); white-space: nowrap; }
 .cell-with-badge { position: relative; display: flex; align-items: center; gap: .4rem; }
 .cell-with-badge > .cell-ellipsis { min-width: 0; }
 .cell-with-badge > .cell-clamp { flex: 0 1 auto; }
@@ -2360,20 +2102,9 @@ h1:has(+ details.about-page) { display: inline-block; margin-inline-end: 1.25rem
 .table-actions { white-space: nowrap; }
 .table-actions .icon-button { margin: 0 .5rem 0 0; }
 .table-actions .icon-button:last-child { margin-inline-end: 0; }
-/* A row action that posts in place (a worklist's Entered by hand) sits in
-   its own form, inline, so it lines up as a lone button does. */
+/* A row action that posts in place (the Family hub's Entered by hand)
+   sits in its own form, inline, so it lines up as a lone button does. */
 .table-actions form { display: inline; margin: 0; }
-/* A worklist whose table fits its box only by wrapping its text columns
-   (Pledges, #2131) holds its Actions cell's icons two to a line: four
-   44px decision toggles on one line took the room its Family's answer
-   needed, wrapping it onto one more line, so the first row ended below a
-   laptop's window. Its rows are already several lines tall, so two lines
-   of icons fit them. The width is two icons and their two .5rem end
-   margins (the second's is dropped, but the line still fits it), so the
-   pairs never re-break; the row gap matches the icons' gap. */
-.table-actions.paired-actions { white-space: normal; width: calc(2 * var(--button-min-height) + 1rem); min-width: calc(2 * var(--button-min-height) + 1rem); box-sizing: content-box; }
-.table-actions.paired-actions .icon-button:nth-child(even) { margin-inline-end: 0; }
-.table-actions.paired-actions .icon-button:nth-child(n+3) { margin-block-start: .5rem; }
 /* A fixed square, not a minimum: a link (Edit) and a <button> (Delete) must
    draw the same size, and the `.data-table button` rule's smaller padding and
    min-height would otherwise shrink only the button. The doubled-up selector
@@ -2382,8 +2113,10 @@ h1:has(+ details.about-page) { display: inline-block; margin-inline-end: 1.25rem
 .icon-button .action-icon { width: 1.15rem; height: 1.15rem; }
 .icon-button-danger { color: var(--error-ink); border-color: var(--error-border); }
 .icon-button-danger:not(:disabled):hover { background: var(--error-bg); color: var(--error-ink); }
-/* The review worklist (#1681; UX conventions, "Row actions and
-   confirmation"): the icon of a decision or mark in force is drawn selected,
+/* The Family hub's review rows (#2064; the review worklists and the review
+   wizard draw labelled decisions, stewardship-review.css, #2768; UX
+   conventions, "Row actions and confirmation"): the icon of a decision or
+   mark in force is drawn selected,
    filled with its status look's line colour (.status-working for an
    accepted decision or a mark, .status-unknown for Ignored) with the glyph
    in --paper (white on the light scheme, dark on the dark one, so it keeps
@@ -2395,9 +2128,10 @@ h1:has(+ details.about-page) { display: inline-block; margin-inline-end: 1.25rem
 .icon-button.is-selected, .icon-button.is-selected:not(:disabled):hover { background: var(--status-line); border-color: var(--status-line); color: var(--paper); cursor: default; }
 .icon-button.is-selected:not(:disabled):not([aria-disabled=true]) { cursor: pointer; }
 .icon-button.is-selected:not(:disabled):not([aria-disabled=true]):hover { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--status-line); }
-/* The Stage column's chip: a plain badge, or for a needs-correction stage
-   (Entered incorrectly) and the Not seen in ParishSoft flag the Error and
-   Warning looks with their icon (UX conventions, "Status indicators"). */
+/* A review-pipeline stage's chip (the Family hub's tabs, #1678): a plain
+   badge, or for a needs-correction stage (Entered incorrectly) and the Not
+   seen in ParishSoft flag the Error and Warning looks with their icon (UX
+   conventions, "Status indicators"). */
 .stage-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .55rem; border: 1px solid var(--border); border-radius: 999px; background: var(--paper-soft); color: var(--ink); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
 /* A status badge in the Warning look (a Paused report email, #1966) takes
    the same border, background and ink as a stage chip in that look; its
@@ -2414,246 +2148,10 @@ h1:has(+ details.about-page) { display: inline-block; margin-inline-end: 1.25rem
    table's column sizing: a tag that counted would widen the Stage column
    of a table laid out without it, re-wrapping the headings and moving
    every row (Firefox). The block ends its line itself, so the <br> before
-   a worklist row's decision label would leave a blank line. */
+   a row's decision label would leave a blank line. */
 td > .live-changed { display: flex; contain: inline-size; margin-block-start: .25rem; }
 td > .live-changed:not([hidden]) + br { display: none; }
 .live-changed .level-icon { color: var(--accent); }
-/* A worklist's filters are always open (no Filters disclosure), on one
-   compact row that wraps only when the window is too narrow for it
-   (#1653), so a laptop window (1366 px, Admin menu beside) holds a
-   stream's fields and Apply filters and Clear filters on one row and its
-   first rows show on the first screen. A select's cell starts at 8rem and
-   shares the row's spare room up to 11rem, so a choice such as "All my
-   Ministries" reads whole when there is room; a search's cell is a fixed
-   10.5rem (24rem when Stage is the only other field, below), its long
-   label wrapping above it rather than being cut. Only the selects grow,
-   and their labels are short, so the fields' row keeps its height with
-   Apply and Clear beside it or not, which the shared placement's
-   measurement needs. The form takes the content's whole width (not the
-   60rem of other forms), the cells' gap is narrower, and a select's inner
-   padding is slimmer. The fields line up along the row's foot. Apply
-   filters and Clear filters (.filter-actions) are placed by the shared
-   three-step rule like every filter form's (#table-filters rules above,
-   ui-conventions "Clear filters"): beside the last field, or Clear under
-   Apply when a two-line label already makes the row that tall (Ministry
-   requests' five fields). A wrapping row, not the Filters panel's equal
-   grid columns, because a grid cell can be narrower than the pair with
-   Linux's or WebKit's wider fonts. On a phone each field takes the whole
-   row. The reserved hint takes its own row. */
-.worklist-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; max-width: none; margin-block: .5rem; }
-.worklist-filters label { margin: 0 0 .25rem; font-size: .925rem; }
-.worklist-filters > div:not(.filter-actions) { flex: 1 1 8rem; min-width: 0; max-width: 11rem; margin: 0; }
-.worklist-filters > div:has(> input[name=search]) { flex: 0 0 10.5rem; max-width: none; }
-/* With Stage and a search alone (Additional information, Pledges), the row
-   has room to spare, so the search takes 24rem and its long label one or
-   two lines rather than three. The form's divs are then Stage, the search
-   and the buttons' pair: no fourth. */
-.worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 24rem; }
-.worklist-filters select:not([multiple]):not([size]) { padding-inline: .6rem 2rem; background-position: right .6rem center; }
-.worklist-filters > div > :is(input, select) { width: 100%; max-width: none; }
-.worklist-filters > :is(p, [data-complete-hint]) { flex-basis: 100%; margin: 0; }
-/* A worklist filter whose choices are long phrases (Limitations' Show,
-   #1685) starts at two cells and their gap, and grows further, so its
-   chosen text reads whole; on a phone it takes the whole row like every
-   field (below). */
-.worklist-filters > div.wide { flex-basis: 16.5rem; max-width: 24rem; }
-/* The search's own widths name the form, so their phone rule does too. */
-@media (max-width: 40rem) { .worklist-filters > div:not(.filter-actions), .worklist-filters > div:has(> input[name=search]), .worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 100%; max-width: none; } }
-/* The review worklist's first row on a laptop's first screen (#1950).
-   The filter form's reserved complete-gate hint is drawn on the notice's
-   reserved line just below the form, not on a line of its own: it stays
-   in the form (the gate finds it there, and Apply filters names it) but is
-   taken out of the row's flow. A decision's notice wins the line: while
-   the notice has words the hint is not drawn, even if the filters are
-   held, since a row's icons and the bulk buttons sit outside the form and
-   keep working then, and their answer (an overtaken decision among them)
-   must be read. Apply filters is still unavailable and still names the
-   hint in aria-describedby, which reads a hidden element's words, so the
-   reason reaches assistive technology. With no notice the hint shows
-   there while the filters are held. Both lines stay reserved, so neither
-   appearing ever moves the table (ui-conventions, No layout shift). */
-.worklist-filters { position: relative; }
-.worklist-filters > [data-complete-hint] { position: absolute; inset-inline: 0; top: calc(100% + .5rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.worklist-filters:has(+ .worklist-notice > p) > [data-complete-hint] { visibility: hidden; }
-/* On a phone the notice keeps two lines, so the hint may wrap onto both. */
-@media (max-width: 40rem) { .worklist-filters > [data-complete-hint] { white-space: normal; } }
-/* The table region's spacing is tighter than other tables': the bulk
-   buttons' gap is the filters' 0.5rem and their side padding 0.875rem,
-   so at 1366 px the selected count stays on the buttons' line instead of
-   wrapping onto one of its own, even with Linux's wider fonts (Census
-   changes and Ministry requests have six buttons). Select all still
-   reserves its longer text, Clear selection, at that padding (#563); the
-   count keeps its reserved width. The top navigator, the bulk bar and the
-   table sit closer, and the caption keeps its words and style with
-   slimmer padding. */
-.worklist-table .bulk-bar { gap: .5rem; margin-block: .5rem; }
-.worklist-table .bulk-bar button { padding-inline: .875rem; }
-.worklist-table .bulk-bar [data-select-all-button] { min-width: calc(15ch + 1.75rem + 2 * var(--button-border-width)); }
-.worklist-table > nav.table-nav:first-child { margin-block: 0 .5rem; }
-.worklist-table .table-scroll { margin-block: .5rem .75rem; }
-.worklist-table caption { padding-block: .3rem; }
-/* Review work tables (ui-conventions "Review work tables", #2124): every
-   stream's review worklist, drawn once by components/review-worklist.html.
-   Names, fields and stages keep a minimum width and wrap only between words
-   (break-word breaks a word only when it alone is wider than the cell,
-   never letter by letter as main's overflow-wrap: anywhere did); free text
-   wraps at word boundaries first. The Actions cell holds its icons two to a
-   line. The table's own box is a size container, so the rows stack as cards
-   whenever it is narrower than 57rem (912 px), whatever the window:
-   the Admin menu takes part of a wide window, none of a narrow one. Only
-   that box: a container around the row dialogs moved their fields as they
-   changed in WebKit. */
-.worklist-table .table-scroll { container: review-worklist / inline-size; }
-.review-table { width: 100%; }
-.review-table th, .review-table td { overflow-wrap: break-word; word-break: normal; }
-/* Less side padding than other whole-word tables, so the widest (Ministry
-   requests, with long names) keeps its table at a 1280 px window with the
-   Admin menu open, even in Linux's wider DejaVu Sans (#2181). */
-.data-table.review-table th, .data-table.review-table td { padding-inline: .375rem; }
-.review-table .name-cell, .review-table tbody th[scope=row] { min-width: 7rem; }
-.review-table .field-cell { min-width: 6rem; }
-/* A stage's longest word ("interested", in "Declined / no longer
-   interested") is about 75 px in DejaVu Sans, so 5.75rem keeps it whole.
-   A short answer with its marker, "Leave (cannot participate)", wraps
-   between words onto two lines (#2181); 8.5rem keeps "Leave (cannot"
-   (about 114 px in DejaVu Sans) on the first, so the value never needs a
-   third line, which its two-line clamp would hide. DejaVu Sans is the
-   widest of the fonts the tests use, so do not tighten these on a
-   narrower one. */
-.review-table .stage-cell { min-width: 5.75rem; }
-.review-table .values-cell { min-width: 8.5rem; max-width: 18rem; }
-.review-table .dates-cell { min-width: 9rem; }
-/* Names are cut short last (ui-conventions "Table fit and row height",
-   cut-short values): a Family or Member name (name-clamp) and a Ministry
-   name wrap between words to two lines, then clamp, whole in their tip
-   (#1136); a badge beside a name or a Ministry wraps under it, its own
-   words wrapping too, rather than widening the column. The Ministry's
-   13rem holds a name as long as any in use whole on two lines even in
-   Linux's wider DejaVu Sans ("Hospitality and welcome" is about 197 px
-   there); 12rem cut it to a third line at 1280 px. */
-.review-table .cell-clamp { min-width: 13rem; max-width: 16rem; }
-.review-table .cell-clamp.name-clamp { min-width: 6rem; max-width: 10rem; }
-.review-table .cell-with-badge { flex-wrap: wrap; gap: .2rem .4rem; }
-.review-table .status-badge { white-space: normal; }
-.review-table .cell-detail, .review-table .value-old,
-.review-table .value-label { color: var(--muted); }
-.review-table .cell-detail { font-size: .875rem; font-variant-numeric: tabular-nums; }
-.review-table .value-label { display: block; font-size: .8125rem; line-height: 1.3; margin-block-start: .25rem; }
-/* A Ministry request's Member contact lines (#2398), under the name and
-   its DUID in the Member cell: each email and phone on its own small line.
-   An email, one long word, may break anywhere rather than widen the
-   column; a phone number stays on one line (its kind wraps above it, and
-   an extension under it, where the column is narrow), so the narrowest
-   column only grows to the number's width, which the small type keeps
-   short enough for Ministry requests to keep its table at a 1280 px window
-   beside the Admin menu. Where the table has room (a box of 62rem, a
-   1366 px laptop window), the lines take 12.5rem, enough for a typical
-   "Mobile: +1 (502) 555-0123" with its kind on one line, and the name
-   above them may use that width too, the column being that wide already:
-   wrapped at the name's 10rem, each would take another line and push a
-   laptop's first row out of its window (#1950). The lines, and the
-   name and DUID above them in that cell, are set tighter than other
-   text: that is the room that keeps a typical Member's first row (one
-   email, which wraps once with its label, and two phones) well inside a
-   laptop's window in every engine. Each line keeps its visible kind, so
-   its link stays inline in text (axe target-size). */
-.review-table .member-contact { display: block; max-width: 12.5rem; font-size: .8125rem; line-height: 1.15; font-weight: 400; }
-.review-table th:has(> .member-contact) { line-height: 1.3; }
-.review-table .member-contact .contact-email { overflow-wrap: anywhere; }
-@container review-worklist (width >= 62rem) {
-  .review-table .member-contact { min-width: 12.5rem; }
-  .review-table th:has(> .member-contact) .cell-clamp.name-clamp { max-width: 12.5rem; }
-}
-/* The two sort controls of a stacked heading keep 24px targets
-   (WCAG 2.2 target size). */
-.review-table .stacked-heading .sort-link { display: inline-flex; align-items: center; min-height: 24px; }
-/* A long value that two lines hold after all keeps its Show all's line
-   but hides it (ui-v1.js), so no row changes height. */
-.review-table .cell-more-unneeded { visibility: hidden; }
-.review-table .value-new { display: flex; gap: .3rem; align-items: baseline; }
-.review-table .value-new > :not(.value-arrow) { min-width: 0; }
-.review-table .stage-cell .stage-chip { white-space: normal; }
-.review-table .review-actions { white-space: normal; width: calc(2 * var(--button-min-height) + .5rem); min-width: calc(2 * var(--button-min-height) + .5rem); box-sizing: content-box; }
-.review-table .review-actions .icon-button { margin-block: 0 .35rem; }
-.review-table .review-actions .icon-button:nth-of-type(2n) { margin-inline-end: 0; }
-/* A value clamped to two lines; its Show all (a toggletip styled as a link)
-   sits under it, and its bubble floats over the page, so it moves nothing. */
-.review-table .value-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.review-table .clamped, .review-table .cell-more { display: block; }
-.review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; color: var(--link); font: inherit; font-size: .875rem; font-style: normal; font-weight: 400; text-decoration: underline; }
-.review-table .tip-toggle.cell-more-button::before { inset: -.25rem; }
-.review-table .tip-toggle.cell-more-button:not(:disabled):hover, .review-table .tip-toggle.cell-more-button[aria-expanded=true] { background: none; color: var(--link); }
-.review-table .cell-more-bubble { max-width: min(30rem, calc(100vw - 2rem)); max-height: 50vh; overflow: auto; white-space: pre-line; overflow-wrap: break-word; }
-/* The card layout: each row a card of label/value pairs, its name first
-   between its selection box and its actions (on the card's first line, so
-   a decision that adds lines to the card never moves them), then the other
-   cells, flowing side by side where the card has room; the headings a row
-   of sort controls above the cards. */
-@container review-worklist (width < 57rem) {
-  .review-table, .review-table > tbody, .review-table > tbody > tr,
-  .review-table > tbody > tr > * { display: block; }
-  .review-table > thead > tr { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .4rem .6rem; }
-  .review-table > thead > tr > th { padding: 0; border: 0; background: none; }
-  .review-table > thead > tr > th:not(.select-col):not([data-sort-column]) { display: none; }
-  .review-table > thead .stacked-heading { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
-  .review-table > thead .stacked-heading > .stack-line:not(:has(.sort-link)) { display: none; }
-  .review-table > tbody > tr { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: .6rem; border-block-start: 1px solid var(--border); }
-  .review-table > tbody > tr > * { flex: 1 1 11rem; min-width: 0; max-width: none; width: auto; padding: 0; border: 0; text-align: start; }
-  .review-table > tbody > tr > * { order: 2; }
-  .review-table > tbody > tr > :is(.select-col, th[scope=row], .review-actions) { order: 1; }
-  .review-table > tbody > tr::after { content: ""; order: 1; flex-basis: 100%; }
-  .review-table > tbody > tr > .select-col { flex: 0 0 auto; }
-  .review-table > tbody > tr > th[scope=row] { flex: 1 1 0; }
-  .review-table > tbody > tr > [colspan] { flex-basis: 100%; }
-  .review-table > tbody > tr > .review-actions { flex: 0 0 auto; }
-  .review-table > tbody > tr > td.review-actions[data-label]::before { content: none; }
-  .review-table > tbody > tr > [data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: .8125rem; font-weight: 400; line-height: 1.3; }
-  .review-table .review-actions { width: calc(2 * var(--button-min-height) + .5rem); }
-  .review-table .cell-clamp.name-clamp { max-width: 100%; }
-  .review-table .member-contact { max-width: 100%; }
-}
-/* Ministry requests' By Ministry counts (#1133, #1653): a closed
-   disclosure whose control sits on the heading's line after About this
-   page, drawn like it (a quiet summary with a fixed chevron), so the
-   counts cost the page no line until the reader opens them and the
-   worklist starts on a laptop's first screen; each browser remembers it
-   open (remember-open-v1.js). Its summary holds the section's h2, drawn
-   at the summary's size. */
-details.by-ministry, details.by-ministry[open] { margin: 0; padding: 0; border: 0; background: none; }
-details.by-ministry > summary { display: inline-flex; align-items: center; gap: .5rem; margin-inline-start: 1.25rem; list-style: none; }
-details.by-ministry > summary::-webkit-details-marker { display: none; }
-details.by-ministry > summary::before { content: ""; flex: none; width: .5rem; height: .5rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-details.by-ministry[open] > summary::before { transform: rotate(45deg); }
-details.by-ministry > summary > h2 { display: inline; margin: 0; font: inherit; color: inherit; }
-details.by-ministry > section { display: block; margin-block: 0 .5rem; }
-/* A heading with two disclosures (Ministry requests: About this page and
-   By Ministry) is a grid, as the System health tiles are: the h1 and both
-   controls share the first row, and each disclosure's content takes a
-   full-width row of its own below it, About's first. The details elements
-   draw no box (display: contents), so their summaries and contents are
-   the grid's cells. Opening either one, while the page is read or when
-   ui-v1.js reopens a remembered About after the page shows, then moves
-   only what follows the controls' row, never the other control (UX
-   conventions, "No layout shift" and "Disclosures"). A closed content box
-   is empty and has no height. On a phone the h1 takes the first row and
-   the two controls the second.
-   Placing a disclosure's content needs ::details-content (Safari 18.4,
-   Chrome 131, Firefox 143), above the browser floor (UI-B-001). Without it
-   the content cannot be given its full-width row, so a browser that lacks
-   it skips the whole grid and gets the plain layout of
-   other pages with About this page: the heading and About on one line, By
-   Ministry below them. */
-@supports selector(::details-content) {
-  .heading-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "heading about other" "about-body about-body about-body" "other-body other-body other-body"; align-items: baseline; }
-  .heading-row > h1 { grid-area: heading; }
-  .heading-row > details, .heading-row > details[open] { display: contents; }
-  .heading-row > details.about-page > summary { grid-area: about; }
-  .heading-row > details.about-page::details-content { grid-area: about-body; }
-  .heading-row > details:not(.about-page) > summary { grid-area: other; justify-self: start; }
-  .heading-row > details:not(.about-page)::details-content { grid-area: other-body; }
-  .heading-row > details::details-content { align-self: start; }
-  @media (max-width: 40rem) { .heading-row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "heading heading" "about other" "about-body about-body" "other-body other-body"; } }
-}
 .button-danger { background: var(--error-border); border-color: var(--error-border); color: var(--paper); }
 .button-danger:not(:disabled):hover { background: var(--error-ink); border-color: var(--error-ink); }
 .confirm-dialog { margin: 12vh auto auto; width: min(34rem, calc(100vw - 2rem)); padding: 1.25rem 1.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); color: var(--ink); box-shadow: var(--shadow); }
@@ -2801,13 +2299,6 @@ fieldset:is(.editor-mode, .choice-pair) > legend { float: none; width: auto; mar
   .tabs-tab[aria-selected=true] { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
   .tabs-tab[aria-selected=true] .tabs-count { background: HighlightText; color: Highlight; }
 }
-/* A review-pipeline stage's chip (the Family hub's census tabs, #1678): a
-   plain badge, or for a needs-correction stage (Entered incorrectly) the
-   Error look with its icon (UX conventions, "Status indicators"). The same
-   rule as the review worklist's Stage column (#1683); whichever of the two
-   lands second keeps one copy. */
-.stage-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .55rem; border: 1px solid var(--border); border-radius: 999px; background: var(--paper-soft); color: var(--ink); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
-.stage-chip:is(.status-error, .status-warning) { border-color: var(--status-line); background: var(--status-bg); color: var(--status-ink); }
 /* The hub's Show unchanged disclosure: its table opens below the toggle,
    which stays put (no layout shift above it). */
 details.hub-unchanged { margin-block: 1rem; }
@@ -2876,12 +2367,12 @@ fieldset.editor-mode-panel { margin: 0; padding: 0; border: 0; border-radius: 0;
    on Edit's Change the repeat (#2235); so would
    the wizard's suggested report times, with the next row below (#2038).
    A select is held at its minimum height and keeps the global 2px border. */
-:is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(:is(details, section).filter-panel > form > div, :is(details, section).filter-panel > form > fieldset > div, .log-filters .filter-bar > div) > input)[aria-invalid=true] { border-width: 1px; box-shadow: inset 0 0 0 1px var(--error-border); }
-:is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(:is(details, section).filter-panel > form > div, :is(details, section).filter-panel > form > fieldset > div, .log-filters .filter-bar > div) > input)[aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px var(--error-border), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+:is(.schedule-row-fields :is(input, select), .field-row input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(.log-filters .filter-bar > div) > input)[aria-invalid=true] { border-width: 1px; box-shadow: inset 0 0 0 1px var(--error-border); }
+:is(.schedule-row-fields :is(input, select), .field-row input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(.log-filters .filter-bar > div) > input)[aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px var(--error-border), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* Forced colors draw no shadow: an outline inside the border marks it,
    except under keyboard focus, where the global 3px focus ring shows. */
 @media (forced-colors: active) {
-  :is(.schedule-row-fields :is(input, select), .field-row input, .field-live > input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(:is(details, section).filter-panel > form > div, :is(details, section).filter-panel > form > fieldset > div, .log-filters .filter-bar > div) > input)[aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
+  :is(.schedule-row-fields :is(input, select), .field-row input, :where(.artwork-upload) input[type=file], :where(.calendar-move-dialog) input, :where([data-repeat-panel], [data-series-rule], .suggested-reports-table) input, :where(.log-filters .filter-bar > div) > input)[aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
 .schedule-row-messages { padding-top: .5rem; min-height: calc(1lh + .5rem); }
 .schedule-row-messages > * { margin: 0; }
@@ -3039,9 +2530,3 @@ fieldset.choice-pair:has(input[aria-invalid=true]) > .choice-pair-options { bord
    two: on a phone each takes narrower side padding, so "Weekly report"
    wraps between its words inside its frame rather than overflowing it. */
 @media (max-width: 40rem) { .report-start .choice-pair-options > label:has(> input[type=radio]) { padding-inline: .5rem; } }
-
-/* Create the campaign's Families in this campaign (#1393): each preset's
-   description sits under its radio, and the count preview keeps room for
-   three lines, so its answer changing never moves what follows. */
-.choice-with-help .help { margin: 0 0 0.5rem 1.75rem; }
-.families-preview { min-height: calc(3 * 1.5em); }

@@ -124,7 +124,7 @@ IMAGE_USER = paths.ACCOUNT_ID
 # (``output.SETUP_CODE``).
 WORK_PREFIX = ".parishkit-sync-backup."
 # The copy's name in the working directory, and in the restore's.
-COPY = "sync.sqlite3"
+COPY = paths.DATABASE
 # How many names a backup tries: sync-STAMP.sqlite3, then -2 to -100.
 NAMES = 100
 # The first bytes of every SQLite database file.

@@ -868,3 +868,99 @@ def test_a_placed_file_is_not_on_the_disk_until_flushed():
     fs.fs_flush(D / "copy")
     fs.fs_flush(D)
     assert {r.read(D / "copy") for r in fs.reboots()} == {b"SQLite"}
+
+
+# Filesystems: a device number and free space each (``mount``).
+
+
+def figures(fs, path):
+    """The device of the directory ``path``, and of its filesystem's
+    figures the blocks free to others, a block's size, the blocks free
+    with root's, and the preferred size of a read."""
+    fd = opened(fs, path)
+    found = fs.fs_statvfs(fd)
+    return (
+        fs.fs_fstat(fd).st_dev,
+        *(found.f_bavail, found.f_frsize, found.f_bfree, found.f_bsize),
+    )
+
+
+def test_everything_is_on_one_filesystem_until_another_is_mounted():
+    fs = fresh()
+    fs.plant(D / "f")
+    assert {fs.fs_lstat(path).st_dev for path in ("/", "/srv", D, D / "f", E)} == {0}
+    # 100 GiB free to others than root, in blocks of 4096 bytes; root's
+    # reserve is in f_bfree alone, and f_bsize is no unit of either.
+    assert figures(fs, D) == (0, 26214400, 4096, 26240000, 65536)
+    assert fs.fs_statvfs(opened(fs, "/")).f_blocks == 52480000
+
+
+def test_a_mounted_directory_and_all_below_it_are_a_filesystem_of_their_own():
+    fs = fresh()
+    fs.plant(D / "old")
+    fs.plant_dir(D / "sub")
+    assert fs.mount(D, 8192) == 1 and fs.mount("/var/new", 3, block=1) == 2
+    # What was there, and what is made there afterwards, each way.
+    fs.plant(D / "new" / "planted")
+    fs.plant_link(D / "link", "anywhere")
+    fs.plant_fifo(D / "fifo")
+    fs.place(D / "placed")
+    made(fs, D / "made")
+    for name in ("old", "sub", "new", "new/planted", "link", "fifo", "placed", "made"):
+        assert fs.fs_lstat(D / name).st_dev == 1, name
+    unnamed = fs.fs_tmpfile_at(opened(fs, D / "sub"), 0o600, 0, 0)
+    assert fs.fs_fstat(unnamed).st_dev == 1 and fs.fs_statvfs(unnamed).f_bavail == 2
+    assert figures(fs, D / "sub") == (1, 2, 4096, 25602, 65536)
+    assert figures(fs, "/var/new") == (2, 3, 1, 25603, 16)
+    # Nothing beside or above it is.
+    assert figures(fs, E) == figures(fs, "/var") == (0, 26214400, 4096, 26240000, 65536)
+    fs.fs_flush(D)
+    for rebooted in fs.reboots():
+        assert figures(rebooted, D / "sub") == (1, 2, 4096, 25602, 65536)
+        assert rebooted.fs_lstat(D / "old").st_dev == 1
+        assert figures(rebooted, "/var/new")[:2] == (2, 3)
+    # Mounted again, the whole of it is another filesystem.
+    assert fs.mount("/", 4096) == 3
+    assert figures(fs, D) == figures(fs, "/") == (3, 1, 4096, 25601, 65536)
+
+
+def test_statvfs_is_an_operation_through_an_open_descriptor_and_can_fail():
+    fs = fresh()
+    fd = opened(fs, D)
+    fs.failures[len(fs.operations)] = OSError(errno.EIO, "I/O error")
+    with pytest.raises(OSError, match="I/O error"):
+        fs.fs_statvfs(fd)
+    assert fs.operations[-1] == ("fs_statvfs", fd)
+    fs.fs_close(fd)
+    with pytest.raises(OSError) as raised:
+        fs.fs_statvfs(fd)
+    assert raised.value.errno == errno.EBADF
+    with pytest.raises(AssertionError, match="4097 bytes are not whole 4096-byte"):
+        fs.mount(D, 4097)
+    # A filesystem with no size (a tmpfs mounted with none) counts nothing.
+    fs.space[0] = (None, 4096)
+    assert tuple(fs.fs_statvfs(opened(fs, D)))[:8] == (65536, 4096, 0, 0, 0, 0, 0, 0)
+
+
+def test_a_name_removed_but_not_flushed_is_mounted_with_its_directory():
+    # The disk still holds it, so a reboot may find it: on the mounted
+    # filesystem, as everything else there.
+    fs = fresh()
+    fs.plant(D / "gone")
+    fs.fs_unlink(D / "gone")
+    fs.place(D / "new")
+    assert fs.mount(D, 4096) == 1 == fs.fs_lstat(D / "new").st_dev
+    kept = [r for r in fs.reboots() if r.read(D / "gone") is not None]
+    assert [r.fs_lstat(D / "gone").st_dev for r in kept] == [1]
+
+
+def test_a_file_made_and_removed_unflushed_is_mounted_with_its_directory():
+    # Neither the running system nor the disk holds it, only the two
+    # operations not yet flushed: a reboot that keeps the making alone
+    # finds it, on the mounted filesystem.
+    fs = fresh()
+    fs.place(D / "brief")
+    fs.fs_unlink(D / "brief")
+    assert fs.mount(D, 4096) == 1
+    kept = [r for r in fs.reboots() if r.read(D / "brief") is not None]
+    assert [r.fs_lstat(D / "brief").st_dev for r in kept] == [1]

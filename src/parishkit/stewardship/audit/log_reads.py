@@ -28,6 +28,7 @@ from parishkit.stewardship.web.tables import bounded_count
 from .log_rows import (
     LogQuery,
     audit_row,
+    change_subject,
     log_table,
     merge,
     operational_row,
@@ -220,7 +221,7 @@ def _keys(rows, depth, *, oldest):
 
 
 def _annotate(page):
-    """Add display-only actor names and task links to one page's rows."""
+    """Add display-only actor names, task and change links to one page's rows."""
     # Shown on screen only, for the actors on this page; never audited or logged.
     # Each portal account is its user's Name (else address), linked on the
     # page to the user's Timeline (#2259); downloads keep the address.
@@ -239,6 +240,7 @@ def _annotate(page):
         row["actor"] = actors.get(str(row["actor_id"]))
         row["actor_worker"] = row["actor_id"] in workers
         row["task_subject"] = task_subject(row)
+        row["change_subject"] = change_subject(row)
     return page
 
 

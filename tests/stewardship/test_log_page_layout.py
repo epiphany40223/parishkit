@@ -14,6 +14,7 @@ from parishkit.stewardship.audit.log_rows import (
     LEVELS,
     LogQuery,
     audit_row,
+    change_subject,
     log_table,
     operational_row,
     page_context,
@@ -64,8 +65,12 @@ def _audit():
     return row
 
 
-def _render(query=None, rows=None, *, linked=False):
-    """Render the page from the production context builder."""
+def _render(query=None, rows=None, *, linked=False, open_changes=False):
+    """Render the page from the production context builder.
+
+    ``open_changes`` is what the view adds: whether the reader may open a
+    live end-date change's Change status (#2874).
+    """
     rows = (
         rows
         if rows is not None
@@ -82,7 +87,8 @@ def _render(query=None, rows=None, *, linked=False):
                 query or LogQuery(), rows, through=NOW, action="/admin/system/logs/"
             ),
             linked=linked,
-        ),
+        )
+        | {"open_changes": open_changes},
     )
 
 
@@ -602,3 +608,61 @@ def test_audit_only_activity_greys_the_levels_and_waits_for_audit():
     assert label.group(1) == (
         "This activity is made of audit records only; tick Audit record."
     )
+
+
+def _end_date_entry(event="campaign_end_date_requested"):
+    """A live end-date change's audit entry: its subject is the request."""
+    return _audit() | {"event": event, "task_subject": False, "change_subject": True}
+
+
+@pytest.mark.parametrize(
+    ("event", "subject", "linked"),
+    [
+        ("campaign_end_date_requested", UUID(int=1), True),
+        ("campaign_end_date_cancelled", UUID(int=1), True),
+        ("campaign_end_date_requested", None, False),
+        ("configuration_requested", UUID(int=1), False),
+        ("task_retry_requested", UUID(int=1), False),
+    ],
+)
+def test_only_end_date_change_subjects_open_change_status(event, subject, linked):
+    """A live end-date change's entries open its Change status (#2874);
+    other configuration requests, which Change status shows only to their
+    own maker, do not."""
+    assert change_subject({"event": event, "subject_id": subject}) is linked
+
+
+@pytest.mark.parametrize(
+    "event", ["campaign_end_date_requested", "campaign_end_date_cancelled"]
+)
+def test_an_end_date_entry_opens_its_change_in_the_task_slot(event):
+    """For a reader with the configuration capability, the entry's last
+    slot opens the change's Change status ("Open this change"), in the
+    task link's slot, which it never shares with a task (#2874)."""
+    html = _render(rows=[_end_date_entry(event)], open_changes=True)
+    links = _links(html, UUID(int=300))
+    assert set(links) == {"related", "actor", "subject", "campaign", "change"}
+    change = links["change"]
+    assert change.startswith("<a ") and "log-link-change" in change
+    assert f'href="/admin/changes/{UUID(int=304)}/"' in change
+    label = "Open this change"
+    assert f'aria-label="{label}"' in change and f'title="{label}"' in change
+
+
+def test_a_reader_without_configuration_gets_no_change_link():
+    """Defence in depth: only Administrators, who hold the configuration
+    capability, read System logs today, but a reader without the capability
+    Change status needs is offered no link it would refuse."""
+    links = _links(_render(rows=[_end_date_entry()]), UUID(int=300))
+    assert "change" not in links and "task" not in links
+
+
+def test_the_change_and_task_links_share_one_grid_slot():
+    """No entry has both, so they share the second row's middle slot and
+    the column keeps its five slots (#2280)."""
+    from pathlib import Path
+
+    import parishkit.stewardship.accounts as accounts
+
+    css = (Path(accounts.__file__).parent / "static/stewardship/ui-v1.css").read_text()
+    assert ".log-link-task, .log-link-change { grid-area: 2 / 2; }" in css

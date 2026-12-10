@@ -132,7 +132,9 @@ def test_unavailable_report_names_its_reason(page, component_origin):
     page.goto(component_origin + "/delivery-bounce-unavailable")
     open_bounce(page)
     button = page.locator("#bounce-report button")
-    assert button.is_disabled()
+    # The family's unavailable button, still focusable (UI-R-013, #2770).
+    assert button.get_attribute("aria-disabled") == "true"
+    assert button.get_attribute("type") == "button"
     assert button.get_attribute("aria-describedby") == "bounce-unavailable"
     assert "only a delivered email can bounce" in page.inner_text("#bounce-unavailable")
     assert page.locator("#bounce-report form").count() == 0

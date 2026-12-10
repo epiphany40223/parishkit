@@ -375,6 +375,8 @@ def test_stewardship_loads_it():
         "stewardship/stewardship-accent.css",
         "stewardship/stewardship-admin.css",
         "stewardship/stewardship-parts.css",
+        # Only while the Campaign setup stepper shows (#2776).
+        "stewardship/stewardship-stepper.css",
     ]
     assert base.count("<script src=\"{% static 'parishkit/shell.js' %}\" defer>") == 1
     for name in ('class="pk-skip-link" href="#main" data-skip-link', "data-shell>"):

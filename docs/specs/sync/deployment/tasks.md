@@ -573,9 +573,10 @@ CI pin tests updated.
   installer installs and Sync's data volume, the strongest mark: a host
   installed once and never upgraded has no snapshot, rollback copy,
   record or pending list, so with no marks a lost `state.json` there
-  reads as a first install over a live database. Five pull requests
-  (7.1a to 7.1e), landing in this order: 7.1a and 7.1b each branched
-  from `main`, and 7.1c to 7.1e are stacked, each on the one before.
+  reads as a first install over a live database. Eight pull requests
+  (7.1a to 7.1e, 7.1d in three and 7.1e in two), landing in this order:
+  7.1a and 7.1b each branched from `main`, and 7.1c to 7.1e2 are
+  stacked, each on the one before.
   The questions they settle are B-1 to B-30 of the 2026-12-09 reading,
   each recorded in the spec by the pull request that implements it:
   - [x] 7.1a **Entry point, options, locks and holder mode** (needs 6.2):
@@ -618,7 +619,7 @@ CI pin tests updated.
       option (B-11). `--host` must be ASCII, is lowercased and must be a
       public DNS name: two labels or more, the last starting with a
       letter, at most 253 characters (B-12; its resolution and the
-      prompt are 7.1e's);
+      prompt are 7.1e1's);
     - holder mode proves the deployment lock exclusive at descriptor 3
       (`check_inherited`), with the launcher `/usr/bin/python3 -IS` and
       the proved path, as 6.1's; it runs only `/usr/bin/podman`, in
@@ -674,23 +675,108 @@ CI pin tests updated.
       the order's reason and the facts 8.1 proves in the spec (B-16).
       R-REF-10, R-REF-14 (the account), R-PROC-20 (the wait before any
       change). Tiers L, S, P.
-    - [ ] 7.1d **Ports, disk and the terminal answer** (about 1,455;
-      needs 7.1c): ports 80 and 443 through `/proc` with Caddy's unit's
-      `is-active` (B-15 a, B-19); disk (B-21: a rollback counts the
-      backup twice and the database once; the database's size, or "not
-      found (counted 0)", is logged); the bounded, interruptible answer
-      on standard input (B-13, B-14), which no flow calls yet. R-REF-10,
-      R-REF-14, R-REF-15 (the bounded wait). Tiers L, S, P.
-    - [ ] 7.1e **The DNS name, the confirmation and the sweep** (about
-      1,225; needs 7.1d): the name's resolution and prompt (B-12,
-      B-20), the banner and the confirmation (an answer too long or not
-      UTF-8 refuses, never asked again), one more look at systemd's
-      jobs after it with no wait, R-DUR-26's two-pass sweep (B-24), and
-      an interim end that names what the sweep removed; the sweep, the
-      first change, clears `Installer.looking`, so "Nothing was changed"
-      is no longer said once anything is removed (7.1c's N-5). R-REF-10,
-      R-REF-15, R-PROC-20, R-DUR-26. Tiers L, S.
-- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1e): apt, the pinned
+    - [x] 7.1d **Ports and the terminal answer** (planned with disk as
+      about 1,455; read on 2026-12-09 as about 2,720 with review's
+      share, so split in two, the PM's decision of that day; about
+      1,770 changed lines as built; needs 7.1c): the reading of a
+      program's answer moved to `supervise` (a commit of its own);
+      ports 80 and 443 through `/proc/net/tcp` and `tcp6`, bounded and
+      strictly read, with Caddy's unit's `is-active --quiet` (B-15 a,
+      B-19); the bounded, interruptible answer on standard input (B-13,
+      B-14), through its terminal opened again without blocking,
+      type-ahead discarded, an answer of 256 bytes or more or not UTF-8
+      refused, which no flow calls yet. R-REF-10, R-REF-14 (bounded
+      limits), R-REF-15 (the bounded wait). Tiers L, S, P.
+    - 7.1d2a and 7.1d2b **Disk** (planned as one 7.1d2 of about 1,170;
+      read on 2026-12-09 as about 1,690, so split in two, the PM's
+      decision of that day):
+      - [x] 7.1d2a **What the disk check reads** (planned as about
+        610; about 782 changed lines as built, review fixes included;
+        needs 7.1d): free space through the walk's descriptor
+        (`fstatvfs`: `f_bavail` blocks of `f_frsize` bytes, with the
+        device), a name looked at
+        relative to a descriptor, and `/proc/swaps`, bounded and
+        strictly read, a missing table told apart from no swap; the
+        fake's filesystems and table of swap. No flow calls any of it
+        yet. R-OTH-11, R-REF-12. Tiers L, S, P.
+      - [x] 7.1d2b **The disk check** (planned as about 1,150; about
+        1,270 changed lines as built, the fixes of its reviews, the
+        independent one's too, included; needs 7.1d2a):
+        the check itself (B-21), per filesystem: images, swap, the
+        snapshot and a margin; a rollback counts the backup twice,
+        the database once and the restore's write into the live
+        database; the database's size, or "not found
+        (counted 0)", is logged; a filesystem that reports no size
+        refuses; `podman image exists`, and the paths
+        of Podman's storage, the swapfile and the database. It never
+        shows or compares a swap name (they stay raw bytes). It
+        renames nothing across filesystems, so the fake filesystem
+        still does not refuse a rename or link across mounts
+        (`EXDEV`): a limitation for the first task that could (7.4's
+        snapshot, 7.6's copies). R-REF-10
+        (`podman image exists`), R-REF-12, R-OTH-11. Tier L.
+    - 7.1e1 and 7.1e2 **The DNS name, the confirmation and the sweep**
+      (planned as one 7.1e of about 1,225; read on 2026-12-09 as about
+      2,740 with review's share, so split in two, the PM's decision of
+      that day):
+      - [x] 7.1e1 **The question's write and the DNS name** (planned
+        as about 1,355; about 1,400 changed lines as built, review
+        fixes included; needs 7.1d2b), in three commits. A read
+        failure's reason is given in one way (`output.reason`, for
+        ports, swap, os-release and the subordinate IDs). The
+        question is written by the host to the terminal the answer
+        comes from, opened again `O_RDWR`, with one write that never
+        waits (7.1d's prompt was its caller's, unbounded); the
+        installer's `ask` logs that it was asked, never the answer,
+        and turns no terminal, `Unanswered` and `BadAnswer` into its
+        own refusals ending "nothing was changed". The name (B-12,
+        B-20): `--host`, the installed one or asked once, a typed one
+        held to `--host`'s rule and never echoed; `getent ahosts`,
+        strictly read, 2 refusing for an unknown name and a failed
+        resolver alike; fake `getent ahosts`. R-REF-10, R-REF-12,
+        R-REF-15. Tiers L, S, P.
+      - [ ] 7.1e2 **The confirmation and the sweep** (about 1,384;
+        needs 7.1e1): the banner and summary, and the confirmation,
+        which names both names, the installed one and `--host`'s,
+        when `--host` moves the portal, through
+        `Installer.ask` (only `y` or `yes` confirms; `--yes` skips
+        it), one more look at systemd's jobs after it with no wait,
+        R-DUR-26's two-pass sweep (B-24), and an interim end that
+        names what the sweep removed; "Nothing was changed" stops
+        just before the first removal tried, which clears
+        `Installer.looking` (7.1c's N-5). R-REF-12, R-REF-15,
+        R-PROC-20, R-DUR-26. Tiers L, S. Carried from 7.1e1's reviews,
+        in the first commit:
+        - no newline after a question whose line was read whole and
+          then ended as `Unanswered` or `Interrupted`;
+        - a plain flag, not a list, for "shown and no line typed" in
+          `Host.answer`;
+        - the typed name's refusal states the rule, as the installed
+          name's does;
+        - the never-logged check in `test_installer_name` asserts only
+          where the name is asked;
+        - on `EAGAIN`, a bounded wait, which a signal ends, for the
+          terminal to take the question before refusing, so Ctrl-S
+          shows the question after Ctrl-Q (S-1; the refusal waits on
+          that terminal anyway,
+          [#2927](https://github.com/epiphany40223/parishkit/issues/2927));
+        - special-use names refuse: the `localhost`, `local`,
+          `internal`, `test`, `example` and `invalid` top-level names
+          and `home.arpa` (RFC 6761, RFC 6762, RFC 8375, ICANN's
+          `.internal`); a one-label name refuses already (N-1);
+        - one newline before the refusal after a question written only
+          in part (N-2);
+        - queued input discarded on an interrupt too; Ctrl-C's `ISIG`
+          already flushes unless `NOFLSH` is set, so this is HUP and
+          TERM (N-5);
+        - the "does not resolve" refusal says an `/etc/hosts` entry
+          also passes, and 8.1 notes `AI_ADDRCONFIG` (N-6);
+        - a tier L case for the newline after an interrupt (N-7);
+        - the name is still asked without a trailing dot: in 7.1e1's
+          container `getent ahosts localhost.` gave 2, since glibc's
+          `files` source does not answer a dotted name from
+          `/etc/hosts`; 8.1 checks a search domain instead.
+- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1e2): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
   8, 9, R-DUR-23 (cosign), 26 (cosign's name in `paths`' table). Tiers
@@ -702,6 +788,10 @@ CI pin tests updated.
   files it writes atomically in `paths`' table; the keyring's temporary
   is a directory, outside the file sweep, so 7.3 says how its leftover is
   removed, by exact name, no link followed), R-OTH-10, 13, 14, 18. Tier L.
+  7.3 makes the 1 GiB swapfile only when no swap is in use (as the
+  bash's `setup_swap` did); 7.1d2b's swap term relies on this. A
+  swapfile `swapon` refuses (one with holes, say) is made again. Its
+  name and size are `paths.SWAPFILE` and `preflight.SWAPFILE_SIZE`.
   On a first install, 7.4's record and hold come before any of 7.3's
   units or the volume (B-6): they are marks of an installation
   (R-REF-2), and only the record, while held, keeps an interrupted first
@@ -709,7 +799,11 @@ CI pin tests updated.
 - [ ] 7.4 **A change, part 1** (about 1,400; needs 7.3): the start hold,
   the record, the snapshot and its swap, the barriers, `migrate`,
   `state.json`, `collectstatic`. R-DUR-4 to 6, 8 to 11, 14 (its use), 15,
-  16, R-OTH-16, 19, R-LCK-12 (the second look). A first install writes its
+  16, R-OTH-16, 19, R-LCK-12 (the second look). Its own space check
+  for the snapshot stays, at its point (7.1d2b's is a reading made
+  earlier, R-DUR-11): it reads the database's size only after the
+  portal is stopped, and counts the snapshot's working copy too (the
+  one-off's copy and root's own, twice the database's size). A first install writes its
   record before it places the hold ([State files](../host-tooling/spec.md#state-files)).
   On a first install they come before 7.3's units and the volume (see
   7.3, B-6).
@@ -725,8 +819,9 @@ CI pin tests updated.
   systemd's jobs (`--no-block` start and stop, and the polling against
   the call's deadline, which also covers a job that arrives after the
   installer's looks; the wait and refusal before any change is 7.1c's,
-  and the one look after the confirmation 7.1e's, B-15), the HTTPS
-  check, the setup code; first install and upgrade end to end, with the
+  and the one look after the confirmation 7.1e2's, B-15), the HTTPS
+  check (a failed HTTPS health check refuses, and no setup code is
+  printed), the setup code; first install and upgrade end to end, with the
   power-cut sweep and the reboot invariant over both, a later run
   removing a mid-write temporary included. R-DUR-17, 25, 26, R-PROC-11,
   20 (the start and stop), R-REF-7, R-OTH-17. Tier L.
@@ -737,7 +832,9 @@ CI pin tests updated.
   puts the copy where the one-off reads it, `backup.restore_call` is the
   one-off, and `backup.clear_restoring` removes the staging afterwards
   and from an earlier interrupted run (R-PROC-11). The staged copy is
-  one more copy of the database, so the space check counts it at its
+  one more copy of the database, so the space check (7.6's own, at its
+  point, beside 7.1d2b's earlier reading) counts it, and the restore's
+  write into the live database in the volume, at its
   actual size, never a fixed 1 GB: the disk budget's 1 GB is the
   retention cap's, not a bound the database is held to (6.2 backs up a
   database of up to 2 GiB, `backup.LARGEST`), and every copy the
@@ -754,8 +851,17 @@ CI pin tests updated.
   filled-in units and `podman healthcheck run` on both, no setup code in
   any log; its own CI job, gated on host-tooling paths and full runs.
   It also proves, on the real machine, what the fakes encode of getent's
-  and systemctl's answers (B-16; listed in
-  [The installer](../host-tooling/spec.md#the-installer)).
+  and systemctl's answers, `/proc/swaps` and free space on a second
+  real filesystem, `podman image exists`'s 0 and 1, and that stock
+  Ubuntu's Podman storage, its `volumes` and a volume's directory are
+  root's alone with `_data` the image's user's (B-16; listed in
+  [The installer](../host-tooling/spec.md#the-installer)), and it
+  checks the setup URL from outside the host. Ubuntu's sudo runs
+  commands in its own pty (`use_pty`), so it answers the prompt under
+  real sudo, the paste-after-answer case included, and with standard
+  output piped or sent to a file, and Ctrl-S typed before it: the
+  question shows after Ctrl-Q within 7.1e2's bounded wait, and past
+  it the refusal shows after Ctrl-Q (7.1e1's review, S-1).
   R-REF-8, R-LCK-15, R-OTH-15, R-OTH-3 (the test's own scrubbing), R-OTH-21
   (the split of the builds). Tiers L, E.
 - [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a
@@ -805,8 +911,9 @@ CI pin tests updated.
   guide says what to do when the check fails (`sudo rm -f` the fresh
   copy, as the refusal says).
 
-That is twenty-four pull requests after the design: 5.1a to 5.1c, 5.2 to
-5.6, 6.1 and 6.2, 7.1a to 7.1e, 7.2 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
+That is twenty-seven pull requests after the design: 5.1a to 5.1c, 5.2
+to 5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d in three, 7.1e in two), 7.2 to
+7.6, 8.1 and 8.2, 9.1 and 10.1.
 
 ### Follow-ups this plan changes
 

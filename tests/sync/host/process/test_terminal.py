@@ -19,6 +19,7 @@ require("PARISHKIT_RUN_SYNC_PROCESS_TESTS")
 import contextlib  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
 import select  # noqa: E402
 import signal  # noqa: E402
 import sys  # noqa: E402
@@ -164,7 +165,9 @@ class Terminal:
             end = self.shown.find(b"\n", start) if start >= 0 else -1
             if end >= 0:
                 self.taken = end + 1
-                return json.loads(self.shown[start + len(b"RESULT ") : end])
+                fields = json.loads(self.shown[start + len(b"RESULT ") : end])
+                assert "harness" not in fields, fields["harness"]
+                return fields
             assert time.monotonic() < deadline, f"no result in {self.shown!r}"
             assert self._read(0.1), f"the tool ended without one: {self.shown!r}"
 
@@ -504,3 +507,397 @@ def test_a_call_killed_at_a_password_prompt_leaves_echo_on(terminal):
         "foreground": True,
     }
     assert tool.finish() == 128 + signal.SIGINT
+
+
+# An answer at the terminal (B-13, B-14; task 7.1d): the host's
+# ``answer``, through standard input's terminal opened again.
+ASK = """
+import fcntl, struct, termios
+from parishkit.sync.host import host
+
+
+def asked(limit=20):
+    # Ask through the real host; how it ended, as a result's fields.
+    try:
+        got = host.Host(sup).answer("the confirmation", "go on? ", limit)
+        return {"answer": got}
+    except supervise.Interrupted as error:
+        return {"interrupted": error.signum}
+    except (supervise.Unanswered, supervise.BadAnswer, NoTerminal) as error:
+        return {"refused": type(error).__name__, "said": str(error)}
+
+
+def ask(limit=20):
+    # Ask, and say how it ended.
+    say(**asked(limit))
+
+
+def left():
+    # The bytes a read of the terminal still finds.
+    fd = host.terminal_input("what is left")
+    try:
+        return len(os.read(fd, 4096))
+    except BlockingIOError:
+        return 0
+
+
+def queued(fd):
+    # The bytes the terminal holds, typed and not read (TIOCINQ).
+    return struct.unpack("i", fcntl.ioctl(fd, termios.TIOCINQ, bytes(4)))[0]
+
+
+def typed(fd, count):
+    # Wait until the terminal holds ``count`` typed bytes. The deadline
+    # guards against a stuck harness only (#2225): it is no assertion
+    # about latency, and passing it fails the test, saying so.
+    waited = time.monotonic() + 10
+    while queued(fd) < count:
+        if time.monotonic() >= waited:
+            say(
+                harness="the typed bytes were not queued within 10 s: "
+                "harness timing, not the tool"
+            )
+            sys.exit(98)
+        time.sleep(0.01)
+
+
+NoTerminal = supervise.NoTerminal
+"""
+END = "\nsys.exit(sup.exit_status())\n"
+TOOL_OPENS_ITS_TERMINAL_AGAIN = (
+    ASK
+    + """
+fd = host.terminal_input("the question")
+say(
+    terminal=os.isatty(fd),
+    same=os.fstat(fd).st_rdev == os.fstat(0).st_rdev,
+    own=fd > 2,
+    blocking=os.get_blocking(fd),
+    writes=fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDWR,
+    inheritable=os.get_inheritable(fd),
+    standard_input_blocking=os.get_blocking(0),
+    left=-1 if os.get_blocking(fd) else left(),
+)
+"""
+    + END
+)
+
+
+def test_standard_inputs_terminal_opens_again_without_blocking(terminal):
+    # /proc/self/fd/0 of a pty's slave: the same terminal, in an open
+    # file description of the tool's own, whose read never waits and
+    # which the question is written to; standard input itself stays as
+    # it was.
+    tool = terminal(TOOL_OPENS_ITS_TERMINAL_AGAIN)
+    assert tool.result() == {
+        "terminal": True,
+        "same": True,
+        "own": True,
+        "blocking": False,
+        "writes": True,
+        "inheritable": False,
+        "standard_input_blocking": True,
+        "left": 0,
+    }
+    assert tool.finish() == 0
+
+
+# What the shell the tool returns to would find: the bytes the terminal
+# still holds (TIOCINQ), then what a read of it gives.
+NOTHING_LEFT = "say(queued=queued(0), left=left())"
+
+
+@pytest.mark.parametrize(
+    ("typed", "result", "status", "queued"),
+    [
+        (b"yes\n", {"answer": "yes"}, 0, 4),
+        (b" \xc3\xa9t\xc3\xa9\n", {"answer": " été"}, 0, 6),
+        (b"\n", {"answer": ""}, 0, 1),
+        # A second line pasted with the answer must not stay queued.
+        (b"yes\nrm -rf /\n", {"answer": "yes"}, 0, 13),
+        # Ctrl-D is the end of input; Ctrl-C ends the wait at once.
+        (b"\x04", {"answer": None}, 0, 0),
+        # Ctrl-D ends one read: the line pasted after it (9 bytes; the
+        # terminal does not count Ctrl-D itself) must not stay queued.
+        (b"\x04rm -rf /\n", {"answer": None}, 0, 9),
+        (b"\x03", {"interrupted": signal.SIGINT}, 128 + signal.SIGINT, 0),
+    ],
+    ids=[
+        *("a-line", "utf-8", "an-empty-line", "a-line-then-another"),
+        *("ctrl-d", "ctrl-d-then-a-line", "ctrl-c"),
+    ],
+)
+def test_an_answer_is_read_at_the_terminal(terminal, typed, result, status, queued):
+    held = READ_ONCE_TYPED.format(typed=queued)
+    tool = terminal(ASK + held + "ask()\n" + NOTHING_LEFT + END)
+    tool.expect(b"go on? ")
+    tool.type(typed)
+    assert tool.result() == result
+    assert tool.result() == {"queued": 0, "left": 0}
+    assert tool.finish() == status
+
+
+# The question's write (task 7.1e1): to the terminal the answer comes
+# from, once, never waiting. Standard output is made a pipe for the
+# question, as under "| tee", and put back for the result.
+TOOL_ASKS_WITH_ITS_OUTPUT_PIPED = """
+reader, writer = os.pipe()
+kept = os.dup(1)
+os.dup2(writer, 1)
+found = asked()
+os.dup2(kept, 1)
+os.close(writer)
+say(piped=os.read(reader, 4096).decode(), **found)
+"""
+
+
+def test_the_question_goes_to_the_terminal_and_not_to_a_piped_standard_output(
+    terminal,
+):
+    tool = terminal(ASK + TOOL_ASKS_WITH_ITS_OUTPUT_PIPED + END)
+    tool.expect(b"go on? ")
+    tool.type(b"yes\n")
+    # The pipe's writers are closed, so its read ends: it held nothing.
+    assert tool.result() == {"piped": "", "answer": "yes"}
+    assert tool.finish() == 0
+
+
+NO_OUTPUT = (
+    "the confirmation could not be asked: the terminal takes no output now "
+    "(stopped with Ctrl-S, which Ctrl-Q undoes, or full), and the question is "
+    "written once and never waited for"
+)
+# Output stopped as Ctrl-S stops it (TCOOFF), then started again so
+# that the result can be said. The 2 s limit here and in the full
+# node is never waited out: it only ends a tool that wrongly counted
+# its question as shown, well inside the tier P job's step (#2225).
+TOOL_ASKS_WITH_ITS_OUTPUT_STOPPED = """
+termios.tcflow(0, termios.TCOOFF)
+found = asked(2)
+termios.tcflow(0, termios.TCOON)
+say(**found)
+"""
+
+
+def test_a_terminal_whose_output_is_stopped_refuses_the_question_at_once(terminal):
+    # The one write is refused (EAGAIN), not waited for: a question
+    # counted as shown would end Unanswered at its limit instead.
+    tool = terminal(ASK + TOOL_ASKS_WITH_ITS_OUTPUT_STOPPED + END)
+    assert tool.result() == {"refused": "NoTerminal", "said": NO_OUTPUT}
+    assert tool.finish() == 0 and b"go on?" not in tool.shown
+
+
+# Nobody reads the terminal until the tool has asked (it makes MARKER
+# then), so it fills: bounded, in case it never does. The last write
+# into a nearly full terminal may be a short one; the next is refused.
+TOOL_ASKS_WITH_ITS_TERMINAL_FULL = """
+fd = host.terminal_input("filling the terminal")
+filled, full = 0, False
+while not full and filled < 64 * 1024 * 1024:
+    try:
+        filled += os.write(fd, b"x" * 4096)
+    except BlockingIOError:
+        full = True
+os.close(fd)
+found = asked(2)
+with open(MARKER, "w"):
+    pass
+say(full=full, **found)
+"""
+
+
+def test_a_terminal_that_is_full_refuses_the_question_at_once(terminal, tmp_path):
+    marker = tmp_path / "asked"
+    setting = f"MARKER = {str(marker)!r}\n"
+    tool = terminal(ASK + setting + TOOL_ASKS_WITH_ITS_TERMINAL_FULL + END)
+    # The deadline guards against a stuck harness only (#2225): it is no
+    # assertion about latency, and passing it fails the test, saying so.
+    deadline = time.monotonic() + 20
+    while not marker.exists():
+        assert time.monotonic() < deadline, "the tool did not ask within 20 s"
+        time.sleep(0.01)
+    found = tool.result()
+    assert (found["full"], found["refused"]) == (True, "NoTerminal")
+    # A terminal with no room takes nothing; had it room for a part,
+    # the refusal would say how much it took. Which is the kernel's.
+    part = r"the terminal took only [0-6] of the question's 7 bytes \(its output"
+    assert found["said"] == NO_OUTPUT or re.search(part, found["said"])
+    assert tool.finish() == 0 and b"go on? " not in tool.shown
+
+
+def unanswered(found, limit):
+    """Check a tool's result is ``Unanswered`` at ``limit``, as said, and
+    that the time it says it spent is no less; it may be more on a busy
+    machine, so nothing bounds it from above."""
+    assert found["refused"] == "Unanswered"
+    said = re.fullmatch(
+        r"No answer to the confirmation came within its limit \((.*) s\); "
+        r"gave up after (\d+\.\d) s\.",
+        found["said"],
+    )
+    assert said and said[1] == limit and float(said[2]) >= float(limit)
+
+
+def test_no_answer_ends_at_the_limit_saying_what_the_limit_and_the_time(terminal):
+    tool = terminal(ASK + "ask(1)" + END)
+    tool.expect(b"go on? ")
+    unanswered(tool.result(), "1.0")
+    # The question's line was ended (CR LF, as a terminal writes it).
+    assert b"go on? \r\nRESULT " in tool.shown
+    assert tool.finish() == 0
+
+
+# The read is held back until the terminal has taken everything typed
+# (``typed``, in ASK: bounded, and failing the test at its deadline), so
+# the flush that follows the line finds what was typed after it.
+READ_ONCE_TYPED = """
+read_line = sup.syscalls.read_line
+
+
+def once_typed(fd):
+    # The real read, once everything typed is in the terminal.
+    typed(fd, {typed})
+    return read_line(fd)
+
+
+sup.syscalls.read_line = once_typed
+"""
+
+
+@pytest.mark.parametrize(
+    ("typed", "wrong"),
+    [
+        (b"y" * 256 + b"\nrm -rf /\n", "longer than 255 bytes"),
+        (b"y" * 3000 + b"\nreboot\n", "longer than 255 bytes"),
+        (b"y\xff\nreboot\n", "not UTF-8 text"),
+    ],
+    ids=["256-bytes", "3000-bytes", "not-utf-8"],
+)
+def test_a_bad_answer_is_refused_and_nothing_typed_is_left(terminal, typed, wrong):
+    # The whole line is read, and what was typed after it discarded: the
+    # shell the tool returns to finds nothing.
+    held = READ_ONCE_TYPED.format(typed=len(typed))
+    tool = terminal(ASK + held + "ask()\n" + NOTHING_LEFT + END)
+    tool.expect(b"go on? ")
+    tool.type(typed)
+    assert tool.result() == {
+        "refused": "BadAnswer",
+        "said": f"The answer to the confirmation was {wrong}.",
+    }
+    assert tool.result() == {"queued": 0, "left": 0}
+    assert tool.finish() == 0
+
+
+ASKS_ONCE_TYPED_AHEAD = """
+say(ready=True)
+early = host.terminal_input("the wait")
+typed(early, 2)
+os.close(early)
+ask()
+"""
+
+
+def test_what_was_typed_before_the_question_is_not_its_answer(terminal):
+    # The tool asks only once the terminal holds the line typed early.
+    tool = terminal(ASK + ASKS_ONCE_TYPED_AHEAD + END)
+    assert tool.result() == {"ready": True}
+    tool.type(b"y\n")
+    tool.expect(b"go on? ")
+    tool.type(b"no\n")
+    assert tool.result() == {"answer": "no"}
+    assert tool.finish() == 0
+
+
+TOOL_HAS_ITS_LINE_TAKEN = (
+    ASK
+    + """
+await_input = sup.syscalls.await_input
+
+
+def taken(fd, deadline):
+    # The real wait, after which another reader takes the line.
+    ready = await_input(fd, deadline)
+    if ready:
+        os.read(0, 4096)  # another reader of the terminal takes the line
+    return ready
+
+
+sup.syscalls.await_input = taken
+ask(2)
+"""
+    + END
+)
+
+
+def test_a_line_another_reader_took_leaves_the_wait_bounded(terminal):
+    tool = terminal(TOOL_HAS_ITS_LINE_TAKEN)
+    tool.expect(b"go on? ")
+    tool.type(b"yes\n")
+    unanswered(tool.result(), "2.0")
+    assert tool.finish() == 0
+
+
+OTHER = "the confirmation needs an answer at a terminal, and the tool's standard"
+BY_KEY = (
+    "modes = termios.tcgetattr(0)\nmodes[3] &= ~termios.ICANON\n"
+    "termios.tcsetattr(0, termios.TCSANOW, modes)"
+)
+
+
+@pytest.mark.parametrize(
+    ("before", "said"),
+    [
+        ("os.dup2(os.open('/dev/null', os.O_RDONLY), 0)", OTHER),
+        ("host.STANDARD_INPUT = os.ttyname(os.openpty()[1])", OTHER),
+        ("host.STANDARD_INPUT = '/proc/self/fd/none'", OTHER),
+        (BY_KEY, "the confirmation needs a terminal that gives its input a line at"),
+        # A terminal as standard input that is not the controlling one.
+        ("os.dup2(os.openpty()[1], 0)", "the confirmation needs the tool's own term"),
+    ],
+    ids=[
+        *("not-a-terminal", "another-terminal", "cannot-be-opened"),
+        *("a-key-at-a-time", "not-its-own-terminal"),
+    ],
+)
+def test_a_terminal_that_cannot_be_asked_refuses_before_the_prompt(
+    terminal, before, said
+):
+    # Standard input is not a terminal; what opens is another one, or
+    # nothing; or it gives its input a key at a time.
+    tool = terminal(ASK + before + "\nask(2)" + END)
+    found = tool.result()
+    assert found["refused"] == "NoTerminal" and found["said"].startswith(said)
+    assert tool.finish() == 0 and b"go on?" not in tool.shown
+
+
+def test_a_tool_in_the_background_refuses_an_answer_and_is_not_stopped(terminal):
+    tool = terminal(ASK + "ask(2)" + END, foreground=False)
+    assert tool.result() == {
+        "refused": "NoTerminal",
+        "said": "the confirmation needs the terminal; run it in the foreground",
+    }
+    # 99 would be a tool the terminal stopped (SIGTTIN, SIGTTOU).
+    assert tool.finish() == 0 and b"go on?" not in tool.shown
+
+
+def test_a_terminal_that_hung_up_reads_as_the_end_of_input():
+    # In this process, on a pty of its own: the tools' results come
+    # through their pty, so one whose other end closed could say nothing.
+    # Closing a pty's master hangs its slave up, which on Linux then
+    # reads 0 bytes; EIO, the other way a terminal that is gone reads,
+    # is tier L's to prove (test_fakehost.py).
+    master, slave = os.openpty()
+    try:
+        os.set_blocking(slave, False)
+        real = syscalls.Syscalls()
+        assert real.read_line(slave) is None  # nothing typed yet
+        os.write(master, b"yes\n")
+        assert select.select([slave], [], [], 10)[0]  # the terminal has it
+        assert real.read_line(slave) == b"yes\n"
+        os.close(master)
+        master = None
+        assert real.read_line(slave) == b""  # hung up: the end of input
+    finally:
+        os.close(slave)
+        if master is not None:
+            os.close(master)

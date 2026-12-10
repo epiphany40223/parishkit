@@ -19,10 +19,10 @@ redrawn, the outcome panel's heading taking focus (#519).{% endcomment %}
   <input type="hidden" name="command_id" value="{{ row.id }}">
   <input type="hidden" name="expected_version" value="{{ delivery.version }}">
   <input type="hidden" name="action" value="{{ row.action }}">
-  <label for="note-{{ row.choice }}">{{ prompt }}</label>
-  <textarea id="note-{{ row.choice }}" name="note" rows="2" maxlength="2000" required aria-describedby="help-{{ row.choice }}" data-missing-hint="{% translate 'Enter the note.' %}"></textarea>
+  <label class="label" for="note-{{ row.choice }}">{{ prompt }}</label>
+  <textarea class="textarea" id="note-{{ row.choice }}" name="note" rows="2" maxlength="2000" required aria-describedby="help-{{ row.choice }}" data-missing-hint="{% translate 'Enter the note.' %}"></textarea>
   <p id="help-{{ row.choice }}" class="help">{% translate "Saved in this email's history, never emailed. Keep it brief; do not include passwords, Family links, codes, or complete provider responses." %}</p>
-  {% if acknowledge %}<label><input type="checkbox" name="duplicate_acknowledged" value="yes" required data-acknowledgment data-missing-hint="{% translate 'Tick the box to accept the duplicate risk.' %}"> {% translate "It may already have arrived. I accept that the recipient could get a second copy." %}</label>{% endif %}
+  {% if acknowledge %}<label class="check"><input type="checkbox" name="duplicate_acknowledged" value="yes" required data-acknowledgment data-missing-hint="{% translate 'Tick the box to accept the duplicate risk.' %}"> {% translate "It may already have arrived. I accept that the recipient could get a second copy." %}</label>{% endif %}
   {% if acknowledge and paused %}<p class="help">{% translate "Campaign email is paused, so the new copy waits with the paused mail until mail is resumed." %}</p>{% endif %}
   {% if extra %}<p class="help">{{ extra }}</p>{% endif %}
   <div class="choice-submit">{% button type="submit" aria-describedby="complete-hint-"|add:row.choice %}{{ label }}{% endbutton %}<p class="help" id="complete-hint-{{ row.choice }}" data-complete-hint="reserve"></p></div>

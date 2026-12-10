@@ -69,6 +69,17 @@ refused as the primitives refuse it (``fs_lstat`` describes it as
 itself), and a path with a link at an earlier component raises
 ``NotImplementedError``: the tools never build such paths, and the fake
 does not model following them.
+
+Everything is on one filesystem, device 0, with ``ROOT_FREE`` bytes
+free, until a test mounts another (``mount``): a directory, and all
+that is or is later made below it, then has a device number of its own
+(``st_dev``) and its own free space, which a reboot keeps. Free space
+is a figure a test sets (None in ``space`` for a filesystem that
+reports no size, as a tmpfs mounted with none); no write uses any up.
+``fs_statvfs`` gives it with root's reserve in ``f_bfree`` alone and
+``f_bsize`` not the unit of the counts, so code that reads either gets
+a wrong answer in every test. A rename or link across filesystems is
+not refused (``EXDEV``).
 """
 
 import errno
@@ -99,6 +110,14 @@ KINDS = {
 # New content up to this many bytes comes back cut short at every
 # proper, non-empty prefix; longer content at a sample of them.
 CUT_LIMIT = 64
+
+# A filesystem's figures (``fs_statvfs``): the bytes free on the root's
+# until a test says otherwise, a block's size, how many of them the
+# preferred size of a read is, and the free blocks kept for root.
+ROOT_FREE = 100 * 1024**3
+BLOCK = 4096
+READ_BLOCKS = 16
+RESERVED = 25600
 
 # The most combinations one ``reboots`` call enumerates (see there).
 REBOOT_LIMIT = 50_000
@@ -145,6 +164,11 @@ class Node:
     # The bytes the disk holds for it (``st_blocks`` times 512): None for
     # its whole content, rounded up to 512; fewer for a sparse file.
     allocated: int | None = None
+    # The size a look gives (``st_size``) when a test sets one: a large
+    # file's, with no bytes of it made.
+    size: int | None = None
+    # The filesystem it is on (``st_dev``): its directory's, 0 the root's.
+    device: int = 0
 
     def meta(self):
         return (self.mode, self.uid, self.gid)
@@ -222,6 +246,8 @@ class FakeFilesystem(durable.Filesystem):
         self._next_fd = 3
         # Each lock file's locks: {node: {fd: exclusive}}.
         self.locks = {}
+        # Each filesystem's free space: {device: (blocks, a block's size)}.
+        self.space = {0: (ROOT_FREE // BLOCK, BLOCK)}
 
     # The primitives. Each is one operation.
 
@@ -429,14 +455,15 @@ class FakeFilesystem(durable.Filesystem):
 
     def _described(self, node):
         """A node as ``lstat`` and ``fstat`` describe it: its kind and
-        mode, inode, owner, link count, size and blocks (``allocated``;
-        device 0 for all)."""
+        mode, inode, device, owner, link count, size and blocks
+        (``allocated``)."""
         size = len(node.target if node.kind == "link" else node.content)
+        size = size if node.size is None else node.size
         mode = KINDS[node.kind] | node.mode
         links = self._link_count(node) if node.kind == "file" else 1
         allocated = size if node.allocated is None else node.allocated
         return os.stat_result(
-            (mode, node.inode, 0, links, node.uid, node.gid, size, 0, 0, 0),
+            (mode, node.inode, node.device, links, node.uid, node.gid, size, 0, 0, 0),
             {"st_blocks": -(-allocated // 512)},
         )
 
@@ -520,8 +547,8 @@ class FakeFilesystem(durable.Filesystem):
         open at ``at``, read-write, with its owner and mode. Reachable by
         no name, no reboot finds it until it is linked."""
         self._operation("fs_tmpfile_at", at, mode, uid, gid)
-        self._dir(at)
-        node = Node("file", mode, uid, gid, linkable=True)
+        device = self._dir(at).device
+        node = Node("file", mode, uid, gid, linkable=True, device=device)
         return self._open(node, "rdwr")
 
     def fs_create_at(self, at, name, mode, uid, gid):
@@ -565,6 +592,20 @@ class FakeFilesystem(durable.Filesystem):
         if node is None:
             raise error(errno.ENOENT, name)
         return self._described(node)
+
+    def fs_statvfs(self, fd):
+        """The figures of the filesystem an open descriptor is on: its
+        free space as ``mount`` set it, root's reserve in ``f_bfree``
+        alone, and ``f_bsize`` not the unit of the counts."""
+        self._operation("fs_statvfs", fd)
+        free, block = self.space[self._handle(fd)[0].device]
+        if free is None:
+            # A tmpfs with no size (a test sets ``space`` so): no counts.
+            return os.statvfs_result((block * READ_BLOCKS, block, *[0] * 7, 255))
+        return os.statvfs_result(
+            (block * READ_BLOCKS, block, 2 * (free + RESERVED), free + RESERVED)
+            + (free, 0, 0, 0, 0, 255)
+        )
 
     def fs_unlink_at(self, at, name):
         """Remove a name (not a directory's) from an open directory."""
@@ -695,6 +736,7 @@ class FakeFilesystem(durable.Filesystem):
             copy = Node(
                 node.kind, *meta, synced_meta=meta, target=node.target, inode=node.inode
             )
+            copy.device = node.device
             copies[node] = copy
             copy.content = copy.synced = chosen.get(node, node.synced)
             names = dict(node.disk)
@@ -705,6 +747,7 @@ class FakeFilesystem(durable.Filesystem):
             return copy
 
         rebooted.root = build(self.root)
+        rebooted.space = dict(self.space)
         return rebooted
 
     def _booted(self):
@@ -771,6 +814,7 @@ class FakeFilesystem(durable.Filesystem):
             gid = parent.gid
             mode |= SETGID if node.kind == "dir" else 0
         node.synced_meta = (mode, uid, gid)
+        node.device = parent.device
         parent.entries[name] = node
         parent.pending.append((f"create {name}", (("set", name, node),)))
         return node
@@ -834,23 +878,52 @@ class FakeFilesystem(durable.Filesystem):
         for part in absolute(path).parts[1:]:
             if part not in node.entries:
                 child = Node("dir", mode, uid, gid, synced_meta=(mode, uid, gid))
+                child.device = node.device
                 node.entries[part] = node.disk[part] = child
             node = node.entries[part]
         return node
+
+    def mount(self, path, free, block=BLOCK):
+        """Make the directory ``path`` (planted if it is not there) and
+        all below it (what the disk or an unflushed operation still
+        holds there too, as ``_nodes`` finds it) a filesystem of its
+        own, with ``free`` bytes free, a whole number of its blocks of
+        ``block`` bytes; return its device number. One mounted inside
+        it earlier becomes part of it, so a test mounts the outer one
+        first."""
+        assert free % block == 0, f"{free} bytes are not whole {block}-byte blocks"
+        device = max(self.space) + 1
+        self.space[device] = (free // block, block)
+        seen, below = set(), [self.plant_dir(path)]
+        while below:
+            node = below.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            node.device = device
+            below += [*node.entries.values(), *node.disk.values()]
+            for _, effects in node.pending:
+                below += [effect[2] for effect in effects if effect[0] == "set"]
+        return device
+
+    def _planted(self, path, node):
+        """Put ``node`` at ``path``, on the disk, on its directory's
+        filesystem."""
+        parent = self.plant_dir(path.parent)
+        node.device = parent.device
+        parent.entries[path.name] = parent.disk[path.name] = node
 
     def plant(self, path, content=b"", mode=0o600, uid=0, gid=0):
         """Put a file there, all on the disk."""
         path = PurePosixPath(path)
         node = Node("file", mode, uid, gid, content, content, (mode, uid, gid))
-        parent = self.plant_dir(path.parent)
-        parent.entries[path.name] = parent.disk[path.name] = node
+        self._planted(path, node)
 
     def plant_link(self, path, target):
         """Put a symbolic link there, on the disk."""
         path = PurePosixPath(path)
         node = Node("link", 0o777, synced_meta=(0o777, 0, 0), target=str(target))
-        parent = self.plant_dir(path.parent)
-        parent.entries[path.name] = parent.disk[path.name] = node
+        self._planted(path, node)
 
     def plant_fifo(self, path, mode=0o600, uid=0, gid=0, kind="fifo"):
         """Put a FIFO there, on the disk: something that is neither a file,
@@ -858,8 +931,7 @@ class FakeFilesystem(durable.Filesystem):
         of such a thing: a ``socket`` or a ``device``)."""
         path = PurePosixPath(path)
         node = Node(kind, mode, uid, gid, synced_meta=(mode, uid, gid))
-        parent = self.plant_dir(path.parent)
-        parent.entries[path.name] = parent.disk[path.name] = node
+        self._planted(path, node)
 
     def place(self, path, content=b"", mode=0o600, uid=0, gid=0):
         """Make a new file as another program would (a one-off, as the

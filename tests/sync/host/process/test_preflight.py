@@ -9,7 +9,9 @@ file read (B-17); and the real getent's statuses, 0 for an entry and 2
 for none, and its listings of every account and group, through the
 real host's ``run`` (R-REF-10, B-16); and the subordinate IDs, the
 stock files' and a range over 10001 in a file of the test's own
-(R-REF-14). systemctl needs a running systemd, which a container has
+(R-REF-14); and ``getent ahosts`` (task 7.1e1), for ``localhost`` and
+for a name the container, which has no network, cannot resolve.
+systemctl needs a running systemd, which a container has
 not: its answers are task 8.1's to prove. Nothing here changes the
 container but that file, in a scratch directory removed afterwards.
 """
@@ -18,6 +20,7 @@ from ..tiers import require
 
 require("PARISHKIT_RUN_SYNC_PROCESS_TESTS")
 
+import ipaddress  # noqa: E402
 import os  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -70,6 +73,52 @@ def test_the_real_getent_gives_0_for_an_entry_and_2_for_none(machine):
     assert ["root", "x", "0", ""] in preflight.listing(look, "group")
     preflight.account(look)
     assert reports == []
+
+
+def ahosts(look, name):
+    """The real ``getent ahosts NAME``: its status, and what it wrote."""
+    # Bounded as the installer's own lookup (60 s, then 10 s to stop):
+    # an answer comes at once from /etc/hosts or a resolver, and a
+    # resolver that hangs ends here, failing the node well inside the
+    # tier P job's step instead of holding it (#2225).
+    result = look(Call("resolving", (str(paths.GETENT), "ahosts", name), 60, 10))
+    assert not result.ended.timed_out and not result.ended.overflowed
+    return result.ended.status, result.output
+
+
+def test_the_real_getent_resolves_localhost_in_the_form_the_check_reads(machine):
+    supervisor, reports = machine
+    look = Host(supervisor).run
+    # /etc/hosts answers, with no resolver: status 0, and only what the
+    # check itself reads is held: one line or more, each an address
+    # and a kind of socket, a loopback address among them.
+    status, wrote = ahosts(look, "localhost")
+    lines = wrote.decode().splitlines()
+    assert status == 0 and wrote.endswith(b"\n") and lines
+    words = [line.split() for line in lines]
+    assert all(ipaddress.ip_address(found[0]) for found in words)
+    assert {found[1] for found in words} <= {"STREAM", "DGRAM", "RAW"}
+    assert {found[0] for found in words} & {"127.0.0.1", "::1"}
+    # The check takes it whole, whatever the name is: the rule that it
+    # be a public one is the installer's (tier L).
+    preflight.resolves(look, "localhost")
+    assert reports == []
+
+
+def test_the_real_getent_gives_2_for_a_name_it_cannot_resolve(machine):
+    """Status 2 and no output, with a network and without one: with
+    none (the local container, only lo) the resolver fails at once;
+    with one (CI's job) it answers that a name under ``.invalid`` does
+    not exist. Any other answer fails, saying which: nothing is
+    skipped."""
+    supervisor, reports = machine
+    look = Host(supervisor).run
+    name = "sync.parishkit.invalid"
+    assert ahosts(look, name) == (2, b"")
+    with pytest.raises(preflight.Refused) as refused:
+        preflight.resolves(look, name)
+    said = "sync.parishkit.invalid does not resolve from this host (getent ahosts"
+    assert str(refused.value).startswith(said) and reports == []
 
 
 def test_the_stock_subordinate_ids_are_read_and_are_clear_of_10001():

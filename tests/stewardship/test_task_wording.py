@@ -14,6 +14,7 @@ from parishkit.stewardship.jobs.task_wording import (
     refresh_summary,
     result_text,
 )
+from parishkit.stewardship.source.failure_notice import CountedAttempt
 from parishkit.stewardship.source.snapshots import manifest_changes
 from parishkit.stewardship.source.version_models import ENTITY_MODELS
 
@@ -105,6 +106,31 @@ def test_waiting_to_retry_says_so():
         refresh_task("retry_wait"), retry_text=RETRY_REASONS["retryable_failure"]
     )
     assert "Waiting to try again" in html and "Attempts so far: 1." in html
+
+
+@pytest.mark.parametrize(
+    ("state", "counted", "line"),
+    [
+        ("retry_wait", CountedAttempt(1, 5), "Attempts so far: 1 of 5."),
+        ("running", CountedAttempt(2, 5), "This is attempt 2 of 5."),
+        ("queued", CountedAttempt(2, 5), "This is attempt 2 of 5."),
+        # A refresh held before any read has used none of its allowance.
+        ("retry_wait", CountedAttempt(0, 5), "Attempts so far: 0 of 5."),
+        # Past the limit (holds never fail the final load): no "of m".
+        ("retry_wait", CountedAttempt(7), "Attempts so far: 7."),
+        ("running", CountedAttempt(1_234), "This is attempt 1,234."),
+    ],
+)
+def test_a_parishsoft_read_shows_its_counted_attempt(state, counted, line):
+    """A counted attempt (#2916) replaces the task row's raw claim count,
+    even 0, with "of m" while within the limit; the reason stays."""
+    html = render(
+        refresh_task(state, attempt=9),
+        retry_text=RETRY_REASONS["retryable_failure"],
+        counted=counted,
+    )
+    assert f"trying again automatically. {line}</p>" in html
+    assert "attempt 9" not in html and "so far: 9" not in html
 
 
 @pytest.mark.parametrize(

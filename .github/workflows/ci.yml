@@ -617,7 +617,10 @@ jobs:
           start=$SECONDS
           timeout --signal=INT --kill-after=30 "$LIMIT" python -m pytest tests/sync/browser --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --junitxml=test-results/sync-browser.xml || status=$?
           elapsed=$((SECONDS - start))
-          if [ "$status" -ne 0 ] && [ "$elapsed" -ge "$LIMIT" ]; then
+          # timeout's own statuses: 124 at the limit, 137 when the kill came
+          # (no --preserve-status). Not elapsed against LIMIT: $SECONDS is
+          # whole seconds, so a stop at the limit can read 659.
+          if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
             echo "::error::Sync browser tests stopped: limit ${LIMIT}s, elapsed ${elapsed}s (status $status)"
           fi
           exit "$status"

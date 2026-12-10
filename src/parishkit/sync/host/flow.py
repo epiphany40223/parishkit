@@ -168,6 +168,14 @@ class Run:
         except Exception as error:
             self.supervisor.report_failures.append((text, error))
 
+    def record(self, text):
+        """Write a message to the install log alone, kept as ``say``
+        keeps one the log fails to take."""
+        try:
+            self.out.record(text)
+        except Exception as error:
+            self.supervisor.report_failures.append((text, error))
+
     def plain_run(self, call):
         """Run a call unheld (a lookup), as the step in hand."""
         self.step = call.what

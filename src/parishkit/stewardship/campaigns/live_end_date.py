@@ -187,6 +187,30 @@ def end_intent(request_id):
     ).first()
 
 
+def end_change_author(request_id):
+    """Who made request ``request_id``, when it is a live end-date change.
+
+    The actor id of an Administrator's request bound to an ``edit_end``
+    intent, the requests ``cancel_end_edit`` cancels, else None. Change
+    status and its Cancel this change open such a change for any reader
+    with the configuration capability, not only for its author, so a stuck
+    change can be cancelled while its author is away (#2874). One query.
+    """
+    from parishkit.stewardship.accounts.request_models import (
+        ConfigurationChangeRequest,
+    )
+
+    return (
+        ConfigurationChangeRequest.objects.filter(
+            pk=request_id,
+            authority="admin",
+            campaignconfigurationintent__action="edit_end",
+        )
+        .values_list("actor_id", flat=True)
+        .first()
+    )
+
+
 def proposed_end(document, campaign_id):
     """The closing instant ``document`` gives campaign ``campaign_id``, or None."""
     from .configuration import campaign_values
@@ -345,10 +369,11 @@ STARTED_STATES = frozenset({"validating", "prepared", "yaml_activated"})
 def cancel_offer(status):
     """Whether Change status offers Cancel this change for ``status`` (#2808).
 
-    ``status`` is the reader's own ``RequestStatus`` (Change status shows
-    no other). Returns ``("offer", None)`` for a started live end-date
-    change that has not applied, whose candidate is prepared and which no
-    abort journal names yet: the cases ``cancel_end_edit`` journals.
+    ``status`` is the ``RequestStatus`` Change status shows: the reader's
+    own, or another Administrator's live end-date change (#2874). Returns
+    ``("offer", None)`` for a started live end-date change that has not
+    applied, whose candidate is prepared and which no abort journal names
+    yet: the cases ``cancel_end_edit`` journals.
     Returns ``("recorded", reason)`` once an Administrator's cancellation
     is journaled and the installer has not yet restored the previous
     settings, and ``(None, None)`` otherwise, including while the installer
@@ -412,9 +437,13 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id):
     ``CampaignConfigurationAbort`` with ``reason`` (checked by
     ``cancel_reason``) for actor ``actor_id``, and the page's
     ``campaign_end_date_cancelled`` audit event (subject: the request).
+    ``actor_id`` is the cancelling Administrator, who need not be the
+    request's author (#2874): both records name the canceller, and the
+    request, their subject, keeps its own author.
     ``created``
-    is false for a repeat of the same cancellation, which changes nothing;
-    ``status`` is the request's ``RequestStatus`` afterwards. The
+    is false for a repeat of the same cancellation (the same reason from the
+    same Administrator), which changes nothing; ``status`` is the request's
+    ``RequestStatus`` afterwards. The
     configuration installer then restores the previous
     YAML and records the request as failed, before any other request;
     nothing else is undone.
@@ -422,9 +451,9 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id):
     The journal's own trigger refuses a change that applied, has not
     started (``staged``; the page refuses one before calling this) or whose
     base is no longer applied; so does this, more plainly, as
-    ``StaleRecordError``, also for a change already journaled
-    with another reason. A change still ``validating`` whose candidate was
-    never prepared is ``Unprepared``: it has written nothing to undo, and
+    ``StaleRecordError``, also for a change already journaled with another
+    reason or by another actor. A change still ``validating`` whose
+    candidate was never prepared is ``Unprepared``: it has written nothing to undo, and
     only fixing what stops the installer moves it. Only a request with a
     bound live end-date change is found; any other is ``NoEndChange``.
     """
@@ -469,13 +498,18 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id):
             raise NoEndChange("No live end-date change has this id.")
         status = _status(request)
         abort = CampaignConfigurationAbort.objects.filter(intent=intent).first()
-        if abort is not None and abort.reason == reason:
+        # Only the same Administrator's repeat is the same cancellation: a
+        # second Administrator who happens to give the same reason would
+        # otherwise be told it was recorded with nothing naming them, so
+        # theirs falls through to "already being cancelled" below (#2874).
+        if abort is not None and abort.reason == reason and abort.actor_id == actor_id:
             return None
         if status.state in {"staged", "applied", "failed", "cancelled"}:
             raise StaleRecordError("This change can no longer be cancelled here.")
         if abort is not None:
             # Journaled already (by another cancellation or the installer's
-            # own refusal) with another reason, and not yet restored: the
+            # own refusal) with another reason or by another actor, and not
+            # yet restored: the
             # journal is immutable, so say so rather than let journal_abort's
             # invariant surface as an internal error.
             raise StaleRecordError(

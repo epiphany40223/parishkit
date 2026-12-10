@@ -101,17 +101,21 @@ KICKERS = """() => [...document.querySelectorAll('.review-work-kicker')].map(el 
   const style = getComputedStyle(el);
   return [el.innerText, style.textTransform, style.letterSpacing];
 })"""
+# The separator between the halves, read the same way.
+SEPARATORS = KICKERS.replace(".review-work-kicker", ".review-work-or")
 
 
 def test_review_work_halves_are_labelled_in_sentence_case(page, component_origin):
-    """Review work's One at a time and In bulk labels are sentence case, with
-    no uppercase or extra letter-spacing (the Administrator, 2026-12-09)."""
+    """Review work's One at a time and In bulk labels, and the "or" between
+    them, are sentence case, with no uppercase or extra letter-spacing (the
+    Administrator, 2026-12-09)."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(component_origin + REVIEW_HOME_PATH)
     assert page.evaluate(KICKERS) == [
         ["One at a time", "none", "normal"],
         ["In bulk", "none", "normal"],
     ]
+    assert page.evaluate(SEPARATORS) == [["or", "none", "normal"]]
 
 
 # Home in other states: the warning count line, a Review work split, and a

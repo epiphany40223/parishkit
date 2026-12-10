@@ -461,7 +461,7 @@ def test_a_remark_s_own_form_holds_its_own_key():
     """A row that may make its Entered by hand mark again (``remark``) keeps
     that icon's own request key, which its Entered by hand form holds."""
     remark = worklist.Remark(
-        "entered_box", "Correct {name}", "Correct {name}?", "corrected.", ""
+        "entered_box", "Correct {name}", "Correct {name}?", "corrected.", "", "ID"
     )
     shown = [
         dict(

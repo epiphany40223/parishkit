@@ -148,13 +148,18 @@ def test_create_opens_a_confirmation_that_repeats_nothing(page, component_origin
 
 def test_a_field_error_stays_on_the_form(page, component_origin):
     """A Review refused for the form's values marks the field and shows the
-    summary on the page; the dialog stays shut."""
+    summary on the page, after the page header as the page's own drawn
+    summary stands (the converted base, #2776); the dialog stays shut."""
     answer_reviews(page, component_origin, REFUSED, 400, address=PAGE)
     page.goto(component_origin + PAGE)
     failures = watch(page)
     fill(page)
     page.get_by_role("button", name="Create the campaign").click()
     visible(page.locator("[data-error-summary]"))
+    assert page.evaluate(
+        "document.querySelector('[data-error-summary]').previousElementSibling"
+        ".matches('.page-header')"
+    )
     has_attribute(page.get_by_label("Campaign name"), "aria-invalid", "true")
     assert not page.locator("dialog[data-review-dialog]").is_visible()
     assert page.evaluate(MARKED) == "kept"

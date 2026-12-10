@@ -620,7 +620,7 @@ def test_mail_merge_always_lists_by_postal_mail_only(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = search(browser, route, sent)
         assert response.status_code == 200 and b"Matching Families: 1." in body
-        assert b"<td>1 Example Street<br>" in body
+        assert b'<td class="nowrap">1 Example Street<br>' in body
         assert b'<option value="mail" selected>' in body
         # The export form carries the page's own reach; the service applies
         # "mail" when it binds the selection.

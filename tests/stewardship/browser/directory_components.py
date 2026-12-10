@@ -259,7 +259,7 @@ def components(context, admin):
         }
     )
     pages.update(preset_pages(values | code_list, invited))
-    return {
+    result = {
         path: (
             "text/html",
             render_to_string(
@@ -270,6 +270,16 @@ def components(context, admin):
         )
         for path, data in pages.items()
     }
+    # The refusal page, on the converted base too (#2760); its other
+    # refusals differ only in their words.
+    result["/directory-error-400"] = (
+        "text/html",
+        render_to_string(
+            "stewardship/directory-error.html",
+            context | {"admin_chrome": admin, "status": 400},
+        ),
+    )
+    return result
 
 
 # The directory as a site in Testing mode shows it (#2324): the started

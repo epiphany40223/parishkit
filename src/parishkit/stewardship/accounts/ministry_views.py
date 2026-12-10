@@ -65,8 +65,7 @@ from .admin_editing import (
 )
 from .authentication import runtime
 from .campaign_create_views import created_campaign_refresh
-from .configuration_request_reads import receipt as configuration_receipt
-from .configuration_requests import request_status
+from .configuration_request_reads import change_receipt, readable_status
 from .limiting import LimiterUnavailable
 from .ministry_leaders import (
     LEADER_SORTING,
@@ -450,15 +449,25 @@ def ministry_leaders_status(request):
 
 @require_safe
 def configuration_request(request, request_id):
-    """Passive status reads show Applied only for a committed activation receipt."""
+    """Passive status reads show Applied only for a committed activation receipt.
+
+    The reader's own change, or another Administrator's live end-date
+    change (#2874), which names who made it so a stuck one can be
+    cancelled while its author is away; any other change of another
+    actor is not found.
+    """
     try:
         service = runtime()
         principal = admin_principal(request, service, passive=True)
         with transaction.atomic():
-            receipt = configuration_receipt(request, service, request_id, principal)
+            receipt, author_id = change_receipt(request, service, request_id, principal)
             # Place the status under the page the change came from, when this
-            # sign-in remembers it, as the last step of the edit flow (#196).
-            origin = admin_navigation.change_origin(request, request_id)
+            # sign-in remembers it, as the last step of the edit flow (#196);
+            # another Administrator's change under System logs, which links
+            # to it (#2874).
+            origin = admin_navigation.change_origin(
+                request, request_id, others=author_id is not None
+            )
             arguments, labels = dict(origin[1]) if origin else {}, {}
             if origin:
                 # Name the integration a key or settings change came from.
@@ -481,6 +490,8 @@ def configuration_request(request, request_id):
                 "stewardship/configuration-request.html",
                 {
                     "receipt": receipt,
+                    # Who made another Administrator's change (#2874).
+                    "author": _author(author_id),
                     "cancel": cancel,
                     "cancel_reason": cancel_reason,
                     "cancel_limit": live_end_date.REASON_LIMIT,
@@ -501,6 +512,19 @@ def configuration_request(request, request_id):
         LookupError,
     ) as error:
         return error_response(error)
+
+
+def _author(author_id):
+    """The ``Actor`` who made another Administrator's change, else None.
+
+    None for the reader's own change (``author_id`` None). An account the
+    portal no longer has is named with the shared "former" wording.
+    """
+    if author_id is None:
+        return None
+    from .actor_names import actor_names, actor_of
+
+    return actor_of(actor_names([author_id]), author_id)
 
 
 # The dialog's reason field, which a refused reason is marked at (#2808).
@@ -524,16 +548,20 @@ def configuration_request_cancel(request, request_id):
     the form's own ``action`` address from the page script.
 
     Admits the current Administrator as any Admin post does (recording
-    activity), finds only the reader's own change, as Change status does,
-    and runs the shared cancellation
+    activity), finds the change as Change status does (the reader's own,
+    or another Administrator's live end-date change, #2874), and runs the
+    shared cancellation
     (``live_end_date.cancel_end_edit``, which the retired ``config request
     cancel`` command shared, #2780): its checks, abort journal and
-    ``campaign_end_date_cancelled`` event. A recorded cancellation, or a
-    repeat of it, redirects to Change status, which the dialog redraws its
-    status region from. Each refusal is said in plain words: a reason that
-    is blank or too long at the dialog's field, a change not started yet
-    (which the page never offers) or one the cancellation no longer allows
-    as a stale page (409), one whose candidate was never
+    ``campaign_end_date_cancelled`` event, both attributed to the reader;
+    the event's subject, the request, keeps its author. A recorded
+    cancellation, or the same Administrator's repeat of it, redirects to
+    Change status, which the dialog redraws its status region from. Each
+    refusal is said in plain words: a reason that is blank or too long at
+    the dialog's field, a change not started yet (which the page never
+    offers) or one the cancellation no longer allows (including one another
+    Administrator already cancelled, whatever the reason) as a stale page
+    (409), one whose candidate was never
     prepared with the installer's explanation (400), and one that is not a
     live end-date change as not available (409).
     """
@@ -551,11 +579,13 @@ def configuration_request_cancel(request, request_id):
             reason = live_end_date.cancel_reason(request.POST["reason"])
         except ValueError:
             return _cancel_reason_refused()
-        # Only the reader's own change: another's, or an unknown one, is
-        # not found, as Change status answers it. A change not started yet
-        # is offered no Cancel (the installer applies or refuses it within
-        # seconds), so a post naming one comes from a stale page.
-        status = request_status(request_id=request_id, actor_id=actor.identity)
+        # The change Change status shows: the reader's own, or another
+        # Administrator's live end-date change, whose author may be away
+        # (#2874); any other, or an unknown one, is not found, as Change
+        # status answers it. A change not started yet is offered no Cancel
+        # (the installer applies or refuses it within seconds), so a post
+        # naming one comes from a stale page.
+        status, _author_id = readable_status(request_id, actor.identity)
         if status.state == "staged":
             raise StaleRecordError("The change has not started.")
         live_end_date.cancel_end_edit(

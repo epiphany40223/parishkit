@@ -191,6 +191,97 @@ def test_a_dangling_reference_logs_its_record_kind_and_id(caplog):
             emit(Event.SOURCE_PROVIDER_FAILED, source_shift=value)
 
 
+def test_a_shifted_collection_reread_is_logged_as_its_check_and_count(caplog):
+    """#2910: which check failed on which collection, and re-read n of m."""
+    task = uuid4()
+    with caplog.at_level(logging.DEBUG):
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            task_id=task,
+            source_reread=("total_changed", "members", 2, 3),
+        )
+        # A check the reader did not know is left out, never guessed.
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            source_reread=(None, "pledges", 1, 1),
+        )
+    first, second = (
+        json.loads(SafeJsonFormatter().format(record)) for record in caplog.records[-2:]
+    )
+    assert first["level"] == "WARNING"
+    assert first["message"] == "source_provider_failed"
+    assert first["extra"]["task_id"] == str(task)
+    assert first["extra"]["source_reread"] == {
+        "failure": "shifted_scan",
+        "check": "total_changed",
+        "collection": "members",
+        "reread": 2,
+        "of": 3,
+    }
+    assert second["extra"]["source_reread"] == {
+        "failure": "shifted_scan",
+        "collection": "pledges",
+        "reread": 1,
+        "of": 1,
+    }
+    for event, value in (
+        (Event.TASK_STARTED, ("total_changed", "members", 1, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", "PRIVATE-NAME", 1, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("PRIVATE-TEXT", "members", 1, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, (["total_changed"], "members", 1, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", ["members"], 1, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", None, 1, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("members", 1, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", "members", 0, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", "members", 4, 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", "members", "1", 3)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", "members", 1, 11)),
+        (Event.SOURCE_PROVIDER_FAILED, ["total_changed", "members", 1, 3]),
+    ):
+        with pytest.raises(ValueError):
+            emit(event, source_reread=value)
+
+
+def test_a_reread_stop_is_logged_as_its_check_reason_and_count(caplog):
+    """#2910: a shifted collection not read again says why; a time stop, how long."""
+    task = uuid4()
+    with caplog.at_level(logging.DEBUG):
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            task_id=task,
+            source_reread_stop=("count_mismatch", "members", "time", 1),
+            limit_seconds=900,
+            elapsed_seconds=897,
+        )
+    payload = json.loads(SafeJsonFormatter().format(caplog.records[-1]))
+    assert payload["level"] == "WARNING"
+    assert payload["extra"]["source_reread_stop"] == {
+        "failure": "shifted_scan",
+        "check": "count_mismatch",
+        "collection": "members",
+        "stopped": "time",
+        "rereads": 1,
+    }
+    assert payload["extra"]["limit_seconds"] == 900
+    assert payload["extra"]["elapsed_seconds"] == 897
+    for event, value in (
+        (Event.TASK_STARTED, ("count_mismatch", "members", "time", 1)),
+        (Event.SOURCE_PROVIDER_FAILED, ("count_mismatch", "PRIVATE-NAME", "time", 1)),
+        (Event.SOURCE_PROVIDER_FAILED, ("PRIVATE-TEXT", "members", "time", 1)),
+        (Event.SOURCE_PROVIDER_FAILED, ("count_mismatch", "members", "PRIVATE", 1)),
+        (Event.SOURCE_PROVIDER_FAILED, ("members", "time", 1)),
+        (Event.SOURCE_PROVIDER_FAILED, ("count_mismatch", "members", "time", -1)),
+        (Event.SOURCE_PROVIDER_FAILED, ("count_mismatch", "members", "time", 11)),
+        (Event.SOURCE_PROVIDER_FAILED, ("count_mismatch", "members", "time", "1")),
+        (Event.SOURCE_PROVIDER_FAILED, ["count_mismatch", "members", "time", 1]),
+    ):
+        with pytest.raises(ValueError):
+            emit(event, source_reread_stop=value)
+
+
 def test_other_organization_counts_are_logged_only_as_named_counts(caplog):
     """#1554: a key reaching several organizations logs counts, nothing else."""
     counts = {

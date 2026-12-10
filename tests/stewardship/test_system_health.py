@@ -3312,6 +3312,7 @@ def test_the_source_panel_names_giving_left_out_for_an_unlisted_family():
     }
     one = {
         "total": 1,
+        "limit": 20,
         "pledge": {"count": 0, "records": []},
         "contribution": {"count": 1, "records": [gift]},
     }
@@ -3336,8 +3337,10 @@ def test_the_source_panel_names_giving_left_out_for_an_unlisted_family():
     }
     many = {
         "total": 1236,
+        # Not 20: the notice must say the limit it is given.
+        "limit": 7,
         "pledge": {"count": 2, "records": [pledge, pledge | {"family": None}]},
-        "contribution": {"count": 1234, "records": [gift] * 20},
+        "contribution": {"count": 1234, "records": [gift] * 7},
     }
     drawn = whole({"health": health(), "unlisted_giving": many})
     assert "no longer in ParishSoft's lists (1,236): not attached" in drawn
@@ -3346,7 +3349,7 @@ def test_the_source_panel_names_giving_left_out_for_an_unlisted_family():
         "Member DUID 34"
     ) in drawn
     assert "starting January 1, 2027, naming Member DUID 34" in drawn
-    assert "Only the first 20 of each kind are listed." in drawn
+    assert "Only the first 7 of each kind are listed." in drawn
     assert "data-parishsoft-unlisted-giving" not in whole({"health": health()})
 
 

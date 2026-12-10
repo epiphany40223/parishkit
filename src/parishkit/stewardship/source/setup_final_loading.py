@@ -21,7 +21,12 @@ from .credentials import SourceCredential
 from .cursors import refresh_cursor
 from .errors import SourceCredentialChanged, SourceScopeChanged, local_read_admission
 from .leases import reserve_source_request, verify_source
-from .loading import load_full_source, log_organizations, log_unlisted_giving
+from .loading import (
+    load_full_source,
+    log_organizations,
+    log_unlisted_giving,
+    shift_reread_reporter,
+)
 from .setup_final_tasks import require_final_task
 from .snapshots import begin_snapshot, finish_snapshot, stage_entities
 from .transport import runtime_base_url, runtime_profile, source_timeout_recorder
@@ -107,6 +112,8 @@ def load_final_setup_source(execution, claim, *, store, credential_path):
             ),
             organization_id=scope.organization_id,
             session=session,
+            # A collection that shifted is read again in place (#2910).
+            on_shift_reread=shift_reread_reporter(execution.claim.run_id),
         )
         execution.progress(0, 0, phase=TaskPhase.FETCHING)
         connections.close_all()

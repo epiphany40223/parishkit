@@ -2197,7 +2197,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | Page | Name | Reached from | Roles | Current names | Current URL | New URL | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home, with no data line (#2757). For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
-| `configuration_request` | Change status | Settings page the change came from (else Home) | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) |  |
+| `configuration_request` | Change status | Settings page the change came from, when this sign-in confirmed it (else Home); another Administrator's live end-date change: System logs | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) | Also opens another Administrator's live end-date change, from System logs, and its "Return to" is then System logs ([#2874](https://github.com/epiphany40223/parishkit/issues/2874); [cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). The reader's own change opened from System logs still returns to its settings page, else Home. |
 | `configuration_request_cancel` | Change status | Change status | Administrator | (new, #2808) | `/admin/changes/<request>/cancellation/` (POST only) | (same) | The Cancel this change dialog posts here ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
 | `campaign_create` | Create the campaign | Home | Administrator | (new, #142) | `/admin/campaign/first/` | (same) | Offered on Home only while the deployment has never had a campaign; refused once one exists. Not linked from a change's status page. |
@@ -2385,7 +2385,9 @@ from. A configuration change's status page sits under the settings page the
 change was confirmed on: confirming remembers that page in the signed-in
 session (never in the URL), and the status page shows its trail and a "Return
 to" link to it. Without that memory, as in another sign-in, the page stands
-under Home. A key change's status and Finish switching are on the settings
+under Home. Another Administrator's live end-date change, which this sign-in
+never confirmed and only System logs links to, stands under System logs
+([#2874](https://github.com/epiphany40223/parishkit/issues/2874)). A key change's status and Finish switching are on the settings
 page of the integration the key belongs to (#1568). Some pages are named in
 trails but never linked, and "Return to" skips them: those that only answer a
 POST (the Import Ministry leaders review); and Finish
@@ -4526,15 +4528,23 @@ abort journal. It is offered only while all of these hold:
   its new settings prepared, prepared, or switched in the configuration file
   but not yet in the database;
 - no cancellation is recorded for it yet; and
-- the reader is the Administrator who made it (Change status shows only a
-  reader's own changes) and still holds the configuration capability.
+- the reader holds the configuration capability.
 
-So Cancel this change acts only on the reader's own started change: another
-Administrator's stuck change is cancelled from that Administrator's own
-session (`pk-admin post` included). The retired `config request cancel`
-command could also cancel another Administrator's change; restoring that on
-this page is
-[#2874](https://github.com/epiphany40223/parishkit/issues/2874).
+The reader need not be the Administrator who made the change
+([#2874](https://github.com/epiphany40223/parishkit/issues/2874)), so a
+stuck change can be cancelled while its maker is away or their account is
+disabled, as the retired `config request cancel` command could. Change
+status shows a reader their own changes, and also any Administrator's live
+end-date change, whatever its state; any other change of another
+Administrator is not found, as before. For another Administrator's change
+the page says "this change" where it would say "your change" ("Applying
+this change…", "Applied: the change is saved"), and a **Made by** line
+under the Request line names who made it, by name, linked to their
+Timeline as every actor is. The line is drawn with the page, so nothing
+moves. [System logs](#logs) opens such a change: the
+`campaign_end_date_requested` and `campaign_end_date_cancelled` entries
+link to the change's Change status ("Open this change"), for a reader who
+holds the configuration capability.
 
 A change that has not started is applied or refused within seconds, so it
 shows no Cancel, and a post naming one is refused as a stale page. Neither
@@ -4569,9 +4579,16 @@ installer moves it, as the installer's log says.
   ran too until #2780, with its checks and lock order. In one durable
   transaction it records the immutable abort journal with the reason and
   the page's `campaign_end_date_cancelled` audit event (subject: the
-  request). An automation session posts the same form
-  (`pk-admin post`, with `--yes`, as its dialog asks first). Repeating the
-  same reason records nothing new. The configuration installer then restores the previous
+  request). Both name the Administrator who cancelled as their actor; the
+  request, their subject, keeps the Administrator who made it, as does
+  its `campaign_end_date_requested` event, so filtering System logs by the
+  same subject shows who made the change and who cancelled it. An
+  automation session posts the same form
+  (`pk-admin post`, with `--yes`, as its dialog asks first). The same
+  Administrator repeating the same reason records nothing new. Another
+  Administrator's cancellation of a change already being cancelled is
+  refused as a stale page, whatever its reason, so no one is told a
+  cancellation was recorded that does not name them. The configuration installer then restores the previous
   settings and records the request as failed, before any other request.
 - **Refusals.** A refusal is said in the dialog under its buttons, in
   plain words, and nothing changes. A blank or too long reason is marked at
@@ -7664,8 +7681,10 @@ Ministry leader emails, which belong to no campaign.
 **Why email waits.** Above the updated region, the
 [sending limit note](#sending-limit-note) is drawn by Sent mail's own
 template, once per page load, so it never appears or vanishes under the
-pointer. The one link above the heading (as the
-[page help convention](../ui-conventions/spec.md#page-help) allows) leads
+pointer. The one link on the heading's data line, under the heading (it
+stood above the heading before the page converted,
+[#2766](https://github.com/epiphany40223/parishkit/issues/2766); as the
+[page help convention](../ui-conventions/spec.md#page-help) allows), leads
 to System health's [Why sends are waiting](#why-sends-are-waiting) panel,
 a section the menu does not reach; Sent mail, Family email history and
 Pause and resume mail are in the menu, so the page does not repeat them
@@ -8497,13 +8516,13 @@ a phone, without sideways scrolling) holds:
   - **Still sending**: queued, waiting to retry or being handed to the mail
     service (`pending`, `retry_wait`, `submitting`).
 
-At the end of the page heading's line, a two-choice **Production /
-Testing** control picks the mode of the emails listed; on a phone it takes
-its own line under the heading. It does not share the filter bar's row,
-where beside the five filters and Apply it would not fit one row at 1280
-pixels, and on the heading's line it takes no line of its own, so the first
-rows start on a laptop screen
-([#227](https://github.com/epiphany40223/parishkit/issues/227)). In the
+At the head of the filter panel, above the filter bar, a two-choice
+**Production / Testing** control picks the mode of the emails listed. It
+does not share the filter bar's row, where beside the five filters and
+Apply it would not fit one row at 1280 pixels
+([#227](https://github.com/epiphany40223/parishkit/issues/227)); it stood
+at the end of the heading's line before the page converted
+([#2770](https://github.com/epiphany40223/parishkit/issues/2770)). In the
 page's reading order it follows the heading and its About panel. It
 defaults to the system's current operating mode: Testing on a system in
 Testing mode (before Production is activated), Production on a Production
@@ -8606,8 +8625,10 @@ household; the mark makes that visible. It links to Refused addresses
 filtered to that Family's DUID. The counts come from one grouped query for
 the shown page (each refusal's outbox event names its email; the web login
 reads both columns, never the event's evidence). The page's one link
-above the heading, Review refused addresses, leads to a page the menu does
-not offer, so it sits there as the
+on the heading's data line, Review refused addresses (above the heading
+before the page converted,
+[#2770](https://github.com/epiphany40223/parishkit/issues/2770)), leads to
+a page the menu does not offer, so it sits there as the
 [page help convention](../ui-conventions/spec.md#page-help) allows; the
 Mail queue and Family email history are in the menu, so the page does not
 repeat them ([navigation rule 11](../ui-conventions/spec.md#navigation-rules),
@@ -8909,8 +8930,10 @@ form and the evidence list below it: a recorded exception to
 ##### Outcome panel
 
 The panel is one region at the top of the page. Its heading names the
-outcome, and takes focus after an answer is applied in place. Which panel
-shows follows from the email's state and its unresolved
+outcome, with that state's icon and colour
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status),
+[#2770](https://github.com/epiphany40223/parishkit/issues/2770)), and
+takes focus after an answer is applied in place. Which panel shows follows from the email's state and its unresolved
 [refused addresses](#refused-addresses) (`delivery_reads.email_outcome`):
 
 - **Delivered** (`delivered`): "Delivered on" its time (browser-local, the
@@ -9147,9 +9170,9 @@ it. A link above the list leads back to Sent mail. The two pages stay
 separate: a refusal is per address and outlives the email that recorded
 it, so it is not a row or a state of Sent mail.
 
-A refusal's own page names the address, the Family and its Family DUID,
-and, for a reported bounce, "Reported as bounced by an Administrator" with
-its browser-local time and the Administrator's note; it
+A refusal's own page names the address, the Family and its Family DUID
+on its heading's data line, and, for a reported bounce, "Reported as
+bounced by an Administrator" with its browser-local time and the Administrator's note; it
 links that Family's refused addresses and the recording email, and offers
 the verified clearance: a required note saying how the mailbox was
 verified and a required confirmation, available only with current
@@ -10231,7 +10254,21 @@ and the refresh continues; the page then says only how many were checked, as
 it does when a snapshot's changes name a collection it does not know. A run that is still pending
 or running after a restart explains why, from its newest restart event: an unexpected stop (for example a
 server restart, recorded as an expired lease) or a temporary problem (a
-retryable failure), with the attempt number. A finished run shows no such
+retryable failure), with the attempt number: "Attempts so far: n." while
+it waits to retry, "This is attempt n." once it runs again. For a
+ParishSoft read (a refresh or Finishing setup's final load), n is the
+attempt its retry allowance counts, and while n is within the automatic
+attempts the read gets (m), the line says "n of m" instead
+([#2916](https://github.com/epiphany40223/parishkit/issues/2916)). A
+refresh's allowance counts only claims that reached ParishSoft, not claims
+held before any read, so n can be lower than the task's own attempt count:
+after a retryable failure, n comes from that failure's log entry, as for
+the changed-data notice below; after a hold, it is how many of the run's
+claims had reached ParishSoft by then (0 when none had); after a lost
+worker, it is the count recovery uses for the claim it lost. Finishing
+setup's final load counts every claim, held ones included, in its failures
+and its recovery alike, so its n is the task's own attempt count. Every
+other task type shows the task's own attempt count, with no "of m". A finished run shows no such
 notice; its history table still lists every attempt. Other background tasks get the
 same retry explanation and a phase in words.
 A run waiting to retry, or failed for good, because ParishSoft's data
@@ -13849,13 +13886,19 @@ Only Admins access the combined log screen. It supports:
   and the same campaign (a calendar, "Show audit records for the same
   campaign"), both audit records only, and, for task entries and views of
   one task's page, the task (an arrow out of a box, "Open this task"), a
-  link to the background task page. Each icon's accessible name is its
+  link to the background task page. A live end-date change's entries
+  (`campaign_end_date_requested`, `campaign_end_date_cancelled`) instead
+  show, in that same slot, the change (the same arrow, "Open this
+  change"), a link to its Change status, for a reader who holds the
+  configuration capability
+  ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)).
+  Each icon's accessible name is its
   tooltip. An entry shows only the icons that have something to link to
   (Administrator decision, 2026-10-11): related entries only when the
   related view, which lists the default kinds of entry (every level but
   DEBUG, and audit records), would list another entry with the same
-  correlation; the actor, subject, campaign and task icons only when the
-  entry has one. An absent icon leaves its slot empty. Only the page reads
+  correlation; the actor, subject, campaign, task and change icons only
+  when the entry has one. An absent icon leaves its slot empty. Only the page reads
   this, for its own entries, in one statement that takes at most two
   entries per correlation from each log through its correlation index; the
   download skips it. Each filter travels in a POST body

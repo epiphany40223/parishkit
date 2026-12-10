@@ -1,4 +1,4 @@
-"""The installer's checks of the host itself (tier L, task 7.1c).
+"""The installer's checks of the host itself (tier L, tasks 7.1c, 7.1d).
 
 ``preflight`` through the installer's run against the fake host, every
 refusal through the "nothing was changed" harness (``refused``,
@@ -6,8 +6,10 @@ test_installer_state.py, R-REF-12): the system, checked after the trust
 check and before the install log (B-17); the installer's own
 directories, walked as far as they exist, before any state file is read
 (B-18); systemd's jobs, waited for and then refused (R-PROC-20, B-15);
-the account and the subordinate IDs (R-REF-14); getent's and
-systemctl's answers read as R-REF-10 says; and the order of them all.
+the account and the subordinate IDs (R-REF-14); ports 80 and 443, by
+the kernel's tables of sockets and Caddy's unit (B-19, B-15); getent's
+and systemctl's answers read as R-REF-10 says; and the order of them
+all.
 """
 
 import errno
@@ -28,7 +30,9 @@ from .test_installer import ZIPAPP, installer_run, log_of, ubuntu
 from .test_installer_state import (
     HELD_NOTE,
     HOST_LOOKS,
+    IS_ACTIVE,
     JOBS,
+    RESOLVES,
     UNIT,
     host_with,
     passes,
@@ -129,13 +133,15 @@ def test_a_regular_etc_os_release_that_cannot_be_read_whole_is_never_passed_over
     out = refused(host, logs=False)
     assert f"{UNKNOWN} (/etc/os-release holds more than 65536 bytes) on" in out
     host.plant(paths.OS_RELEASE, release("ubuntu", "24.04"))
-    for number, why in (
-        (errno.EIO, "Input/output error"),
-        (errno.EACCES, "Permission"),
+    for error, why in (
+        (OSError(errno.EIO, "Input/output error"), "Input/output error"),
+        (OSError(errno.EACCES, "Permission"), "Permission"),
+        # Never the error's own text, nor "None" (``output.reason``).
+        (OSError("\x1b[2Jtext of its own"), "no reason given"),
     ):
         # The look, the open, then the read: each failing in turn.
         for at in range(3):
-            host.failures = {len(host.operations) + at: OSError(number, why)}
+            host.failures = {len(host.operations) + at: error}
             with pytest.raises(
                 preflight.Refused, match=f"/etc/os-release cannot be read: {why}"
             ):
@@ -267,12 +273,13 @@ def first_install():
     host.plant_dir("/var/log", mode=0o775, gid=4)
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
+    host.getent.names = {"sync.example.org": ["203.0.113.7"]}
     return host
 
 
 def test_directories_a_first_install_has_not_made_yet_pass():
     host = first_install()
-    passes(host)
+    passes(host, "--host", "sync.example.org")
     assert all(host.stat(path) is None for path in paths.OWN_DIRS)
     # But not below a directory that fails: the walk stops there.
     spoil(host, "/usr/local", "group-writable")
@@ -510,7 +517,7 @@ def test_the_account_and_group_already_syncs_pass():
     host.getent.accounts = {"root": (0, 0), "parishkit-sync": (10001, 10001)}
     host.getent.groups = {"parishkit-sync": 10001, "www-data": 33}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == list(HOST_LOOKS)
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES]
 
 
 @pytest.mark.parametrize(
@@ -813,6 +820,12 @@ def test_a_subordinate_file_is_read_only_in_a_directory_only_root_can_change():
     host.plant("/srv/ids/subuid", CLEAR, mode=0o644)
     files = ((PurePosixPath("/srv/ids/subuid"), "uid"),)
     preflight.subordinate(host.durable(), files)
+    # A read that fails is said in the system's words, or fixed ones:
+    # never the error's own text, nor "None" (``output.reason``).
+    store = host.durable()
+    store.read_open = lambda fd, size: (_ for _ in ()).throw(OSError("\x1b[2Jown"))
+    with pytest.raises(preflight.Refused, match=r"no plain file \(no reason given\)\."):
+        preflight.subordinate(store, files)
     spoil(host, "/srv/ids", "group-writable")
     with pytest.raises(preflight.Refused, match="in /srv/ids/subuid: /srv/ids is writ"):
         preflight.subordinate(host.durable(), files)
@@ -889,6 +902,203 @@ def test_a_name_getent_gives_is_shown_escaped():
     assert "belongs to the account al\\x1bice, and" in refused(host)
 
 
+# Ports 80 and 443 (B-19, B-15): the kernel's tables, as Linux 6.8
+# writes them, and Caddy's unit.
+
+TCP = (
+    b"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when "
+    b"retrnsmt   uid  timeout inode\n"
+)
+TCP6 = (
+    b"  sl  local_address                         remote_address"
+    b"                        st tx_queue rx_queue tr tm->when retrnsmt"
+    b"   uid  timeout inode\n"
+)
+ANY6 = b"00000000000000000000000000000000"
+REST = b" 00000000:00000000 00:00000000 00000000     0        0 7 1 0 100 0 0 10 0\n"
+CADDY = "parishkit-sync-caddy.service"
+FOUR_MIB = 4194304
+
+
+def sock(local, state=b"0A"):
+    """A socket's line of the IPv4 table: its local address and port,
+    and its state (``0A`` listens)."""
+    return b"   3: " + local + b" 00000000:0000 " + state + REST
+
+
+def sock6(local, state=b"0A"):
+    """A socket's line of the IPv6 table."""
+    return b"   3: " + local + b" " + ANY6 + b":0000 " + state + REST
+
+
+def test_the_fake_tables_are_the_kernels_form():
+    host = host_with()
+    host.listeners = [("tcp", 80), ("tcp6", 443), ("tcp", 22)]
+    assert host.sockets("tcp", FOUR_MIB) == TCP + (
+        b"   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 "
+        b"00000000     0        0 4000 1 0000000000000000 100 0 0 10 0\n"
+        b"   1: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 "
+        b"00000000     0        0 4001 1 0000000000000000 100 0 0 10 0\n"
+    )
+    listed = host.sockets("tcp6", FOUR_MIB)
+    assert listed.startswith(TCP6 + b"   0: " + ANY6 + b":01BB " + ANY6 + b":0000 0A ")
+    assert host.sockets("tcp", 9) == TCP[:10]
+
+
+@pytest.mark.parametrize(
+    ("tcp", "tcp6"),
+    [
+        # Other ports; 80 and 443 read as decimal would be these two.
+        (sock(b"00000000:0016") + sock(b"0100007F:1F90"), sock6(ANY6 + b":0016")),
+        (sock(b"00000000:0080") + sock(b"00000000:0443"), sock6(ANY6 + b":0080")),
+        # Sockets at 80 and 443 that do not listen: connected, closing.
+        (sock(b"0100007F:0050", b"01") + sock(b"00000000:01BB", b"06"), b""),
+        (b"", sock6(ANY6 + b":01BB", b"01") + sock6(ANY6 + b":0050", b"08")),
+        # A host without IPv6 has no second table.
+        (sock(b"00000000:0016"), None),
+    ],
+)
+def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked(tcp, tcp6):
+    host = host_with()
+    host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
+    passes(host)
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES]
+
+
+TAKEN = [
+    (sock(b"00000000:0050"), b"", "port 80"),
+    (sock(b"0100007F:01BB"), b"", "port 443"),
+    (b"", sock6(ANY6 + b":0050"), "port 80"),
+    (b"", sock6(b"00000000000000000000000001000000:01BB"), "port 443"),
+    (sock(b"00000000:0016") + sock(b"00000000:01BB"), sock6(ANY6 + b":0050"), "both"),
+    (sock(b"00000000:01BB") + sock(b"00000000:0050"), None, "both"),
+]
+
+
+@pytest.mark.parametrize(("tcp", "tcp6", "named"), TAKEN)
+def test_a_taken_port_passes_only_while_syncs_caddy_is_active(tcp, tcp6, named):
+    # An upgrade: Caddy holds them. systemd is asked once, bounded.
+    host = host_with()
+    host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
+    host.systemctl.active = {"parishkit-sync-caddy.service"}
+    passes(host)
+    asked = host.calls[len(HOST_LOOKS) + 1 :]
+    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES]
+    assert (asked[0].limit, asked[0].grace) == (60.0, 10.0)
+    assert IS_ACTIVE == ("/usr/bin/systemctl", "is-active", "--quiet", CADDY)
+
+
+@pytest.mark.parametrize(("tcp", "tcp6", "named"), TAKEN)
+@pytest.mark.parametrize("held", [False, True])
+def test_a_port_something_else_listens_on_is_refused_naming_it(tcp, tcp6, named, held):
+    host = host_with(held=held)
+    host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
+    # Another unit's being active is not Caddy's.
+    host.systemctl.active = {"parishkit-sync.service", "caddy.service"}
+    named = "port 80 and port 443" if named == "both" else named
+    assert refused(host).startswith(
+        f"Something other than Sync listens on {named} ({CADDY} is not "
+        "active), and the portal needs ports 80 and 443 for itself. Nothing "
+        "was changed. Stop and disable what listens there (sudo ss -ltnp "
+        "names it), then run the installer again."
+    )
+
+
+@pytest.mark.parametrize(
+    ("outcome", "said"),
+    [
+        (Outcome(1), "systemctl exited with status 1"),
+        (Outcome(4), "systemctl exited with status 4"),
+        (Outcome(0, b"active\n"), "systemctl exited with status 0: active"),
+        (Outcome(3, b"inactive\n"), "systemctl exited with status 3: inactive"),
+        (Outcome(3, b" "), "systemctl exited with status 3"),
+        (Outcome(timed_out=True), "it did not finish within its limit"),
+        (Outcome(3, timed_out=True), "it did not finish within its limit"),
+        (Outcome(overflowed=True), "it wrote more output than its limit, so it was"),
+    ],
+)
+def test_an_answer_about_caddy_that_cannot_be_read_refuses(outcome, said):
+    # R-REF-10: only 0 or 3, with nothing written (--quiet), answers.
+    host = host_with()
+    host.listeners = [("tcp6", 443)]
+    host.systemctl.active = {"parishkit-sync-caddy.service"}
+    host.systemctl.scripted["is-active"] = [outcome]
+    out = refused(host)
+    assert out.startswith(
+        "Something listens on port 443, and systemd could not be asked whether "
+        f"it is Sync's own Caddy ({said}"
+    )
+    assert out.endswith("). Nothing was changed.\n")
+
+
+NO_HEADING = "line 1 is not the kernel's heading"
+LOWER = b"0000000a:0050"
+
+
+@pytest.mark.parametrize(
+    ("family", "table", "wrong"),
+    [
+        ("tcp", None, "this host has none"),
+        ("tcp", OSError(errno.EIO, "Input/output error"), "Input/output error"),
+        ("tcp6", OSError(errno.EACCES, "Permission denied"), "Permission denied"),
+        ("tcp", OSError("\x1b[2Jtext of its own"), "no reason given"),
+        ("tcp", TCP + b" " * (FOUR_MIB + 1 - len(TCP)), "it lists more than 4 MiB of"),
+        ("tcp6", b"x" * (FOUR_MIB + 1), "it lists more than 4 MiB of sockets"),
+        ("tcp", b"", NO_HEADING),
+        ("tcp", b"\n" + TCP, NO_HEADING),
+        ("tcp", sock(b"00000000:0016"), NO_HEADING),
+        ("tcp", b"sl rem_address local_address st\n", NO_HEADING),
+        ("tcp", b"sl local_address rem_address\n", NO_HEADING),
+        ("tcp6", b"sl local_address remote_address tx_queue st\n", NO_HEADING),
+        ("tcp6", b"Sl local_address remote_address st\n", NO_HEADING),
+        ("tcp", TCP + sock(b"00000000:0016") + b"\n", "line 3 is not a socket's"),
+        ("tcp", TCP + b"\n" + sock(b"00000000:0016"), "line 2 is not a socket's"),
+        ("tcp", TCP + b"   0: 00000000:0050 00000000:0000\n", "line 2 is not a"),
+        ("tcp", TCP + b"00000000:0050 00000000:0000 0A x\n", "line 2 is not a"),
+        ("tcp", TCP + sock(LOWER), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(b"00000000:050"), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(b"00000000:00050"), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(b"0000000:0050"), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(b"00000000 0050"), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(ANY6 + b":0050"), "line 2 is not a socket's"),
+        ("tcp6", TCP6 + sock6(b"00000000:0050"), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(b"00000000:0016", b"0a"), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(b"00000000:0016", b"A"), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(b"00000000:0016", b"00A"), "line 2 is not a socket's"),
+        ("tcp", TCP + sock(b"00000000:0016", b"1G"), "line 2 is not a socket's"),
+        (
+            "tcp6",
+            TCP6 + sock6(ANY6 + b":0016") + sock6(ANY6 + b":\xff050"),
+            "line 3 is not a socket's",
+        ),
+        ("tcp", TCP + sock(b"00000000:0016")[:-1] + b"\x0c" + sock(LOWER), "line 3 is"),
+    ],
+)
+def test_a_table_of_sockets_that_cannot_be_read_refuses_naming_no_text_of_it(
+    family, table, wrong
+):
+    # Strict, and failing closed: a line of another form could be a
+    # listener this cannot see. The whole refusal: nothing of the table.
+    host = host_with()
+    host.tables = {family: table}
+    out = refused(host)
+    assert out.startswith(
+        "Could not tell what listens on ports 80 and 443 from the kernel's "
+        f"table of {family} sockets: {wrong}"
+    )
+    assert out.endswith(". Nothing was changed.\n")
+    assert len(out) < 160 and host.systemctl.calls.count(IS_ACTIVE[1:]) == 0
+
+
+def test_a_table_of_exactly_the_limit_is_read_and_a_missing_ipv6_hides_no_ipv4():
+    host = host_with()
+    line = sock(b"00000000:01BB")
+    host.tables = {"tcp": TCP + b" " * (FOUR_MIB - len(TCP + line)) + line}
+    host.tables["tcp6"] = None
+    assert len(host.tables["tcp"]) == 4194304
+    assert "Something other than Sync listens on port 443 (" in refused(host)
+
+
 # The order (the spec's The installer), and the limits.
 
 
@@ -906,9 +1116,13 @@ def test_the_checks_come_in_their_order():
     host.getent.accounts = {"alice": (10001, 100)}
     assert "systemd has a job" in refused(host)
     assert host.podman.calls and host.getent.calls == []
-    # And the account before the subordinate IDs.
+    # And the account before the subordinate IDs, and those before the
+    # ports.
     host.plant(paths.SUBUID, b"alice:10001:1\n", mode=0o644)
     assert "belongs to the account alice" in refused(host)
+    host.getent.accounts, host.tables = {}, {"tcp": None}
+    host.systemctl.scripted["list-jobs"] = []
+    assert "of /etc/subuid (alice's) lends the uids 10001 to" in refused(host)
 
 
 def test_every_limit_of_the_hosts_lookups_is_finite():
@@ -917,5 +1131,5 @@ def test_every_limit_of_the_hosts_lookups_is_finite():
     passes(host)
     limits = [preflight.JOBS_WAIT, preflight.JOBS_POLL]
     limits += [value for call in host.calls for value in (call.limit, call.grace)]
-    assert len(limits) == 18 and all(math.isfinite(v) and v > 0 for v in limits)
+    assert len(limits) == 20 and all(math.isfinite(v) and v > 0 for v in limits)
     assert preflight.JOBS_POLL + 2 * preflight.JOBS_GRACE < preflight.JOBS_WAIT == 60.0

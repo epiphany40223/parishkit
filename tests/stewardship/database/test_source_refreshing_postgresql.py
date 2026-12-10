@@ -97,6 +97,76 @@ def test_full_pipeline_stages_one_bound_manifest_without_claiming_success(
     assert task.progress_current == task.progress_total == sum(result.counts.values())
 
 
+def test_a_shifted_member_search_is_read_again_within_the_refresh(
+    tmp_path, monkeypatch, caplog
+):
+    """#2910: the refresh stages the clean re-read and records the re-read.
+
+    The first Member scan declares two Members but returns one; the re-read
+    goes through the same transport preflight as every other request.
+    """
+    from parishkit import parishsoft_source
+
+    monkeypatch.setattr(parishsoft_source, "_pause", lambda seconds: None)
+    credential, execution, lease, *_ = setup(tmp_path)
+    values = pages()
+    values[4:4] = [[{**values[4][0], "recordCount": 2}], []]
+    remaining, calls = fake_provider(monkeypatch, values)
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        result = run(credential, execution, lease)
+    assert not remaining and len(calls) == len(values)
+    assert result.state == "ready" and result.counts["member"] == 1
+    assert result.cursor["load"][loading.SHIFT_REREADS_KEY] == {"members": 1}
+    (record,) = [
+        record
+        for record in caplog.records
+        if getattr(record, "extra", {}).get("source_reread")
+    ]
+    assert record.extra["source_reread"] == ("count_mismatch", "members", 1, 3)
+    assert record.extra["task_id"] == execution.claim.run_id
+
+
+def workgroup(total):
+    """One Family WorkGroup list row, declaring ``total`` WorkGroups."""
+    return {
+        "workgroupDUID": 7,
+        "workgroupID": 7,
+        "workgroupName": "Not the Reminder WorkGroup",
+        "recordCount": total,
+        "rowNum": 1,
+    }
+
+
+def test_a_shifted_workgroup_list_is_recorded_in_the_refresh_evidence(
+    tmp_path, monkeypatch
+):
+    """#2910: a re-read in the WorkGroup read, after the load, is recorded too.
+
+    The WorkGroup list is read after ``load_full_source`` built its
+    evidence, so only the refresh's own merge can record this re-read.
+    """
+    from dataclasses import replace
+
+    from parishkit import parishsoft_source
+
+    monkeypatch.setattr(parishsoft_source, "_pause", lambda seconds: None)
+    real_inputs = refreshing._inputs
+    monkeypatch.setattr(
+        refreshing,
+        "_inputs",
+        lambda *args: replace(real_inputs(*args), workgroup_name="Reminders"),
+    )
+    credential, execution, lease, *_ = setup(tmp_path)
+    # The first list declares two WorkGroups but returns one; the re-read is
+    # clean. No name matches, so no membership is read.
+    values = [*pages(), [workgroup(2)], [], [workgroup(1)], []]
+    remaining, calls = fake_provider(monkeypatch, values)
+    result = run(credential, execution, lease)
+    assert not remaining and len(calls) == len(values)
+    assert result.state == "ready"
+    assert result.cursor["load"][loading.SHIFT_REREADS_KEY] == {"family_workgroups": 1}
+
+
 def with_extra_funds(monkeypatch, extra):
     """Pad the real full load with synthetic Funds so staging needs many batches."""
     from dataclasses import replace
@@ -692,6 +762,7 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
         promote_snapshot(result.pk, lease, admit=permit, reconcile=permit)
     assert snapshot_unlisted_giving() == {
         "total": 1,
+        "limit": 20,
         "pledge": {"count": 0, "records": []},
         "contribution": {
             "count": 1,

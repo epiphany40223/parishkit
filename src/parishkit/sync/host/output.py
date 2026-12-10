@@ -51,6 +51,13 @@ SETUP_CODE = re.compile(
 SCRUBBED = "[setup code removed]"
 
 
+def reason(error):
+    """The system's words for an ``OSError`` (its ``strerror``); fixed
+    ones for one raised without any. Never the error's own text, which
+    may name anything and would otherwise print as "None"."""
+    return error.strerror or "no reason given"
+
+
 def shown(value, limit=SHOWN_LIMIT):
     """Return an untrusted value as plain, bounded text for a message.
 
@@ -146,6 +153,12 @@ class Output:
         """Write a message: as it is to the terminal, scrubbed to the log."""
         if self._terminal is not None:
             self._write(text + "\n")
+        self.record(text)
+
+    def record(self, text):
+        """Write a message to the install log alone, scrubbed: what the
+        terminal was shown some other way (a question, which the host
+        writes to the terminal it reads the answer from)."""
         if self._log is not None:
             stamp = timestamp(self._clock())
             for line in self.scrub(text).splitlines() or [""]:
