@@ -67,7 +67,13 @@ decides by a page's base template:
   sheet. Its breadcrumbs are the family's. A partial that only converted
   pages draw may use the family's markup instead, and a converted group's
   own layout is in a page sheet of its own (`stewardship-*.css`) that only
-  converted pages link.
+  converted pages link. A shared partial's rules are in
+  `stewardship-parts.css` once: each selector is in one of its rules, and
+  a page sheet repeats none of them, so a group's rule never restyles
+  another group's pages (`tests/stewardship/test_converted_sheet_rules.py`;
+  the overrides left from before that sheet existed are listed there until
+  [#2804](https://github.com/epiphany40223/parishkit/issues/2804) merges
+  them).
 - **The Admin shell is one shell.** The [new shell](#shells) frames every
   Admin page
   ([#2662](https://github.com/epiphany40223/parishkit/issues/2662)), and

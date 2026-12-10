@@ -1,10 +1,10 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Mail queue" %}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Mail queue" %}{% endblock %}
+{# The one link to a section of System health the menu does not reach (navigation rule 11, #2143) is the heading's data line, so an About panel left open never pushes it below the fold. A converted page (#2766, A5m of #2420): the family look on admin-page.html, its layout in stewardship-mail.css. #}
+{% block data_line %}{% menu_link "system_health" _("Why sends are waiting (System health)") query="#health-mail" %}{% endblock %}
 {% block content %}
-{# The one link above the heading leads to a section of System health the menu does not reach (navigation rule 11, #2143); it sits above the heading, as on Sent mail (#938), so an About panel left open never pushes it below the fold. #}
-<p>{% menu_link "system_health" _("Why sends are waiting (System health)") query="#health-mail" %}</p>
-<h1>{% translate "Mail queue" %}</h1>
 {% aboutpage "mail-queue" %}<p>{% translate "Every email waiting to go out, of every kind: Family invitations, reminders and receipts, test sends, Administrator reports, operational and security notices, and Ministry leader emails. Sent mail keeps the record of every email once it is sent. The page updates by itself." %}</p>
 <p>{% translate "The counts are for the system's current mode: Testing until Production is activated, then Production. A line under the figures says when the other mode also has emails waiting." %}</p>
 <dl><dt>{% translate "Queued" %}</dt><dd>{% translate "Waiting for their turn to be sent." %}</dd>
@@ -28,11 +28,11 @@
 <p>{% translate "The rate counts emails finished in the last five minutes. The finish time assumes that rate continues, so it is an estimate." %}</p>
 <p>{% translate "Watching this page does not slow the send down, and does not extend your sign-in." %}</p>{% endaboutpage %}
 {# Drawn once per page load, outside the updated region, so it never appears or vanishes under the pointer. #}
-{% include 'stewardship/delivery-holds.html' with on_queue=True %}
+<div class="mail-page">{% include 'stewardship/delivery-holds.html' with on_queue=True %}
 {# Screen readers hear only this line, and only when the Family send's coarse status changes, not every count on every update. #}
 <p class="visually-hidden" role="status" data-live-announcer="mail-queue"></p>
 {# live-status-v1.js updates this region by itself; the page has no Refresh link (#1586). #}
 <div id="mail-queue" data-in-place-region>{% include 'stewardship/mail-queue-status.html' %}</div>
 {# Stop this send (#531): outside the updated region, so an open preview is never replaced by a poll. #}
-{% include 'stewardship/mail-queue-stop.html' %}
+{% include 'stewardship/mail-queue-stop.html' %}</div>
 {% endblock %}

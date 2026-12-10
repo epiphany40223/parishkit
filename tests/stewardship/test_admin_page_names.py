@@ -434,9 +434,10 @@ def test_former_names_are_read_from_the_spec():
     assert not any('"' in name or "'" in name for name in former)
 
 
-# Templates that may link pages above their heading: Sent mail's links
-# lead to its sibling pages, not back up its trail.
-ABOVE_HEADING = {"deliveries.html"}
+# Templates that may link pages above their heading. None now: Sent mail's
+# link to a sibling page moved to its heading's data line when the page
+# converted (#2770).
+ABOVE_HEADING = set()
 
 
 def test_no_hand_written_way_back_above_the_heading():

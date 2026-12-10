@@ -280,7 +280,13 @@ def test_clear_is_unavailable_with_its_specific_reason(reason, words):
             "source": {"snapshot_id": uuid4(), "generation": 1},
         },
     )
-    unavailable(html, "Clear verified refusal", "refusal-clear-unavailable")
+    # The family's unavailable button: focusable, described by its reason
+    # (UI-R-013, #2770).
+    assert (
+        '<button type="button" aria-disabled="true" '
+        'aria-describedby="refusal-clear-unavailable"'
+    ) in html
+    assert 'id="refusal-clear-unavailable"' in html
     assert words in html
     assert "<textarea" not in html
 

@@ -585,10 +585,6 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
   .stat-tiles:has(> [data-stat]:nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(clamp(12.5rem, (65.5rem - 100%) * 100000, (100% - 1.5rem) / 3), min(100%, (39rem - 100%) * 100000)), 1fr)); }
 }
 .stat-detail { color: var(--muted); font-size: .875rem; }
-/* Mail queue (#1562): the other mode's line keeps one line's height while empty, so the
-   table below never moves when it appears (no layout shift); a kind's zero counts are muted. */
-.mail-queue-other { min-height: 1.6em; min-height: 1lh; margin-block: .5rem 0; }
-.mail-queue-zero { color: var(--muted); }
 /* An unknown value's "—" carries its reason in a toggletip beside it (#1540), its "i" at the
    size it has elsewhere. The 1.75rem button is centred in the value's 2.1rem line from its top,
    so it never makes the line taller: a value that becomes unknown in place moves nothing. */
@@ -689,25 +685,6 @@ input[aria-invalid=true], textarea[aria-invalid=true], select[aria-invalid=true]
 /* A choice group (checkboxes or radios) with an unanswered required choice;
    only groups marked .choice-group, never a whole Member section or panel. */
 fieldset.choice-group:has(> label > input:is([type=checkbox], [type=radio])[aria-invalid=true]) { border: 2px solid var(--error-border); }
-/* The Mail message page's resolution question (#1563). Every answer of one
-   question shares one grid cell (.choice-slot), so the cell is as tall as
-   its tallest answer before anything is chosen, and choosing or changing an
-   answer never moves what follows (no layout shift, #736). An answer not
-   chosen keeps its space but is invisible (ui-v1.js also makes it inert);
-   each answer's button sits at the bottom of the cell, a nested question's
-   cell filling the rest of its answer. The note starts two lines tall and
-   grows with what is typed, where the browser can. */
-.choice-slot { display: grid; }
-.choice-slot > [data-choice-panel] { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; margin: 0; }
-.choice-slot > [data-choice-panel] > .choice-slot { flex: 1; }
-[data-choice-panel][data-choice-hidden] { visibility: hidden; }
-.choice-answer > .choice-submit { margin-top: auto; padding-top: .5rem; }
-.choice-answer textarea { field-sizing: content; min-height: 3lh; max-height: 12lh; }
-/* The questions are compact, so the reserved slot stays short: the
-   answers sit side by side (wrapping on a phone) and a question inside the
-   outcome panel draws no card of its own. */
-.outcome-panel fieldset.choice-question { border: 0; background: none; padding: 0; margin-block: .75rem; }
-.choice-question > .choice-options { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
 
 /* Field sizing. A field is only as wide as its content needs: dates, times
    and numbers are short, dropdowns medium, free text wider, and long text
@@ -890,8 +867,7 @@ button, .button { display: inline-block; vertical-align: middle; border: var(--b
 button, .button, .link-button, .sort-link, input[type=submit], input[type=button] { overflow-wrap: normal; word-break: normal; }
 /* :where() keeps the aria-disabled exclusion at zero specificity, so the
    hover rule stays as weak as before and the per-class hover overrides
-   (.button-danger, .icon-button-danger, .toggletip-button, .recipient-link)
-   still win. */
+   (.button-danger, .icon-button-danger, .toggletip-button) still win. */
 button:not(:disabled):not(:where([aria-disabled=true])):hover, .button:not(:where([aria-disabled=true])):hover { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--paper); box-shadow: 0 2px 6px rgb(16 24 40 / 16%); }
 button:not(:disabled):active { box-shadow: none; }
 button:disabled { cursor: not-allowed; opacity: .55; box-shadow: none; }
@@ -939,7 +915,7 @@ button.is-busy[aria-disabled=true], .button.is-busy[aria-disabled=true], input[t
    data-clear-unavailable, ui-v1.js), and its reason is a floating tip like
    an unavailable control's, so its state never moves anything (no layout
    shift). The pair's own rules name the form's id, so they outrank a
-   page's rules for its filter-bar cells (Sent mail's grow from 6.5rem),
+   page's rules for its filter-bar cells (the Timeline's grow from 12rem),
    which would otherwise size the pair as one more field. */
 .filter-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; vertical-align: bottom; max-width: 100%; }
 #table-filters .filter-actions { flex: 0 0 auto; align-self: end; min-width: 0; margin: 0; }
@@ -1140,17 +1116,16 @@ td > :last-child { margin-bottom: 0; }
    scrolls inside its .table-scroll region instead (the page never does).
    Their rows often hold several lines, so cells align to the top and the
    padding is a little narrower, so a table fits beside the Admin menu.
-   .nowrap keeps a date, time or short code on one line; .cell-line puts one
-   of several values on its own line; .cell-detail is a muted secondary line
-   under a cell's main value. A dl.cell-pairs lists several labelled values
-   in one cell as an aligned grid at every width (the page-wide dl grid's
-   zero-minimum value column would collapse in a table cell): muted labels,
-   which may wrap between words, beside values that never wrap. .nowrap
-   works in any table, as several plain tables (Signed-in sessions,
+   .nowrap keeps a date, time or short code on one line; .cell-detail is a
+   muted secondary line under a cell's main value. (A .cell-line, one of
+   several values on its own line, and a dl.cell-pairs, labelled values in
+   one cell, are drawn only on converted pages: stewardship-parts.css,
+   #2766.)
+   .nowrap works in any table, as several plain tables (Signed-in sessions,
    Automation access, the directory) carry it too (#2179). */
 .data-table.whole-words th, .data-table.whole-words td { overflow-wrap: normal; padding-inline: .6rem; }
 .data-table.whole-words tbody th, .data-table.whole-words tbody td { vertical-align: top; }
-table .nowrap, .data-table .cell-line { white-space: nowrap; }
+table .nowrap { white-space: nowrap; }
 /* An amount of money never breaks across lines (#2258): main's
    overflow-wrap: anywhere broke "$3,000.00" in the hub's pledge table when a
    long Share methods cell squeezed its column. The keep_money template
@@ -1172,17 +1147,12 @@ table .nowrap, .data-table .cell-line { white-space: nowrap; }
 table td.numeric, table tbody th.numeric, table tfoot th.numeric { white-space: nowrap; }
 table td.numeric :is(.help, .toggletip-bubble) { white-space: normal; }
 .num { white-space: nowrap; }
-.data-table .cell-line { display: block; }
 /* A Member's contact details (components/member-contact.html, #2398): one
    email or phone to a line, the phone's kind muted before its number, and
    a muted "No email or phone given" when there are none (#2414). */
 .contact-line { display: block; }
 .contact-kind, .contact-none { color: var(--muted); }
 .data-table .cell-detail { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; }
-.data-table dl.cell-pairs { display: grid; grid-template-columns: auto max-content; gap: .1rem .6rem; margin: 0; }
-.data-table dl.cell-pairs dt { grid-column: 1; color: var(--muted); font-weight: 400; }
-.data-table dl.cell-pairs dd { grid-column: 2; margin: 0; white-space: nowrap; }
-.data-table dl.cell-counts dd { text-align: end; }
 .cell-blank { color: var(--muted); }
 /* A long name in a table cell (the Ministry follow-up queue's Member, #932,
    and the Users page, #952) is cut short with an ellipsis, so it never
@@ -1552,34 +1522,14 @@ section.filter-panel > h2 { margin: 0; padding-block: .6rem; font-size: 1rem; li
 /* A field as wide as its longest choice, so a long option reads whole
    (Limitations' Show, #227); it still shrinks to the row on a phone. */
 .filter-bar > div.fit { flex: 0 1 auto; }
-/* Sent mail's five filters share one row beside the Admin menu at desktop
-   width (#1562): each grows from a short basis instead of starting at
-   its widest choice. The bar takes the page's width, not the 60rem form
-   cap, with a slightly smaller gap, so that on a 1366 px laptop Apply
-   filters and Clear filters (#1651) fit beside the five filters even with
-   Linux's wider fonts, and the first rows still start on the screen. */
-.filter-bar.mail-filters { max-width: none; column-gap: .75rem; }
-.filter-bar.mail-filters > div { flex: 1 1 6.5rem; min-width: 6.5rem; }
-/* A field whose label row carries an "i" button (Recipient) is never
-   narrower than that row: when the filters shrink toward their minimum to
-   leave Apply filters and Clear filters room beside them, "Recipient", the
-   gap and the button (about 113 px with Linux's wider fonts) no longer fit
-   6.5rem, so the button wrapped and pushed that field's control below the
-   others'. */
-.filter-bar.mail-filters > div:not(.short):has(> .label-row) { min-width: 7.5rem; }
-/* Sent mail's hint row (the gate's hint and a refused Recipient's message,
-   #1562) keeps its own full-width line under the fields, as the plain hint
-   paragraph did, rather than taking a field's share of the row. */
-.filter-bar.mail-filters > .hint-row-messages { flex: 0 1 100%; }
-/* From and Through are wide enough for the empty "mm/dd/yyyy" placeholder
-   beside the calendar button, with Linux's wider fonts too. They drop the
-   desktop short-field rule's end margin: the bar's gap spaces them, and
-   that margin kept Apply off the row at 1280 px with those fonts. The
-   Timeline's From and Through (#1570) are sized the same way, so its Kind,
-   days, Apply filters and Clear filters (#1651) share one row at 1280 px. */
-.filter-bar:is(.mail-filters, .timeline-filters) > div.short { flex: 0 1 10rem; min-width: 10rem; margin-inline-end: 0; }
-/* The Timeline's Kind grows from a short basis into the row's room, as
-   Sent mail's filters do, rather than starting at its widest choice: with
+/* From and Through on the Timeline (#1570) are wide enough for the empty
+   "mm/dd/yyyy" placeholder beside the calendar button, with Linux's wider
+   fonts too, and drop the desktop short-field rule's end margin, so its
+   Kind, days, Apply filters and Clear filters (#1651) share one row at
+   1280 px. */
+.filter-bar.timeline-filters > div.short { flex: 0 1 10rem; min-width: 10rem; margin-inline-end: 0; }
+/* The Timeline's Kind grows from a short basis into the row's room
+   rather than starting at its widest choice: with
    "Census and Ministry requests" (#2023) and Linux's wider fonts, the
    widest-choice basis pushed Apply filters and Clear filters onto a second
    line at 1280 px. The smaller gap leaves Kind the room to show that
@@ -1587,33 +1537,6 @@ section.filter-panel > h2 { margin: 0; padding-block: .6rem; font-size: 1rem; li
 .filter-bar.timeline-filters { column-gap: .75rem; }
 .filter-bar.timeline-filters > div.fit { flex: 1 1 12rem; }
 .filter-bar.timeline-filters > div.fit > select { width: 100%; }
-.filter-bar.mail-filters > div > :is(input, select) { width: 100%; }
-/* Every label sits on one line of the toggletip's height, and the fields
-   line up at their tops, so Recipient's label (with its toggletip) and the
-   plain labels share one baseline although a date control is a little
-   taller than a text box; Apply still sits at the fields' foot. */
-.filter-bar.mail-filters { align-items: start; }
-.filter-bar.mail-filters > button { align-self: end; }
-.filter-bar.mail-filters > div > :is(label, .label-row) { display: flex; align-items: center; min-height: 1.75rem; margin: 0 0 .25rem; }
-/* Sent mail's Production / Testing choice sits at the end of the heading's
-   line on a wider screen, out of the flow, so it takes no line of its own
-   and the first rows start on a laptop screen (#227, #1562); the heading
-   and its About summary are short enough to leave it the room. The line
-   is at least the pair's height (its segments and their border), so the
-   filter bar below never meets it. On a phone it keeps its own line under
-   the heading. */
-@media (min-width: 40rem) {
-  .mail-title { position: relative; min-height: calc(var(--button-min-height) + 2 * var(--button-border-width)); }
-  .mail-title > #delivery-mode { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
-  .mail-title > #delivery-mode .segmented-choice { margin: 0; }
-}
-/* A row's Recipient is a link-styled button posting the private recipient
-   (#1562): it reads as a link in its cell, never as a portal button. The
-   resting selector names .data-table so it outranks the table's compact
-   button rule (.data-table button), as the hover selector outranks the
-   portal hover: otherwise the rest look had that rule's padding and the
-   hover look had none, and the name moved under the pointer (#736). */
-.data-table .recipient-link, .recipient-link:not(:disabled):hover { min-height: 0; margin: 0; padding: 0; border: 0; vertical-align: baseline; background: none; box-shadow: none; color: var(--link); line-height: inherit; text-align: start; }
 .filter-bar button { margin: 0; }
 /* A filter bar's hint row with the server's refusal over the gate's hint
    (.hint-row-messages, the Family directory's Exact Family code, #1332)
@@ -1777,13 +1700,6 @@ details.inline-help[open] { padding-bottom: 0; }
 .content-sample, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
 .light-card { background: var(--paper); color: var(--ink); }
 .content-sample { padding: 1rem; border: 1px dashed var(--control-border); border-radius: var(--radius-small); background: var(--paper); }
-/* Send to the rest's offer line (#2546): its space is always at least one
-   button high, so its coming or going never moves what is above it
-   (UI-R-011). It is last on the page, and a longer state's words that wrap
-   at phone width only grow it downward, under the region's hover hold. */
-.send-rest-slot { min-height: calc(var(--button-min-height) + 1.5rem); }
-.send-rest-slot p { margin: 0; }
-.rest-sample { margin-top: 1rem; }
 /* A report email's saved copy keeps the email as it was sent (#1946). The
    page's style policy drops the email's inline styles, so its closing button
    (a bgcolor cell holding a link) takes the portal button's colours, which

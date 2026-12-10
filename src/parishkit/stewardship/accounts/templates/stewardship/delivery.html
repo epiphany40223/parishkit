@@ -1,4 +1,4 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship delivery %}{% comment %}One email's page (#1015, #1563). Object-named: the heading names the
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship delivery %}{% comment %}One email's page (#1015, #1563). Object-named: the heading names the
 email by its type and its Family's heads ("Initial invitation to Morgan,
 Henry"), from the latest ParishSoft data as Sent mail reads it; the browser
 title names only the type, so browser history does not keep the Family's
@@ -7,10 +7,12 @@ to do: the outcome panel (Delivered, Still sending, Needs resolution or Not
 sent (cancelled)) with its resolution question. Then what the email is and
 whom it was for, its attempt history and latest
 background task, the bounce report and the note, both closed, and the Admin
-evidence already recorded.{% endcomment %}
+evidence already recorded. A converted page (#2770, A5m of #2420): the
+family look on admin-page.html, its layout in stewardship-mail.css.{% endcomment %}
 {% block title %}{{ delivery.purpose|delivery_label }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
+{% block heading %}{% if delivery.family_name %}{% blocktranslate trimmed with purpose=delivery.purpose|delivery_label name=delivery.family_name %}{{ purpose }} to {{ name }}{% endblocktranslate %}{% else %}{{ delivery.purpose|delivery_label }}{% endif %}{% endblock %}
 {% block content %}
-<h1>{% if delivery.family_name %}{% blocktranslate trimmed with purpose=delivery.purpose|delivery_label name=delivery.family_name %}{{ purpose }} to {{ name }}{% endblocktranslate %}{% else %}{{ delivery.purpose|delivery_label }}{% endif %}</h1>
 {% aboutpage "mail-message" %}<p>{% translate "The panel at the top says whether anything is left for you to do. A delivered email needs nothing. An email that is not sure to have arrived, or that failed, asks one question; each answer saves your note in this email's history and does exactly one thing." %}</p>
 <p>{% translate "Each address shows what the latest attempt recorded for it. One email goes to all of a Family's addresses at once, and the provider can accept it for some while refusing others." %}</p>
 <p>{% translate "When an invitation or reminder is accepted but an address is refused for now, the same email, with the same code and link, is tried again automatically for that address only, for about 17 hours; the address then shows “refused for now, trying again” or what that try did. An address shown as just “refused for now” is not sent this email again." %}</p>
@@ -24,15 +26,16 @@ bounce panel and the Admin evidence. Focus then goes to the panel's heading
 (data-in-place-focus), which names the new outcome. A refusal (a stale
 version's 409 and the other fixed error pages draw no region) is shown
 whole.{% endcomment %}
+<div class="mail-page">
 <div id="delivery-resolve" data-in-place-region data-in-place-own>
 <section class="panel outcome-panel" aria-labelledby="outcome-heading" data-choice-scope>
 {% if outcome == "delivered" %}
-<h2 id="outcome-heading" tabindex="-1" data-in-place-focus>{% translate "Delivered" %}</h2>
+<div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-ok" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-ok"/></svg>{% translate "Delivered" %}</h2></div><div class="panel-body">
 <p>{% translate "Delivered on" %} <time datetime="{{ delivery.finished_at|default:delivery.updated_at|instant }}" data-local-instant>{{ delivery.finished_at|default:delivery.updated_at|instant }}</time>.</p>
 {% include "stewardship/delivery-reached.html" %}
 <p class="help">{% translate "Delivered means the mail service accepted it; that does not prove it reached the inbox. Nothing is left to do." %}</p>
 {% elif outcome == "cancelled" %}
-<h2 id="outcome-heading" tabindex="-1" data-in-place-focus>{% translate "Not sent (cancelled)" %}</h2>
+<div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-unknown" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-off"/></svg>{% translate "Not sent (cancelled)" %}</h2></div><div class="panel-body">
 {% if choices %}{# A report email once unknown and then cancelled (#1872): no outcome can arrive now, so the Administrator says whether it reached its recipient, which the report's later sends rely on. #}<p>{% translate "This report email was cancelled after the mail service could not confirm whether an earlier try was sent, so no outcome can arrive now. The report's later sends need to know whether it reached its recipient." %}</p>
 <fieldset class="choice-question">
 <legend>{% translate "Did it reach its recipient?" %}</legend>
@@ -49,14 +52,14 @@ whole.{% endcomment %}
 </div>{% endif %}
 {% else %}<p>{% translate "This email was cancelled before it was sent, so nothing is left to do." %}</p>{% endif %}
 {% elif outcome == "still_sending" %}
-<h2 id="outcome-heading" tabindex="-1" data-in-place-focus>{% translate "Still sending" %}</h2>
+<div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-info" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg>{% translate "Still sending" %}</h2></div><div class="panel-body">
 <p>{% if choices.try_again %}{% translate "The mail service did not accept it, and its background task stopped, so it is not tried again on its own." %}{% elif delivery.state == "retry_wait" %}{% translate "A temporary problem stopped the last try, so it waits to try again." %}{% if delivery.not_before %} {% translate "Next attempt:" %} <time datetime="{{ delivery.not_before|instant }}" data-local-instant>{{ delivery.not_before|instant }}</time>.{% endif %}{% elif delivery.state == "submitting" %}{% translate "It is being handed to the mail service now." %}{% else %}{% translate "It is queued, waiting its turn to be sent." %}{% endif %}</p>
-{% if paused %}<p class="notice">{% translate "Campaign email is paused, so it waits until mail is resumed on" %} <a href="{% url 'admin:delivery_control' %}">{% translate "Pause and resume mail" %}</a>.</p>{% endif %}
-{% with row=choices.try_again %}{% if row %}{% if row.unavailable %}<p class="notice" id="reason-try_again">{{ row.reason }}</p>
-<p>{% button type="button" disabled=True aria-describedby="reason-try_again" %}{% translate "Try again now" %}{% endbutton %}</p>
+{% if paused %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-pause"/></svg><p class="notice-body">{% translate "Campaign email is paused, so it waits until mail is resumed on" %} <a href="{% url 'admin:delivery_control' %}">{% translate "Pause and resume mail" %}</a>.</p></div>{% endif %}
+{% with row=choices.try_again %}{% if row %}{% if row.unavailable %}<p class="mail-reason" id="reason-try_again">{{ row.reason }}</p>
+<p>{% button type="button" aria-disabled=True aria-describedby="reason-try_again" %}{% translate "Try again now" %}{% endbutton %}</p>
 {% else %}{% translate "Why try again now?" as prompt %}{% translate "Trying again." as message %}{% translate "Try again now" as label %}{% include "stewardship/delivery-answer.html" with panel="" prompt=prompt message=message label=label  extra="" %}{% endif %}{% endif %}{% endwith %}
 {% elif delivery.state == "delivery_unknown" %}
-<h2 id="outcome-heading" tabindex="-1" data-in-place-focus>{% translate "Not sure it arrived" %}</h2>
+<div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-warning" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{% translate "Not sure it arrived" %}</h2></div><div class="panel-body">
 <p>{% translate "The mail service did not confirm whether this email was sent. It is not retried automatically, because sending it again could give the recipient a second copy." %}</p>
 {# An operational or security notice (#2295), or a Ministry leader email (#2300), belongs to no campaign and is never sent again from here: the panel says what it is and why settling it matters, and its question has no send-again step (NOTICE_QUESTIONS). #}
 {% if delivery.purpose == "operational" %}<p id="notice-about">{% translate "This is an operational notice: an automatic email telling the Administrators about a problem with the system. It is never sent again, and no Family is affected. Until you settle it, a halted mail sender can't be cleared on System health." %}</p>
@@ -97,7 +100,7 @@ whole.{% endcomment %}
 {% if not choices.unsure.unavailable %}{% translate "What have you checked so far?" as prompt %}{% translate "Note saved." as message %}{% translate "Save note" as label %}{% translate "It stays Not sure it arrived." as extra %}{% include "stewardship/delivery-answer.html" with row=choices.unsure panel="found=unsure" prompt=prompt message=message label=label extra=extra %}{% endif %}
 </div>{% endif %}{% endif %}
 {% elif delivery.state == "permanent_failure" %}
-<h2 id="outcome-heading" tabindex="-1" data-in-place-focus>{% translate "Failed" %}</h2>
+<div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-error" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{% translate "Failed" %}</h2></div><div class="panel-body">
 <p>{% translate "The mail service refused this email, or it could not be sent after every automatic try; the attempt history below says which." %} {% if delivery.purpose == "leader_email" %}{% translate "It is not sent again from here; to send a new one, apply the Email Ministry leaders review again on the Users page." %}{% elif notice %}{% translate "A notice is never sent again." %}{% else %}{% translate "It is not tried again on its own." %}{% endif %}</p>
 {% if refused %}<p>{% translate "Refused addresses (check each with the Family, then clear it on its page so email reaches it again):" %} {% for refusal in refused %}<a href="{% url 'admin:delivery_refusal' refusal.id %}">{{ refusal.address }}</a>{% if refusal.kind == 'reported_bounce' %} ({% translate "bounce reported" %}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 {% if choices %}<fieldset class="choice-question">
@@ -114,13 +117,13 @@ whole.{% endcomment %}
 {% if not choices.keep_failed.unavailable %}{% translate "Why leave it as failed?" as prompt %}{% translate "Note saved." as message %}{% translate "Save note" as label %}{% translate "It stays Failed." as extra %}{% include "stewardship/delivery-answer.html" with row=choices.keep_failed panel="retry=no" prompt=prompt message=message label=label extra=extra %}{% endif %}
 </div>{% endif %}{% endif %}
 {% else %}
-<h2 id="outcome-heading" tabindex="-1" data-in-place-focus>{% translate "Delivered, but an address was refused" %}</h2>
+<div class="panel-header"><h2 id="outcome-heading" tabindex="-1" data-in-place-focus><svg class="icon level-icon level-icon-warning" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{% translate "Delivered, but an address was refused" %}</h2></div><div class="panel-body">
 {% include "stewardship/delivery-reached.html" %}
 <p>{% translate "The other addresses have this email, so it is not sent again. Check the address, then clear it on its Refused address page so future email reaches it:" %} {% for refusal in refused %}<a href="{% url 'admin:delivery_refusal' refusal.id %}">{{ refusal.address }}</a>{% if refusal.kind == 'reported_bounce' %} ({% translate "bounce reported" %}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
 {# A later send of this report waits on this email's outcome (#1872). It is in the outcome panel's region, so an answer applied in place redraws it, gone once nothing waits. It points to the question only when one is asked. #}
-{% if report_waiting %}<p class="notice" id="delivery-report-waiting">{% translate "A later send of this report is waiting for this email's outcome: it may already have reached its recipient, so the report is not sent to them again until this email is settled." %} {% if answerable %}{% translate "Answer the question above." %}{% elif choice_rows %}{% translate "The question above says why it can't be answered yet." %}{% else %}{% translate "Nothing needs doing yet: the report goes out by itself once this email's delivery finishes." %}{% endif %}</p>{% endif %}
-</section>
+{% if report_waiting %}<div class="notice notice-info" id="delivery-report-waiting"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-clock"/></svg><p class="notice-body">{% translate "A later send of this report is waiting for this email's outcome: it may already have reached its recipient, so the report is not sent to them again until this email is settled." %} {% if answerable %}{% translate "Answer the question above." %}{% elif choice_rows %}{% translate "The question above says why it can't be answered yet." %}{% else %}{% translate "Nothing needs doing yet: the report goes out by itself once this email's delivery finishes." %}{% endif %}</p></div>{% endif %}
+</div></section>
 </div>
 {# The email's state, Family and recipient lines are one region (#519): an answer applied in place replaces them, so no line keeps a stale outcome ("not sure it arrived"). #}
 <div id="delivery-state" data-in-place-region>
@@ -168,20 +171,20 @@ report that leaves the Family no address removes it, and that must not move
 the button.{% endcomment %}
 {% if bounce %}<section id="bounce-report" aria-labelledby="bounce-heading" data-in-place-region>
 <details id="bounce-disclosure" data-keep-open><summary id="bounce-heading">{% translate "Did this email bounce?" %}</summary>
-{% if bounce.unavailable %}<div class="panel"><p class="notice" id="bounce-unavailable">{{ bounce.unavailable }}</p>
-<p>{% button type="button" disabled=True aria-describedby="bounce-unavailable" %}{% translate "Report bounce" %}{% endbutton %}</p></div>
+{% if bounce.unavailable %}<div class="panel"><div class="panel-body"><p class="mail-reason" id="bounce-unavailable">{{ bounce.unavailable }}</p>
+<p>{% button type="button" aria-disabled=True aria-describedby="bounce-unavailable" %}{% translate "Report bounce" %}{% endbutton %}</p></div></div>
 {% else %}<form method="post" action="{% url 'admin:delivery_bounce_report' delivery.id %}#bounce-report" class="panel" data-in-place="bounce-report" data-in-place-only data-in-place-message="{% translate 'Bounce reported.' %}" data-require-complete>
   {% csrf_token %}
   <input type="hidden" name="command_id" value="{{ bounce.command_id }}">
-  <div class="label-row"><label for="bounce-address" id="bounce-address-label">{% translate "Address that bounced" %}</label>{% translate "Only this email's addresses that are not already set aside are listed. Report one address at a time." as address_tip %}{% include "stewardship/components/toggletip.html" with tip_id="bounce-address-tip" tip_label_id="bounce-address-label" tip_text=address_tip %}</div>
-  <select id="bounce-address" name="address" required aria-describedby="bounce-address-tip" data-missing-hint="{% translate 'Choose the address that bounced.' %}"><option value="">{% translate "Choose an address" %}</option>{% for address in bounce.addresses %}<option value="{{ address }}">{{ address }}</option>{% endfor %}</select>
-  <div class="label-row"><label for="bounce-note" id="bounce-note-label">{% translate "What did the bounce say?" %}</label>{% translate "For example the date it arrived and its short reason, such as “mailbox not found”. The note is kept with the refused address and shown on its page; it is not emailed to anyone." as note_tip %}{% include "stewardship/components/toggletip.html" with tip_id="bounce-note-tip" tip_label_id="bounce-note-label" tip_text=note_tip %}</div>
-  <textarea id="bounce-note" name="note" maxlength="2000" required aria-describedby="bounce-note-help bounce-note-tip" data-missing-hint="{% translate 'Describe the bounce.' %}"></textarea>
-  <p id="bounce-note-help" class="help">{% translate "Keep it brief. Do not paste the whole bounce message." %}</p>
-  <label><input type="checkbox" name="observed" value="yes" required data-acknowledgment data-missing-hint="{% translate 'Tick the box to confirm that you saw the bounce.' %}"> {% translate "I saw a bounce message for this address from this email." %}</label>
-  <p class="notice">{% translate "This Family's campaign email stops going to the address until the refusal is cleared on Refused addresses." %}</p>
+  <div class="panel-body"><div class="field"><div class="label-row"><label class="label" for="bounce-address" id="bounce-address-label">{% translate "Address that bounced" %}</label>{% translate "Only this email's addresses that are not already set aside are listed. Report one address at a time." as address_tip %}{% include "stewardship/components/toggletip.html" with tip_id="bounce-address-tip" tip_label_id="bounce-address-label" tip_text=address_tip %}</div>
+  <select class="select" id="bounce-address" name="address" required aria-describedby="bounce-address-tip" data-missing-hint="{% translate 'Choose the address that bounced.' %}"><option value="">{% translate "Choose an address" %}</option>{% for address in bounce.addresses %}<option value="{{ address }}">{{ address }}</option>{% endfor %}</select></div>
+  <div class="field field-wide"><div class="label-row"><label class="label" for="bounce-note" id="bounce-note-label">{% translate "What did the bounce say?" %}</label>{% translate "For example the date it arrived and its short reason, such as “mailbox not found”. The note is kept with the refused address and shown on its page; it is not emailed to anyone." as note_tip %}{% include "stewardship/components/toggletip.html" with tip_id="bounce-note-tip" tip_label_id="bounce-note-label" tip_text=note_tip %}</div>
+  <textarea class="textarea" id="bounce-note" name="note" maxlength="2000" required aria-describedby="bounce-note-help bounce-note-tip" data-missing-hint="{% translate 'Describe the bounce.' %}"></textarea>
+  <p id="bounce-note-help" class="help">{% translate "Keep it brief. Do not paste the whole bounce message." %}</p></div>
+  <label class="check"><input type="checkbox" name="observed" value="yes" required data-acknowledgment data-missing-hint="{% translate 'Tick the box to confirm that you saw the bounce.' %}"> {% translate "I saw a bounce message for this address from this email." %}</label>
+  <div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "This Family's campaign email stops going to the address until the refusal is cleared on Refused addresses." %}</p></div>
   {% button type="submit" aria-describedby="bounce-complete-hint" %}{% translate "Report bounce" %}{% endbutton %}<p class="help" id="bounce-complete-hint" data-complete-hint hidden></p>
-  {% if bounce.last %}<p class="notice" id="bounce-last">{% blocktranslate trimmed with address=bounce.last %}{{ address }} is this Family's only address left: if you report it, the Family gets no campaign email until it is cleared or ParishSoft is corrected.{% endblocktranslate %}</p>{% endif %}
+  {% if bounce.last %}<div class="notice notice-warning" id="bounce-last"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% blocktranslate trimmed with address=bounce.last %}{{ address }} is this Family's only address left: if you report it, the Family gets no campaign email until it is cleared or ParishSoft is corrected.{% endblocktranslate %}</p></div>{% endif %}</div>
 </form>{% endif %}
 {% if bounce.reported %}<h3 tabindex="-1" data-in-place-focus>{% translate "Bounces reported for this email" %}</h3>
 <ul>{% for report in bounce.reported %}<li><a href="{% url 'admin:delivery_refusal' report.id %}">{{ report.address }}</a> · <time datetime="{{ report.created_at|instant }}" data-local-instant>{{ report.created_at|instant }}</time>{% if report.cleared %} · {% translate "cleared" %}{% endif %}</li>{% endfor %}</ul>{% endif %}
@@ -195,16 +198,17 @@ the button.{% endcomment %}
   <input type="hidden" name="command_id" value="{{ note_command }}">
   <input type="hidden" name="expected_version" value="{{ delivery.version }}">
   <input type="hidden" name="action" value="note">
-  <label for="evidence-note">{% translate "Note to save in this email's history" %}</label>
-  <textarea id="evidence-note" name="note" rows="2" maxlength="2000" required aria-describedby="help-note" data-missing-hint="{% translate 'Enter the note.' %}"></textarea>
-  <p id="help-note" class="help">{% translate "Saved in this email's history, never emailed. Keep it brief; do not include passwords, Family links, codes, or complete provider responses." %}</p>
+  <div class="field field-wide"><label class="label" for="evidence-note">{% translate "Note to save in this email's history" %}</label>
+  <textarea class="textarea" id="evidence-note" name="note" rows="2" maxlength="2000" required aria-describedby="help-note" data-missing-hint="{% translate 'Enter the note.' %}"></textarea>
+  <p id="help-note" class="help">{% translate "Saved in this email's history, never emailed. Keep it brief; do not include passwords, Family links, codes, or complete provider responses." %}</p></div>
   {% button type="submit" aria-describedby="complete-hint-note" %}{% translate "Save note" %}{% endbutton %}<p class="help" id="complete-hint-note" data-complete-hint hidden></p>
 </form></details>{% endif %}
 </div>
 <div id="delivery-evidence" data-in-place-region>
 <h2>{% translate "Admin evidence and decisions" %}</h2>
-{% for note in notes %}<section class="panel"><p>{{ note.action|delivery_label }} · <time datetime="{{ note.created_at|instant }}" data-local-instant>{{ note.created_at|instant }}</time></p><p>{{ note.evidence_note }}</p></section>
+{% for note in notes %}<section class="panel"><div class="panel-body"><p>{{ note.action|delivery_label }} · <time datetime="{{ note.created_at|instant }}" data-local-instant>{{ note.created_at|instant }}</time></p><p>{{ note.evidence_note }}</p></div></section>
 {% empty %}<p>{% if previous_query or next_query %}{% translate "No Admin evidence on this page. Use Previous page or Next page to see the rest of this email's history." %}{% else %}{% translate "No Admin evidence yet. Each note or decision saved for this email is listed here." %}{% endif %}</p>{% endfor %}
 <nav aria-label="{% translate 'Evidence and attempt history pages' %}">{% if previous_query %}<a href="?{{ previous_query }}#delivery-evidence" data-in-place="evidence-previous" data-in-place-fallback="evidence-next" data-in-place-message="{% translate 'Previous page shown.' %}">{% translate "Previous page" %}</a>{% endif %} {% if next_query %}<a href="?{{ next_query }}#delivery-evidence" data-in-place="evidence-next" data-in-place-fallback="evidence-previous" data-in-place-message="{% translate 'Next page shown.' %}">{% translate "Next page" %}</a>{% endif %}</nav>
+</div>
 </div>
 {% endblock %}

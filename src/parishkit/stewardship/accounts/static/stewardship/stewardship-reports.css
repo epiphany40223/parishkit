@@ -27,7 +27,6 @@
 
 /* ---- About this page ({% aboutpage %}), until help topics replace it ---- */
 
-details.about-page > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 details.about-page > summary::-webkit-details-marker { display: none; }
 details.about-page > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
 details.about-page[open] > summary::before { transform: rotate(45deg); }
@@ -47,14 +46,13 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
    wide enough for its longest value. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0 0 var(--s4); padding: 0; list-style: none; }
 .stat-tiles:last-child { margin-bottom: 0; }
-.stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
-.stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
-.stat-value { font-size: var(--text-2xl); font-weight: 650; line-height: 2.1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stat-value-long { font-size: var(--text-xl); }
+/* Only the line's height differs from stewardship-parts.css. This sheet
+   loads after it, so a font size here would beat the shared
+   .stat-value-long size and push a long value past its tile (#1537). */
+.stat-value { line-height: 2.1rem; }
 /* 1rem, as on classic pages: 17 characters at 1rem fit the 12.5rem tile
    in Linux's wide DejaVu font, and a larger size does not. */
 .stat-value-longest { font-size: 1rem; }
-.stat-detail { font-size: var(--text-sm); color: var(--text-muted); }
 /* On a phone the tiles stack, and a value shrinks with the room left for
    it so it never widens the page: the room is the window less the page's,
    the panel's and the tile's gutters and borders (6rem and 4px) and 20px
@@ -62,7 +60,6 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
    of room over that size. 12px, not a rem, keeps a value legible at
    extreme text sizes without outgrowing the room. */
 @media (max-width: 40rem) {
-  .stat-tiles { grid-template-columns: minmax(0, 1fr); }
   .stat-value { font-size: clamp(12px, (100vw - 6rem - 24px) / 7, var(--text-2xl)); }
   .stat-value-long { font-size: clamp(12px, (100vw - 6rem - 24px) / 8.4, var(--text-xl)); }
   .stat-value-longest { font-size: clamp(12px, (100vw - 6rem - 24px) / 10.5, 1rem); }
@@ -91,27 +88,12 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 
-/* The family's segmented look on links or small POST forms. Each segment
-   keeps one weight, so choosing one changes only colours (no layout shift,
-   UI-R-011). The busy spinner keeps its room and shows only while the read
-   this pair started is under way (ui-v1.js, data-busy-working). */
-.segmented-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0; }
-.segmented-choice-label { font-size: var(--text-md); font-weight: 600; }
-.segmented-choice-options { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
-.segmented-choice-options form { display: contents; }
-/* On a phone a segment that wraps fills its own line, so the pair reads as
-   two choices rather than a broken pill. */
-.segmented-choice-options :is(a, button) { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); font-weight: 600; text-decoration: none; cursor: pointer; }
-.segmented-choice-options :is(a, button):hover { color: var(--text); }
-.segmented-choice-options :is(a, button)[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
-.segmented-choice-options :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* stewardship-parts.css draws the family's segmented look. The busy
+   spinner keeps its room and shows only while the read this pair started
+   is under way (ui-v1.js, data-busy-working). */
 [data-busy-control] > .spinner { visibility: hidden; color: var(--accent-text); }
 :root:has([aria-busy="true"]) [data-busy-control][data-busy-working] > .spinner { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
-/* The notice live-status-v1.js adds when the figures' polling fails keeps
-   its gap from what stands above it, as ui-v1.css gives it on a classic
-   page. */
-.live-status-problem { margin-top: var(--s2); }
 
 /* ---- Export actions (export-actions.html) -------------------------------- */
 
@@ -147,6 +129,9 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 
 /* The classic tables chart.html draws: the family's table look. */
 .data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
+/* The comparison's whole-words table keeps this sheet's cell room (an
+   override left for #2804). */
+.data-table.whole-words :is(th, td) { padding-inline: var(--s4); }
 .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 
 /* ==== The Reports pages ==================================================== */
@@ -191,7 +176,8 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 .band-pane > .panel { margin-bottom: var(--s3); }
 
 /* The download row, then the data notes, closed by default and last. */
-.export-pane { margin-top: var(--s4); }
+.export-pane { margin: var(--s4) 0 0; }
+.export-pane > form > .export-status { margin: var(--s2) 0 0; }
 .export-pane > .notice { margin-bottom: var(--s2); }
 details.comparison-notes > summary { font-size: var(--text-lg); font-weight: 600; }
 details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }

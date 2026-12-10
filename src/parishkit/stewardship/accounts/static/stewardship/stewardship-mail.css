@@ -1,0 +1,161 @@
+/*
+ * The Mail pages on a converted Admin page (A5m of #2420): Pause and resume
+ * mail, the Mail queue, Family email history, Family portal availability
+ * and Families on the form now (#2766); Sent mail, Mail message, Refused
+ * addresses, Refused address and Held emails (#2770).
+ *
+ * Only these pages link it, from their head blocks, after the sheets
+ * admin-page.html links; no classic page loads it. The shared partials they
+ * draw (tables, the toggletip, the stat tiles, the table navigator) are
+ * stewardship-parts.css's. Behaviour stays in ui-v1.js and
+ * live-status-v1.js, through data attributes. Tokens only: family, accent
+ * and nothing of its own (test_converted_pages.py).
+ * Specification: docs/specs/stewardship/admin-portal/spec.md, the Mail and
+ * Family portal pages; docs/specs/stewardship/ui/spec.md.
+ */
+
+/* ---- The page column ------------------------------------------------------ */
+
+/* A long address or a pasted link in a note breaks anywhere rather than
+   push the page sideways (UI-R-030), as the classic body did; a button's
+   label never breaks inside a word (UI-R-021). */
+.mail-page, .page-header .data-line { overflow-wrap: anywhere; }
+.mail-page :is(.btn, button) { overflow-wrap: normal; }
+
+/* The page's panels and notices, evenly spaced. */
+.mail-page > * + * { margin-top: var(--s4); }
+.mail-page .panel-body > * + * { margin-top: var(--s3); }
+.mail-page .panel-body > .table-scroll { margin-block: var(--s3) 0; }
+.mail-page .panel-body > :last-child { margin-bottom: 0; }
+/* The field rows of a reason and the decision fit the panel. */
+.mail-page .field { margin-bottom: var(--s3); }
+/* A long button label ("Close the Family portal for maintenance") wraps
+   between words at 320 px rather than run past the page. */
+.mail-page .btn { max-width: 100%; white-space: normal; text-align: start; }
+/* A refusal the server drew (a missing sender check, a page not offered
+   now): the family's danger words, in their own line. */
+.mail-refused { color: var(--danger); font-weight: 600; }
+/* An unavailable control's reason, in view beside it (UI-R-013). */
+.mail-reason { color: var(--text-muted); font-size: var(--text-md); }
+.mail-reason > :is(p, ul) { margin: 0; }
+.mail-reason ul { padding-inline-start: var(--s5); }
+/* A notice's form sits under its words. */
+.mail-notice-form { margin: var(--s3) 0 0; }
+/* A notice's heading is its title, at body size, and its lines are spaced
+   (the family layer sets a notice's paragraphs flush). */
+.mail-page .notice-title { font-size: var(--text-base); }
+.mail-page .notice-body > * + * { margin-top: var(--s1); }
+/* A notice's icon stays beside its text at 320 px, where a notice inside a
+   panel has less room than the family's wrap point (UI conventions, Family
+   components: Notices). */
+.mail-page .notice:has(> .notice-body) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); }
+/* A classic notice without the family's icon and body (the delivery holds
+   notice, a bulk preview's stale note, the polling and re-read lines):
+   the family's information look on the Mail pages, where such a notice
+   reports how the mail is going. The pages converted before them keep the
+   family notice's plain background (stewardship-parts.css); only the Mail
+   pages link this sheet, so .page reaches no other page, and it also
+   reaches the re-read line of a Mail page without a .mail-page column
+   (Families on the form now). */
+.page .notice:not(:has(> .notice-body), .notice-error, .notice-info, .notice-success, .notice-warning, .notice-danger) { background: var(--accent-soft); border-color: var(--border); }
+
+/* A row of facts keeps its values on one line when a label wraps: each
+   fact stretches to the row and its value sits at its foot. */
+.mail-page .facts > div { display: flex; flex-direction: column; }
+.mail-page .facts dd { margin-top: auto; }
+
+/* A preview is a panel whose footer holds its Confirm button. */
+.mail-preview { border-color: var(--accent); }
+.mail-preview .panel-footer { justify-content: flex-start; }
+
+/* ---- Mail queue ----------------------------------------------------------- */
+
+/* The tiles, then the other mode's line, which keeps one line's height while
+   empty so the table below never moves when it appears (UI-R-011); a kind's
+   zero counts are muted. */
+.mail-queue-other { min-height: 1lh; margin: var(--s2) 0 0; font-size: var(--text-md); }
+.mail-queue-zero { color: var(--text-muted); }
+#mail-queue > section > .table-scroll { margin-top: var(--s2); }
+/* The Family send panel: its notices, the progress line and bar, then the
+   counts. */
+#send-progress { margin-top: var(--s4); }
+#send-progress progress { display: block; width: 100%; height: .625rem; margin: var(--s2) 0 var(--s4); border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); color: var(--accent); overflow: hidden; appearance: none; }
+#send-progress progress::-webkit-progress-bar { background: var(--surface-sunken); }
+#send-progress progress::-webkit-progress-value { background: var(--accent); }
+#send-progress progress::-moz-progress-bar { background: var(--accent); }
+.send-progress-counts dd { font-variant-numeric: tabular-nums; }
+.send-progress-review { margin: var(--s4) 0 0; padding-inline-start: var(--s5); }
+.send-progress-last { font-weight: 500; }
+
+/* Stop this send's region and Send to the rest's offer line, last on the
+   page. The line's space always holds a button and a line of words, or
+   three lines of words (Send to the rest being applied has no button but the
+   longest words, three lines at laptop width in Linux's wide DejaVu font),
+   so its coming or going never moves what is above it (UI-R-011); words that
+   wrap at phone width only grow it downward, under the region's hover hold. */
+.send-stop-offer p { margin: 0 0 var(--s2); }
+.send-rest-slot { min-height: max(calc(var(--control-h) + 1.75rem), 3lh); }
+.send-rest-slot p { margin: 0; }
+.send-rest-slot p .btn { margin-inline-start: var(--s2); vertical-align: middle; }
+#send-stop ul { padding-inline-start: var(--s5); }
+#send-stop .actions { margin-top: var(--s3); }
+.rest-sample { margin-top: var(--s4); }
+.rest-sample > summary { min-height: 1.5rem; color: var(--accent-text); font-weight: 600; cursor: pointer; }
+.rest-sample > * + * { margin-top: var(--s2); }
+
+/* ---- Family email history and Families on the form now -------------------- */
+
+/* The table keeps its region; the counts above it read as data lines. */
+#presence-count, #presence-as-of { margin: 0 0 var(--s1); }
+#presence-as-of { color: var(--text-muted); font-size: var(--text-md); }
+
+/* ---- Sent mail and Refused addresses -------------------------------------- */
+
+/* A filter panel whose last line is the bar's reserved hint row needs
+   little room of its own at its foot. */
+.mail-filter-panel:has(.hint-row-messages) > .panel-body { padding-bottom: var(--s2); }
+/* The filter panel: Sent mail's Production / Testing heads it, above the
+   bar, since beside the five filters it would not fit one row (#227). */
+.mail-filter-panel .segmented-choice { margin-bottom: var(--s3); }
+/* Sent mail's five filters share one row at desktop width, each growing
+   from a short basis (#1562); a field whose label carries an "i" is never
+   narrower than that row, From and Through keep room for an empty date's
+   placeholder beside its picker, and every label shares one line, the
+   fields aligned at their tops. */
+.filter-bar.mail-filters { align-items: start; column-gap: var(--s3); }
+.filter-bar.mail-filters > div:not(.hint-row-messages) { flex: 1 1 6.5rem; min-width: 6.5rem; }
+.filter-bar.mail-filters > div:not(.short):has(> .label-row) { min-width: 7.5rem; }
+.filter-bar.mail-filters > div.short { flex: 0 1 10rem; min-width: 10rem; }
+.page .filter-bar.mail-filters > div > :is(label, .label-row) { display: flex; align-items: center; min-height: 1.5rem; }
+
+/* ---- Mail message ---------------------------------------------------------- */
+
+/* The outcome panel's heading is the email's state: its word, its icon and
+   its colour (UI-R-022). */
+.outcome-panel .panel-header h2 { display: flex; align-items: center; gap: var(--s2); }
+/* The email's own lines under the outcome panel. */
+#delivery-state > p { margin: 0 0 var(--s1); }
+/* The resolution question (#1563): every answer of one question shares one
+   grid cell (.choice-slot), as tall as its tallest answer, so choosing or
+   changing one never moves what follows (UI-R-011, #736). An answer not
+   chosen keeps its room, invisible (ui-v1.js also makes it inert); its
+   button sits at the cell's foot, and its note grows with what is typed. */
+fieldset.choice-question { margin: 0; padding: 0; border: 0; }
+.choice-question > .choice-options { display: flex; flex-wrap: wrap; gap: 0 var(--s6); }
+.choice-slot { display: grid; }
+.choice-slot > [data-choice-panel] { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; margin: 0; }
+.choice-slot > [data-choice-panel] > .choice-slot { flex: 1; }
+[data-choice-panel][data-choice-hidden] { visibility: hidden; }
+.choice-answer > .choice-submit { margin-top: auto; padding-top: var(--s2); }
+.choice-answer textarea { field-sizing: content; min-height: 3lh; max-height: 12lh; }
+/* The attempt history once settled, the bounce report and the note wait
+   in disclosures that keep open across in-place answers, drawn as the
+   About panel's. */
+.mail-page details[data-keep-open] > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-weight: 600; list-style: none; cursor: pointer; }
+.mail-page details[data-keep-open] > summary::-webkit-details-marker { display: none; }
+.mail-page details[data-keep-open] > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.mail-page details[data-keep-open][open] > summary::before { transform: rotate(45deg); }
+.mail-page details[data-keep-open] > summary + * { margin-top: var(--s3); }
+/* The history's and the evidence's Previous page and Next page. */
+:is(#delivery-history, #delivery-evidence) nav { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s2); }
+#delivery-evidence > * + * { margin-top: var(--s2); }
