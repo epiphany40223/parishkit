@@ -1424,7 +1424,14 @@ Accept.
   the page's data (By Ministry, above the worklist) is opened while the
   page is parsed, by `remember-open-v1.js` loaded without defer straight
   after it (`data-remember-open`), so a remembered open state never moves
-  the page after it shows ([no layout shift](#no-layout-shift)).
+  the page after it shows ([no layout shift](#no-layout-shift)). A panel
+  that starts shown and that each browser remembers hidden (Admin Home's
+  [Getting started](../admin-portal/spec.md#home-page),
+  [#3028](https://github.com/epiphany40223/parishkit/issues/3028)) works
+  the same way the other way round: it stores only a "hidden" marker,
+  removed when it is shown, starts shown with storage refused, and is
+  hidden while the page is parsed (`home-start-v1.js`), before what
+  follows it is drawn.
 
 **Why.** A link to one area should show that area, not every area that
 starts open; and a card that looks like one thing should answer a click
@@ -4399,15 +4406,7 @@ queries menu entry offers the choice or draws the fixed line.
 **Rule.** An overview page (Home, and any later dashboard that sums up
 other pages) summarizes and links; the detail lives on the page it links.
 At a laptop window (1366 × 768, with the menu open) its main regions fit
-without scrolling. **Exception:** on Admin Home a busy campaign's Next steps
-starts above that fold but its cards may run past it, because Getting
-started comes before them. The Administrator decided that order
-([#2994](https://github.com/epiphany40223/parishkit/issues/2994)) and on
-2026-12-10 accepted that it pushes the cards down, asking for a more compact
-Getting started. The exception is temporary: it ends when
-[#3028](https://github.com/epiphany40223/parishkit/issues/3028) (a compact
-Getting started that each browser can hide) lands and restores the fold
-check ([Home page](../admin-portal/spec.md#home-page)).
+without scrolling.
 
 - **Problems are a count.** Problems another page lists are one short line
   each on the overview: the count in plain words ("2 system problems") and

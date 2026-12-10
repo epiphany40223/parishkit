@@ -1935,17 +1935,32 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    may read campaign reports, the **Responses** stat tiles for one
    population, all active Families (below). With no current campaign the
    panel says so, or offers Create the campaign.
-5. **Getting started**: the campaign year's three parts, as the help
-   centre's [getting-started guide](../ui/spec.md#help) names them (before,
-   during and after the campaign), each with a line on what is done in it.
-   The part the current campaign is in by its state is marked "You are
-   here" (a draft or scheduled campaign is before, an active one during, a
-   closed or archived one after); with no current campaign, or a state in
-   no certain part, none is marked. Its heading row links the
-   getting-started guide, which opens
-   [the help centre](../ui/spec.md#the-help-centre)
+5. **Getting started**, one compact heading row
+   ([#3028](https://github.com/epiphany40223/parishkit/issues/3028)): the
+   heading; the part of the campaign year the current campaign is in by
+   its state, marked "You are here" in words and an icon (a draft or
+   scheduled campaign is before, an active one during, a closed or
+   archived one after); **All three parts**, a
+   [disclosure](../ui-conventions/spec.md#disclosures) whose band below
+   the row lists the year's three parts as the help centre's
+   [getting-started guide](../ui/spec.md#help) names them (before, during
+   and after the campaign), each with a line on what is done in it, the
+   same part marked; and the link to the getting-started guide, which
+   opens [the help centre](../ui/spec.md#the-help-centre)
    ([#2757](https://github.com/epiphany40223/parishkit/issues/2757),
-   [#2614](https://github.com/epiphany40223/parishkit/issues/2614)).
+   [#2614](https://github.com/epiphany40223/parishkit/issues/2614)). With
+   no current campaign, or a state in no certain part, nothing is marked:
+   the row names the three parts instead, with no disclosure. **Hide**,
+   right after the heading and before what it hides (the
+   [disclosures](../ui-conventions/spec.md#disclosures) rule), leaves only
+   the heading, **Show** and the guide link, so the guide stays one click
+   away; a screen reader hears "Hide Getting started" and "Show Getting
+   started". Each browser remembers Hide (not each user: no server
+   preference and nothing in the audit log), applied before what follows is drawn, so a remembered Hide never
+   moves the page ([no layout shift](../ui-conventions/spec.md#no-layout-shift));
+   with browser storage blocked the panel starts shown. Both controls act
+   in place: no reload, focus stays on the button, and the button keeps
+   its position.
 6. **Next steps**, drawn as
    [link cards](../ui-conventions/spec.md#overview-pages).
 7. The **Review work** panel: My review work's stream panels, with Ready
@@ -1956,12 +1971,14 @@ and links, and the detail lives on the linked pages. In order, Home shows:
 
 Getting started and Next steps come before Review work, the orientation
 boxes first, as the Administrator decided
-([#2994](https://github.com/epiphany40223/parishkit/issues/2994)). So on a
-busy campaign Next steps starts above the laptop fold of the
-[overview pages](../ui-conventions/spec.md#overview-pages) rule, but its
-cards may run past it: an exception that rule records, until
-[#3028](https://github.com/epiphany40223/parishkit/issues/3028) makes
-Getting started compact.
+([#2994](https://github.com/epiphany40223/parishkit/issues/2994)).
+Getting started is one row, and Home's regions sit a little closer than
+other pages' panels, so a busy campaign's Next steps still fits the laptop
+fold of the [overview pages](../ui-conventions/spec.md#overview-pages)
+rule ([#3028](https://github.com/epiphany40223/parishkit/issues/3028)).
+Each part's line is in the All three parts band rather than on the row:
+with it the row takes a second line, and a busy campaign's Next steps
+cards then run past the fold.
 
 Home is the first [converted page](../ui/spec.md#which-pages-this-governs)
 ([#2757](https://github.com/epiphany40223/parishkit/issues/2757)): the
@@ -2016,8 +2033,8 @@ instead, so it is not repeated here):
 At 1366 × 768 with the menu open, an Administrator's Home on an active
 campaign with problems, failed tasks and automation notices shows the
 attention row, the campaign panel with its response tiles, Getting started
-and the start of Next steps without scrolling (its cards may run past the
-fold, as the Home list above explains); at 390 px nothing scrolls sideways.
+and every Next steps card without scrolling; at 390 px nothing scrolls
+sideways.
 
 On a deployment that has never had a campaign (just after setup), Home's next
 step for an Administrator is [Create the campaign](#create-the-campaign).
