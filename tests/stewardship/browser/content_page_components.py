@@ -1,0 +1,156 @@
+"""The Pages and emails pages' states the other components leave out (#2773).
+
+Rendered from the real templates, so the converted-page checks
+(``test_content_pages.py``) need no database:
+
+- ``HISTORY``: Content history with three entries and none opened;
+  ``HISTORY_EMPTY`` a campaign whose saved settings hold no content; and
+  ``HISTORY_EMAIL`` an earlier email opened, its sample with a subject and
+  a long plain-text line, which must wrap at 320 px.
+- ``EDITOR_DEFAULT``: the editor with the default text filled in over a
+  saved text (Reset to the default text, and its information notice).
+- ``EDITOR_STALE``: a saved email whose text sending already cleans (the
+  Re-save recommended warning, with a placeholder only inside the removed
+  markup); ``EDITOR_BLOCKED`` one that can't be sent until fixed, with a
+  refused Preview's own explanation too (two danger notices).
+- ``FAMILY_NOTICES``: Send to chosen Families before the Testing rehearsal
+  starts, while campaign work holds the tests and just after a send, so
+  every notice it can show is drawn; ``FAMILY_LINKS`` the same before the
+  Family links are made.
+"""
+
+from types import SimpleNamespace
+from uuid import uuid4
+
+from django.template.loader import render_to_string
+
+from parishkit.stewardship.accounts.campaign_family_test_views import FamilyTestForm
+from parishkit.stewardship.accounts.content_forms import ContentForm
+from parishkit.stewardship.web.content import sanitize_html
+
+from .family_test_components import family_tests_page
+
+HISTORY = "/content-history-list"
+HISTORY_EMPTY = "/content-history-empty"
+HISTORY_EMAIL = "/content-history-email"
+EDITOR_DEFAULT = "/content-editor-default"
+EDITOR_STALE = "/content-editor-stale"
+EDITOR_BLOCKED = "/content-editor-blocked"
+FAMILY_NOTICES = "/family-tests-notices"
+FAMILY_LINKS = "/family-tests-links"
+# One unbroken plain-text line longer than a phone is wide.
+LONG_LINE = "https://example.org/" + "stewardship-" * 12 + "end"
+SAVED = "<p>Please respond by Friday.</p>"
+
+
+def _history(context, admin, *, entries, sample=None):
+    """Content history for an archived campaign, ``sample`` opened if given."""
+    return render_to_string(
+        "stewardship/content-history.html",
+        context
+        | {
+            "admin_chrome": admin,
+            "campaign": {
+                "pk": uuid4(),
+                "state": "archived",
+                "active_configuration": {"name": "Prior campaign"},
+            },
+            "entries": entries,
+            "selected": sample is not None,
+            "sample": sample,
+        },
+    )
+
+
+def _editor(context, admin, **values):
+    """A saved Reminder email's editor, with ``values`` over it."""
+    form = ContentForm(
+        kind="email",
+        slot="reminder",
+        initial={
+            "base_digest": "a" * 64,
+            "subject": "Please respond",
+            "html": SAVED,
+            "generate_text": True,
+        },
+    )
+    return render_to_string(
+        "stewardship/content-settings.html",
+        context
+        | {
+            "admin_chrome": admin,
+            "campaign": {
+                "pk": uuid4(),
+                "active_configuration": {"name": "Sample campaign"},
+            },
+            "label": "Reminder",
+            "visual": sanitize_html(SAVED),
+            "placeholders": ["family_name", "parish_name"],
+            "form": form,
+            "change_gate": True,
+            "post_url": "/content-editor-post",
+            "catalog_url": "/content-catalog",
+            "default_url": "/content-editor-default",
+            "saved": True,
+        }
+        | values,
+    )
+
+
+def components(context, admin):
+    """Every page above, keyed by the path it is fetched at."""
+    entries = [
+        {"id": uuid4(), "label": "Family welcome", "subject": None},
+        {"id": uuid4(), "label": "Initial invitation", "subject": "Please respond"},
+        {"id": uuid4(), "label": "Confirmation email", "subject": "Thank you"},
+    ]
+    email = {
+        "subject": "Please respond",
+        "html": "<p>Hello Sample Family. Please respond by Friday.</p>",
+        "text": f"Hello Sample Family.\n\n{LONG_LINE}",
+    }
+    families = {
+        "form": FamilyTestForm(),
+        "families": [],
+        "confirm": None,
+        "sendable": False,
+        "items": [],
+        "refresh": False,
+        "refresh_url": FAMILY_NOTICES,
+        "held": True,
+        "sent": 2,
+    }
+    pages = {
+        HISTORY: _history(context, admin, entries=entries),
+        HISTORY_EMPTY: _history(context, admin, entries=[]),
+        HISTORY_EMAIL: _history(context, admin, entries=entries, sample=email),
+        EDITOR_DEFAULT: _editor(context, admin, started_from_default=True),
+        EDITOR_STALE: _editor(
+            context,
+            admin,
+            stale=SimpleNamespace(
+                blocked=False, removed=["<style>"], lost=["{{ family_name }}"]
+            ),
+        ),
+        EDITOR_BLOCKED: _editor(
+            context,
+            admin,
+            stale=SimpleNamespace(blocked=True, removed=[], lost=[]),
+            refusal={
+                "message": "This email is used by a mail schedule.",
+                "fix": "Choose another email for that schedule first.",
+                "link": "/schedules",
+                "link_label": "Open Dates and mail schedules",
+            },
+        ),
+        FAMILY_NOTICES: family_tests_page(
+            context, admin, epoch_ready=False, **families
+        ),
+        FAMILY_LINKS: family_tests_page(
+            context,
+            admin,
+            links_ready=False,
+            **families | {"refresh_url": FAMILY_LINKS},
+        ),
+    }
+    return {path: ("text/html", body) for path, body in pages.items()}

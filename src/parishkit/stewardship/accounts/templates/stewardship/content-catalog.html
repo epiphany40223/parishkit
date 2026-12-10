@@ -1,12 +1,22 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Pages and emails" %}{% endblock %}
-{% block content %}
-<h1>{% translate "Pages and emails" %}</h1>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}">{% endblock %}
+{% block heading %}{% translate "Pages and emails" %}{% endblock %}
+{% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
+{% block content %}{% comment %}
+Pages and emails (content_views). A converted page (#2773, A5c part 3 of
+#2420): the family look on admin-page.html, which draws the heading, the
+campaign's name on its data line and, inside the campaign wizard, the
+stepper and its action row. The Family pages and the email templates are
+family panels laid out by stewardship-content.css; the shared partials the
+tables draw (the selection bar, row actions and the confirmation dialog)
+keep their markup, drawn by stewardship-parts.css.
+{% endcomment %}
 {% aboutpage "content-catalog" %}<p>{% translate "Each Family page and the submission receipt email has exactly one current text. Invitations and reminders can each have several templates; each mail schedule chooses which one it sends." %}</p>
 <p>{% translate "Applying a change saves a new copy and leaves the old one in place, so a past campaign still shows the text it actually used. Use Preview and send test to email a sample of an email template to the Testing recipient." %}</p>
 <p>{% translate "A campaign starts with default text for every page and email. You can edit any of them, or reset one to its default text, but you do not have to." %}</p>
 <p>{% translate "Each email template has Edit in its Actions column, which opens its editor. An email no schedule sends also has Delete. Delete, or Delete selected for the ticked emails, asks first, then removes them from the list; if any chosen email is sent by a schedule, nothing is deleted." %}</p>{% endaboutpage %}
-<p>{{ campaign.active_configuration.name }}</p>
+<div class="content-page">
 {# The status line a page or email's editor returns to once its change, reviewed in the editor's review dialog, is applied (#750; components/review-outcome.html): above the lists the editor was opened from, outside the email tables' region so a Delete's redraw never wipes it. #}{% include "stewardship/components/review-outcome.html" with outcome_id="content-outcome" %}
 {% comment %}
 Each page and email says one text state (#1404 PR 6b): Default text,
@@ -15,7 +25,7 @@ place of Default text for an item its editor's Keep as is and go back
 marked (the row's kept, for the exact saved revision). Each row has an id
 and tabindex=-1: the editor's Keep as is and go back, or a page's Save and
 go back, returns here with focus on it (ui-v1.js).
-{% endcomment %}{% with wizard=admin_chrome.campaign_wizard %}<section class="panel"><h2>{% translate "Family pages" %}</h2><ul>{% for page in pages %}<li id="{{ page.row_id }}" tabindex="-1"><a href="{{ page.url }}">{{ page.label }}</a> — {% if page.state == 'default' %}{% if wizard and page.kept %}{% translate "Kept as is" %}{% else %}{% translate "Default text" %}{% endif %}{% elif page.state == 'edited' %}{% translate "Edited" %}{% else %}{% translate "Empty" %}{% endif %}{% if page.resave %} — <strong>{% if page.resave.blocked %}{% translate "Can't be sent until fixed" %}{% else %}{% translate "Re-save recommended" %}{% endif %}</strong>{% endif %}</li>{% endfor %}</ul></section>
+{% endcomment %}{% with wizard=admin_chrome.campaign_wizard %}<section class="panel" aria-labelledby="family-pages-title"><div class="panel-header"><h2 id="family-pages-title">{% translate "Family pages" %}</h2></div><div class="panel-body"><ul class="content-items">{% for page in pages %}<li id="{{ page.row_id }}" tabindex="-1"><a href="{{ page.url }}">{{ page.label }}</a> — {% if page.state == 'default' %}{% if wizard and page.kept %}{% translate "Kept as is" %}{% else %}{% translate "Default text" %}{% endif %}{% elif page.state == 'edited' %}{% translate "Edited" %}{% else %}{% translate "Empty" %}{% endif %}{% if page.resave %} — <strong>{% if page.resave.blocked %}{% translate "Can't be sent until fixed" %}{% else %}{% translate "Re-save recommended" %}{% endif %}</strong>{% endif %}</li>{% endfor %}</ul></div></section>
 {% comment %}
 Each mail type's emails are a short Admin table shown whole (#446): which
 saved schedules send each one (named as on Dates and mail schedules), the
@@ -28,7 +38,7 @@ ui-v1.js redraws from data-refresh-url (this page's address) once the
 deletion is applied. The server refuses to delete an email a schedule sends,
 or the confirmation email, anyway (content_delete_views).
 {% endcomment %}{% translate "Delete {name}?" as title_one %}{% translate "Delete {count} emails?" as title_many %}{% translate "Deleting removes the email from this campaign's email templates. A past campaign still shows the text it actually used." as body %}{% translate "Email already sent is never changed. If any chosen email is now sent by a schedule, nothing is deleted." as caution %}{% translate "Delete" as accept %}
-<section id="email-templates" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="email-templates-title"><h2 id="email-templates-title">{% translate "Email templates" %}</h2>{% for email in emails %}<h3 id="{{ email.heading_id }}" tabindex="-1">{{ email.label }}</h3>
+<section id="email-templates" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="email-templates-title"><div class="panel-header"><h2 id="email-templates-title">{% translate "Email templates" %}</h2></div><div class="panel-body">{% for email in emails %}<h3 id="{{ email.heading_id }}" tabindex="-1">{{ email.label }}</h3>
 {% if email.revisions %}{% if email.deletable %}<form method="post" action="{{ delete_url }}" id="{{ email.form_id }}" data-select-table data-row-actions data-missing-hint="{% translate 'Select at least one email to delete.' %}">{% csrf_token %}<input type="hidden" name="base_digest" value="{{ base_digest }}">
 <div class="bulk-bar">{% button type="button" variant="secondary" data-bulk-action data-confirm-open=email.dialog_id %}{% translate "Delete selected" %}{% endbutton %}{% include "stewardship/table-selection.html" %}</div>
 {% endif %}<div class="table-scroll" tabindex="0" role="region" aria-labelledby="email-table-{{ forloop.counter }}">
@@ -55,7 +65,7 @@ or the confirmation email, anyway (content_delete_views).
 </table>
 </div>{% if email.deletable %}</form>
 {% include "stewardship/components/confirm-dialog.html" with dialog_id=email.dialog_id form_id=email.form_id fallback=email.heading_id title_one=title_one title_many=title_many body=body caution=caution accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} emails.") %}{% endif %}{% else %}<p>{% translate "No template yet. Select Create template to add one." %}</p>{% endif %}
-<p><a href="{{ email.url }}">{% if email.singleton %}{% translate "Edit confirmation email" %}{% else %}{% translate "Create template" %}{% endif %}</a></p>{% endfor %}
-<p class="help">{% translate "An email a schedule sends can't be deleted; choose another email for that schedule first. Deleting one doesn't change campaigns that already used it." %}</p></section>
+<p class="content-create"><a href="{{ email.url }}">{% if email.singleton %}{% translate "Edit confirmation email" %}{% else %}{% translate "Create template" %}{% endif %}</a></p>{% endfor %}
+<p class="help">{% translate "An email a schedule sends can't be deleted; choose another email for that schedule first. Deleting one doesn't change campaigns that already used it." %}</p></div></section>
 <p><a href="{% url 'admin:campaign_settings' %}">{% translate "Open Campaign settings" %}</a></p>
-{% endwith %}{% endblock %}
+{% endwith %}</div>{% endblock %}

@@ -128,6 +128,12 @@ CONVERTED_GROUPS = {
         "schedule-entry.html",
         "schedule-reconcile.html",
         "schedule-calendar.html",
+        # Part 3, Pages and emails (#2773).
+        "content-catalog.html",
+        "content-settings.html",
+        "content-history.html",
+        "campaign-mail.html",
+        "campaign-mail-families.html",
     ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
