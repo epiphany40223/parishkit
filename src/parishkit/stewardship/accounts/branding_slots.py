@@ -278,8 +278,8 @@ def _chosen(parish):
 def current_assets(parish):
     """The current Parish's logo asset rows, keyed by asset id.
 
-    Parish logos draws these (in slot order, ``branding_views.logo_frames``)
-    and ``pk-admin branding show`` prints them (in slot order). The record
+    Parish logos draws these (in slot order, ``branding_views.logo_frames``).
+    The record
     holds plain ids, not foreign keys, so a size whose row is missing is
     simply absent.
     """

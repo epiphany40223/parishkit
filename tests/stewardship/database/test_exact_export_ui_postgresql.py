@@ -1,9 +1,9 @@
 """Native exact exports reuse real policy, workers, retained facts and grants.
 
-Since #1537 no page offers the latest-data export: it is requested with
-``export exact create``, through ``exact_services.create_exact_export``,
-which these tests call as the command does. Its status page and buttons
-are the shared export page's.
+Since #1537 no page offers the latest-data export, and #2780 retired
+``export exact create``, its last way in; a retained request keeps its
+status page and buttons, the shared export page's. These tests make one
+as the command did (``retained_export_builders``).
 """
 
 # ruff: noqa: F811 -- imported fixture dependencies are injected by pytest name.
@@ -26,6 +26,7 @@ from parishkit.stewardship.reports.exact_tasks import exact_handler
 from parishkit.stewardship.reports.export_tasks import export_handler
 
 from ..export_urls import export_action
+from .retained_export_builders import create_exact_export
 from .test_background_grants_postgresql import task_login
 from .test_export_cleanup_postgresql import expire_publication
 from .test_export_views_postgresql import post
@@ -37,10 +38,8 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def request_exact(store, campaign_id, values, email="admin@example.org"):
-    """Request a latest-data export as ``email``, as ``export exact create``
-    does (#1537); the address of its status page."""
-    from parishkit.stewardship.reports.exact_services import create_exact_export
-
+    """A retained latest-data export request of ``email``, as the retired
+    ``export exact create`` made one; the address of its status page."""
     job = create_exact_export(
         store,
         PortalUser.objects.get(email=email).pk,
@@ -70,13 +69,6 @@ def test_native_exact_retry_handoff_and_expiry(
         "request_key": str(uuid4()),
     }
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        for invalid in (
-            values | {"population_scope": "all"},
-            values | {"format": "docx"},
-        ):
-            with pytest.raises(ValueError):
-                request_exact(store, campaign, invalid)
-        assert not ExactExportRequest.objects.exists()
         status_path = request_exact(store, campaign, values)
         original_activity = list(
             PortalSession.objects.values_list("id", "last_activity_at", "version")
@@ -97,16 +89,6 @@ def test_native_exact_retry_handoff_and_expiry(
         assert read(browser, status_path + "?private=value")[0].status_code == 400
     job = ExactExportRequest.objects.get(request_key=UUID(values["request_key"]))
     frozen = (job.source_id, job.submission_watermark, job.through_date)
-    from parishkit.stewardship.reports import exact_services
-
-    def no_recapture(*args):
-        """Replay must not read new input values even if they could have changed."""
-        raise AssertionError("Input recapture on replay")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(exact_services, "current_inputs", no_recapture)
-        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            assert request_exact(store, campaign, values) == status_path
     failed = act(_status(job.task), "claim")
     act(failed, "permanent_failure")
     retry_key = uuid4()

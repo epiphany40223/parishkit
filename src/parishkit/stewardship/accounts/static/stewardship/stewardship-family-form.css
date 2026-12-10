@@ -265,6 +265,21 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .ministry-join > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--control-h); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
 .ministry-join > summary::-webkit-details-marker { display: none; }
 
+/* ---- Family information (#2690) ----------------------------------------- */
+
+/* Home address, Mailing address and Parish email: one family panel each.
+   A field's group adds no space of its own (its heading is the panel's and
+   its legend is for screen readers), so its labels keep the form's spacing,
+   and the opt-out's box sits under the heading, not a field's gap below. */
+.fam-form .household-panel > fieldset:not([data-conflict]) { margin: 0; }
+.fam-form .household-panel > h2 + fieldset > legend + .tip-line { margin-top: 0; }
+/* An address's status line, under its heading, keeps one line's room when
+   empty, so the Updated mark that typing brings moves nothing below it
+   (UI-R-011). The opt-out's ends its panel: nothing follows it to move. */
+.fam-form .household-panel > p.household-status { min-height: 1.5rem; }
+/* Keeps the used Restore button's room (family-v1.js), margins included. */
+.restore-slot { display: flow-root; }
+
 /* ---- Financial, Review and Thank you (#2681) ---------------------------- */
 
 /* The pledge panel: its heading, the giving history and its notices, then

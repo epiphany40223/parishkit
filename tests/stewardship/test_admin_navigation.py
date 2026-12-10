@@ -965,51 +965,58 @@ def test_menu_entries_and_groups_follow_the_spec():
 
 
 class _Menu(HTMLParser):
-    """Collect the sidebar's anchors, tips, groups and summaries by attribute."""
+    """Collect the sidebar menu's anchors, reasons, groups and headings by
+    attribute (admin-shell.html, #2662)."""
 
     def __init__(self):
         """Start with nothing collected."""
         super().__init__()
-        self.anchors, self.tips, self.groups, self.summaries = [], {}, [], {}
-        self.lists, self._tip = [], None
+        self.anchors, self.reasons, self.groups, self.headings = [], {}, [], {}
+        self.lists, self._reason = [], None
 
     def handle_starttag(self, tag, attrs):
         """Record each element of interest with its attributes."""
         attrs = dict(attrs)
         if tag == "a":
             self.anchors.append(attrs)
-        elif tag == "span" and attrs.get("role") == "tooltip":
-            self._tip = attrs["id"]
-            self.tips[self._tip] = {"attrs": attrs, "text": ""}
-        elif tag == "details" and "data-menu-group" in attrs:
+        elif tag == "span" and attrs.get("class") == "nav-reason":
+            self._reason = attrs["id"]
+            self.reasons[self._reason] = {"attrs": attrs, "text": ""}
+        elif tag == "div" and attrs.get("class") == "nav-group":
             self.groups.append(attrs)
-        elif tag == "summary" and "id" in attrs:
-            self.summaries[attrs["id"]] = attrs
+        elif tag == "h2" and attrs.get("class") == "nav-heading":
+            self.headings[attrs["id"]] = attrs
         elif tag == "ul" and "aria-labelledby" in attrs:
             self.lists.append(attrs["aria-labelledby"])
 
     def handle_endtag(self, tag):
-        """A tip's text ends with its span."""
+        """A reason's text ends with its span."""
         if tag == "span":
-            self._tip = None
+            self._reason = None
 
     def handle_data(self, data):
-        """Gather a tip's reason text."""
-        if self._tip:
-            self.tips[self._tip]["text"] += data
+        """Gather a reason's text."""
+        if self._reason:
+            self.reasons[self._reason]["text"] += data
+
+
+def _shell(chrome):
+    """The sidebar and top bar for this chrome."""
+    return render_to_string("stewardship/admin-shell.html", {"admin_chrome": chrome})
 
 
 def _render(items, match=None):
-    """The sidebar HTML for these menu items on the given page."""
+    """The sidebar's menu (its Administration navigation) for these menu
+    items on the given page."""
     sections, _trail = navigation.build(match, items)
-    return render_to_string(
-        "stewardship/admin-navigation.html",
-        {"admin_chrome": {"home_url": "/admin/", "sections": sections}},
-    )
+    html = _shell({"home_url": "/admin/", "sections": sections})
+    start = html.index('<nav class="nav"')
+    return html[start : html.index("</nav>", start)]
 
 
 def test_greyed_entries_are_focusable_links_without_href_described_by_their_reason():
-    """No href; role, aria-disabled, tabindex and aria-describedby, plus the tip."""
+    """No href; role, aria-disabled, tabindex and aria-describedby naming
+    the reason, which is in view under the entry's name (UI-R-013)."""
     items = _menu("administrator", None, "testing")
     parsed = _Menu()
     parsed.feed(_render(items))
@@ -1020,97 +1027,79 @@ def test_greyed_entries_are_focusable_links_without_href_described_by_their_reas
         assert anchor["role"] == "link"
         assert anchor["aria-disabled"] == "true"
         assert anchor["tabindex"] == "0"
-        tip = parsed.tips[anchor["aria-describedby"]]
-        assert tip["text"] == str(navigation.NO_CAMPAIGN)
+        reason = parsed.reasons[anchor["aria-describedby"]]
+        assert reason["text"] == str(navigation.NO_CAMPAIGN)
     available = [anchor for anchor in parsed.anchors if "href" in anchor]
     # Home, then every available entry; none of them is marked unavailable.
     assert len(available) == 1 + sum(1 for item in items if item.url)
     assert not any("role" in anchor or "tabindex" in anchor for anchor in available)
-    # Tip ids are unique, so each entry announces its own reason.
-    assert len(parsed.tips) == len(greyed)
+    # Reason ids are unique, so each entry announces its own reason.
+    assert len(parsed.reasons) == len(greyed)
 
 
-def test_groups_are_labelled_disclosures_and_the_current_group_is_marked():
-    """Each group is an open <details> whose summary names its entry list."""
+def test_groups_are_headings_that_name_their_lists():
+    """Each group's heading names its list of entries, in the registry's
+    order; the current entry stays marked on the link to its catalog."""
     campaign = CAMPAIGNS["draft"]
     match = _match("content_edit", campaign_id=campaign.pk, kind="email", slot="x")
     parsed = _Menu()
     parsed.feed(_render(_menu("administrator", campaign, "testing"), match))
-    assert [group["data-menu-group"] for group in parsed.groups] == [
-        section.key for section in navigation.SECTIONS
+    assert list(parsed.headings) == [
+        f"nav-{section.key}" for section in navigation.SECTIONS
     ]
-    assert all("open" in group for group in parsed.groups)
-    # Only the current page's group is forced open by the script.
-    assert [
-        group["data-menu-group"]
-        for group in parsed.groups
-        if "data-menu-current" in group
-    ] == ["campaign"]
-    assert parsed.lists == list(parsed.summaries)
-    # The current entry stays marked on the link to its catalog.
+    assert len(parsed.groups) == len(parsed.headings)
+    assert parsed.lists == list(parsed.headings)
     assert {"href", "aria-current"} <= set(
         next(anchor for anchor in parsed.anchors if anchor.get("aria-current"))
     )
 
 
 @pytest.mark.parametrize("pending", [False, True])
-def test_the_menu_ends_with_sign_out(pending):
-    """Sign out is the last menu item, during setup as well."""
-    html = render_to_string(
-        "stewardship/admin-navigation.html",
+def test_the_sidebar_ends_with_sign_out(pending):
+    """Sign out is the sidebar's last control, after the menu and
+    Appearance, during setup as well."""
+    html = _shell(
         {
-            "admin_chrome": {
-                "setup_pending": pending,
-                "setup_url": "/admin/setup",
-                "home_url": "/admin/",
-                "sections": navigation.build(None, _items())[0],
-            }
-        },
+            "setup_pending": pending,
+            "setup_url": "/admin/setup",
+            "home_url": "/admin/",
+            "sections": navigation.build(None, _items())[0],
+        }
     )
-    menu = html[: html.index("</nav>")]
-    assert menu.rindex("Sign out") > max(menu.rindex("<a "), 0)
-    assert '<form method="post" action="/admin/logout">' in menu
-
-
-@pytest.mark.parametrize("pending", [False, True])
-def test_the_menu_has_no_appearance_choice(pending):
-    """The Appearance choice moved from the sidebar to the header (#1264)."""
-    html = render_to_string(
-        "stewardship/admin-navigation.html",
-        {"admin_chrome": {"setup_pending": pending, "setup_url": "/admin/setup"}},
+    sidebar = html[html.index('<aside class="sidebar"') : html.index("</aside>")]
+    assert sidebar.rindex("Sign out") > sidebar.rindex("</nav>")
+    assert sidebar.rindex("Sign out") > sidebar.rindex('name="pk-appearance"')
+    assert (
+        '<form class="account-signout" method="post" action="/admin/logout">' in sidebar
     )
-    assert "appearance" not in html.lower()
 
 
-def test_the_appearance_switch_closes_every_admin_header():
-    """Sign-in, which has no sidebar, still gets the switch (#1264): a radio
-    group named Appearance whose three icons (sun, moon, monitor) each carry
-    an accessible name and a matching tooltip. Nothing is checked in the
-    markup, since only the browser knows the choice. Family pages have none.
-    """
-    html = render_to_string("stewardship/login.html", {})
-    header = html[html.index('<header class="site-header">') : html.index("</header>")]
-    switch = header[header.index('<div class="appearance-switch"') :]
-    assert header.index('class="brand"') < header.index("appearance-switch")
-    assert switch.startswith(
-        '<div class="appearance-switch" role="radiogroup" aria-label="Appearance">'
-    )
+def test_appearance_is_at_the_sidebars_foot():
+    """The Appearance choice (#1264) is a fieldset named Appearance at the
+    sidebar's foot, before the account: three radios (sun, moon, monitor),
+    each with an accessible name and a matching tooltip. Nothing is checked
+    in the markup, since only the browser knows the choice. Sign-in has the
+    bare shell and no choice, and Family pages have none."""
+    html = _shell({"setup_pending": True, "setup_url": "/admin/setup"})
+    sidebar = html[html.index('<aside class="sidebar"') : html.index("</aside>")]
+    switch = sidebar[sidebar.index('<div class="appearance">') :]
+    assert sidebar.index("</nav>") < sidebar.index('<div class="appearance">')
+    assert switch.index("</fieldset>") < switch.index('<div class="account">')
+    assert "<legend>Appearance</legend>" in switch
     labels = re.findall(
-        r'<label data-choice="(\w+)" title="([^"]+)"><input type="radio" '
-        r'name="pk-appearance" value="(\w+)" autocomplete="off"><svg (.*?)</svg>'
+        r'<label title="([^"]+)"><input type="radio" name="pk-appearance" '
+        r'value="(\w+)" autocomplete="off"><svg class="icon" aria-hidden="true">'
+        r'<use href="/static/parishkit/icons.svg#i-(\w+)"/></svg>'
         r'<span class="visually-hidden">([^<]+)</span></label>',
         switch,
     )
-    named = [(choice, title, value, name) for choice, title, value, _, name in labels]
-    assert named == [
-        ("light", "Light", "light", "Light"),
-        ("dark", "Dark", "dark", "Dark"),
-        ("auto", "Match this device", "auto", "Match this device"),
+    assert labels == [
+        ("Light", "light", "sun", "Light"),
+        ("Dark", "dark", "moon", "Dark"),
+        ("Match this device", "auto", "monitor", "Match this device"),
     ]
-    for _, _, _, svg, _ in labels:
-        assert 'aria-hidden="true" focusable="false"' in svg
-        assert 'stroke="currentColor"' in svg and "url(" not in svg
-    assert "checked" not in switch and "<form" not in switch
+    assert "checked" not in switch
+    assert "pk-appearance" not in render_to_string("stewardship/login.html", {})
     assert "appearance" not in render_to_string("stewardship/family-login.html", {})
     static = Path(navigation.__file__).parent / "static" / "stewardship"
     gate = (static / "admin-gate-v1.js").read_text(encoding="utf-8")
@@ -1130,26 +1119,23 @@ def test_admin_pages_load_the_menu_script_and_family_pages_do_not():
 
 
 def test_the_menu_state_script_runs_right_after_the_sidebar():
-    """admin-menu-state-v1.js loads without defer straight after the menu.
+    """admin-menu-state-v1.js loads without defer straight after the sidebar.
 
-    It restores the remembered groups and the menu's scroll position (#620)
-    before the page content is parsed, so the menu does not visibly jump; in
-    the head the menu would not exist yet, and deferred it would run after
-    the page shows.
+    It restores the menu's scroll position (#620) before the page content is
+    parsed, so the menu does not visibly jump; in the head the menu would not
+    exist yet, and deferred it would run after the page shows. The groups no
+    longer collapse (#2662), so nothing remembers them.
     """
-    html = render_to_string(
-        "stewardship/admin-navigation.html",
-        {"admin_chrome": {"setup_pending": True, "setup_url": "/admin/setup"}},
-    )
+    html = _shell({"setup_pending": True, "setup_url": "/admin/setup"})
     assert html.rstrip().endswith(
-        '</nav>\n<script src="/static/stewardship/admin-menu-state-v1.js"></script>'
+        '</aside>\n<script src="/static/stewardship/admin-menu-state-v1.js"></script>'
     )
     static = Path(navigation.__file__).parent / "static" / "stewardship"
     state = (static / "admin-menu-state-v1.js").read_text(encoding="utf-8")
-    assert "pk-admin-menu-group:" in state and "sessionStorage" in state
-    # The group state lives only in the early script.
-    menu = (static / "admin-menu-v1.js").read_text(encoding="utf-8")
-    assert "pk-admin-menu-group:" not in menu
+    assert "sessionStorage" in state and 'getElementById("sidebar")' in state
+    for script in ("admin-menu-state-v1.js", "admin-menu-v1.js", "ui-v1.js"):
+        text = (static / script).read_text(encoding="utf-8")
+        assert "pk-admin-menu-group:" not in text and "data-admin-menu" not in text
 
 
 @pytest.mark.parametrize("role", ROLES)
@@ -1412,8 +1398,8 @@ def test_open_counts_read_once_per_request_and_only_for_offered_entries(
                 | {"assignee": "any", "presence": "current"}
             )
             assert statements[0]["viewer"] == actor.identity
-            # The roster count runs its page's selection (roster_rows) only
-            # past go-live, for Administrators and Staff.
+            # The roster count runs Ministry requests' To enter by hand
+            # selection only past go-live, for Administrators and Staff.
             assert statements[0]["roster"] is (
                 role != "ministry_leader" and campaign.state != "draft"
             )
@@ -1458,18 +1444,15 @@ def test_open_counts_are_plain_numbers_with_screen_reader_words():
     sections, _trail = navigation.build(None, items)
     counts = {"information_queue": 1234, "ministry_report": 0}
     admin_context.attach_counts(sections, counts)
-    html = render_to_string(
-        "stewardship/admin-navigation.html",
-        {"admin_chrome": {"home_url": "/admin/", "sections": sections}},
-    )
+    html = _shell({"home_url": "/admin/", "sections": sections})
     information = reverse("admin:information_queue")
     assert (
         f'<a href="{information}">Additional information '
-        '<span class="admin-menu-count" aria-hidden="true"'
+        '<span class="nav-todo" aria-hidden="true"'
         ' title="To review: 1,234">1,234</span>'
         '<span class="visually-hidden">(To review: 1,234)</span></a>'
     ) in html
-    assert html.count("admin-menu-count") == 1
+    assert html.count("nav-todo") == 1
 
 
 def test_a_failed_open_counts_query_leaves_the_menu_without_numbers(monkeypatch):

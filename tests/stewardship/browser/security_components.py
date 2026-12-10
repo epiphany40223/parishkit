@@ -5,7 +5,8 @@ For the in-place acknowledgements (#519 PR 4) the dashboard is also served at
 Post/Redirect/Get redirect back to it, one event fewer each time
 (``POSTS``). The critical-problems banner's Acknowledge, which the server
 answers by redirecting to Home from whatever page it was on, is answered
-from ``BANNER`` with a redirect to a Home without the banner (``CLEARED``).
+from ``BANNER`` (or ``BANNER_TILED``, every problem linking its tile) with a
+redirect to a Home without the banner (``CLEARED``).
 """
 
 from datetime import UTC, datetime
@@ -19,6 +20,9 @@ from parishkit.stewardship.accounts.user_rows import role_labels
 
 HOME = "/security-home"
 BANNER, CLEARED = "/critical-banner", "/critical-cleared"
+# The banner when every problem links its own System health tile, so it
+# leaves out the general System health link (#2678).
+BANNER_TILED = "/critical-banner-tiled"
 ACKNOWLEDGE = "/admin/security-events/{}/acknowledge"
 # The fixture server's answers (status, Location, body): events 1, 2 and 3
 # acknowledged in that order, then the banner.
@@ -27,6 +31,20 @@ POSTS = {
     ACKNOWLEDGE.format(UUID(int=2)): (303, HOME + "?left=1", ""),
     ACKNOWLEDGE.format(UUID(int=3)): (303, HOME + "?left=0", ""),
     "/admin/critical-events/acknowledge": (303, CLEARED, ""),
+}
+
+
+# Every group of the banner links its tile (critical_events.summary's shape).
+TILED = {
+    "critical_events": [
+        {
+            "label": "ParishSoft refresh failed",
+            "count": 2,
+            "tile": "source",
+            "tile_name": "ParishSoft refresh",
+        }
+    ],
+    "critical_tiled": True,
 }
 
 
@@ -91,6 +109,7 @@ def components(context, admin):
         HOME + "?left=1": ("text/html", page(events[2:])),
         HOME + "?left=0": ("text/html", page([])),
         BANNER: ("text/html", page(events, banner)),
+        BANNER_TILED: ("text/html", page(events, banner | TILED)),
         CLEARED: ("text/html", page([])),
         # A refused Acknowledge (an altered or expired list), as the Admin
         # error page shows it: under the same chrome, banner included.

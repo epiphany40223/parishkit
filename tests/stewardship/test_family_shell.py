@@ -4,9 +4,9 @@
 JavaScript on the ParishKit family layer at its comfortable size (UI-V-004),
 with Stewardship's accent and ``stewardship-family.css``. It loads no Admin
 code and no script of its own (the Stewardship UI spec's exception to
-UI-R-001), and it stays light until the Family dark scheme ships (its
-exception to UI-V-001 to UI-V-003). The Family form (``family.html``,
-#2648) is on the same base with scripts and a sheet of its own
+UI-R-001), and it follows the device's light or dark scheme with no switch
+(#2754; its exception to UI-V-001 to UI-V-003). The Family form
+(``family.html``, #2648) is on the same base with scripts and a sheet of its own
 (``stewardship-family-form.css``). The browser checks are in
 ``browser/test_family_shell.py`` and the Family form's browser tests.
 """
@@ -20,8 +20,21 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.web.security import login_denial
 
-from .test_converted_pages import CONVERTED, TEMPLATES
-from .test_stewardship_accent import DECLARED, FAMILY, NAMES, STATIC, read
+from .test_converted_pages import CONVERTED_GROUPS, TEMPLATES
+from .test_design_tokens import contrast
+from .test_stewardship_accent import (
+    COLORS,
+    DECLARED,
+    FAMILY,
+    NAMES,
+    STATIC,
+    SURFACES,
+    read,
+)
+
+# The converted Family and public pages (#2633); the converted Admin pages
+# stand on admin-page.html instead.
+CONVERTED = CONVERTED_GROUPS["family"]
 
 SHEET = read(STATIC / "stewardship-family.css")
 FORM_SHEET = read(STATIC / "stewardship-family-form.css")
@@ -48,6 +61,13 @@ BRANDING = {
         "menu_height": 64,
     }
 }
+# light-dark() whose light half is transparent and dark half a token.
+TRANSPARENT_LIGHT = re.compile(r"light-dark\(transparent, var\(--[\w-]+\)\)")
+# The @supports test whose block gives those light values again (UI-B-001).
+LIGHT_VALUES_TEST = "@supports not (color: light-dark(#000, #fff))"
+# A text colour, and a background, a rule draws in a family token.
+TEXT = re.compile(r"(?<![\w-])color:\s*var\(--([\w-]+)\)")
+BACKGROUND = re.compile(r"(?<![\w-])background:\s*var\(--([\w-]+)\)")
 HEADER = re.compile(r'<header class="site-header fam-header">.*?</header>', re.S)
 
 
@@ -58,7 +78,8 @@ def render(text, context=None):
 
 def test_the_base_links_the_family_layer_then_the_products():
     """UI-S-001: links in cascade order, no inline code; no Admin sheet or
-    script; the comfortable size on and the light scheme pinned."""
+    script; the comfortable size on and no scheme pinned, so the page
+    follows the device (#2754)."""
     html = render(PAGE)
     assert re.findall(r'<link rel="stylesheet" href="([^"]+)">', html) == [
         "/static/parishkit/parishkit.css",
@@ -69,7 +90,8 @@ def test_the_base_links_the_family_layer_then_the_products():
     ]
     assert "<script" not in html and "<style" not in html
     assert not re.search(r"\s(style|on\w+)=", html)
-    assert '<html lang="en" data-density="comfortable" data-theme="light">' in html
+    assert '<html lang="en" data-density="comfortable">' in html
+    assert "data-theme" not in html
     for admin in ("ui-v1", "date-format", "admin-gate", "theme.js", "js-required"):
         assert admin not in html, admin
     assert '<body class="fam fam-card">' in html
@@ -154,9 +176,31 @@ def test_the_sheet_reads_only_tokens_that_exist(name):
 def test_the_sheet_works_on_old_phones(name):
     """Phones without light-dark() (iOS before 17.5) still get every colour
     through fallback-light.css, so the sheet uses nothing newer of its own:
-    no light-dark(), no color-mix() (Safari 16.2), no range media query
-    (Safari 16.4)."""
+    no color-mix() (Safari 16.2), no range media query (Safari 16.4), and
+    light-dark() only with a transparent light half: such a browser cannot
+    use it, so the background stays transparent, as on the light page it
+    then shows (the dark scheme's image plate, #2754); the @supports test
+    that sets that light value again for the browser floor is allowed too."""
     sheet = SHEETS[name]
-    assert "light-dark(" not in sheet and "color-mix(" not in sheet
+    assert "color-mix(" not in sheet
+    rest = TRANSPARENT_LIGHT.sub("", sheet.replace(LIGHT_VALUES_TEST, ""))
+    assert "light-dark(" not in rest
     for query in re.findall(r"@media([^{]+){", sheet):
         assert not re.search(r"[<>]", query), query
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_sheets_text_meets_aa_in_both_schemes(scheme):
+    """UI-A-001 in both schemes (#2754): each text colour the Family sheets
+    set is 4.5:1 on the background its rule sets, or, where it sets none, on
+    every surface a Family page draws (the page, the card and a sunken box).
+    test_stewardship_accent.py checks the accent; axe checks the drawn pages
+    (browser/test_family_dark.py)."""
+    colors = COLORS[scheme]
+    low = []
+    for body in re.findall(r"{([^{}]*)}", "".join(SHEETS.values())):
+        for text in TEXT.findall(body):
+            for ground in BACKGROUND.findall(body) or SURFACES:
+                if contrast(text, ground, colors) < 4.5:
+                    low.append((text, ground))
+    assert low == []

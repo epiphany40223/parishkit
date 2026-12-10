@@ -96,6 +96,10 @@ DOCS_NAME = re.compile(r"(?:^|/)docs/")
 # Stewardship's run also checks). A new docs read fails here until
 # SYNC_READS_DOCS and this table name it.
 SYNC_DOCS_READERS = {
+    "tests/sync/host/test_installer.py": [
+        "docs/specs/sync/host-tooling/spec.md",
+        "docs/specs/sync/deployment/tasks.md",
+    ],
     "tests/sync/test_prototype_family_layer.py": [
         "docs/specs/sync/ui/prototypes/static/parishkit.css"
     ],
@@ -273,6 +277,11 @@ NOT_SYNC_SHARED = {
     # its --version (tests/sync/test_cli_entrypoint.py, #2747); importing
     # Sync's CLI under Stewardship's settings is left to the full runs.
     "tests/test_cli_entrypoints.py",
+    # It scans the package's own code for ways of starting a child process
+    # (PS-R-003, #2671) and skips Sync's package by name, so no Sync-only
+    # change can break it; Sync's process starts are checked by Sync's own
+    # rules (#2672).
+    "tests/test_child_start.py",
 }
 
 

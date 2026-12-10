@@ -8,7 +8,6 @@ admission, guard and audit are covered against PostgreSQL in
 
 import re
 from dataclasses import replace
-from datetime import timedelta
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -30,10 +29,6 @@ from parishkit.stewardship.reports.participation import (
     SCOPE_LABELS,
 )
 from parishkit.stewardship.reports.response_dashboard import (
-    HOURLY_SPAN,
-    DashboardQuery,
-    at_grain,
-    chosen_grain,
     funnel_panels,
     scoped_metrics,
     tiles,
@@ -50,7 +45,6 @@ from parishkit.stewardship.web.dates import using
 
 from .test_chart_specs import metrics
 from .test_daily_digest_content import document
-from .test_response_metrics import START
 
 PATH = reverse("admin:response_dashboard")
 # The one region every choice of the page refreshes in place and lands on
@@ -111,42 +105,6 @@ def render(*args, **kwargs):
         return render_to_string(
             "stewardship/response-dashboard.html", page_context(*args, **kwargs)
         )
-
-
-def test_cli_query_accepts_only_its_closed_vocabulary():
-    """``report responses`` takes mode and grain, each from a fixed list."""
-    assert DashboardQuery.parse(QueryDict("")) == DashboardQuery("production", "auto")
-    assert DashboardQuery.parse(QueryDict("mode=testing&grain=day")) == (
-        DashboardQuery("testing", "day")
-    )
-    for invalid in ("mode=live", "grain=week", "page=2", "mode=testing&mode=testing"):
-        with pytest.raises(ValueError):
-            DashboardQuery.parse(QueryDict(invalid))
-
-
-def test_grain_is_hourly_for_a_short_span_and_daily_after():
-    """Auto picks by what the series spans; a reader's choice always wins."""
-    value = metrics()
-    assert chosen_grain(value, "auto") == "hour"
-    assert chosen_grain(value, "day") == "day"
-    # Nothing to chart: hourly is as good as any.
-    assert chosen_grain(metrics(families=(), sends=False), "auto") == "hour"
-    # The span runs from the earliest send or first instant to the cutoff.
-    late = replace(value, as_of=START + HOURLY_SPAN + timedelta(days=1))
-    assert chosen_grain(late, "auto") == "day"
-    assert chosen_grain(late, "hour") == "hour"
-
-
-def test_regrouping_reuses_the_rows_and_keeps_the_totals():
-    """Daily buckets come from the same rows, so the series still adds up."""
-    value = metrics()
-    daily = at_grain(value, "day")
-    assert at_grain(value, "hour") is value
-    assert daily.grain == "day" and len(daily.activity) == 1
-    assert daily.families is value.families
-    assert sum(bucket.submissions for bucket in daily.activity) == value.stage(
-        "submitted"
-    )
 
 
 def test_tiles_carry_every_stage_count():
@@ -302,7 +260,8 @@ def test_families_counted_is_at_the_top_carrying_the_view():
     assert ">Including Families that left</a>" in page
     assert ">In this campaign today</a>" in page
     # The daily chart's heading and table caption use the same words.
-    assert "<h2>Daily participation — In this campaign today</h2>" in page
+    heading = '<h2 id="participation-chart-heading">Daily participation — '
+    assert heading + "In this campaign today</h2>" in page
     # (The fixture's chart is the historical one.)
     caption = ">Including Families that left — exact daily values</caption>"
     assert caption in render()

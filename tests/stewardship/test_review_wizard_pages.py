@@ -37,7 +37,9 @@ ADMIN = {
 }
 STAFF_HELP = "Review one Family or Member at a time, with Previous and Next."
 # The Sort control's wrapper, with its attributes.
-SORT = re.compile(r'<div([^>]*)><label for="review-sort">Sort</label>')
+SORT = re.compile(
+    r'<div class="field"([^>]*)><label class="label" for="review-sort">Sort</label>'
+)
 
 
 def start_page(reader, only=None):
@@ -149,3 +151,12 @@ def test_a_subject_no_longer_listed_names_no_one():
     """A page whose subject is no longer listed names neither line."""
     heading, second = header(run_page(2, listed=False, heading=None))
     assert heading == "No longer listed" and second == ""
+
+
+def test_the_start_and_wizard_pages_name_their_help_topic_and_section():
+    """The hooks H4's Help control will read (#2756; help topic
+    review-one-at-a-time): the start panel, by reader, and a wizard page."""
+    hook = 'data-help-topic="review-one-at-a-time" data-help-section="{}"'
+    assert hook.format("leader-start") in start_page(LEADER, only="ministry")
+    assert hook.format("start") in start_page(STAFF)
+    assert hook.format("pages") in run_page(1)

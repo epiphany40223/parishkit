@@ -1,4 +1,20 @@
-"""Isolated CI partitions must account for every test and combine real coverage."""
+"""Isolated CI partitions must account for every test and combine real coverage.
+
+Some tests here let a real deadline signal a real child (its stack dump, its
+stop), so the whole module runs only isolated (tests/conftest.py, PS-R-018).
+"""
+
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
+import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
 
 import ast
 import contextlib
@@ -6,11 +22,9 @@ import hashlib
 import io
 import itertools
 import json
-import os
 import re
 import shutil
 import subprocess
-import sys
 import threading
 import time
 from functools import partial
@@ -34,6 +48,8 @@ from parishkit.stewardship.quality_sharding import (
     split_baseline,
     tree_digest,
 )
+
+pytestmark = pytest.mark.container_only
 
 ROOT = Path(__file__).resolve().parents[2]
 # A stand-in non-database baseline, as combine's own collection finds it:
@@ -1358,7 +1374,6 @@ STUCK_CHILD = (
 )
 
 
-@pytest.mark.container_only
 def test_timed_out_child_writes_its_stacks(tmp_path, monkeypatch):
     """A real late interpreter with faulthandler enabled, as pytest enables it,
     whose safe dump never ran, still writes the stack of the code it was stuck
@@ -1398,7 +1413,6 @@ def test_relayed_child_lines_are_whole_and_tagged(capsys):
     assert lines == ["[baseline] tests/a.py .... [100%]", "[baseline] error line"]
 
 
-@pytest.mark.container_only
 def test_relayed_timed_out_child_still_shows_its_stacks(capsys, monkeypatch):
     """A relayed late child's stack dump reaches the log before the timeout
     message names the phase, the limit and the elapsed time. Signals a real
@@ -1590,7 +1604,6 @@ def test_spins():
 """
 
 
-@pytest.mark.container_only
 def test_busy_child_dumps_safely_on_timer_and_deadline(tmp_path, monkeypatch):
     """A real pytest child spinning in CPU-bound, frame-churning code writes a
     complete stack dump when its test overruns, and again when the runner
@@ -2820,7 +2833,7 @@ def test_collection_error_is_visible(repository, monkeypatch, capsys):
             [], 2, stdout="collection failed\n", stderr="missing test dependency\n"
         )
     )
-    monkeypatch.setattr(ci.subprocess, "run", run)
+    monkeypatch.setattr(ci.quality_process, "run", run)
     with pytest.raises(subprocess.CalledProcessError):
         ci.database_collection(repository)
     assert "missing test dependency" in capsys.readouterr().err
@@ -2834,7 +2847,7 @@ def test_collection_timeout_says_what_stopped(repository, monkeypatch, capsys):
     error = ci.subprocess.TimeoutExpired(
         ["pytest"], 300, output="partial collection", stderr=b"slow import"
     )
-    monkeypatch.setattr(ci.subprocess, "run", Mock(side_effect=error))
+    monkeypatch.setattr(ci.quality_process, "run", Mock(side_effect=error))
     monkeypatch.setattr(ci, "baseline_collection", REAL_BASELINE_COLLECTION)
     with pytest.raises(ci.subprocess.TimeoutExpired):
         ci.baseline_collection(repository)
@@ -2847,6 +2860,24 @@ def test_collection_timeout_says_what_stopped(repository, monkeypatch, capsys):
     assert ci.main(command) == 2
     assert "(TimeoutExpired)" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_collection_runs_under_the_shared_group_stop(repository, monkeypatch):
+    """PS-R-004, PS-R-013 (#2671): the collector runs through
+    quality_process.run (a session of its own; at its limit TERM to the
+    group, a grace, then KILL), never subprocess.run, whose timeout KILLs
+    the pytest process alone."""
+    node = f"{ci.DATABASE_TESTS}/test_x.py::test_x"
+    manifest = (
+        f"PARISHKIT_TEST_NODEIDS={json.dumps([node])}\n"
+        "PARISHKIT_CONTAINER_ONLY_FILES=[]\n"
+    )
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, manifest, ""))
+    monkeypatch.setattr(ci.quality_process, "run", run)
+    monkeypatch.setattr(ci.subprocess, "run", Mock(side_effect=AssertionError))
+    assert ci.database_collection(repository) == [node]
+    assert run.call_args.kwargs["timeout"] == 120
+    assert "check" not in run.call_args.kwargs
 
 
 @pytest.mark.parametrize(

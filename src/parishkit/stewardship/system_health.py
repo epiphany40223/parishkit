@@ -2685,9 +2685,9 @@ class AcceptPreview:
     reviewed. ``counts`` are the refusal's ``DropCount`` values, in the
     panel's order; counts only. ``examples`` maps a failing count's measure
     to its example Families, ``(family_duid, family_name)`` pairs (ADM-13 PR
-    5c): parish data, shown only to the Administrator on the page, never
-    logged, and on the command line by DUID only. The binding does not
-    cover them: they only help the Administrator check the change.
+    5c): parish data, shown only to the Administrator on the page and never
+    logged. The binding does not cover them: they only help the
+    Administrator check the change.
     """
 
     token: str

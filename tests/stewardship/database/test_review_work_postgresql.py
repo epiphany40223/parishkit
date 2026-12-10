@@ -374,7 +374,7 @@ def test_staff_land_on_my_review_work_with_linked_counts(response_service, googl
     # One name: the menu's entry says what the heading says, and it is the
     # first entry of Review work, ahead of Review one at a time (#2391), with no
     # Home entry above the groups (R39 finding 4).
-    group = re.search(rb'data-menu-group="review".*?</ul>', body, re.S).group(0)
+    group = re.search(rb'id="nav-review".*?</ul>', body, re.S).group(0)
     first, second = re.findall(rb"<li><a [^>]*>([^<]*)</a>", group)[:2]
     assert (first, second) == (b"My review work", b"Review one at a time")
     assert b'aria-current="page">My review work</a>' in group
@@ -449,7 +449,7 @@ def test_staff_land_on_my_review_work_with_linked_counts(response_service, googl
 
 def menu_group(body, key):
     """The names of a menu group's entries, in order (counts left out)."""
-    group = re.search(rb'data-menu-group="' + key + rb'".*?</ul>', body, re.S)
+    group = re.search(rb'id="nav-' + key + rb'".*?</ul>', body, re.S)
     return [name.strip() for name in re.findall(rb"<li><a [^>]*>([^<]*)", group[0])]
 
 
@@ -506,7 +506,7 @@ def bulk_badge(body):
 
     found = re.search(
         rb'<a href="' + reverse("admin:ministry_report").encode() + rb'"[^>]*>'
-        rb'Review in bulk(?: <span class="admin-menu-count"[^>]*>([\d,]+)</span>)?',
+        rb'Review in bulk(?: <span class="nav-todo"[^>]*>([\d,]+)</span>)?',
         body,
     )
     return found[1] and found[1].decode()
@@ -635,5 +635,8 @@ def test_a_leader_of_no_ministry_in_the_campaign_is_told_plainly(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(browser, "/admin/")
     assert response.status_code == 200
-    assert b"<p>Nothing is waiting for you to review.</p>" in body
+    assert (
+        b'<p data-help-topic="start-page" data-help-section="leader-nothing">'
+        b"Nothing is waiting for you to review.</p>"
+    ) in body
     assert b"leader-step" not in body and b"data-review-stream" not in body

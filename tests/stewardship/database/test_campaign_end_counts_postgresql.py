@@ -20,7 +20,6 @@ from parishkit.stewardship.accounts import admin_context
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports.ministry_roster_views import roster_rows
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery, read_rows
 from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.workflows.roster import can_tick
@@ -158,9 +157,9 @@ def test_home_and_menu_show_the_census_count_for_an_administrator(
 
 
 def test_roster_count_is_the_lists_not_yet_entered_rows(response_service):
-    """The To enter by hand count follows the list and Ministry requests'
-    Stage: one resolved join to enter, none once it is ticked, again one
-    once cleared. A Ministry leader gets no count."""
+    """The To enter by hand count follows Ministry requests' Stage: one
+    resolved join to enter, none once it is ticked, again one once cleared.
+    A Ministry leader gets no count."""
     harness, admin, join, _ = resolved(response_service)
     staff = actor(harness, ("staff",), ())
     administrator = actor(harness, ("administrator",), ())
@@ -170,22 +169,16 @@ def test_roster_count_is_the_lists_not_yet_entered_rows(response_service):
     )
 
     def counts(principal):
-        """The list's default rows, the Stage's rows and the count."""
-        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            rows, _ = roster_rows(campaign.pk, principal, "todo")
-        return (
-            len(rows),
-            to_enter(campaign, principal),
-            roster_count(principal, campaign),
-        )
+        """The Stage's rows and the count."""
+        return to_enter(campaign, principal), roster_count(principal, campaign)
 
     for principal in (staff, administrator):
-        assert counts(principal) == (1, 1, 1)
+        assert counts(principal) == (1, 1)
     tick(harness, admin, join, True)
-    assert counts(staff) == (0, 0, 0)
+    assert counts(staff) == (0, 0)
     tick(harness, admin, join, False)
-    assert counts(staff) == (1, 1, 1)
-    # The page admits Administrators and Staff only (its _principal).
+    assert counts(staff) == (1, 1)
+    # Only Administrators and Staff mark roster changes (can_tick).
     assert not can_tick(own)
     assert roster_count(own, campaign) is None
     # Python claiming Staff for a portal user SQL does not know reads
@@ -198,19 +191,17 @@ def test_roster_count_is_the_lists_not_yet_entered_rows(response_service):
 
 
 def agree(harness):
-    """A function returning the roster list's rows, Ministry requests' To
-    enter by hand rows and Home's count for Staff, which must always be
-    equal (#1660, R39 finding 2), on the web login."""
+    """A function returning Ministry requests' To enter by hand rows and
+    Home's count for Staff, which must always be equal (#1660, R39 finding
+    2), on the web login."""
     staff = actor(harness, ("staff",), ())
     campaign = Campaign.objects.select_related("active_configuration").get(
         pk=harness.campaign.pk
     )
 
     def counts():
-        """One number if the list, the Stage and the count agree, else all."""
-        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            rows, _ = roster_rows(campaign.pk, staff, "todo")
-        found = {len(rows), to_enter(campaign, staff), roster_count(staff, campaign)}
+        """One number if the Stage and the count agree, else both."""
+        found = {to_enter(campaign, staff), roster_count(staff, campaign)}
         return (found.pop(),) * 2 if len(found) == 1 else tuple(found)
 
     return counts

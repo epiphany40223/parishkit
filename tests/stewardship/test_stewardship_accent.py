@@ -127,6 +127,17 @@ def test_the_admin_sheet_reads_only_tokens_that_exist():
     assert "light-dark(" not in css
 
 
+def test_the_overview_sheet_reads_only_tokens_that_exist():
+    """stewardship-overview.css, which converted pages link (#2757), is
+    built the same way: family and accent tokens only, none of its own."""
+    css = read(STATIC / "stewardship-overview.css")
+    assert DECLARED.findall(css) == []
+    known = {name for name, _ in DECLARED.findall(FAMILY)} | set(NAMES)
+    assert not re.findall(r"var\(--[\w-]+\s*,", css)
+    assert set(re.findall(r"var\(--([\w-]+)\)", css)) <= known
+    assert "light-dark(" not in css
+
+
 def class_names(css):
     """Every class a stylesheet's selectors name."""
     selectors = " ".join(re.findall(r"([^{}]+){", css))
@@ -151,6 +162,10 @@ SHELL = read(FAMILY_SHEET.parent / "shell.css")
 OWN_SHELL_RULES = {
     ("", ".main:focus"),
     ("", ".page > * + .page-header"),
+    # The review wizard's pinned row ends the page: no footer, no room
+    # (#2354, #2662).
+    ("", '.page:has([data-review-nav="bottom"])'),
+    ("", '.page:has([data-review-nav="bottom"]) > .page-foot'),
     ("", '.nav a[aria-disabled="true"]'),
     ("", ".nav a[aria-current] .nav-todo"),
 }

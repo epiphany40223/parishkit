@@ -324,6 +324,27 @@ def test_any_other_answer_to_exists_refuses(host, outcome):
         oneoff.exists(host.run, NAME)
 
 
+def test_a_volume_exists_by_podmans_0_and_is_absent_by_its_1(host):
+    # B-5: the installer's lookup of Sync's data volume.
+    assert oneoff.volume_exists(host.run, oneoff.DATA_VOLUME) is False
+    host.podman.volumes.add(oneoff.DATA_VOLUME)
+    assert oneoff.volume_exists(host.run, oneoff.DATA_VOLUME) is True
+    assert host.podman.calls == [("volume", "exists", "parishkit-sync-data")] * 2
+    # The fake models that exact shape and nothing wider.
+    with pytest.raises(AssertionError, match="does not model"):
+        host.run(Call("x", ("/usr/bin/podman", "volume", "exists"), 5.0, 1.0))
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [Outcome(125, b"Error: cannot connect"), Outcome(2), Outcome(timed_out=True)],
+)
+def test_any_other_answer_to_volume_exists_refuses(host, outcome):
+    host.podman.scripted["volume"] = [outcome]
+    with pytest.raises(oneoff.OneOffError, match="volume parishkit-sync-data exists"):
+        oneoff.volume_exists(host.run, oneoff.DATA_VOLUME)
+
+
 def test_the_listing_finds_every_one_off_running_or_not(host):
     for made in ("parishkit-sync-run-1-" + "0" * 16, "parishkit-sync-run-2-x"):
         host.podman.containers[made] = object()

@@ -23,10 +23,21 @@ without one); and --from resumes from the state it checks. No container
 runs, so the image's own commands are out of scope.
 """
 
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
+import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
+
 import hashlib
 import io
 import json
-import os
 import re
 import shutil
 import signal

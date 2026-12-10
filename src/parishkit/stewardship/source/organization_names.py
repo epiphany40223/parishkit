@@ -66,8 +66,7 @@ def organization_fixed(organization_id=None):
     The organization is chosen once, in the setup wizard. Named as the
     loaded data's organization, else as ``organization_id`` (the configured
     one) while nothing is loaded. The Integrations page's Finish switching
-    and every ``pk-admin integration`` command that is posted another
-    organization share these words. One query.
+    shares these words, in a browser or through ``pk-admin post``. One query.
     """
     label = loaded_organization_label()
     if label is None:

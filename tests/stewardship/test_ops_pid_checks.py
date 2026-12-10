@@ -31,10 +31,24 @@ unless it is listed as ignoring TERM.
 The host tools, ``tools/stewardship-*.sh``, are only scanned: each of their
 kills is on a list of its own, and an unchecked PID is set only from ``$!``
 (#2564).
+
+The whole module runs only isolated (tests/conftest.py, PS-R-018): the
+maintainers' standing safety rules treat it as container-only.
 """
 
-import ast
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
 import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
+
+import ast
 import re
 import shutil
 import subprocess
@@ -42,6 +56,10 @@ import time
 from pathlib import Path
 
 import pytest
+
+from .shell_text import code, shell_files
+
+pytestmark = pytest.mark.container_only
 
 ROOT = Path(__file__).resolve().parents[2]
 OPS = ROOT / "tools" / "stewardship-ops"
@@ -195,14 +213,6 @@ def stop_watch():
     return found[0]
 
 
-def code(text):
-    """A script's lines: continued ones joined, without indentation, blank
-    lines and comment lines (a comment line is never continued)."""
-    text = "\n".join(x for x in text.split("\n") if not x.lstrip().startswith("#"))
-    text = re.sub(r"\\\n\s*", "", text)
-    return [x.strip() for x in text.splitlines() if x.strip()]
-
-
 # Every kill in the directory's shell files, on a list that must be kept by
 # hand: a new or changed one fails every test here until it is looked at. A
 # file not named has none. `kill -s "$3" "$1"` is stop_tree's, the TERM and
@@ -295,18 +305,6 @@ JOB_LISTS = [
 # section; #2671 step 5), and read through a pipeline, never a $(...)
 # (#2853).
 LIB_JOB_LISTS = ['if jobs -rp | ops_line_is "$1"; then']
-
-
-def shell_files(directory=OPS):
-    """Every shell file in the directory, by name; a file of any other kind
-    (a binary one included) is passed over."""
-    found = {}
-    for path in sorted(directory.iterdir()):
-        text = path.read_text(errors="replace") if path.is_file() else ""
-        shebang = re.match(r"#!.*[/\s](ba|da|k|z|a)?sh(\s|$)", text)
-        if path.suffix == ".sh" or shebang:
-            found[path.name] = text
-    return found
 
 
 def check_kills(name, text, known=KILLS, pgrep=PGREPS, job_lists=None):
@@ -568,8 +566,18 @@ def test_nothing_in_this_file_signals_a_process():
         for alias in x.names
     }
     assert imported == {
-        *("ast", "os", "re", "shutil", "subprocess", "time", "Path", "pytest")
+        *("ast", "os", "re", "shutil", "subprocess", "time", "Path", "pytest"),
+        # The container-only guard's, and the text helpers (PS-R-018).
+        *("sys", "code", "shell_files"),
     }
+    # The helpers' module only reads text.
+    helpers = ast.parse((Path(__file__).parent / "shell_text.py").read_text())
+    assert {
+        alias.name
+        for x in ast.walk(helpers)
+        if isinstance(x, ast.Import | ast.ImportFrom)
+        for alias in x.names
+    } == {"re", "Path"}
     managers = [
         ast.dump(item.context_expr)
         for x in ast.walk(tree)
@@ -738,14 +746,15 @@ walkers = pytest.mark.parametrize("name,shell", WALKERS)
 def walker(name):
     """The functions that stop a process tree, under the script's options,
     with the test's directory as the work directory dash's job list needs.
-    pk-admin's refusals also go to its own log, here ``pk-admin.log`` in the
-    test's directory (ADMIN_LOG)."""
+    pk-admin's refusals and KILL records also go to its own log, here
+    ``pk-admin.log`` in the test's directory (ADMIN_LOG)."""
     text = TEXTS[name]
     options = "set -eu\n" if name == "pk-admin" else "set -euo pipefail\n"
     if name == "pk-admin":
         options += "log_file=$TMPDIR/pk-admin.log\n"
         options += function(text, "log_line") + function(text, "notice")
-    return options + "work=$TMPDIR\n" + function(text, "refused_pid") + block(text)
+    own = function(text, "refused_pid") + function(text, "killed_after_grace")
+    return options + "work=$TMPDIR\n" + own + block(text)
 
 
 # One line of pk-admin's own log: the time, the wrapper's process ID, the text.
@@ -1212,10 +1221,12 @@ def test_a_job_that_ends_on_term_gets_no_kill(tmp_path, name, shell):
 @walkers
 def test_a_job_that_ignores_term_gets_kill_after_the_grace(tmp_path, name, shell):
     """TERM to the tree and the job; the whole grace (STOP_GRACE tenths of a
-    second); KILL to the tree, walked again, and the job; then the wait."""
+    second); KILL to the tree, walked again, and the job; then the wait.
+    The KILL is recorded first, with what and the grace it outlived (the time
+    waited), on standard error and in pk-admin's log (PS-R-013, PS-R-014)."""
     children = {A: f"{B}\n", "running": f"{A}\n", "stubborn": f"{A}\n"}
     outcome = stop_a(tmp_path, name, shell, children)
-    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    assert outcome.result.returncode == 0
     signals = [f"kill -s {s} {pid}" for s in ("TERM", "KILL") for pid in (B, A)]
     assert outcome.kills == signals
     first_kill = outcome.calls.index(f"kill -s KILL {B}")
@@ -1223,6 +1234,32 @@ def test_a_job_that_ignores_term_gets_kill_after_the_grace(tmp_path, name, shell
     [grace] = re.findall(r"^STOP_GRACE=(\d+)$", block(TEXTS[name]), re.M)
     assert sleeps == ["sleep 0.1"] * int(grace)
     assert not [c for c in outcome.calls[first_kill:] if c.startswith("sleep")]
+    assert outcome.calls[-1] == f"wait {A}"
+    record = (
+        f"its still running after TERM and the {int(grace) // 10} s grace; sending KILL"
+    )
+    assert outcome.result.stderr == f"{name}: {record}\n"
+    assert admin_log(tmp_path) == ([record] if name == "pk-admin" else [])
+
+
+@walkers
+def test_a_job_that_ends_during_the_kill_record_gets_no_kill(tmp_path, name, shell):
+    """The KILL's record runs subshells, long enough under dash for the job
+    to end and be reaped, so the job is checked again after it: here it ends
+    during the record and its tree is neither walked nor sent KILL, nor is
+    the job itself (PS-R-009)."""
+    children = {A: f"{B}\n", "running": f"{A}\n", "stubborn": f"{A}\n"}
+    # The record ends the job (as its natural end might, meanwhile).
+    body = walker(name) + (
+        'killed_after_grace() { printf \'record %s\\n\' "$1" >>"$CALLS"; '
+        ': >"$CHILDREN/running"; }\n'
+        f"stop_job {A} its\n"
+    )
+    outcome = run(tmp_path, shell, body, children=children)
+    assert outcome.result.returncode == 0
+    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (B, A)]
+    after = outcome.calls[outcome.calls.index("record its") + 1 :]
+    assert not [c for c in after if c.startswith(("pgrep", "kill"))]
     assert outcome.calls[-1] == f"wait {A}"
 
 

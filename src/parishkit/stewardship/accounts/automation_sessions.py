@@ -750,16 +750,15 @@ def ended_at(row, now):
     return row["expires_at"] if row["expires_at"] <= now else None
 
 
-def own_sessions(principal_id, now, *, include_ended):
-    """This Administrator's sessions, live only unless ``include_ended``.
+def own_sessions(principal_id, now):
+    """This Administrator's sessions, live and ended, for Automation access.
 
     The rows ``sessions_of`` reads, each with its ``ended_at``; ended ones
-    reach back 30 days. Automation access and ``pk-admin sessions`` share it.
+    reach back 30 days. The page lists the ended ones in its own table.
     """
-    rows = [
+    return [
         row | {"ended_at": ended_at(row, now)} for row in sessions_of(principal_id, now)
     ]
-    return rows if include_ended else [row for row in rows if row["live"]]
 
 
 def _text(name):
@@ -775,8 +774,8 @@ def _value(name):
 # The sort orders of the session tables (#621): every column but status,
 # host and actions, both directions, times newest first on a first choice,
 # and newest approval first by default. OWN_SORTING orders one
-# Administrator's sessions (Automation access's ended table and
-# ``pk-admin sessions --sort``); LIVE_SORTING orders every live session.
+# Administrator's sessions (Automation access's ended table);
+# LIVE_SORTING orders every live session.
 TIMES = ("created", "expires", "used", "ended")
 _SHARED = {
     "label": _text("label"),

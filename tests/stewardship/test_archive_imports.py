@@ -83,8 +83,9 @@ def test_an_unresolvable_year_refuses_every_import(values):
     assert "Campaign settings" in problem["rule"]
 
 
-def test_refusal_fields_name_cells_never_values():
-    """The command line's fields carry a problem's place and rule only."""
+def test_a_refusal_keeps_its_located_problems_and_their_overflow():
+    """A refusal keeps each problem's code, place and rule, and how many more
+    were cut off; a missing replace acknowledgement names the year."""
     refusal = ArchiveRefusal(
         [
             {
@@ -98,13 +99,12 @@ def test_refusal_fields_name_cells_never_values():
         ],
         more=2,
     )
-    assert [field["field"] for field in refusal.fields] == [
+    assert [place(problem) for problem in refusal.problems] == [
         "families!J17",
         "daily",
-        "file",
+        "",
     ]
     assert refusal.more == 2
-    assert place({"sheet": None}) == ""
     acknowledgement = ReplaceNotAcknowledged(2025)
     assert acknowledgement.problems[0]["code"] == "replace_not_acknowledged"
     assert "2025" in acknowledgement.problems[0]["rule"]

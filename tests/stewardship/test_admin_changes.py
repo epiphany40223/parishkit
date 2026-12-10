@@ -140,10 +140,6 @@ def test_a_weekday_is_refused_by_field_and_a_null_one_is_accepted():
         },
         {"field": "schedules.new0.weekday", "code": "invalid", "message": message},
     ]
-    assert [problem.logged for problem in refused.value.fields] == [
-        "schedules-weekday",
-        "schedules-weekday",
-    ]
 
 
 def test_an_unknown_schedule_id_is_named_in_the_refusal():

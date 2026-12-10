@@ -551,9 +551,12 @@ def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
     page.goto(component_origin + PAGE)
     # Make the Services table wider than the phone, as a long one would be.
     # Through the CSS object model: the page's CSP refuses inline styles.
+    # At the sheet's end: the first sheet (classic-bridge.css, #2662) opens
+    # with @layer and @import rules, before which no rule may go.
     page.evaluate(
-        "document.styleSheets[0].insertRule("
-        "'#health-version-details .table-scroll table { min-width: 900px }')"
+        "(sheet => sheet.insertRule("
+        "'#health-version-details .table-scroll table { min-width: 900px }',"
+        " sheet.cssRules.length))(document.styleSheets[0])"
     )
     table = page.locator("#health-version-details .table-scroll")
     assert table.evaluate("(node) => node.scrollWidth > node.clientWidth")
@@ -1561,13 +1564,16 @@ def _beside_the_refusal(page):
 
 
 def _places(page, heading):
-    """Record where ``heading`` and every shown heading above it are in the
-    document, each known by its id (the overall line's words change) or its
-    text; the returned check lists those that moved since (Firefox may
-    report the same place a few millionths of a pixel apart)."""
+    """Record where ``heading`` and every shown heading above it in the page
+    are in the document, each known by its id (the overall line's words
+    change) or its text; the returned check lists those that moved since
+    (Firefox may report the same place a few millionths of a pixel apart).
+    The sidebar's headings do not count: it is sticky, so the page scrolling
+    moves them in the document (the shell, #2662)."""
     script = """(own) => [...document.querySelectorAll('h1, h2, h3')]
-        .filter((h) => h.getClientRects().length && (h === own
-            || h.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING))
+        .filter((h) => h.getClientRects().length && !h.closest('#sidebar')
+            && (h === own
+                || h.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING))
         .map((h) => [h.id || h.textContent.trim(),
             h.getBoundingClientRect().top + window.scrollY])"""
     before = heading.evaluate(f"own => ({script})(own)")

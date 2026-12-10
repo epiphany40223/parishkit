@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from django.core.exceptions import ObjectDoesNotExist
 from django.test import RequestFactory
 from django.urls import resolve
 
@@ -27,7 +28,6 @@ from parishkit.stewardship.accounts.admin_editing import error_response
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.sessions import SignInEnded
 from parishkit.stewardship.admin_changes import InvalidChange
-from parishkit.stewardship.admin_reads import NotAvailable
 from parishkit.stewardship.audit import refusals
 from parishkit.stewardship.audit.refusals import RefusalRecord
 from parishkit.stewardship.observability import Event, SafeJsonFormatter
@@ -84,8 +84,6 @@ def run_refused(monkeypatch, error, *, actor=ACTOR, load=None):
         handler=handler,
         scope="none",
         changes_state=False,
-        result_fields=(),
-        pr=0,
     )
     monkeypatch.setitem(admin_cli.BY_NAME, "probe", spec)
     monkeypatch.delenv("PARISHKIT_DEBUG_LOGGING", raising=False)
@@ -232,125 +230,45 @@ def test_an_exit_1_refusal_is_recorded_as_the_page_records_it(
     assert (page.actor_id, page.level) == (record.actor_id, record.level)
 
 
-# Fixed ids, one starting with a letter and one with a digit: neither may be
-# recorded, whatever its shape.
-LETTER_ID = "a1b2c3d4-0000-4000-8000-000000000001"
-DIGIT_ID = "9f8e7d6c-0000-4000-8000-000000000002"
 # A key a caller could send that fits the identifier shape.
 SENT_KEY = "john_smith_555_1234"
 
 
-def raised(produce):
-    """The exception ``produce`` raises."""
-    with pytest.raises(Exception) as caught:
-        produce()
-    return caught.value
-
-
-def recorded_context(monkeypatch, written, error):
-    """Run a command refused with ``error``; its record's cleaned context."""
+def test_a_field_problem_gives_its_code_only(monkeypatch, written):
+    """A refusal listing field problems records the command's code only,
+    never a problem's field, which may hold a key or id the caller sent
+    (#2780 retired the per-page commands that named their fields)."""
+    error = InvalidChange([{"field": SENT_KEY, "code": "required", "message": "x"}])
     exit_code, document = run_refused(monkeypatch, error)
     assert (exit_code, document["error"]["code"]) == (1, "invalid")
+    assert "fields" not in document["error"]
     (record,) = written
-    context = record.context()
-    for secret in (SENT_KEY, LETTER_ID, DIGIT_ID, "tok3nvalue", PRIVATE):
-        assert secret not in json.dumps(context)
-    return context
-
-
-def unexpected(count, *codes):
-    """The context of an ``unexpected_fields`` refusal of ``count`` keys."""
-    return {
+    assert record.context() == {
         "command": "probe",
-        "codes": ["invalid", *codes],
-        "reason": "unexpected_fields",
-        "unexpected_count": count,
-        "mode": "testing",
-    }
-
-
-def test_an_unknown_schedule_id_is_counted_not_named(monkeypatch, written):
-    """``schedules.<id>`` for ids no saved schedule has, of either shape."""
-    from parishkit.stewardship.admin_changes import form_data
-
-    changes = {"window": {}, "schedules": [{"id": LETTER_ID}, {"id": DIGIT_ID}]}
-    error = raised(lambda: form_data(changes, [], None, editable=True, base_digest="x"))
-    assert recorded_context(monkeypatch, written, error) == unexpected(2)
-
-
-def test_a_schedule_form_problem_is_named_without_its_row(monkeypatch, written):
-    """The page's form errors keep the form's own field names; a saved
-    row's id and an added row's label are left out."""
-    from parishkit.stewardship.admin_changes import field_errors
-
-    def form(errors):
-        """A validated form stand-in with these ``errors``."""
-        return SimpleNamespace(errors=SimpleNamespace(get_json_data=lambda: errors))
-
-    window = form({"start_date": [{"code": "required", "message": PRIVATE}]})
-    schedules = SimpleNamespace(
-        forms=[
-            form({"time": [{"code": "invalid", "message": PRIVATE}]}),
-            form({"__all__": [{"code": "invalid", "message": PRIVATE}]}),
-        ],
-        non_form_errors=lambda: SimpleNamespace(get_json_data=lambda: []),
-    )
-    problems = field_errors(window, schedules, [LETTER_ID, "new0"])
-    # The document still names each row as before.
-    assert [item["field"] for item in problems] == [
-        "window.start_date",
-        f"schedules.{LETTER_ID}.time",
-        "schedules.new0",
-    ]
-    context = recorded_context(monkeypatch, written, InvalidChange(problems))
-    assert context == {
-        "command": "probe",
-        "fields": ["window-start_date", "schedules-time", "schedules"],
-        "codes": ["invalid", "required"],
+        "codes": ["invalid"],
         "reason": "unclassified",
         "exception_class": "invalid_change",
         "mode": "testing",
     }
-
-
-def test_a_plain_problem_gives_its_code_only(monkeypatch, written):
-    """A problem no command marked keeps no name, however it looks."""
-
-    error = InvalidChange([{"field": SENT_KEY, "code": "required", "message": "x"}])
-    assert recorded_context(monkeypatch, written, error) == {
-        "command": "probe",
-        "codes": ["invalid", "required"],
-        "reason": "unclassified",
-        "exception_class": "invalid_change",
-        "mode": "testing",
-    }
+    assert SENT_KEY not in json.dumps(record.context())
 
 
 def test_not_available_is_an_info_refusal(monkeypatch, written):
-    """An unknown task or campaign: exit 1, INFO, recorded once."""
-    exit_code, document = run_refused(monkeypatch, NotAvailable())
+    """A missing row read by a command that changes nothing: exit 1, INFO,
+    recorded once."""
+    exit_code, document = run_refused(monkeypatch, ObjectDoesNotExist())
     assert (exit_code, document["error"]["code"]) == (1, "not_available")
     (record,) = written
     assert record.context()["codes"] == ["not_available"]
     assert record.level == "INFO"
 
 
-@pytest.mark.parametrize(
-    "error,code,exit_code",
-    [
-        (RuntimeError(PRIVATE), "internal", 3),
-        (admin_cli.ConfirmationRequired(), "confirmation_required", 4),
-    ],
-    ids=["internal", "confirmation"],
-)
-def test_other_exits_are_not_refusals_of_input(
-    monkeypatch, caplog, written, error, code, exit_code
-):
-    """An unexpected error or a declined confirmation records no refusal."""
+def test_other_exits_are_not_refusals_of_input(monkeypatch, caplog, written):
+    """An unexpected error records no refusal."""
     monkeypatch.setattr(admin_cli, "write_failure", lambda context: None)
     with caplog.at_level(logging.INFO):
-        result, document = run_refused(monkeypatch, error)
-    assert (result, document["error"]["code"]) == (exit_code, code)
+        result, document = run_refused(monkeypatch, RuntimeError(PRIVATE))
+    assert (result, document["error"]["code"]) == (3, "internal")
     assert written == [] and refusal_lines(caplog) == []
 
 

@@ -1,6 +1,6 @@
 """Web login grants for imported past-campaign archives (#1018, slice 2).
 
-The Admin web process (and ``pk-admin history``, which runs as it) reviews,
+The Admin web process (and ``pk-admin post``, which runs as it) reviews,
 applies and removes archives. It inserts a preview and its rows, deletes
 expired previews and the rows of a removed import, and changes only an
 archive's state and its who and when; the tables' guards admit only those
