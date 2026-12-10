@@ -65,6 +65,9 @@ the ones your parish actually uses. Every tool has its own folder under
 - **`pk-validate-gcalendar-reservations`** — reviews pending invitations on
   Google Calendar resource calendars (such as parish rooms) and accepts or
   declines them based on rules you set, including conflict detection.
+- **`pk-parishsoft-api-watch`** — notices when ParishSOFT changes its
+  published API or release notes and reports what changed. It needs no
+  ParishSOFT credentials.
 
 **Lookup tools** (read-only, handy for spot checks):
 

@@ -677,6 +677,7 @@ cases, and link back to the shared sections here.
 | `pk-validate-gcalendar-reservations` | [spec](../pk-validate-gcalendar-reservations/spec.md) | Audit | Google Calendar RSVPs |
 | `pk-query-ps-memfam` | [spec](../pk-query-ps-memfam/spec.md) | Lookup (read-only) | — |
 | `pk-print-ps-ministries` | [spec](../pk-print-ps-ministries/spec.md) | Lookup (read-only) | — |
+| `pk-parishsoft-api-watch` | [spec](../parishsoft-api-watch/spec.md) | Audit (read-only) | Its own snapshots in the cache directory; Slack |
 | `pk-stewardship` | [specs](../stewardship/spec.md) | Stewardship portal | Its own database and media; gated ParishSoft PUT |
 
 ## Recreating ParishKit from these specs

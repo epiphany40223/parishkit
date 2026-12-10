@@ -33,6 +33,11 @@ WRAPPERS = {
         "sync_google_group_main",
     ),
     "pk-sync-ps-to-cc": ("pk-sync-ps-to-cc.py", "parishkit.cli", "sync_ps_to_cc_main"),
+    "parishsoft-api-watch": (
+        "parishsoft-api-watch.py",
+        "parishkit.cli",
+        "parishsoft_api_watch_main",
+    ),
 }
 
 

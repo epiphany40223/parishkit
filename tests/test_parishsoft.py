@@ -1230,3 +1230,64 @@ def test_uncached_get_neither_reads_nor_updates_existing_cache(tmp_path):
     assert source.get_uncached("lookup") == {"version": 2}
     assert source.get("lookup") == {"version": 1}
     assert len(source.session.calls) == 2
+
+
+def test_operation_registry_lists_every_endpoint_the_client_calls():
+    """PARISHKIT_V2_OPERATIONS stays honest when the client changes (#2088).
+
+    Every client call in ``parishsoft.py`` whose endpoint is a literal
+    (f-string parameters read as ``{}``) must be in the registry with its
+    method: ``get*`` calls are GET and ``post*`` calls POST. The registry
+    must also match the Stewardship HTTP worker's allowlist: its POSTs are
+    exactly READ_POSTS, and each GET and PUT, with 1 for every parameter,
+    is admitted by READ_GETS or CONTACT_WRITES.
+    """
+    import ast
+    import re
+    from pathlib import Path
+
+    import parishkit.parishsoft as module
+    from parishkit.parishsoft_http_worker import (
+        CONTACT_WRITES,
+        READ_GETS,
+        READ_POSTS,
+    )
+
+    endpoint = re.compile(r"[A-Za-z0-9-]+(?:/(?:[A-Za-z0-9-]+|\{\}))+")
+    calls = {"get", "get_uncached", "get_paginated", "post", "post_uncached"}
+    calls.add("post_paginated")
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    called = set()
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in calls
+            and node.args
+        ):
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.JoinedStr):
+            text = "".join(
+                part.value if isinstance(part, ast.Constant) else "{}"
+                for part in first.values
+            )
+        elif isinstance(first, ast.Constant) and isinstance(first.value, str):
+            text = first.value
+        else:
+            continue
+        if endpoint.fullmatch(text):
+            called.add((node.func.attr.split("_")[0].upper(), text))
+
+    registry = module.PARISHKIT_V2_OPERATIONS
+    assert {("POST", "organizations/search"), ("GET", "offering/{}/funds")} <= called
+    assert called <= registry
+    assert {path for method, path in registry if method == "POST"} == READ_POSTS
+    for method, path in registry:
+        concrete = path.replace("{}", "1")
+        if method == "GET":
+            assert READ_GETS.fullmatch(concrete), path
+        elif method == "PUT":
+            assert CONTACT_WRITES.fullmatch(concrete), path
+        else:
+            assert method == "POST", (method, path)

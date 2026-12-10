@@ -1,0 +1,48 @@
+# Settings shared by most ParishKit commands.
+common:
+  # dry_run is accepted for consistency. This command writes only its own
+  # snapshots under the cache directory and never writes ParishSOFT.
+  dry_run: true
+  # IANA timezone used by shared runtime helpers when timestamps are displayed.
+  timezone: America/Kentucky/Louisville
+
+# Optional log file. The report is also printed and saved as
+# last-report.txt in the snapshot directory.
+logging:
+  log_dir: /opt/parishkit/logs
+
+# Slack settings. token_file must contain a Slack bot token and must not be
+# committed. Needed only when parishsoft_api_watch.notify_slack is true, or
+# to send log records at or above level.
+slack:
+  token_file: /opt/parishkit/credentials/slack-token.txt
+  channel: "#parishsoft-api"
+  level: ERROR
+
+# API watch settings. Every key is optional; the defaults below are the
+# built-in values. No ParishSOFT credentials are used: every source is public.
+parishsoft_api_watch:
+  # Where snapshots, state and the last report are kept. Default:
+  # <cache root>/parishsoft-api, that is $PARISHKIT_ROOT/cache/parishsoft-api
+  # or /opt/parishkit/cache/parishsoft-api.
+  cache_dir: /opt/parishkit/cache/parishsoft-api
+  # Post the report to Slack when something changed or a fetch failed.
+  notify_slack: false
+  # Whole seconds (1 to 600) allowed for each request attempt.
+  timeout_seconds: 60
+  # History copies kept per source (at least 1); 52 is about a year of
+  # weekly changes.
+  history_keep: 52
+  # The OpenAPI documents to watch, by name. openapi-v2 is the API ParishKit
+  # calls; its report lists the operations ParishKit uses first.
+  openapi_urls:
+    openapi-v2: https://ps-fs-external-api-prod.azurewebsites.net/swagger/v2/swagger.json
+    openapi-v1: https://fsapi.parishsoft.app/swagger/v1/swagger.json
+  # The help center whose public article API holds the release notes.
+  help_center_url: https://support.parishsoft.com
+  # The article search, and the title (a Python regular expression, case
+  # ignored) that picks the "What's New" articles out of its results.
+  release_notes_query: "What's New in ParishSOFT Family Suite"
+  release_notes_title_pattern: '^What.s New in ParishSOFT Family Suite\b'
+  # Extra help-center article IDs to watch, fetched one by one.
+  article_ids: []

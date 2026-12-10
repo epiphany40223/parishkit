@@ -490,3 +490,14 @@ def sync_ps_to_cc_main(argv: Sequence[str] | None = None) -> int:
     from parishkit.pk_sync_ps_to_cc import main
 
     return main(list(argv) if argv is not None else None)
+
+
+def parishsoft_api_watch_main(argv: Sequence[str] | None = None) -> int:
+    """Console entry point for the ParishSOFT API watch tool (#2088).
+
+    Lazy import + delegate, so the shared CLI package does not load the
+    tool until the command runs.
+    """
+    from parishkit.parishsoft_api_watch import main
+
+    return main(list(argv) if argv is not None else None)

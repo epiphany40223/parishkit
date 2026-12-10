@@ -75,6 +75,9 @@ Per-tool specifications (one folder per command in `scripts/`):
   lookup.
 - **[pk-print-ps-ministries/spec.md](pk-print-ps-ministries/spec.md)** —
   ministry-name listing.
+- **[parishsoft-api-watch/spec.md](parishsoft-api-watch/spec.md)** —
+  `pk-parishsoft-api-watch`, which reports changes to ParishSOFT's
+  published API documents and release notes.
 
 The `scripts/smoke-tests/` helpers are intentionally not given a per-tool spec;
 the smoke-test philosophy is part of the
