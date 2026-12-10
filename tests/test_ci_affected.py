@@ -1203,6 +1203,8 @@ def test_sync_podman_runs_only_the_podman_fact_on_the_runner():
     assert "--require-no-skips" in run
     check = steps["Check the Podman fact was collected"]["run"]
     assert "tests.sync.host.podman." in check
+    # And the installer's facts (#2225 7.2e, 7.2f), in a file of their own.
+    assert "tests.sync.host.podman.test_installer_facts" in check
     assert needed_by(jobs, "sync-podman") == []
 
 

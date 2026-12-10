@@ -468,12 +468,16 @@ jobs:
   # before pytest, never before each podman call: Ubuntu's sudo starts a
   # new session, so every helper would leave the client's group and the
   # test could not fail). The test process sends no signal; it pulls one
-  # pinned image through mirror.gcr.io and creates one network and one
-  # container, named for the run and removed after (podman rm --force
-  # kills its own container). tests/sync/host/tiers.py collects it only
-  # where PARISHKIT_RUN_SYNC_PODMAN_TESTS=1 in GitHub Actions; no other
-  # job sets the variable, and this job runs nothing else; the last step
-  # checks it was collected. No other job needs it.
+  # pinned image through mirror.gcr.io, creates one network, runs one
+  # container and creates a second it never starts, each named for the
+  # run and removed after by its exact name (podman rm --force kills the
+  # one it runs). It also proves the answers the installer reads (#2225
+  # 7.2e, 7.2f): image inspect's JSON, podman cp out of that second
+  # container and the quadlet generator's dry run.
+  # tests/sync/host/tiers.py collects it only where
+  # PARISHKIT_RUN_SYNC_PODMAN_TESTS=1 in GitHub Actions; no other job sets
+  # the variable, and this job runs nothing else; the last step checks
+  # both files were collected. No other job needs it.
   sync-podman:
     needs: validate
     if: ${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
@@ -502,7 +506,9 @@ jobs:
         run: sudo -E env "PATH=$PATH" python -m pytest tests/sync/host/podman --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --junitxml=test-results/sync-podman.xml
 
       - name: Check the Podman fact was collected
-        run: grep -q 'classname="tests.sync.host.podman.test_helpers"' test-results/sync-podman.xml
+        run: |
+          grep -q 'classname="tests.sync.host.podman.test_helpers"' test-results/sync-podman.xml
+          grep -q 'classname="tests.sync.host.podman.test_installer_facts"' test-results/sync-podman.xml
 
   # Sync's Playwright and axe checks (#2458; UI-A-002 in
   # docs/specs/ui-conventions/spec.md). A job of its own, so back-end-only

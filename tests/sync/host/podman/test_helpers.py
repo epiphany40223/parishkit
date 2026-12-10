@@ -24,56 +24,24 @@ require("PARISHKIT_RUN_SYNC_PODMAN_TESTS")
 
 import os  # noqa: E402
 import signal  # noqa: E402
-import tempfile  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-PODMAN = "/usr/bin/podman"
-# The image sync-process runs in, through the registry mirror (#892).
-IMAGE = (
-    "mirror.gcr.io/library/ubuntu:24.04"
-    "@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
-)
+from .spawn import IMAGE, PODMAN, run, wait  # noqa: E402
+
 # Names this run alone uses.
 NAME = f"pk-podman-fact-{os.getpid()}-{time.time_ns()}"
-
-
-def wait(pid, what, seconds):
-    """Wait, bounded, for a child to end; return its exit status. Nothing
-    stops it at the bound (no signal may be sent): the test fails, and the
-    job's own limit ends the rest."""
-    deadline = time.monotonic() + seconds
-    while True:
-        done, status = os.waitpid(pid, os.WNOHANG)
-        if done:
-            return os.waitstatus_to_exitcode(status)
-        assert time.monotonic() < deadline, f"{what} hung"
-        time.sleep(0.1)
 
 
 def podman(*arguments, seconds=180):
     """Run Podman in a process group of its own, bounded; return its exit
     status, output and group (its PID)."""
-    with tempfile.TemporaryFile() as output:
-        pid = os.posix_spawn(
-            PODMAN,
-            [PODMAN, *arguments],
-            # The job's own; what a group is does not depend on it.
-            dict(os.environ),
-            file_actions=[
-                (os.POSIX_SPAWN_OPEN, 0, "/dev/null", os.O_RDONLY, 0),
-                (os.POSIX_SPAWN_DUP2, output.fileno(), 1),
-                (os.POSIX_SPAWN_DUP2, output.fileno(), 2),
-            ],
-            setpgroup=0,
-        )
-        status = wait(pid, f"podman {arguments[0]}", seconds)
-        output.seek(0)
-        text = output.read().decode(errors="replace")
-    return status, text, pid
+    # The job's own environment; what a group is does not depend on it.
+    ran = run(PODMAN, *arguments, environment=os.environ, seconds=seconds)
+    return ran.status, ran.output, ran.pid
 
 
 def remove(name, network):
