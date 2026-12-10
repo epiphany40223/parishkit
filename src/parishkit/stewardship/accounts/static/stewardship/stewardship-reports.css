@@ -46,7 +46,10 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
    wide enough for its longest value. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0 0 var(--s4); padding: 0; list-style: none; }
 .stat-tiles:last-child { margin-bottom: 0; }
-.stat-value { font-size: var(--text-2xl); font-weight: 650; line-height: 2.1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Only the line's height differs from stewardship-parts.css. This sheet
+   loads after it, so a font size here would beat the shared
+   .stat-value-long size and push a long value past its tile (#1537). */
+.stat-value { line-height: 2.1rem; }
 /* 1rem, as on classic pages: 17 characters at 1rem fit the 12.5rem tile
    in Linux's wide DejaVu font, and a larger size does not. */
 .stat-value-longest { font-size: 1rem; }
