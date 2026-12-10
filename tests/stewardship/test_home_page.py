@@ -150,25 +150,125 @@ def test_getting_started_marks_the_campaigns_part(state, current):
     assert home_steps.getting_started(None).current is None
 
 
-def test_the_card_marks_one_part_in_words_and_links_the_guide():
-    """ "You are here" in words beside the current part, aria-current on it,
-    and the getting-started guide's link, the help centre (#2614)."""
-    html = home({"campaign": campaign("active"), "campaign_facts": {}})
-    card = re.search(r"<section [^>]*data-getting-started.*?</section>", html, re.S)[0]
-    assert card.count('aria-current="step"') == 1
-    assert re.search(
-        r'<li aria-current="step" data-phase="during">\s*<h3>During the campaign'
-        r'</h3> <span class="badge badge-info">.*?You are here</span>',
+def getting_started(dashboard):
+    """Home's Getting started panel for ``dashboard``, as drawn."""
+    html = home(dashboard)
+    return re.search(r"<section [^>]*data-getting-started.*?</section>", html, re.S)[0]
+
+
+@pytest.mark.parametrize(
+    ("state", "current", "title"),
+    [
+        ("draft", "before", "Before the campaign"),
+        ("scheduled", "before", "Before the campaign"),
+        ("active", "during", "During the campaign"),
+        ("closed", "after", "After the campaign"),
+        ("archived", "after", "After the campaign"),
+    ],
+)
+def test_the_compact_card_shows_the_current_part(state, current, title):
+    """Compact (#3028): the heading row marks the campaign's part, "You are
+    here" in words, with All three parts, whose band (closed) lists the
+    three, each with its line, the same part marked in words and with
+    aria-current; then the guide link."""
+    card = getting_started({"campaign": campaign(state), "campaign_facts": {}})
+    header = re.search(
+        r'<div class="panel-header">(.*?)</div>\s*<div class="panel-body"', card, re.S
+    )[1]
+    here = re.search(
+        r'<p class="home-start-here" data-phase="(\w+)">(.*?)</p>', header, re.S
+    )
+    assert here[1] == current
+    assert here[2].endswith(f"<strong>You are here: {title}</strong>")
+    assert "#i-step-current" in here[2]
+    more = re.search(
+        r"<button [^>]*data-getting-started-more[^>]*>(.*?)</button>", header
+    )
+    assert more[1] == "All three parts"
+    assert 'aria-expanded="false"' in more[0]
+    assert 'aria-controls="getting-started-parts"' in more[0]
+    assert header.index("home-start-here") < header.index("data-getting-started-guide")
+    band = re.search(
+        r'<div class="panel-body" id="getting-started-parts" hidden>(.*?)</div>',
         card,
         re.S,
     )
+    assert re.findall(r'data-phase="(\w+)"', band[1]) == ["before", "during", "after"]
+    for _key, _title, line in home_steps.PHASES:
+        assert f"<p>{line}</p>" in band[1]
+    assert card.count('aria-current="step"') == 1
+    assert re.search(
+        rf'<li aria-current="step" data-phase="{current}">\s*<h3>{title}'
+        r'</h3> <span class="badge badge-info">.*?You are here</span>',
+        band[1],
+        re.S,
+    )
+    assert "data-getting-started-parts" not in card
     assert (
         '<a href="/admin/help/" data-getting-started-guide>'
-        "Open the getting-started guide</a>" in card
+        "Open the getting-started guide</a>" in header
     )
+
+
+@pytest.mark.parametrize("dashboard", [{}, {"campaign": campaign("purging")}])
+def test_with_no_certain_part_the_card_names_the_three(dashboard):
+    """With no current campaign, or a state in no certain part, nothing is
+    marked: the heading row names the three parts, with the guide link,
+    and there is no All three parts."""
+    dashboard = dashboard and dashboard | {"campaign_facts": {}}
+    card = getting_started(dashboard)
+    parts = re.search(r"<p [^>]*data-getting-started-parts>(.*?)</p>", card, re.S)
+    assert parts[1] == "Before the campaign · During the campaign · After the campaign"
+    assert "You are here" not in card and 'aria-current="step"' not in card
+    assert "getting-started-parts" not in card.replace("data-getting-started-parts", "")
+    assert "data-getting-started-more" not in card and "panel-body" not in card
+    assert "data-getting-started-guide" in card
     assert home_steps.getting_started(None).guide == "/admin/help/"
-    none = home({})
-    assert "data-getting-started" in none and 'aria-current="step"' not in none
+
+
+@pytest.mark.parametrize(
+    ("dashboard", "controls"),
+    [
+        ({}, "getting-started-now"),
+        ({"campaign": campaign("active")}, "getting-started-now getting-started-parts"),
+    ],
+)
+def test_the_card_can_be_hidden_per_browser(dashboard, controls):
+    """Hide comes right after the heading, before what it hides, and
+    controls the part and the band, shown as drawn; both labels are there
+    for the stylesheet to swap, each naming the panel to a screen reader,
+    and home-start-v1.js, straight after the panel, applies a remembered
+    Hide before what follows is drawn (#3028)."""
+    dashboard = dashboard and dashboard | {"campaign_facts": {}}
+    html = home(dashboard)
+    card = getting_started(dashboard)
+    button = re.search(
+        r"<button [^>]*data-getting-started-toggle[^>]*>(.*?)</button>", card, re.S
+    )
+    assert 'type="button"' in button[0] and 'aria-expanded="true"' in button[0]
+    assert f'aria-controls="{controls}"' in button[0]
+    # Each label names the panel to a screen reader: "Hide Getting started".
+    hidden = '<span class="visually-hidden"> Getting started</span>'
+    assert button[1] == (
+        f'<span data-when="shown">Hide{hidden}</span>'
+        f'<span data-when="hidden">Show{hidden}</span>'
+    )
+    assert '<div class="home-start-now" id="getting-started-now">' in card
+    # The button comes right after the heading, before the part it hides
+    # and the guide link (ui-conventions "Disclosures").
+    row = re.search(r'<div class="home-start-row">(.*?)</div>\s*</div>', card, re.S)
+    assert re.match(
+        r'<h2 id="getting-started-heading">Getting started</h2>\s*<button ', row[1]
+    )
+    assert row[1].index("data-getting-started-toggle") < row[1].index(
+        'id="getting-started-now"'
+    )
+    assert row[1].index('id="getting-started-now"') < row[1].index(
+        "data-getting-started-guide"
+    )
+    assert (
+        '</section><script src="/static/stewardship/home-start-v1.js"></script>' in html
+    )
 
 
 @pytest.mark.parametrize("count", [0, 1, 2])

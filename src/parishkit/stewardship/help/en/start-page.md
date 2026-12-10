@@ -35,9 +35,14 @@ My review work is your start page. It shows what Families sent, list by list.
 ## Start on Home {#home roles=administrator}
 
 Home shows what needs attention first. Below that come the campaign, then
-**Getting started** (the campaign year's three parts), then the next steps,
-then the review work. **Open the getting-started guide** opens the help
-centre.
+**Getting started**, then the next steps, then the review work.
+
+**Getting started** shows which part of the campaign year you are in.
+**All three parts** shows what is done before, during and after the
+campaign. **Open the getting-started guide** opens the help centre.
+
+**Hide** shrinks **Getting started** to its heading and the guide link;
+**Show** brings it back. This browser remembers your choice.
 
 ## Clear what needs attention {#attention roles=administrator}
 

@@ -21,10 +21,12 @@
 
 /* ---- Home's regions ---------------------------------------------------- */
 
-/* One column of regions, evenly spaced. The security events region is
+/* One column of regions, evenly spaced, a little closer than elsewhere so
+   a busy campaign's overview, Getting started and every Next steps card
+   fit a laptop window (1366 x 768, #3028). The security events region is
    always drawn for its in-place answers (UI-R-010) and is empty while
    nothing awaits, so it takes no room then. */
-.home { display: flex; flex-direction: column; gap: var(--s4); }
+.home { display: flex; flex-direction: column; gap: var(--s3); }
 .home > :empty { display: none; }
 /* Compact heading rows, so the overview fits a laptop window (1366 x 768)
    in the wider Linux fonts too; links on a heading row wrap evenly. */
@@ -53,11 +55,40 @@
 .home-catalog .panel-body > * + * { margin-top: var(--s3); }
 .home-catalog ul { margin-bottom: 0; }
 
-/* Getting started: the year's three parts in one panel, divided by rules
-   rather than boxed again inside it; the current part is marked by its
-   badge and an accent title. */
-.home-start .panel-header { justify-content: flex-start; column-gap: var(--s4); }
-.home-start .panel-header a { font-size: var(--text-md); }
+/* Getting started (compact since #3028): one heading row, so every Next
+   steps card fits above a laptop's fold. The row holds the heading, Hide,
+   the current part ("You are here" and its icon in the accent) with All
+   three parts, and the guide link, wrapping on a phone. Hide comes before
+   what it hides (ui-conventions "Disclosures"), so hiding the part never
+   moves it; the row's items share a baseline, so the part leaving its line
+   does not move the heading or Hide up or down either. All three parts
+   opens a band below the row that lists the parts, divided by rules rather
+   than boxed again inside the panel. */
+.home-start-row { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); min-width: 0; }
+.home-start-row > a { font-size: var(--text-md); }
+.home-start-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); }
+.home-start-here, .home-start-parts { max-width: none; margin: 0; font-size: var(--text-md); }
+.home-start-here :is(.icon, strong) { color: var(--accent-text); }
+/* All three parts in the family's disclosure look: accent words after a
+   chevron that turns when open (the chevron is the shared one,
+   stewardship-parts.css "Disclosures"). Its
+   negative top margin keeps its 24 px box from setting the heading row's
+   baseline, so the heading and Hide stay put when Hide takes it off the
+   line; its bottom keeps the gap to the guide link below it on a phone
+   (24 px target spacing, WCAG 2.5.8). */
+.home-start .home-start-more { gap: var(--s2); min-height: 1.5rem; margin-block-start: calc(var(--s1) * -1); padding: 0; font-weight: 600; }
+.home-start .home-start-more:hover { background: none; text-decoration: underline; }
+/* Hide and Show share one box, sized by the wider label, so the swap never
+   moves the button (UI-R-011); the hidden label is out of its name, and
+   each label's visually hidden "Getting started" stays inside the box
+   (position: relative). The negative margin keeps the button from
+   heightening the heading row. */
+.home-start .home-start-toggle { position: relative; display: inline-grid; flex: none; margin-block: calc(var(--s1) * -1); }
+.home-start-toggle > span { grid-area: 1 / 1; }
+.home-start-toggle[aria-expanded="true"] > [data-when="hidden"], .home-start-toggle[aria-expanded="false"] > [data-when="shown"] { visibility: hidden; }
+/* Without the band, the panel is its heading row alone, with no rule drawn
+   under it (the rule keeps its room, so the row keeps its height). */
+.home-start:not(:has(> .panel-body:not([hidden]))) > .panel-header { border-bottom-color: transparent; }
 .home-start .panel-body { container: phases / inline-size; }
 .home-phases { display: grid; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
 .home-phases > li { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: var(--s1) var(--s2); }

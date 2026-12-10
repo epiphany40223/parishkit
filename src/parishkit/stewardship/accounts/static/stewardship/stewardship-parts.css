@@ -391,11 +391,14 @@ td > .live-changed:not([hidden]) + br { display: none; }
 
 /* ---- Disclosures: About this page, Show unchanged, a chart's Exact values */
 
+/* Home's All three parts (#3028) is a button disclosure (aria-expanded)
+   with the same chevron; stewardship-overview.css draws the rest. */
+
 details.about-page { margin: 0 0 var(--s4); }
 details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 :is(details.about-page, details.hub-unchanged, details.chart-table) > summary::-webkit-details-marker { display: none; }
-:is(details.about-page, details.hub-unchanged, details.chart-table) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.about-page, details.hub-unchanged, details.chart-table)[open] > summary::before { transform: rotate(45deg); }
+:is(details.about-page, details.hub-unchanged, details.chart-table) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.about-page, details.hub-unchanged, details.chart-table)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
 .about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
 .about-page-body > :last-child { margin-bottom: 0; }
 details.hub-unchanged { margin: var(--s3) 0; }
