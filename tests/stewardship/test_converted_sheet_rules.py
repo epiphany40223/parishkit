@@ -67,8 +67,6 @@ KNOWN_OVERRIDES = {
         "@media (max-width: 40rem) .stat-value",
         "@media (max-width: 40rem) .stat-value-long",
         "@media (max-width: 40rem) .stat-value-longest",
-        "@media (min-width: 40.0625rem) "
-        ".stat-tiles:has(> [data-stat]:nth-child(4):last-child)",
         ".stat-value .toggletip",
         ".export-actions",
         ".export-status",

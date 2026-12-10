@@ -63,14 +63,14 @@
   .stat-value-longest { font-size: clamp(12px, (100vw - 6rem - 24px) / 10.5, 1rem); }
 }
 /* Balanced lines (#1537): a row of four or five tiles never leaves one
-   alone on a line, so four go 4 or 2 + 2 across and five go 5 or 3 + 2.
-   As in ui-v1.css, whose comment explains the arithmetic: each track's
-   minimum is 12.5rem while the whole row fits on one line, and otherwise
-   a half or a third of the row ("(W - 100%) * 100000" is huge until the
-   row is W wide); five whose third is under 12.5rem stack. W is the row's
-   width with every tile at 12.5rem and the gaps (.75rem each). */
+   alone on a line, so four go 4 or 2 + 2 across (stewardship-parts.css)
+   and five go 5 or 3 + 2. As in ui-v1.css, whose comment explains the
+   arithmetic: each track's minimum is 12.5rem while the whole row fits on
+   one line, and otherwise a third of the row ("(W - 100%) * 100000" is
+   huge until the row is W wide); five whose third is under 12.5rem stack.
+   W is the row's width with every tile at 12.5rem and the gaps (.75rem
+   each). */
 @media (min-width: 40.0625rem) {
-  .stat-tiles:has(> [data-stat]:nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(clamp(12.5rem, (52.25rem - 100%) * 100000, (100% - .75rem) / 2), 1fr)); }
   .stat-tiles:has(> [data-stat]:nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(clamp(12.5rem, (65.5rem - 100%) * 100000, (100% - 1.5rem) / 3), min(100%, (39rem - 100%) * 100000)), 1fr)); }
 }
 /* An unknown value's "—" keeps its toggletip inside the value's line,
