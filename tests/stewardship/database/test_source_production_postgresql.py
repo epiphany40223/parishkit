@@ -167,8 +167,8 @@ def test_changed_campaign_creates_new_scope_without_rebinding_old_ticks(tmp_path
 
     request = SourceRefreshRequest.objects.get(pk=second[0].request_id)
     assert request.kind == "full" and request.actor_id is None
-    load, task, _ = _load_state(Campaign.objects.get(), set())
-    assert (load, task) == ("loading", request.task_root_id)
+    load, task, _, notice = _load_state(Campaign.objects.get(), set())
+    assert (load, task, notice) == ("loading", request.task_root_id, None)
 
 
 def test_actual_scheduler_lifetime_is_required(tmp_path):

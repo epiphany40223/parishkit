@@ -18,6 +18,28 @@ class InvalidSourcePayload(ValueError):
     """A source payload cannot participate in a validated coherent snapshot."""
 
 
+# Which ParishSoft record a dangling reference names (#2911), as the closed
+# kind of the numeric source ID logged with it, so an operator can look the
+# record up in ParishSoft and correct it. Never a name.
+RECORD_KINDS = frozenset(
+    {
+        # A gift's own ID (contributionID, pledgeID) whose Family or Member
+        # ParishSoft's lists do not include.
+        "contribution",
+        "pledge",
+        # A Member's DUID whose Family the Families list does not include.
+        "member",
+        # A roster's Ministry ID that the Ministry list does not include.
+        "ministry",
+        # A roster entry's Member DUID that the Members list does not include.
+        "roster_member",
+        # A reminder WorkGroup's Family DUID that the Families list does not
+        # include.
+        "workgroup_family",
+    }
+)
+
+
 class SourceReferenceSkew(ShiftedSourceScan):
     """One collection names a record another collection did not return.
 
@@ -25,9 +47,30 @@ class SourceReferenceSkew(ShiftedSourceScan):
     over several minutes, so a Member, enrollment or gift added in between
     can name a record the earlier read never saw (#387). That is a shifted
     scan, retried within the bounded provider-failure allowance, not invalid
-    data; a reference that stays dangling on every attempt still fails then.
-    Shape and type errors stay InvalidSourcePayload.
+    data; a reference that stays dangling on every attempt still fails then,
+    and then a record in ParishSoft needs correcting (a roster entry for a
+    removed Member, say, or a gift recorded to a deleted or merged Family
+    under a key that reaches several organizations: with one, giving
+    tolerates it, #2921). Shape and type errors stay InvalidSourcePayload.
+
+    Its check is always ``dangling_reference``; ``collection`` names the
+    collection holding the reference, and ``record`` the record to look up,
+    as (kind, numeric source ID) with kind one of ``RECORD_KINDS`` (#2911).
     """
+
+    def __init__(self, message, *, collection=None, record=None):
+        """Name the check every reference skew fails, the referring list and
+        the record to correct."""
+        if record is not None and not (
+            type(record) is tuple
+            and len(record) == 2
+            and record[0] in RECORD_KINDS
+            and type(record[1]) is int
+            and 1 <= record[1] < 2**63
+        ):
+            raise ValueError("A dangling reference's record must be a kind and ID.")
+        super().__init__(message, check="dangling_reference", collection=collection)
+        self.record = record
 
 
 def _normalize(value, depth=0):

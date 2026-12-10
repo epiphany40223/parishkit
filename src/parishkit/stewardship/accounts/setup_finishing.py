@@ -20,6 +20,13 @@ from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.credential_runtime import PICKUP_OVERDUE_AFTER
+from parishkit.stewardship.source.failure_notice import (
+    CAUSE,
+    NOT_CHANGED,
+    REFERENCE,
+    REFERENCE_CAUSE,
+    SAMPLES,
+)
 from parishkit.stewardship.source.setup_final_tasks import MAX_MANUAL_RETRIES
 
 from . import stages
@@ -105,6 +112,12 @@ SOURCE_TEXT = {
     # The final load is queued and no worker has taken it yet.
     "queued": _("Waiting to start."),
     "active": _("Loading parish data."),
+    # Waiting to retry because ParishSoft's data changed while it was
+    # downloaded (#2911): the cause, then "Trying again (attempt n of m) at
+    # <time>." (setup-finishing-step.html, from the row's ``retry``).
+    "changed": CAUSE,
+    # The same wait after a dangling reference (#2911): its own cause.
+    "reference": REFERENCE_CAUSE,
     "done": _("Parish data loaded."),
 }
 # The final load's states in which it ended without loading anything.
@@ -124,13 +137,37 @@ SOURCE_FAILURES = {
     ),
     "slow": _("ParishSoft did not answer in time."),
 }
+# ParishSoft's data changed while it was being downloaded, on every
+# automatic attempt (#2911): not unusable data, so its own words, with the
+# count the failure's log entry recorded (``changed_failure``).
+CHANGED_COUNTED = _(
+    "All {count} attempts failed; this happens while someone is editing "
+    "ParishSoft, so try again once nobody is."
+)
+CHANGED_UNCOUNTED = _(
+    "This happens while someone is editing ParishSoft, so try again once nobody is."
+)
+# A dangling reference on every automatic attempt (#2911): it can be
+# passing, but a lasting one is a record in ParishSoft to correct first,
+# which the operator's service logs name (System logs is closed during
+# setup); the count as above.
+REFERENCE_COUNTED = _(
+    "All {count} attempts failed. This can happen briefly if someone adds a "
+    "record during the download. If it keeps happening, a record in "
+    "ParishSoft needs correcting (ask the operator: the service logs name it)."
+)
+REFERENCE_UNCOUNTED = _(
+    "This can happen briefly if someone adds a record during the download. "
+    "If it keeps happening, a record in ParishSoft needs correcting (ask the "
+    "operator: the service logs name it)."
+)
 SOURCE_FAILURE_KINDS = {
     "organization_mismatch": "key",
     "invalid_payload": "data",
     "incomplete_collection": "data",
     "invalid_response": "data",
     "destructive_change": "data",
-    "shifted_scan": "data",
+    "shifted_scan": "changed",
     "provider_timeout": "slow",
     "provider_unreachable": "slow",
 }
@@ -185,11 +222,17 @@ def source_failed(source, *, offered=False):
     status its last failure logged, when it logged one. A refused key (HTTP
     401 or 403) counts as the key's problem, and a busy or down ParishSoft
     (429, 502, 503 or 504) as ParishSoft not answering in time; any other
-    status gets the generic words. What to do starts with Load again when
-    the step offers it (``offered``, #2506).
+    status gets the generic words. A shifted read is ParishSoft's data
+    changing mid-download (#2911), except a contact list cut short
+    (``failure_shift``, ``failure_notice.NOT_CHANGED``), which can be a
+    lasting change and keeps the unusable-data words, and a dangling
+    reference (``failure_notice.REFERENCE``), which has its own. What to do
+    starts with Load again when the step offers it (``offered``, #2506).
     """
     failure = (source or {}).get("failure")
     kind = SOURCE_FAILURE_KINDS.get(failure)
+    if kind == "changed" and source.get("failure_shift") == NOT_CHANGED:
+        kind = "data"
     if failure == "provider_status":
         status = source.get("failure_status")
         kind = (
@@ -199,7 +242,35 @@ def source_failed(source, *, offered=False):
             if status in BUSY_STATUSES
             else None
         )
+    if kind == "changed":
+        return _failure_text(
+            changed_failure(
+                source.get("failure_attempts"),
+                reference=source.get("failure_shift") == REFERENCE,
+            ),
+            offered,
+        )
     return _failure_text(SOURCE_FAILURES.get(kind, SOURCE_FAILED), offered)
+
+
+def changed_failure(attempts, *, reference=False):
+    """A final load that failed on a shifted read: the cause, then how many
+    attempts failed.
+
+    ``attempts`` is the failed attempt the load's log entry recorded, the
+    count its Background task shows too (``failure_notice.changed_notice``),
+    never a fixed limit: the final load's allowance counts held claims as
+    well. Without a recorded count of two or more the count is left out.
+    ``reference`` gives a dangling reference's words (#2911).
+    """
+    cause, counted, uncounted = (
+        (REFERENCE_CAUSE, REFERENCE_COUNTED, REFERENCE_UNCOUNTED)
+        if reference
+        else (CAUSE, CHANGED_COUNTED, CHANGED_UNCOUNTED)
+    )
+    if type(attempts) is int and attempts > 1:
+        return format_lazy("{} {}", cause, format_lazy(counted, count=attempts))
+    return format_lazy("{} {}", cause, uncounted)
 
 
 def _failure_text(what, offered):
@@ -240,6 +311,8 @@ RUNNING_FORMS = {
     "source": (
         ("waiting", SOURCE_TEXT["waiting"], {}),
         ("waiting", SOURCE_TEXT["queued"], {}),
+        ("active", SOURCE_TEXT["changed"], {"retry": SAMPLES["retrying"]}),
+        ("active", SOURCE_TEXT["reference"], {"retry": SAMPLES["retrying"]}),
         (
             "active",
             SOURCE_TEXT["active"],
@@ -396,6 +469,14 @@ def finishing(status, *, completed=False):
         rows.append(_row("source", label, "done", SOURCE_TEXT["done"]))
     elif picked and source["state"] in SOURCE_ENDED:
         rows.append(_failed_load(label, source))
+    elif picked and source.get("notice"):
+        # Waiting to retry because ParishSoft's data changed mid-download
+        # (#2911), or on a dangling reference (the notice's own cause, which
+        # SOURCE_TEXT holds for the box's reserve): say so, and which
+        # attempt comes next and when, rather than "Loading parish data."
+        # with the failed attempt's count.
+        rows.append(_row("source", label, "active", source["notice"].cause))
+        rows[-1]["retry"] = source["notice"]
     elif picked:
         rows.append(_row("source", label, "active", SOURCE_TEXT["active"]))
         rows[-1]["progress"] = source["progress"]
@@ -446,6 +527,9 @@ def finishing(status, *, completed=False):
         # The line above the boxes is reserved for the failure notice and
         # the "running again" sentence alike once Load again is in play.
         "notice_slot": retried or bool(final.get("load_again")),
+        # The final load's changed-data retry (#2911), which the region's
+        # announcement names, or None.
+        "load_notice": final.get("retry"),
         "signature": signature(
             rows, overall, retry_sequence=(source or {}).get("retry_sequence", 0)
         ),
@@ -487,7 +571,8 @@ def _load_again(row, offered):
 def _load_again_forms(label):
     """Every form the final load's failed step can take with Load again.
 
-    Each failure's words with each of Load again's states, drawn as
+    Each failure's words (a shifted read's with the stand-in count of
+    ``failure_notice.SAMPLES``) with each of Load again's states, drawn as
     invisible ghosts (``reserve``) with their button and reason, so the
     box keeps its height when Load again turns it back to running, and
     when the new run fails in another way (#2506).
@@ -502,7 +587,14 @@ def _load_again_forms(label):
             ),
             offered,
         )
-        for what in (*SOURCE_FAILURES.values(), SOURCE_FAILED)
+        for what in (
+            *SOURCE_FAILURES.values(),
+            # A shifted read's words with the most attempts a read gets,
+            # and a dangling reference's (#2911).
+            changed_failure(SAMPLES["failed"].attempts),
+            changed_failure(SAMPLES["failed"].attempts, reference=True),
+            SOURCE_FAILED,
+        )
         for offered in (LOAD_AGAIN_READY, LOAD_AGAIN_LIMIT, LOAD_AGAIN_CHANGED)
     ]
 
@@ -533,7 +625,15 @@ def signature(rows, overall, *, retry_sequence=0):
     changes with it.
     """
     shown = [
-        [row["key"], row["state"], row.get("count"), str(row.get("progress", ""))]
+        [
+            row["key"],
+            row["state"],
+            row.get("count"),
+            str(row.get("progress", "")),
+            # A changed-data retry's attempt and time (#2911), so the page
+            # redraws when the next attempt is scheduled.
+            str(row.get("retry", "")),
+        ]
         for row in rows
     ]
     payload = json.dumps([shown, overall, retry_sequence], sort_keys=True)

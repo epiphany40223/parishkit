@@ -294,3 +294,77 @@ def test_invalid_internal_pagination_limits_do_not_contact_provider(options):
     """Configuration/programming errors fail before even a synthetic first page."""
     with pytest.raises(ValueError):
         load({}, **options)
+
+
+TOTALS = replace(ARRAY, total_field="total", ordinal_field="row")
+
+
+def counted(identities, *, total, rows=None):
+    """Rows carrying an embedded total and position number, as member search."""
+    rows = rows or range(1, len(identities) + 1)
+    return [
+        {"id": value, "total": total, "row": row}
+        for value, row in zip(identities, rows, strict=True)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("responses", "contract", "check"),
+    [
+        # An identity seen on an earlier page (_Collection.add).
+        ({1: records(1, 2), 2: records(2, 3)}, ARRAY, "repeated_identity"),
+        # The embedded per-row total moved between pages (_Collection.add).
+        (
+            {1: counted([1, 2], total=3), 2: counted([3], total=4, rows=[3])},
+            TOTALS,
+            "total_changed",
+        ),
+        # The envelope total moved between pages (read_pages).
+        (
+            {1: envelope(records(1, 2)), 2: envelope(records(3, 4), total=4, page=2)},
+            ENVELOPE,
+            "total_changed",
+        ),
+        # The embedded total moved between the two probes (_probe).
+        (
+            {
+                0: counted([1, 2], total=2),
+                1: [{"id": value, "total": 3, "row": value} for value in (1, 2)],
+            },
+            replace(ZERO, total_field="total", ordinal_field="row"),
+            "total_changed",
+        ),
+        # A row's position number skipped one (_Collection.add).
+        (
+            {1: counted([1, 2], total=3), 2: counted([3], total=3, rows=[4])},
+            TOTALS,
+            "order_discontinuous",
+        ),
+        # The scan ended short of its unchanged total (_Collection.finish).
+        (
+            {1: counted([1, 2], total=3), 2: []},
+            TOTALS,
+            "count_mismatch",
+        ),
+    ],
+)
+def test_each_shifted_scan_names_its_check(responses, contract, check):
+    """Every raise site carries its closed check word, and no collection,
+    which the reader that knows the endpoint stamps (#2911)."""
+    with pytest.raises(ShiftedSourceScan) as raised:
+        load(responses, contract=contract)
+    assert (raised.value.check, raised.value.collection) == (check, None)
+
+
+def test_a_shift_takes_only_closed_words():
+    """An unknown check or collection is a programming error, not a log value."""
+    from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
+
+    error = ShiftedSourceScan("x", check="total_changed", collection="members")
+    assert (error.check, error.collection) == ("total_changed", "members")
+    assert ShiftedSourceScan("x").check is None
+    assert "total_changed" in SHIFT_CHECKS and "contributions" in SOURCE_COLLECTIONS
+    with pytest.raises(ValueError, match="check"):
+        ShiftedSourceScan("x", check="Total changed")
+    with pytest.raises(ValueError, match="collection"):
+        ShiftedSourceScan("x", collection="gifts")

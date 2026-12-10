@@ -130,6 +130,67 @@ def test_contact_list_coverage_is_logged_only_as_named_counts(caplog):
             emit(event, source_contact_coverage=value)
 
 
+def test_a_shifted_read_logs_only_its_closed_check_and_collection(caplog):
+    """#2911: a shifted read's line names its check and collection, nothing else."""
+    with caplog.at_level(logging.DEBUG):
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            source_shift=("total_changed", "contributions"),
+        )
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            source_shift=("dangling_reference", None),
+        )
+    first, second = (
+        json.loads(SafeJsonFormatter().format(record))["extra"]
+        for record in caplog.records[-2:]
+    )
+    assert first["source_shift"] == {
+        "check": "total_changed",
+        "collection": "contributions",
+    }
+    assert second["source_shift"] == {"check": "dangling_reference"}
+    for event, value in (
+        (Event.SOURCE_DESTRUCTIVE_CHANGE, ("total_changed", "members")),
+        (Event.SOURCE_PROVIDER_FAILED, ("Total changed", "members")),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed", "gifts")),
+        (Event.SOURCE_PROVIDER_FAILED, (None, None)),
+        (Event.SOURCE_PROVIDER_FAILED, ("total_changed",)),
+        (Event.SOURCE_PROVIDER_FAILED, ["total_changed", "members"]),
+    ):
+        with pytest.raises(ValueError):
+            emit(event, source_shift=value)
+
+
+def test_a_dangling_reference_logs_its_record_kind_and_id(caplog):
+    """#2911: a dangling reference's line adds the record it names, a closed
+    kind and a positive ID, and nothing else; no other check carries one."""
+    with caplog.at_level(logging.DEBUG):
+        emit(
+            Event.SOURCE_PROVIDER_FAILED,
+            level=logging.WARNING,
+            source_shift=("dangling_reference", "contributions", "contribution", 9),
+        )
+    extra = json.loads(SafeJsonFormatter().format(caplog.records[-1]))["extra"]
+    assert extra["source_shift"] == {
+        "check": "dangling_reference",
+        "collection": "contributions",
+        "record_kind": "contribution",
+        "record": 9,
+    }
+    for value in (
+        ("total_changed", "contributions", "contribution", 9),
+        ("dangling_reference", "contributions", "gift", 9),
+        ("dangling_reference", "contributions", "contribution", 0),
+        ("dangling_reference", "contributions", "contribution", "9"),
+        ("dangling_reference", "contributions", "contribution"),
+    ):
+        with pytest.raises(ValueError):
+            emit(Event.SOURCE_PROVIDER_FAILED, source_shift=value)
+
+
 def test_other_organization_counts_are_logged_only_as_named_counts(caplog):
     """#1554: a key reaching several organizations logs counts, nothing else."""
     counts = {
@@ -153,6 +214,58 @@ def test_other_organization_counts_are_logged_only_as_named_counts(caplog):
     ):
         with pytest.raises(ValueError):
             emit(event, source_organizations=value)
+
+
+def test_unlisted_giving_is_logged_only_as_counts_and_record_ids(caplog):
+    """#2921: giving left out for an unlisted Family or Member logs its
+    counts and each record's numbers and date, nothing else, as a WARNING."""
+    record = {
+        "id": 4711,
+        "date": "2026-07-01",
+        "fund": 9,
+        "family": 999,
+        "member": None,
+    }
+    value = {
+        "pledge": {"count": 0, "records": []},
+        "contribution": {"count": 1, "records": [record]},
+    }
+    task = uuid4()
+    with caplog.at_level(logging.DEBUG):
+        emit(
+            Event.TASK_STARTED,
+            level=logging.WARNING,
+            task_id=task,
+            source_unlisted_giving=value,
+        )
+    payload = json.loads(SafeJsonFormatter().format(caplog.records[-1]))
+    assert payload["extra"]["source_unlisted_giving"] == value
+    assert payload["extra"]["task_id"] == str(task)
+    assert caplog.records[-1].levelno == logging.WARNING
+    for event, bad in (
+        (Event.TASK_FAILED, value),
+        (Event.TASK_STARTED, value | {"pledge": {"count": 0, "records": [record]}}),
+        (Event.TASK_STARTED, value | {"contribution": {"count": 0, "records": []}}),
+        (
+            Event.TASK_STARTED,
+            value | {"contribution": {"count": 1, "records": [record | {"id": "x"}]}},
+        ),
+        # Never a fund name or an amount in the log.
+        (
+            Event.TASK_STARTED,
+            value
+            | {"contribution": {"count": 1, "records": [record | {"amount": "1.00"}]}},
+        ),
+        (
+            Event.TASK_STARTED,
+            value
+            | {"contribution": {"count": 1, "records": [record | {"fund_name": "A"}]}},
+        ),
+        (Event.TASK_STARTED, value | {"family": {"count": 1, "records": []}}),
+        (Event.TASK_STARTED, {"contribution": value["contribution"]}),
+    ):
+        with pytest.raises(ValueError):
+            emit(event, source_unlisted_giving=bad)
 
 
 def test_source_loss_limit_override_is_logged_only_as_a_percent(caplog):

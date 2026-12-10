@@ -489,10 +489,66 @@ one:
 - `shifted_scan`: ParishSoft's data changed while it was being read. A
   record was added between two collections' reads, a gift changed between
   two reads, or the pages moved. One is normal on a busy day, and the retry
-  succeeds. If it persists through every retry, a record really does name
-  one ParishSoft does not return, such as a roster entry for a removed
-  Member or Ministry. Find it in ParishSoft (the debug log names the
-  check), fix it there, and use **Refresh now**.
+  succeeds. The entry's `shift` names the check that fired and its
+  `collection` what was being read (System logs says both in words; the
+  worker's log repeats them on a WARNING line carrying `source_shift`,
+  `docker compose ... logs worker | grep source_shift`):
+  - `total_changed` or `repeated_identity`: records were added, deleted
+    or edited in that collection while it was paged. Staff keying gifts
+    or pledges (`contributions`, `pledges`) or editing Families and
+    Members during the day cause it; a refresh at a quiet time, such as
+    the nightly one, succeeds.
+  - `dangling_reference`: a ParishSoft record points to a Family,
+    Member or Ministry that ParishSoft's own lists do not include. Added
+    in between, it passes on retry. If it fails every retry, on every
+    refresh, a record in ParishSoft needs correcting, and no quiet time
+    will help. The entry names it: `record_kind` and `record` (System
+    logs: "the record: contribution 48213" and the like; the worker's
+    `source_shift` line carries both too). Look that record up in
+    ParishSoft by its ID and correct it there: for example, with a key
+    that reaches several organizations only, a gift (`contribution`,
+    `pledge`) recorded to a Family that was deleted or merged away,
+    which ParishSoft's Family search no longer returns (with a key that
+    reaches one organization such a gift attaches to no Family instead
+    and fails nothing; see below); a Member (`member`) whose Family is
+    gone; a roster (`ministry`)
+    whose Ministry is gone, or a roster entry (`roster_member`) for a
+    removed Member; a No-reminders WorkGroup Family (`workgroup_family`)
+    the load does not hold. Then use **Refresh now**. The pages say this
+    in their own words, not "data changed".
+  - `order_discontinuous`: ParishSoft's row position numbers did not
+    add up. Not caused by edits; if it repeats at night too, report it
+    with the collection.
+  - `count_mismatch`: the scan ended short of, or past, the total
+    ParishSoft gave. Edits can cause it: a record deleted, or no longer
+    matching, just before the last page leaves the scan short of the
+    total it saw earlier, since the empty last page carries no total.
+    During office hours treat it like `total_changed`; report it with
+    the collection only if it also repeats at night.
+  - `giving_changed`: a gift came back different from two overlapping
+    reads; edited in between, it passes on retry.
+  - `contact_list_short`: below.
+
+  A pledge or gift naming a Family or Member ParishSoft no longer lists
+  (typically a Family that left the parish and was removed from
+  ParishSoft's Family list) no longer causes this with a key that reaches
+  one organization
+  ([#2921](https://github.com/epiphany40223/parishkit/issues/2921)): the
+  refresh succeeds and the record is attached to no Family, like an
+  anonymous gift. System health's ParishSoft refresh panel then says
+  "Gifts and pledges naming a Family or Member no longer in ParishSoft's
+  lists (N): not attached to any Family, like anonymous gifts." and lists
+  each by date, fund, amount (gifts) and the Family or Member DUID it
+  names, which staff can look up in ParishSoft. Nothing needs fixing: the
+  gift is still parish income. If staff find it belongs to a current
+  Family, attaching it to that Family in ParishSoft attaches it here at
+  the next refresh. Operators can match the records with the worker's
+  WARNING line (`docker compose ... logs worker | grep
+  source_unlisted_giving`), which carries each record's ParishSoft record
+  id, date, fund ID and DUIDs, never a name or amount. With a key that
+  reaches several organizations such a record still fails the refresh as
+  `shifted_scan`, since it could be another parish's; correct it in
+  ParishSoft.
 
   If full refreshes keep failing with `shifted_scan`, look for a WARNING
   `source_provider_failed` line carrying

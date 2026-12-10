@@ -243,6 +243,10 @@ MEMBER_DUID_PAGES = {
     "ministry-requests.html",
     "ministry-worklist-add.html",
     "ministry-roster.html",
+    # System health's ParishSoft panel names a gift or pledge left out for a
+    # Member ParishSoft no longer lists by that Member's DUID, the only way
+    # staff can find the record in ParishSoft (#2921).
+    "parishsoft-unlisted-owner.html",
     # A review wizard Member page's heading (#2123), whose items staff act on.
     "review-wizard-page.html",
     "source-form.html",

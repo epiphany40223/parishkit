@@ -1,0 +1,5 @@
+{% load i18n stewardship %}{% comment %}
+  Who one left-out giving record names (#2921, parishsoft-unlisted-giving.html):
+  the Family and Member DUIDs it carries, as ParishSoft shows them. ``record``
+  is one of source.loading.snapshot_unlisted_giving's records.
+{% endcomment %}{% if record.family and record.member %}{% blocktranslate trimmed with family=record.family|duid member=record.member|duid %}naming Family DUID {{ family }} and Member DUID {{ member }}{% endblocktranslate %}{% elif record.family %}{% blocktranslate trimmed with family=record.family|duid %}naming Family DUID {{ family }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed with member=record.member|duid %}naming Member DUID {{ member }}{% endblocktranslate %}{% endif %}

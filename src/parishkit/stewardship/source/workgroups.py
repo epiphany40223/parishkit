@@ -76,12 +76,18 @@ def load_reminder_workgroup(client, name, *, families=None):
             duid = row.get("py family duid")
             if type(duid) is int and 1 <= duid < 2**63:
                 duids.add(duid)
-    if (
-        families is not None
-        and (client.organizations_reached or 0) > 1
-        and any(str(duid) not in families for duid in duids)
-    ):
-        raise SourceReferenceSkew("Source WorkGroup has no retained Family.")
+    missing = (
+        sorted(duid for duid in duids if str(duid) not in families)
+        if families is not None and (client.organizations_reached or 0) > 1
+        else ()
+    )
+    if missing:
+        # The lowest missing Family DUID names a record to look up (#2911).
+        raise SourceReferenceSkew(
+            "Source WorkGroup has no retained Family.",
+            collection="family_workgroup_memberships",
+            record=("workgroup_family", missing[0]),
+        )
     return {"name": name, "found": bool(matches), "family_duids": sorted(duids)}
 
 

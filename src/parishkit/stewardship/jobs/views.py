@@ -32,6 +32,7 @@ from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.request_scope import ACTIVATION_HOLD
+from parishkit.stewardship.source.failure_notice import changed_notice
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
@@ -349,13 +350,20 @@ def _task_read(request, task_id):
         from parishkit.stewardship.accounts.campaign_wizard import task_stages
 
         stages = task_stages(task)
+    # Why a ParishSoft read is waiting to retry or failed, when its data
+    # changed while it was downloaded (#2911); None for any other cause,
+    # which keeps the general retry explanation below.
+    notice = (
+        changed_notice(task) if task["type"] in {REFRESH, "setup_finalize"} else None
+    )
     return result, {
         "work": work,
         "task": task,
         "is_refresh": task["type"] == REFRESH,
         "stages": stages,
         "phase_text": phase_words(task["type"], task["progress"]["phase"]),
-        "retry_text": retry_reason(task),
+        "notice": notice,
+        "retry_text": None if notice is not None else retry_reason(task),
         # Records checked and changed (#242), once a refresh has finished.
         "refresh_result": refresh_result(task["id"])
         if task["type"] == REFRESH and task["state"] == "succeeded"
@@ -412,7 +420,9 @@ def task_status(request, task_id):
         response = render(
             request,
             "stewardship/campaign-load-status.html",
-            campaign_wizard.load_status(task, families=families),
+            campaign_wizard.load_status(
+                task, families=families, notice=context["notice"]
+            ),
         )
         return _finish_html(request, result, response, task_id, audit=False)
     if view == "update":

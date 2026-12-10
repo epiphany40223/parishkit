@@ -491,7 +491,9 @@ def emit(
     source_drop_acceptance: UUID | None = None,
     source_acceptance_lapsed: UUID | None = None,
     source_contact_coverage: tuple | None = None,
+    source_shift: tuple | None = None,
     source_organizations: dict | None = None,
+    source_unlisted_giving: dict | None = None,
     drive_failure: str | None = None,
     timeout: str | None = None,
     limit_seconds: int | None = None,
@@ -523,10 +525,20 @@ def emit(
     ``source_contact_coverage`` is a full refresh's contact list counts
     refused as cut short (``source.loading.ShortContactList``), only with
     ``SOURCE_PROVIDER_FAILED``, which carries it for the same reason.
+    ``source_shift`` is a shifted read's (check, collection), closed words
+    (``parishsoft_pagination.SHIFT_CHECKS``, ``SOURCE_COLLECTIONS``) or None,
+    only with ``SOURCE_PROVIDER_FAILED`` (#2911); a dangling reference's
+    adds the record it names, (kind, numeric source ID)
+    (``source.canonical.RECORD_KINDS``).
     ``source_organizations`` is a load's counts for a ParishSoft key that
     reaches several organizations (#1554), exactly its evidence
     (``source.loading.valid_organizations``: closed collection names and
     counts), only with ``TASK_STARTED``, for the same reason.
+    ``source_unlisted_giving`` is a load's giving left out because it names
+    a Member or Family the load does not hold (#2921), in its evidence's
+    log form (``source.loading.logged_unlisted_giving``: counts, and each
+    record's id, date, fund ID and Family and Member DUIDs; never a name or
+    an amount), only with ``TASK_STARTED``, for the same reason.
 
     ``drive_failure`` is an off-site copy's Drive category; ``timeout`` names
     the limit that stopped work, with that limit and the elapsed time in
@@ -584,10 +596,19 @@ def emit(
         or not _safe_coverage(source_contact_coverage)
     ):
         raise ValueError("Contact list coverage must be its named counts.")
+    if source_shift is not None and (
+        event is not Event.SOURCE_PROVIDER_FAILED or not _safe_shift(source_shift)
+    ):
+        raise ValueError("A source shift must be its closed check and collection.")
     if source_organizations is not None and (
         event is not Event.TASK_STARTED or not _safe_organizations(source_organizations)
     ):
         raise ValueError("Other-organization detail must be its named counts.")
+    if source_unlisted_giving is not None and (
+        event is not Event.TASK_STARTED
+        or not _safe_unlisted_giving(source_unlisted_giving)
+    ):
+        raise ValueError("Unlisted giving detail must be its numbers and dates.")
     if drive_failure is not None and drive_failure not in DRIVE_FAILURES:
         raise ValueError("Drive failure categories must be reviewed values.")
     if timeout is not None and timeout not in TIMEOUT_LIMITS:
@@ -661,7 +682,9 @@ def emit(
                 "source_drop_acceptance": source_drop_acceptance,
                 "source_acceptance_lapsed": source_acceptance_lapsed,
                 "source_contact_coverage": source_contact_coverage,
+                "source_shift": source_shift,
                 "source_organizations": source_organizations,
+                "source_unlisted_giving": source_unlisted_giving,
                 "drive_failure": drive_failure,
                 "timeout": timeout,
                 "limit_seconds": limit_seconds,
@@ -819,11 +842,44 @@ def _safe_coverage(value):
     )
 
 
+def _safe_shift(value):
+    """A shifted read's (check, collection): closed words, at least one set.
+
+    A dangling reference's may add (kind, ID), the record it names
+    (#2911): a closed kind and a positive integer, never a name.
+    """
+    from parishkit.parishsoft_pagination import SHIFT_CHECKS, SOURCE_COLLECTIONS
+
+    from .source.canonical import RECORD_KINDS
+
+    return (
+        type(value) is tuple
+        and len(value) in (2, 4)
+        and value[:2] != (None, None)
+        and (value[0] is None or value[0] in SHIFT_CHECKS)
+        and (value[1] is None or value[1] in SOURCE_COLLECTIONS)
+        and (
+            len(value) == 2
+            or value[0] == "dangling_reference"
+            and value[2] in RECORD_KINDS
+            and type(value[3]) is int
+            and 1 <= value[3] < 2**63
+        )
+    )
+
+
 def _safe_organizations(value):
     """A load's other-organization counts, in their exact evidence shape."""
     from .source.loading import valid_organizations
 
     return valid_organizations(value) is not None
+
+
+def _safe_unlisted_giving(value):
+    """A load's unlisted-owner giving, in its exact log form (#2921)."""
+    from .source.loading import valid_unlisted_giving
+
+    return valid_unlisted_giving(value, logged=True) is not None
 
 
 def _safe_thresholds(value):
@@ -1105,6 +1161,20 @@ class SafeJsonFormatter(JsonLogFormatter):
                 )
             )
         if (
+            record.msg is Event.SOURCE_PROVIDER_FAILED
+            and isinstance(context, dict)
+            and _safe_shift(context.get("source_shift"))
+        ):
+            safe.extra["source_shift"] = {
+                key: value
+                for key, value in zip(
+                    ("check", "collection", "record_kind", "record"),
+                    context["source_shift"],
+                    strict=False,
+                )
+                if value is not None
+            }
+        if (
             record.msg is Event.TASK_STARTED
             and isinstance(context, dict)
             and _safe_organizations(context.get("source_organizations"))
@@ -1115,6 +1185,17 @@ class SafeJsonFormatter(JsonLogFormatter):
                 "skipped": dict(value["skipped"]),
                 "families_without_members": value["families_without_members"],
             }
+        if (
+            record.msg is Event.TASK_STARTED
+            and isinstance(context, dict)
+            and _safe_unlisted_giving(context.get("source_unlisted_giving"))
+        ):
+            # Re-checked like the other fields: numbers and dates only.
+            from .source.loading import logged_unlisted_giving
+
+            safe.extra["source_unlisted_giving"] = logged_unlisted_giving(
+                context["source_unlisted_giving"]
+            )
         if (
             record.msg is Event.SOURCE_MINISTRY_NAME_REPAIRED
             and isinstance(context, dict)

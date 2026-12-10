@@ -698,6 +698,9 @@ FROZEN = {
     "0221_backup_dump_timeout.sql": (
         "7e9e2ae96871cce0dec176b105e9239b093f772b9f62970dcc1b3218b2e681b6"
     ),
+    "0222_shifted_scan_reason.sql": (
+        "cbffcbabe0e35c7389a5e85d3e877744d859f519cee883c582fd6e0f93ec3aef"
+    ),
 }
 
 

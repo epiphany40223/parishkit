@@ -35,7 +35,13 @@ import pytest
             "ParishSoft's parish data could not be used",
         ),
         ({"failure": "invalid_payload"}, "ParishSoft's parish data could not be used"),
-        ({"failure": "shifted_scan"}, "ParishSoft's parish data could not be used"),
+        # ParishSoft's data changed mid-download is its own cause (#2911),
+        # not unusable data.
+        (
+            {"failure": "shifted_scan", "failure_attempts": 5},
+            "ParishSoft's data changed while it was being downloaded, so this "
+            "download was not used. All 5 attempts failed;",
+        ),
         ({"failure": "provider_timeout"}, "ParishSoft did not answer in time."),
         (
             {"failure": "lease_unavailable"},

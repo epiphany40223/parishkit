@@ -1587,6 +1587,38 @@ accepts a larger rise and becomes the next baseline. A refusal logs these
 counts, the baseline and the allowance at WARNING in the process log (counts
 only), so an operator can tell a short read from a real change; see the
 [ParishSoft outage runbook](../../../guides/stewardship-launch-runbooks.md#parishsoft-outage).
+Each of these shifted reads is logged as `shifted_scan` with the check
+that found it and the collection it was reading ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)), closed
+words in the failure context: `shift` is `repeated_identity` (a record
+came back on two pages), `total_changed` (the collection's total moved
+between pages), `order_discontinuous` (a row's position number was not
+the next one), `count_mismatch` (the scan ended short of, or past, an
+unchanged total), `contact_list_short`, `dangling_reference` (a record
+naming one an earlier read never returned) or `giving_changed`, and
+`collection` is the shared loader's name for the collection, such as
+`families`, `members`, `ministry_roster` or `contributions`. A dangling
+reference also names the record to look up in ParishSoft: `record_kind`
+says what its numeric ParishSoft ID `record` is, a gift whose Family or
+Member the lists lack (`contribution`, `pledge`: the gift's own ID; only
+with a key that reaches several organizations, since with one such a
+gift attaches to no Family instead,
+[giving that names an unlisted Family](../data/spec.md#giving-that-names-an-unlisted-family)), a
+Member whose Family they lack (`member`), a roster whose Ministry they
+lack (`ministry`), a roster entry's Member they lack (`roster_member`) or
+a No-reminders WorkGroup's Family they lack (`workgroup_family`, the lowest
+such ID); only these closed words and a number, never a name. One that
+persists through every retry is a record to correct in ParishSoft, such
+as a roster entry for a removed Member, or, with a key that reaches
+several organizations, a gift recorded to a deleted or merged Family,
+not edits in progress;
+the retries are unchanged. System logs says all of these in words, and
+the worker's process log repeats them on a WARNING line carrying
+`source_shift`. The pages that show such a run say plainly that
+ParishSoft's data changed while it was being downloaded, and while it
+waits to retry, which attempt comes next out of how many
+([manual refresh](../admin-portal/spec.md#manual-parishsoft-refresh)),
+except for a contact list cut short, which a lasting change can cause
+too, and a dangling reference, which has its own words there.
 So is a load that ran out of its time budget (900 seconds),
 which is a slow provider, not bad data; each such stop is recorded in the
 [timeout log](../operations/spec.md#observability-and-health)
@@ -2421,19 +2453,28 @@ seal the Family's real credentials and write none
 
 #### Bulk send builds
 
-For each candidate message the build re-renders it from current inputs,
-decrypts its sealed substitutions and builds the provider message. Its
-fingerprint covers the message's and its occurrence's versions, both
+> **Status:** not built (deferred to
+> [#554](https://github.com/epiphany40223/parishkit/issues/554)). The
+> Administrator closed
+> [#447](https://github.com/epiphany40223/parishkit/issues/447) on
+> 2026-12-09 because the bulk send is fast enough for the next campaign, and
+> the parked drafts for these builds were closed as not needed. Sending still
+> renders each message and commits it under the work-order lock, as before.
+> The rest of this section is the design that was not built.
+
+For each candidate message the build would re-render it from current inputs,
+decrypt its sealed substitutions and build the provider message. Its
+fingerprint would cover the message's and its occurrence's versions, both
 configuration rows, the hosted files and branding assets the template names,
 the source generation, and the version and digest of the link token, in
 both modes, so an in-place token change is caught. Recipient refusals and
-their resolutions are not fingerprinted: the existing recipient check
-(`stewardship_family_mail_recipients_v1`) refuses a stale recipient list at
-the commit. Inside the batch's lock transaction each message is committed
-`submitting` as today (`bound_dispatch`, `disposition`, the commit half of
-`begin_submission` with `plan_family`, and the dispatch guards) after its
-fingerprint is compared. Testing sends use this path too, since sending
-writes no credential.
+their resolutions would not be fingerprinted: the existing recipient check
+(`stewardship_family_mail_recipients_v1`) would refuse a stale recipient list
+at the commit. Inside the batch's lock transaction each message would be
+committed `submitting` as today (`bound_dispatch`, `disposition`, the commit
+half of `begin_submission` with `plan_family`, and the dispatch guards) after
+its fingerprint is compared. Testing sends would use this path too, since
+sending writes no credential.
 
 #### Batches, crashes and stale state
 
@@ -3674,7 +3715,12 @@ or exception messages), mirrored by `stewardship_safe_context_v1`:
   failure's category where an exception caused it, the task, message and
   attempt involved, a closed provider answer (`smtp_transient` and the like),
   and what happens next: `retry` after `retry_seconds`, as attempt `attempt`
-  of `attempt_limit`, or `failed` (given up);
+  of `attempt_limit`, or `failed` (given up); for a shifted ParishSoft
+  read only, the check that found it (`shift`) and the collection it was
+  reading (`collection`), and for a dangling reference only, both
+  together, the record it names (`record_kind`, `record`), as
+  [Full cycle](#full-cycle) lists them
+  ([#2911](https://github.com/epiphany40223/parishkit/issues/2911), frozen migration 0222);
 - `due_work`: late scheduled work, as described
   [above](#late-work-during-a-bulk-family-send), and a late campaign start or
   close with its occurrence and task, its lateness and the limit; and

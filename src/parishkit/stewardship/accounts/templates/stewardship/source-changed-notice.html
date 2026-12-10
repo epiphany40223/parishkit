@@ -1,0 +1,12 @@
+{% load i18n %}{% comment %}
+  Words for a ParishSoft read whose data changed while it was being
+  downloaded (#2911; source.failure_notice.ChangedNotice), shared by every
+  page that shows such a run, so they all say it alike. Inline text only,
+  for the caller's own line. ``part`` picks "cause" (the cause sentence),
+  "next" (what happens next) or, unset, both. While the run waits to try
+  again, what happens next is "Trying again (attempt n of m) at <time>.",
+  the time in the browser's time zone (data-local-instant); after the last
+  attempt, how many failed and what to do. A dangling reference (a record
+  pointing to one ParishSoft's own lists don't include) has its own cause
+  and advice (ChangedNotice.reference), which this draws alike.
+{% endcomment %}{% if part != 'next' %}{{ notice.cause }}{% endif %}{% if not part %} {% endif %}{% if part != 'cause' %}{% if notice.retrying %}{{ notice.trying }}{% if notice.at %} {% translate "at" %} <time datetime="{{ notice.at }}" data-local-instant>{{ notice.at }}</time>{% endif %}.{% else %}{% if notice.outcome %}{{ notice.outcome }} {% endif %}{{ notice.advice }}{% endif %}{% endif %}

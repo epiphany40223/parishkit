@@ -38,7 +38,7 @@ from parishkit.stewardship.observability import (
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .attempts import _bindings
-from .canonical import InvalidSourcePayload
+from .canonical import InvalidSourcePayload, SourceReferenceSkew
 from .drop_acceptance import AcceptanceLapsed
 from .drop_counts import record_drop_counts
 from .drop_examples import record_drop_examples
@@ -94,6 +94,15 @@ class ReadFailure:
     # recorded with the refusal (ADM-13 PR 5c). Parish identifiers, so never
     # logged; excluded from the dataclass's repr for the same reason.
     counted: dict = field(default_factory=dict, repr=False)
+    # For a shifted read (#2911): which consistency check failed and on
+    # which collection, as (check, collection), closed words
+    # (parishsoft_pagination.SHIFT_CHECKS, SOURCE_COLLECTIONS) or None when
+    # the error did not name one. Logged with the failure.
+    shift: tuple | None = None
+    # For a dangling reference (#2911): the record to look up in ParishSoft,
+    # as (kind, numeric source ID) (canonical.RECORD_KINDS), or None. Only
+    # a closed word and a number, never a name; logged with the failure.
+    record: tuple | None = None
 
 
 def classify_read_failure(error, *, has_source_claim):
@@ -134,6 +143,10 @@ def classify_read_failure(error, *, has_source_claim):
             Event.SOURCE_PROVIDER_FAILED,
             "shifted_scan",
             coverage=error.coverage if isinstance(error, ShortContactList) else None,
+            shift=(error.check, error.collection)
+            if error.check is not None or error.collection is not None
+            else None,
+            record=error.record if isinstance(error, SourceReferenceSkew) else None,
         )
     if isinstance(error, SourceLoadBudgetExceeded):
         # ParishSoft answered too slowly for the load to finish in its time
@@ -229,7 +242,46 @@ def failure_context(decision, result, *, attempt, action):
             context["attempt_limit"] = MAX_AUTOMATIC_ATTEMPTS
     if decision.status is not None:
         context["status"] = decision.status
+    if decision.shift is not None:
+        # Which check found the shifted read, and on which collection
+        # (#2911), so System logs says more than "shifted_scan".
+        check, collection = decision.shift
+        if check is not None:
+            context["shift"] = check
+        if collection is not None:
+            context["collection"] = collection
+    if decision.record is not None:
+        # The record a dangling reference names (#2911), so an operator
+        # can look it up in ParishSoft and correct it.
+        context["record_kind"], context["record"] = decision.record
     return context
+
+
+def emit_shift(decision, task_id):
+    """Name a shifted read's check and collection in the process log (#2911).
+
+    The durable entry holds them too; this WARNING line lets an operator
+    reading the worker's log see which check fired without System logs,
+    and for a dangling reference the record it names (kind and numeric
+    ID). A contact list refused as cut short (``ShortContactList``) is a
+    shifted read too, and its line also carries the refusal's counts
+    (``source_contact_coverage``): without them an operator cannot tell a
+    short read from a real change that persists and needs the drop-limit
+    override (runbook: shifted_scan). One line per refusal, so the counts
+    are never split from, or hidden behind, the shift. Closed words and
+    numbers only; nothing for any other failure.
+    """
+    if decision.shift is None and decision.coverage is None:
+        return
+    emit(
+        decision.event,
+        level=logging.WARNING,
+        task_id=task_id,
+        source_shift=None
+        if decision.shift is None
+        else decision.shift + (decision.record or ()),
+        source_contact_coverage=decision.coverage,
+    )
 
 
 # The reviewed timeout word for a full load stopped at its own time bound
@@ -430,15 +482,8 @@ def settle_failed_read(execution, error, *, source_claim=None):
                 task_id=result.run_id,
                 source_acceptance_lapsed=decision.lapsed,
             )
-        if decision.coverage is not None:
-            # Likewise for a contact list refused as cut short: without its
-            # counts an operator cannot tell a short read from a real change
-            # that persists and needs the drop-limit override (runbook).
-            emit(
-                decision.event,
-                level=logging.WARNING,
-                task_id=result.run_id,
-                source_contact_coverage=decision.coverage,
-            )
+        # Likewise a shifted read's check and collection, and a contact list
+        # refused as cut short's counts, on one line (emit_shift).
+        emit_shift(decision, result.run_id)
         execution.control.finished.set()
         return result

@@ -6,7 +6,12 @@ import pytest
 
 from parishkit.stewardship.audit.log_details import duration, explain
 from parishkit.stewardship.audit.log_rows import operational_row
-from parishkit.stewardship.audit.schemas import FAILURES, ContextKind, sanitize
+from parishkit.stewardship.audit.schemas import (
+    FAILURES,
+    ContextKind,
+    Outcome,
+    sanitize,
+)
 from parishkit.stewardship.jobs.operational_content import AUTOMATION_KINDS
 from parishkit.stewardship.observability import Event
 
@@ -115,6 +120,92 @@ def test_a_failed_generic_command_names_its_verb_and_page():
     # A verb whose page was not a registered one has no page.
     text = explain("failure", {**context, "command": "get", "page": None})
     assert "Details: command: get; category: unexpected failure." in text
+
+
+def test_a_shifted_read_says_which_check_and_collection_in_words():
+    """#2911: System logs names the check and the collection, not just the word."""
+    context = {
+        "failure": "shifted_scan",
+        "shift": "total_changed",
+        "collection": "contributions",
+        "attempt": 2,
+        "attempt_limit": 5,
+        "retry_seconds": 60,
+        "outcome": Outcome.RETRY,
+    }
+    text = explain("failure", sanitize(ContextKind.FAILURE, context))
+    assert text == (
+        "ParishSoft's data changed while it was being downloaded, so the "
+        "download was not used. Details: the number of records changed "
+        "between pages (records were added or deleted); while reading "
+        "contributions. It will be tried again in 60 s (attempt 2 of 5 failed)."
+    )
+    # Without the keys (an entry from before #2911) it says the cause alone.
+    assert explain("failure", {"failure": "shifted_scan", "outcome": "failed"}) == (
+        "ParishSoft's data changed while it was being downloaded, so the "
+        "download was not used. It will not be retried automatically."
+    )
+
+
+def test_every_shift_check_and_collection_has_words():
+    """Each closed word System logs may meet reads in plain language (#2911);
+    a dangling reference has its own sentence instead of a clause."""
+    from parishkit.stewardship.audit.log_details import (
+        COLLECTION_TEXT,
+        RECORD_TEXT,
+        REFERENCE_TEXT,
+        SHIFT_TEXT,
+    )
+    from parishkit.stewardship.audit.schemas import SHIFT_CHECKS, SOURCE_COLLECTIONS
+    from parishkit.stewardship.source.canonical import RECORD_KINDS
+
+    assert SHIFT_TEXT.keys() | {"dangling_reference"} == SHIFT_CHECKS
+    assert COLLECTION_TEXT.keys() == SOURCE_COLLECTIONS
+    assert RECORD_TEXT.keys() == RECORD_KINDS
+    for check in SHIFT_CHECKS - {"dangling_reference"}:
+        text = explain("failure", {"failure": "shifted_scan", "shift": check})
+        assert f"Details: {SHIFT_TEXT[check]}." in text
+    text = explain(
+        "failure", {"failure": "shifted_scan", "shift": "dangling_reference"}
+    )
+    assert text.startswith(str(REFERENCE_TEXT)) and "Details:" not in text
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("contribution", "the record: contribution 48213"),
+        ("pledge", "the record: pledge 48213"),
+        ("member", "the record: Member 48213"),
+        ("ministry", "the record: the roster of Ministry 48213"),
+        ("roster_member", "the record: Member 48213 on a Ministry roster"),
+        ("workgroup_family", "the record: Family 48213 in the No-reminders WorkGroup"),
+    ],
+)
+def test_a_dangling_reference_says_what_it_points_from_and_names_the_record(
+    kind, words
+):
+    """#2911: not "data changed": a record points to one ParishSoft's lists
+    lack, passing or lasting, and the Details name the record to correct."""
+    context = {
+        "failure": "shifted_scan",
+        "shift": "dangling_reference",
+        "collection": "contributions",
+        "record_kind": kind,
+        "record": 48213,
+        "attempt": 5,
+        "attempt_limit": 5,
+        "outcome": Outcome.FAILED,
+    }
+    text = explain("failure", sanitize(ContextKind.FAILURE, context))
+    assert text == (
+        "A ParishSoft record points to a Family, Member or Ministry that "
+        "ParishSoft's own lists do not include, so the download was not used. "
+        "That can happen briefly if someone adds a record during the download; "
+        "if it keeps happening, a record in ParishSoft needs correcting. "
+        f"Details: while reading contributions; {words}. It will not be "
+        "retried automatically (attempt 5 failed)."
+    )
 
 
 def test_every_failure_word_has_a_sentence():

@@ -162,6 +162,16 @@ def reminder_workgroup_name():
 
 
 @register.simple_tag
+def source_changed_sample(kind):
+    """The longest changed-data notice of ``kind`` ("retrying" or "failed",
+    or either with "_reference" for a dangling reference's), for a region's
+    invisible reserve copies (#2911; failure_notice.SAMPLES)."""
+    from parishkit.stewardship.source.failure_notice import SAMPLES
+
+    return SAMPLES[kind]
+
+
+@register.simple_tag
 def stage_queued():
     """The Start the load box's waiting sentence (``stages.QUEUED``, #1916).
 

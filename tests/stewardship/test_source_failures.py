@@ -354,3 +354,295 @@ def test_failure_context_says_what_happens_next():
     waiting = failure_context(held, result, attempt=9, action="retryable_failure")
     # Contention waits without using the provider-failure allowance.
     assert "attempt_limit" not in waiting and waiting["retry_seconds"] == retry_delay(9)
+
+
+def test_a_shifted_read_logs_its_check_and_collection():
+    """The failure context names which check found the shift, and on which
+    collection (#2911), and sanitizes as the durable entry would."""
+    from parishkit.stewardship.audit.schemas import ContextKind, sanitize
+
+    result = SimpleNamespace(run_id=uuid4(), version=3)
+    error = ShiftedSourceScan(
+        "PRIVATE", check="total_changed", collection="contributions"
+    )
+    decision = classify_read_failure(
+        RetryError("PRIVATE", error), has_source_claim=True
+    )
+    assert decision.shift == ("total_changed", "contributions")
+    context = failure_context(decision, result, attempt=2, action="retryable_failure")
+    assert (context["shift"], context["collection"]) == (
+        "total_changed",
+        "contributions",
+    )
+    assert sanitize(ContextKind.FAILURE, context)["shift"] == "total_changed"
+    # A skew names its referring collection; the check is always the same.
+    skew = classify_read_failure(
+        SourceReferenceSkew("PRIVATE", collection="ministry_roster"),
+        has_source_claim=True,
+    )
+    context = failure_context(skew, result, attempt=5, action="permanent_failure")
+    assert (context["shift"], context["collection"]) == (
+        "dangling_reference",
+        "ministry_roster",
+    )
+
+
+def test_a_shift_without_words_and_other_failures_log_no_shift_keys():
+    """Only a shifted read that named its check or collection carries them."""
+    result = SimpleNamespace(run_id=uuid4(), version=3)
+    bare = classify_read_failure(ShiftedSourceScan("PRIVATE"), has_source_claim=True)
+    assert bare.shift is None
+    context = failure_context(bare, result, attempt=1, action="retryable_failure")
+    assert not {"shift", "collection"} & set(context)
+    # A check without a collection logs only the check.
+    half = classify_read_failure(
+        ShiftedSourceScan("PRIVATE", check="repeated_identity"), has_source_claim=True
+    )
+    context = failure_context(half, result, attempt=1, action="retryable_failure")
+    assert context["shift"] == "repeated_identity" and "collection" not in context
+    timeout = classify_read_failure(TimeoutError("PRIVATE"), has_source_claim=True)
+    context = failure_context(timeout, result, attempt=1, action="retryable_failure")
+    assert not {"shift", "collection"} & set(context)
+
+
+def test_a_shifted_read_names_its_check_in_the_process_log(monkeypatch):
+    """The worker's log repeats the check and collection (#2911); nothing for
+    other failures."""
+    from parishkit.stewardship.source import failures
+
+    emitted = []
+    monkeypatch.setattr(
+        failures, "emit", lambda event, **values: emitted.append((event, values))
+    )
+    task = uuid4()
+    shifted = classify_read_failure(
+        ShiftedSourceScan("PRIVATE", check="count_mismatch", collection="members"),
+        has_source_claim=True,
+    )
+    failures.emit_shift(shifted, task)
+    failures.emit_shift(
+        classify_read_failure(TimeoutError("PRIVATE"), has_source_claim=True), task
+    )
+    assert len(emitted) == 1
+    event, values = emitted[0]
+    assert event is Event.SOURCE_PROVIDER_FAILED
+    assert values["task_id"] == task
+    assert values["source_shift"] == ("count_mismatch", "members")
+    assert values["source_contact_coverage"] is None
+
+
+def test_a_short_contact_list_logs_its_shift_and_counts_on_one_line(monkeypatch):
+    """A contact list cut short is a shifted read (#2911) whose one WARNING
+    line keeps the refusal's counts (#387 M4) beside its check."""
+    from parishkit.stewardship.source import failures
+    from parishkit.stewardship.source.loading import ShortContactList
+
+    emitted = []
+    monkeypatch.setattr(
+        failures, "emit", lambda event, **values: emitted.append((event, values))
+    )
+    coverage = (6417, 6100, 364, 164, 128)
+    short = classify_read_failure(
+        ShortContactList("PRIVATE", coverage=coverage), has_source_claim=True
+    )
+    failures.emit_shift(short, uuid4())
+    assert len(emitted) == 1
+    values = emitted[0][1]
+    assert values["source_shift"] == ("contact_list_short", "member_contactinfos")
+    assert values["source_contact_coverage"] == coverage
+
+
+def test_every_shifted_read_raised_in_the_source_names_its_check():
+    """Each ``ShiftedSourceScan`` raised in package code passes ``check=`` and
+    each ``SourceReferenceSkew`` its ``collection=`` and ``record=`` (#2911),
+    so no shifted read reaches the log as a bare ``shifted_scan`` and every
+    dangling reference names the record to correct."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "src/parishkit"
+    found = {}
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)):
+                continue
+            name = getattr(node.exc.func, "id", None)
+            needed = {
+                "ShiftedSourceScan": {"check"},
+                "SourceReferenceSkew": {"collection", "record"},
+            }.get(name)
+            if needed is None:
+                continue
+            given = {keyword.arg for keyword in node.exc.keywords}
+            found[f"{path.name}:{node.lineno}"] = needed <= given
+    assert len(found) >= 12
+    assert all(found.values()), [site for site, ok in found.items() if not ok]
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        {"failure": "shifted_scan", "shift": "total_moved"},
+        {"failure": "shifted_scan", "collection": "gifts"},
+        {"failure": "shifted_scan", "shift": ["total_changed"]},
+        {"failure": "provider_timeout", "shift": "total_changed"},
+        {"failure": "provider_timeout", "collection": "members"},
+        {"collection": "members"},
+    ],
+)
+def test_the_log_refuses_other_shift_words_and_other_failures(context):
+    """Python's allow-list holds the closed words, only with shifted_scan
+    (#2911), as stewardship_safe_context_v1 does in SQL."""
+    from parishkit.stewardship.audit.schemas import ContextKind, sanitize
+
+    with pytest.raises(ValueError):
+        sanitize(ContextKind.FAILURE, context)
+
+
+def test_shift_keys_belong_to_the_failure_context_only():
+    """Another context kind refuses them as unknown fields."""
+    from parishkit.stewardship.audit.schemas import ContextKind, sanitize
+
+    with pytest.raises(ValueError, match="outside its approved schema"):
+        sanitize(ContextKind.SOURCE, {"shift": "total_changed"})
+
+
+def test_a_dangling_reference_logs_the_record_it_names():
+    """#2911: the record to correct (its kind and numeric ParishSoft ID) goes
+    from the error to the failure context, which Python's allow-list keeps,
+    and on to System logs' sentence; only closed words and numbers."""
+    from parishkit.stewardship.audit.log_details import explain
+    from parishkit.stewardship.audit.schemas import ContextKind, sanitize
+
+    result = SimpleNamespace(run_id=uuid4(), version=3)
+    skew = classify_read_failure(
+        SourceReferenceSkew(
+            "PRIVATE", collection="contributions", record=("contribution", 48213)
+        ),
+        has_source_claim=True,
+    )
+    assert skew.record == ("contribution", 48213)
+    context = failure_context(skew, result, attempt=5, action="permanent_failure")
+    assert {key: context[key] for key in ("shift", "record_kind", "record")} == {
+        "shift": "dangling_reference",
+        "record_kind": "contribution",
+        "record": 48213,
+    }
+    text = explain("failure", sanitize(ContextKind.FAILURE, context))
+    assert text.startswith(
+        "A ParishSoft record points to a Family, Member or Ministry that "
+        "ParishSoft's own lists do not include, so the download was not used."
+    )
+    assert (
+        "Details: while reading contributions; the record: contribution 48213."
+    ) in text
+    assert "changed while" not in text
+    # A skew without a record (none raised so now) and any other shifted
+    # read log no record keys.
+    bare = classify_read_failure(SourceReferenceSkew("PRIVATE"), has_source_claim=True)
+    context = failure_context(bare, result, attempt=1, action="retryable_failure")
+    assert bare.record is None and not {"record_kind", "record"} & set(context)
+    shifted = classify_read_failure(
+        ShiftedSourceScan("PRIVATE", check="total_changed"), has_source_claim=True
+    )
+    assert shifted.record is None
+
+
+@pytest.mark.parametrize(
+    "record",
+    [("gift", 1), ("member", 0), ("member", 2**63), ("member", "12"), ("member",)],
+)
+def test_a_dangling_reference_refuses_a_record_that_is_not_a_kind_and_id(record):
+    """Only a closed kind and a positive integer can be carried (#2911)."""
+    with pytest.raises(ValueError):
+        SourceReferenceSkew("PRIVATE", record=record)
+
+
+def test_a_dangling_reference_names_its_record_in_the_process_log(monkeypatch):
+    """The worker's WARNING line carries the record's kind and ID (#2911)."""
+    from parishkit.stewardship.source import failures
+
+    emitted = []
+    monkeypatch.setattr(
+        failures, "emit", lambda event, **values: emitted.append((event, values))
+    )
+    skew = classify_read_failure(
+        SourceReferenceSkew("PRIVATE", collection="members", record=("member", 7)),
+        has_source_claim=True,
+    )
+    failures.emit_shift(skew, uuid4())
+    assert emitted[0][1]["source_shift"] == (
+        "dangling_reference",
+        "members",
+        "member",
+        7,
+    )
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        # Only with the dangling_reference check.
+        {
+            "failure": "shifted_scan",
+            "shift": "total_changed",
+            "record_kind": "contribution",
+            "record": 1,
+        },
+        {"failure": "shifted_scan", "record_kind": "contribution", "record": 1},
+        {"failure": "provider_timeout", "record_kind": "member", "record": 1},
+        # Always together.
+        {"failure": "shifted_scan", "shift": "dangling_reference", "record": 1},
+        {
+            "failure": "shifted_scan",
+            "shift": "dangling_reference",
+            "record_kind": "member",
+        },
+        # A closed kind and a positive ID.
+        {
+            "failure": "shifted_scan",
+            "shift": "dangling_reference",
+            "record_kind": "gift",
+            "record": 1,
+        },
+        {
+            "failure": "shifted_scan",
+            "shift": "dangling_reference",
+            "record_kind": "member",
+            "record": 0,
+        },
+        {
+            "failure": "shifted_scan",
+            "shift": "dangling_reference",
+            "record_kind": "member",
+            "record": "12",
+        },
+        {
+            "failure": "shifted_scan",
+            "shift": "dangling_reference",
+            "record_kind": "member",
+            "record": True,
+        },
+    ],
+)
+def test_the_log_refuses_a_record_outside_a_dangling_reference(context):
+    """Python's allow-list mirrors stewardship_safe_context_v1 (#2911)."""
+    from parishkit.stewardship.audit.schemas import ContextKind, sanitize
+
+    with pytest.raises(ValueError):
+        sanitize(ContextKind.FAILURE, context)
+
+
+def test_the_log_admits_every_record_kind():
+    """Each kind a raise site may name passes the allow-list (#2911)."""
+    from parishkit.stewardship.audit.schemas import ContextKind, sanitize
+    from parishkit.stewardship.source.canonical import RECORD_KINDS
+
+    for kind in RECORD_KINDS:
+        context = {
+            "failure": "shifted_scan",
+            "shift": "dangling_reference",
+            "record_kind": kind,
+            "record": 2**63 - 1,
+        }
+        assert sanitize(ContextKind.FAILURE, context) == context

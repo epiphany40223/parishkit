@@ -114,7 +114,7 @@ def read_refresh_page(service):
         # The same full refresh status the dashboard shows; this page is
         # itself the "run a full refresh now" action, so no link.
         "full_refresh": full_refresh_status(
-            refresh_schedule(configuration), timezone.now()
+            refresh_schedule(configuration), timezone.now(), notice=True
         ),
         # The lateness margin the about text names (#510).
         "lateness_minutes": configured_policy().source_stale_seconds // 60,

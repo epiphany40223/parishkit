@@ -126,6 +126,9 @@ def _context(health, extra, *, loaded):
         # The ParishSoft panel's line for a key that reaches several
         # organizations (#1554); None otherwise.
         "organizations": extra.get("organizations"),
+        # The same panel's line for giving left out because it names a
+        # Family or Member ParishSoft does not list (#2921); None otherwise.
+        "unlisted_giving": extra.get("unlisted_giving"),
         "poll_interval": POLL_MILLISECONDS,
         "recheck_interval": RECHECK_MILLISECONDS,
     }

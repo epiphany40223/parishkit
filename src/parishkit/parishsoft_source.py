@@ -15,6 +15,7 @@ from parishkit.parishsoft import ParishSoftClient
 from parishkit.parishsoft_pagination import (
     IncompleteSourceCollection,
     PageContract,
+    ShiftedSourceScan,
     SourceLoadBudgetExceeded,
     read_pages,
 )
@@ -115,6 +116,31 @@ GET_CONTRACTS = (
     (r"offering/pledge/list", PAGE, "pledgeID"),
     (r"offering/contributiondetail/list", PAGE, "contributionID"),
 )
+# Each paged endpoint's collection, by the shared loader's progress name
+# (parishsoft_pagination.SOURCE_COLLECTIONS), so a shifted read names what
+# shifted (#2911). Every POST_CONTRACTS key and GET_CONTRACTS pattern has
+# one; a test checks they match.
+COLLECTIONS = (
+    (r"families/search", "families"),
+    (r"members/search", "members"),
+    (r"members/contact/list", "member_contactinfos"),
+    (r"families/workgroup/list", "family_workgroups"),
+    (r"families/workgroup/[1-9][0-9]*/list", "family_workgroup_memberships"),
+    (r"members/workgroup/lookup/list", "member_workgroups"),
+    (r"members/workgroup/[1-9][0-9]*/list", "member_workgroup_memberships"),
+    (r"ministry/type/list", "ministry_types"),
+    (r"ministry/[1-9][0-9]*/minister/list", "ministry_roster"),
+    (r"offering/pledge/list", "pledges"),
+    (r"offering/contributiondetail/list", "contributions"),
+)
+
+
+def collection_name(endpoint):
+    """The collection a paged ``endpoint`` reads (``COLLECTIONS``), or None."""
+    return next(
+        (name for pattern, name in COLLECTIONS if re.fullmatch(pattern, endpoint)),
+        None,
+    )
 
 
 def _identifier(row, field):
@@ -385,14 +411,21 @@ class CoherentParishSoftClient(ParishSoftClient):
                 )
             return super(CoherentParishSoftClient, self).get_uncached(endpoint, values)
 
-        rows = read_pages(
-            fetch,
-            contract=contract,
-            identify=_roster_identity
-            if identity == "roster"
-            else lambda row: _identifier(row, identity),
-            page_size=legacy_options.get("limit", 500),
-        )
+        try:
+            rows = read_pages(
+                fetch,
+                contract=contract,
+                identify=_roster_identity
+                if identity == "roster"
+                else lambda row: _identifier(row, identity),
+                page_size=legacy_options.get("limit", 500),
+            )
+        except ShiftedSourceScan as error:
+            # The page reader knows which check failed but not what it read;
+            # name the collection here, so the log says which one shifted.
+            if error.collection is None:
+                error.collection = collection_name(endpoint)
+            raise
         # Legacy normalization accepts a sequence of email strings for general
         # tool callers. The provider DTO requires one text field: validate it
         # before that helper could erase the evidence of a malformed response.

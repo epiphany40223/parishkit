@@ -56,3 +56,9 @@ number = 221
 issue = 2889
 branch = "pr/backup-dump-timeout-record"
 status = "reserved"
+
+[[reservation]]
+number = 222
+issue = 2911
+branch = "pr/shifted-scan-reason"
+status = "reserved"

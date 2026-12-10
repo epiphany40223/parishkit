@@ -6,5 +6,7 @@ setup stepper's notice on every other step (campaign-stepper.html) draws it,
 with Try again after it; Load ParishSoft data itself says the same in its
 own status region (campaign-load-status.html). The cause is not stored in
 words; the run's Background task shows its history and points to System
-logs.
-{% endcomment %}<p role="status" data-campaign-load-failed><strong>{% translate "The campaign's ParishSoft data did not load." %}</strong> {% translate "The last ParishSoft refresh did not finish." %}{% if wizard.load_task %} <a href="{% url 'admin:background_task_page' wizard.load_task %}">{% translate "See what went wrong" %}</a>{% endif %}</p>
+logs. A load that failed because ParishSoft's data changed while it was
+downloaded (wizard.load_notice, #2911) says so instead, with how many
+attempts failed and what to do.
+{% endcomment %}<p role="status" data-campaign-load-failed><strong>{% translate "The campaign's ParishSoft data did not load." %}</strong> {% if wizard.load_notice %}{% include 'stewardship/source-changed-notice.html' with notice=wizard.load_notice %}{% else %}{% translate "The last ParishSoft refresh did not finish." %}{% endif %}{% if wizard.load_task %} <a href="{% url 'admin:background_task_page' wizard.load_task %}">{% translate "See what went wrong" %}</a>{% endif %}</p>

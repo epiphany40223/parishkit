@@ -602,3 +602,107 @@ def test_ordinary_contact_list_variation_promotes_and_becomes_the_baseline(
     assert SourceCurrent.objects.get().snapshot_id == result.pk != first.pk
     current = SourceSnapshot.objects.get(pk=result.pk)
     assert loading.recorded_contact_missing(current.cursor) == 1
+
+
+def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
+    tmp_path, monkeypatch, caplog
+):
+    """#2921: with a key that reaches one organization, a contribution naming
+    a Family ParishSoft does not list is left out of the staged giving, the
+    refresh is ready and promotes, its evidence records the count and the
+    record's description, the worker logs one WARNING, and System health's
+    reader sees it. Before, every attempt failed as a shifted scan.
+
+    The campaign fixture selects no giving funds, so the real ``load_giving``
+    is handed a window with the fixture's fund for the load's own date; the
+    fake provider answers its pledge and contribution pages.
+    """
+    import logging
+    from uuid import uuid4
+
+    from test_parishsoft_source import page
+
+    from parishkit.stewardship.observability import SafeJsonFormatter
+    from parishkit.stewardship.source.loading import (
+        UNLISTED_GIVING_KEY,
+        snapshot_unlisted_giving,
+    )
+    from parishkit.stewardship.source.windows import GivingPeriod, RefreshWindow
+
+    from ..test_source_giving import contribution
+
+    credential, execution, lease, *_ = setup(tmp_path)
+    remaining, _ = fake_provider(monkeypatch, pages())
+    real = loading.load_giving
+
+    def with_giving(client, *, corpus, window, as_of):
+        """The real giving read, over one period holding the load's date."""
+        start = as_of.replace(month=1, day=1)
+        selected = RefreshWindow(
+            window.campaign_id or uuid4(),
+            (GivingPeriod(start, start.replace(month=12, day=31), (9,)),),
+        )
+        orphan = contribution(
+            4711,
+            organizationId=12345,
+            familyId=999,
+            memberId=None,
+            contributionDate=as_of.isoformat(),
+        )
+        remaining.extend([page([]), page([orphan])])
+        return real(client, corpus=corpus, window=selected, as_of=as_of)
+
+    monkeypatch.setattr(loading, "load_giving", with_giving)
+    with caplog.at_level(logging.INFO, logger="parishkit.stewardship"):
+        result = run(credential, execution, lease)
+    assert not remaining and result.state == "ready"
+    assert result.counts["contribution"] == 0
+    day = date.fromisoformat(result.cursor["load"]["as_of_date"])
+    described = {
+        "id": 4711,
+        "date": day.isoformat(),
+        "fund": 9,
+        "fund_name": "Offertory",
+        "family": 999,
+        "member": None,
+    }
+    recorded = {
+        "pledge": {"count": 0, "records": []},
+        "contribution": {
+            "count": 1,
+            "records": [described | {"amount": "100.25"}],
+        },
+    }
+    assert result.cursor["load"][UNLISTED_GIVING_KEY] == recorded
+    warnings = [
+        json.loads(SafeJsonFormatter().format(record))["extra"]
+        for record in caplog.records
+        if record.name == "parishkit.stewardship" and record.levelno == logging.WARNING
+    ]
+    # The log carries numbers and dates only: no fund name, no amount.
+    del described["fund_name"]
+    assert [line.get("source_unlisted_giving") for line in warnings] == [
+        {
+            "pledge": {"count": 0, "records": []},
+            "contribution": {"count": 1, "records": [described]},
+        }
+    ]
+    assert snapshot_unlisted_giving() is None
+    with execution.effect():
+        promote_snapshot(result.pk, lease, admit=permit, reconcile=permit)
+    assert snapshot_unlisted_giving() == {
+        "total": 1,
+        "pledge": {"count": 0, "records": []},
+        "contribution": {
+            "count": 1,
+            "records": [
+                {
+                    "date": day,
+                    "fund": "Offertory",
+                    "family": 999,
+                    "member": None,
+                    "amount": "$100.25",
+                }
+            ],
+        },
+    }

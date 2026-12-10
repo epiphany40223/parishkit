@@ -3295,6 +3295,61 @@ def test_the_source_panel_counts_the_organizations_a_key_reaches():
     assert "data-parishsoft-organizations" not in whole({"health": health()})
 
 
+def test_the_source_panel_names_giving_left_out_for_an_unlisted_family():
+    """#2921: a load that left giving out because it names a Family or Member
+    ParishSoft does not list says how many, and lists each record in staff
+    terms (staff cannot see ParishSoft's record ids, the Administrator): a
+    contribution's amount, fund and date, a pledge's fund and start date,
+    and the DUIDs it names. A load that left nothing out draws nothing."""
+    from datetime import date
+
+    gift = {
+        "date": date(2026, 7, 1),
+        "fund": "Home Together",
+        "family": 999,
+        "member": None,
+        "amount": "$1,250.00",
+    }
+    one = {
+        "total": 1,
+        "pledge": {"count": 0, "records": []},
+        "contribution": {"count": 1, "records": [gift]},
+    }
+    drawn = whole({"health": health(), "unlisted_giving": one})
+    assert "data-parishsoft-unlisted-giving" in drawn
+    assert (
+        "Gifts and pledges naming a Family or Member no longer in ParishSoft's "
+        "lists (1): not attached to any Family, like anonymous gifts."
+    ) in drawn
+    assert "not counted" not in drawn
+    assert (
+        'Gift of <span class="money">$1,250.00</span> to Home Together '
+        "on July 1, 2026, naming Family DUID 999"
+    ) in drawn
+    assert "Pledge to" not in drawn and "Only the first" not in drawn
+    pledge = {
+        "date": date(2027, 1, 1),
+        "fund": "Building",
+        "family": 12,
+        "member": 34,
+        "amount": None,
+    }
+    many = {
+        "total": 1236,
+        "pledge": {"count": 2, "records": [pledge, pledge | {"family": None}]},
+        "contribution": {"count": 1234, "records": [gift] * 20},
+    }
+    drawn = whole({"health": health(), "unlisted_giving": many})
+    assert "no longer in ParishSoft's lists (1,236): not attached" in drawn
+    assert (
+        "Pledge to Building starting January 1, 2027, naming Family DUID 12 and "
+        "Member DUID 34"
+    ) in drawn
+    assert "starting January 1, 2027, naming Member DUID 34" in drawn
+    assert "Only the first 20 of each kind are listed." in drawn
+    assert "data-parishsoft-unlisted-giving" not in whole({"health": health()})
+
+
 def test_a_backup_refused_for_its_key_is_a_backups_error():
     """#2548: a ``backup_key_unusable`` entry newer than the newest backup is
     the Backups tile's error, right after an overdue backup, with the

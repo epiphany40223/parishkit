@@ -614,7 +614,7 @@ def test_sub_pages_draw_their_steps_stepper(monkeypatch, name, step, sub):
     monkeypatch.setattr(
         wizard, "progress", lambda *_: wizard.Progress(done=frozenset({"settings"}))
     )
-    monkeypatch.setattr(wizard, "_load_state", lambda *_: (None, None, None))
+    monkeypatch.setattr(wizard, "_load_state", lambda *_: (None,) * 4)
     monkeypatch.setattr(
         "parishkit.stewardship.accounts.schedule_reads.campaign_schedules",
         lambda *_: [{}],
@@ -861,6 +861,7 @@ def test_the_load_step_draws_no_load_notice(load):
 def test_families_complete_the_load_step():
     """The step is completed by the Families, so nothing else is read (PR 5)."""
     assert wizard._load_state(SimpleNamespace(), {"settings", "load"}) == (
+        None,
         None,
         None,
         None,
