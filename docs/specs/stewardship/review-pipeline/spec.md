@@ -2039,8 +2039,9 @@ changes what each role lands on:
     ([concurrency](#concurrency), live while open, #2174).
 - **Administrators** keep the full Home and menu, and also get the same
   panels, plus a Ready to update count per stream with its update link.
-  As built (#1690), they are one **Review work** panel on Home, just before
-  Next steps, with each stream a group in it; Ready to update is on Census
+  As built (#1690), they are one **Review work** panel on Home (placed as
+  the [Home page](../admin-portal/spec.md#home-page) list orders it), with
+  each stream a group in it; Ready to update is on Census
   changes only (the one stream ParishSoft's API writes) and opens
   [Update ParishSoft](../reports/spec.md#update-parishsoft).
 

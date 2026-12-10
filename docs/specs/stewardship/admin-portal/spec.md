@@ -1935,12 +1935,7 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    may read campaign reports, the **Responses** stat tiles for one
    population, all active Families (below). With no current campaign the
    panel says so, or offers Create the campaign.
-5. The **Review work** panel: My review work's stream panels, with Ready
-   to update
-   ([review pipeline, role views](../review-pipeline/spec.md#role-views)).
-6. **Next steps**, drawn as
-   [link cards](../ui-conventions/spec.md#overview-pages).
-7. **Getting started**: the campaign year's three parts, as the help
+5. **Getting started**: the campaign year's three parts, as the help
    centre's [getting-started guide](../ui/spec.md#help) names them (before,
    during and after the campaign), each with a line on what is done in it.
    The part the current campaign is in by its state is marked "You are
@@ -1951,8 +1946,22 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    [the help centre](../ui/spec.md#the-help-centre)
    ([#2757](https://github.com/epiphany40223/parishkit/issues/2757),
    [#2614](https://github.com/epiphany40223/parishkit/issues/2614)).
+6. **Next steps**, drawn as
+   [link cards](../ui-conventions/spec.md#overview-pages).
+7. The **Review work** panel: My review work's stream panels, with Ready
+   to update
+   ([review pipeline, role views](../review-pipeline/spec.md#role-views)).
 8. The **Ministry catalog changes** notice, when there is one: detail, so
    it comes after the overview.
+
+Getting started and Next steps come before Review work, the orientation
+boxes first, as the Administrator decided
+([#2994](https://github.com/epiphany40223/parishkit/issues/2994)). So on a
+busy campaign Next steps starts above the laptop fold of the
+[overview pages](../ui-conventions/spec.md#overview-pages) rule, but its
+cards may run past it: an exception that rule records, until
+[#3028](https://github.com/epiphany40223/parishkit/issues/3028) makes
+Getting started compact.
 
 Home is the first [converted page](../ui/spec.md#which-pages-this-governs)
 ([#2757](https://github.com/epiphany40223/parishkit/issues/2757)): the
@@ -2006,8 +2015,9 @@ instead, so it is not repeated here):
 
 At 1366 × 768 with the menu open, an Administrator's Home on an active
 campaign with problems, failed tasks and automation notices shows the
-attention row, the campaign panel with its response tiles and every Next steps
-card without scrolling; at 390 px nothing scrolls sideways.
+attention row, the campaign panel with its response tiles, Getting started
+and the start of Next steps without scrolling (its cards may run past the
+fold, as the Home list above explains); at 390 px nothing scrolls sideways.
 
 On a deployment that has never had a campaign (just after setup), Home's next
 step for an Administrator is [Create the campaign](#create-the-campaign).
@@ -2039,9 +2049,10 @@ between all Families and those who can use the Family form now; Home does
 not repeat it. The campaign panel's heading row links the Response
 dashboard, shown as the viewer's menu entry is.
 
-The Next steps panel comes after the campaign panel and Review work. Home
-has no Today line ([decision 29](#navigation-decisions)): the Families who
-submitted in the past 24 hours are the Responses tiles' third tile (#1673).
+The Next steps panel comes after the campaign panel and Getting started,
+before Review work. Home has no Today line
+([decision 29](#navigation-decisions)): the Families who submitted in the
+past 24 hours are the Responses tiles' third tile (#1673).
 
 Each next step is a link card for the viewer's own menu entry: a card
 linking the page while the menu offers it, the page's name and the menu's
