@@ -1703,7 +1703,9 @@ says what the email said however much later it is opened. In order:
 - **Heading:** the report's name and date, as the email's subject names
   them, then the [page help](../ui-conventions/spec.md#page-help) About
   panel.
-- **About this send:** a key/value list. "All data is as of the end of
+- **About this send:** a panel of that name holding a key/value list
+  ([#2771](https://github.com/epiphany40223/parishkit/issues/2771)).
+  "All data is as of the end of
   October 6, 2026." for a report as of the end of the previous day (the
   report day is a campaign date, never shifted); "All data is as of" the
   capture moment, in the browser's time zone
@@ -1750,7 +1752,10 @@ says what the email said however much later it is opened. In order:
 - **Show the email as it was sent:** a closed
   [disclosure](../ui-conventions/spec.md#disclosures) holding the email
   exactly as it was sent, from the snapshot's kept HTML with its retained
-  chart images, which is the exact record.
+  chart images, which is the exact record. The email is drawn in the
+  light scheme whatever the page's, as a recipient reads it and as the
+  Preview draws it
+  ([#2771](https://github.com/epiphany40223/parishkit/issues/2771)).
 
 A request's own page (`…/sends/<send>/items/<item>/`) shows the request as
 the send captured it (its Family, Family DUID, submitted time and full
