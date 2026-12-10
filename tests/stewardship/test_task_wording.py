@@ -194,6 +194,14 @@ def test_every_source_collection_has_a_changed_name():
     assert set(CHANGE_NAMES) == set(ENTITY_MODELS)
 
 
+def test_unattributed_giving_changes_are_named_last():
+    """#2922: giving no current Family holds is named after the contributions."""
+    assert refresh_summary(40, {"contribution": 2, "unattributed": 1}) == (
+        "Checked 40 records from ParishSoft; 3 changed (2 contributions, "
+        "1 gift or pledge not attached to a current Family)."
+    )
+
+
 def test_an_unknown_collection_still_says_how_many_were_checked():
     """Changes naming an unknown collection fall back to the checked count."""
     counts = {"family": 2, "newthing": 3}

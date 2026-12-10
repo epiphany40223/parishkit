@@ -31,9 +31,11 @@ from .campaign_families_fixture import GROUPS, ORGANIZATION, parish
 TODAY = date(2026, 9, 11)
 # The fixture's whole corpus as origin/main built it before rules existed
 # (sha256 of json.dumps(corpus, sort_keys=True)), computed with that code:
-# a campaign with no rule must keep exactly these rows.
+# a campaign with no rule must keep exactly these rows. #2922 added the
+# empty ``unattributed`` collection to every corpus; the rows of every
+# other collection are unchanged (the old digest still matches without it).
 LEGACY_CORPUS_DIGEST = (
-    "74dc7cd3ce8fd578ce29c6e30e0bc13d993e6e61cb41b4952981ba0957069c77"
+    "4f32151762ff025948aa92a93864e2f41450bcd77597da6ed72889381da11435"
 )
 ACTIVE = {"rule": "active_parishioners"}
 STAFF = {"rule": "active_parishioners_and_staff"}

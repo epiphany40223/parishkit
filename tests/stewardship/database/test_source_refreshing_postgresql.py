@@ -719,7 +719,17 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
             memberId=None,
             contributionDate=as_of.isoformat(),
         )
-        remaining.extend([page([]), page([orphan])])
+        # An anonymous gift beside it (#2922): stored, like the orphan, as
+        # giving no current Family holds.
+        anonymous = contribution(
+            4712,
+            organizationId=12345,
+            familyId=None,
+            memberId=None,
+            contributionAmount=20,
+            contributionDate=as_of.isoformat(),
+        )
+        remaining.extend([page([]), page([orphan, anonymous])])
         return real(client, corpus=corpus, window=selected, as_of=as_of)
 
     monkeypatch.setattr(loading, "load_giving", with_giving)
@@ -727,6 +737,8 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
         result = run(credential, execution, lease)
     assert not remaining and result.state == "ready"
     assert result.counts["contribution"] == 0
+    # Both gifts are staged whole as giving no current Family holds (#2922).
+    assert result.counts["unattributed"] == 2
     day = date.fromisoformat(result.cursor["load"]["as_of_date"])
     described = {
         "id": 4711,
@@ -777,3 +789,17 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
             ],
         },
     }
+    # The parish-wide line's read model totals both, with the breakdown.
+    from parishkit.stewardship.reports.money import MoneyAmount
+    from parishkit.stewardship.reports.unattributed_giving import (
+        read_unattributed_giving,
+    )
+
+    start = day.replace(month=1, day=1)
+    totals = read_unattributed_giving(
+        GivingPeriod(start, start.replace(month=12, day=31), (9,))
+    )
+    assert totals.contribution.overall.total == MoneyAmount(12025)
+    assert totals.contribution.overall.unlisted == MoneyAmount(10025)
+    assert totals.contribution.overall.anonymous == MoneyAmount(2000)
+    assert totals.pledge.overall.record_count == 0

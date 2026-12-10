@@ -701,6 +701,9 @@ FROZEN = {
     "0222_shifted_scan_reason.sql": (
         "cbffcbabe0e35c7389a5e85d3e877744d859f519cee883c582fd6e0f93ec3aef"
     ),
+    "0223_unattributed_giving.sql": (
+        "b653c19d305808fe2468e885d1ad62baae7d5f2168c76f16ca2d81a463834992"
+    ),
 }
 
 

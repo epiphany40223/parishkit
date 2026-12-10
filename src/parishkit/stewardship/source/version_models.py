@@ -135,6 +135,40 @@ class SourceContribution(SourceVersion):
         db_table = "stewardship_source_contribution"
 
 
+# The closed vocabularies of an unattributed giving record (#2922).
+UNATTRIBUTED_KINDS = ("pledge", "contribution")
+UNATTRIBUTED_REASONS = ("anonymous", "unlisted")
+
+
+class SourceUnattributed(SourceVersion):
+    """One in-period pledge or contribution that no current Family holds (#2922).
+
+    Anonymous giving (no Family or Member) and giving that names a Family or
+    Member the load does not hold (#2921). It is parish income, totalled on
+    its own line, so it carries no Family key: only its kind, fund and why
+    no Family holds it (``reason``), each also in the payload, which the
+    payload guard checks against these columns. The source key is
+    ``<kind>:<ParishSoft record id>``. Added by frozen migration 0223.
+    """
+
+    fund_key = models.CharField(max_length=200, db_index=True)
+    kind = models.CharField(max_length=16)
+    reason = models.CharField(max_length=16)
+
+    class Meta(SourceVersion.Meta):
+        db_table = "stewardship_source_unattributed"
+        constraints = SourceVersion.Meta.constraints + [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=UNATTRIBUTED_KINDS),
+                name="source_unattributed_kind",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(reason__in=UNATTRIBUTED_REASONS),
+                name="source_unattributed_reason",
+            ),
+        ]
+
+
 class SnapshotMembership(ImmutableRecord):
     """One entity identity appears at most once in each complete snapshot."""
 
@@ -233,6 +267,15 @@ class SnapshotContribution(SnapshotMembership):
         db_table = "stewardship_snapshot_contribution"
 
 
+class SnapshotUnattributed(SnapshotMembership):
+    """Membership map of the giving no current Family holds (#2922)."""
+
+    payload = models.ForeignKey(SourceUnattributed, on_delete=models.PROTECT)
+
+    class Meta(SnapshotMembership.Meta):
+        db_table = "stewardship_snapshot_unattributed"
+
+
 ENTITY_MODELS = {
     "family": (SourceFamily, SnapshotFamily),
     "member": (SourceMember, SnapshotMember),
@@ -243,4 +286,5 @@ ENTITY_MODELS = {
     "fund": (SourceFund, SnapshotFund),
     "pledge": (SourcePledge, SnapshotPledge),
     "contribution": (SourceContribution, SnapshotContribution),
+    "unattributed": (SourceUnattributed, SnapshotUnattributed),
 }

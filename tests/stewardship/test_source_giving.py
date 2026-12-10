@@ -283,6 +283,91 @@ def test_unlisted_owner_out_of_period_is_neither_counted_nor_recorded(tmp_path):
     assert not result.pledges and result.unlisted_pledges == ()
 
 
+def test_anonymous_and_unlisted_giving_is_kept_whole_as_unattributed(tmp_path):
+    """#2922: every in-period record no current Family holds comes back in
+    ``unattributed``, keyed by kind and record id, with its fund, exact
+    amount, date and reason and no Family key or DUID; Family-linked giving
+    and out-of-period history do not."""
+    result, _ = read(
+        tmp_path,
+        [
+            pledge(),
+            pledge(2, familyID=0, memberID=None, currentPledgeAmount=600),
+            pledge(3, familyID=999),
+            pledge(4, familyID=None, pledgeStartDate="2022-01-01"),
+        ],
+        [
+            contribution(),
+            contribution(2, familyId=None, memberId=None, contributionAmount=-5),
+            contribution(3, familyId=None, memberId=999),
+        ],
+    )
+    assert result.unattributed == {
+        "pledge:2": {
+            "kind": "pledge",
+            "fund_key": "9",
+            "amount": "600.00",
+            "effective_date": "2026-01-01",
+            "reason": "anonymous",
+        },
+        "pledge:3": {
+            "kind": "pledge",
+            "fund_key": "9",
+            "amount": "1200.00",
+            "effective_date": "2026-01-01",
+            "reason": "unlisted",
+        },
+        "contribution:2": {
+            "kind": "contribution",
+            "fund_key": "9",
+            "amount": "-5.00",
+            "effective_date": "2026-08-01",
+            "reason": "anonymous",
+        },
+        "contribution:3": {
+            "kind": "contribution",
+            "fund_key": "9",
+            "amount": "100.25",
+            "effective_date": "2026-08-01",
+            "reason": "unlisted",
+        },
+    }
+    # The Family totals and the earlier evidence are unchanged.
+    assert set(result.pledges) == {"1"} and set(result.contributions) == {"1"}
+    assert result.anonymous_pledges == result.anonymous_contributions == 1
+    assert [record["id"] for record in result.unlisted_pledges] == [3]
+    assert "999" not in str(result.unattributed)
+
+
+def test_unattributed_giving_is_not_capped_like_the_evidence(tmp_path):
+    """Every unlisted record is kept, however many there are."""
+    result, _ = read(
+        tmp_path,
+        contributions=[
+            contribution(identifier, familyId=999, memberId=None)
+            for identifier in range(1, 31)
+        ],
+    )
+    assert len(result.unattributed) == len(result.unlisted_contributions) == 30
+    assert {value["reason"] for value in result.unattributed.values()} == {"unlisted"}
+
+
+def test_overlapping_periods_keep_one_unattributed_record(tmp_path):
+    """An overlap that repeats an anonymous gift stores it once."""
+    selected = window()
+    selected = RefreshWindow(selected.campaign_id, selected.periods * 2)
+    anonymous = contribution(familyId=None, memberId=None)
+    client = initialized(tmp_path, [page([]), page([anonymous]), page([anonymous])])
+    result = load_giving(
+        client,
+        corpus=normalize_core(source(), as_of=TODAY),
+        window=selected,
+        as_of=TODAY,
+    )
+    assert list(result.unattributed) == ["contribution:1"]
+    assert result.anonymous_contributions == 1
+
+
 def test_family_and_member_disagreeing_still_fail_with_one_organization(tmp_path):
     """#2921 leaves the disagreement check unchanged: both are listed, and
     they name different Families."""

@@ -34,7 +34,7 @@ def test_membership_guard_uses_static_typed_payload_queries():
 
 
 def test_all_entity_kinds_stage_in_bounded_batches_at_reference_scale(record_property):
-    """Measure 18,000 memberships and payloads without provider or promotion claims.
+    """Measure 2,000 memberships and payloads per kind, without provider claims.
 
     Every 500-row batch retains its own transaction/fence checks rather than
     monopolizing the source write lock, and its work is bounded by the batch,
@@ -46,22 +46,22 @@ def test_all_entity_kinds_stage_in_bounded_batches_at_reference_scale(record_pro
     """
     snapshot, claim = staging()
     started, longest, reads = monotonic(), 0.0, {}
+    # A closed column's synthetic value: a contact owner's kind, and an
+    # unattributed record's kind and reason (#2922).
+    closed = {"owner_kind": "family", "kind": "pledge", "reason": "anonymous"}
     for kind, (model, membership) in ENTITY_MODELS.items():
         fields = {
             field.name
             for field in model._meta.fields
             if field.name.endswith("_key")
             and field.name != "source_key"
-            or field.name == "owner_kind"
+            or field.name in closed
         }
         for first in range(1, 2001, 500):
             entities = {
                 str(index): {
                     "name": "Synthetic reference-scale record",
-                    **{
-                        name: "family" if name == "owner_kind" else str(index)
-                        for name in fields
-                    },
+                    **{name: closed.get(name, str(index)) for name in fields},
                 }
                 for index in range(first, first + 500)
             }
@@ -85,7 +85,7 @@ def test_all_entity_kinds_stage_in_bounded_batches_at_reference_scale(record_pro
             longest = max(longest, monotonic() - batch_started)
         assert membership.objects.filter(snapshot=snapshot).count() == 2000
     elapsed = monotonic() - started
-    record_property("staging_records", 18000)
+    record_property("staging_records", 2000 * len(ENTITY_MODELS))
     record_property("staging_seconds", elapsed)
     record_property("longest_batch_seconds", longest)
     record_property("batch_rows_read", str(reads))
