@@ -78,9 +78,9 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
     begin(page, component_origin, service_form(), recorder(submissions))
     show(page, page.get_by_label(ATTEND)).check()
     # The Family's own choice before the lock: join Food pantry.
-    show(page, page.get_by_text("Click here to join more ministries", exact=True))
+    show(page, page.get_by_text("Join more ministries", exact=True))
     no_talents_anywhere(page)
-    page.get_by_text("Click here to join more ministries", exact=True).click()
+    page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_label("Search ministries").fill("pantry")
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     page.get_by_label(SERVE).check()
@@ -90,7 +90,7 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
     # Readable, not inert: rows are disabled fieldsets and the join
     # disclosure is marked disabled, out of the tab order and cannot open.
     assert page.locator(".ministry-choices[inert]").count() == 0
-    summary = page.get_by_text("Click here to join more ministries", exact=True)
+    summary = page.get_by_text("Join more ministries", exact=True)
     expect(summary).to_have_attribute("aria-disabled", "true")
     expect(summary).to_have_attribute("tabindex", "-1")
     summary.click()
@@ -198,8 +198,8 @@ def test_refresh_keeps_set_aside_choices_for_unchecking(page, component_origin):
     """After a refresh, unchecking still restores this tab's own join."""
     form, submissions = service_form(), []
     begin(page, component_origin, form, refreshing(submissions, deepcopy(form)))
-    show(page, page.get_by_text("Click here to join more ministries", exact=True))
-    page.get_by_text("Click here to join more ministries", exact=True).click()
+    show(page, page.get_by_text("Join more ministries", exact=True))
+    page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_label("Search ministries").fill("pantry")
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     page.get_by_label(SERVE).check()
@@ -219,8 +219,8 @@ def test_refresh_locks_a_limitation_set_in_another_tab(page, component_origin):
     fresh["ministries"]["members"]["3"] = {"current": [4], "join": [], "leave": [4]}
     fresh["service"]["members"]["3"] = {"cannot_serve": True}
     begin(page, component_origin, form, refreshing(submissions, fresh))
-    show(page, page.get_by_text("Click here to join more ministries", exact=True))
-    page.get_by_text("Click here to join more ministries", exact=True).click()
+    show(page, page.get_by_text("Join more ministries", exact=True))
+    page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_label("Search ministries").fill("pantry")
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     review(page)
@@ -278,8 +278,8 @@ def test_refresh_locked_elsewhere_restores_this_tabs_own_choices(
     fresh["ministries"]["members"]["3"] = {"current": [4], "join": [], "leave": [4]}
     fresh["service"]["members"]["3"] = {"cannot_serve": True}
     begin(page, component_origin, form, refreshing(submissions, fresh))
-    show(page, page.get_by_text("Click here to join more ministries", exact=True))
-    page.get_by_text("Click here to join more ministries", exact=True).click()
+    show(page, page.get_by_text("Join more ministries", exact=True))
+    page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_label("Search ministries").fill("pantry")
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     page.get_by_label(SERVE).check()

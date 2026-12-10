@@ -32,7 +32,6 @@ ADMIN_BASE = "{% extends 'stewardship/admin-base.html' %}"
 # test_converted_pages.py lists, whose list only grows, may extend it; every
 # other Admin page still extends admin-base.html.
 CONVERTED_BASE = "{% extends 'stewardship/admin-page.html' %}"
-FAMILY_BASE = "{% extends 'stewardship/base.html' %}"
 # The converted Family and public pages' base (#2633): no gate, no script.
 CONVERTED_FAMILY_BASE = "{% extends 'stewardship/family-base.html' %}"
 # Pages rendered by both portals pick their base from the server's admin flag.
@@ -40,9 +39,9 @@ SHARED_BASE = (
     "{% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}"
 )
 # Family and public pages: never gated, parishioners may have no JavaScript.
-# Each with its base: the Family form is still classic (F2).
+# Each with its base: the Family form converted in #2648 (F2).
 FAMILY_PAGES = {
-    "family.html": FAMILY_BASE,
+    "family.html": CONVERTED_FAMILY_BASE,
     # Open form's Family-side refusal (#529), shown in the Family namespace.
     "family-assist-refused.html": CONVERTED_FAMILY_BASE,
     # A Family sign-in refusal; denied.html is the Admin one (#2633).

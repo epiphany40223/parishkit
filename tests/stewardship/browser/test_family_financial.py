@@ -17,7 +17,7 @@ from parishkit.stewardship.responses.financial_presentation import (
 from ..financial_factory import CAMPAIGN, configuration, cursor, record
 from ..test_financial_answers import CHECK, OTHER
 from .test_family_ministry import begin, ministry_form
-from .test_family_response import expect, review, show, unseen
+from .test_family_response import answer, expect, household, review, show, unseen
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -115,7 +115,7 @@ def test_retained_terminal_ministry_eligibility_without_census(
                 "button", name="Discard unavailable Ministry edits", include_hidden=True
             ),
         ).click()
-    assert page.get_by_label("Household status").count() == 0
+    assert page.get_by_role("group", name="Household", include_hidden=True).count() == 0
     assert page.get_by_text("Ministry participation", exact=True).count() == 0
     final_submit(page)
     expect(
@@ -151,9 +151,7 @@ def test_concurrent_terminal_request_requires_explicit_ministry_discard(
     begin(page, component_origin, form, submit)
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     if action == "join":
-        show(
-            page, page.get_by_text("Click here to join more ministries", exact=True)
-        ).click()
+        show(page, page.get_by_text("Join more ministries", exact=True)).click()
         show(
             page,
             page.get_by_role(
@@ -168,7 +166,7 @@ def test_concurrent_terminal_request_requires_explicit_ministry_discard(
             ),
         ).check()
     final_submit(page)
-    expect(page.get_by_label("Household status")).to_have_value(kind)
+    expect(page.locator("#member-3-confirmed-" + kind)).to_be_checked()
     expect(
         show(
             page,
@@ -343,8 +341,8 @@ def test_terminal_and_proposed_counts_preserve_financial_answers(
     ).check()
     review(page)
     page.get_by_role("button", name="Back to edit").click()
-    page.once("dialog", lambda dialog: dialog.accept())
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
+    household(page, "moved_household")
+    answer(page)
     assert page.get_by_text("Ministry participation", exact=True).count() == 0
     expect(
         page.get_by_label("This household will send a check", exact=True)

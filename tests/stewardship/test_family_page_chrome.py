@@ -50,7 +50,9 @@ def test_family_portal_title_prefers_campaign_then_parish(
 
 
 def test_family_form_shows_campaign_title_and_no_footer():
-    """The form's <h1> and <title> carry the campaign name; no product footer."""
+    """The form's header and <title> carry the campaign name; no product
+    footer. Each page's own subject is its h1 (#2648), drawn by the script;
+    without script the campaign name is the noscript notice's heading."""
     now = datetime(2026, 1, 1, tzinfo=UTC)
     html = render_to_string(
         "stewardship/family.html",
@@ -61,7 +63,8 @@ def test_family_form_shows_campaign_title_and_no_footer():
             "absolute_deadline": now + timedelta(hours=4),
         },
     )
-    assert "<h1>Stewardship 2027</h1>" in html
+    assert '<span class="fam-campaign">Stewardship 2027</span>' in html
+    assert '<noscript><h1 class="fam-subject">Stewardship 2027</h1>' in html
     assert "<title>Stewardship 2027" in html
     assert "Family campaign" not in html
     assert FOOTER not in html

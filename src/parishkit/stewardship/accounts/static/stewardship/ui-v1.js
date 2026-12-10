@@ -10348,102 +10348,13 @@
     } finally { backgroundPending = false; }
   }
   if (backgroundIndicator) headerPolls.push(window.setInterval(refreshBackground, 30000));
-
-  // Admin pages use the shared inactivity dialog in session-v1.js instead.
-  const session = document.querySelector("[data-family-session]");
-  if (!session) return;
-  const warning = document.getElementById("session-warning");
-  const expired = document.getElementById("session-expired");
-  const csrf = document.querySelector('input[name="csrfmiddlewaretoken"]');
-  const offset = Date.parse(session.dataset.serverNow) - Date.now();
-  let deadline = Date.parse(session.dataset.idleDeadline);
-  const absolute = Date.parse(session.dataset.absoluteDeadline);
-  let dirty = false;
-  let pending = false;
-  let lastAttempt = Date.now();
-  let expiryAnnounced = false;
-  let familyFinished = false;
-  document.addEventListener("stewardship:family-finished", () => {
-    if (!session.hasAttribute("data-family-session")) return;
-    familyFinished = true;
-    warning.hidden = expired.hidden = true;
-  });
-  if (![offset, deadline, absolute].every(Number.isFinite)) return;
-
-  let familyPresencePending = false;
-  async function familyPresence() {
-    if (familyFinished || !session.hasAttribute("data-family-session") || document.hidden ||
-        familyPresencePending || !csrf ||
-        Date.now() + offset >= Math.min(deadline, absolute)) return;
-    familyPresencePending = true;
-    try {
-      await fetch("/family/presence", {
-        method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: {"X-CSRFToken": csrf.value, "Content-Type": "application/x-www-form-urlencoded"},
-        body: new URLSearchParams({section: session.dataset.presenceSection || "welcome"})
-      });
-    } catch {
-      // Presence failure neither renews the session nor replays any form values.
-    } finally { familyPresencePending = false; }
-  }
-  if (session.hasAttribute("data-family-session")) {
-    familyPresence();
-    window.setInterval(familyPresence, 30000);
-  }
-
-  // Polling, focus and visibility do not imply activity. The empty server-side
-  // keepalive is explicitly an untrusted claim, capped there too at five minutes.
-  ["input", "keydown", "pointerdown"].forEach((event) => {
-    document.addEventListener(event, () => { dirty = true; }, {passive: true});
-  });
-  async function tick() {
-    if (familyFinished) return;
-    const now = Date.now() + offset;
-    const remaining = Math.min(deadline, absolute) - now;
-    // Once the Family form has ended the session (data-expired), keep the
-    // notice shown even if the local timer still has time left.
-    const ended = expired.hasAttribute("data-expired");
-    warning.hidden = ended || remaining > 300000 || remaining <= 0;
-    expired.hidden = !ended && remaining > 0;
-    if (remaining <= 0 && !expiryAnnounced && session.hasAttribute("data-family-session")) {
-      expiryAnnounced = true;
-      document.dispatchEvent(new Event("stewardship:family-expired"));
-    }
-    if (!session.hasAttribute("data-family-session") || remaining <= 0 ||
-        !dirty || pending || document.hidden || !csrf ||
-        Date.now() - lastAttempt < 300000) return;
-    pending = true;
-    dirty = false;
-    lastAttempt = Date.now();
-    try {
-      const response = await fetch("/family/keepalive", {
-        method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: {"X-CSRFToken": csrf.value, "Accept": "application/json"}
-      });
-      if (response.ok) {
-        const result = await response.json();
-        const next = Date.parse(result.idle_deadline);
-        if (!Number.isFinite(next)) throw new Error("Invalid activity response");
-        deadline = Math.min(next, absolute);
-      } else {
-        dirty = true;
-      }
-    } catch {
-      // Retry the unconsumed claim at the next allowed five-minute interval.
-      // Failure never extends the local deadline or bypasses server admission.
-      dirty = true;
-    } finally { pending = false; }
-  }
-  tick();
-  window.setInterval(tick, 15000);
 })();
 
-// Toggletips, shared by the Family and Admin pages: a small "i" button beside
-// a label that shows or hides one short help bubble on click, tap, Enter or
-// Space. Never on hover: touch screens have none, and hover bubbles vanish
-// while someone is reading them. Markup (components/toggletip.html renders it
-// on the server; window.StewardshipToggletip.create(text, labelId) builds it
-// in page scripts):
+// Toggletips on Admin pages: a small "i" button beside a label that shows or
+// hides one short help bubble on click, tap, Enter or Space. Never on hover:
+// touch screens have none, and hover bubbles vanish while someone is reading
+// them. The Family form uses the shared ParishKit toggletip instead (#2648).
+// Markup (components/toggletip.html renders it on the server):
 //   <span class="toggletip">
 //     <button type="button" class="toggletip-button" aria-expanded="false"
 //       aria-controls="ID" aria-label="More information"
@@ -10462,7 +10373,6 @@
 // JavaScript the bubble stays hidden and the button does nothing, so keep
 // anything essential in visible text.
 (() => {
-  let count = 0;
   function close(tip, returnFocus = false) {
     tip.classList.remove("toggletip-open");
     tip.querySelector(".toggletip-button").setAttribute("aria-expanded", "false");
@@ -10589,28 +10499,6 @@
     const openTip = document.querySelector(".toggletip-open");
     if (event.key === "Escape" && openTip) close(openTip, openTip.contains(document.activeElement));
   });
-  window.StewardshipToggletip = {
-    create(text, labelId = "") {
-      // Build the markup above for script-rendered pages (the Family form).
-      const tip = document.createElement("span");
-      tip.className = "toggletip";
-      const button = document.createElement("button");
-      const id = "toggletip-" + (++count);
-      Object.entries({type: "button", class: "toggletip-button", "aria-expanded": "false",
-        "aria-controls": id, "aria-label": "More information"}).forEach(
-        ([key, value]) => button.setAttribute(key, value));
-      if (labelId) button.setAttribute("aria-describedby", labelId);
-      button.textContent = "i";
-      const bubble = document.createElement("span");
-      bubble.className = "toggletip-bubble";
-      bubble.id = id;
-      bubble.hidden = true;
-      bubble.textContent = text;
-      tip.append(button, bubble);
-      return tip;
-    }
-  };
-
   // A step bar segment whose step cannot open yet (stepper-steps.html,
   // #1402) is focusable but has no address. Clicking or tapping it only
   // focuses it, so its floating tooltip shows why it is unavailable: Safari

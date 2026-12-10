@@ -4,7 +4,15 @@ from copy import deepcopy
 
 import pytest
 
-from .test_family_response import expect, form_payload, prepare, review, show
+from .test_family_response import (
+    answer,
+    expect,
+    form_payload,
+    household,
+    prepare,
+    review,
+    show,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -115,7 +123,7 @@ def test_mobile_ministry_edit_review_and_definitive_submit(
     ).to_be_visible()
     if not census:
         assert page.get_by_label("First name (required)").count() == 0
-        assert page.get_by_label("Household status").count() == 0
+        assert page.get_by_role("group", name="Household").count() == 0
         assert page.get_by_role("button", name="Add a household member").count() == 0
         assert "Envelope number" not in page.locator("main").inner_text()
     assert page.get_by_label("Search ministries").count() == 0
@@ -125,9 +133,7 @@ def test_mobile_ministry_edit_review_and_definitive_submit(
             "Stop participating in this ministry"
         ),
     ).check()
-    show(
-        page, page.get_by_text("Click here to join more ministries", exact=True)
-    ).click()
+    show(page, page.get_by_text("Join more ministries", exact=True)).click()
     show(page, page.get_by_label("Search ministries")).fill("pantry")
     show(
         page,
@@ -203,9 +209,7 @@ def test_stale_hidden_choice_requires_explicit_discard_without_hidden_label(
             route.fulfill(json={"accepted": True})
 
     begin(page, component_origin, form, submit)
-    show(
-        page, page.get_by_text("Click here to join more ministries", exact=True)
-    ).click()
+    show(page, page.get_by_text("Join more ministries", exact=True)).click()
     show(
         page,
         page.get_by_role(
@@ -259,17 +263,15 @@ def test_terminal_choice_omits_all_in_step_ministry_edits(page, component_origin
         route.fulfill(json={"accepted": True})
 
     begin(page, component_origin, ministry_form(), submit)
-    show(
-        page, page.get_by_text("Click here to join more ministries", exact=True)
-    ).click()
+    show(page, page.get_by_text("Join more ministries", exact=True)).click()
     show(
         page,
         page.get_by_role(
             "checkbox", name="Food pantry", exact=True, include_hidden=True
         ),
     ).check()
-    page.once("dialog", lambda dialog: dialog.accept())
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
+    household(page, "moved_household")
+    answer(page)
     assert page.get_by_text("Ministry participation", exact=True).count() == 0
     review(page)
     assert "Food pantry" not in page.locator("main").inner_text()
@@ -295,9 +297,7 @@ def test_proposed_member_can_select_ministry_without_source_identity(
 
     begin(page, component_origin, ministry_form(), submit)
     identifier = fill_new(page)
-    show(
-        page, page.get_by_text("Click here to join more ministries", exact=True).last
-    ).click()
+    show(page, page.get_by_text("Join more ministries", exact=True).last).click()
     show(page, page.locator(f"#ministry-{identifier}-join-9")).check()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
@@ -310,17 +310,35 @@ def test_proposed_member_can_select_ministry_without_source_identity(
     assert identifier in submissions[0]["proposed_members"]
 
 
-def test_stopping_is_amber_and_joins_are_a_bulleted_list(page, component_origin):
-    """Stopping uses the attention colour; each joined ministry is its own line."""
+# Where an element sits in the page (not the window), so a scroll that
+# brings it into view does not count as movement.
+PAGE_PLACE = """e => { const box = e.getBoundingClientRect();
+  return [box.left + scrollX, box.top + scrollY]; }"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_stopping_is_amber_and_joins_are_a_bulleted_list(page, component_origin, width):
+    """Stopping uses the attention colour; each joined ministry is its own line.
+
+    Choosing Stop changes only colours: the Stop choice under the pointer and
+    "Join more ministries" below it do not move (#736, #2668).
+    """
+    page.set_viewport_size({"width": width, "height": 900})
     form = ministry_form(census=False)
     form["ministries"]["options"].append({"id": 11, "name": "Greeters"})
     begin(page, component_origin, form, None)
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    show(page, choir.get_by_label("Stop participating in this ministry")).check()
+    stop = show(page, choir.get_by_label("Stop participating in this ministry"))
+    join = page.get_by_text("Join more ministries", exact=True)
+    before = [stop.evaluate(PAGE_PLACE), join.evaluate(PAGE_PLACE)]
+    stop.check()
     expect(choir).to_have_class("ministry-row stopping")
+    after = [stop.evaluate(PAGE_PLACE), join.evaluate(PAGE_PLACE)]
+    assert after == [pytest.approx(place, abs=0.5) for place in before]
+    # The family's warning tint (#2648).
     amber = page.evaluate(
         "getComputedStyle(document.documentElement)"
-        ".getPropertyValue('--warning-bg').trim()"
+        ".getPropertyValue('--warning-soft').trim()"
     )
     background = choir.evaluate("e => getComputedStyle(e).backgroundColor")
     probe = page.evaluate(
@@ -330,15 +348,15 @@ def test_stopping_is_amber_and_joins_are_a_bulleted_list(page, component_origin)
         amber,
     )
     assert background == probe
-    page.get_by_text("Click here to join more ministries", exact=True).click()
+    page.get_by_text("Join more ministries", exact=True).click()
     for name in ("Food pantry", "Greeters"):
         page.get_by_role("checkbox", name=name, exact=True).check()
     items = page.locator(".ministry-joining li")
     expect(items).to_have_text(["Food pantry", "Greeters"])
 
 
-def test_join_disclosure_says_tap_on_a_touch_only_device(page, component_origin):
-    """A coarse pointer with no fine pointer reads "Tap"; otherwise "Click"."""
+def test_join_disclosure_reads_the_same_on_a_touch_only_device(page, component_origin):
+    """No "Tap" or "Click": "Join more ministries" on every device (#2668)."""
     page.add_init_script(
         """(() => {
           const real = window.matchMedia.bind(window);
@@ -349,7 +367,7 @@ def test_join_disclosure_says_tap_on_a_touch_only_device(page, component_origin)
     )
     begin(page, component_origin, ministry_form(census=False), None)
     expect(
-        show(page, page.get_by_text("Tap here to join more ministries", exact=True))
+        show(page, page.get_by_text("Join more ministries", exact=True))
     ).to_be_visible()
 
 
@@ -368,9 +386,7 @@ def test_repaired_ministry_names_fit_a_phone_screen(page, component_origin):
     expect(
         show(page, page.get_by_role("group", name=long_name, include_hidden=True))
     ).to_be_visible()
-    show(
-        page, page.get_by_text("Click here to join more ministries", exact=True)
-    ).click()
+    show(page, page.get_by_text("Join more ministries", exact=True)).click()
     show(page, page.get_by_label("Search ministries")).fill("Ministry 9")
     expect(
         show(
