@@ -1105,6 +1105,13 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert "3.12.3" in install
     for apt in (line for line in install.splitlines() if "apt-get" in line):
         assert "-o Acquire::Retries=3 -o Acquire::http::Timeout=30" in apt
+    # The installer downloads with /usr/bin/curl (#2225 7.2c), so tier P's
+    # download tests need it in the container.
+    assert any(
+        "curl" in line.split(" install ", 1)[-1].split()
+        for line in install.splitlines()
+        if "apt-get" in line and " install " in line
+    )
     step = steps["Sync host tests, process tests included"]
     run = step["run"]
     # $SECONDS is bash's: under another shell elapsed would be 0 and the
