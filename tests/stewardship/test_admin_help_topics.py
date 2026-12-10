@@ -26,6 +26,7 @@ from parishkit.stewardship.accounts.integration_forms import (
 )
 from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Capability, Principal
+from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.help import access, rendering, topics
 from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
@@ -896,6 +897,13 @@ IT_TERMS = re.compile(
 )
 SUMMARY_WORDS = 25
 PARAGRAPH_WORDS = 60
+
+# New and Edit user's fields, labelled by their form (the Family pledges
+# box, #3018, is drawn from its field's label).
+TABLE_LABELS |= {
+    page: {str(field.label) for field in UserForm.base_fields.values()}
+    for page in ("user_new", "user_edit")
+}
 
 # Update ParishSoft's Outcome column, worded where the page draws it from.
 TABLE_LABELS["update_parishsoft"] = {

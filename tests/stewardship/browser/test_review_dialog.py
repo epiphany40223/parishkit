@@ -253,7 +253,7 @@ def test_edit_review_waits_for_a_change_and_greys_again_on_revert(
     assert button.is_enabled()
     roles.get_by_label("Ministry leader").check()
     assert button.is_disabled()
-    visible(page.get_by_text("Change the Name or role to save it."))
+    visible(page.get_by_text("Change the Name, role or Family pledges to save it."))
     roles.get_by_label("Staff").check()
     failures = watch(page)
     dialog = review(page, "Save")

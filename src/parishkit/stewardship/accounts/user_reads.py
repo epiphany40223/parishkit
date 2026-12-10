@@ -136,6 +136,9 @@ def user_list(records, identities):
                 "email": values["email"],
                 "name": name,
                 "role": role,
+                # A designated Staff user's Role cell adds the Family
+                # pledges chip (#3018).
+                "pledges": values.get("pledges") is True,
                 "last_login": latest.get(values["email"]),
                 "identities": sorted(
                     known.get(values["email"], []), key=lambda item: item["id"]

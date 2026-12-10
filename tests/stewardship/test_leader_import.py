@@ -65,8 +65,14 @@ def test_import_all_adds_every_listed_leader_as_a_ministry_leader():
         "bob@example.org",
     ]
     assert [(change.email, change.after) for change in plan.changes] == [
-        ("ann@example.org", {"name": "Jones, Ann", "role": "ministry_leader"}),
-        ("bob@example.org", {"name": "Smith, Bob", "role": "ministry_leader"}),
+        (
+            "ann@example.org",
+            {"name": "Jones, Ann", "role": "ministry_leader", "pledges": False},
+        ),
+        (
+            "bob@example.org",
+            {"name": "Smith, Bob", "role": "ministry_leader", "pledges": False},
+        ),
     ]
     assert all(operation["operation"] == "add" for operation in plan.patch)
     assert imported_ids(plan.patch) == [change.id for change in plan.changes]

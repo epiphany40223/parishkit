@@ -20,8 +20,10 @@ from .user_components import (
     EDIT,
     EDIT_ONLY,
     EDIT_OWN,
+    EDIT_PLEDGES,
     LIST,
     LIST_PENDING,
+    LIST_PLEDGES,
     LONG_EMAIL,
     LONG_NAME,
     NAMES,
@@ -36,7 +38,7 @@ from .waits import eventually, has_attribute, hidden, visible
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
-PAGES = (LIST, SINGLE, NEW, EDIT, EDIT_ONLY, EDIT_OWN)
+PAGES = (LIST, SINGLE, NEW, EDIT, EDIT_ONLY, EDIT_OWN, LIST_PLEDGES, EDIT_PLEDGES)
 # Whether the user form's Review is held unavailable.
 REVIEW_HELD = "document.querySelector('#user-entry-form button[type=submit]').disabled"
 
@@ -561,3 +563,109 @@ def test_google_account_guidance_shows_where_sign_in_fails(page, component_origi
     about = page.locator("details[data-about-page]")
     about.locator("summary").click()
     visible(about.locator("[data-google-account-help]"))
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_family_pledges_follows_the_role_and_moves_nothing(
+    page, component_origin, axe_source, width, scheme
+):
+    """The Family pledges box is offered only while Staff is chosen (#3018,
+    conditional fields); Administrator and Ministry leader say why in the
+    same place, which keeps one height, so Save never moves (no layout
+    shift). A hidden box is disabled, so it is not sent. Accessible in light
+    and dark, at a phone's width and a desktop's."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(color_scheme=scheme)
+    page.goto(component_origin + EDIT_PLEDGES)
+    failures = watch(page)
+    box = page.get_by_label("Can see individual Family pledges")
+    always = page.locator("#user-pledges-always")
+    leaders = page.locator("#user-pledges-not-offered")
+    place = page.locator("#user-pledges")
+    save = page.get_by_role("button", name="Save", exact=True)
+    visible(box)
+    assert box.is_checked() and box.is_enabled()
+    assert not always.is_visible() and not leaders.is_visible()
+    assert axe_violations(page, axe_source) == [], "staff"
+
+    def boxes():
+        """The place's and Save's page boxes (a check may scroll the page)."""
+        return [
+            node.evaluate(
+                "node => { const r = node.getBoundingClientRect();"
+                " return [r.left + scrollX, r.top + scrollY, r.width, r.height]; }"
+            )
+            for node in (place, save)
+        ]
+
+    start = boxes()
+    roles = page.get_by_role("group", name="Role")
+    for role, shown in (
+        ("Administrator", always),
+        ("Ministry leader", leaders),
+        ("Staff", box),
+    ):
+        roles.get_by_label(role, exact=True).check()
+        visible(shown)
+        # Within half a pixel: Firefox adds subpixel float noise.
+        now = boxes()
+        assert all(
+            abs(a - b) < 0.5
+            for box, first in zip(now, start, strict=True)
+            for a, b in zip(box, first, strict=True)
+        ), (role, now, start)
+        # Offered only for Staff: elsewhere it is not shown and not sent.
+        eventually(
+            page,
+            "document.getElementById('id_pledges').disabled",
+            role != "Staff",
+        )
+        assert axe_violations(page, axe_source) == [], role
+    # Back on Staff the box keeps its tick.
+    assert box.is_checked()
+    assert page.evaluate("window.notReloaded") is True
+    assert not failures
+
+
+def test_unticking_family_pledges_reviews_yes_to_no(page, component_origin):
+    """Save is offered once the box changes; the compact review says
+    "Family pledges: Yes → No" (#3018)."""
+    page.goto(component_origin + EDIT_PLEDGES)
+    failures = watch(page)
+    eventually(page, REVIEW_HELD)
+    page.get_by_label("Can see individual Family pledges").uncheck()
+    eventually(page, REVIEW_HELD, False)
+    page.get_by_role("button", name="Save", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    visible(dialog)
+    summary = dialog.locator("#user-review-summary")
+    visible(summary)
+    text = " ".join(summary.inner_text().split())
+    assert "Family pledges" in text and "Yes" in text and "No" in text, text
+    assert dialog.locator("#user-review-pledges").count() == 0
+    assert page.evaluate("window.notReloaded") is True
+    assert not failures
+
+
+def test_a_designated_staff_users_role_has_a_family_pledges_chip(
+    page, component_origin
+):
+    """Only the designated Staff user's Role cell has the chip (#3018); an
+    Administrator holds it by role and has none. Rows stay one line."""
+    page.set_viewport_size({"width": 1366, "height": 900})
+    page.goto(component_origin + LIST_PLEDGES)
+    assert emails(page) == [
+        LONG_EMAIL,
+        "admin@example.org",
+        "pledges@example.org",
+    ]
+    chips = [
+        row.get_by_text("Family pledges", exact=True).count()
+        for row in rows(page).all()
+    ]
+    assert chips == [0, 0, 1]
+    heights = rows(page).evaluate_all(
+        "rows => rows.map(row => row.getBoundingClientRect().height)"
+    )
+    assert max(heights) - min(heights) <= 1, heights
