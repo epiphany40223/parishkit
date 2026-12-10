@@ -3,7 +3,8 @@
 A configuration in this form uses the ``users-v10`` document schema: every
 rule of ``source-cadence-v8``, except that ``login_rules`` holds only user
 entries, ``{kind: "user", email, name, role}``, keyed by the record ``id``
-(a stable opaque UUID). Roles are levels, each including everything below
+(a stable opaque UUID), and a Staff user may add ``pledges: true``, the
+Family pledges designation (#3018). Roles are levels, each including everything below
 it, so a user's projected ``roles`` is the cumulative set of its ``role``
 and every SQL check that tests ``roles`` keeps its meaning. There is no
 empty role, no hosted-domain rule and no grant provenance. The data
@@ -46,6 +47,11 @@ USERS_ENABLED = True
 # Lowest first: each role includes every role before it.
 ROLE_LEVELS = ("ministry_leader", "staff", "administrator")
 NAME_LIMIT = 200
+# The fields of a user entry; ``pledges`` is optional (#3018).
+USER_FIELDS = frozenset({"kind", "email", "name", "role"})
+# The one role that may carry the Family pledges designation (#3018): an
+# Administrator holds it by role and a Ministry leader never may.
+PLEDGES_ROLE = "staff"
 
 
 def cumulative_roles(role):
@@ -69,6 +75,20 @@ def record_roles(values):
     if values["kind"] == "user":
         return cumulative_roles(values["role"])
     return list(values.get("roles", ()))
+
+
+def designated(values):
+    """Whether one user entry holds the Family pledges designation (#3018).
+
+    True for a Staff user marked ``pledges: true`` and for every
+    Administrator, who holds it by role; never for a Ministry leader or an
+    older sign-in rule.
+    """
+    if values.get("kind") != "user":
+        return False
+    if values.get("role") == "administrator":
+        return True
+    return values.get("role") == PLEDGES_ROLE and values.get("pledges") is True
 
 
 def local_part_name(email):
@@ -102,14 +122,21 @@ def validate_user_records(records):
     """Validate the users list: exact fields, unique addresses, an Administrator.
 
     Each address is normalized (trimmed and lowercased, with no provider
-    folding) and appears once. A users-form policy always holds at least one
-    Administrator: the last-Administrator guard, which SQL repeats at
-    activation.
+    folding) and appears once. The optional ``pledges`` key (#3018) is only
+    ever ``true``, and only on a Staff user: a user without the designation
+    has no key, so each user has one form. A users-form policy always holds
+    at least one Administrator: the last-Administrator guard, which SQL
+    repeats at activation.
     """
     seen, administrators = set(), 0
     for record in records:
         values = record["values"]
-        if set(values) != {"kind", "email", "name", "role"} or values["kind"] != "user":
+        if (
+            set(values) - {"pledges"} != USER_FIELDS
+            or values["kind"] != "user"
+            or ("pledges" in values and values["pledges"] is not True)
+            or ("pledges" in values and values["role"] != PLEDGES_ROLE)
+        ):
             invalid()
         email = values["email"]
         # normalized_email refuses a malformed address itself.

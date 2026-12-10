@@ -75,7 +75,9 @@ def _users_patch(records, email, name):
     """Raise the address's user to Administrator, or add it as one (#952).
 
     An existing user keeps its Name: a different ``--name`` is refused
-    rather than silently ignored, since recovery changes nothing but the role.
+    rather than silently ignored, since recovery changes nothing but the role
+    (and drops a Staff user's Family pledges key, #3018, which the role
+    then implies).
     """
     user = next(
         (record for record in records if record["values"]["email"] == email), None
@@ -98,12 +100,17 @@ def _users_patch(records, email, name):
         raise ConfigError("The target is already an Administrator.")
     if name is not None and name != user["values"]["name"]:
         raise ConfigError("Recovery keeps an existing user's Name.")
+    # A designated Staff user (#3018) drops the ``pledges`` key: only a
+    # Staff user may carry it, and an Administrator holds it by role.
+    values = {"role": "administrator"}
+    if "pledges" in user["values"]:
+        values["pledges"] = None
     return [
         {
             "operation": "update",
             "section": "login_rules",
             "id": user["id"],
-            "values": {"role": "administrator"},
+            "values": values,
         }
     ]
 

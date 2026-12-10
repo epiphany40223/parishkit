@@ -716,6 +716,9 @@ FROZEN = {
     "0227_directory_column_sorts.sql": (
         "1ac52a51ad4a45cb548d9f7f5e325dce79e5740424bd95eed7c9b16740cc1600"
     ),
+    "0228_family_pledges.sql": (
+        "e3cf784feaeee79be944b2b5c6b577505bb7b071cc5adc709672ed4c09c01457"
+    ),
 }
 
 

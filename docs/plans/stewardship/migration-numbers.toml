@@ -92,3 +92,9 @@ number = 227
 issue = 2996
 branch = "pr/directory-sorts"
 status = "reserved"
+
+[[reservation]]
+number = 228
+issue = 3018
+branch = "pr/family-pledges-designation"
+status = "reserved"
