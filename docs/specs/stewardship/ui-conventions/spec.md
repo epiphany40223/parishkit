@@ -2288,14 +2288,20 @@ the campaign wizard in #1404 PR 4).
   what is inside it lists its sheet-and-cell problems in the dialog as a
   refusal, since up to 50 located problems belong to no one field and
   would not fit the file field's error line.
-- **Long reviews scroll inside the dialog.** The dialog fits the window at
-  every width the portal supports, phones included
-  ([devices and browsers](#devices-and-browsers)); its body scrolls while
-  its title and its Apply and Cancel buttons stay in view. A sample shown
-  in a collapsed disclosure inside the review (Email Ministry leaders'
-  **See the email**, marked `data-keep-dialog-height`) opens without
-  moving the buttons: the body keeps the height it had, and scrolls to the
-  sample.
+- **Long reviews scroll inside the dialog.** Every review dialog, on
+  classic and converted pages alike, has one look by default: up to 44rem
+  wide and near the top of the window, wider than a confirmation that is
+  not a review (a row's Delete); a page never opts in to it (#3000). The
+  one exception is the width of Report emails'
+  [Preview](../report-emails/spec.md#preview): when it shows an email,
+  its dialog is up to 64rem wide so the email's desktop layout fits. The
+  dialog fits the window at every width the portal supports, phones
+  included ([devices and browsers](#devices-and-browsers)); its body
+  scrolls while its title and its Apply and Cancel buttons stay in view.
+  A sample shown in a collapsed disclosure inside the review (Email
+  Ministry leaders' **See the email**, marked `data-keep-dialog-height`)
+  opens without moving the buttons: the body keeps the height it had, and
+  scrolls to the sample.
 - **Unchanged guarantees.** The signed preview and its
   [lifetime](../admin-portal/spec.md#preview-lifetimes), optimistic
   concurrency, the capability and session rechecks under the work lock, the

@@ -486,6 +486,27 @@ dialog.confirm-dialog:has(.dialog-fields) { width: min(42rem, calc(100vw - 2rem)
 .dialog-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
 .dialog-status { min-height: 1.5rem; margin: var(--s2) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
 .confirm-dialog .notice-error { padding: var(--s2) var(--s3); border: 1px solid var(--danger-border); border-radius: var(--radius); }
+/* Every review dialog (components/confirm-dialog.html with review; UX
+   conventions, "Review dialog"), the one review look on every converted
+   page (#3000), as ui-v1.css's .review-dialog is on classic pages: up to
+   44rem wide and near the top of the window, it fits the window, its
+   title, buttons, status line and refusal in view while a long review
+   scrolls in its body; it stops short of the height limit by a refusal's
+   room, which it grows into once a refusal shows (#1482), and a recorded
+   change's Apply keeps its space, so Cancel never moves. A confirmation
+   that is not a review (a row's Delete) keeps the dialog above. The
+   .page in its first rule keeps it above the page sheets' spacing between
+   an in-place region's or a form's parts (stewardship-options.css,
+   stewardship-schedules.css), so a review dialog drawn inside one still
+   sits 5dvh down; the Report emails Preview's wider rule
+   (stewardship-mail.css) still outweighs it. */
+.page dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
+dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
+dialog.review-dialog[open] { display: flex; flex-direction: column; }
+.review-dialog > * { flex: none; }
+.review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
+.review-dialog .dialog-body > :first-child { margin-top: 0; }
+.review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
 
 /* The inactivity warning (admin-session.html, session-v1.js): session-v1.css
    names classic tokens a converted page lacks, so these take its place. */
@@ -632,24 +653,6 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
 .schedule-day-times { columns: 14rem auto; margin: var(--s1) 0 var(--s2); padding: 0; list-style: none; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .occurrence-list { margin: var(--s1) 0 var(--s2); padding: 0; list-style: none; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 :is(.schedule-day-times, .occurrence-list) s { color: var(--text-muted); }
-/* The schedule pages' review dialogs (components/confirm-dialog.html with
-   review): each fits the window, its title, buttons, status line and
-   refusal in view while a long review scrolls in its body; it stops short
-   of the height limit by a refusal's room, which it grows into once a
-   refusal shows (#1482), and a recorded change's Apply keeps its space,
-   so Cancel never moves. Held to the schedule pages', the Pages and
-   emails pages' (#2773), the Share options, Campaign images and
-   No-reminders WorkGroup pages' (#2774), and New and Edit report email's
-   (#2771) wrappers, so the review dialogs on pages already approved in the
-   family look (Campaign settings, Create the campaign, Mail's Deliveries)
-   keep the shared dialog above. */
-:is(.schedule-page, .content-page, .report-editor, .options-page) dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
-:is(.schedule-page, .content-page, .report-editor, .options-page) dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
-:is(.schedule-page, .content-page, .report-editor, .options-page) dialog.review-dialog[open] { display: flex; flex-direction: column; }
-:is(.schedule-page, .content-page, .report-editor, .options-page) .review-dialog > * { flex: none; }
-:is(.schedule-page, .content-page, .report-editor, .options-page) .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
-:is(.schedule-page, .content-page, .report-editor, .options-page) .review-dialog .dialog-body > :first-child { margin-top: 0; }
-:is(.schedule-page, .content-page, .report-editor, .options-page) .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
 
 /* ---- More shared partials, first drawn by the Pages and emails pages (#2773) */
 

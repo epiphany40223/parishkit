@@ -184,8 +184,8 @@ DIALOG_ROOM = """(dialog) => {
 
 
 def check_room(dialog):
-    """At a laptop width the dialog is wider than an ordinary review
-    dialog's 34 to 44 rem, so the email's desktop layout fits without
+    """At a laptop width the dialog is wider than every other review
+    dialog's 44rem, so the email's desktop layout fits without
     scrolling sideways, and the answer's parts stand apart."""
     room = dialog.evaluate(DIALOG_ROOM)
     assert room["width"] > 44
