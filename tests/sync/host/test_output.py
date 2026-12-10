@@ -118,6 +118,18 @@ def test_a_message_reaches_the_terminal_whole_and_the_log_scrubbed():
     ]
 
 
+def test_a_message_recorded_reaches_the_log_alone_scrubbed():
+    code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
+    terminal, log = io.StringIO(), Log()
+    out = output.Output(lambda: NOON, log=log, terminal=terminal)
+    out.record(f"Asked: the code {code}?")
+    assert terminal.getvalue() == ""
+    assert log.lines == [f"2026-12-04T12:00:00Z Asked: the code {output.SCRUBBED}?\n"]
+    # Without a log it goes nowhere.
+    output.Output(lambda: NOON, terminal=terminal).record("lost")
+    assert terminal.getvalue() == ""
+
+
 def test_without_a_log_messages_reach_the_terminal_only():
     terminal = io.StringIO()
     output.Output(lambda: NOON, terminal=terminal).say("hello")

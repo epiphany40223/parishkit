@@ -62,7 +62,9 @@ The decisions:
   that no read of it can block), waited for with the same wait a call
   is, so a signal ends it at once and its limit is kept (what, the
   limit and the time spent are said). What was typed before the
-  question is discarded first. The whole line is read, then judged:
+  question is discarded first; the question itself is the host's to
+  write there, once and never waiting (``question`` holds it to one
+  short line). The whole line is read, then judged:
   one of more than ``ANSWER_LIMIT`` bytes, or not UTF-8, is refused
   (``BadAnswer``) with what else was typed discarded, and nothing of
   it is ever said.
@@ -101,6 +103,9 @@ OUTPUT_LIMIT = 4 * 1024 * 1024
 PROMPT_LIMIT = 600.0
 ANSWER_LIMIT = 255
 LINE_LIMIT = 4096
+# The most bytes of a question: far under what a terminal takes in one
+# write (4,096), so one write shows it whole or the terminal is full.
+QUESTION_LIMIT = 1024
 
 
 class Refused(Exception):
@@ -153,6 +158,20 @@ class Unfinished(Exception):
     def __init__(self, what):
         super().__init__(f"the run did not finish: {what} could not be stopped")
         self.what = what
+
+
+def question(what, text):
+    """The bytes of a question for the terminal: ``text`` must be one
+    printable line of at most ``QUESTION_LIMIT`` bytes, so that a
+    single write shows all of it; ``ValueError`` otherwise, since the
+    question is the tool's own text, never a value read from outside."""
+    data = text.encode("utf-8")
+    if not text.isprintable() or not 0 < len(data) <= QUESTION_LIMIT:
+        raise ValueError(
+            f"{what}: a question is one printable line of at most "
+            f"{QUESTION_LIMIT} bytes"
+        )
+    return data
 
 
 @dataclass(frozen=True)
@@ -632,10 +651,10 @@ class Supervisor:
         discarded after every answer, good or bad (``_discard``), so
         nothing pasted with one is left for the shell to run.
 
-        Not bounded here: ``prompt()`` itself. Its write comes before
-        the limit starts, and one to a pipe nobody reads (``| tee``,
-        stopped) would wait without end; the caller's prompt must be
-        bounded or non-blocking (task 7.1e writes it).
+        ``prompt()`` comes before the limit starts, so it must never
+        wait: the host's is one write to ``fd`` itself, which is open
+        non-blocking (``host.show``), and its refusal (``NoTerminal``:
+        a terminal that takes no output) ends the question unasked.
         """
         if not self._prepared:
             raise RuntimeError("prepare() must come before a wait")

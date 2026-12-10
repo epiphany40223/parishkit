@@ -18,18 +18,20 @@ from parishkit.sync.host import durable, paths, syscalls
 from parishkit.sync.host import host as real
 from parishkit.sync.host.host import Disk, Host
 from parishkit.sync.host.supervise import (
+    BadAnswer,
     Call,
     Interrupted,
     NoTerminal,
     Supervisor,
     Unanswered,
 )
+from parishkit.sync.host.supervise import question as supervise_question
 
 from . import structure
 from .fakefs import FakeFilesystem, token
 from .fakehost import EPOCH, HARNESS_ONLY, FakeHost
 from .fakepodman import Container
-from .test_supervise import Fake
+from .test_supervise import START, Fake, Keyboard
 
 
 def public(kind):
@@ -183,11 +185,11 @@ def test_the_fake_systemctl_lists_jobs_one_a_line_and_nothing_for_none():
 
 def test_the_real_host_names_the_kernels_own_files_and_never_blocks_on_its_terminal():
     # Standard input's terminal is opened again by the kernel's name for
-    # it, read-only, never blocking, never as a controlling terminal,
-    # and for no child (B-14); the tables are proc_pid_net(5)'s and
-    # proc_swaps(5)'s.
+    # it, to write the question and read the answer, never blocking,
+    # never as a controlling terminal, and for no child (B-14); the
+    # tables are proc_pid_net(5)'s and proc_swaps(5)'s.
     assert real.STANDARD_INPUT == "/proc/self/fd/0"
-    assert real.ANSWER == os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+    assert real.ANSWER == os.O_RDWR | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
     assert real.SOCKETS == {"tcp": "/proc/net/tcp", "tcp6": "/proc/net/tcp6"}
     assert real.SWAPS == "/proc/swaps"
 
@@ -199,7 +201,152 @@ def test_an_interrupted_run_asks_nothing_and_ends_interrupted_not_for_its_termin
     supervisor.prepare()
     supervisor.interrupts.handle(signal.SIGTERM)
     with pytest.raises(Interrupted):
-        Host(supervisor).answer("it", lambda: pytest.fail("a prompt was shown"))
+        Host(supervisor).answer("it", "go on? ")
+
+
+class HostOs:
+    """``os`` as host.py alone sees it, with some names replaced: no
+    other module's calls are touched."""
+
+    def __init__(self, **replaced):
+        self.__dict__.update(replaced)
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+
+BLOCKED = BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
+
+
+@pytest.mark.parametrize("newline", [None, BLOCKED])
+@pytest.mark.parametrize(
+    ("typed", "answer", "ended"),
+    [
+        ([(START + 3, b"yes\n")], "yes", None),
+        ([(START + 3, b"\xff\n")], BadAnswer, None),
+        # No line was typed: the question's own line is ended, once,
+        # so that the refusal that follows starts a line of its own.
+        ([(START + 3, b"")], None, START + 3),
+        ([(START + 3, b"yes")], None, START + 3),
+        ([], Unanswered, START + 5),
+    ],
+)
+def test_the_question_is_written_once_to_the_answers_own_terminal(
+    monkeypatch, typed, answer, ended, newline
+):
+    # Tier L has no terminal: the reopen is replaced, and host.py's
+    # writes and closes noted. The question goes to the descriptor the
+    # answer is read from, once the terminal is ready (what was typed
+    # before is discarded) and before the wait; never to standard output.
+    keyboard = Keyboard(typed=list(typed))
+    supervisor = Supervisor(keyboard, None)
+    supervisor.prepare()
+
+    def write(fd, data):
+        """Note a write; a newline's may fail, which changes nothing."""
+        keyboard.events.append(("write", fd, data, keyboard.clock))
+        if data == b"\n" and newline:
+            raise newline
+        return len(data)
+
+    close = lambda fd: keyboard.events.append(("close", fd))  # noqa: E731
+    monkeypatch.setattr(real, "terminal_input", lambda what: 7)
+    monkeypatch.setattr(real, "os", HostOs(write=write, close=close))
+    try:
+        got = Host(supervisor).answer("the confirmation", "go on? ", 5)
+    except (BadAnswer, Unanswered) as refusal:
+        got = type(refusal)
+    assert got == answer
+    assert keyboard.events[1:3] == [
+        ("ready", "the confirmation", 7),
+        ("write", 7, b"go on? ", START),
+    ]
+    last = [("write", 7, b"\n", ended)] if ended else []
+    assert keyboard.events[-2 - len(last) :] == [
+        ("flush", "the confirmation", 7),
+        *last,
+        ("close", 7),
+    ]
+    assert len(keyboard.kinds("write")) == 1 + len(last)
+
+
+def test_a_question_never_shown_leaves_no_line_to_end(monkeypatch):
+    keyboard = Keyboard(not_ready=NoTerminal("run it in the foreground"))
+    supervisor = Supervisor(keyboard, None)
+    supervisor.prepare()
+    written = []
+    seen = HostOs(write=lambda *given: written.append(given), close=lambda fd: None)
+    monkeypatch.setattr(real, "terminal_input", lambda what: 7)
+    monkeypatch.setattr(real, "os", seen)
+    with pytest.raises(NoTerminal, match="run it in the foreground"):
+        Host(supervisor).answer("the confirmation", "go on? ")
+    assert written == []
+
+
+STOPPED = (
+    "it could not be asked: the terminal takes no output now (stopped with "
+    "Ctrl-S, which Ctrl-Q undoes, or full), and the question is written once "
+    "and never waited for"
+)
+SHORT = (
+    "it could not be asked: the terminal took only {} of the question's 7 "
+    "bytes (its output is stopped or full), and the rest is never waited for"
+)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "said"),
+    [
+        (BLOCKED, STOPPED),
+        (
+            OSError(errno.EIO, "Input/output error"),
+            "it could not be asked: the question could not be written to the "
+            "terminal (Input/output error)",
+        ),
+        (
+            OSError("\x1b[2Jtext of its own"),
+            "it could not be asked: the question could not be written to the "
+            "terminal (no reason given)",
+        ),
+        (3, SHORT.format(3)),
+        (0, SHORT.format(0)),
+        (7, None),
+    ],
+)
+def test_a_question_not_written_whole_refuses_and_is_never_written_again(
+    monkeypatch, outcome, said
+):
+    writes = []
+
+    def write(fd, data):
+        """One write, which ends as ``outcome``: a count, or an error."""
+        writes.append((fd, data))
+        if isinstance(outcome, OSError):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(real, "os", HostOs(write=write))
+    if said is None:
+        real.show("it", 7, b"go on? ")
+    else:
+        with pytest.raises(NoTerminal) as refused:
+            real.show("it", 7, b"go on? ")
+        assert str(refused.value) == said
+    assert writes == [(7, b"go on? ")]
+
+
+@pytest.mark.parametrize(
+    "text", ["", "go\non? ", "go on?\x1b[2J", "\x7f", "é" * 513, "y" * 1025]
+)
+def test_a_question_is_one_printable_line_of_at_most_1024_bytes(text):
+    for host in (Host(Supervisor(Fake(), None)), FakeHost()):
+        host.answers = ["yes"]
+        with pytest.raises(ValueError, match="^it: a question is one printable line"):
+            host.answer("it", text)
+        # Refused before anything is asked or looked at.
+        assert host.answers == ["yes"]
+    assert supervise_question("it", "é" * 512) == "é".encode() * 512
+    assert supervise_question("it", "y" * 1024) == b"y" * 1024
 
 
 @pytest.mark.parametrize(
@@ -228,21 +375,24 @@ def test_a_read_of_a_terminal_that_is_gone_is_the_end_of_input(error, read):
             assert syscalls.Syscalls().read_line(7) == read
 
 
-def test_the_fake_host_answers_a_question_as_scripted_the_prompt_shown_first():
+def test_the_fake_host_answers_a_question_as_scripted_and_notes_its_text():
     host = FakeHost()
-    shown = []
-    host.answers = ["yes", None, Unanswered("it", 600.0, 600.0), NoTerminal("none")]
-    assert host.answer("it", lambda: shown.append(1)) == "yes"
-    assert host.answer("it", lambda: shown.append(2), 5) is None
+    host.answers = ["yes", None, Unanswered("it", 600.0, 600.0), Interrupted(15)]
+    assert host.answer("it", "one? ") == "yes"
+    assert host.answer("it", "two? ", 5) is None
     with pytest.raises(Unanswered):
-        host.answer("it", lambda: shown.append(3))
-    # Without a terminal nothing is shown.
-    with pytest.raises(NoTerminal):
-        host.answer("it", lambda: shown.append(4))
-    assert shown == [1, 2, 3]
-    assert host.asked == [("it", 600.0), ("it", 5), ("it", 600.0), ("it", 600.0)]
+        host.answer("it", "three? ")
+    # Whatever the real host raises is raised as it is, an interrupt too.
+    with pytest.raises(Interrupted):
+        host.answer("it", "four? ")
+    assert host.asked == [
+        ("it", "one? ", 600.0),
+        ("it", "two? ", 5),
+        ("it", "three? ", 600.0),
+        ("it", "four? ", 600.0),
+    ]
     with pytest.raises(AssertionError, match="no answer is scripted for it"):
-        host.answer("it", lambda: shown.append(5))
+        host.answer("it", "five? ")
 
 
 def test_the_wall_clock_does_not_go_back_across_a_reboot():

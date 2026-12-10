@@ -335,21 +335,48 @@ start goes through them, and nothing else in the package may import
   tool in the instant between its foreground check and the hand-over
   would let the call take the terminal from the shell; and a program that
   stops itself again after the one `SIGCONT` waits until its limit.
-- **An answer at the terminal** (the installer's confirmation, task
-  7.1e; B-13, B-14) is read by the tool itself, bounded (`Host.answer`,
+- **An answer at the terminal** (the installer's questions, the DNS
+  name of task 7.1e1 and the confirmation of 7.1e2; B-13, B-14) is read
+  by the tool itself, bounded (`Host.answer`,
   `Supervisor.read_answer`). Standard input must be a terminal whose
   foreground group is the tool's and which gives its input a line at a
   time (`ICANON`). Unlike a terminal call, standard output and error
   need not be terminals, so `sudo … | tee` can still be answered. The
   terminal is standard input's, never `/dev/tty`, but it is opened
   again through `/proc/self/fd/0`, with
-  `O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`: a read of standard
+  `O_RDWR | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`: a read of standard
   input itself could block without limit, deaf to signals, when another
   reader takes the line the wait saw, and `O_NONBLOCK` set on it would
   be set for the shell that shares it. What is opened must be a terminal
   with standard input's device number; if it cannot be opened, or is
   not that, the tool refuses, and never falls back to a read that could
-  block. What was typed and not read is discarded (`tcflush`,
+  block. The question is written to that same descriptor (`host.show`),
+  which is why it is opened to write too (task 7.1d opened it
+  `O_RDONLY`, and left the question to its caller; changed by task
+  7.1e1, the PM's decision of 2026-12-09): standard output may be a
+  pipe to `tee` or a file, where the one who answers never sees the
+  question, and a write to a pipe nobody reads would wait without end,
+  deaf to signals, before the limit had started. The terminal the
+  answer comes from is where its reader surely sees it. The question
+  is one printable line of at most 1,024 bytes, written once the
+  terminal is ready and before the limit starts, with one write that
+  never waits and is never tried again: a terminal that takes none of
+  it (output stopped with Ctrl-S, or full because nothing reads it;
+  `EAGAIN`), takes only a part, or fails the write refuses the run at
+  once, saying which, and nothing is asked. Only the question's write
+  is bounded so: the refusal goes to standard output as every message
+  does, and when that is the same terminal stopped with Ctrl-S (the
+  usual case, under sudo's own pty too), it waits there for Ctrl-Q,
+  the locks held ([#2927](https://github.com/epiphany40223/parishkit/issues/2927)),
+  so the administrator sees the refusal, not the question, after
+  Ctrl-Q; task 7.1e2 waits a bounded time, which a signal ends, for
+  the terminal to take the question before it refuses. A question shown that
+  ends with no line typed gets one newline written the same way, its
+  failure passed over, so the refusal starts a line of its own. The
+  installer notes in the
+  install log that each question was asked, with its text, before it
+  is; the answer is never logged or said as it was typed. What was
+  typed and not read is discarded (`tcflush`,
   `TCIFLUSH`) before each prompt and after each answer: before, so a
   key pressed during an earlier wait never answers a question not yet
   shown; after, good answer or bad, so a second line pasted with one
@@ -373,9 +400,14 @@ start goes through them, and nothing else in the package may import
   answer and on every other ending is what limits that; a tool put in
   the background while it waits (Ctrl-Z, then `bg`) is stopped at its
   read or flush until `fg`, as any program is, and its limit is judged
-  when it resumes;
-  the prompt's own write comes before the limit starts, so the caller
-  must bound it (task 7.1e); `O_NOCTTY` and `O_CLOEXEC` show in no
+  when it resumes; only the question's write is bounded so: every
+  other message is written to standard output as before, and one into
+  a pipe nobody reads, or a terminal stopped with Ctrl-S, waits until
+  it is read, deaf to signals
+  ([#2927](https://github.com/epiphany40223/parishkit/issues/2927));
+  a question a full
+  terminal took a part of is shown cut short, and the refusal says
+  how much; `O_NOCTTY` and `O_CLOEXEC` show in no
   process test (the tool already has a controlling terminal, and
   Python opens every descriptor non-inheritable), so a logic test
   pins the flags; and a hang-up is proved in a process test at the
@@ -1413,7 +1445,14 @@ has, where 8 MiB written is 8 MiB less free (the node requires
 `/dev/shm` to be a filesystem of its own with a size, Docker's
 default, and fails otherwise, so the proof cannot be lost unseen), and
 the real `/proc/swaps` read whole, strictly and bounded, whatever swap
-the container shows. systemctl needs a running systemd.
+the container shows. For task 7.1e1 it proves the question's write in
+a pty: that the reopen writes, that the question reaches the terminal
+and not a standard output that is a pipe, and that a terminal whose
+output is stopped (`TCOOFF`, what Ctrl-S does) or that is full refuses
+it at once (`EAGAIN`; a full one may take a part first, and the node
+takes either). 8.1 answers the question under real `sudo` with
+standard output piped to `tee` and sent to a file, and with Ctrl-S
+typed before it. systemctl needs a running systemd.
 
 Holder mode is reachable by anyone who may run the installer, as root,
 and checks what the host command's does, before it starts anything,

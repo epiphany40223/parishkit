@@ -157,7 +157,14 @@ import sys
 
 from . import backup, durable, flow, locks, oneoff, output, paths, preflight, state
 from .host import Host, report_stream, standard_descriptors
-from .supervise import Supervisor, Unfinished, Unwatched
+from .supervise import (
+    BadAnswer,
+    NoTerminal,
+    Supervisor,
+    Unanswered,
+    Unfinished,
+    Unwatched,
+)
 from .syscalls import HELD as FIRST_LOCK
 from .syscalls import REPORT, Syscalls
 
@@ -1049,6 +1056,33 @@ class Installer(flow.Run):
         if not self.proved or isinstance(ending, state.OwnWays):
             return only
         return f"{only} {ways_out(self.store, self.target)}".strip()
+
+    def ask(self, what, text, instead):
+        """Ask the question ``text`` at the terminal and return the
+        answer, one line, or None at the end of input (``Host.answer``,
+        B-13, B-14); ``what`` names it in messages.
+
+        The one place the installer asks anything. The install log
+        records that the question was asked, and its text, before it is
+        (the host writes it to the terminal itself); never the answer,
+        which no caller may say or log as it was typed. No terminal to
+        ask at, no answer within the limit, or an answer too long or
+        not UTF-8 each refuses the run in the host's own words, which
+        hold nothing of the answer, adding that nothing was changed
+        (every question comes before any change, R-REF-12, R-REF-15)
+        and ``instead``, the option that needs no answer. It is never
+        asked again. An interrupt goes on as it is.
+        """
+        self.step = f"asking for {what}"
+        self.record(f"Asking at the terminal for {what}: {text}")
+        try:
+            return self.host.answer(what, text)
+        except (NoTerminal, Unanswered, BadAnswer) as unasked:
+            why = str(unasked)
+            # The supervisor's refusals of a terminal start small and
+            # end unstopped, as a host command's are said.
+            why = why[:1].upper() + why[1:] + ("" if why.endswith(".") else ".")
+            raise Refusal(f"{why} Nothing was changed. {instead}") from None
 
     def podman(self):
         """Whether Podman is installed: anything at its path. Without it
