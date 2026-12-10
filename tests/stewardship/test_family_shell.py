@@ -98,6 +98,22 @@ def test_the_base_links_the_family_layer_then_the_products():
     assert "Parish campaign" in HEADER.search(html)[0]
 
 
+def test_the_skip_link_is_the_familys():
+    """#2643: the page's first link is the family's .pk-skip-link (drawn by
+    parishkit.css, UI-A-005), leading to main; the Family sheets keep no
+    skip link of their own and only hide the shared one in print."""
+    html = render(PAGE)
+    body = html.split("<body", 1)[1]
+    first = re.search(r"<a\s[^>]*>", body)[0]
+    assert first == '<a class="pk-skip-link" href="#main">', first
+    assert '<main class="fam-main" id="main" tabindex="-1">' in html
+    for name, sheet in SHEETS.items():
+        assert not re.search(r"\.skip\b", sheet), name
+    printed = re.search(r"@media print\s*{(?:[^{}]*{[^{}]*})*[^{}]*}", SHEET)[0]
+    assert SHEET.count(".pk-skip-link") == printed.count(".pk-skip-link") == 1
+    assert "display: none" in printed
+
+
 def test_the_long_pages_use_the_page_look():
     """About, Privacy policy and Terms of use; every other page is a card."""
     pages = {name for name in CONVERTED if "{% block layout %}page" in source(name)}

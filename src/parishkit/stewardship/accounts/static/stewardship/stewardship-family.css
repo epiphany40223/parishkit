@@ -37,12 +37,6 @@ html { background: var(--surface-subtle); }
 /* No paragraph ends on one lonely word where the browser can help. */
 .fam-main :is(p, li) { text-wrap: pretty; }
 
-/* The skip link: off screen until focused. It resembles the shared shell's
-   skip link (parishkit.ui's shell.css) but has already drifted from it.
-   Move to that one (#2627, #2635); #2643 tracks it. */
-.skip { position: absolute; inset-inline-start: var(--s2); top: -4rem; z-index: 60; display: inline-flex; align-items: center; min-height: var(--control-h); padding: var(--s2) var(--s3); border-radius: var(--radius); background: var(--surface); color: var(--accent-text); font-weight: 600; }
-.skip:focus { top: var(--s2); }
-
 /* The laptop environment's banner (local runs only): one full-width line. */
 .fam-local { justify-content: center; border-width: 0 0 1px; border-radius: 0; text-align: center; }
 .fam-local strong { margin-inline-end: var(--s2); letter-spacing: .08em; }
@@ -93,14 +87,6 @@ html { background: var(--surface-subtle); }
 /* The Family code: large, spaced letters, as the invitation prints it. */
 .code-input { font-size: var(--text-xl); letter-spacing: .12em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 
-/* The family's notice keeps its icon beside its text at 320 px, approved
-   2026-12-03 (#2420 decision 2). It belongs in parishkit.css's notice
-   component, tested on Sync's pages: #2643 tracks the move; remove
-   this then. The nowrap is limited to a notice with no action, so a notice
-   that gains a .notice-action (F2) can still wrap it onto its own row. */
-.fam .notice:not(:has(.notice-action)) { flex-wrap: nowrap; }
-.fam .notice-body { flex-basis: 0; }
-
 /* ---- Long pages: About this site, Privacy policy, Terms of use --------- */
 
 /* The header's name lines up with the column's text: the same width and
@@ -138,6 +124,6 @@ html { background: var(--surface-subtle); }
      would print grey on white. */
   :root { color-scheme: light; }
   html, .fam { background: none; }
-  .skip, .site-footer { display: none; }
+  .pk-skip-link, .site-footer { display: none; }
   .fam-card .fam-frame { border: 0; margin-block: 0; }
 }

@@ -79,6 +79,8 @@ def answer(route):
     allowed = {
         "/": HERE / "shell.html",
         "/bare": HERE / "shell_bare.html",
+        # The family components page (components.py), with no shell.
+        "/components": HERE / "components.html",
         "/shell_page.css": HERE / "shell_page.css",
         **{
             f"/parishkit/{name}": STATIC / "parishkit" / name

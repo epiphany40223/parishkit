@@ -7,16 +7,18 @@ Stewardship UI spec's exception to UI-V-001), passes axe's WCAG 2.2 AA rules
 (UI-A-002) in both, never scrolls sideways, and loads only this site's
 family sheets. In dark, an uploaded image gets a light plate. It also works with
 JavaScript off (the exception to UI-R-001), keeps a notice's icon beside its
-text at 320 px, and ends with the one-line site footer, whose links are
-comfortable 44 px targets (UI-V-004). The server-side checks are in
-``tests/stewardship/test_family_shell.py``.
+text at 320 px, has the family's skip link (#2643), and ends with the
+one-line site footer, whose links are comfortable 44 px targets (UI-V-004).
+The server-side checks are in ``tests/stewardship/test_family_shell.py``.
 """
 
 from urllib.parse import urlsplit
 
 import pytest
+from shared_ui.components import notice_layouts, notice_problems
 
 from ..test_stewardship_accent import COLORS
+from .keyboard import tab_to_next
 from .test_components import axe_violations
 from .test_dark_scheme import family_colours, family_colours_of, rgb
 from .waits import visible
@@ -102,18 +104,43 @@ def test_each_page_works_without_javascript(browser_engine, component_origin, pa
         context.close()
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [304, 320])
 @pytest.mark.parametrize(
     "path", ["/denied-code", "/family-ended", "/family-maintenance"]
 )
-def test_a_notice_keeps_its_icon_beside_its_text_at_320(page, component_origin, path):
-    """The approved family rule (#2420): at 320 px the icon does not sit on a
-    line of its own above the text."""
-    open_page(page, component_origin, path, 320)
-    notice = page.locator("main .notice").first
-    icon = notice.locator("svg.icon").bounding_box()
-    text = notice.locator(".notice-body").bounding_box()
-    assert icon["x"] + icon["width"] <= text["x"], (icon, text)
-    assert icon["y"] < text["y"] + text["height"], (icon, text)
+def test_a_notice_keeps_its_icon_beside_its_text_at_320(
+    page, component_origin, path, width, scheme
+):
+    """The approved family rule (#2420), now the family layer's own
+    (#2643): at 320 px, and at 304 px where a classic scrollbar keeps 16 px
+    of it, the icon does not sit on a line of its own above the text, and
+    nothing runs past the notice (shared_ui.components.notice_problems)."""
+    open_page(page, component_origin, path, width, scheme)
+    assert [notice["name"] for notice in notice_layouts(page)], path
+    assert notice_problems(page) == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_skip_link_is_the_familys(page, component_origin, width):
+    """UI-A-005 with the family's .pk-skip-link (#2643): out of view until
+    Tab reaches it first, then in view at the top left, on top and a 44 px
+    target at the comfortable size (UI-V-004); Enter leads to main."""
+    open_page(page, component_origin, "/denied-code", width)
+    skip = page.locator(".pk-skip-link")
+    box = skip.bounding_box()
+    assert box["y"] + box["height"] <= 0, box
+    tab_to_next(page)
+    assert page.evaluate("document.activeElement.classList.contains('pk-skip-link')")
+    box = skip.bounding_box()
+    assert 0 <= box["x"] <= 16 and 0 <= box["y"] <= 16, box
+    assert box["width"] >= 44 and box["height"] >= 44, box
+    assert page.evaluate(
+        "([x, y]) => document.elementFromPoint(x, y).closest('.pk-skip-link') !== null",
+        [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2],
+    )
+    page.keyboard.press("Enter")
+    assert page.evaluate("location.hash") == "#main"
 
 
 def test_a_repeated_sign_in_submit_goes_through_once(page, component_origin):

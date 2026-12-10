@@ -5,6 +5,7 @@ Sync UI spec, "Sync's layer"; UI-R-001, UI-S-001, UI-A-005.
 
 import pytest
 from playwright.sync_api import expect
+from shared_ui.shell import tab
 
 from .conftest import ENGINES, visit
 
@@ -168,13 +169,27 @@ def test_the_scheme_follows_the_device_without_script(
         context.close()
 
 
-def test_skip_link_is_the_first_stop(page, app):
-    """UI-A-005: Tab reaches the skip link first, visibly; it leads to main."""
+@pytest.mark.parametrize("size", [NARROW, WIDE], ids=["320", "1440"])
+def test_skip_link_is_the_first_stop(page, app, size):
+    """UI-A-005: Tab reaches the skip link first, visibly, at the window's
+    top left and on top; it is a 24 px target and a control's height
+    (UI-A-004; the family's .pk-skip-link, #2643); it leads to main."""
+    page.set_viewport_size(size)
     visit(page, app.url("/"))
-    page.keyboard.press("Tab")
+    tab(page)
     skip = page.locator("[data-skip-link]")
     expect(skip).to_be_focused()
     expect(skip).to_be_in_viewport()
+    assert skip.get_attribute("class") == "pk-skip-link"
+    box = skip.bounding_box()
+    assert 0 <= box["x"] <= 16 and 0 <= box["y"] <= 16, box
+    # The family's standard control height, 2.25rem.
+    assert box["width"] >= 24 and box["height"] >= 36, box
+    assert page.evaluate(
+        "([x, y]) => document.elementFromPoint(x, y).closest('[data-skip-link]')"
+        " !== null",
+        [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2],
+    )
     page.keyboard.press("Enter")
     assert page.evaluate("location.hash") == "#main"
 

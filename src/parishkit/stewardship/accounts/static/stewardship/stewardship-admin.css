@@ -33,17 +33,9 @@
    room below it, so an empty live region or critical-problems region adds
    none. Two selectors' weight: the family spaces adjacent notices apart. */
 .page-notices .page-notice { margin: 0 0 var(--s3); }
-/* The icon stays beside the text at 320 px, where the family's flex-wrap
-   leaves it alone on a line once the scrollbar's room is reserved; the
-   action goes under the text on a narrow screen and to its end on a wide
-   one. The approved mockups' proposed family fix (UI conventions, "Family
-   components"), kept to these notices until the family layer takes it. */
-.page-notices .page-notice { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); row-gap: var(--s2); }
-.page-notices .page-notice > .notice-action { grid-column: 2; justify-self: start; margin: 0; }
-@media (min-width: 40rem) {
-  .page-notices .page-notice:has(> .notice-action) { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .page-notices .page-notice > .notice-action { grid-column: 3; justify-self: end; }
-}
+/* The family's notice keeps the icon beside the text and puts the action
+   under it on a narrow screen and at its end on a wide one (parishkit.css,
+   #2643). */
 /* A short notice: its title and its line read as one line, the action at
    its end (the approved mockups). */
 .notice-slim { align-items: center; padding-block: var(--s2); }
@@ -64,7 +56,7 @@
 .page-notices .notice-body .btn { white-space: normal; max-width: 100%; text-align: start; }
 /* An action keeps to one line beside the text or on its own line below it;
    only one longer than the notice ("Review held message types and delivery
-   controls" at 320 px) wraps, where the family's nowrap would overflow. */
+   controls" at 320 px) wraps, rather than overflow. */
 .page-notices .notice-action { display: inline-flex; align-items: center; min-height: 1.5rem; white-space: normal; }
 /* An unbreakable run in a notice's text (the Testing mode notice's redirect
    address) wraps inside the page column at 320 px and 200% text instead of

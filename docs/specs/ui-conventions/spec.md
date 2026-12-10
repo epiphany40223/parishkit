@@ -572,7 +572,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Segmented choice | `.segmented` | Native radios; one selected; for two to four short options |
 | Tabs | `.tabs` | ARIA tabs with arrow keys, for panels of one form or one view; the current tab in the URL; an unavailable tab greyed out, with its reason |
 | Section navigation | `.tabs` on a `<nav>` | Links styled as tabs, for sections that each have their own address (and, where they edit, their own Save); the `<nav>` named for what it navigates (for example aria-label "Settings sections"); the current one marked `aria-current="page"`; one line that scrolls sideways on a narrow screen, keeping the current link in view |
-| Notices | `.notice-info`, `-success`, `-warning`, `-danger` | An icon, a title, a body and at most one action; a full border; the action wraps below the text on narrow screens; at 320 px the icon stays beside its text (approved 2026-12-03, [#2420](https://github.com/epiphany40223/parishkit/issues/2420); ships as its own change to the family stylesheet, tested on Sync's pages too) |
+| Notices | `.notice-info`, `-success`, `-warning`, `-danger` | An icon, a title, a body and at most one action; a full border; the icon in a column of its own beside the text at every width, 320 px included (approved 2026-12-03, [#2420](https://github.com/epiphany40223/parishkit/issues/2420); [#2643](https://github.com/epiphany40223/parishkit/issues/2643)); below 40rem the action goes under the text, lined up with it, and wraps only where it is longer than the line; from 40rem it stands at the notice's end, beside the text, taking at most half the notice, so in a narrow panel or dialog the text keeps a readable width. A notice without an icon gives its text the whole line. A product's sheet spaces a notice but never redraws this layout |
 | Badges | `.badge-*` | A status word with an icon ([UI-R-022](#buttons-and-status)) |
 | Panels and facts | `.panel`, `.facts` | A header, a body and an optional footer; facts as a definition list |
 | Tables | `.table-wrap`, `.table`, `.sort`, `.table-footer` | Sortable headings with `aria-sort`, a pager, and the empty, filtered-empty and loading states ([UI-R-030](#tables) to [UI-R-032](#tables)) |
@@ -581,7 +581,8 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Working | `.spinner`, `.skeleton`, `.progress` | One spinner with words; still skeleton rows; a progress bar whose value is set by script, never by a `style` attribute |
 | Error summary | `.error-summary` | Focused when shown; links each error to its field |
 | JavaScript panel | `.js-required`, `.no-js-panel` | [UI-R-001](#pages-and-navigation) |
-| Shell | `.shell`, `.sidebar`, `.topbar`, `.pk-skip-link` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`, and the opt-in `nav-groups.css` and `nav-groups.js`; see [the shell](#the-shell), [UI-R-007](#pages-and-navigation) and [UI-R-008](#pages-and-navigation) |
+| Skip link | `.pk-skip-link` | A page's first Tab stop, shown only while focused, leading to its main content ([UI-A-005](#accessibility)); at least a control's height, so 44 px at the comfortable size ([UI-V-004](#density)); every family page uses it, with or without the shell ([#2643](https://github.com/epiphany40223/parishkit/issues/2643)) |
+| Shell | `.shell`, `.sidebar`, `.topbar` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`, and the opt-in `nav-groups.css` and `nav-groups.js`; see [the shell](#the-shell), [UI-R-007](#pages-and-navigation) and [UI-R-008](#pages-and-navigation) |
 | Toggletip | `.tip-line`, `.tip-toggle`, `.tip-note` | Optional `toggletip.css` and `toggletip.js`; see below and [UI-R-005](#pages-and-navigation) |
 | Help panel | `.help-panel`, `-top`, `-body`, `-state`, `-topic`, `-foot` | Optional `help.css` and `help.js`; see below and [UI-R-006](#help-topics) |
 
@@ -879,8 +880,11 @@ too.
   parsed and before the page below it is, so the menu does not jump after
   the page shows. It does not need `shell.js`.
 
-**The skip link** is the first Tab stop, shown only while focused
-([UI-A-005](#accessibility)), and leads to the page's `main`. **Printing**
+**The skip link** is the family's `.pk-skip-link` (see
+[Family components](#family-components)): the first Tab stop, shown only
+while focused ([UI-A-005](#accessibility)), leading to the page's `main`.
+`parishkit.css` draws it, so a page without the shell has the same one.
+**Printing**
 shows the page column alone, with no scrim even if the drawer was left
 open.
 

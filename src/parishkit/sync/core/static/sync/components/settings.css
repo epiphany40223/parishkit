@@ -56,8 +56,6 @@
 .settings .error-summary li.is-cleared { visibility: hidden; }
 
 @media (width < 40rem) {
-  /* A notice's action drops under its text instead of squeezing it. */
-  .settings .notice { flex-wrap: wrap; }
-  .settings .notice-action { margin-inline-start: calc(1rem + var(--s3)); white-space: normal; }
+  /* A notice's action goes under its text in the family layer (#2643). */
   .settings-inline .btn { min-width: 0; }
 }

@@ -172,8 +172,10 @@ def test_the_drawer_holds_focus_and_gives_it_back(page, component_origin):
 @ENGINES
 @pytest.mark.parametrize("width", [1366, 320])
 def test_the_shared_skip_link_comes_first(page, component_origin, width):
-    """UI-A-005 with the shared shell's .pk-skip-link (#2627): out of view
-    until Tab reaches it first, then in view, and Enter leads to main."""
+    """UI-A-005 with the family's .pk-skip-link (#2627, #2643): out of view
+    until Tab reaches it first, then in view at the top left, on top, a
+    24 px target and a control's height (UI-A-004), and Enter leads to
+    main."""
     open_page(page, component_origin, width=width)
     skip = page.locator("[data-skip-link]")
     assert skip.get_attribute("class") == "pk-skip-link"
@@ -182,7 +184,14 @@ def test_the_shared_skip_link_comes_first(page, component_origin, width):
     tab_to_next(page)
     eventually(page, "document.activeElement.hasAttribute('data-skip-link')", True)
     box = skip.bounding_box()
-    assert box["y"] >= 0 and box["x"] >= 0, box
+    assert 0 <= box["x"] <= 16 and 0 <= box["y"] <= 16, box
+    # The family's standard control height, 2.25rem.
+    assert box["width"] >= 24 and box["height"] >= 36, box
+    assert page.evaluate(
+        "([x, y]) => document.elementFromPoint(x, y).closest('[data-skip-link]')"
+        " !== null",
+        [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2],
+    )
     page.keyboard.press("Enter")
     eventually(page, "location.hash", "#main")
 

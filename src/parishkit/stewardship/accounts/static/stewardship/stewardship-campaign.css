@@ -20,8 +20,6 @@
 
 .campaign-page > * + * { margin-top: var(--s4); }
 .campaign-page > p { margin-bottom: 0; }
-/* A notice's icon stays beside its text at 320 px (Family components). */
-.campaign-page .notice { flex-wrap: nowrap; }
 .campaign-try .btn { margin-inline-end: var(--s2); }
 .campaign-try .help { display: inline; }
 
