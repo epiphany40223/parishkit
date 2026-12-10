@@ -34,7 +34,8 @@ them.
 
 ## Do the review work {#review}
 
-Decide what Families sent, daily or weekly. You can
+Decide what Families sent, daily or weekly. Start with
+[Review work overview](help:review-work). You can
 [review one at a time](page:review_wizard), or work through each list:
 
 - [Census changes](page:census_changes): changes to a Family's details.

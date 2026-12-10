@@ -47,6 +47,8 @@ from parishkit.stewardship.web.tables import Sorting, fold, name_order
 from .limitations import ANSWERS, STAGES, LimitationsQuery
 
 STAGE_CHOICES = frozenset({*(stage.value for stage in STAGES), EVERY_STAGE})
+# A Cannot contribute row's link to Pledges, where it is decided.
+OPEN_IN_PLEDGES = "Open in Pledges"
 # The menu's and My review work's read of the stream (#2101;
 # ``admin_context.OPEN_COUNTS`` embeds it): the page's own selection with
 # its default filters (``stewardship_limitations_report_v2``, every
@@ -286,8 +288,8 @@ def worklist_rows(rows):
                 # no box and no icons, only a link there (R39 finding 11).
                 "elsewhere": (
                     {
-                        "label": "Open in Pledges",
-                        "aria_label": f"Open in Pledges: {answer_name(row)}",
+                        "label": OPEN_IN_PLEDGES,
+                        "aria_label": f"{OPEN_IN_PLEDGES}: {answer_name(row)}",
                         "url": row["pledges_url"],
                     }
                     if row["kind"] == "cannot_give"
