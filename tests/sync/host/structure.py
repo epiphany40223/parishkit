@@ -194,7 +194,8 @@ ALLOWED = {
             ".fs_open_dir "
             ".fs_open_read_at .fs_rmdir_at .fs_stat_at .fs_statvfs .fs_unlink_at "
             ".fs_create_at .fs_pread .fs_tmpfile_at "
-            "contextlib.suppress import:contextlib import:stat stat.S_ISREG"
+            "contextlib.suppress import:contextlib import:stat stat.S_ISDIR "
+            "stat.S_ISREG pathlib.PurePosixPath"
         )
     ),
     # The real filesystem adapter: the only module that writes, renames,
