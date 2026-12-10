@@ -693,8 +693,7 @@ def test_a_terminal_whose_output_is_stopped_refuses_the_question_at_its_limit(
 # Nobody reads the terminal until the tool has asked (it makes MARKER
 # then), so it fills. The kernel moves what it holds on toward its
 # reader for a while, freeing room, so it is filled again a tenth of a
-# second apart until a round takes nothing: then it holds no room at
-# all, and a part taken is tier L's to prove. Both bounds guard a stuck
+# second apart until a round takes nothing. Both bounds guard a stuck
 # harness only (#2225), and passing one fails the node, saying so.
 TOOL_ASKS_WITH_ITS_TERMINAL_FULL = """
 fd = host.terminal_input("filling the terminal")
@@ -733,15 +732,34 @@ say(**found)
 
 
 def test_a_terminal_that_is_full_refuses_the_question_at_its_limit(terminal, tmp_path):
+    """A terminal filled until it takes nothing either stays full for the
+    whole limit, and the question is refused with nothing of it shown, or
+    frees room within it and shows the question whole, which then ends
+    unanswered. Both are real: even settled, the kernel's flush_to_ldisc
+    work can move what the terminal holds on toward its reader, freeing
+    room, at any moment (seen on CI, #2225). Either way the question is
+    shown once and whole or not at all: a part, a second try, or the
+    question after a part fails the node. The newline after a question
+    left unanswered is best effort, so it may be missing if the
+    terminal is full again by then. A part written (CutShort)
+    cannot be made on a real terminal, whose room frees in chunks, so
+    tier L proves it."""
     marker = tmp_path / "asked"
     setting = f"MARKER = {str(marker)!r}\n"
     tool = terminal(ASK + setting + TOOL_ASKS_WITH_ITS_TERMINAL_FULL + END)
     appears(marker)
-    assert tool.result() == {"refused": "NoTerminal", "said": NO_OUTPUT}
+    found = tool.result()
     assert tool.finish() == 0
-    # Nothing of the question, not a part, nor a newline after it.
+    # What the terminal showed after the filler and before the result.
     filler, _, _ = tool.shown.partition(b"RESULT ")
-    assert filler and not filler.strip(b"x"), filler[-16:]
+    tail = filler.lstrip(b"x")
+    assert len(tail) < len(filler), filler[-16:]
+    if found["refused"] == "NoTerminal":
+        assert found["said"] == NO_OUTPUT
+        assert tail == b"", tail
+    else:
+        unanswered(found, "2.0")
+        assert tail in (b"go on? \r\n", b"go on? "), tail
 
 
 # The real write, marked: at the question's first EAGAIN the tool makes
