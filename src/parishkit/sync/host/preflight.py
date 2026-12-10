@@ -8,10 +8,10 @@ and refuses (``Refused``) in its own words, saying nothing was changed
 ``supervise.Result`` (the run's ``plain_run``), so all of it is tested
 against the fake host's getent and systemctl.
 
-- **The system** (``supported``, B-17): Ubuntu 24.04 on x86_64 or
-  aarch64, the only one the installer is built and tested for. It is
-  checked before the install log is opened, so an unsupported host gets
-  no log directory.
+- **The system** (``supported``, B-17): Ubuntu 24.04 on x86_64, the
+  only one the installer is built and tested for (aarch64 too once an
+  arm64 image ships, #2958). It is checked before the install log is
+  opened, so an unsupported host gets no log directory.
 - **Its own directories** (``trusted_paths``, B-18): each directory the
   installer keeps Sync's files in must be reached from ``/`` through
   directories only root can change, as far as it exists. This comes
@@ -58,9 +58,12 @@ from .output import reason, shown
 from .supervise import OUTPUT_LIMIT, Call, Result, program_answer
 
 # The one system the installer supports (B-17): os-release's ID and
-# VERSION_ID, and the kernel's names for its machine.
+# VERSION_ID, and the kernel's names for its machine. Not aarch64 until an
+# arm64 image ships (#2958): the release workflow builds Sync's image for
+# amd64 alone, so on arm64 the run would change the host, then find no
+# image it can run.
 SYSTEM = ("ubuntu", "24.04")
-MACHINES = ("x86_64", "aarch64")
+MACHINES = ("x86_64",)
 # The most of an os-release file that is read: Ubuntu's is under 1 KiB.
 OS_RELEASE_LIMIT = 64 * 1024
 

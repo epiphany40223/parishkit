@@ -9,7 +9,8 @@ counted tokens, a process and a user ID, its machine, the kernel's
 tables of TCP sockets and of the swap in use, and its programs.
 Fake programs arrive with the flows that first run them (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
-``fakegetent`` and ``fakesystemctl``, with the installer); a call of a
+``fakegetent`` and ``fakesystemctl``, with the installer; apt-get and
+dpkg-query, ``fakeapt``, with its packages); a call of a
 program with no fake fails the test, so the fakes are the only programs
 a tier L test reaches. ``run`` checks each call as the real host does
 (``oneoff.check``) before answering it. A test checks that it has every
@@ -26,6 +27,7 @@ from parishkit.sync.host import oneoff, paths
 from parishkit.sync.host.durable import Durable
 from parishkit.sync.host.supervise import PROMPT_LIMIT, question
 
+from .fakeapt import FakeApt
 from .fakefs import Clock, FakeFilesystem, Tokens
 from .fakegetent import FakeGetent
 from .fakepodman import Container, FakePodman
@@ -81,6 +83,7 @@ HARNESS_ONLY = frozenset(
         *("locks", "uid", "wall"),
         *("process", "podman", "programs", "calls"),
         *("architecture", "getent", "systemctl", "listeners", "tables", "swap"),
+        "apt",
         *("mount", "space"),
         *("answers", "asked"),
     }
@@ -105,14 +108,16 @@ class FakeHost(FakeFilesystem):
     order: a line, None (the end of input) or what the real host
     raises; ``asked`` lists each question, its text and its limit.
     ``programs`` maps each program's path to its fake (``podman``,
-    ``getent`` and ``systemctl``), and ``calls`` lists every call ``run``
+    ``getent``, ``systemctl``, and ``apt`` for apt-get and dpkg-query,
+    every package Sync needs installed), and ``calls`` lists every call ``run``
     was given. A reboot (``reboots``) gives new FakeHosts with the same
     user ID and the wall clock's reading, as a real host's wall clock does
     not go back across a reboot; the monotonic clock, the tokens and the
     programs start again (accounts are not modelled across one: no flow
     makes any yet). Podman's containers, images and volumes are kept, as a
     real host keeps them in ``/var/lib/containers``: an image pulled stays
-    pulled, and a container stays, even one whose ``--rm`` never ran (its
+    pulled, and dpkg's packages stay installed; a container stays, even
+    one whose ``--rm`` never ran (its
     client was killed), but none runs, as Podman marks each Exited at
     boot. So a flow that must refuse a leftover one-off after a crash
     still finds it.
@@ -134,22 +139,27 @@ class FakeHost(FakeFilesystem):
         self.podman = FakePodman()
         self.getent = FakeGetent()
         self.systemctl = FakeSystemctl()
+        self.apt = FakeApt()
         self.programs = {
             str(paths.PODMAN): self.podman,
             str(paths.GETENT): self.getent,
             str(paths.SYSTEMCTL): self.systemctl,
+            str(paths.APT_GET): self.apt,
+            str(paths.DPKG_QUERY): self.apt,
         }
         self.calls = []
 
     def _booted(self):
         """A reboot's fresh fake host: the same user ID, the wall clock
         going on from where it was, and Podman's images and containers,
-        each a copy, none running; the machine is the same one."""
+        each a copy, none running, and dpkg's packages; the machine is
+        the same one."""
         rebooted = type(self)(uid=self.uid)
         rebooted.architecture = self.architecture
         rebooted.wall = Clock(self.wall.now, self.wall.step)
         rebooted.podman.images = set(self.podman.images)
         rebooted.podman.volumes = set(self.podman.volumes)
+        rebooted.apt.installed = dict(self.apt.installed)
         rebooted.podman.containers = {
             name: Container(container.image, running=False)
             for name, container in self.podman.containers.items()

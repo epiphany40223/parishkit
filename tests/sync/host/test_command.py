@@ -996,6 +996,8 @@ AT_IMAGE = HELD_RUN.index(IMAGE)
     [
         (("/bin/sh", "-c", "id"), "/bin/sh is not /usr/bin/podman"),
         (("/usr/local/bin/podman", "ps"), "is not /usr/bin/podman"),
+        # The installer's apt-get is never a host command's (B-4).
+        (("/usr/bin/apt-get", "update"), "/usr/bin/apt-get is not /usr/bin/podman."),
         (("/usr/bin/podman", "run", "--rm", IMAGE), NOT_HELD),
         # A bind of the host's root, with no other widening: refused for
         # its shape, not for --privileged (which oneoff.check refuses).

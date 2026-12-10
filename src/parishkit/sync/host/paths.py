@@ -80,6 +80,10 @@ ACCOUNT_ID = 10001
 # and groups, and systemd's jobs.
 GETENT = PurePosixPath("/usr/bin/getent")
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+# What installs the packages Sync needs, and what says which are
+# installed (``packages``, task 7.2b).
+APT_GET = PurePosixPath("/usr/bin/apt-get")
+DPKG_QUERY = PurePosixPath("/usr/bin/dpkg-query")
 # The ranges of subordinate IDs each account may map into a user
 # namespace (subuid(5), subgid(5)): none may contain Sync's.
 SUBUID = PurePosixPath("/etc/subuid")
@@ -147,7 +151,7 @@ IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 # removes by exactly those names (R-DUR-26), so a file written atomically
 # but missing here would leave its leftovers for ever. A structural test
 # holds every such write to a name in this table; each later task that
-# writes another file atomically adds it here (cosign, 7.2; the units
+# writes another file atomically adds it here (cosign, 7.2d; the units
 # and other host files, 7.3; ``snapshot.for``, the swap marker and
 # ``verified_by``, 7.4; the rollback copy's ``.for``, 7.6, at a fixed
 # name, since this table holds fixed names only).

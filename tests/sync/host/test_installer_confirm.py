@@ -34,6 +34,7 @@ from .test_installer_state import (
     JOBS,
     REHEARSAL,
     ROLLBACK_ARG,
+    acquired,
     change,
     host_with,
     passes,
@@ -44,8 +45,10 @@ from .test_supervise import START, Fake
 
 NOT_CONFIRMED = "Not confirmed (only y or yes confirms). Nothing was changed."
 HOST_CHANGES = (
-    "This changes the host: it installs Podman and cosign if they are "
-    "missing, adds a 1 GiB swapfile if no swap is in use, turns multipathd "
+    "This changes the host: it installs with apt whichever of podman, "
+    "netavark, aardvark-dns, ca-certificates and curl are missing, and "
+    "cosign if it is missing, adds a 1 GiB swapfile if no swap is in use, "
+    "turns multipathd "
     "off (its service and socket), adds the account parishkit-sync (uid and "
     "gid 10001) if it is missing, and runs the portal."
 )
@@ -133,7 +136,7 @@ def test_an_interrupt_at_the_confirmation_ends_the_run_as_any_interrupt():
 def test_yes_asks_nothing_logs_that_and_still_says_the_summary():
     host = host_with()
     host.answers = []
-    out = refused(host, "--yes", summary=True)
+    out = acquired(host, "--yes", summary=True)
     summary = f"Ready to install Sync sync-v1.2.3 again, {AT}.\n{HOST_CHANGES}\n"
     assert out == f"{summary}{tool.NOT_YET}\n"
     assert host.asked == []
@@ -219,7 +222,7 @@ def test_each_kind_of_run_is_said_then_asked_naming_its_release_and_name(name):
     host.answers = [*host.answers[: installed is None], "yes"]
     if installed is None:
         host.answers[0] = "sync.example.org"
-    out = refused(host, *arguments, summary=True)
+    out = acquired(host, *arguments, summary=True)
     summary = f"Ready to {kind}, {AT}.\n{HOST_CHANGES}\n"
     if arguments:
         # The rollback's banner, the bash's, and no test-mode one (R-OTH-21).
@@ -264,7 +267,7 @@ def test_a_name_that_does_not_resolve_refuses_before_the_confirmation():
 def test_a_host_that_moves_the_portal_names_both_names():
     host = host_with()
     host.answers = ["yes"]
-    out = refused(host, "--host", "portal.example.net", summary=True)
+    out = acquired(host, "--host", "portal.example.net", summary=True)
     moving = "moving the portal from sync.example.org to portal.example.net"
     assert out.startswith(f"Ready to install Sync sync-v1.2.3 again, {moving}.\n")
     assert asked_once(host, "install Sync sync-v1.2.3 again", moving)

@@ -32,8 +32,9 @@ Holder mode (``hold``): a tool started with ``locks.HOLD`` arguments is
 a lock holder for one call (5.5). Anyone who may run the tool may give
 it such arguments, as root, so before it starts anything it proves, with
 ``held_call``, that it holds the locks its tool's spawn gives a holder
-(``locks.check_inherited``), that its program is one the tool runs, and
-that the call is exactly one its flow holds (the tool's ``holds``);
+(``locks.check_inherited``), that its program is one the tool's holder
+mode names (each tool's own ``PROGRAMS``), and that the call is exactly
+one its flow holds (the tool's ``holds``);
 anything else is refused on standard error, as a usage mistake, with
 nothing run.
 """
@@ -224,7 +225,7 @@ def hold(whose, check, arguments, syscalls, store, environment, stream, errors=N
     return locks.Holder(syscalls, report, environment).run(call)
 
 
-def held_call(arguments, syscalls, store, inherited, holds):
+def held_call(arguments, syscalls, store, inherited, holds, programs):
     """The call a holder mode's ``arguments`` name, once it is proved one
     its tool's flow holds; raise ``locks.NotHeld``, or ``ValueError``,
     naming the first check that fails.
@@ -233,16 +234,21 @@ def held_call(arguments, syscalls, store, inherited, holds):
     ``locks.check_inherited`` reads it: the defence, since ``sudo``
     passes no descriptor on, so a caller who may run only the tool cannot
     start a holder mode that passes); the arguments, a holder's; the
-    program, ``paths.PODMAN``; and the call, exactly one the flow holds
+    program, exactly one of ``programs`` (the absolute paths the tool's
+    flow holds calls of: the host command's Podman alone, the
+    installer's apt-get too); and the call, exactly one the flow holds
     (``holds(argv, store)``, the tool's own). The last two are defence in
     depth: even if the first were passed, a holder mode runs nothing but
     what its tool itself runs.
     """
     locks.check_inherited(syscalls, store, inherited)
     call = locks.holder_call(arguments)
-    if call.argv[0] != str(paths.PODMAN):
-        raise ValueError(f"{output.shown(call.argv[0])} is not {paths.PODMAN}")
+    if call.argv[0] not in [str(program) for program in programs]:
+        named = " or ".join(str(program) for program in programs)
+        raise ValueError(f"{output.shown(call.argv[0])} is not {named}")
     if not holds(call.argv, store):
-        podman = " ".join(call.argv[1:])
-        raise ValueError(f"podman {output.shown(podman)} is not a call the flow holds")
+        # The program by its name alone: its path was just proved.
+        name = (paths.ROOT / call.argv[0]).name
+        rest = " ".join(call.argv[1:])
+        raise ValueError(f"{name} {output.shown(rest)} is not a call the flow holds")
     return call

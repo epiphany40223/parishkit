@@ -72,8 +72,9 @@ class Tool:
 # Each tool's pull request adds it here (the end-to-end test in 8.1). The
 # host command is built into Sync's image (deploy/sync/Dockerfile) and
 # installed from it; the installer is a release asset (9.1). The
-# installer needs ``ssl`` for its HTTPS client (7.2), so a host without it
-# is refused before the installer starts, from its first build (B-27).
+# installer needs ``ssl`` for the HTTPS client planned for 7.2 (7.2c
+# downloads with curl instead, and decides whether ``ssl`` stays), so a
+# host without it is refused before the installer starts (B-27).
 TOOLS: dict[str, Tool] = {
     "parishkit-sync": Tool(
         "parishkit-sync",
@@ -87,7 +88,8 @@ TOOLS: dict[str, Tool] = {
         "parishkit-sync-install",
         (
             *("backup", "durable", "flow", "host", "installer", "locks", "oneoff"),
-            *("output", "paths", "preflight", "state", "supervise", "syscalls"),
+            *("output", "packages", "paths", "preflight", "state", "supervise"),
+            "syscalls",
         ),
         "installer",
         needs=("ssl",),

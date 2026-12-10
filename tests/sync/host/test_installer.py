@@ -32,6 +32,7 @@ from parishkit.sync.host import (
     durable,
     locks,
     oneoff,
+    packages,
     paths,
     state,
     supervise,
@@ -752,7 +753,7 @@ def test_a_zipapp_reached_other_than_through_roots_own_directories_is_refused(
 # The run: the locks, then (for now) its end.
 
 
-def test_a_run_takes_both_locks_and_ends_with_nothing_changed(host):
+def test_a_run_takes_both_locks_and_ends_with_nothing_of_the_portals_changed(host):
     supervisor = Supervisor(Fake(), None)
     status, out, errors = installer_run(host, "--yes", supervisor=supervisor)
     assert (status, errors) == (1, "")
@@ -781,6 +782,8 @@ def test_a_run_takes_both_locks_and_ends_with_nothing_changed(host):
         ((getent, "ahosts", "sync.example.org"), ()),
         # systemd's jobs once more, after the confirmation.
         ((str(paths.SYSTEMCTL), "list-jobs", "--no-legend", "--no-pager"), ()),
+        # Acquisition's look at dpkg's packages (7.2b): all installed.
+        ((str(paths.DPKG_QUERY), *packages.SHOW, *packages.PACKAGES), ()),
     ]
 
 

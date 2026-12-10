@@ -1,13 +1,16 @@
 """The installer's sweep of interrupted writes' leftovers, its first
-change, the interim end, and the "something was changed" harness (tier
-L, task 7.1e2b).
+change, the interim end, and the tests of the "something was changed"
+harness (tier L, task 7.1e2b).
 
-``changed`` is ``refused``'s converse, for every ending after the
-sweep's first removal, here and in later tasks: it fails unless the run
-removed exactly the leftovers it is given, through ``durable``'s checked
-removal, and nothing else, never said "nothing was changed", and named
-each removal (R-DUR-26, R-REF-12, Q11). Its own tests give it endings
-that are not that.
+``acquired`` (``test_installer_state``; 7.1e2b's ``changed``, widened in
+7.2b) is ``refused``'s converse, for every ending after the sweep's
+first removal or acquisition's start, here and in later tasks: it fails
+unless the run removed exactly the leftovers it is given, through
+``durable``'s checked removal, and installed exactly the packages it is
+given, with apt held, and nothing else, never said "nothing was
+changed" but always that nothing of the portal's was, and named each
+removal (R-DUR-26, R-REF-12, 7.2-Q11). Its own tests give it endings that
+are not that.
 
 The sweep (B-24): every directory of ``paths``' table listed first, so a
 listing that fails refuses with nothing removed; anything at a
@@ -23,10 +26,11 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, oneoff, paths, state
+from parishkit.sync.host import durable, packages, paths, state
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host.supervise import (
     BadAnswer,
+    Call,
     Interrupted,
     NoTerminal,
     Supervisor,
@@ -34,76 +38,19 @@ from parishkit.sync.host.supervise import (
     Unfinished,
 )
 
-from .test_installer import free, installer_run, log_of
+from .test_installer import installer_run, log_of
 from .test_installer_state import (
-    ALLOWED,
-    HELD_NOTE,
-    LOG_AND_LOCKS,
-    LOOKING,
+    SHOW,
+    acquired,
     changes,
     host_with,
     refused,
-    tree,
     unsummarised,
 )
 from .test_state import failing
 from .test_supervise import Fake
 
 SBIN = paths.HOST_COMMAND.parent
-
-
-def without(shape, parts):
-    """``tree``'s ``shape`` of a directory less the file its path's
-    ``parts`` (below that directory) name."""
-    *head, inside = shape
-    if len(parts) == 1:
-        return (*head, tuple(entry for entry in inside if entry[0] != parts[0]))
-    return (
-        *head,
-        tuple((n, without(c, parts[1:]) if n == parts[0] else c) for n, c in inside),
-    )
-
-
-def changed(host, *arguments, removed, held=None, supervisor=None, status=1):
-    """Run the installer on ``host``, which must end failing after its
-    sweep removed exactly ``removed``, in that order (the converse of
-    ``refused``, R-REF-12); return what it said, without the
-    confirmation's summary.
-
-    Status ``status`` (1, or 128 plus a signal's number), and never
-    "nothing was changed"; no program but the
-    allowed lookups, unheld; no filesystem primitive but those that only
-    look, the log's and the locks', and ``fs_unlink`` of exactly
-    ``removed``, each right after its own ``lstat``; every other file as
-    it was; each removal named in the log, and the first ``tool.NAMED``
-    said; every line said logged; the locks let go and nothing left
-    open; the ways out named exactly when Sync is held (R-REF-13).
-    """
-    held = state.held(host.durable()) if held is None else held
-    before, operations, calls = tree(host), len(host.operations), len(host.calls)
-    ended, out, errors = installer_run(host, *arguments, supervisor=supervisor)
-    assert (ended, errors) == (status, "")
-    assert "nothing was changed" not in out.lower(), out
-    for call in host.calls[calls:]:
-        assert not call.locks and tuple(oneoff.program(call)) in ALLOWED, call.argv
-    done = host.operations[operations:]
-    used = {operation[0] for operation in done}
-    assert used <= LOOKING | LOG_AND_LOCKS | {"fs_unlink"}, sorted(used)
-    unlinked = [(i, op[1]) for i, op in enumerate(done) if op[0] == "fs_unlink"]
-    assert [path for _, path in unlinked] == list(removed)
-    assert all(done[i - 1] == ("fs_lstat", path) for i, path in unlinked)
-    expected = before
-    for path in removed:
-        expected = without(expected, PurePosixPath(path).parts[1:])
-    assert tree(host) == expected
-    lines = {line.partition(" ")[2] for line in log_of(host).splitlines()}
-    assert {line for line in out.splitlines() if line.strip()} <= lines
-    for path in removed:
-        assert f"Removed {path}, the leftover of an interrupted write." in lines
-    assert all(str(path) in out for path in removed[: tool.NAMED])
-    assert (HELD_NOTE in out) == held, out
-    assert free(host) and not host._handles
-    return unsummarised(out)
 
 
 def leftover(directory, name, number=1):
@@ -135,6 +82,10 @@ def gone(run, *paths_):
         run.record(f"Removed {path}, the leftover of an interrupted write.")
 
 
+# apt-get's update and install of curl, and dpkg-query's look.
+UPDATE = packages.apt_call("update", packages.APT_LOCK_WAIT)
+CURL = packages.apt_call("install", packages.APT_LOCK_WAIT, ("curl",))
+LOOK = Call("x", SHOW, 60.0, 10.0)
 CASES = {
     "removes and says nothing was changed": lambda run, left: (
         gone(run, *left),
@@ -171,8 +122,38 @@ CASES = {
         tool.Refusal(f"Removed {left[0]}, {left[1]}."),
     ),
     "names none": lambda run, left: (gone(run, *left), tool.Refusal("Stopped.")),
-    "removes them": lambda run, left: (
+    "says nothing of the portal": lambda run, left: (
         gone(run, *left),
+        tool.Refusal(""),
+    ),
+    "names a rehearsal as a release": lambda run, left: (
+        gone(run, *left),
+        tool.Refusal(f"Removed {left[0]}, {left[1]}. Run rehearsal's installer."),
+    ),
+    "says a command that downloads": lambda run, left: (
+        gone(run, *left),
+        tool.Refusal(f"Removed {left[0]}, {left[1]}. curl -O https://x.org/i.pyz"),
+    ),
+    "rewrites the log's earlier lines": lambda run, left: (
+        gone(run, *left),
+        run.host.plant(paths.INSTALL_LOG, b"rewritten\n", mode=0o600),
+        tool.Refusal(f"Removed {left[0]}, {left[1]}."),
+    ),
+    "runs apt unheld": lambda run, left: (
+        *(gone(run, *left), run.plain_run(UPDATE)),
+        tool.Refusal(""),
+    ),
+    "runs dpkg-query held": lambda run, left: (
+        *(gone(run, *left), run.held_run(LOOK)),
+        tool.Refusal(""),
+    ),
+    "installs a package not given": lambda run, left: (
+        *(gone(run, *left), run.held_run(CURL)),
+        tool.Refusal(""),
+    ),
+    "removes them and installs curl": lambda run, left: (
+        gone(run, *left),
+        *(run.plain_run(LOOK), run.held_run(UPDATE), run.held_run(CURL)),
         tool.Refusal(f"Removed {left[0]}, {left[1]}."),
     ),
 }
@@ -183,20 +164,27 @@ def test_the_harness_passes_only_a_run_that_removed_exactly_what_it_said(
     monkeypatch, case
 ):
     host, left = with_leftovers(held="held" in case)
+    host.apt.installed["curl"] = "config-files"
     expected = left[:1] if case == "removes one it is not given" else left
+    log = host.durable().open_log(paths.INSTALL_LOG)
+    log("An earlier run's line.\n")
+    log.close()
 
     def go(self, options, version):
         """Take the locks, do the case's removals, then end."""
         self.held = self.locks.for_installer()
         raise CASES[case](self, left)[-1]
 
+    # Every case but one says the portal's words, as the note would.
+    words = "" if "portal" in case else tool.PORTAL
     monkeypatch.setattr(tool.Installer, "go", go)
-    monkeypatch.setattr(tool.Installer, "note", lambda self, ending: "")
-    if case == "removes them":
-        assert changed(host, removed=left) == f"Removed {left[0]}, {left[1]}.\n"
+    monkeypatch.setattr(tool.Installer, "note", lambda self, ending: words)
+    if case == "removes them and installs curl":
+        out = acquired(host, removed=left, installed=("curl",))
+        assert out == f"Removed {left[0]}, {left[1]}. {tool.PORTAL}\n"
         return
     with pytest.raises(AssertionError):
-        changed(host, removed=expected)
+        acquired(host, removed=expected)
 
 
 # The sweep and the interim end.
@@ -212,30 +200,32 @@ def removals(left):
 
 def ended(left):
     """The interim end after the sweep removed ``left``."""
-    return f"{tool.ENDS_HERE} It removed {removals(left)}; nothing else was changed.\n"
+    return f"{tool.NOT_YET} Before this, the installer removed {removals(left)}.\n"
 
 
 @pytest.mark.parametrize("arguments", [(), ("--yes",)])
 def test_leftovers_in_every_directory_are_removed_and_named(arguments):
     host, left = with_leftovers()
-    assert changed(host, *arguments, removed=left) == ended(left)
+    assert acquired(host, *arguments, removed=left) == ended(left)
     assert host.names(SBIN) == [] and host.names(paths.STATE_DIR) == ["state.json"]
 
 
-def test_with_none_the_run_ends_as_before_nothing_changed():
+def test_with_none_the_run_ends_saying_nothing_of_the_portals_was_changed():
+    # 7.2-Q11: acquisition has begun, which may change the host.
     host = host_with()
     host.answers = ["yes"]
-    assert refused(host) == f"{tool.NOT_YET}\n"
+    assert acquired(host) == f"{tool.NOT_YET}\n"
     assert tool.NOT_YET == (
         "This installer ends here: the change itself is not written yet "
-        "(#2225). Nothing was changed."
+        "(#2225). Nothing of the portal's was changed (its units, files, "
+        "state and data are as they were)."
     )
 
 
 @pytest.mark.parametrize("count", [19, 20, 21, 30])
 def test_a_message_names_twenty_removals_at_most_and_the_log_each(count):
     host, left = with_leftovers(count - 1)
-    out = changed(host, removed=left)
+    out = acquired(host, removed=left)
     assert out == ended(left)
     assert (f"and {count - 20} more" in out) == (count > 20)
     assert str(left[min(count, 20) - 1]) in out
@@ -303,7 +293,7 @@ def test_a_leftover_gone_by_its_removal_is_said_and_passed_over(monkeypatch, how
     gone = f"{left[0]} was gone already: nothing to remove.\n"
     if how == "unlink":
         failing(host, "fs_unlink", left[0], FileNotFoundError(errno.ENOENT, "gone"))
-        assert changed(host, removed=left[1:]) == gone + ended(left[1:])
+        assert acquired(host, removed=left[1:]) == gone + ended(left[1:])
         return
     swap(monkeypatch, host, left[:1], make=False)
     status, out, _ = installer_run(host)
@@ -318,7 +308,7 @@ def test_what_is_no_regular_file_is_named_twenty_at_most_and_logged_each():
     odd = [leftover(paths.STATE_DIR, "state.json", n) for n in range(22)]
     for path in odd:
         host.plant_dir(path)
-    out = refused(host)
+    out = acquired(host)
     assert out.startswith(
         "Left as they are, since only a regular file is removed: "
         f"{', '.join(map(str, odd[:20]))} and 2 more, each at the name"
@@ -332,8 +322,8 @@ def test_what_is_no_regular_file_at_a_leftovers_name_is_left_and_said():
     odd = [leftover(paths.STATE_DIR, name) for name in ("changing", "hold")]
     host.plant_dir(odd[0])
     host.plant_link(odd[1], paths.STATE)
-    # Nothing was removed, so nothing was changed (Q10).
-    assert refused(host) == (
+    # Nothing was removed (Q10); acquisition then began (7.2-Q11).
+    assert acquired(host) == (
         "Left as they are, since only a regular file is removed: "
         f"{odd[0]}, {odd[1]}, each at the name of an interrupted write's "
         f"leftover.\n{tool.NOT_YET}\n"
@@ -359,15 +349,15 @@ def test_what_cannot_be_looked_at_refuses_with_nothing_removed(where, code):
 def test_a_removal_that_fails_never_says_nothing_was_changed(which, code, held):
     host, left = with_leftovers(held=held)
     failing(host, "fs_unlink", left[which], OSError(code, os.strerror(code)))
-    out = changed(host, removed=left[:which])
+    out = acquired(host, removed=left[:which])
     said = (
         f"{left[which]}, the leftover of an interrupted write, could not be "
         f"removed ({os.strerror(code)}). Put that right, then run the "
         "installer again."
     )
     before = f" Before this, the installer removed {removals(left[:1])}."
-    assert out.startswith(said + (before if which else ""))
-    assert (out == f"{said}{before if which else ''}\n") != held
+    said += f" {tool.PORTAL}{before if which else ''}"
+    assert out.startswith(said) and (out == f"{said}\n") != held
 
 
 @pytest.mark.parametrize("held", [False, True])
@@ -391,8 +381,10 @@ def test_any_ending_after_a_removal_names_it_and_never_only_looked(
         raise ending
 
     monkeypatch.setattr(tool.Installer, "sweep", then)
-    out = changed(host, removed=left)
-    assert out.startswith(f"{said}Before this, the installer removed {removals(left)}.")
+    out = acquired(host, removed=left)
+    assert out.startswith(
+        f"{said}{tool.PORTAL} Before this, the installer removed {removals(left)}."
+    )
     assert tool.ONLY_LOOKED not in out
 
 
@@ -447,10 +439,10 @@ def test_a_signal_during_a_removal_ends_the_sweep_before_anything_more(count):
         supervisor.interrupts.handle(signal.SIGTERM)
 
     host.fs_unlink = signalled
-    out = changed(host, removed=left[:1], supervisor=supervisor, status=143)
+    out = acquired(host, removed=left[:1], supervisor=supervisor, status=143)
     assert out.startswith(
-        "Stopped by signal 15; cleaning up. Before this, the installer "
-        f"removed {removals(left[:1])}."
+        f"Stopped by signal 15; cleaning up. {tool.PORTAL} Before this, the "
+        f"installer removed {removals(left[:1])}."
     )
     assert all(host.stat(path) for path in left[1:])
 

@@ -122,6 +122,29 @@ def test_podmans_images_and_containers_outlast_a_reboot_none_running():
     assert host.podman.containers[left].running
 
 
+def test_dpkgs_packages_outlast_a_reboot():
+    host = FakeHost()
+    host.plant_dir("/srv")
+    host.apt.installed["curl"] = "half-configured"
+    for after in host.reboots():
+        assert after.apt.installed == host.apt.installed
+        assert after.apt.installed is not host.apt.installed
+        assert after.programs[str(paths.APT_GET)] is after.apt
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("/usr/bin/apt-get", "update"),
+        ("/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=600", "upgrade"),
+        ("/usr/bin/dpkg-query", "-W", "curl"),
+    ],
+)
+def test_the_fake_apt_fails_what_it_does_not_model(argv):
+    with pytest.raises(AssertionError, match="the fake apt does not model"):
+        FakeHost().run(Call("x", argv, 5, 1))
+
+
 def call(host, program, *arguments):
     """Run ``program`` with ``arguments`` on the fake host; return its
     status and output."""

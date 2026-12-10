@@ -63,7 +63,10 @@ PACKAGE_NAME = "parishkit.sync.host"
 # ``harness.NAME`` here.
 HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
-HARNESS_MODULES = ("fakefs", "fakegetent", "fakehost", "fakepodman", "fakesystemctl")
+HARNESS_MODULES = (
+    *("fakeapt", "fakefs", "fakegetent", "fakehost", "fakepodman"),
+    "fakesystemctl",
+)
 
 # Standard modules of pure computation: names from them are not
 # sensitive, unless they lead to another module. typing and functools
@@ -171,6 +174,8 @@ ALLOWED = {
             "posixpath.normpath"
         )
     ),
+    # The packages Sync needs: pure logic over the run's calls it is given.
+    "packages": set(),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
@@ -274,6 +279,7 @@ ALLOWED = {
         words(
             "relative1:fakefs.Clock relative1:fakefs.FakeFilesystem "
             "relative1:fakefs.Tokens relative1:fakepodman.Container "
+            "relative1:fakeapt.FakeApt "
             "relative1:fakepodman.FakePodman relative1:fakegetent.FakeGetent "
             "relative1:fakesystemctl.FakeSystemctl"
         )
@@ -284,6 +290,9 @@ ALLOWED = {
         words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
     ),
     "harness.fakesystemctl": set(
+        words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+    ),
+    "harness.fakeapt": set(
         words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
     ),
     # runtime runs before any module of the package may be imported, so it
