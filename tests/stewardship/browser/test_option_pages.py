@@ -29,7 +29,7 @@ from .review_helpers import answer_reviews
 from .test_admin_notices import open_page
 from .test_artwork_dialog import refuse_welcome, upload_banner
 from .test_components import axe_violations
-from .waits import available, visible
+from .waits import available, eventually, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -371,9 +371,10 @@ def test_a_current_image_stays_inside_its_frame(page, component_origin, width):
     page.route(f"**{BANNER_IMAGE}", serve(transparent_png(1024, 400)))
     page.route(f"**{WELCOME_IMAGE}", serve(transparent_png(96, 120)))
     problems = open_page(page, component_origin, artwork.SETTLED, width=width)
-    page.wait_for_function(
+    eventually(
+        page,
         "() => [...document.querySelectorAll('.artwork-box > img')]"
-        ".every((img) => img.complete && img.naturalWidth > 0)"
+        ".every((img) => img.complete && img.naturalWidth > 0)",
     )
     assert page.evaluate(FRAMES) == [
         {"loaded": True, "natural": [1024, 400], "inside": True},
