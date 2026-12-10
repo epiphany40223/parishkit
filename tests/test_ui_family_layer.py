@@ -6,7 +6,8 @@
 else. Neither may carry a product's hue. Which of them Sync loads (the
 fallback, by its import) is pinned in tests/sync/test_static.py. Also, in
 ``parishkit.css`` itself, cards read as raised and sunken parts as recessed in
-both schemes (#2802, #2812).
+both schemes (#2802, #2812), and a refused field is marked without colour
+alone, in forced colours too, and without changing size (#2944).
 """
 
 import re
@@ -448,3 +449,133 @@ def test_a_raised_dark_sunken_layer_is_caught():
     )
     assert old != FAMILY
     assert depth_inversions(old) == [("--surface-sunken", "dark")]
+
+
+# The family's field classes, each of which marks a refused field (#2944).
+FIELD_CLASSES = (".input", ".select", ".textarea")
+FORCED = "@media (forced-colors: active)"
+# What a refused field must never set: each would change its size, so a
+# refusal coming or going would move what follows (UI-R-011).
+SIZE_PROPERTIES = re.compile(
+    r"(border(-\w+)*-width|border(-(top|right|bottom|left|block|inline))?"
+    r"|padding.*|(min-|max-)?(width|height)|margin.*)"
+)
+
+
+def split_media(css, query):
+    """Return ``(outside, inside)``: the CSS with each ``query { … }`` block
+    taken out, and the blocks' bodies joined. Braces are matched by depth,
+    so a block may hold any number of rules."""
+    css = strip_comments(css)
+    outside, inside, rest = [], [], css
+    while query in rest:
+        before, _, after = rest.partition(query)
+        outside.append(before)
+        start = after.index("{") + 1
+        depth = 1
+        for index in range(start, len(after)):
+            depth += {"{": 1, "}": -1}.get(after[index], 0)
+            if depth == 0:
+                break
+        inside.append(after[start:index])
+        rest = after[index + 1 :]
+    outside.append(rest)
+    return "".join(outside), "".join(inside)
+
+
+def refused_marks(css):
+    """Map each field class to the declarations a refused field of it gets
+    (``aria-invalid="true"``): ``plain``, ``focused`` (under keyboard focus)
+    and ``forced`` (not focused, in forced colours). A rule counts for a
+    class when its selector list names exactly that selector."""
+    outside, inside = split_media(css, FORCED)
+    marks = {}
+    for name in FIELD_CLASSES:
+        refused = f'{name}[aria-invalid="true"]'
+        wanted = {
+            "plain": (outside, refused),
+            "focused": (outside, f"{refused}:focus-visible"),
+            "forced": (inside, f"{refused}:not(:focus-visible)"),
+        }
+        marks[name] = {
+            kind: dict(
+                pair
+                for selectors, body in rules(sheet)
+                if selector in selectors
+                for pair in body
+            )
+            for kind, (sheet, selector) in wanted.items()
+        }
+    return marks
+
+
+def marking_problems(css):
+    """Name each way a refused field's mark falls short of UI-A-006 (never
+    colour alone, in forced colours too) or UI-R-011 (no size change)."""
+    problems = []
+    for name, marks in refused_marks(css).items():
+        plain, focused, forced = marks["plain"], marks["focused"], marks["forced"]
+        if plain.get("box-shadow") != "inset 0 0 0 1px var(--danger)":
+            problems.append(f"{name}: no doubled edge")
+        if focused.get("outline-offset") != "2px":
+            problems.append(f"{name}: focus ring not outside the edge")
+        if forced.get("outline") != "1px solid CanvasText":
+            problems.append(f"{name}: no outline in forced colours")
+        if forced.get("outline-offset") != "-2px":
+            problems.append(f"{name}: forced-colours outline not inside the border")
+        for kind, body in marks.items():
+            problems += [
+                f"{name}: {kind} sets {prop}"
+                for prop in body
+                if SIZE_PROPERTIES.fullmatch(prop)
+            ]
+    return problems
+
+
+def test_a_refused_field_is_marked_without_colour_alone_also_in_forced_colours():
+    """UI-A-006, UI-R-022: a refused .input, .select or .textarea doubles
+    its edge with an inset shadow and, in forced colours (which drop shadows
+    and repaint borders), shows an outline inside its border unless focused;
+    focused, the ring stands outside the edge. UI-R-011: none of it changes
+    the field's size (#2944)."""
+    assert marking_problems(FAMILY) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        (
+            "box-shadow: inset 0 0 0 1px var(--danger); }",
+            "}",
+            ".input: no doubled edge",
+        ),
+        (
+            "outline: 1px solid CanvasText;",
+            "",
+            ".select: no outline in forced colours",
+        ),
+        (
+            '.textarea[aria-invalid="true"]:focus-visible { outline-offset: 2px; }',
+            '.textarea[aria-invalid="true"]:focus-visible { outline-offset: 0; }',
+            ".textarea: focus ring not outside the edge",
+        ),
+        (
+            "box-shadow: inset 0 0 0 1px var(--danger); }",
+            "box-shadow: inset 0 0 0 1px var(--danger); border-width: 2px; }",
+            ".input: plain sets border-width",
+        ),
+    ],
+)
+def test_a_missing_refused_mark_is_caught(old, new, problem):
+    """Mutation check: a dropped shadow, forced-colours outline or focus
+    offset, or a size-changing mark, is named."""
+    assert FAMILY.count(old) == 1
+    assert problem in marking_problems(FAMILY.replace(old, new))
+
+
+def test_the_forced_colours_mark_is_read_only_inside_its_media_block():
+    """Mutation check: the outline outside forced colours does not count."""
+    outside, inside = split_media(FAMILY, FORCED)
+    assert "CanvasText" in inside and "CanvasText" not in outside
+    moved = FAMILY.replace(FORCED, "@media (min-width: 0)")
+    assert ".input: no outline in forced colours" in marking_problems(moved)

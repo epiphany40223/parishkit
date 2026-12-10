@@ -196,14 +196,11 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .fam-form fieldset.choice-group > legend { float: left; width: 100%; }
 .fam-form fieldset.choice-group > legend ~ * { clear: both; }
 .fam-form fieldset.choice-group:has(> label > input[aria-invalid="true"]) { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
-
-/* An invalid control keeps its size and its error edge, focused or not; the
-   focus ring sits outside it (#2598). */
-.fam-form :is(.input, .select, .textarea)[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
-.fam-form :is(.input, .select, .textarea)[aria-invalid="true"]:focus-visible { border-color: var(--danger); outline-offset: 2px; }
+/* Forced colours draw no shadow: an outline inside the border marks the
+   group, as parishkit.css marks a refused field, which also covers the
+   form's .input, .select and .textarea (#2944). */
 @media (forced-colors: active) {
   .fam-form fieldset.choice-group:has(> label > input[aria-invalid="true"]) { outline: 1px solid CanvasText; outline-offset: -2px; }
-  .fam-form :is(.input, .select, .textarea)[aria-invalid="true"]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
 
 /* A field's error line (#2598): directly under the field, the family's
@@ -234,7 +231,13 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .money-input > :not(.money-prefix, input) { grid-column: 1 / -1; }
 .money-input > .input { border-start-start-radius: 0; border-end-start-radius: 0; }
 .money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); background: var(--surface-sunken); color: var(--text-muted); }
-.money-input:has(> .input[aria-invalid="true"]) > .money-prefix { border-color: var(--danger); }
+/* A refused amount's $ takes its box's mark: the error edge, doubled on its
+   three outer sides as the box's inset shadow doubles the rest, so the two
+   still read as one control and the mark is not colour alone (UI-A-006,
+   #2944). The box's own forced-colours outline marks the field there.
+   "inset 1px 0 0" is the left edge: it assumes left-to-right (no Family
+   page is right-to-left today). */
+.money-input:has(> .input[aria-invalid="true"]) > .money-prefix { border-color: var(--danger); box-shadow: inset 0 1px 0 var(--danger), inset 0 -1px 0 var(--danger), inset 1px 0 0 var(--danger); }
 #financial-installment { margin-block: var(--s3) var(--s4); }
 .financial-pledge, .financial-conditional { margin: 0; }
 
