@@ -29,6 +29,8 @@ from .comparison_components import PAGE as COMPARISON
 from .keyboard import tab_to_next, tab_to_previous
 from .system_health_components import PAGE as SYSTEM_HEALTH
 from .test_editor_mode import basic_from_saved, toggle
+from .timeline_components import ADMIN as TIMELINE
+from .timeline_components import HUB_ACTIONS
 from .waits import eventually, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -43,8 +45,9 @@ DARK_BRIDGED = DARK_COLORS | block(BLOCKS["dark"])
 # System health dashboard, System logs (a shared table) and the Response
 # charts (test_chart_scheme.py checks every chart page's drawing); the
 # converted Reports pages, whose shared partials stewardship-reports.css
-# draws (#2759, #2760); then an email sample preview (Preview and test
-# email's reviewed sample).
+# draws (#2759, #2760), and a Family's Timeline, on its Timeline tab and on
+# a census tab with review actions, and a failed export's page (#2761);
+# then an email sample preview (Preview and test email's reviewed sample).
 ADMIN_PAGES = (
     "/home",
     "/campaign-settings",
@@ -57,6 +60,9 @@ ADMIN_PAGES = (
     COMPARISON,
     "/financial-report",
     "/family-directory",
+    TIMELINE,
+    HUB_ACTIONS,
+    "/report-export-failed",
 )
 PREVIEWS = ("/campaign-mail",)
 

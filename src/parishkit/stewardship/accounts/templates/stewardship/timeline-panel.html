@@ -1,14 +1,14 @@
-{% load i18n stewardship %}{# The hub's Timeline tab (#1678, admin-portal spec "Hub tabs"): everything the Timeline page showed before the hub, plus the review lines; Administrators and Staff see it all (#1774) and export it (#1799), but only Administrators get the Mail message links. timeline.html includes it through components/tabs.html with the page's context, and only while this tab is chosen. The filter bar and the When heading refresh the table region (#table) inside this panel, in place. #}
+{% load i18n stewardship %}{# The hub's Timeline tab (#1678, admin-portal spec "Hub tabs"): everything the Timeline page showed before the hub, plus the review lines; Administrators and Staff see it all (#1774) and export it (#1799), but only Administrators get the Mail message links. timeline.html includes it through components/tabs.html with the page's context, and only while this tab is chosen. The filter bar and the When heading refresh the table region (#table) inside this panel, in place. Only the converted Timeline (#2761) draws it, so it is in the family's markup: two family panels (header and body), the summary's fields as a labelled list, the filter bar's fields (plain controls, which stewardship-parts.css draws as the family's) and the family table; stewardship-reports.css lays them out. #}
 {% with summary=timeline.summary email=timeline.summary.last_email %}
-<section class="panel" aria-labelledby="summary-heading">
-<h2 id="summary-heading">{% translate "Summary" %}</h2>
-<dl>
+<section class="panel" id="timeline-summary" aria-labelledby="summary-heading">
+<div class="panel-header"><h2 id="summary-heading">{% translate "Summary" %}</h2></div>
+<dl class="panel-body">
 {% include "stewardship/timeline-family-fields.html" with engagement=timeline.engagement reason_id="open-form-reason" %}
 </dl>
 </section>
 {% endwith %}
 {% if full %}<section class="panel" id="timeline-events" aria-labelledby="events-heading">
-<h2 id="events-heading">{% translate "Timeline" %}</h2>
+<div class="panel-header"><h2 id="events-heading">{% translate "Timeline" %}</h2></div><div class="panel-body">
 {# The filter bar (#1570): a GET form whose closed choices stay in the address, applied in place (ui-v1.js, form#table-filters[data-table-sync]); it carries the When sort as hidden fields, and the sort heading carries the filters back. The zone is the browser's, filled by ui-v1.js (#558), so From and Through are days in this computer's time zone, as on System logs; the gate's hint keeps its line (data-complete-hint="reserve"), so nothing moves. #}
 <form id="table-filters" data-table-sync method="get" action="{{ page_url }}#table" class="filter-bar timeline-filters" data-require-complete data-missing-hint="{% translate 'Correct the filters to apply them.' %}">
 <input type="hidden" name="zone" value="{{ query.zone }}" data-browser-zone data-zone-missing-hint="{% translate "Your browser didn't report a time zone, so these dates can't be used. Clear From and Through, or check your computer's time zone setting." %}">
@@ -23,12 +23,12 @@
 {# One shared table region (web/tables.py, #488/#519): the filter bar and the When heading (sort_heading) refresh it in place; each href ends in its id, the table's anchor "table". The table updates itself (#2197, ui-conventions "Pages that update themselves", lists that others add to): this hidden link re-reads it quietly every 60 s, waiting while focus or the pointer is in this panel (data-reread-hold), and the region's data-reread-seen (the drawn lines' digest) lets an unchanged answer be empty and unaudited. #}
 <a hidden data-in-place data-in-place-quiet data-reread-every="60000" data-reread-hold="timeline-events" href="{{ page_url }}#table">{% translate "Check for updates" %}</a>
 <div id="table" data-table-region data-reread-seen="{{ table_digest }}">
-<div class="table-scroll" tabindex="0" role="region" aria-labelledby="events-caption"><table class="data-table timeline-table"><caption id="events-caption">{% translate "Everything recorded for this Family" %}</caption>
+<div class="table-wrap table-scroll" tabindex="0" role="region" aria-labelledby="events-caption"><table class="table timeline-table"><caption id="events-caption">{% translate "Everything recorded for this Family" %}</caption>
 <thead><tr>{% translate "When" as heading %}{% sort_heading table "when" heading %}<th scope="col" class="timeline-what">{% translate "What happened" %}</th><th scope="col">{% translate "Details" %}</th></tr></thead><tbody>
 {% for event in table.rows %}<tr><td class="nowrap"><time datetime="{{ event.at|instant }}" data-local-instant data-compact>{{ event.at|instant }}</time></td><th scope="row">{% if event.message_id and mail_links %}<a href="{% url 'admin:delivery' event.message_id %}">{{ event.what }}</a>{% else %}{{ event.what|edited_chips }}{% endif %}</th><td>{% actor_sentence event.cell as cell %}{{ cell|keep_money }}</td></tr>
-{% empty %}<tr><td colspan="3">{% if filtered_out %}{% translate "No lines match these filters. Choose All in Kind and clear From and Through to see every line." %}{% else %}{% translate "Nothing recorded for this Family yet. Emails, sign-ins, submissions and review actions appear here as they happen." %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% empty %}<tr><td colspan="3" class="empty">{% if filtered_out %}{% translate "No lines match these filters. Choose All in Kind and clear From and Through to see every line." %}{% else %}{% translate "Nothing recorded for this Family yet. Emails, sign-ins, submissions and review actions appear here as they happen." %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 </div>
-</section>{% endif %}
+</div></section>{% endif %}
 {# The export (#1679, ui-conventions "Downloaded files"): one row of small export buttons below the table, with no zone choice (the file's times are in the browser's zone). The Timeline is Production only, so the form posts no mode. #}
 {% if export %}<div class="export-pane">
 <form id="timeline-export" method="post" action="{{ export.url }}" data-pk-confirm="privileged">{% csrf_token %}

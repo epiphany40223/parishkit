@@ -297,7 +297,10 @@ def test_last_portal_action_ignores_email_reader_fetches(request, auth_service, 
         response, body = as_web(admin, page)
         assert response.status_code == 200
         text = body.decode()
+        # The strip's first line: on the converted page (#2761) Counted at
+        # follows it in the same data line, after a line break.
         value = text[text.index("Last portal action: ") :].split("</p>")[0]
+        value = value.split("<br>")[0]
         words = value.removeprefix("Last portal action: ").split(", <time")[0]
         at = re.search(r'<time datetime="([^"]+)"', value)
         return words, datetime.fromisoformat(at.group(1)) if at else None

@@ -117,7 +117,11 @@ def test_the_row_is_a_labelled_tablist_with_a_roving_tabindex():
     """Each available tab is an in-place link to its address that names its
     panel; only the chosen tab is selected and in the Tab order."""
     html = render({"tab": "financial"})
-    row = re.search(r'<div class="tabs-list"[^>]*>', html).group(0)
+    # The family's tab class is on the row only, never on the wrapper that
+    # holds the panels, whose links would then draw as tabs (#2761).
+    assert '<div class="tabs-set" id="hub" data-tabs>' in html
+    assert html.count('class="tabs ') + html.count(' tabs"') == 1
+    row = re.search(r'<div class="tabs-list tabs"[^>]*>', html).group(0)
     assert 'role="tablist"' in row and 'aria-label="Family information"' in row
     assert 'data-tabs-default="timeline"' in row
     timeline = tag(html, "hub-tab-timeline")

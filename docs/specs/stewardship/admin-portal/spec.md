@@ -11183,7 +11183,11 @@ Below it, on one line: the Family DUID, the envelope number when ParishSoft
 has one and the **Last portal action** (below). The strip has no link to the
 Campaign Family directory: the Admin menu already has it
 (Administrator, 2026-10-19). The campaign's name and Counted at follow on
-the next line, as on the Timeline today.
+the next line, as on the Timeline today. On the
+[converted page](../ui/spec.md#which-pages-this-governs)
+([#2761](https://github.com/epiphany40223/parishkit/issues/2761)) the two
+lines are the heading's data line, under the heading and above the About
+panel and the tabs.
 
 **Last portal action** is the newest action taken on the parishioner portal
 for the Family that an email reader could not have made, with its time in
