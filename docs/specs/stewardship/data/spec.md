@@ -2020,6 +2020,16 @@ unmodified from an earlier default still counts as default rather than
 edited. For example, the confirmation email's online-giving sentence no
 longer mentions a pledge (a campaign without the Financial module has none),
 and a slot that still holds the earlier sentence still reads as default (#385).
+One page is also drawn anew: a Ministry introduction that is exactly its
+default from before the Ministry participation card
+([#2998](https://github.com/epiphany40223/parishkit/issues/2998)), which
+names controls the card now keeps behind Change details, is drawn as
+today's default wherever it is shown: the Family form, the Admin
+previews, the content review and history samples, and the editor, which
+opens on today's text. The stored copy is never rewritten and still reads
+as Default text; an edited copy keeps its words, so an Administrator who
+edited the Ministry introduction reviews it
+([Ministry stewardship](../parishioner-portal/spec.md#ministry-stewardship)).
 
 Initial, reminder and confirmation templates, and report email subjects and
 introductions (report values, not templates; the retired daily and weekly

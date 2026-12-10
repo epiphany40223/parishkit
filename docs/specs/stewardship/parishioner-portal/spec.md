@@ -260,8 +260,9 @@ Steps are assembled from enabled modules:
    their respective modules are enabled. The Member census and Ministry
    introductions appear on the first Member page only: the Member census
    introduction at the top of the page, and the Ministry introduction just
-   above that Member's Ministry participation panel, which it describes
-   (where the panel would be, for a Member without one). Their defaults are
+   above that Member's Ministry participation card, which it describes
+   (above the open Ministry choices of a Member without a card, or where
+   they would be, for a Member without them). Their defaults are
    one short paragraph each. On a 390×844 phone with the default
    introductions, the page's first control is visible without scrolling; on
    a page with a summary card, the whole All correct answer is, also when
@@ -437,8 +438,8 @@ holding prefix, suffix, nickname and maiden name), **About** the person (the
 heading follows the first name as it is typed, on one line that ends in an
 ellipsis for a long name, so typing moves nothing; then the
 household question below, birth date, gender, marital status and language),
-**Contact** (email, then mobile, home and work phone) and
-[Ministry participation](#ministry-stewardship). The page's own heading,
+**Contact** (email, then mobile, home and work phone), and then the
+Member's [Ministry participation](#ministry-stewardship) card. The page's own heading,
 the Member's name, follows the first and last name the same way: one line
 that ends in an ellipsis for a long name, its text still the whole name for
 screen readers, so typing never moves the field being typed in
@@ -455,26 +456,27 @@ card; All correct hides them again, keeps any edit made meanwhile, and the
 card then lists the edited fields as Updated. A field that shows an error
 when All correct hides it is listed with that error, and the status line
 asks the Family to fix it under Change details instead of saying "Marked
-correct" (Next would stop on it anyway). Ministry participation always
-shows below (Administrator, decisions 5 and 6 on
-[#2420](https://github.com/epiphany40223/parishkit/issues/2420)). On a
-page with the Member's [Ministry participation](#ministry-stewardship)
-panel, the status line names that panel before Next, so it never tells the
-Family to move on while part of the page is still theirs to review
-([#2997](https://github.com/epiphany40223/parishkit/issues/2997)): All
-correct says "Marked correct. Review this member's ministry participation
-below, then choose Next." and Change details says "Change what is
-different below, review this member's ministry participation, then choose
-Next." These are always true, so the page never guesses whether the panel
-was reviewed. A Member whose only Ministries are closed still has the
-panel, and so these wordings; so does a Member a refresh took off the
-campaign's Ministry list while that Member's "no longer available" question
-stands in its place. A page without the panel says "Marked correct. Choose
-Next to continue." and "Change what is different below, then choose Next."
-The fix wording above outranks all four. The line is the card's one polite
+correct" (Next would stop on it anyway). Ministry participation follows
+as its own card, built the same way
+([Ministry stewardship](#ministry-stewardship)). On a page with the
+Member's Ministry card, the status line names it before Next, so it never
+tells the Family to move on while part of the page is still theirs to
+answer ([#2997](https://github.com/epiphany40223/parishkit/issues/2997)):
+All correct says "Marked correct. Ministry participation is next, below."
+(shortened by the Administrator, 2026-12-10, on
+[#2998](https://github.com/epiphany40223/parishkit/issues/2998)) and
+Change details says "Change details below. Ministry participation is
+next.", which mirrors it. These are always true, so the
+page never guesses whether the Ministry card was answered. A Member whose
+only Ministries are closed still has the card, and so these wordings; so
+does a Member a refresh took off the campaign's Ministry list, who has no
+card, while that Member's "no longer available" question stands in its
+place. A page without either says "Marked correct. Choose Next to
+continue." and "Change what is different below, then choose Next." The
+fix wording above outranks all four. The line is the card's one polite
 live region, so what is announced is what is shown, and it keeps room for
-the wordings that page can show, decided once by whether the panel is
-there, so changing the answer moves nothing
+the wordings that page can show, decided once by whether the Ministry card
+or question is there, so changing the answer moves nothing
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Neither
 answer is sent or required, and neither changes an answer: every field
 sends its value either way, so a Member answered All correct submits
@@ -579,36 +581,57 @@ earlier request does not delete it or turn omission into a new
 leave/withdrawal action. Recheck the same rule at submission, including the
 linked stale-form reconfirmation requirement.
 
-Directly under each Member's "Ministry participation" heading, before the
-"cannot participate" checkbox and the continue, stop and join choices, a short
-information notice that is always shown says: "If you choose to join a ministry
-or stop participating in one, that ministry's leaders will see this person's
-email address and phone numbers so they can follow up." When the campaign
-includes the service module, so the "cannot participate" checkbox is drawn,
-the notice adds a second sentence: "If the physical limitations box below
-is checked, they are not shared." That sentence is there because checking
-that box stops every current Ministry, yet while the Family's latest response
-has it checked, every request of that Member, earlier ones included, keeps
-ParishSoft's publish flags (Administrator decision, 2026-10-18, on
-[#1591](https://github.com/epiphany40223/parishkit/issues/1591), applied per
-Member). Without the
-service module there is no box, so the notice has only the first sentence. The
-notice comes before the checkbox so Families and screen readers meet it before
-any Ministry choice. It is shown once per Member page, never per Ministry, and
-describes the
-[leader contact rule](../reports/spec.md#ministry-change-summary) for a
-standing request
-([#1625](https://github.com/epiphany40223/parishkit/issues/1625)).
+An existing Member's Ministry participation is a summary card, built from
+the same component as the census card
+([Existing Member census](#existing-member-census); Administrator,
+2026-12-10, on
+[#2998](https://github.com/epiphany40223/parishkit/issues/2998)). Headed
+"Ministry participation", it lists "Ministries": the Member's
+current Ministries in this campaign, or "None in this campaign" (so for a
+Member whose only Ministries are closed). Then it lists "Limitations:
+Cannot participate in any ministries", in the checkbox's words, while the
+"cannot participate" box is checked (unmarked: parish records hold no such
+flag), and, each marked Updated, "Stopping:" and "Joining:" with the
+Ministries being stopped and joined. It asks "Are these ministries
+right?", answered **All correct** or **Change details**, the census card's
+labels word for word. Change details shows the Ministry choices, headed
+"Ministry choices", directly after the card; until then they are hidden.
+All correct hides them again and keeps every choice made, and the card
+then lists those choices. As on the census card, neither answer is sent or
+required, Next is never blocked by it, and choosing moves nothing: the
+chosen answer stays under the pointer while the facts repaint, focus stays
+on the radio button, and the status line, the card's one polite live
+region, keeps room for both of its wordings: "Marked correct. Choose Next
+to continue." for All correct and "Change details below, then choose
+Next." for Change details.
 
-Current memberships appear first (with no visible heading; screen readers get
+The card starts on Change details while a "no longer available" choice
+(below) stands inside it, even over an earlier All correct. Whatever moves
+focus to a control inside the hidden choices (Next, Review) chooses Change
+details first, and so does a refusal of the Member's Ministry or "cannot
+participate" answer. The "cannot participate" box redraws the page; both
+cards keep their answers. After a refresh that changed the Member's
+current Ministries, stored stops or joins, or "cannot participate", that
+card's All correct is cleared. A Member a refresh took off the campaign's
+Ministry list has no card: the "no longer available" question stands in
+its place. A proposed Member has no parish record to summarize, so no
+card: the Ministry choices stay open under a "Ministry participation"
+heading. A ministry-only campaign shows only the Ministry card. Families
+are not shown a notice that the Ministry's leaders will see the Member's
+contact details (the Administrator removed it on 2026-12-10, on
+[#2998](https://github.com/epiphany40223/parishkit/issues/2998); it was
+[#1625](https://github.com/epiphany40223/parishkit/issues/1625)). The
+[leader contact rule](../reports/spec.md#ministry-change-summary) itself
+is unchanged.
+
+Inside the Ministry choices, current memberships appear first (with no visible heading; screen readers get
 a "Current ministries" heading), each stating its choice once as "Continue in
 this ministry" (the default) or "Stop participating in this ministry", one
 row per Ministry in a divided list inside the panel. Leaving
 is always honored; the form does not describe it as a request that may be
 declined. A Ministry set to "Stop participating in this ministry" is
 highlighted in the attention (amber) colour. Existing memberships are excluded from join choices.
-"Join more ministries", on every device (the parish's default Ministry text,
-"tap or click here to join more ministries", still names it),
+"Join more ministries", on every device,
 expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
 "Joining:", one per line, while it is collapsed. Selecting and then
@@ -621,8 +644,8 @@ unresolved choice cancels/supersedes its workflow while retaining history.
 
 ### Cannot participate in ministries
 
-Inside the "Ministry participation" section, after the leader contact
-sentence and above the Ministry choices, each Member may check "Because of
+Inside the Ministry choices, under their heading and above the continue,
+stop and join choices, each Member may check "Because of
 physical limitations, I/we cannot participate in any ministries at this
 time." While checked, every current Ministry is set to "Stop participating
 in this ministry", every join choice is cleared, and the Ministry choices
