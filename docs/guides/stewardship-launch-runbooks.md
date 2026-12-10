@@ -24,11 +24,12 @@ and a linked guide disagree, the guide is right.
 
 The application records operational incidents and notifies every current
 Administrator by email, and by Slack when the optional channel is configured,
-when an incident opens, escalates or resolves; repeat notices are suppressed
-and warnings escalate to critical after the windows set in the deployment
-YAML's `operational_alerts` (900 seconds each by default, 30 minutes for
-source staleness; set before provisioning, since a later change needs a
-reinstall), as the
+when an incident opens, escalates or resolves, and repeats its notice while
+it stays open, less often the longer it lasts (down to once a day). Warnings
+escalate to critical, and the first repeat goes out, after the windows set in
+the deployment YAML's `operational_alerts` (900 seconds each by default, 30
+minutes for source staleness; set before provisioning, since a later change
+needs a reinstall), as the
 [operational alerts guide](stewardship-operational-alerts.md#operational-policy-configuration)
 describes. Notices name the deployment mode and the incident kind only, never
 a Family, a credential or a message.
@@ -434,9 +435,11 @@ stops advancing, and its connection line may read "failing since".
 Family form, reports and staff pages keep working on that data; it retries on
 its scheduled full and fifteen-minute cadence and resolves the incident by itself
 after a successful refresh of the current scope, as the
-[source health guide](stewardship-source-health.md) explains. Two other source
-incidents are refusals, not outages: `source_tenant_mismatch` (the key no
-longer reaches the organization chosen in setup, which System health names
+[source health guide](stewardship-source-health.md) explains. While a refresh
+failure keeps notifying, overdue-data (`source_stale`) reminders pause, so one
+outage sends one stream of notices; once the failure stops notifying, they
+resume. Two other source incidents are refusals, not outages:
+`source_tenant_mismatch` (the key no longer reaches the organization chosen in setup, which System health names
 "Name (ID)"; a key that also reaches other organizations is fine, and only
 the chosen one's data is loaded) and
 `source_destructive_change` (a load lost an
