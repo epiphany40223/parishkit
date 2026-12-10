@@ -9,9 +9,8 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (tasks 7.1a to 7.1d2b; 7.1e adds the DNS name, the
-confirmation and the sweep, all before any change, and 7.2 to 7.6 the
-change itself):
+The run, in order (tasks 7.1a to 7.1e1; 7.1e2 adds the confirmation
+and the sweep, and 7.2 to 7.6 the change itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
    or ``-h``/``--help`` alone; each at most once, as ``--opt VALUE`` or
@@ -112,16 +111,19 @@ change itself):
     must have room for what it writes there (the images, the swapfile,
     the snapshot and, for a rollback, the backup's copies and the
     restore) and a margin, or the run refuses, naming each short one.
-14. Then, for now, the end: until 7.1e adds the rest of the checks and
-    7.2 on the change, the run refuses there, saying nothing was
-    changed (``NOT_YET``).
+14. The portal's DNS name (``Installer.name``, B-12): ``--host``'s,
+    else the installed one, else asked for at the terminal, once
+    (``Installer.ask``, the run's first wait there); then it must
+    resolve from this host (``preflight.resolves``).
+15. Then, for now, the end: until 7.1e2 adds the confirmation and the
+    sweep, and 7.2 on the change, the run refuses there, saying nothing
+    was changed (``NOT_YET``).
 
 The checks after the state's go from what only the host can put right
 to what the administrator answers: jobs, the account, then ports
-(7.1d) and disk (7.1d2b), and the DNS name last (7.1e), so that nothing
-is asked at the terminal of a host that would be refused anyway. The
-answer itself is the host's (``Host.answer``, B-13, B-14): built and
-proved in 7.1d, and first asked for in 7.1e.
+(7.1d) and disk (7.1d2b), and the DNS name last (7.1e1), so that
+nothing is asked at the terminal of a host that would be refused
+anyway. The answer itself is the host's (``Host.answer``, B-13, B-14).
 
 Every refusal up to the confirmation comes before any change of the
 run's own, and says "nothing was changed" (R-REF-12); the install log
@@ -192,7 +194,13 @@ HOST = re.compile(
 # holder has the deployment lock shared at 3, which this refuses (B-4).
 INHERITED = ((FIRST_LOCK, paths.DEPLOYMENT_LOCK, True),)
 
-# Where the run ends until later tasks give it the rest (7.1e, then
+# The question for the portal's name (B-12), what messages call it,
+# and what its refusals say to give instead of an answer.
+NAME = "the portal's DNS name"
+NAME_QUESTION = "The portal's public DNS name (it must already point at this machine): "
+GIVE_NAME = "To install without being asked, give --host NAME."
+
+# Where the run ends until later tasks give it the rest (7.1e2, then
 # the change, 7.2 to 7.6).
 NOT_YET = (
     "This installer ends here: the rest of its checks of the host and the "
@@ -486,6 +494,29 @@ def parse(arguments):
             )
         found["host"] = given.lower()
     return found
+
+
+def typed_name(answer):
+    """The portal's name from ``answer``, what was typed for it at the
+    terminal (None at the end of input); ``Refusal`` if it is not one
+    (B-12).
+
+    An answer may hold anything, control bytes included, so it is held
+    to ``--host``'s own rule and never shown: ASCII first, as typed
+    (``parse`` says why), then the spaces around it dropped (U+0020
+    alone), lowercased, and a public DNS name (``HOST``). Anything
+    else, an empty line and the end of input included, refuses the
+    run, which never asks again.
+    """
+    typed = (answer or "").strip(" ")
+    if typed.isascii() and HOST.fullmatch(typed.lower()):
+        return typed.lower()
+    wrong = "What was typed is not one" if typed else "None was given"
+    raise Refusal(
+        f"{NAME[:1].upper()}{NAME[1:]} must be a public DNS name, such as "
+        f"sync.example.org. {wrong}. Nothing was changed. Run the installer "
+        "again, or give --host NAME."
+    )
 
 
 def trusted_zipapp(store, zipapp):
@@ -994,13 +1025,13 @@ class Installer(flow.Run):
     # (``preflight.trusted_paths``): until then nothing in it is read.
     proved = False
     # Whether the run has only looked so far, as every step up to the
-    # confirmation does: the first step that changes anything (7.1e's
+    # confirmation does: the first step that changes anything (7.1e2's
     # sweep on) clears it, and ``note`` no longer says nothing changed.
     looking = True
 
     def go(self, options, version):
         """Take the locks and check the host (the module's steps 4 to
-        13), then (for now) end, nothing changed; later tasks add the
+        14), then (for now) end, nothing changed; later tasks add the
         rest of the checks and the change before that end."""
         self.target = f"{state.TAG}{version}"
         self.step = "taking the locks"
@@ -1033,7 +1064,44 @@ class Installer(flow.Run):
             target=self.target,
             backup=None if chosen is None else chosen[1],
         )
+        # Last, and after every check that needs no answer: only the
+        # name's own resolution can refuse once it is typed.
+        preflight.resolves(self.plain_run, self.name(options, installed))
         raise Refusal(NOT_YET)
+
+    def name(self, options, installed):
+        """The portal's DNS name (B-12): ``--host``'s, already checked
+        (``parse``); else the one ``installed`` (``state.json``'s
+        fields) has, so a run again keeps it; else, on a first install,
+        asked for at the terminal, once (``typed_name``).
+
+        ``state.json`` takes names ``--host`` does not (``localhost``,
+        an address): an installed one of those refuses, saying to give
+        ``--host NAME``, rather than be kept unseen. ``--yes`` asks
+        nothing, so on a first install it needs ``--host``, and
+        refuses before any question. A ``--host`` other than the
+        installed name is taken: the portal moves, which the
+        confirmation says (7.1e2).
+        """
+        given = options.get("host")
+        if given is not None:
+            return given
+        if installed is not None:
+            kept = installed["host"]
+            if HOST.fullmatch(kept):
+                return kept
+            raise Refusal(
+                f"The installed portal's name, {output.shown(kept)}, is not a "
+                "public DNS name (two labels or more, the last starting with a "
+                "letter), so this installer does not keep it. Nothing was "
+                "changed. Give the portal's name: --host NAME."
+            )
+        if options.get("yes"):
+            raise Refusal(
+                f"--yes asks nothing, and on a first install {NAME} would be "
+                "asked for. Nothing was changed. Give it: --host NAME."
+            )
+        return typed_name(self.ask(NAME, NAME_QUESTION, GIVE_NAME))
 
     def note(self, ending):
         """The ways out, added to whatever ended the run failing while

@@ -32,6 +32,7 @@ from .test_installer_state import (
     HOST_LOOKS,
     IS_ACTIVE,
     JOBS,
+    RESOLVES,
     UNIT,
     host_with,
     passes,
@@ -272,12 +273,13 @@ def first_install():
     host.plant_dir("/var/log", mode=0o775, gid=4)
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
+    host.getent.names = {"sync.example.org": ["203.0.113.7"]}
     return host
 
 
 def test_directories_a_first_install_has_not_made_yet_pass():
     host = first_install()
-    passes(host)
+    passes(host, "--host", "sync.example.org")
     assert all(host.stat(path) is None for path in paths.OWN_DIRS)
     # But not below a directory that fails: the walk stops there.
     spoil(host, "/usr/local", "group-writable")
@@ -515,7 +517,7 @@ def test_the_account_and_group_already_syncs_pass():
     host.getent.accounts = {"root": (0, 0), "parishkit-sync": (10001, 10001)}
     host.getent.groups = {"parishkit-sync": 10001, "www-data": 33}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == list(HOST_LOOKS)
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES]
 
 
 @pytest.mark.parametrize(
@@ -960,7 +962,7 @@ def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked(tcp, tcp6):
     host = host_with()
     host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == list(HOST_LOOKS)
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES]
 
 
 TAKEN = [
@@ -981,7 +983,7 @@ def test_a_taken_port_passes_only_while_syncs_caddy_is_active(tcp, tcp6, named):
     host.systemctl.active = {"parishkit-sync-caddy.service"}
     passes(host)
     asked = host.calls[len(HOST_LOOKS) + 1 :]
-    assert [call.argv for call in asked] == [IS_ACTIVE]
+    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES]
     assert (asked[0].limit, asked[0].grace) == (60.0, 10.0)
     assert IS_ACTIVE == ("/usr/bin/systemctl", "is-active", "--quiet", CADDY)
 
@@ -1129,5 +1131,5 @@ def test_every_limit_of_the_hosts_lookups_is_finite():
     passes(host)
     limits = [preflight.JOBS_WAIT, preflight.JOBS_POLL]
     limits += [value for call in host.calls for value in (call.limit, call.grace)]
-    assert len(limits) == 18 and all(math.isfinite(v) and v > 0 for v in limits)
+    assert len(limits) == 20 and all(math.isfinite(v) and v > 0 for v in limits)
     assert preflight.JOBS_POLL + 2 * preflight.JOBS_GRACE < preflight.JOBS_WAIT == 60.0

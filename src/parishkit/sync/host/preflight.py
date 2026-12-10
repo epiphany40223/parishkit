@@ -35,6 +35,9 @@ against the fake host's getent and systemctl.
   use, ``swaps``, read as strictly, and what is at the swapfile's
   name), the snapshot of the database (``database_size``) and, for a
   rollback, the backup's copies and the restore.
+- **The portal's name** (``resolves``, B-12, B-20): it must resolve
+  from this host, by ``getent ahosts``. That catches a typo and a
+  name with no record; it does not prove the name reaches this host.
 
 getent's and systemctl's answers are read as Podman's are (R-REF-10):
 "absent" only by the documented status (``getent``: 2, no such key;
@@ -44,12 +47,13 @@ forms are the fakes' too, and task 8.1 proves them on a real Ubuntu
 24.04 (B-16).
 """
 
+import ipaddress
 import re
 import stat
 
 from . import durable, oneoff, paths, state
 from .output import reason, shown
-from .supervise import OUTPUT_LIMIT, Call, program_answer
+from .supervise import OUTPUT_LIMIT, Call, Result, program_answer
 
 # The one system the installer supports (B-17): os-release's ID and
 # VERSION_ID, and the kernel's names for its machine.
@@ -66,6 +70,11 @@ FIELDS = {"passwd": 7, "group": 4}
 # refusal calls the database's entries.
 IDS = {"passwd": 2, "group": 1}
 KINDS = {"passwd": "account", "group": "group"}
+# A line of ``getent ahosts NAME`` (glibc's ``%s%-*s %-6s %s``): an
+# address, with its scope if it has one, the kind of socket, and the
+# canonical name, which only the first line has. Whether the first
+# word is an address is ``ipaddress``'s to say, a scope's name too.
+AHOSTS = re.compile(r"(\S+) +(?:STREAM|DGRAM|RAW)(?: +\S*)?")
 # The files of subordinate IDs (subuid(5), subgid(5)), each with the ID
 # it lends; the most of one that is read; the largest ID there is; and
 # a login name plain enough to show.
@@ -682,6 +691,66 @@ def ports(look, sockets):
             "Nothing was changed. Stop and disable what listens there (sudo "
             "ss -ltnp names it), then run the installer again."
         )
+
+
+def resolves(look, name):
+    """Refuse (``Refused``) unless ``name``, the portal's (a name that
+    passed the installer's ``HOST``, so it is shown as it is), resolves
+    from this host: ``getent ahosts NAME``, bounded as every lookup
+    (B-12).
+
+    Status 2 refuses: getent gives it for a name that does not exist
+    and for a resolver that failed alike, so one refusal says both.
+    Status 0 must come with at least one line, every line exactly an
+    address ``ipaddress`` reads and a kind of socket (``AHOSTS``), all
+    ended; a timeout, any other status or any other answer refuses as
+    not told (R-REF-10). Nothing getent wrote is ever said: the
+    canonical name and the addresses are the resolver's words.
+
+    Any well-formed address passes, a loopback one too, and none is
+    compared with this host's (B-20: cloud images map the host's own
+    name to ``127.0.1.1``, and a host behind NAT has no public address
+    of its own). So this catches a typo and a name without a record;
+    that the name reaches this host is proved by the HTTPS check (7.5)
+    and from outside (8.1).
+    """
+    result = look(_lookup(f"resolving {name}", paths.GETENT, "ahosts", name))
+    status, _ = program_answer(result, "getent")
+    if status == NO_ENTRY:
+        raise Refused(
+            f"{name} does not resolve from this host (getent ahosts ended "
+            "with status 2, which it gives for a name that does not exist "
+            "and for a resolver that failed alike). Nothing was changed. "
+            "Check the name for a typo, point its DNS record at this "
+            "machine, or check this machine's DNS settings; then run the "
+            "installer again."
+        )
+    if status == 0:
+        why = _not_addresses(_text(result))
+    else:
+        # How it ended alone, without what it wrote.
+        why = program_answer(Result(result.ended, None), "getent")[1]
+    if why:
+        raise Refused(
+            f"Could not tell whether {name} resolves from this host (getent "
+            f"ahosts: {why}). Nothing was changed."
+        )
+
+
+def _not_addresses(text):
+    """What is wrong with ``getent ahosts``'s answer ``text``, in words
+    that hold nothing of it, or "" for one or more whole lines, each an
+    address's."""
+    *lines, rest = text.split("\n")
+    if rest or not lines:
+        return "its answer is empty or does not end with a line's end"
+    for at, line in enumerate(lines, 1):
+        found = AHOSTS.fullmatch(line)
+        try:
+            ipaddress.ip_address(found[1] if found else "")
+        except ValueError:
+            return f"line {at} of its answer is not an address's"
+    return ""
 
 
 def swaps(read):

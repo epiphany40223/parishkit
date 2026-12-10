@@ -147,7 +147,17 @@ def test_the_fake_getent_answers_by_name_or_number_and_2_for_no_entry():
     listed = b"parishkit-sync:x:10001:10002:::\n777:x:5:5:::\n"
     assert call(host, paths.GETENT, "passwd") == (0, listed)
     assert call(host, paths.GETENT, "group") == (0, b"staff:x:50:\n")
-    for unmodelled in (("ahosts", "example.org"), ("hosts",), ("passwd", "a", "b")):
+    # A name's addresses, three lines each as glibc writes them, the
+    # name on the first; 2 for a name it has none for.
+    host.getent.names = {"a.example.org": ["2001:db8::7", "203.0.113.7"]}
+    assert call(host, paths.GETENT, "ahosts", "a.example.org") == (
+        0,
+        b"2001:db8::7     STREAM a.example.org\n2001:db8::7     DGRAM  \n"
+        b"2001:db8::7     RAW    \n203.0.113.7     STREAM \n"
+        b"203.0.113.7     DGRAM  \n203.0.113.7     RAW    \n",
+    )
+    assert call(host, paths.GETENT, "ahosts", "b.example.org") == (2, b"")
+    for unmodelled in (("ahosts",), ("hosts", "a.example.org"), ("passwd", "a", "b")):
         with pytest.raises(AssertionError, match="does not model"):
             call(host, paths.GETENT, *unmodelled)
 

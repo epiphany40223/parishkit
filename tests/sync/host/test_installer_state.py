@@ -72,7 +72,12 @@ IS_ACTIVE = (
 CADDY_IMAGE = "docker.io/library/caddy:2.8.4@sha256:" + "c" * 64
 IMAGE_LOOKS = tuple(("image", "exists", image) for image in (IMAGE, CADDY_IMAGE))
 ALLOWED = {(str(paths.PODMAN), *look) for look in (*LOOKS, *IMAGE_LOOKS)}
-ALLOWED |= {*HOST_LOOKS, IS_ACTIVE}
+# And whether the portal's name resolves (7.1e1), for the names the
+# tests give: the fixtures' installed one, and two others.
+OTHERS = (("portal", "net"), ("other", "org"))
+RESOLVES = (str(paths.GETENT), "ahosts", "sync.example.org")
+ALLOWED |= {*HOST_LOOKS, IS_ACTIVE, RESOLVES}
+ALLOWED |= {(*RESOLVES[:2], f"{name}.example.{top}") for name, top in OTHERS}
 # What the disk check says of the database before its decision, whole.
 DATABASE = "/var/lib/containers/storage/volumes/parishkit-sync-data/_data/sync.sqlite3"
 DATABASE_SAID = re.compile(
@@ -203,11 +208,14 @@ def host_with(installed=FIELDS, record=None, held=False, podman=True, log_dir=Tr
     ``state.json`` (None for none), ``record`` as its unfinished change,
     held or not, with Podman installed or not, with the install log's
     directory or not, and a backup at ``BACKUP`` in a directory of
-    root's alone."""
+    root's alone. With no ``state.json``, the portal's name is typed
+    at its terminal when asked for."""
     host = ready(record, log_dir)
     store = host.durable()
     if installed is None:
         store.remove(paths.STATE)
+        # A first install asks for the portal's name (7.1e1): typed.
+        host.answers = ["sync.example.org"]
     else:
         state.write_state(store, installed)
     if held:
@@ -370,7 +378,7 @@ def test_an_installed_host_is_looked_at_and_nothing_is_changed():
     # state.json is there, so no mark is looked for: the one-offs alone,
     # then the host's own lookups, in their order.
     assert host.podman.calls == [LISTING]
-    assert [call.argv for call in host.calls[1:]] == list(HOST_LOOKS)
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES]
 
 
 @pytest.mark.parametrize("podman", [True, False])

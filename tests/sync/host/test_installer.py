@@ -122,6 +122,11 @@ def ready(record=None, log_dir=True):
     without the install log's directory unless ``log_dir``."""
     host = installed(log_dir)
     ubuntu(host)
+    # The fixtures' name resolves, and one more that a test may give.
+    host.getent.names = {
+        "sync.example.org": ["203.0.113.7"],
+        "portal.example.net": ["2001:db8::7", "203.0.113.8"],
+    }
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
     if record is not None:
@@ -772,6 +777,7 @@ def test_a_run_takes_both_locks_and_ends_with_nothing_changed(host):
         *(((getent, *entry), ()) for entry in entries),
         ((getent, "passwd"), ()),
         ((getent, "group"), ()),
+        ((getent, "ahosts", "sync.example.org"), ()),
     ]
 
 
