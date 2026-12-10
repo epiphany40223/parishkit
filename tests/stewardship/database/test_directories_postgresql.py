@@ -268,7 +268,10 @@ def test_mailing_columns_merge_postal_outreach_into_the_directory(
         assert b'<option value="email" selected>' in body
         assert b'data-locked-own="directory-reach" data-filter disabled>' in body
         assert b'aria-describedby="directory-reach-tip">' in body
-        assert b"Addressee" not in body and b"<td>1 Example Street<br>" not in body
+        assert (
+            b"Addressee" not in body
+            and b'<td class="nowrap">1 Example Street<br>' not in body
+        )
         # The page is named for who it lists (#870), and the population
         # summary and code-privacy lines above the filters are gone.
         assert b"<h1>Campaign Family directory</h1>" in body
