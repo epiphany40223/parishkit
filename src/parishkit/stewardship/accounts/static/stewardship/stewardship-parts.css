@@ -568,17 +568,18 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
    refusal in view while a long review scrolls in its body; it stops short
    of the height limit by a refusal's room, which it grows into once a
    refusal shows (#1482), and a recorded change's Apply keeps its space,
-   so Cancel never moves. Held to the schedule pages' and the Pages and
-   emails pages' wrappers (#2773), so the review dialogs on pages already
-   approved in the family look (Campaign settings, Create the campaign,
-   Mail's Deliveries) keep the shared dialog above. */
-:is(.schedule-page, .content-page) dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
-:is(.schedule-page, .content-page) dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
-:is(.schedule-page, .content-page) dialog.review-dialog[open] { display: flex; flex-direction: column; }
-:is(.schedule-page, .content-page) .review-dialog > * { flex: none; }
-:is(.schedule-page, .content-page) .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
-:is(.schedule-page, .content-page) .review-dialog .dialog-body > :first-child { margin-top: 0; }
-:is(.schedule-page, .content-page) .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
+   so Cancel never moves. Held to the schedule pages', the Pages and
+   emails pages' (#2773) and the Share options, Campaign images and
+   No-reminders WorkGroup pages' (#2774) wrappers, so the review dialogs on
+   pages already approved in the family look (Campaign settings, Create the
+   campaign, Mail's Deliveries) keep the shared dialog above. */
+:is(.schedule-page, .content-page, .options-page) dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
+:is(.schedule-page, .content-page, .options-page) dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
+:is(.schedule-page, .content-page, .options-page) dialog.review-dialog[open] { display: flex; flex-direction: column; }
+:is(.schedule-page, .content-page, .options-page) .review-dialog > * { flex: none; }
+:is(.schedule-page, .content-page, .options-page) .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
+:is(.schedule-page, .content-page, .options-page) .review-dialog .dialog-body > :first-child { margin-top: 0; }
+:is(.schedule-page, .content-page, .options-page) .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
 
 /* ---- More shared partials, first drawn by the Pages and emails pages (#2773) */
 

@@ -167,6 +167,7 @@ from .menu_components import components as menu_components
 from .ministry_leaders_components import components as ministry_leaders_components
 from .not_found_components import components as not_found_components
 from .notice_components import components as notice_components
+from .option_page_components import components as option_page_components
 from .past_campaign_components import POSTS as PAST_CAMPAIGN_POSTS
 from .past_campaign_components import components as past_campaign_components
 from .pause_components import components as pause_components
@@ -2260,6 +2261,7 @@ def component_responses():
     responses.update(held_emails_components(context, admin))
     responses.update(hosted_file_components(context, admin))
     responses.update(artwork_components(context, admin))
+    responses.update(option_page_components(context, admin))
     responses.update(branding_components(context, admin))
     responses.update(limitations_components(context, admin))
     responses.update(census_components(context, admin))
