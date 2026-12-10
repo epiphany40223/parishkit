@@ -13,6 +13,9 @@ The browser checks need no database. Every page is the real
   stops following at once and redraws the page's region from that address:
   the campaign created, its status and the offer to load its ParishSoft data.
 
+Each page shows the Make changes, Review, Apply step indicator as the view
+places it: at Make changes, or at Apply on ``APPLIED``.
+
 ``ONWARD`` is the confirmation the view now draws (#1404): it names the
 next Campaign setup step, the stepper's Share options fixture page
 (``stepper_components.PATH``), which the dialog opens once Apply is applied.
@@ -25,7 +28,11 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
-from parishkit.stewardship.accounts import campaign_wizard, setup_help
+from parishkit.stewardship.accounts import (
+    admin_navigation,
+    campaign_wizard,
+    setup_help,
+)
 from parishkit.stewardship.accounts.admin_editing import (
     receipt_status,
     summary_errors,
@@ -90,8 +97,18 @@ def components(context, admin):
                     # Before the campaign exists the page is step 1; the
                     # status once it is created draws no stepper.
                     "admin_chrome": admin
-                    if created
-                    else admin | {"campaign_wizard": campaign_wizard.creation()},
+                    | {
+                        "flow_steps": admin_navigation.steps(
+                            SimpleNamespace(
+                                flow="change", step="apply" if receipt else "edit"
+                            )
+                        )
+                    }
+                    | (
+                        {}
+                        if created
+                        else {"campaign_wizard": campaign_wizard.creation()}
+                    ),
                     "configuration": {
                         "mode": "testing",
                         "testing_recipient": "testing@example.org",
