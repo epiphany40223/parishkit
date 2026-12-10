@@ -66,6 +66,8 @@ output per group:
 | Browser tests (`tests/stewardship/browser/`) | `browser`, `operational` |
 | Database tests (`tests/stewardship/database/`) | `postgresql`, `operational` |
 | `tools/`, `scripts/`, `tests/test_*.py` | `operational` |
+| Shared UI component checks (`tests/shared_ui/`) no database test reaches (see below) | all but `postgresql` |
+| `ci.yml` changed only in Sync's jobs (see below) | all but `postgresql` |
 | CI, deployment and test infrastructure (see below) | all |
 | Anything else | all |
 
@@ -80,6 +82,30 @@ infrastructure means `.github/`, `deploy/` (including the Dockerfile),
 `tools/ci-pip-install.sh`, settings, schema, migrations, the `quality*.py` CI
 tooling and the shared conftests. "Anything else" includes requirements,
 `pyproject.toml`, `README.md` (an image input) and any new top-level path.
+
+Two rules spare only the `postgresql` group, for changes no database test can
+observe ([#2975](https://github.com/epiphany40223/parishkit/issues/2975)):
+
+- `.github/workflows/ci.yml`, when its change touches only Sync's jobs (`sync`
+  and `sync-*`). The classifier reads the file at the diff's base (the test
+  merge commit's first parent, or an `affected` dispatch's merge base with
+  `main`, so a `ci.yml` change `main` made after the pull request's base never
+  counts as the pull request's own), parses both versions, drops Sync's jobs,
+  and requires everything left to be equal: every top-level key (`on`, `env`,
+  `permissions`, `concurrency`, ...) and every other job. Parsing expands
+  YAML aliases, so an anchored step a Sync job shares with another job changes
+  that job too. Values must match both as exact text and as typed values, so
+  neither a YAML 1.1 coercion (`1` to `true`, `40` to `40.0`) nor a quoting
+  change (`3.10` to `"3.10"`) passes as equal. A job outside Sync's that
+  `needs` a Sync job, a new file, a failed `git show` or an unparsable version
+  keeps every group.
+- `tests/shared_ui/` (the shared UI component checks), unless the database
+  tests reach the directory: the static import closure of every module under
+  `tests/stewardship/database/` and the conftests above it (`tests.…` names,
+  relative imports and bare names such as `shared_ui.toggletip` that pytest
+  resolves from `tests/`) must contain no module that names `shared_ui`. A
+  parse failure keeps the group. The check covers the whole directory, since
+  its helpers read each other and their sibling pages.
 
 A mixed change runs the union. Compose-core builds the image, smokes it, runs
 the few tests that need the image (`test_compose.IMAGE_TESTS`) and then its
@@ -1405,7 +1431,7 @@ IncompleteRead". Every CI pip install therefore goes through
 `tools/ci-pip-install.sh`, which adds pip's own `--retries 5 --timeout 60` and
 retries the whole install up to three times, 20 seconds apart. A genuine
 resolution conflict fails every attempt and still fails the job. Changing the
-wrapper runs every job group, like changing `ci.yml`.
+wrapper runs every job group, like changing `ci.yml` outside Sync's jobs.
 
 Browser assertions that follow a navigation, a disclosure or a script render
 use the auto-waiting `visible()` helper in `tests/stewardship/browser/waits.py`

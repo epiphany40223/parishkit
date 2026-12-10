@@ -868,15 +868,18 @@ def test_database_and_browser_test_checkout_inputs_are_pinned():
             assert paths.classify([input_path], reachable())[group] is True
 
 
-def fake_git(parents, diff, base=None):
-    """Stub git: answer the parent, merge-base and diff queries, recording each."""
+def fake_git(parents, diff, base=None, show=None):
+    """Stub git: answer the parent, merge-base, diff and show queries,
+    recording each. ``show`` is a file's text, split into lines unless the
+    caller asks for ``lines=False`` as run_git would."""
     calls = []
-    answers = {"rev-list": parents, "merge-base": base, "diff": diff}
+    answers = {"rev-list": parents, "merge-base": base, "diff": diff, "show": show}
 
-    def run(root, *args):
+    def run(root, *args, lines=True):
         """Return the canned answer for one git query."""
         calls.append(args)
-        return answers[args[0]]
+        answer = answers[args[0]]
+        return answer.splitlines() if lines and isinstance(answer, str) else answer
 
     run.calls = calls
     return run
@@ -1020,6 +1023,18 @@ def test_real_git_merge_commit_diff(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_git_show_text_is_returned_unaltered(tmp_path):
+    """base_workflow compares a file's text, so lines=False keeps git's
+    output whole: the final newline and characters that splitlines() treats
+    as line breaks (#2975)."""
+    git(tmp_path, "init", "-q")
+    text = "a: 1\nb: 'x\x0cy'\n"
+    commit(tmp_path, "f.yml", text)
+    assert paths.run_git(tmp_path, "show", "HEAD:f.yml", lines=False) == text
+    assert paths.run_git(tmp_path, "show", "HEAD:f.yml") == text.splitlines()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 def test_real_git_affected_dispatch(tmp_path):
     """A branch diffs from its merge base; a commit on main runs everything.
 
@@ -1057,3 +1072,336 @@ def test_main_writes_step_outputs(tmp_path, monkeypatch, capsys):
     assert paths.main(["--event", "pull_request", "--jobs", ""]) == 0
     with pytest.raises(SystemExit):
         paths.main(["--event", "workflow_dispatch", "--jobs", "some"])
+
+
+# A small workflow shaped like ci.yml (#2975): validate, two Sync jobs and
+# the Sync aggregate, and a database shard job that shares an anchored step
+# with a Sync job.
+WORKFLOW_BASE = """\
+name: CI
+on:
+  pull_request:
+env:
+  PYTHON: "3.12"
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: python tools/ci/affected.py
+  sync-tests:
+    needs: validate
+    steps:
+      - &install
+        run: pip install -r requirements.txt
+      - run: pytest tests/sync
+  sync-image:
+    needs: validate
+    steps:
+      - run: docker build deploy/sync
+  sync:
+    needs: [validate, sync-tests, sync-image]
+    steps:
+      - run: echo gate
+  stewardship-postgresql-shard:
+    needs: validate
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2]
+    env:
+      KEEP: yes
+    steps:
+      - *install
+      - run: pytest tests/stewardship/database
+"""
+
+
+def edited(old, new):
+    """WORKFLOW_BASE with one unique piece of text replaced."""
+    assert WORKFLOW_BASE.count(old) == 1, old
+    return WORKFLOW_BASE.replace(old, new)
+
+
+@pytest.mark.parametrize(
+    "new,sync_only",
+    [
+        # Nothing parsed changed (a comment): nothing a shard runs changed.
+        (WORKFLOW_BASE + "# a comment\n", True),
+        # Sync's jobs and its aggregate, edited, added or removed.
+        (edited("pytest tests/sync", "pytest -x tests/sync"), True),
+        (edited("docker build deploy/sync", "docker build --pull deploy/sync"), True),
+        (edited("echo gate", "echo all sync jobs passed"), True),
+        (
+            WORKFLOW_BASE.replace(
+                "  sync:\n", "  sync-podman:\n    needs: validate\n  sync:\n"
+            ),
+            True,
+        ),
+        (
+            edited(
+                "  sync-image:\n    needs: validate\n    steps:\n"
+                "      - run: docker build deploy/sync\n",
+                "",
+            ).replace("sync-tests, sync-image]", "sync-tests]"),
+            True,
+        ),
+        # Anything else: a shared step, the top level or another job.
+        (
+            edited("python tools/ci/affected.py", "python tools/ci/affected.py -v"),
+            False,
+        ),
+        (edited("pytest tests/stewardship/database", "pytest -x tests/x"), False),
+        (edited('PYTHON: "3.12"', 'PYTHON: "3.13"'), False),
+        # Text PyYAML's YAML 1.1 types would make equal in Python, and a
+        # quoting change that keeps the text but changes the type.
+        (edited("job: [1, 2]", "job: [true, 2]"), False),
+        (edited("job: [1, 2]", "job: [1.0, 2]"), False),
+        (edited("KEEP: yes", "KEEP: on"), False),
+        (edited("fail-fast: false", "fail-fast: 0"), False),
+        (edited("timeout-minutes: 40", "timeout-minutes: 40.0"), False),
+        (edited('PYTHON: "3.12"', "PYTHON: 3.12"), False),
+        (edited("  pull_request:\n", "  pull_request:\n  push:\n"), False),
+        (edited("contents: read", "contents: write"), False),
+        (edited("group: ci-", "group: other-"), False),
+        (edited("name: CI\n", "name: CI\nrun-name: x\n"), False),
+        # The anchored step a Sync job defines also feeds the shard job.
+        (edited("run: pip install -r", "run: pip install -U -r"), False),
+        # A new job outside Sync's names, even one that starts with "sync".
+        (WORKFLOW_BASE + "  syncer:\n    needs: validate\n", False),
+        (WORKFLOW_BASE + "  stewardship-new:\n    needs: validate\n", False),
+        # A Sync job renamed out of Sync's names.
+        (edited("  sync-image:\n", "  image:\n"), False),
+        # Unparsable, or not a workflow.
+        ("jobs: [unclosed\n", False),
+        ("- a list\n", False),
+        ("name: CI\n", False),
+        ("jobs: [a, b]\n", False),
+        (
+            WORKFLOW_BASE.split("  stewardship-postgresql-shard:\n")[0]
+            + "  stewardship-postgresql-shard: not a job\n",
+            False,
+        ),
+    ],
+)
+def test_sync_only_workflow_changes_are_exact(new, sync_only):
+    """Only a change confined to Sync's jobs counts as Sync-only (#2975)."""
+    assert paths.sync_only_workflow(WORKFLOW_BASE, new) is sync_only
+    # The comparison is symmetric: undoing the change is judged the same.
+    assert paths.sync_only_workflow(new, WORKFLOW_BASE) is sync_only
+
+
+def test_a_job_that_needs_a_sync_job_keeps_every_group():
+    """A non-Sync job that needs a Sync job could read its outputs, so no
+    Sync job change counts as Sync-only while one does."""
+    needing = edited(
+        "  stewardship-postgresql-shard:\n    needs: validate\n",
+        "  stewardship-postgresql-shard:\n    needs: [validate, sync-tests]\n",
+    )
+    changed = needing.replace("pytest tests/sync", "pytest -x tests/sync")
+    assert paths.sync_only_workflow(needing, needing) is False
+    assert paths.sync_only_workflow(needing, changed) is False
+    single = needing.replace("needs: [validate, sync-tests]", "needs: sync-tests")
+    assert paths.sync_only_workflow(single, single) is False
+
+
+def test_both_sides_unparsable_is_never_sync_only():
+    """Two unreadable documents are not "equal apart from Sync"."""
+    assert paths.sync_only_workflow("- a\n", "- a\n") is False
+    assert paths.sync_only_workflow("jobs: [x\n", "jobs: [x\n") is False
+
+
+def test_the_real_workflow_separates_syncs_jobs():
+    """ci.yml's own shape passes the checks: no other job needs a Sync job,
+    and renaming one Sync job is a Sync-only change. A failure here means a
+    Sync-only ci.yml change runs the shards again; decide whether that is
+    intended (#2975)."""
+    current = (ROOT / paths.WORKFLOW).read_text()
+    jobs = yaml.safe_load(current)["jobs"]
+    assert {"sync", "sync-tests", "stewardship-postgresql-shard"} <= set(jobs)
+    assert paths.sync_only_workflow(current, current) is True
+    renamed = current.replace("\n  sync-podman:\n", "\n  sync-podman-old:\n")
+    assert renamed != current
+    assert paths.sync_only_workflow(renamed, current) is True
+
+
+def real_workflow(old, new):
+    """ci.yml's text with one unique piece of text replaced (a fake base)."""
+    current = (ROOT / paths.WORKFLOW).read_text()
+    assert current.count(old) == 1, old
+    return current.replace(old, new)
+
+
+def test_a_pull_requests_sync_only_ci_yml_change_skips_the_shards():
+    """The base is the test merge commit's first parent, as for the diff,
+    so only the pull request's own ci.yml edit is compared (#2975)."""
+    workflow = paths.WORKFLOW.as_posix()
+    base = real_workflow("\n  sync-podman:\n", "\n  sync-podman-old:\n")
+    git = fake_git(["merge parent head"], [workflow], show=base)
+    assert paths.decide("pull_request", ROOT, git=git) == {**ALL, "postgresql": False}
+    assert git.calls[-1] == ("show", f"parent:{workflow}")
+    # The same with documentation beside it; anything else still adds its own.
+    git = fake_git(["m parent h"], [workflow, "docs/a.md"], show=base)
+    assert paths.decide("pull_request", ROOT, git=git) == {**ALL, "postgresql": False}
+    git = fake_git(
+        ["m parent h"], [workflow, "tests/stewardship/database/a.py"], show=base
+    )
+    assert paths.decide("pull_request", ROOT, git=git) == ALL
+
+
+@pytest.mark.parametrize(
+    "show",
+    [
+        # validate is not Sync's: every group.
+        real_workflow("\n  validate:\n", "\n  validate-old:\n"),
+        # The file is new (git show fails), or its base is not a workflow.
+        None,
+        "- not\n- a workflow\n",
+    ],
+)
+def test_any_other_ci_yml_change_runs_every_group(show):
+    """Only a parsed, Sync-only difference may skip the shards."""
+    git = fake_git(["m parent h"], [paths.WORKFLOW.as_posix()], show=show)
+    assert paths.decide("pull_request", ROOT, git=git) == ALL
+
+
+def test_base_workflow_reads_the_diffs_base():
+    """A dispatch reads its main merge base; git is asked only for ci.yml."""
+    workflow = paths.WORKFLOW.as_posix()
+    git = fake_git(None, None, ["abc123"], "name: CI\n")
+    assert paths.base_workflow(
+        "workflow_dispatch", ROOT, "affected", [workflow], git
+    ) == ("name: CI\n")
+    assert git.calls == [
+        ("merge-base", "origin/main", "HEAD"),
+        ("show", f"abc123:{workflow}"),
+    ]
+    git = fake_git(["m b h"], None, ["abc123"], "name: CI\n")
+    assert paths.base_workflow("pull_request", ROOT, "", ["docs/a.md"], git) is None
+    assert paths.base_workflow("push", ROOT, "", [workflow], git) is None
+    assert (
+        paths.base_workflow("workflow_dispatch", ROOT, "all", [workflow], git) is None
+    )
+    assert git.calls == []
+    for base in (None, [], ["a", "b"]):
+        git = fake_git(None, None, base, "name: CI\n")
+        assert (
+            paths.base_workflow("workflow_dispatch", ROOT, "affected", [workflow], git)
+            is None
+        )
+    git = fake_git(["single"], None, None, "name: CI\n")
+    assert paths.base_workflow("pull_request", ROOT, "", [workflow], git) is None
+
+
+def test_classify_drops_only_the_shards_for_database_free_paths():
+    """database_free removes the PostgreSQL group for its own paths only."""
+    helper = "tests/shared_ui/toggletip.py"
+    workflow = paths.WORKFLOW.as_posix()
+    free = frozenset({helper, workflow})
+    assert paths.classify([helper], None, None, free) == {**ALL, "postgresql": False}
+    assert paths.classify([workflow], None, None, free) == {**ALL, "postgresql": False}
+    assert (
+        paths.classify([helper, "docs/a.md"], None, None, free)["postgresql"] is False
+    )
+    assert paths.classify([helper, "src/x.sql"], None, None, free) == ALL
+    assert paths.classify([helper], None, None) == ALL
+
+
+def write_tree(root, files):
+    """Write a synthetic checkout: {relative path: text}."""
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+
+
+# A synthetic test tree: a database test, the conftests above it, a helper
+# the database test imports, and a non-database test that imports the shared
+# UI helpers (which must not count).
+DATABASE_TREE = {
+    "tests/conftest.py": "",
+    "tests/stewardship/__init__.py": "",
+    "tests/stewardship/conftest.py": "",
+    "tests/stewardship/database/__init__.py": "",
+    "tests/stewardship/database/test_a_postgresql.py": "from ..helper import thing\n",
+    "tests/stewardship/helper.py": "import json\n",
+    "tests/stewardship/test_page.py": "from shared_ui.toggletip import check\n",
+    "tests/helpers.py": "",
+    "tests/shared_ui/__init__.py": "",
+    "tests/shared_ui/toggletip.py": "def check():\n    pass\n",
+}
+
+
+@pytest.mark.parametrize(
+    "changes,reaches",
+    [
+        ({}, False),
+        # The helper the database test imports reaches shared_ui, by a bare
+        # name pytest resolves from tests/, by tests.…, or by a path string.
+        ({"tests/stewardship/helper.py": "from shared_ui import toggletip\n"}, True),
+        ({"tests/stewardship/helper.py": "import tests.shared_ui.toggletip\n"}, True),
+        ({"tests/stewardship/helper.py": "PAGE = 'tests/shared_ui/x.html'\n"}, True),
+        # Through a chain: a bare top-level helper, a tests.… module.
+        (
+            {
+                "tests/stewardship/helper.py": "import helpers\n",
+                "tests/helpers.py": "from shared_ui.toggletip import check\n",
+            },
+            True,
+        ),
+        (
+            {
+                "tests/stewardship/helper.py": "from tests.stewardship import more\n",
+                "tests/stewardship/more.py": "import shared_ui\n",
+            },
+            True,
+        ),
+        (
+            {
+                "tests/stewardship/helper.py": "from stewardship import more\n",
+                "tests/stewardship/more.py": "import shared_ui\n",
+            },
+            True,
+        ),
+        # A conftest pytest loads for the database tests.
+        ({"tests/stewardship/conftest.py": "import shared_ui\n"}, True),
+        ({"tests/stewardship/database/conftest.py": "import shared_ui\n"}, True),
+        # A module in a package nested under the database tree.
+        (
+            {
+                "tests/stewardship/database/sub/__init__.py": "",
+                "tests/stewardship/database/sub/x.py": "import shared_ui\n",
+            },
+            True,
+        ),
+        # A database test that cannot be parsed is a doubt.
+        ({"tests/stewardship/database/test_b_postgresql.py": "def broken(:\n"}, True),
+        # A module outside the closure may import shared_ui freely.
+        ({"tests/stewardship/unused.py": "import shared_ui\n"}, False),
+    ],
+)
+def test_database_reach_of_shared_ui(tmp_path, changes, reaches):
+    """The database tests' closure decides whether shared_ui runs the shards."""
+    write_tree(tmp_path, {**DATABASE_TREE, **changes})
+    assert paths.database_reaches_shared_ui(tmp_path) is reaches
+    helper = "tests/shared_ui/toggletip.py"
+    assert (helper in paths.database_free([helper], tmp_path)) is not reaches
+
+
+def test_no_database_tests_count_as_reaching_shared_ui(tmp_path):
+    """A tree with no database test roots cannot prove anything."""
+    assert paths.database_reaches_shared_ui(tmp_path) is True
+
+
+def test_shared_ui_changes_skip_the_shards_in_this_checkout():
+    """No database test reaches tests/shared_ui today, so its helpers and
+    pages skip only the PostgreSQL group. A failure here means a database
+    test now imports or names shared_ui, which correctly runs the shards
+    again for every shared_ui change; update this pin if that is intended
+    (#2975)."""
+    helper = "tests/shared_ui/toggletip.py"
+    page = "tests/shared_ui/toggletip.html"
+    assert paths.database_free([helper, page, "docs/a.md"], ROOT) == {helper, page}
