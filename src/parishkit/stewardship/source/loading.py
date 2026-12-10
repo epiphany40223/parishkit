@@ -5,6 +5,7 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from parishkit.config import ConfigError
 from parishkit.parishsoft import (
@@ -399,6 +400,16 @@ def logged_unlisted_giving(value):
     }
 
 
+def _unbounded_usd(amount):
+    """A validated ``-?digits.dd`` amount beyond Money's bound, shown like usd().
+
+    Same form as ``presentation.usd`` ("-$1,000,000,000.00"): minus first,
+    dollars grouped, two-digit cents.
+    """
+    value = Decimal(amount)
+    return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+
+
 def snapshot_unlisted_giving():
     """What the current snapshot's load left out for an unlisted owner, or None.
 
@@ -425,8 +436,7 @@ def snapshot_unlisted_giving():
             try:
                 amount = usd(Money.from_string(amount))
             except ValueError:
-                # Beyond Money's bound: the exact decimal, still readable.
-                amount = f"${amount}"
+                amount = _unbounded_usd(amount)
         return {
             "date": date.fromisoformat(record["date"]),
             # A fund is named, never shown by its ID (ui-conventions).
@@ -444,6 +454,8 @@ def snapshot_unlisted_giving():
         return None
     return {
         "total": value["pledge"]["count"] + value["contribution"]["count"],
+        # For the notice's "only the first N" line, so it cannot drift.
+        "limit": UNLISTED_RECORD_LIMIT,
         **{
             kind: {
                 "count": entry["count"],

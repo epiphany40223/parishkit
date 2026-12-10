@@ -762,6 +762,7 @@ def test_a_gift_naming_an_unlisted_family_no_longer_fails_the_refresh(
         promote_snapshot(result.pk, lease, admit=permit, reconcile=permit)
     assert snapshot_unlisted_giving() == {
         "total": 1,
+        "limit": 20,
         "pledge": {"count": 0, "records": []},
         "contribution": {
             "count": 1,
