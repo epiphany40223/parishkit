@@ -54,8 +54,12 @@ LIMIT = 64 * 1024
 # SYNC_TAG_PREFIX, which a test holds this to), so also the last part of
 # its release page's address.
 TAG = "sync-v"
-RELEASE = re.compile(re.escape(TAG) + r"([0-9]+\.[0-9]+\.[0-9]+)")
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+# A version, X.Y.Z, and a release, its tag and version: each part at
+# most nine digits, more than any release will reach. A damaged file's
+# longer one is refused in this module's words: unbounded, a part of
+# over 4,300 digits made the installer's int() raise mid-run instead.
+VERSION = re.compile(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}")
+RELEASE = re.compile(re.escape(TAG) + f"({VERSION.pattern})")
 # An image named by its digest, ``REGISTRY/NAME[:TAG]@sha256:HEX``, in the
 # image-reference grammar's lowercase form. The registry is lowercase DNS
 # labels, told from a name's first component as the grammar tells it: it

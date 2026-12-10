@@ -144,6 +144,9 @@ def test_the_same_sources_give_the_same_bytes_anywhere(tmp_path):
         (TOOL, "01.2.3", "not X.Y.Z"),
         (TOOL, "1.02.3", "not X.Y.Z"),
         (TOOL, "1.2.03", "not X.Y.Z"),
+        # Nine digits a part at most, as state.VERSION holds (N-b).
+        (TOOL, "1234567890.2.3", "not X.Y.Z"),
+        (TOOL, "1.2.1000000000", "not X.Y.Z"),
         (build.Tool("t", ("paths",), "output"), "1.2.3", "is not in its modules"),
         (build.Tool("t", ("build", "output"), "output"), "1.2.3", "may not carry"),
         (build.Tool("t", ("runtime", "output"), "output"), "1.2.3", "may not carry"),
@@ -161,6 +164,10 @@ def test_the_same_sources_give_the_same_bytes_anywhere(tmp_path):
 def test_a_tool_or_release_that_must_not_be_built_is_refused(tool, release, refusal):
     with pytest.raises(ValueError, match=refusal):
         build.zipapp(tool, release, SOURCE, EPOCH)
+
+
+def test_a_release_of_nine_digits_a_part_may_be_built():
+    build.check(TOOL, "999999999.999999999.999999999")
 
 
 def imported(module):

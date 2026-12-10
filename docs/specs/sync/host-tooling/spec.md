@@ -717,7 +717,9 @@ install.
 - **`state.json`** (R-REF-1) is a JSON object in UTF-8, each field at most
   once, with no NaN or infinity. It must have `release` (`sync-vX.Y.Z`,
   or `rehearsal` for a rehearsal, which has no version of its own),
-  `version` (`X.Y.Z`; `release` is `sync-v` and it, unless `release` is
+  `version` (`X.Y.Z`, each part at most nine digits, so a damaged
+  file's longer one is refused here, never compared as a number;
+  `release` is `sync-v` and it, unless `release` is
   `rehearsal`), `sync_image` (an image by digest,
   `REGISTRY/NAME[:TAG]@sha256:HEX`: the registry in lowercase DNS labels
   with a dot or a port, or `localhost`; the name one or more lowercase

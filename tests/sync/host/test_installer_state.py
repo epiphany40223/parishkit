@@ -548,6 +548,26 @@ def test_a_damaged_state_file_is_refused_in_the_host_commands_words(path, held):
     assert refused(host, held=False) == f"{raised.value}\n"
 
 
+@pytest.mark.parametrize("digits", [10, 4301])
+@pytest.mark.parametrize("path", [paths.STATE, paths.CHANGING])
+def test_a_release_with_more_digits_than_a_version_holds_is_refused(path, digits):
+    # In state's own words, never numbers()'s int() failing mid-run.
+    host = host_with(record=change("1.1.0", "1.2.3"), held=True)
+    version = f"1.{'9' * digits}.0"
+    fields = {"release": f"sync-v{version}", "version": version}
+    if path == paths.CHANGING:
+        fields = {"to_release": f"sync-v{version}", "to_version": version}
+        fields = change("1.1.0", "1.2.3") | fields
+    else:
+        fields = release("1.2.3") | fields
+    host.plant(path, json.dumps(fields).encode() + b"\n")
+    read = state.read_state if path == paths.STATE else state.read_record
+    with pytest.raises(state.Refused) as raised:
+        read(host.durable())
+    assert "release is not valid" in str(raised.value)
+    assert refused(host, held=False) == f"{raised.value}\n"
+
+
 # The one-offs' first look (R-LCK-12).
 
 
