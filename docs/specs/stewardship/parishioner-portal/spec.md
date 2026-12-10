@@ -457,7 +457,25 @@ when All correct hides it is listed with that error, and the status line
 asks the Family to fix it under Change details instead of saying "Marked
 correct" (Next would stop on it anyway). Ministry participation always
 shows below (Administrator, decisions 5 and 6 on
-[#2420](https://github.com/epiphany40223/parishkit/issues/2420)). Neither
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420)). On a
+page with the Member's [Ministry participation](#ministry-stewardship)
+panel, the status line names that panel before Next, so it never tells the
+Family to move on while part of the page is still theirs to review
+([#2997](https://github.com/epiphany40223/parishkit/issues/2997)): All
+correct says "Marked correct. Review this member's ministry participation
+below, then choose Next." and Change details says "Change what is
+different below, review this member's ministry participation, then choose
+Next." These are always true, so the page never guesses whether the panel
+was reviewed. A Member whose only Ministries are closed still has the
+panel, and so these wordings; so does a Member a refresh took off the
+campaign's Ministry list while that Member's "no longer available" question
+stands in its place. A page without the panel says "Marked correct. Choose
+Next to continue." and "Change what is different below, then choose Next."
+The fix wording above outranks all four. The line is the card's one polite
+live region, so what is announced is what is shown, and it keeps room for
+the wordings that page can show, decided once by whether the panel is
+there, so changing the answer moves nothing
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Neither
 answer is sent or required, and neither changes an answer: every field
 sends its value either way, so a Member answered All correct submits
 exactly the values the form was drawn with, which a reviewed form's
