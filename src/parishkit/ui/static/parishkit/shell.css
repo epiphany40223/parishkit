@@ -5,8 +5,7 @@
  * the navigation, an optional foot navigation, Appearance and the account;
  * below 60rem a top bar whose menu button opens the sidebar as a drawer
  * over a scrim (shell.js), with the page's scroll padding under it; the
- * skip link; the bare shell of a page with no sidebar; and the print
- * rules. Load it after parishkit.css and before the
+ * bare shell of a page with no sidebar; and the print rules. Load it after parishkit.css and before the
  * product layer, which adds only the product's own entries and notices.
  *
  * Built from Sync's shell, whose values the rules below keep; Sync's
@@ -14,7 +13,9 @@
  * #2627. Two names differ from Sync's old ones, because Stewardship's
  * classic sheet ui-v1.css styles them and a classic page will stand inside
  * this shell: the brand link is .sidebar-brand (not .brand) and the skip
- * link is .pk-skip-link (not .skip-link). Family tokens only.
+ * link is .pk-skip-link (not .skip-link). parishkit.css draws the skip
+ * link, so a page without the shell has it too (#2643); only its print
+ * rule is here. Family tokens only.
  * Specification: docs/specs/ui-conventions/spec.md, "The shell".
  */
 
@@ -42,17 +43,6 @@
 
 .main { min-width: 0; }
 .page { max-width: var(--content-max); padding: var(--s6) var(--s8) var(--s12); }
-
-/* The skip link (UI-A-005): the first Tab stop, shown only while focused. */
-.pk-skip-link {
-  position: absolute; top: var(--s2); left: var(--s2); z-index: 50;
-  padding: var(--s2) var(--s3);
-  border-radius: var(--radius);
-  background: var(--surface); color: var(--accent-text);
-  font-weight: 600;
-  transform: translateY(-200%);
-}
-.pk-skip-link:focus-visible { transform: none; }
 
 /* ---- The brand: the parish's mark or logo, its name and the product ---- */
 
