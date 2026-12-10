@@ -44,6 +44,7 @@ import re
 import stat
 
 from . import paths
+from .durable import leftover_of
 from .output import reason
 
 # The most any of these files holds; a larger one is not the tools'.
@@ -117,6 +118,26 @@ class Refused(Exception):
 class OwnWays(Refused):
     """``state.json`` or the record itself refused, lost or damaged: the
     message names every way out, so the installer adds none (R-REF-13)."""
+
+
+class Unlisted(Exception):
+    """A directory of ``paths``' table, or a leftover in it, that the
+    sweep's first pass could not look at (``leftovers``): ``path`` and
+    the ``OSError``, ``error``, so the installer names both."""
+
+    def __init__(self, path, error):
+        super().__init__(f"{path}: {reason(error)}")
+        self.path, self.error = path, error
+
+
+class Unswept(Exception):
+    """A directory of ``paths``' table that is not one of the
+    installer's own (``paths.OWN_DIRS``), whose trust it checks first:
+    the sweep lists and removes by path, which is safe only there."""
+
+    def __init__(self, directory):
+        super().__init__(str(directory))
+        self.directory = directory
 
 
 class _Damaged(ValueError):
@@ -695,20 +716,59 @@ def clear_pending(store, item):
     )
 
 
-def sweep(store):
-    """Remove the leftovers of atomic writes a power cut may have left
-    (R-DUR-26): for each name in ``paths``' table, the ``.NAME.TOKEN.tmp``
-    regular files beside it, found by those exact names and removed
-    through ``durable``'s checked removal, no link followed; nothing
-    else. Returns what it removed.
+def leftovers(store, table=None):
+    """The sweep's first pass (R-DUR-26, B-24): the leftovers of atomic
+    writes a power cut may have left, found and looked at, none removed;
+    returned as two sorted lists of paths, the regular files and what
+    else is at such a name (a link, a directory, a FIFO), which is never
+    removed. ``Installer.sweep``, holding the deployment lock
+    exclusively, removes the regular ones (a host command, which holds
+    it shared, never does); ``table`` is ``paths``' unless a test over a
+    real disk gives its own.
 
-    It takes no lock: the installer calls it holding the deployment lock
-    exclusively, before its first write (task 7.1). A host command, which
-    holds the lock shared, never does.
+    It lists and looks by path, and the installer removes by path, which
+    is safe only in a directory no other account can change: so each
+    directory of ``paths``' table must be one of ``paths.OWN_DIRS``,
+    which the installer proved root's alone before reading anything
+    (``preflight.trusted_paths``), or ``Unswept`` names it, before any
+    listing (S-1). A later task that writes a file atomically elsewhere
+    must add its directory there first.
+
+    Each directory of ``table`` is listed once (several of its names
+    share the state directory), in sorted order, and each name of the
+    exact form ``.NAME.TOKEN.tmp``, NAME one of the table's in that
+    directory, is looked at with no link followed. A missing directory
+    has none, and a leftover gone by its look is passed over the same
+    way. Any other ``OSError``, the listing's or a look's (``ELOOP``,
+    ``ENOTDIR``, ``EACCES``, ``EIO``), raises ``Unlisted`` naming the
+    path: since nothing is removed until every directory is listed, the
+    installer's refusal then truly says nothing was changed.
     """
-    removed = []
-    for name in sorted(paths.WRITTEN_ATOMICALLY):
-        for leftover in store.leftovers(name):
-            if store.remove_leftover(leftover):
-                removed.append(leftover)
-    return removed
+    if table is None:
+        table = paths.WRITTEN_ATOMICALLY
+        for directory in sorted({path.parent for path in table}):
+            if directory not in paths.OWN_DIRS:
+                raise Unswept(directory)
+    names = {}
+    for path in table:
+        names.setdefault(path.parent, set()).add(path.name)
+    regular, other = [], []
+    for directory in sorted(names):
+        try:
+            entries = store.entries(directory)
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise Unlisted(directory, error) from None
+        for name in entries:
+            if leftover_of(name) not in names[directory]:
+                continue
+            leftover = directory / name
+            try:
+                found = store.lstat(leftover)
+            except FileNotFoundError:
+                continue
+            except OSError as error:
+                raise Unlisted(leftover, error) from None
+            (regular if stat.S_ISREG(found.st_mode) else other).append(leftover)
+    return regular, other

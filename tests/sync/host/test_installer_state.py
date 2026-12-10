@@ -95,6 +95,7 @@ SUMMARY_SAID = re.compile(
     rf"its backup, )[^\n]*\n{tool.RULER}\n)?"
     rf"Ready to {KIND}, (?:for the portal at {NAME}|moving the portal from "
     rf"{NAME} to {NAME})\.\n{re.escape(tool.HOST_CHANGES)}\n"
+    rf"(?:{re.escape(tool.SWEEPS)}\n)?"
 )
 # Where it is said: first, or after a wait for systemd's jobs and the
 # disk check's line of the database (group 1, kept).

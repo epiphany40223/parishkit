@@ -121,8 +121,13 @@ itself):
     ``--yes``, one question; only ``y`` or ``yes`` confirms.
 16. systemd's jobs once more (``preflight.jobs_again``, R-PROC-20): a
     job that came while the question waited refuses, with no wait.
-17. Then, for now, the end: until 7.2 on add the change, the run
-    refuses there, saying nothing was changed (``NOT_YET``).
+17. The sweep (``Installer.sweep``, R-DUR-26, B-24), the run's first
+    change: every leftover of an interrupted atomic write found first,
+    then each regular one removed.
+18. Then, for now, the end: until 7.2 on add the change, the run
+    refuses there with status 1, saying nothing was changed
+    (``NOT_YET``), or naming what the sweep removed and that nothing
+    else was.
 
 The checks after the state's go from what only the host can put right
 to what the administrator answers: jobs, the account, then ports
@@ -130,14 +135,14 @@ to what the administrator answers: jobs, the account, then ports
 nothing is asked at the terminal of a host that would be refused
 anyway. The answer itself is the host's (``Host.answer``, B-13, B-14).
 
-Every refusal up to the confirmation, and up to the look after it,
-comes before any change of the run's own, and says "nothing was
-changed" (R-REF-12); the install log and the lock files are no change
-(B-9). While Sync is held, whatever
-ends the run failing also names the ways out (``ways_out``, R-REF-13,
-B-29), but for the refusals of ``state.json`` or the record themselves
-(``state.OwnWays``), which name their own; any other ``state.Refused``
-gets them.
+Every refusal up to the sweep's first removal comes before any change
+of the run's own, and says "nothing was changed" (R-REF-12); the
+install log and the lock files are no change (B-9). Whatever ends the
+run after it names what was removed instead (``Installer.note``).
+While Sync is held, whatever ends the run failing also names the ways
+out (``ways_out``, R-REF-13, B-29), but for the refusals of
+``state.json`` or the record themselves (``state.OwnWays``), which name
+their own; any other ``state.Refused`` gets them.
 
 Holder mode (5.5): ``hold`` arguments run ``locks.Holder`` with the
 environment ``main`` reads (the only place it reads it, R-OTH-17), its
@@ -239,15 +244,21 @@ HOST_CHANGES = (
     f"off (its service and socket), adds the account {paths.ACCOUNT} (uid "
     f"and gid {paths.ACCOUNT_ID}) if it is missing, and runs the portal."
 )
+# What the summary adds when the sweep's first pass found leftovers to
+# remove (N-e): the run's first change, made after the confirmation.
+SWEEPS = (
+    "It also removes leftover temporary files of an earlier run's interrupted writes."
+)
 # The line around a banner, which nothing else said looks like.
 RULER = "#" * 64
 
-# Where the run ends until later tasks give it the rest (7.1e2b, then
-# the change, 7.2 to 7.6).
-NOT_YET = (
-    "This installer ends here: the rest of its checks of the host and the "
-    "change itself are not written yet (#2225). Nothing was changed."
-)
+# Where the run ends until later tasks give it the change (7.2 to 7.6):
+# with nothing removed by the sweep (``NOT_YET``), or after a removal,
+# which ``removals`` names.
+ENDS_HERE = "This installer ends here: the change itself is not written yet (#2225)."
+NOT_YET = f"{ENDS_HERE} Nothing was changed."
+# How many removed leftovers a message names; the install log has each.
+NAMED = 20
 # What is added when a lookup could not be stopped (R-PROC-19) or
 # watched while the run had only looked (R-REF-12): true of the
 # installer, and of that program, which is one of its lookups.
@@ -300,7 +311,13 @@ UNOPENED = {
 
 
 class Refusal(Exception):
-    """The run refuses: its message says why, and that nothing was changed."""
+    """The run refuses: its message says why, and that nothing was
+    changed while that is so (up to the sweep's first removal)."""
+
+
+class Interim(Refusal):
+    """The interim end after the sweep removed something: its message
+    names what, so ``Installer.note`` adds no note of it."""
 
 
 class Usage(ValueError):
@@ -1062,6 +1079,20 @@ def rollback_file(store, given):
     return path, found.st_size
 
 
+def listed(found):
+    """The paths ``found`` for a message: the first ``NAMED``, then how
+    many more (the install log names each, ``Installer.sweep``)."""
+    more = f" and {len(found) - NAMED} more" if len(found) > NAMED else ""
+    return ", ".join(output.shown(str(path)) for path in found[:NAMED]) + more
+
+
+def removals(removed):
+    """The leftovers ``removed`` in words for a message: how many, and
+    which (``listed``)."""
+    noun = "leftover" if len(removed) == 1 else "leftovers"
+    return f"{len(removed)} {noun} of interrupted writes: {listed(removed)}"
+
+
 def origin_of(installed, record, target):
     """The release a ``--rollback`` to ``target`` goes back from: the
     installed one, or, while a change is unfinished, the release the
@@ -1155,10 +1186,12 @@ class Installer(flow.Run):
     # Whether the state directory has passed its check
     # (``preflight.trusted_paths``): until then nothing in it is read.
     proved = False
-    # Whether the run has only looked so far, as every step up to the
-    # confirmation does: the first step that changes anything (7.1e2b's
-    # sweep on) clears it, and ``note`` no longer says nothing changed.
+    # Whether the run has only looked so far, as every step does up to
+    # the first removal the sweep tries, which clears it: ``note`` then
+    # no longer says nothing changed.
     looking = True
+    # The leftovers the sweep removed, in order (``sweep``).
+    removed = ()
 
     def go(self, options, version):
         """Take the locks and check the host (the module's steps 4 to
@@ -1199,15 +1232,106 @@ class Installer(flow.Run):
         # name's own resolution can refuse once it is typed.
         name = self.name(options, installed)
         preflight.resolves(self.plain_run, name)
+        # The sweep's first pass, which only looks: before the summary,
+        # so that it says whether the sweep removes anything (N-e).
+        regular, other = self.leftovers()
         self.step = "asking for the confirmation"
-        self.confirm(options, installed, record, name)
+        self.confirm(options, installed, record, name, sweeps=bool(regular))
         # A job queued while the question waited (R-PROC-20), refused
         # with no wait; with --yes too, which asked nothing.
         self.step = "looking at systemd's jobs again"
         preflight.jobs_again(self.plain_run)
+        self.sweep(regular, other)
+        if self.removed:
+            raise Interim(
+                f"{ENDS_HERE} It removed {removals(self.removed)}; nothing else "
+                "was changed."
+            )
         raise Refusal(NOT_YET)
 
-    def confirm(self, options, installed, record, name):
+    def leftovers(self):
+        """The sweep's first pass (``state.leftovers``, R-DUR-26, B-24),
+        before the summary and while the run has only looked: every
+        directory of ``paths``' table listed and each leftover looked
+        at, returned as the regular ones and the rest. If any of that
+        fails, or a directory is not one the run's trust check covered
+        (``state.Unswept``, S-1), the run refuses, naming the path, and
+        nothing was changed."""
+        self.step = "looking for leftovers of interrupted writes"
+        try:
+            return state.leftovers(self.store)
+        except state.Unlisted as unlisted:
+            raise Refusal(
+                f"{output.shown(str(unlisted.path))} cannot be looked at "
+                f"({output.reason(unlisted.error)}), so the leftovers of "
+                "interrupted writes cannot all be found. Nothing was changed."
+            ) from None
+        except state.Unswept as unswept:
+            raise Refusal(
+                f"{unswept.directory} holds a file the tools write atomically "
+                "but is not one of the directories the installer checks "
+                "first, so its leftovers are not swept. Nothing was changed. "
+                "This is the installer's own fault: report it."
+            ) from None
+
+    def sweep(self, regular, other):
+        """Remove the leftovers of atomic writes a power cut left
+        (R-DUR-26, B-24), the run's first change: ``regular``, what the
+        first pass (``leftovers``) found, after the confirmation.
+
+        Anything at a leftover's name that is no regular file, ``other``,
+        is left as it is, and said (Q10). Then each regular one is removed
+        through ``durable``'s checked removal, noted in the install log
+        as it goes and kept in ``removed``; one that is no longer a
+        regular file by then is left and said too, and one gone already
+        is said and passed over. Before each removal, and after the
+        last, an interrupt that came meanwhile ends the run
+        (``supervisor.check``, R-PROC-2); ``looking`` is cleared just
+        after the first check, before the first removal tried. "Nothing
+        was changed" holds up to the first removal the sweep makes: a
+        removal that fails refuses, naming the file and why, and never
+        says it (Q11), since one before it may have been made; ``note``
+        names those. Should none be made after all, ``removed`` is empty
+        and the run's end says, truly, that nothing was changed.
+        """
+        if other:
+            self.say(
+                f"Left as they are, since only a regular file is removed: "
+                f"{listed(other)}, each at the name of an interrupted write's "
+                "leftover."
+            )
+            for path in other:
+                self.record(f"Left {output.shown(str(path))} as it is.")
+        if not regular:
+            return
+        self.step = "removing leftovers of interrupted writes"
+        self.removed = []
+        for leftover in regular:
+            self.supervisor.check()
+            # From the first removal tried, only ``removed`` says whether
+            # anything was changed (R-REF-12).
+            self.looking = False
+            said = output.shown(str(leftover))
+            try:
+                if not self.store.remove_leftover(leftover):
+                    self.say(f"Left {said} as it is: it is no longer a regular file.")
+                    continue
+            except FileNotFoundError:
+                # Gone since the first pass, as a leftover gone by its
+                # look there is (state.leftovers): nothing to remove.
+                self.say(f"{said} was gone already: nothing to remove.")
+                continue
+            except OSError as error:
+                raise Refusal(
+                    f"{said}, the leftover of an interrupted write, could not "
+                    f"be removed ({output.reason(error)}). Put that right, then "
+                    "run the installer again."
+                ) from None
+            self.removed.append(leftover)
+            self.record(f"Removed {said}, the leftover of an interrupted write.")
+        self.supervisor.check()
+
+    def confirm(self, options, installed, record, name, sweeps=False):
         """Say what this run will do, then ask the administrator to
         confirm it, unless ``--yes`` was given (R-REF-15, B-14); refuse
         (``Refusal``) unless only ``y`` or ``yes`` is answered.
@@ -1216,7 +1340,8 @@ class Installer(flow.Run):
         ``--rollback``, its banner (``banner``); then the summary: what
         kind of run this is (``kind``) for which name, and that the
         portal moves when ``--host`` differs from the installed name;
-        then the host's changes (``HOST_CHANGES``). There is no test or
+        then the host's changes (``HOST_CHANGES``), and, if ``sweeps``,
+        that the sweep removes leftovers (``SWEEPS``). There is no test or
         rehearsal banner: the published installer has no such mode
         (R-OTH-21). The question (``Installer.ask``) is one short line,
         since it may be all the terminal shows: the kind, the release and
@@ -1236,6 +1361,8 @@ class Installer(flow.Run):
             # characters, at most 253), which output.shown would cut.
             where = f"moving the portal from {old} to {name}"
         lines = [f"Ready to {doing}, {where}.", HOST_CHANGES]
+        if sweeps:
+            lines.append(SWEEPS)
         if self.rollback_backup is not None:
             lines[:0] = banner(installed, record, self.target, self.rollback_backup[0])
         self.say("\n".join(lines))
@@ -1298,12 +1425,18 @@ class Installer(flow.Run):
         Before them, for a lookup that would not die or could not be
         watched (``Unfinished``, ``Unwatched``): the supervisor says
         only that, so this adds that nothing was changed, while that is
-        so (``looking``, R-REF-12)."""
+        so (``looking``, R-REF-12). And after the sweep removed anything,
+        whatever ended the run (a refusal, an interrupt), what it removed
+        (``removals``), but for the interim end, which names it itself."""
         unended = isinstance(ending, (Unfinished, Unwatched))
-        only = ONLY_LOOKED if unended and self.looking else ""
-        if not self.proved or isinstance(ending, state.OwnWays):
-            return only
-        return f"{only} {ways_out(self.store, self.target)}".strip()
+        parts = [ONLY_LOOKED if unended and self.looking else ""]
+        if self.removed and not isinstance(ending, Interim):
+            parts.append(
+                f"Before this, the installer removed {removals(self.removed)}."
+            )
+        if self.proved and not isinstance(ending, state.OwnWays):
+            parts.append(ways_out(self.store, self.target))
+        return " ".join(part for part in parts if part)
 
     def ask(self, what, text, instead):
         """Ask the question ``text`` at the terminal and return the

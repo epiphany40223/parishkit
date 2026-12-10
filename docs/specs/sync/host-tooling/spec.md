@@ -1068,18 +1068,29 @@ and no ways out are named. Under the locks this refusal is its one
 exception, and it says what to put right instead; a refusal of any of
 the other three directories gets the note.
 
-Every refusal here says "nothing was changed" (R-REF-12).
-The install log, its directory and the lock files are not changes, for
-R-REF-12 or for R-REF-15: they are made before the confirmation, and a
-refused run leaves them. The tests' harness (`refused`, in
-`tests/sync/host/test_installer_state.py`) holds every refusal before a
+Every refusal here says "nothing was changed" (R-REF-12), and so does
+every one after, up to the first removal the sweep makes (task
+7.1e2b); whatever ends the run from then on never does, and names what
+the sweep removed instead. The install log, its directory and the lock
+files are not changes, for R-REF-12 or for R-REF-15: they are made
+before the confirmation, and a refused run leaves them. The tests'
+harness (`refused`, in `tests/sync/host/test_installer_state.py`)
+holds every refusal before a
 change to this, in this task and later ones: no program run but the
 lookups below, unheld; no file written but those (nothing else in the
 log's directory, and the log only appended to); the words said. It
 passes over two things said before a refusal, each only in its form,
 each part of the characters it can hold, and at its place (after any
 wait for systemd's jobs): the disk check's line of the database's
-size, and the confirmation's summary (task 7.1e2b).
+size, and the confirmation's summary (task 7.1e2b). Its converse (`changed`, in
+`tests/sync/host/test_installer_sweep.py`, task 7.1e2b) holds every
+ending after the sweep's first removal: status 1 and never "nothing was
+changed"; no program but those lookups, unheld; no filesystem change
+but the log's, the locks' and the removal, after its own look, of
+exactly the leftovers it is given, each named in the log (and the
+first 20 said); every other file as it was; the locks let go and no
+descriptor left; the ways out named exactly when Sync is held. Its own
+tests give it endings that are not that.
 
 - **State.** `state.json` and the record are read as the host command
   reads them (R-REF-1, R-REF-3). With `state.json` missing, the marks of
@@ -1486,7 +1497,9 @@ size, and the confirmation's summary (task 7.1e2b).
   to `--host`'s, and the host's changes the administrator consents to
   (Podman and cosign if missing, a 1 GiB swapfile if no swap is in
   use, multipathd off, the account if missing, the portal run; task
-  7.3 keeps the list in step). Then, unless `--yes`, one question
+  7.3 keeps the list in step), then, only when the sweep's first pass
+  (below) found a leftover to remove, that the run removes those too.
+  Then, unless `--yes`, one question
   through `Installer.ask`: one short printable line, since it may be
   all the terminal shows (standard output may be a file): the kind,
   the release and the name, both names when the portal moves, and
@@ -1506,12 +1519,50 @@ size, and the confirmation's summary (task 7.1e2b).
   `--yes` too: one lookup, with no wait, since the administrator has
   answered. A job for Sync's units refuses at once, naming each, and
   an answer that cannot be read refuses as the first look's does.
+- **The sweep** (R-DUR-26, B-24; `Installer.leftovers` and
+  `Installer.sweep`, over `state.leftovers`, task 7.1e2b), the run's
+  first change, in two passes. The first, which only looks, comes
+  after the name and before the summary, so that the summary says
+  whether the run removes anything; the second, the removals, after
+  systemd's jobs once more, and only of what the first found. Every
+  directory of `paths`' table must be one of `paths.OWN_DIRS`, which
+  the trust check proved root's alone, since the sweep lists and
+  removes by path (S-1): any other refuses as the installer's own
+  fault, before any listing. The first pass
+  lists every directory of `paths`' table once, in sorted order, and
+  looks at each name of a leftover's exact form, with no link
+  followed; a missing directory has none, nor has a leftover gone by
+  its look, and any other failure, the listing's or a look's, refuses,
+  naming the path and the reason, with nothing removed, so it says
+  nothing was changed. Anything at a leftover's name that is no
+  regular file is left as it is and said (Q10), the first 20 named, as
+  removals are, and each in the install log. Only then each regular
+  one is removed through `durable`'s checked removal, noted in the
+  install log as it goes; one no longer a regular file by then is left,
+  said and logged, and one gone already is said and passed over.
+  Before each removal, and after the last, a signal that came
+  meanwhile ends the run (R-PROC-2); `Installer.looking` is
+  cleared after the first such check, just before the first removal
+  tried. A removal that fails refuses, naming the file and the reason,
+  and never says nothing was changed, even for the first (Q11: an
+  `EIO` proves nothing either way); should every removal find its
+  leftover no longer a regular file, none was made and the end says,
+  truly, that nothing was changed. After any
+  removal, every ending (a refusal, an interrupt, a lookup that would
+  not end) says "Before this, the installer removed N leftover(s) of
+  interrupted writes", naming the first 20 paths and how many more;
+  the install log has each.
+- **The interim end** (task 7.1e2b, until task 7.2 on add the change):
+  status 1, "This installer ends here: the change itself is not
+  written yet (#2225).", then "Nothing was changed." if the sweep
+  removed nothing, or else that it removed N leftover(s) (named as
+  above) and nothing else was changed.
 
 A lookup that will not end after KILL, or cannot be watched, ends the
 run in the supervisor's words (R-PROC-19). While the run has only
-looked (`Installer.looking`, every step up to the confirmation), the
-installer adds that nothing was changed, since that lookup only looks
-too (R-REF-12).
+looked (`Installer.looking`, every step up to the first removal the
+sweep tries), the installer adds that nothing was changed, since that
+lookup only looks too (R-REF-12).
 
 The checks after the state's go from what only the host can put right
 to what the administrator answers: jobs, the account, ports (task
@@ -1520,13 +1571,15 @@ is the only check that may wait at a terminal, so nothing is asked of
 an administrator whose host would be refused anyway, and only the
 name's own resolution can refuse after it is typed; the confirmation
 follows it. Each waits through the bounded answer
-([Processes](#processes-and-signals)). So the order (B-9): usage; the trust check; the system; the
-handlers, the log and the locks; the installer's own directories;
-`state.json`, the record and the marks; the one-offs; the unfinished
-change and the release order; `--rollback`'s backup; systemd and its
-jobs; the account and the subordinate IDs; ports; disk; the name and
-its resolution; the confirmation; systemd's jobs once more. Until task
-7.1e2b adds the sweep, the run ends there, saying nothing was changed.
+([Processes](#processes-and-signals)). So the order (B-9): usage; the
+trust check; the system; the handlers, the log and the locks; the
+installer's own directories; `state.json`, the record and the marks;
+the one-offs; the unfinished change and the release order;
+`--rollback`'s backup; systemd and its jobs; the account and the
+subordinate IDs; ports; disk; the name and its resolution; the sweep's
+first pass; the confirmation; systemd's jobs once more; the sweep's
+removals. Until tasks 7.2 on add the change, the run ends there (the
+interim end).
 
 The fakes encode what these programs answer, and task 8.1 proves each
 on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a
@@ -2179,7 +2232,11 @@ makes unnecessary, kept so its number is not reused.
   NAME is one of the files written atomically (the table in `paths`) and
   TOKEN is 16 lowercase hexadecimal characters, found by those exact
   names. Only regular files are removed, no link is followed, and the
-  removal goes through `durable`; nothing else is swept.
+  removal goes through `durable`; nothing else is swept. Every
+  directory is listed, and each leftover looked at, before any is
+  removed, so a listing or look that fails refuses with nothing
+  removed; anything at a leftover's name that is no regular file is
+  left and said ([The installer](#the-installer)).
 
 ### Locking
 
