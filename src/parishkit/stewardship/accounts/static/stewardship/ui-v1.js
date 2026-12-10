@@ -6921,6 +6921,11 @@
     else form.before(placed);
     wireSummaryLinks(placed.parentElement);
     placed.focus();
+    // Firefox scrolls nothing for focus when the element is already partly
+    // in view, which left a summary placed under Review changes cut off at
+    // the window's foot (the converted schedule pages, #2772); bring all of
+    // it into view, moving the page no more than that takes.
+    if (after) placed.scrollIntoView({block: "nearest"});
   };
   // Hold a review dialog's Apply until every field of its answer marked
   // data-review-require is valid (prerequisite gates): the Confirm
