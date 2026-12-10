@@ -65,6 +65,11 @@ KNOWN_OVERRIDES = {
         ".data-table :is(th, td)",
         ".data-table.whole-words :is(th, td)",
         ".data-table thead th",
+        # Part 2: Financial stewardship and the Family directory (#2760).
+        ".admin-tip",
+        ".field-error-line",
+        ".money-input",
+        ".money-prefix",
     },
 }
 # The overrides a group's page sheet draws with a narrower selector of its

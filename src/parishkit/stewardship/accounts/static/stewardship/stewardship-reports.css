@@ -1,12 +1,15 @@
 /*
  * The Reports pages on a converted Admin page (#2759, step A5 of #2420):
- * the Response dashboard and Campaign comparison, redrawn from family
- * tokens.
+ * the Response dashboard and Campaign comparison, then Financial
+ * stewardship and the Campaign Family directory (#2760), redrawn from
+ * family tokens.
  *
  * Only a converted page links it, from its own head block, after
  * chart-v1.css; no classic page loads it, so it may name the classes of
  * the shared component templates (stat-tiles.html, chart.html,
- * segmented-choice.html, export-actions.html, toggletip.html, spinner.html and the About panel),
+ * segmented-choice.html, export-actions.html, toggletip.html, spinner.html,
+ * the About panel, and the Filters panel with its fields,
+ * filter-actions.html and chips),
  * which keep their markup and their classic look on classic pages.
  * stewardship-admin.css cannot hold these: the bridge imports it on every
  * classic page, and it names no classic class.
@@ -134,7 +137,102 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 .data-table.whole-words :is(th, td) { padding-inline: var(--s4); }
 .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 
+/* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
+
+/* The panel is a family panel whose header is the disclosure's summary,
+   "Filters: 2 applied", with About's chevron. */
+.filter-panel { margin: var(--s4) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+details.filter-panel > summary { display: flex; align-items: center; gap: var(--s2); min-height: var(--control-h); margin: 0; padding: var(--s2) var(--s4); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+details.filter-panel > summary::-webkit-details-marker { display: none; }
+details.filter-panel > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+details.filter-panel[open] > summary::before { transform: rotate(45deg); }
+#table-filters-applied { color: var(--text-muted); font-weight: 500; }
+.filter-panel > form { margin: 0; padding: var(--s3) var(--s4) var(--s4); border-top: 1px solid var(--border); }
+
+/* A field's label sits tight above its box; a label row holds a label and
+   its "i", at least as tall as the button, tip or not, so a row whose tip
+   comes and goes keeps its height (the bottom-aligned cells beside it stay
+   put). A box fills its cell. */
+.filter-panel label { display: block; margin: 0 0 var(--s1); font-size: var(--text-sm); font-weight: 600; }
+.filter-panel .label-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-height: 1.5rem; margin: 0 0 var(--s1); }
+.filter-panel .label-row > label { margin: 0; }
+.filter-panel .label-row > .toggletip { display: contents; }
+.filter-panel :is(.input, .select) { min-height: var(--control-h-sm); padding-block: var(--s1); }
+/* A checkbox labels itself: the box before its words, on the label's line. */
+.filter-panel label:has(> input[type=checkbox]) { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--text-md); font-weight: 500; cursor: pointer; }
+.filter-panel input[type=checkbox] { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+
+/* A long form is a grid (#1411): one column on a phone, and from 40rem as
+   many 14rem columns as fit. Cells align at the bottom, so boxes line up
+   when a label wraps. A range fieldset (dates, amounts) spans two
+   columns, its ends side by side; its legend is floated so the grid takes
+   it as a plain item on the fieldset's first row. The gate's hint, the
+   zone note and the message lines each take a full row. The Family
+   directory's short fields keep their filter bar (.filter-bar, below). */
+.filter-panel > form:not(.filter-bar) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3) var(--s4); align-items: end; }
+.filter-panel > form:not(.filter-bar) > :is(p, [data-complete-hint], .field-error-line) { grid-column: 1 / -1; margin: 0; }
+.filter-panel > form:not(.filter-bar) > fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2) var(--s3); align-items: end; margin: 0; padding: var(--s2) var(--s3) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); }
+.filter-panel > form:not(.filter-bar) > fieldset > legend { float: left; grid-column: 1 / -1; width: 100%; margin: 0; font-size: var(--text-sm); }
+.filter-panel > form:not(.filter-bar) > fieldset > .field-error-line { grid-column: 1 / -1; margin: 0; }
+@media (min-width: 40rem) {
+  .filter-panel > form:not(.filter-bar) { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+  .filter-panel > form:not(.filter-bar) > fieldset { grid-column: span 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* A short filter form is a bar (.filter-bar): stewardship-parts.css draws
+   it, fields sharing rows, a short one narrower, each the whole line on a
+   phone. */
+
+/* A money field (#2192): its "$" attached before the box, in the box's
+   border and height, following its border colour as it is hovered,
+   focused or refused (colour only, so nothing moves). stewardship-parts.css
+   places the box and its lines and squares the box's start corners. */
+.money-input { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
+.money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); background: var(--surface-sunken); color: var(--text-muted); font-weight: 600; }
+.money-input:has(> input:hover) > .money-prefix { border-color: var(--text-muted); }
+.money-input:has(> input:focus-visible) > .money-prefix { border-color: var(--focus); }
+.money-input:has(> input[aria-invalid=true]) > .money-prefix { border-color: var(--danger); }
+
+/* A refusal's reserved line (filter_line, #1332): one line kept, sized by
+   an invisible copy of the longest message, so a message shown or cleared
+   in place moves nothing (UI-R-011, UI-R-015). The complete gate's hint
+   keeps its line too (data-complete-hint="reserve", #563). Where the two
+   share a row (.hint-row-messages) or the hint sits apart from the lines
+   (.filter-line-hides-hint), the hint, which says the server's words, is
+   held hidden while a line shows them. */
+.field-error-line { min-height: 1lh; width: 0; min-width: 100%; font-size: var(--text-sm); }
+/* stewardship-parts.css sizes the line by its invisible copy, keeps the
+   gate's hint's line and holds the shared row's hint hidden; this sheet
+   adds the hint that sits apart from its lines. */
+.filter-line-hides-hint:has(> .field-error-line > .errorlist:not([hidden]), > fieldset > .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
+
+/* Apply filters and Clear filters (filter-actions.html, #1651), placed by
+   the three steps of "Clear filters" (#1776): ui-v1.js measures and marks
+   the pair (data-filter-place, and data-filter-wide in a grid), and
+   stewardship-parts.css draws each step. Both buttons have the small inline padding, so
+   side by side they fit one 14rem grid cell. While Clear has nothing to do
+   it is the family's unavailable button, and its reason a floating tip
+   (admin-tip, shown by admin-menu-v1.js), so nothing moves;
+   stewardship-parts.css shows and hides the tip, and these pages still
+   layer it as they did (#2804). */
+.admin-tip { display: none; position: fixed; z-index: 20; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
+
+/* ---- Chips (status-badge: the share methods, Edited, Staff, and the
+   "no longer in" marks) ------------------------------------------------- */
+
+/* The family's neutral badge look, on the shared chip markup. */
+.status-badge { display: inline-flex; align-items: center; padding: .05rem .5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-sunken); color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; line-height: 1.5; white-space: nowrap; vertical-align: baseline; }
+.edited-chip { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
+
 /* ==== The Reports pages ==================================================== */
+
+/* A notice's icon stays beside its words at 320 px (the approved family
+   notice, ParishKit UI conventions "Family components"): the family's
+   flex-wrap leaves the icon alone on a line once a classic scrollbar's
+   room is reserved. The page-wide notices have their own rule
+   (stewardship-admin.css); no Reports notice has an action. A local copy
+   until the shared notice in parishkit.css takes the grid (#2643); this
+   rule then goes. */
+.page .notice:not(.page-notice):has(> .icon) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); }
 
 /* Each figure region's parts, evenly spaced. The figures status is a live
    region with nothing shown until newer figures are being prepared (its
@@ -150,9 +248,10 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 /* A table: rows are short, numbers and dates never wrap, and a wide table
    scrolls inside its own box (UI-R-030); the caption names it. */
 :is(.table, .data-table) caption { padding: var(--s2) var(--s4); font-weight: 600; text-align: start; }
-/* Campaign comparison's wide tables: narrower side padding and a year
-   that never wraps, so rows stay one line and more columns fit 1366 px. */
-#comparison-report .table :is(th, td) { padding-inline: var(--s3); }
+/* The wide tables (Campaign comparison's, Financial stewardship's and the
+   directory's): narrower side padding, and a year that never wraps, so
+   rows stay one line and more columns fit 1366 px. */
+#comparison-report .table :is(th, td), :is(.financial-table, .directory-table) :is(th, td) { padding-inline: var(--s3); }
 #comparison-report .table tbody th { white-space: nowrap; }
 .table-wrap + .help { margin-top: var(--s2); }
 
@@ -188,3 +287,51 @@ details.comparison-notes dd { margin: 0; }
   details.comparison-notes dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   details.comparison-notes dd { margin-bottom: var(--s2); }
 }
+
+/* ---- Financial stewardship and the Campaign Family directory (#2760) ---- */
+
+/* The page's blocks, evenly spaced: Families counted, the notices, the
+   summary panel, the Filters panel, the count line and the table. These
+   rules and the table rules below are written for these two pages but
+   hold on every Reports page that links this sheet: part 1's pages put
+   their blocks in regions, not straight in .page, and their notices span
+   the column too. */
+.page > :is(.panel, .notice) { margin-block: var(--s4); }
+/* A notice spans the page column, as the panels around it do, not the
+   family's 70ch paragraph measure. */
+p.notice { max-width: none; }
+.page > .notice + p, .page > .notice + .notice { margin-top: 0; }
+.panel-body > h3 { margin: var(--s5) 0 var(--s2); font-size: var(--text-base); }
+/* On a phone the summary's charts take a narrower gutter: a long share
+   method's name leaves the longest bar's label too little room in a
+   320 px window otherwise (Firefox's wider text cut "1,031 (100%)" off). */
+@media (max-width: 40rem) { #financial-summary > .panel-body { padding-inline: var(--s2); } }
+#financial-scope { margin-bottom: var(--s3); }
+[data-report-population], #financial-matching { color: var(--text-muted); font-size: var(--text-md); }
+
+/* A table cell's number never wraps and aligns at the end (the shared
+   "numeric" class, ui-conventions "Numbers on one line"); a stacked value
+   (Pledged over Contributed) puts each on its own line. Headings may wrap
+   between words, so the directory's many columns fit 1366 px. */
+.table :is(td, th).numeric { text-align: end; font-variant-numeric: tabular-nums; }
+.table :is(td, tbody th, tfoot th).numeric { white-space: nowrap; }
+.table .stack-line { display: block; }
+:is(.financial-table, .directory-table) thead th { white-space: normal; }
+.table thead .toggletip { margin-inline-start: var(--s1); }
+.table small { color: var(--text-muted); font-size: var(--text-sm); }
+/* A Family's code with its Open form beside it, on one line. */
+.family-code { white-space: nowrap; }
+.family-code > code { margin-inline-end: var(--s2); }
+.family-code > .open-form { display: inline-block; margin: 0; }
+/* A row's contact details: a quiet disclosure with About's chevron, its
+   facts a labelled list, labels over values. The column keeps the open
+   list's width, so opening it never collapses a value or reflows the row's
+   other columns much. */
+.contact-details { min-width: 16rem; }
+.contact-details > details > summary { display: inline-flex; align-items: center; gap: var(--s2); color: var(--accent-text); font-weight: 600; white-space: nowrap; list-style: none; cursor: pointer; }
+.contact-details > details > summary::-webkit-details-marker { display: none; }
+.contact-details > details > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.contact-details > details[open] > summary::before { transform: rotate(45deg); }
+.contact-details dl { margin: var(--s2) 0 0; font-size: var(--text-sm); }
+.contact-details dt { color: var(--text-muted); font-weight: 600; }
+.contact-details dd { margin: 0 0 var(--s2); }
