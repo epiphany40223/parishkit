@@ -51,6 +51,13 @@ SETUP_CODE = re.compile(
 SCRUBBED = "[setup code removed]"
 
 
+def reason(error):
+    """The system's words for an ``OSError`` (its ``strerror``); fixed
+    ones for one raised without any. Never the error's own text, which
+    may name anything and would otherwise print as "None"."""
+    return error.strerror or "no reason given"
+
+
 def shown(value, limit=SHOWN_LIMIT):
     """Return an untrusted value as plain, bounded text for a message.
 

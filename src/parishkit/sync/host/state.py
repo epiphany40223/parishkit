@@ -44,6 +44,7 @@ import re
 import stat
 
 from . import paths
+from .output import reason
 
 # The most any of these files holds; a larger one is not the tools'.
 LIMIT = 64 * 1024
@@ -251,12 +252,6 @@ def _no_constant(name):
     raise _Damaged("it holds a value JSON does not allow")
 
 
-def _reason(error):
-    """The system's words for an ``OSError``; fixed ones for one raised
-    without any, which would otherwise print as "None"."""
-    return error.strerror or "no reason given"
-
-
 def _whole(store, path):
     """The content of a plain, root's, whole file at ``path``.
 
@@ -273,7 +268,7 @@ def _whole(store, path):
     except OSError as error:
         # EACCES, EIO, ENOTDIR (the directory replaced by a file): there may
         # be something, so it is damaged, never "none".
-        raise ValueError(f"it cannot be looked at ({_reason(error)})") from None
+        raise ValueError(f"it cannot be looked at ({reason(error)})") from None
     if not stat.S_ISREG(found.st_mode):
         raise ValueError("it is not a plain file")
     if found.st_nlink != 1:
@@ -287,7 +282,7 @@ def _whole(store, path):
     except ValueError:
         raise ValueError("it is larger than any file the tools write") from None
     except OSError as error:
-        raise ValueError(f"it cannot be read ({_reason(error)})") from None
+        raise ValueError(f"it cannot be read ({reason(error)})") from None
     if not data:
         raise ValueError("it is empty")
     if not data.endswith(b"\n"):

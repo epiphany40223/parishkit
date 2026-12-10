@@ -345,6 +345,27 @@ def test_any_other_answer_to_volume_exists_refuses(host, outcome):
         oneoff.volume_exists(host.run, oneoff.DATA_VOLUME)
 
 
+def test_an_image_exists_by_podmans_0_and_is_absent_by_its_1(host):
+    # B-21: the installer's lookup of the images state.json names.
+    image = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "a" * 64
+    assert oneoff.image_exists(host.run, image) is False
+    host.podman.images.add(image)
+    assert oneoff.image_exists(host.run, image) is True
+    assert host.podman.calls == [("image", "exists", image)] * 2
+    assert host.calls[0].what == f"looking for the image {image}"
+    # Only an image named by its digest is asked for; the fake models
+    # that exact shape and nothing wider.
+    with pytest.raises(ValueError, match="by its digest"):
+        oneoff.image_exists(host.run, "--all")
+    with pytest.raises(AssertionError, match="does not model"):
+        host.run(Call("x", ("/usr/bin/podman", "image", "exists"), 5.0, 1.0))
+    bounded = (Outcome(timed_out=True), Outcome(overflowed=True))
+    for outcome in (Outcome(125, b"Error: no"), Outcome(2), *bounded):
+        host.podman.scripted["image"] = [outcome]
+        with pytest.raises(oneoff.OneOffError, match=f"image {image} exists \\("):
+            oneoff.image_exists(host.run, image)
+
+
 def test_the_listing_finds_every_one_off_running_or_not(host):
     for made in ("parishkit-sync-run-1-" + "0" * 16, "parishkit-sync-run-2-x"):
         host.podman.containers[made] = object()

@@ -194,7 +194,7 @@ structural tests enforce.
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
-| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account, ports 80 and 443, and the strict reading of the swap in use (see [The installer](#the-installer)) |
+| `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account, ports 80 and 443, and the disk check with its strict reading of the swap in use (see [The installer](#the-installer)) |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool |
@@ -1242,10 +1242,9 @@ log's directory, and the log only appended to); the words said.
   outside the host; on a real install the
   administrator then meets another service, or none, at the setup URL
   in a browser.
-- **What the disk check reads** (B-21; task 7.1d2a builds it, and no
-  flow calls it before the check itself, task 7.1d2b). Free space is
+- **What the disk check reads** (B-21; task 7.1d2a). Free space is
   read through the descriptor the trusted walk gave, never a path that
-  could be changed after the walk (`Durable.free`, over `fstatvfs`):
+  could be changed after the walk (`Durable.room`, over `fstatvfs`):
   the bytes a writer without root's reserve may use (`f_bavail` blocks
   of `f_frsize` bytes, what `df` shows as available), with the
   descriptor's device (`st_dev`), so that what is to be written can be
@@ -1273,6 +1272,97 @@ log's directory, and the log only appended to); the words said.
   free space) are each counted with the whole pool's free space, so
   the check may pass when space is short. Ubuntu's default install is ext4, which has no
   such case.
+- **The disk check** (`preflight.disk`, B-21 as the PM's decisions of
+  2026-12-09 amend it; task 7.1d2b), after the ports. Each filesystem
+  the run writes to must have, free, the sum of what the run writes
+  there and a margin of 512 MiB:
+  `need(F) = sum of the terms counted on F + 512 MiB`, and the run
+  refuses when `free(F) < need(F)`. The terms, each on the filesystem
+  of the directory it is written in:
+  - **The images**, 1 GiB, in `/var/lib/containers/storage`: counted
+    unless Podman is installed, `state.json` names this release, and
+    `podman image exists` answers 0 for every image it names (Sync's,
+    and Caddy's if named; the first one absent ends the asking). With
+    no `state.json`, a rehearsal or another release they count with no
+    lookup. Podman is asked last, once every filesystem has been
+    walked to and read, so a host that cannot be read refuses before
+    any program is started; and only when the storage's filesystem
+    would be short with the images counted.
+  - **The swapfile**, 1 GiB, in `/`: counted unless swap of any kind is
+    in use, or `/swapfile.parishkit-sync` is already a regular file of
+    exactly 1 GiB with every block on the disk. One of another size, or
+    with holes (which `swapon` refuses), is made again (R-OTH-14), so it
+    counts in full; a link or anything else that is no regular file at
+    that name refuses, whether swap is in use or not. A missing table
+    of swap cannot tell, so the swapfile counts whatever is at its
+    name. No name in the table is compared or shown: any swap in use
+    settles it, so the kernel's escaped form of a name never matters.
+  - **The snapshot**, twice the database's size, in
+    `/var/lib/parishkit-sync`: counted whenever a record exists or
+    `state.json` names another release than this one. Twice, because
+    while the snapshot is made (task 7.4) two copies are there: a
+    one-off writes one as the image's user, and root makes its own
+    copy of that beside it, as a backup does
+    ([Backup and restore](#backup-and-restore)). The size is the database's and its `-wal`
+    file's in the data volume: the volume's directory is reached by
+    the trusted walk, then `_data` is opened and both files looked at
+    with no link followed. Only "not there" is not found, and counts
+    0; anything there but not as expected (an untrusted directory on
+    the way, a link at `_data`, a file that is not regular, any other
+    error) refuses. The run says "The database is N bytes" or "The
+    database was not found … (counted 0)" before it decides, so the
+    install log has it; a run that counts no snapshot (a first
+    install, the installed release run again) says neither.
+  - **A rollback's copies**, the backup's size twice, in
+    `/var/lib/parishkit-sync/rollback` and `…/restoring`: the kept copy
+    and the copy staged for the restore. The database's own size is
+    the snapshot term, which a rollback always counts; it is not added
+    again.
+  - **A rollback's restore**, the larger of the backup's size and the
+    database's, in the data volume. The restore (`dbcopy.restore`)
+    writes the staged copy's pages into the live database itself
+    through SQLite's backup API. A backup into a rollback-journal
+    database grows the live file to the backup's size and journals
+    at most the original pages it overwrites (at most the database's
+    size), so the extra room is at most the larger of the two. That
+    is neither of the two copies above, so it is a term of its own.
+
+  A term's filesystem is the device (`st_dev`) of the deepest
+  directory that exists on the way to its own, reached by the trusted
+  walk and read through that descriptor; an untrusted directory on the
+  way, or a walk that fails, refuses, naming it. The margin is added once to each filesystem
+  with a term, one of 0 bytes included, and always to
+  `/var/lib/parishkit-sync`'s, where every run writes `state.json`. A
+  filesystem that reports no size (`f_blocks` 0: a tmpfs mounted with
+  none, whose free space reads 0 whatever it could hold) cannot be
+  checked, so the run refuses, naming it, rather than take 0 for
+  "full" or pass it unchecked. The refusal of a short host names every
+  short filesystem by the directory its first term's figures were read
+  at (one that is there), with what is
+  free (rounded down to MiB), each term (rounded up) and the margin,
+  and what is needed as the sum of those as shown, so the parts add
+  up; it ends "Nothing was changed". On a stock host all
+  is on `/`: a first install needs 2.5 GiB.
+
+  What is left, each inside the margin or checked again later.
+  A `state.json` without `caddy_image` lets Sync's image alone settle
+  "present", so Caddy's (about 50 MB) may be pulled uncounted. Podman's
+  storage moved by `storage.conf` is still counted at the stock paths,
+  and a database kept elsewhere reads as not found, which the log
+  says. The database may grow between this check and the snapshot, and
+  free space is a reading, not a reservation: tasks 7.4 and 7.6 check
+  again at their point. A snapshot or kept copy an earlier run left is
+  counted again, so a retry on a nearly full host may be refused for
+  space it does not need. The image's user owns `_data`, and the
+  portal still runs as it during this check, so that account can make
+  the database look larger (refusing the install) or absent (renamed
+  away for the moment, so counted 0): the figure here is advisory
+  against that account, and task 7.4's check, made after the portal
+  is stopped, is the one that holds. `_data` is taken to be on the
+  volume directory's filesystem. Podman's pull first writes an image's
+  blobs to `/var/tmp`: where that is a filesystem of its own it is not
+  counted, and task 7.2's pull failing there refuses. What `migrate`,
+  apt and cosign write is not counted beyond the margin.
 
 A lookup that will not end after KILL, or cannot be watched, ends the
 run in the supervisor's words (R-PROC-19). While the run has only
@@ -1282,7 +1372,7 @@ too (R-REF-12).
 
 The checks after the state's go from what only the host can put right
 to what the administrator answers: jobs, the account, ports (task
-7.1d), disk (task 7.1d2), and the DNS name last (task 7.1e). The name
+7.1d), disk (task 7.1d2b), and the DNS name last (task 7.1e). The name
 is the only check that may wait at a terminal, so nothing is asked of
 an administrator whose host would be refused anyway, and only the
 name's own resolution can refuse after it is typed. It waits through
@@ -1300,7 +1390,11 @@ of `/proc/net/tcp` and `/proc/net/tcp6` (the heading, capitals, `0A`
 for a listener), and that a real host's `lo` has `::1`, so that a
 listener there is in `tcp6`; the form of `/proc/swaps` with a swapfile
 on, and that ext4 keeps blocks for root (`f_bavail` under `f_bfree`),
-read on a second real filesystem too (task 7.1d2a); and
+read on a second real filesystem too (task 7.1d2a);
+`podman image exists`'s 0 and 1, and that stock Ubuntu's
+`/var/lib/containers/storage`, its `volumes` and a volume's directory
+are root's and writable by no one else, with `_data` the image's
+user's (task 7.1d2b); and
 `systemctl list-jobs --no-legend --no-pager`'s output, one line a job
 as `JOB UNIT TYPE STATE` with status 0, and with no job either
 nothing at all (what systemd 255's source does with `--no-legend`,

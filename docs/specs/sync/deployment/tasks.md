@@ -699,15 +699,21 @@ CI pin tests updated.
         strictly read, a missing table told apart from no swap; the
         fake's filesystems and table of swap. No flow calls any of it
         yet. R-OTH-11, R-REF-12. Tiers L, S, P.
-      - [ ] 7.1d2b **The disk check** (about 1,150; needs 7.1d2a):
+      - [x] 7.1d2b **The disk check** (planned as about 1,150; about
+        1,270 changed lines as built, the fixes of its reviews, the
+        independent one's too, included; needs 7.1d2a):
         the check itself (B-21), per filesystem: images, swap, the
-        snapshot and a margin; a rollback counts the backup twice and
-        the database once; the database's size, or "not found
-        (counted 0)", is logged; `podman image exists`, and the paths
-        of Podman's storage, the swapfile and the database. It must
-        never show a swap name (they stay raw bytes); if a flow of
-        its own renames or links across filesystems, the fake refuses
-        that first (`EXDEV`), as Linux does. R-REF-10
+        snapshot and a margin; a rollback counts the backup twice,
+        the database once and the restore's write into the live
+        database; the database's size, or "not found
+        (counted 0)", is logged; a filesystem that reports no size
+        refuses; `podman image exists`, and the paths
+        of Podman's storage, the swapfile and the database. It never
+        shows or compares a swap name (they stay raw bytes). It
+        renames nothing across filesystems, so the fake filesystem
+        still does not refuse a rename or link across mounts
+        (`EXDEV`): a limitation for the first task that could (7.4's
+        snapshot, 7.6's copies). R-REF-10
         (`podman image exists`), R-REF-12, R-OTH-11. Tier L.
     - [ ] 7.1e **The DNS name, the confirmation and the sweep** (about
       1,225; needs 7.1d2b): the name's resolution and prompt (B-12,
@@ -734,6 +740,10 @@ CI pin tests updated.
   files it writes atomically in `paths`' table; the keyring's temporary
   is a directory, outside the file sweep, so 7.3 says how its leftover is
   removed, by exact name, no link followed), R-OTH-10, 13, 14, 18. Tier L.
+  7.3 makes the 1 GiB swapfile only when no swap is in use (as the
+  bash's `setup_swap` did); 7.1d2b's swap term relies on this. A
+  swapfile `swapon` refuses (one with holes, say) is made again. Its
+  name and size are `paths.SWAPFILE` and `preflight.SWAPFILE_SIZE`.
   On a first install, 7.4's record and hold come before any of 7.3's
   units or the volume (B-6): they are marks of an installation
   (R-REF-2), and only the record, while held, keeps an interrupted first
@@ -741,7 +751,11 @@ CI pin tests updated.
 - [ ] 7.4 **A change, part 1** (about 1,400; needs 7.3): the start hold,
   the record, the snapshot and its swap, the barriers, `migrate`,
   `state.json`, `collectstatic`. R-DUR-4 to 6, 8 to 11, 14 (its use), 15,
-  16, R-OTH-16, 19, R-LCK-12 (the second look). A first install writes its
+  16, R-OTH-16, 19, R-LCK-12 (the second look). Its own space check
+  for the snapshot stays, at its point (7.1d2b's is a reading made
+  earlier, R-DUR-11): it reads the database's size only after the
+  portal is stopped, and counts the snapshot's working copy too (the
+  one-off's copy and root's own, twice the database's size). A first install writes its
   record before it places the hold ([State files](../host-tooling/spec.md#state-files)).
   On a first install they come before 7.3's units and the volume (see
   7.3, B-6).
@@ -770,7 +784,9 @@ CI pin tests updated.
   puts the copy where the one-off reads it, `backup.restore_call` is the
   one-off, and `backup.clear_restoring` removes the staging afterwards
   and from an earlier interrupted run (R-PROC-11). The staged copy is
-  one more copy of the database, so the space check counts it at its
+  one more copy of the database, so the space check (7.6's own, at its
+  point, beside 7.1d2b's earlier reading) counts it, and the restore's
+  write into the live database in the volume, at its
   actual size, never a fixed 1 GB: the disk budget's 1 GB is the
   retention cap's, not a bound the database is held to (6.2 backs up a
   database of up to 2 GiB, `backup.LARGEST`), and every copy the
@@ -788,7 +804,9 @@ CI pin tests updated.
   any log; its own CI job, gated on host-tooling paths and full runs.
   It also proves, on the real machine, what the fakes encode of getent's
   and systemctl's answers, `/proc/swaps` and free space on a second
-  real filesystem (B-16; listed in
+  real filesystem, `podman image exists`'s 0 and 1, and that stock
+  Ubuntu's Podman storage, its `volumes` and a volume's directory are
+  root's alone with `_data` the image's user's (B-16; listed in
   [The installer](../host-tooling/spec.md#the-installer)), and it
   checks the setup URL from outside the host. Ubuntu's sudo runs
   commands in its own pty (`use_pty`), so it answers the prompt under

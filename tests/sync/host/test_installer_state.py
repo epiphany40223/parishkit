@@ -66,14 +66,26 @@ IS_ACTIVE = (
     str(paths.SYSTEMCTL),
     *("is-active", "--quiet", "parishkit-sync-caddy.service"),
 )
-ALLOWED = {(str(paths.PODMAN), *look) for look in LOOKS} | {*HOST_LOOKS, IS_ACTIVE}
+# And, only when state.json names this release and its images would
+# leave their filesystem short, whether Podman has each image it names
+# (7.1d2b): the fixtures' Sync image, and a Caddy image.
+CADDY_IMAGE = "docker.io/library/caddy:2.8.4@sha256:" + "c" * 64
+IMAGE_LOOKS = tuple(("image", "exists", image) for image in (IMAGE, CADDY_IMAGE))
+ALLOWED = {(str(paths.PODMAN), *look) for look in (*LOOKS, *IMAGE_LOOKS)}
+ALLOWED |= {*HOST_LOOKS, IS_ACTIVE}
+# What the disk check says of the database before its decision, whole.
+DATABASE = "/var/lib/containers/storage/volumes/parishkit-sync-data/_data/sync.sqlite3"
+DATABASE_SAID = re.compile(
+    rf"The database (is [0-9]+ bytes \({re.escape(DATABASE)} with its -wal, if any\)|"
+    rf"was not found at {re.escape(DATABASE)} \(counted 0\))\.\n"
+)
 # The filesystem's primitives that only look, and those the install log
 # and the lock files are made and written with, which are no change of
 # the run's (B-9); any other is a change.
 LOOKING = frozenset(
     words(
         "fs_open_dir fs_fstat fs_close fs_open_read_at fs_open_read fs_read "
-        "fs_pread fs_lstat fs_list fs_list_dir fs_stat_at fs_flock"
+        "fs_pread fs_lstat fs_list fs_list_dir fs_stat_at fs_statvfs fs_flock"
     )
 )
 LOG_AND_LOCKS = frozenset(words("fs_append_at fs_mkdir_plain_at fs_open_lock fs_write"))
@@ -103,10 +115,12 @@ def tree(host, shape=None, at=paths.ROOT):
     return (*shape[:-1], tuple(inside))
 
 
-def refused(host, *arguments, held=None, logs=True, supervisor=None):
+def refused(host, *arguments, held=None, logs=True, supervisor=None, database=False):
     """Run the installer on ``host`` (under ``supervisor``, if given),
     which must refuse before any change of its own (R-REF-12); return
-    what it said.
+    what it said: without the disk check's line of the database's size,
+    said before the refusal and held to its exact form here, unless
+    ``database`` (the disk check's own tests read it).
 
     The run must end with status 1, say "nothing was changed" (also to
     the install log), have run no program but the allowed lookups,
@@ -146,7 +160,8 @@ def refused(host, *arguments, held=None, logs=True, supervisor=None):
     assert free(host)
     # Nothing is left open: every descriptor a check opened is closed.
     assert not host._handles
-    return out
+    said = DATABASE_SAID.match(out)
+    return out[said.end() :] if said and not database else out
 
 
 def passes(host, *arguments):
@@ -296,6 +311,33 @@ def test_the_harness_passes_a_refusal_before_any_change(monkeypatch):
     assert refused(host) == "Nothing was changed.\n"
     assert host.stat(paths.LOG_DIR) == ("dir", 0o700, 0, 0)
     assert host.names(paths.LOG_DIR) == [paths.INSTALL_LOG.name]
+
+
+@pytest.mark.parametrize(
+    ("line", "kept"),
+    [
+        (f"The database is 12 bytes ({DATABASE} with its -wal, if any).", False),
+        (f"The database was not found at {DATABASE} (counted 0).", False),
+        # Any other form is the refusal's own, and is compared with it.
+        (
+            f"The database is 1 bytes ({DATABASE[:-8]}!sqlite3 with its -wal, if any).",
+            True,
+        ),
+        (f"The database was not found at {DATABASE} (counted 1).", True),
+    ],
+)
+def test_the_harness_passes_over_the_databases_line_only_in_its_exact_form(
+    monkeypatch, line, kept
+):
+    def go(self, options, version):
+        """Take the locks, say the line, then refuse."""
+        self.held = self.locks.for_installer()
+        self.say(line)
+        raise tool.Refusal("Nothing was changed.")
+
+    monkeypatch.setattr(tool.Installer, "go", go)
+    assert (refused(host_with()) != "Nothing was changed.\n") is kept
+    assert refused(host_with(), database=True).startswith(line)
 
 
 @pytest.mark.parametrize("wrong", ["mode", "uid", "gid", "another file in it"])

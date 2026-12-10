@@ -74,10 +74,12 @@ Everything is on one filesystem, device 0, with ``ROOT_FREE`` bytes
 free, until a test mounts another (``mount``): a directory, and all
 that is or is later made below it, then has a device number of its own
 (``st_dev``) and its own free space, which a reboot keeps. Free space
-is a figure a test sets; no write uses any up. ``fs_statvfs`` gives it
-with root's reserve in ``f_bfree`` alone and ``f_bsize`` not the unit
-of the counts, so code that reads either gets a wrong answer in every
-test. A rename or link across filesystems is not refused (``EXDEV``).
+is a figure a test sets (None in ``space`` for a filesystem that
+reports no size, as a tmpfs mounted with none); no write uses any up.
+``fs_statvfs`` gives it with root's reserve in ``f_bfree`` alone and
+``f_bsize`` not the unit of the counts, so code that reads either gets
+a wrong answer in every test. A rename or link across filesystems is
+not refused (``EXDEV``).
 """
 
 import errno
@@ -162,6 +164,9 @@ class Node:
     # The bytes the disk holds for it (``st_blocks`` times 512): None for
     # its whole content, rounded up to 512; fewer for a sparse file.
     allocated: int | None = None
+    # The size a look gives (``st_size``) when a test sets one: a large
+    # file's, with no bytes of it made.
+    size: int | None = None
     # The filesystem it is on (``st_dev``): its directory's, 0 the root's.
     device: int = 0
 
@@ -453,6 +458,7 @@ class FakeFilesystem(durable.Filesystem):
         mode, inode, device, owner, link count, size and blocks
         (``allocated``)."""
         size = len(node.target if node.kind == "link" else node.content)
+        size = size if node.size is None else node.size
         mode = KINDS[node.kind] | node.mode
         links = self._link_count(node) if node.kind == "file" else 1
         allocated = size if node.allocated is None else node.allocated
@@ -593,6 +599,9 @@ class FakeFilesystem(durable.Filesystem):
         alone, and ``f_bsize`` not the unit of the counts."""
         self._operation("fs_statvfs", fd)
         free, block = self.space[self._handle(fd)[0].device]
+        if free is None:
+            # A tmpfs with no size (a test sets ``space`` so): no counts.
+            return os.statvfs_result((block * READ_BLOCKS, block, *[0] * 7, 255))
         return os.statvfs_result(
             (block * READ_BLOCKS, block, 2 * (free + RESERVED), free + RESERVED)
             + (free, 0, 0, 0, 0, 255)

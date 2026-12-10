@@ -29,9 +29,12 @@ against the fake host's getent and systemctl.
 - **Ports 80 and 443** (``ports``, B-19): free, or held while Sync's
   own Caddy is active; read from the kernel's tables of TCP sockets,
   which the host gives as they are and ``listening`` reads strictly.
-- **Swap** (``swaps``, B-21): the swap in use, from the kernel's
-  table of it, read as strictly; what the disk check (task 7.1d2b)
-  counts its swapfile by. No flow calls it yet.
+- **Disk** (``disk``, B-21): each filesystem this run writes to must
+  have room for what it writes there and a margin: the images
+  (``images_needed``), the swapfile (``swap_needed``, by the swap in
+  use, ``swaps``, read as strictly, and what is at the swapfile's
+  name), the snapshot of the database (``database_size``) and, for a
+  rollback, the backup's copies and the restore.
 
 getent's and systemctl's answers are read as Podman's are (R-REF-10):
 "absent" only by the documented status (``getent``: 2, no such key;
@@ -45,7 +48,7 @@ import re
 import stat
 
 from . import durable, oneoff, paths, state
-from .output import shown
+from .output import reason, shown
 from .supervise import OUTPUT_LIMIT, Call, program_answer
 
 # The one system the installer supports (B-17): os-release's ID and
@@ -120,6 +123,17 @@ SWAPS_HEADING = re.compile(
 SWAP_NAME = rb"([^ \t\n]+)"
 SWAP_FIGURES = rb"(partition|file) ([0-9]{1,18}) ([0-9]{1,18}) (-?[0-9]{1,9})"
 SWAP = re.compile(SWAPS_PARTED.join((SWAP_NAME, *SWAP_FIGURES.split())))
+# What the disk check counts (B-21), in bytes: the images a release
+# pulls and the swapfile the installer makes, each as the bash
+# installer counted them, and the margin every filesystem this run
+# writes to keeps free besides.
+MIB = 1024 * 1024
+IMAGES = 1024 * MIB
+SWAPFILE_SIZE = 1024 * MIB
+MARGIN = 512 * MIB
+# Sync's data volume, where Podman keeps it, and the database in it.
+VOLUME = paths.VOLUMES_DIR / oneoff.DATA_VOLUME
+DATABASE = VOLUME / paths.VOLUME_DATA / paths.DATABASE
 
 
 class Refused(Exception):
@@ -723,3 +737,310 @@ def swaps(read):
             "Could not tell whether this host has swap from the kernel's table "
             f"of it: {why}. Nothing was changed."
         ) from None
+
+
+def _walked(store, path, what, may_miss=False):
+    """The descriptor of the directory ``path`` (``what`` it is), walked
+    to from ``/`` (R-OTH-11); None, if ``may_miss``, when the walk only
+    met a name that is not there. Any other ending refuses
+    (``Refused``), naming ``path``: a directory on the way that root
+    cannot trust, or an error, in the system's words alone."""
+    try:
+        return store.open_trusted(path)
+    except durable.Untrusted as refusal:
+        if may_miss and refusal.missing:
+            return None
+        raise Refused(
+            f"{path}, {what}, is not reached through directories only root can "
+            f"change: {shown(str(refusal.component))} {refusal.why}. Nothing was "
+            "changed."
+        ) from None
+    except OSError as error:
+        raise Refused(
+            f"Could not walk to {path}, {what}: {reason(error)}. Nothing was changed."
+        ) from None
+
+
+def swapfile(store):
+    """What is at the installer's swapfile's name (``paths.SWAPFILE``),
+    as an ``os.stat_result``, or None if nothing is; ``Refused`` unless
+    it is a regular file.
+
+    A look by the name itself, beside the kernel's table, whose names
+    are never compared. Its directory is walked to from ``/`` and the
+    name looked at there with no link followed. The installer writes
+    its swapfile at this name (7.3), so a link there, or anything else
+    that is no regular file, refuses, as does a look that fails: only
+    "not there" is nothing (the PM's decision of 2026-12-09).
+    """
+    path = paths.SWAPFILE
+    at = _walked(store, path.parent, "the directory of the installer's swapfile")
+    try:
+        found = store.stat_at(at, path.name)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Refused(
+            f"Could not look at {path}, the installer's swapfile: {reason(error)}. "
+            "Nothing was changed."
+        ) from None
+    finally:
+        store.close(at)
+    if not stat.S_ISREG(found.st_mode):
+        raise Refused(
+            f"{path} is the name the installer makes its swapfile at, and what "
+            "is there is not a regular file (a link, a directory or something "
+            "else). Nothing was changed. Look at it, move it away, then run "
+            "the installer again."
+        )
+    return found
+
+
+def swap_needed(store, read):
+    """Whether the installer's swapfile is still to be written, so
+    that the disk check counts it; ``read`` is the host's
+    (``Host.swaps``).
+
+    Not when the host has swap in use, of any kind, nor when the
+    swapfile is already there whole: a regular file of exactly
+    ``SWAPFILE_SIZE``, with every block of it on the disk
+    (``st_blocks``, of 512 bytes). One of any other size, or with
+    holes, which ``swapon`` refuses, is made again (R-OTH-14), so it
+    counts in full. A host whose table of swap is missing cannot
+    tell, and counts it whatever is there (``swaps``). Both are always
+    looked at, the table first, so what refuses either refuses here.
+    """
+    using = swaps(read)
+    found = swapfile(store)
+    whole = (
+        found is not None
+        and found.st_size == SWAPFILE_SIZE
+        and found.st_blocks * 512 >= SWAPFILE_SIZE
+    )
+    return using is None or (not using and not whole)
+
+
+def database_size(store):
+    """The size in bytes of Sync's database, its write-ahead log
+    included, where Podman keeps the data volume, or None if it is not
+    found; ``Refused`` if it cannot be told (B-21).
+
+    The volume's directory is walked to from ``/`` (R-OTH-11); the
+    volume's files are the image's user's, so from there on nothing is
+    trusted: ``_data`` is opened in it, and the database and its log
+    looked at in that, each with no link followed. Only "not there"
+    is not found: the volume's directory or one above it, ``_data``,
+    or the database (a log without one counts nothing, and a database
+    with no log just now adds none). Anything that is there but not as
+    expected refuses, since its size is then unknown: a directory on
+    the way root cannot trust, a link or a file at ``_data``, a
+    database or log that is no regular file, or any other error, in
+    the system's words alone.
+    """
+    volume = _walked(store, VOLUME, "Sync's data volume", may_miss=True)
+    if volume is None:
+        return None
+    data, found = None, []
+    try:
+        data = store.open_dir_at(volume, paths.VOLUME_DATA)
+        for name in (paths.DATABASE, paths.DATABASE_WAL):
+            try:
+                found.append(store.stat_at(data, name))
+            except FileNotFoundError:
+                # No database is "not found"; no log beside one adds 0.
+                if not found:
+                    return None
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Refused(
+            f"Could not read the size of Sync's database, {DATABASE}: "
+            f"{reason(error)}. Nothing was changed."
+        ) from None
+    finally:
+        for fd in (data, volume):
+            if fd is not None:
+                store.close(fd)
+    if not all(stat.S_ISREG(file.st_mode) for file in found):
+        raise Refused(
+            f"Sync's database, {DATABASE}, or its -wal file is not a regular "
+            "file, so its size cannot be told. Nothing was changed."
+        )
+    return sum(file.st_size for file in found)
+
+
+def images_needed(exists, podman, installed, target):
+    """Whether this run may pull images, so that the disk check counts
+    them (the PM's decisions of 2026-12-09). ``exists`` answers whether
+    Podman has an image (``oneoff.image_exists``, refusing an answer
+    that is not a documented one, R-REF-10), ``podman`` is whether it
+    is installed, ``installed`` is ``state.json``'s fields or None, and
+    ``target`` the release this run installs.
+
+    Only a run of the installed release whose every image is present
+    pulls none: ``state.json`` names this release, and Podman has each
+    image it names, Sync's and, if named, Caddy's. Otherwise they
+    count, with no lookup: Podman not installed, no ``state.json``, a
+    rehearsal or another release. The first image found absent settles
+    it, so no other is asked for.
+    """
+    if not podman or installed is None or installed["release"] != target:
+        return True
+    named = [installed["sync_image"], installed.get("caddy_image")]
+    return not all(exists(image) for image in named if image is not None)
+
+
+def filesystem(store, directory):
+    """The filesystem ``directory`` is on, or will be once made, the
+    space left on it (``Durable.room``), and the directory both were
+    read at, the deepest there is on the way: ``(device, bytes,
+    read at)``; ``Refused`` if that cannot be told.
+
+    ``directory`` is walked to from ``/`` (R-OTH-11), and both figures
+    are read through the walk's own descriptor, never a path. Where a
+    name on the way is not there yet, the directory above is walked to
+    instead, up to the deepest there is, which the rest will be made
+    in. A directory on the way that root cannot trust refuses, naming
+    it. So does a filesystem that reports no size (a tmpfs mounted
+    with none): it counts no blocks, so its free space reads 0
+    whatever it could hold, which is neither "full" nor "enough"; no
+    stock host keeps any of these directories on one.
+    """
+    for at in (directory, *directory.parents):
+        fd = _walked(store, at, "which this run writes to", may_miss=True)
+        if fd is None:
+            continue
+        try:
+            device, free = store.room(fd)
+        except OSError as error:
+            raise Refused(
+                f"Could not read the free space of the filesystem of {at}: "
+                f"{reason(error)}. Nothing was changed."
+            ) from None
+        finally:
+            store.close(fd)
+        if free is None:
+            raise Refused(
+                f"The filesystem of {at}, which this run writes to, reports "
+                "no size (a tmpfs mounted without one), so the space left "
+                "on it cannot be told. Nothing was changed."
+            )
+        return device, free, at
+    raise Refused(
+        f"Could not walk to {directory}, which this run writes to: {paths.ROOT} "
+        "is not there. Nothing was changed."
+    )
+
+
+def disk(store, *, read, exists, say, podman, installed, record, target, backup):
+    """Refuse (``Refused``) unless every filesystem this run writes to
+    has room for what it writes there and a margin (B-21, as the PM's
+    decisions of 2026-12-09 amend it).
+
+    ``read`` is the host's table of swap (``Host.swaps``), ``exists``
+    and ``podman`` are ``images_needed``'s, ``installed`` and
+    ``record`` are ``state.json``'s fields and the unfinished change's
+    record (each None if there is none), ``target`` is the release
+    this run installs, and ``backup`` is the size of ``--rollback``'s
+    backup, or None without one. What is counted, each term on the
+    filesystem of the directory it is written in:
+
+    - the swapfile, ``SWAPFILE_SIZE``, in ``/`` (``swap_needed``);
+    - the snapshot, twice the database's size (``database_size``; 0
+      when it is not found), in the state directory, whenever a record
+      exists or ``state.json`` names another release than this one.
+      Twice, since while it is made (7.4) a one-off's copy, the
+      image's user's, and root's own copy of that are both there, as
+      a backup's are. The size
+      found is said (``say``), so the install log has what the
+      decision was made on; a run that counts no snapshot looks for no
+      database and says nothing of one;
+    - for a rollback, the backup's size twice, its kept copy and the
+      copy staged for the restore, both in the state directory, and
+      the restore itself in the data volume: the larger of the backup
+      and the database, since SQLite writes the backup's pages into
+      the live database, which may grow to the backup's size, and
+      journals the pages it replaces, at most the database's size;
+    - the images, ``IMAGES``, in Podman's storage (``images_needed``).
+      Podman is asked last, once every filesystem has been walked to
+      and read, so that a host that cannot be read refuses before any
+      program is started; and only when the storage's filesystem would
+      be short with the images counted, since otherwise its answer
+      changes nothing.
+
+    Terms are added up by filesystem (``filesystem``: the device of
+    the deepest directory there is on the way to each), and ``MARGIN``
+    is added once to each filesystem with a term, one of 0 bytes
+    included, and always to the state directory's, which every run
+    writes ``state.json`` to. A filesystem with less free than its sum
+    is short; the refusal names every short one, by the directory its
+    first term's figures were read at (one that is there, where the
+    term's own may not be yet), with what is free (rounded down), what is
+    needed, and each term and the margin, in MiB. Each term is
+    rounded up, and what is needed is said as the sum of the terms as
+    shown, so the parts always add up to it (it may be a few MiB over
+    the exact sum, the careful side). It holds nothing but the
+    installer's own paths and numbers.
+    """
+    terms = []
+    if swap_needed(store, read):
+        terms.append(("the swapfile", SWAPFILE_SIZE, paths.SWAPFILE.parent))
+    database = 0
+    if record is not None or (installed is not None and installed["release"] != target):
+        size = database_size(store)
+        if size is None:
+            say(f"The database was not found at {DATABASE} (counted 0).")
+        else:
+            say(f"The database is {size} bytes ({DATABASE} with its -wal, if any).")
+        database = size or 0
+        snapshot = "the snapshot of the database and its working copy"
+        terms.append((snapshot, 2 * database, paths.STATE_DIR))
+    if backup is not None:
+        terms += [
+            ("the kept copy of the backup", backup, paths.ROLLBACK_DIR),
+            ("the copy of the backup staged for the restore", backup, paths.RESTORING),
+            ("the restore into the database", max(backup, database), VOLUME),
+        ]
+    # Every filesystem a term may be on is walked to and read first,
+    # Podman's storage included: no program is started before.
+    terms.append((None, 0, paths.STATE_DIR))
+    # Each directory once, though several terms may share it.
+    where = {
+        directory: filesystem(store, directory)
+        for directory in dict.fromkeys((*(t[2] for t in terms), paths.STORAGE_DIR))
+    }
+    # Each filesystem by its device: where its first term's was read,
+    # its free space, what is needed, the words for each term, and what
+    # is needed as shown: the sum of the terms' MiB, each rounded up.
+    # The state directory's is always among them, for its margin.
+    found = {}
+
+    def count(what, size, directory):
+        """Add a term to its filesystem's sum, and to its words."""
+        device, free, at = where[directory]
+        on = found.setdefault(device, [at, free, MARGIN, [], MARGIN // MIB])
+        on[2] += size
+        on[4] += -(-size // MIB)
+        if what is not None:
+            on[3].append(f"{-(-size // MIB)} MiB for {what}")
+
+    for term in terms:
+        count(*term)
+    # The images matter only where their filesystem would be short
+    # with them: only then is Podman asked whether they are there.
+    device, free, _ = where[paths.STORAGE_DIR]
+    with_images = found.get(device, [None, free, MARGIN])[2] + IMAGES
+    if free < with_images and images_needed(exists, podman, installed, target):
+        count("the images", IMAGES, paths.STORAGE_DIR)
+    short = [
+        f"The filesystem of {directory} has {free // MIB} MiB free, and this "
+        f"run needs {shown_need} MiB there: "
+        f"{', '.join([*parts, f'a margin of {MARGIN // MIB} MiB'])}."
+        for directory, free, need, parts, shown_need in found.values()
+        if free < need
+    ]
+    if short:
+        raise Refused(
+            f"There is not enough free disk space for this run. {' '.join(short)} "
+            "Free that space, then run the installer again. Nothing was changed."
+        )
