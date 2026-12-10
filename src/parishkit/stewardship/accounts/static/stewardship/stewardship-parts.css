@@ -172,11 +172,15 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
 .table-nav .table-count { margin: 0; }
 .table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .table-nav-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
-.table-nav label { display: inline-flex; align-items: center; gap: var(--s2); color: var(--text); font-weight: 500; }
+/* The page's field rules above give a label a margin under it and a select
+   the field's full width. In the navigator the label and its select share
+   one line, so neither applies: a full-width select took the label's room
+   and stacked "Rows per page" a word a line, pushing the table down. */
+.table-nav label { display: inline-flex; align-items: center; gap: var(--s2); margin: 0; color: var(--text); font-weight: 500; }
 /* :where, so the select's own rule below keeps the arrow's room. */
 .table-nav :where(select, input[type=number]) { min-height: var(--control-h-sm); padding: 0 var(--s2); border: 1px solid var(--border-control); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font: inherit; }
 /* The family's select arrow (parishkit.css .select). */
-.table-nav select { appearance: none; padding-inline-end: var(--s8); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat; }
+.table-nav select { width: auto; appearance: none; padding-inline-end: var(--s8); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat; }
 .table-nav input[type=number] { width: 4.5rem; }
 .table-nav :is(select, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
 /* Previous and Next: links in the family's small button look, or the
