@@ -19,6 +19,7 @@ import pytest
 
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
 from parishkit.stewardship.accounts import admin_navigation as navigation
+from parishkit.stewardship.accounts import confirmation_views, go_live_prepare
 from parishkit.stewardship.accounts.integration_forms import KEY_FIELDS
 from parishkit.stewardship.accounts.policy import Capability, Principal
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
@@ -659,6 +660,31 @@ GIVEN_A_TOPIC = frozenset(
         "timeline",
         "weekly_digest_item",
         "weekly_digest_snapshot",
+        # Campaign setup (#2741).
+        "artwork_settings",
+        "artwork_upload",
+        "campaign_create",
+        "campaign_mail",
+        "campaign_mail_families",
+        "campaign_settings",
+        "content_catalog",
+        "content_delete",
+        "content_edit",
+        "content_history",
+        "content_history_revision",
+        "content_revision",
+        "go_live",
+        "go_live_confirm",
+        "go_live_families",
+        "go_live_prepare",
+        "production_progress",
+        "reminder_workgroup",
+        "schedule_calendar",
+        "schedule_delete",
+        "schedule_edit",
+        "schedule_new",
+        "schedule_settings",
+        "share_settings",
     }
 )
 # The pages added since with no topic, each with the reason it has none, which
@@ -691,6 +717,12 @@ PAGE_TEMPLATES = TEMPLATES | {
     "report_email_edit": "report-email-entry.html",
     "report_email_send": "report-email-copy.html",
     "daily_digest_snapshot": "daily-digest.html",
+    # Campaign setup: both editors draw the content editor, and each
+    # deletion answers its list's dialog, so its controls are the list's.
+    "content_edit": "content-settings.html",
+    "content_revision": "content-settings.html",
+    "content_delete": "content-catalog.html",
+    "schedule_delete": "schedule-settings.html",
 }
 # The templates a page's module names, which no include tag of its own does.
 MODULE_TEMPLATES = {
@@ -700,6 +732,10 @@ MODULE_TEMPLATES = {
     "ministry_report": ("ministry-worklist-filters.html",),
     # The Timeline tab, one of the tabs the view names.
     "timeline": ("timeline-panel.html",),
+    # The campaign wizard's action row (base.html draws it), whose Save and
+    # continue saves these pages inside the wizard.
+    "campaign_settings": ("campaign-step-actions.html",),
+    "artwork_settings": ("campaign-step-actions.html",),
 }
 # What a page that shares its template with others is known to be, so that
 # the branches drawn only for another are left out.
@@ -759,6 +795,10 @@ TABLE_LABELS = {
         ),
     },
     "integration_settings/parishsoft": {str(KEY_FIELDS["parishsoft"][0])},
+    # Campaign setup: the stage boxes of Go live's Prepare step and of
+    # Production activation.
+    "go_live_prepare": {str(label) for _key, label in go_live_prepare.STAGES},
+    "production_progress": {str(label) for _key, label in confirmation_views.STAGES},
 }
 
 # Words a member of the church staff need not know (Stewardship's UI spec,
