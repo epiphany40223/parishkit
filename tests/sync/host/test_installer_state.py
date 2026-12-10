@@ -60,7 +60,13 @@ ENTRIES = tuple(
 )
 LISTINGS = tuple((str(paths.GETENT), base) for base in ("passwd", "group"))
 HOST_LOOKS = (JOBS, *ENTRIES, *LISTINGS)
-ALLOWED = {(str(paths.PODMAN), *look) for look in LOOKS} | set(HOST_LOOKS)
+# And, only when port 80 or 443 is taken, whether Sync's Caddy is active
+# (7.1d).
+IS_ACTIVE = (
+    str(paths.SYSTEMCTL),
+    *("is-active", "--quiet", "parishkit-sync-caddy.service"),
+)
+ALLOWED = {(str(paths.PODMAN), *look) for look in LOOKS} | {*HOST_LOOKS, IS_ACTIVE}
 # The filesystem's primitives that only look, and those the install log
 # and the lock files are made and written with, which are no change of
 # the run's (B-9); any other is a change.

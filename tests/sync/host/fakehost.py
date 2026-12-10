@@ -5,7 +5,8 @@ fake filesystem with its power-cut model (``fakefs``), so ``durable`` is
 given the host itself, as it is the real ``Host`` (which subclasses the
 real adapter), plus a fake of every other effect ``Host`` has, answering
 the same way and deterministically: a monotonic clock, a wall clock,
-counted tokens, a process and a user ID, its machine, and its programs.
+counted tokens, a process and a user ID, its machine, the kernel's
+tables of TCP sockets, and its programs.
 Fake programs arrive with the flows that first run them (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
 ``fakegetent`` and ``fakesystemctl``, with the installer); a call of a
@@ -23,6 +24,7 @@ harness: the structural tests hold them to the package's rules
 
 from parishkit.sync.host import oneoff, paths
 from parishkit.sync.host.durable import Durable
+from parishkit.sync.host.supervise import PROMPT_LIMIT, NoTerminal
 
 from .fakefs import Clock, FakeFilesystem, Tokens
 from .fakegetent import FakeGetent
@@ -33,6 +35,28 @@ from .fakesystemctl import FakeSystemctl
 EPOCH = 1_700_000_000.0
 # The fake process's ID.
 PID = 4321
+# The kernel's tables of TCP sockets (Linux 6.8's): each family's
+# heading, and the width of an address in it.
+HEADINGS = {
+    "tcp": "  sl  local_address rem_address   st tx_queue rx_queue tr "
+    "tm->when retrnsmt   uid  timeout inode",
+    "tcp6": "  sl  local_address                         remote_address"
+    "                        st tx_queue rx_queue tr tm->when retrnsmt"
+    "   uid  timeout inode",
+}
+WIDTHS = {"tcp": 8, "tcp6": 32}
+
+
+def socket_line(family, port, state="0A", at=0):
+    """One socket's line of the kernel's table of ``family``: bound to
+    every address at ``port``, in ``state`` (``0A`` listens)."""
+    zeros = "0" * WIDTHS[family]
+    return (
+        f"{at:4d}: {zeros}:{port:04X} {zeros}:0000 {state} 00000000:00000000 "
+        f"00:00000000 00000000     0        0 {4000 + at} 1 0000000000000000 "
+        "100 0 0 10 0"
+    )
+
 
 # The fake host's public names that only tests use: how they set up a
 # tree, script the fake and look at it. ``Host`` has none of them, and no
@@ -44,7 +68,8 @@ HARNESS_ONLY = frozenset(
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
         *("process", "podman", "programs", "calls"),
-        *("architecture", "getent", "systemctl"),
+        *("architecture", "getent", "systemctl", "listeners", "tables"),
+        *("answers", "asked"),
     }
 )
 
@@ -56,6 +81,13 @@ class FakeHost(FakeFilesystem):
     may move on or script; ``wall`` is the wall clock, ``uid`` the
     effective user ID ``euid`` answers, ``process`` the process ID
     ``pid`` answers, ``architecture`` what ``machine`` answers.
+    ``listeners`` holds each listening socket as ``(family, port)``,
+    which ``sockets`` writes as the kernel's table of that family;
+    ``tables`` gives a family's answer instead: the table's bytes, None
+    for a kernel without it, or an ``OSError`` to raise. ``answers``
+    holds what each question at the terminal is answered with, in
+    order: a line, None (the end of input) or what the real host
+    raises; ``asked`` lists each question and its limit.
     ``programs`` maps each program's path to its fake (``podman``,
     ``getent`` and ``systemctl``), and ``calls`` lists every call ``run``
     was given. A reboot (``reboots``) gives new FakeHosts with the same
@@ -78,6 +110,10 @@ class FakeHost(FakeFilesystem):
         self.uid = uid
         self.process = PID
         self.architecture = "x86_64"
+        self.listeners = []
+        self.tables = {}
+        self.answers = []
+        self.asked = []
         self.podman = FakePodman()
         self.getent = FakeGetent()
         self.systemctl = FakeSystemctl()
@@ -118,6 +154,34 @@ class FakeHost(FakeFilesystem):
     def machine(self):
         """The fake machine's architecture."""
         return self.architecture
+
+    def sockets(self, family, limit):
+        """The fake kernel's table of ``family``'s TCP sockets, as the
+        real host gives it: at most ``limit`` bytes and one more."""
+        if family in self.tables:
+            table = self.tables[family]
+            if isinstance(table, OSError):
+                raise table
+            return table if table is None else table[: limit + 1]
+        ports = [port for base, port in self.listeners if base == family]
+        lines = [HEADINGS[family]]
+        lines += [socket_line(family, port, at=at) for at, port in enumerate(ports)]
+        return "".join(f"{line}\n" for line in lines).encode()[: limit + 1]
+
+    def answer(self, what, prompt, limit=PROMPT_LIMIT):
+        """Answer a question with the next of ``answers``, the prompt
+        shown first, as the real host shows it, unless there is no
+        terminal to show it on (``NoTerminal``). A question with no
+        answer scripted fails the test."""
+        self.asked.append((what, limit))
+        if not self.answers:
+            raise AssertionError(f"no answer is scripted for {what}")
+        given = self.answers.pop(0)
+        if not isinstance(given, NoTerminal):
+            prompt()
+        if isinstance(given, BaseException):
+            raise given
+        return given
 
     def run(self, call):
         """Answer a call with its program's fake, after the real host's

@@ -48,6 +48,14 @@ structural rule holds every other module to that). What it does:
   and put back after the give-back, so a call that dies at a password
   prompt does not leave echo off. A call whose leader has already ended
   is still handed the terminal: until it is reaped, its group exists.
+- **An answer at the terminal** (B-13, B-14): through the descriptor the
+  host opened for it, standard input's own terminal opened again,
+  non-blocking. The tool must be that terminal's foreground group (a
+  read from the background would stop it), and the terminal must give
+  its input a line at a time (``ICANON``), so that one read takes a
+  whole line; then what was typed before is discarded
+  (``tcflush``). The wait is the selector's, with the wakeup
+  descriptor; the read never waits.
 """
 
 import contextlib
@@ -60,7 +68,7 @@ import termios
 import time
 
 from . import paths
-from .supervise import INTERRUPTS, NoTerminal, Refused
+from .supervise import INTERRUPTS, LINE_LIMIT, NoTerminal, Refused
 from .supervise import Syscalls as Decisions
 
 # How long a wait may be when a child has no pidfd to wake it.
@@ -271,6 +279,68 @@ class Syscalls(Decisions):
             for handle in registered:
                 self._selector.unregister(handle)
         self._drain()
+
+    def ready_input(self, what, fd):
+        """Refuse (``NoTerminal``) unless the tool is the foreground
+        group of the terminal open at ``fd`` and that terminal gives
+        its input a line at a time; then discard what was typed before
+        (``flush_input``). In that order: a tool in the background that
+        flushed its terminal would be stopped (``SIGTTOU``)."""
+        try:
+            foreground = os.tcgetpgrp(fd)
+            by_line = termios.tcgetattr(fd)[3] & termios.ICANON
+        except (OSError, termios.error):
+            # A terminal, but not the tool's controlling one.
+            raise NoTerminal(
+                f"{what} needs the tool's own terminal: run it directly in one"
+            ) from None
+        if foreground != os.getpgrp():
+            raise NoTerminal(f"{what} needs the terminal; run it in the foreground")
+        if not by_line:
+            raise NoTerminal(
+                f"{what} needs a terminal that gives its input a line at a "
+                "time, and this one does not (stty sane puts that right)"
+            )
+        self.flush_input(what, fd)
+
+    def flush_input(self, what, fd):
+        """Discard what was typed at the terminal open at ``fd`` and not
+        yet read (``TCIFLUSH``); ``NoTerminal`` if it cannot be."""
+        try:
+            termios.tcflush(fd, termios.TCIFLUSH)
+        except (OSError, termios.error):
+            raise NoTerminal(
+                f"{what} needs a terminal whose earlier input can be "
+                "discarded, and this one's could not be"
+            ) from None
+
+    def await_input(self, fd, deadline):
+        """Wait for ``fd`` to have something to read, the wakeup
+        descriptor or ``deadline``; return whether ``fd`` has. A
+        terminal that gives lines has something once a whole line was
+        typed, or at its end of input or its hang-up."""
+        self._selector.register(fd, selectors.EVENT_READ)
+        try:
+            ready = self._selector.select(max(0.0, deadline - self.now()))
+        finally:
+            self._selector.unregister(fd)
+        self._drain()
+        return any(key.fd == fd for key, _ in ready)
+
+    def read_line(self, fd):
+        """Read one line from the terminal open, non-blocking, at
+        ``fd``: at most ``LINE_LIMIT`` bytes, a whole line of a terminal
+        that gives lines; none at the end of input, or once the terminal
+        hung up (``EIO``); None if nothing is there to read after all
+        (something else read it first)."""
+        try:
+            return os.read(fd, LINE_LIMIT)
+        except BlockingIOError:
+            return None
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            return b""
 
     def _drain(self):
         """Read everything the signal handlers wrote to the wakeup pipe."""

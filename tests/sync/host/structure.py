@@ -204,7 +204,8 @@ ALLOWED = {
             "import:secrets import:time os.geteuid os.listdir os.lstat "
             "secrets.token_hex stat.S_ISLNK time.monotonic time.time "
             "open os.O_TMPFILE os.SEEK_SET os.dup2 os.getpid "
-            "os.lseek os.pread os.set_inheritable os.stat path:/proc os.uname"
+            "os.lseek os.pread os.set_inheritable os.stat path:/proc os.uname "
+            "os.isatty"
         )
     ),
     # The only module that spawns, signals, waits or reaps. It reads /proc
@@ -227,7 +228,8 @@ ALLOWED = {
             "signal.pidfd_send_signal signal.pthread_sigmask signal.raise_signal "
             "signal.set_wakeup_fd "
             "signal.signal signal.valid_signals termios.TCSANOW termios.error "
-            "termios.tcgetattr termios.tcsetattr time.monotonic"
+            "termios.tcgetattr termios.tcsetattr time.monotonic "
+            "termios.ICANON termios.TCIFLUSH termios.tcflush"
         )
     ),
     # Signal numbers only, which the spec allows: every action goes

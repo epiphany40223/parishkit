@@ -7,19 +7,29 @@ real ``Host`` touches nothing; its clocks, token and user ID are read
 here only to check their forms.
 """
 
+import errno
 import os
+import signal
 from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, paths
+from parishkit.sync.host import durable, paths, syscalls
+from parishkit.sync.host import host as real
 from parishkit.sync.host.host import Disk, Host
-from parishkit.sync.host.supervise import Call
+from parishkit.sync.host.supervise import (
+    Call,
+    Interrupted,
+    NoTerminal,
+    Supervisor,
+    Unanswered,
+)
 
 from . import structure
 from .fakefs import FakeFilesystem, token
 from .fakehost import EPOCH, HARNESS_ONLY, FakeHost
 from .fakepodman import Container
+from .test_supervise import Fake
 
 
 def public(kind):
@@ -156,13 +166,81 @@ def test_the_fake_systemctl_lists_jobs_one_a_line_and_nothing_for_none():
     assert call(host, paths.SYSTEMCTL, *listing) == (0, listed)
     assert asked == host.calls[1:]
     assert call(host, paths.SYSTEMCTL, *listing) == (0, b"")
+    # is-active --quiet: by its status alone, 3 for any unit not active.
+    host.systemctl.active = {"a.service"}
+    assert call(host, paths.SYSTEMCTL, "is-active", "--quiet", "a.service") == (0, b"")
+    assert call(host, paths.SYSTEMCTL, "is-active", "--quiet", "b.service") == (3, b"")
     for unmodelled in (
         ("list-jobs",),
         ("list-jobs", "--no-legend"),
         ("is-active", "x"),
+        ("is-active", "--quiet"),
+        ("is-active", "--quiet", "a.service", "b.service"),
     ):
         with pytest.raises(AssertionError, match="does not model"):
             call(host, paths.SYSTEMCTL, *unmodelled)
+
+
+def test_the_real_host_names_the_kernels_own_files_and_never_blocks_on_its_terminal():
+    # Standard input's terminal is opened again by the kernel's name for
+    # it, read-only, never blocking, never as a controlling terminal,
+    # and for no child (B-14); the tables are proc_pid_net(5)'s.
+    assert real.STANDARD_INPUT == "/proc/self/fd/0"
+    assert real.ANSWER == os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+    assert real.SOCKETS == {"tcp": "/proc/net/tcp", "tcp6": "/proc/net/tcp6"}
+
+
+def test_an_interrupted_run_asks_nothing_and_ends_interrupted_not_for_its_terminal():
+    # Where tier L runs, standard input opens as no terminal: without
+    # the check first, this would be NoTerminal.
+    supervisor = Supervisor(Fake(), None)
+    supervisor.prepare()
+    supervisor.interrupts.handle(signal.SIGTERM)
+    with pytest.raises(Interrupted):
+        Host(supervisor).answer("it", lambda: pytest.fail("a prompt was shown"))
+
+
+@pytest.mark.parametrize(
+    ("error", "read"),
+    [
+        (OSError(errno.EIO, "Input/output error"), b""),
+        (BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable"), None),
+        (OSError(errno.EBADF, "Bad file descriptor"), OSError),
+    ],
+)
+def test_a_read_of_a_terminal_that_is_gone_is_the_end_of_input(error, read):
+    # EIO is what Linux gives a read of a terminal that is gone (tier
+    # P's hung-up pty reads 0 bytes instead); nothing typed is None;
+    # any other error is an error. os.read is replaced for the one call.
+    def fails(fd, size):
+        """A read that fails as ``error``."""
+        assert (fd, size) == (7, 4096)
+        raise error
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(syscalls.os, "read", fails)
+        if read is OSError:
+            with pytest.raises(OSError, match="Bad file descriptor"):
+                syscalls.Syscalls().read_line(7)
+        else:
+            assert syscalls.Syscalls().read_line(7) == read
+
+
+def test_the_fake_host_answers_a_question_as_scripted_the_prompt_shown_first():
+    host = FakeHost()
+    shown = []
+    host.answers = ["yes", None, Unanswered("it", 600.0, 600.0), NoTerminal("none")]
+    assert host.answer("it", lambda: shown.append(1)) == "yes"
+    assert host.answer("it", lambda: shown.append(2), 5) is None
+    with pytest.raises(Unanswered):
+        host.answer("it", lambda: shown.append(3))
+    # Without a terminal nothing is shown.
+    with pytest.raises(NoTerminal):
+        host.answer("it", lambda: shown.append(4))
+    assert shown == [1, 2, 3]
+    assert host.asked == [("it", 600.0), ("it", 5), ("it", 600.0), ("it", 600.0)]
+    with pytest.raises(AssertionError, match="no answer is scripted for it"):
+        host.answer("it", lambda: shown.append(5))
 
 
 def test_the_wall_clock_does_not_go_back_across_a_reboot():
