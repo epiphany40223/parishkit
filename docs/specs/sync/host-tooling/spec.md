@@ -643,7 +643,17 @@ It provides:
   name. TOKEN is exactly 16 lowercase hexadecimal characters (as
   `secrets.token_hex(8)` makes it), and `durable` refuses a token of any
   other form, so a leftover's name is exact. Nothing reads it, and the
-  installer removes it (R-DUR-26).
+  installer removes it (R-DUR-26). `write_by` is the same write with the
+  content another program puts in the temporary file `durable` made
+  (curl's `-o`, which writes a file already there in place, keeping its
+  inode, owner and mode): the file is then opened with no link followed
+  and must still be the one made (device and inode), with one name and
+  its owner and mode (`durable.NotAsMade` otherwise), and the caller's
+  check reads it, in bounded chunks against a deadline (`chunks_of`, at
+  most one byte past its size, `durable.TooLarge` then), before it is
+  flushed and renamed.
+  Whatever fails or interrupts it before the rename removes the
+  temporary file.
 - **Barriers:** a named set of files and directories flushed together at a
   point the flow names (the hold, the change, the release; R-DUR-4 to 6).
   Only named paths are flushed, never `syncfs` or a global `sync`. A flush

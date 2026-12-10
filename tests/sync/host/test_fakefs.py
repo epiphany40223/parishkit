@@ -870,6 +870,24 @@ def test_a_placed_file_is_not_on_the_disk_until_flushed():
     assert {r.read(D / "copy") for r in fs.reboots()} == {b"SQLite"}
 
 
+def test_a_file_placed_fresh_is_another_file_and_truncated_the_same_one():
+    # write_by's two cases: curl's -o writing in place, and a program
+    # that unlinks the name and makes its own file there.
+    fs = fresh()
+    fs.plant(D / "f", mode=0o755)
+    inode = fs.fs_lstat(D / "f").st_ino
+    fs.place(D / "f", b"in place", truncate=True)
+    assert (fs.fs_lstat(D / "f").st_ino, fs.stat(D / "f")) == (
+        inode,
+        ("file", 0o755, 0, 0),
+    )
+    fs.place(D / "f", b"another", mode=0o644, fresh=True)
+    assert fs.fs_lstat(D / "f").st_ino != inode
+    assert (fs.read(D / "f"), fs.stat(D / "f")) == (b"another", ("file", 0o644, 0, 0))
+    # The unlink is unflushed too: a reboot may find either file.
+    assert {r.read(D / "f") for r in fs.reboots()} >= {b"in place", b"another"}
+
+
 # Filesystems: a device number and free space each (``mount``).
 
 
