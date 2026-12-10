@@ -119,7 +119,6 @@ FIELDS = "step 5: a converted form page's field group, once per page sheet"
 FOOTER = "step 5: a form page's footer row, the one primary at its end"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 PLAIN_TEXT = "step 5: the plain-text editor, Pages and emails and report editor"
-SHARE_BAR = "step 2: the stat tiles' share bar, the same in three sheets"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
 STATUS_BADGE = "step 6: Reports' muted .status-badge, a parts :is() member"
@@ -216,13 +215,6 @@ PAGE_SHEET_REPEATS = {
     ("stewardship-content.css", "stewardship-schedules.css"): {
         ".panel-body > p:not(.help)": SPACING,
         "[data-in-place-region] > * + *": SPACING,
-    },
-    ("stewardship-mail.css", "stewardship-overview.css", "stewardship-reports.css"): {
-        ".stat-bar": SHARE_BAR,
-        ".stat-bar progress": SHARE_BAR,
-        ".stat-bar progress::-moz-progress-bar": SHARE_BAR,
-        ".stat-bar progress::-webkit-progress-bar": SHARE_BAR,
-        ".stat-bar progress::-webkit-progress-value": SHARE_BAR,
     },
     ("stewardship-mail.css", "stewardship-reports.css"): {
         "#vg-tooltip-element": CHART,

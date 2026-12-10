@@ -76,13 +76,6 @@
 /* An unknown value's "—" keeps its toggletip inside the value's line,
    so a value that becomes unknown in place moves nothing. */
 .stat-value .toggletip { vertical-align: top; margin-top: .3rem; line-height: 1; }
-/* The share bar sits at the tile's foot. Its empty track has a control
-   edge (3:1), so a short bar still reads as part of a whole. */
-.stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
-.stat-bar progress { display: block; width: 100%; height: .625rem; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); overflow: hidden; appearance: none; }
-.stat-bar progress::-webkit-progress-bar { background: var(--surface-sunken); }
-.stat-bar progress::-webkit-progress-value { background: var(--accent); }
-.stat-bar progress::-moz-progress-bar { background: var(--accent); }
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 

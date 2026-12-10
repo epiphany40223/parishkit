@@ -299,10 +299,11 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 
 /* ---- Stat tiles (components/stat-tiles.html) ------------------------------ */
 
-/* A row of cards, each its label, a one-line value and its explanation.
-   Every value's line is 2rem tall whatever its size, so a value that changes
-   in place moves nothing (UI-R-011). On a phone they stack, and a value
-   shrinks with the room left for it so it never widens the page. */
+/* A row of cards, each its label, a one-line value, its explanation and
+   its share bar. Every value's line is 2rem tall whatever its size, so a
+   value that changes in place moves nothing (UI-R-011). On a phone they
+   stack, and a value shrinks with the room left for it so it never widens
+   the page. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
 .stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
 .stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
@@ -313,6 +314,13 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 /* An unknown value's "i" sits in the value's line without growing it: its
    own line is the button's height, not the value's 2rem (#2771). */
 .stat-value .toggletip { vertical-align: top; margin-top: .25rem; line-height: 1; }
+/* The share bar sits at the tile's foot. Its empty track has a control
+   edge (3:1), so a short bar still reads as part of a whole. */
+.stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
+.stat-bar progress { display: block; width: 100%; height: .625rem; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); overflow: hidden; appearance: none; }
+.stat-bar progress::-webkit-progress-bar { background: var(--surface-sunken); }
+.stat-bar progress::-webkit-progress-value { background: var(--accent); }
+.stat-bar progress::-moz-progress-bar { background: var(--accent); }
 @media (max-width: 40rem) {
   .stat-tiles { grid-template-columns: minmax(0, 1fr); }
   .stat-value { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 7, var(--text-2xl)); }
