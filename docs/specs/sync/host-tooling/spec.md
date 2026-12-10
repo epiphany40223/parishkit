@@ -335,21 +335,48 @@ start goes through them, and nothing else in the package may import
   tool in the instant between its foreground check and the hand-over
   would let the call take the terminal from the shell; and a program that
   stops itself again after the one `SIGCONT` waits until its limit.
-- **An answer at the terminal** (the installer's confirmation, task
-  7.1e; B-13, B-14) is read by the tool itself, bounded (`Host.answer`,
+- **An answer at the terminal** (the installer's questions, the DNS
+  name of task 7.1e1 and the confirmation of 7.1e2; B-13, B-14) is read
+  by the tool itself, bounded (`Host.answer`,
   `Supervisor.read_answer`). Standard input must be a terminal whose
   foreground group is the tool's and which gives its input a line at a
   time (`ICANON`). Unlike a terminal call, standard output and error
   need not be terminals, so `sudo … | tee` can still be answered. The
   terminal is standard input's, never `/dev/tty`, but it is opened
   again through `/proc/self/fd/0`, with
-  `O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`: a read of standard
+  `O_RDWR | O_NONBLOCK | O_NOCTTY | O_CLOEXEC`: a read of standard
   input itself could block without limit, deaf to signals, when another
   reader takes the line the wait saw, and `O_NONBLOCK` set on it would
   be set for the shell that shares it. What is opened must be a terminal
   with standard input's device number; if it cannot be opened, or is
   not that, the tool refuses, and never falls back to a read that could
-  block. What was typed and not read is discarded (`tcflush`,
+  block. The question is written to that same descriptor (`host.show`),
+  which is why it is opened to write too (task 7.1d opened it
+  `O_RDONLY`, and left the question to its caller; changed by task
+  7.1e1, the PM's decision of 2026-12-09): standard output may be a
+  pipe to `tee` or a file, where the one who answers never sees the
+  question, and a write to a pipe nobody reads would wait without end,
+  deaf to signals, before the limit had started. The terminal the
+  answer comes from is where its reader surely sees it. The question
+  is one printable line of at most 1,024 bytes, written once the
+  terminal is ready and before the limit starts, with one write that
+  never waits and is never tried again: a terminal that takes none of
+  it (output stopped with Ctrl-S, or full because nothing reads it;
+  `EAGAIN`), takes only a part, or fails the write refuses the run at
+  once, saying which, and nothing is asked. Only the question's write
+  is bounded so: the refusal goes to standard output as every message
+  does, and when that is the same terminal stopped with Ctrl-S (the
+  usual case, under sudo's own pty too), it waits there for Ctrl-Q,
+  the locks held ([#2927](https://github.com/epiphany40223/parishkit/issues/2927)),
+  so the administrator sees the refusal, not the question, after
+  Ctrl-Q; task 7.1e2 waits a bounded time, which a signal ends, for
+  the terminal to take the question before it refuses. A question shown that
+  ends with no line typed gets one newline written the same way, its
+  failure passed over, so the refusal starts a line of its own. The
+  installer notes in the
+  install log that each question was asked, with its text, before it
+  is; the answer is never logged or said as it was typed. What was
+  typed and not read is discarded (`tcflush`,
   `TCIFLUSH`) before each prompt and after each answer: before, so a
   key pressed during an earlier wait never answers a question not yet
   shown; after, good answer or bad, so a second line pasted with one
@@ -373,9 +400,14 @@ start goes through them, and nothing else in the package may import
   answer and on every other ending is what limits that; a tool put in
   the background while it waits (Ctrl-Z, then `bg`) is stopped at its
   read or flush until `fg`, as any program is, and its limit is judged
-  when it resumes;
-  the prompt's own write comes before the limit starts, so the caller
-  must bound it (task 7.1e); `O_NOCTTY` and `O_CLOEXEC` show in no
+  when it resumes; only the question's write is bounded so: every
+  other message is written to standard output as before, and one into
+  a pipe nobody reads, or a terminal stopped with Ctrl-S, waits until
+  it is read, deaf to signals
+  ([#2927](https://github.com/epiphany40223/parishkit/issues/2927));
+  a question a full
+  terminal took a part of is shown cut short, and the refusal says
+  how much; `O_NOCTTY` and `O_CLOEXEC` show in no
   process test (the tool already has a controlling terminal, and
   Python opens every descriptor non-inheritable), so a logic test
   pins the flags; and a hang-up is proved in a process test at the
@@ -1363,6 +1395,53 @@ log's directory, and the log only appended to); the words said.
   blobs to `/var/tmp`: where that is a filesystem of its own it is not
   counted, and task 7.2's pull failing there refuses. What `migrate`,
   apt and cosign write is not counted beyond the margin.
+- **The portal's DNS name** (B-12, B-20; `Installer.name`,
+  `preflight.resolves`, task 7.1e1), last. It is `--host`'s; else the
+  installed one (`state.json`'s `host`), so a run again keeps it
+  unasked; else, on a first install, it is asked for at the terminal,
+  once ([Processes](#processes-and-signals)). An installed name that
+  `--host` would not take (`state.json` allows `localhost` or an
+  address) refuses, saying to give `--host NAME`. `--yes` asks
+  nothing, so on a first install without `--host` it refuses before
+  any question. A `--host` other than the installed name is taken,
+  and the confirmation says so (task 7.1e2). A typed name may hold
+  anything, so it is held to `--host`'s rule (ASCII first, the spaces
+  around it dropped, lowercased, a public DNS name) and is never
+  shown or logged as typed: one that fails, an empty line or the end
+  of input refuses, and is not asked again. No terminal, no answer
+  within 600 s, and an answer too long or not UTF-8 refuse the same
+  way (`Installer.ask`), each saying "nothing was changed" and to
+  give `--host NAME`.
+
+  The name must then resolve from this host:
+  `getent ahosts NAME`, bounded as every lookup. Status 0 needs one
+  line or more, each exactly an address (one Python's `ipaddress`
+  reads, with its scope if it has one), `STREAM`, `DGRAM` or `RAW`,
+  and at most a name, the last line ended. Status 2 refuses: for
+  `ahosts`, getent gives 2 for a name that does not exist and for a
+  resolver that failed alike, so one refusal says both, and nothing
+  passes on 2 (R-REF-10). A timeout, any other status or any other
+  output refuses as not told. Nothing getent wrote is ever said: the
+  addresses and the canonical name are the resolver's words.
+
+  This check catches a typo and a name that does not resolve. It does
+  not prove that the name reaches this host: any well-formed address
+  passes and none is compared with the host's own (B-20), since a
+  host behind NAT has no public address of its own, and cloud images
+  map the host's own name to `127.0.1.1`. The HTTPS check (task 7.5)
+  and the check from outside (task 8.1) prove that. What is left: a
+  name that resolves only through `/etc/hosts` passes; a name asked
+  without a trailing dot is also tried under `resolv.conf`'s search
+  domains, so a typo can pass on a host whose search domain answers
+  every name. The dot would stop that, but glibc's `files` source then
+  no longer answers the name from `/etc/hosts` (`getent ahosts
+  localhost.` gave 2 in task 7.1e1's container), so the name is asked
+  as given and 8.1 checks a search domain;
+  the question may wait 600 s under both locks, and nothing is looked at again
+  after it but, in 7.1e2, systemd's jobs (ports, disk and the account
+  are as read before it, and later steps fail on their own); and
+  messages other than the question are still written unbounded
+  ([Processes](#processes-and-signals)).
 
 A lookup that will not end after KILL, or cannot be watched, ends the
 run in the supervisor's words (R-PROC-19). While the run has only
@@ -1372,18 +1451,30 @@ too (R-REF-12).
 
 The checks after the state's go from what only the host can put right
 to what the administrator answers: jobs, the account, ports (task
-7.1d), disk (task 7.1d2b), and the DNS name last (task 7.1e). The name
+7.1d), disk (task 7.1d2b), and the DNS name last (task 7.1e1). The name
 is the only check that may wait at a terminal, so nothing is asked of
 an administrator whose host would be refused anyway, and only the
 name's own resolution can refuse after it is typed. It waits through
-the bounded answer ([Processes](#processes-and-signals)), which task
-7.1d builds and proves and no flow calls before 7.1e.
+the bounded answer ([Processes](#processes-and-signals)). So the
+order, to the name (B-9): usage; the trust check; the system; the
+handlers, the log and the locks; the installer's own directories;
+`state.json`, the record and the marks; the one-offs; the unfinished
+change and the release order; `--rollback`'s backup; systemd and its
+jobs; the account and the subordinate IDs; ports; disk; the name and
+its resolution. Until task 7.1e2 adds the confirmation and the sweep,
+the run ends there, saying nothing was changed.
 
 The fakes encode what these programs answer, and task 8.1 proves each
 on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a
-key not found (`passwd`, `group`, and `ahosts`, task 7.1e), its
+key not found (`passwd`, `group`), its
 listings of every account and group by `getent passwd` and
 `getent group` with no key, and how it writes a compat entry;
+`getent ahosts` (task 7.1e1) for a name with A and AAAA records
+(status 0, the line form, IPv6 lines), for one that does not exist
+(status 2, no output), with the resolver down or unreachable (status
+2 too, and how long it takes against the 60 s limit, through
+systemd-resolved's stub and the stock `hosts:` line), and for the
+host's own name through `/etc/hosts` (`127.0.1.1`, status 0);
 `systemctl is-active --quiet`'s 0 for an active unit and 3 for one
 inactive or unknown, with no output either way (task 7.1d); the form
 of `/proc/net/tcp` and `/proc/net/tcp6` (the heading, capitals, `0A`
@@ -1413,7 +1504,20 @@ has, where 8 MiB written is 8 MiB less free (the node requires
 `/dev/shm` to be a filesystem of its own with a size, Docker's
 default, and fails otherwise, so the proof cannot be lost unseen), and
 the real `/proc/swaps` read whole, strictly and bounded, whatever swap
-the container shows. systemctl needs a running systemd.
+the container shows. For task 7.1e1 it proves the question's write in
+a pty: that the reopen writes, that the question reaches the terminal
+and not a standard output that is a pipe, and that a terminal whose
+output is stopped (`TCOOFF`, what Ctrl-S does) or that is full refuses
+it at once (`EAGAIN`; a full one may take a part first, and the node
+takes either); and the real `getent ahosts`: `localhost`, answered
+from `/etc/hosts` with status 0 in the form the check reads, a
+loopback address among its lines, and a name under `.invalid`: status
+2 and no output, from a resolver that fails (a container with no
+network) and from one that says there is no such name (CI's job,
+which has one) alike (a public name that resolves is 8.1's). 8.1
+answers the question under real `sudo` with
+standard output piped to `tee` and sent to a file, and with Ctrl-S
+typed before it. systemctl needs a running systemd.
 
 Holder mode is reachable by anyone who may run the installer, as root,
 and checks what the host command's does, before it starts anything,

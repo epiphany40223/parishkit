@@ -516,17 +516,20 @@ import fcntl, struct, termios
 from parishkit.sync.host import host
 
 
-def ask(limit=20):
-    # Ask through the real host, and say how it ended.
+def asked(limit=20):
+    # Ask through the real host; how it ended, as a result's fields.
     try:
-        got = host.Host(sup).answer(
-            "the confirmation", lambda: os.write(1, b"go on? "), limit
-        )
-        say(answer=got)
+        got = host.Host(sup).answer("the confirmation", "go on? ", limit)
+        return {"answer": got}
     except supervise.Interrupted as error:
-        say(interrupted=error.signum)
+        return {"interrupted": error.signum}
     except (supervise.Unanswered, supervise.BadAnswer, NoTerminal) as error:
-        say(refused=type(error).__name__, said=str(error))
+        return {"refused": type(error).__name__, "said": str(error)}
+
+
+def ask(limit=20):
+    # Ask, and say how it ended.
+    say(**asked(limit))
 
 
 def left():
@@ -570,6 +573,7 @@ say(
     same=os.fstat(fd).st_rdev == os.fstat(0).st_rdev,
     own=fd > 2,
     blocking=os.get_blocking(fd),
+    writes=fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDWR,
     inheritable=os.get_inheritable(fd),
     standard_input_blocking=os.get_blocking(0),
     left=-1 if os.get_blocking(fd) else left(),
@@ -581,14 +585,16 @@ say(
 
 def test_standard_inputs_terminal_opens_again_without_blocking(terminal):
     # /proc/self/fd/0 of a pty's slave: the same terminal, in an open
-    # file description of the tool's own, whose read never waits;
-    # standard input itself stays as it was.
+    # file description of the tool's own, whose read never waits and
+    # which the question is written to; standard input itself stays as
+    # it was.
     tool = terminal(TOOL_OPENS_ITS_TERMINAL_AGAIN)
     assert tool.result() == {
         "terminal": True,
         "same": True,
         "own": True,
         "blocking": False,
+        "writes": True,
         "inheritable": False,
         "standard_input_blocking": True,
         "left": 0,
@@ -631,6 +637,94 @@ def test_an_answer_is_read_at_the_terminal(terminal, typed, result, status, queu
     assert tool.finish() == status
 
 
+# The question's write (task 7.1e1): to the terminal the answer comes
+# from, once, never waiting. Standard output is made a pipe for the
+# question, as under "| tee", and put back for the result.
+TOOL_ASKS_WITH_ITS_OUTPUT_PIPED = """
+reader, writer = os.pipe()
+kept = os.dup(1)
+os.dup2(writer, 1)
+found = asked()
+os.dup2(kept, 1)
+os.close(writer)
+say(piped=os.read(reader, 4096).decode(), **found)
+"""
+
+
+def test_the_question_goes_to_the_terminal_and_not_to_a_piped_standard_output(
+    terminal,
+):
+    tool = terminal(ASK + TOOL_ASKS_WITH_ITS_OUTPUT_PIPED + END)
+    tool.expect(b"go on? ")
+    tool.type(b"yes\n")
+    # The pipe's writers are closed, so its read ends: it held nothing.
+    assert tool.result() == {"piped": "", "answer": "yes"}
+    assert tool.finish() == 0
+
+
+NO_OUTPUT = (
+    "the confirmation could not be asked: the terminal takes no output now "
+    "(stopped with Ctrl-S, which Ctrl-Q undoes, or full), and the question is "
+    "written once and never waited for"
+)
+# Output stopped as Ctrl-S stops it (TCOOFF), then started again so
+# that the result can be said. The 2 s limit here and in the full
+# node is never waited out: it only ends a tool that wrongly counted
+# its question as shown, well inside the tier P job's step (#2225).
+TOOL_ASKS_WITH_ITS_OUTPUT_STOPPED = """
+termios.tcflow(0, termios.TCOOFF)
+found = asked(2)
+termios.tcflow(0, termios.TCOON)
+say(**found)
+"""
+
+
+def test_a_terminal_whose_output_is_stopped_refuses_the_question_at_once(terminal):
+    # The one write is refused (EAGAIN), not waited for: a question
+    # counted as shown would end Unanswered at its limit instead.
+    tool = terminal(ASK + TOOL_ASKS_WITH_ITS_OUTPUT_STOPPED + END)
+    assert tool.result() == {"refused": "NoTerminal", "said": NO_OUTPUT}
+    assert tool.finish() == 0 and b"go on?" not in tool.shown
+
+
+# Nobody reads the terminal until the tool has asked (it makes MARKER
+# then), so it fills: bounded, in case it never does. The last write
+# into a nearly full terminal may be a short one; the next is refused.
+TOOL_ASKS_WITH_ITS_TERMINAL_FULL = """
+fd = host.terminal_input("filling the terminal")
+filled, full = 0, False
+while not full and filled < 64 * 1024 * 1024:
+    try:
+        filled += os.write(fd, b"x" * 4096)
+    except BlockingIOError:
+        full = True
+os.close(fd)
+found = asked(2)
+with open(MARKER, "w"):
+    pass
+say(full=full, **found)
+"""
+
+
+def test_a_terminal_that_is_full_refuses_the_question_at_once(terminal, tmp_path):
+    marker = tmp_path / "asked"
+    setting = f"MARKER = {str(marker)!r}\n"
+    tool = terminal(ASK + setting + TOOL_ASKS_WITH_ITS_TERMINAL_FULL + END)
+    # The deadline guards against a stuck harness only (#2225): it is no
+    # assertion about latency, and passing it fails the test, saying so.
+    deadline = time.monotonic() + 20
+    while not marker.exists():
+        assert time.monotonic() < deadline, "the tool did not ask within 20 s"
+        time.sleep(0.01)
+    found = tool.result()
+    assert (found["full"], found["refused"]) == (True, "NoTerminal")
+    # A terminal with no room takes nothing; had it room for a part,
+    # the refusal would say how much it took. Which is the kernel's.
+    part = r"the terminal took only [0-6] of the question's 7 bytes \(its output"
+    assert found["said"] == NO_OUTPUT or re.search(part, found["said"])
+    assert tool.finish() == 0 and b"go on? " not in tool.shown
+
+
 def unanswered(found, limit):
     """Check a tool's result is ``Unanswered`` at ``limit``, as said, and
     that the time it says it spent is no less; it may be more on a busy
@@ -648,6 +742,8 @@ def test_no_answer_ends_at_the_limit_saying_what_the_limit_and_the_time(terminal
     tool = terminal(ASK + "ask(1)" + END)
     tool.expect(b"go on? ")
     unanswered(tool.result(), "1.0")
+    # The question's line was ended (CR LF, as a terminal writes it).
+    assert b"go on? \r\nRESULT " in tool.shown
     assert tool.finish() == 0
 
 

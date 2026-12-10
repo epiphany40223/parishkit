@@ -24,7 +24,7 @@ harness: the structural tests hold them to the package's rules
 
 from parishkit.sync.host import oneoff, paths
 from parishkit.sync.host.durable import Durable
-from parishkit.sync.host.supervise import PROMPT_LIMIT, NoTerminal
+from parishkit.sync.host.supervise import PROMPT_LIMIT, question
 
 from .fakefs import Clock, FakeFilesystem, Tokens
 from .fakegetent import FakeGetent
@@ -103,7 +103,7 @@ class FakeHost(FakeFilesystem):
     ``tables["swaps"]`` gives another answer the same way. ``answers``
     holds what each question at the terminal is answered with, in
     order: a line, None (the end of input) or what the real host
-    raises; ``asked`` lists each question and its limit.
+    raises; ``asked`` lists each question, its text and its limit.
     ``programs`` maps each program's path to its fake (``podman``,
     ``getent`` and ``systemctl``), and ``calls`` lists every call ``run``
     was given. A reboot (``reboots``) gives new FakeHosts with the same
@@ -195,17 +195,16 @@ class FakeHost(FakeFilesystem):
             raise table
         return table if table is None else table[: limit + 1]
 
-    def answer(self, what, prompt, limit=PROMPT_LIMIT):
-        """Answer a question with the next of ``answers``, the prompt
-        shown first, as the real host shows it, unless there is no
-        terminal to show it on (``NoTerminal``). A question with no
-        answer scripted fails the test."""
-        self.asked.append((what, limit))
+    def answer(self, what, text, limit=PROMPT_LIMIT):
+        """Answer a question with the next of ``answers``, its text
+        held to a question's form first, as the real host holds it
+        (``supervise.question``), and noted. A question with no answer
+        scripted fails the test."""
+        question(what, text)
+        self.asked.append((what, text, limit))
         if not self.answers:
             raise AssertionError(f"no answer is scripted for {what}")
         given = self.answers.pop(0)
-        if not isinstance(given, NoTerminal):
-            prompt()
         if isinstance(given, BaseException):
             raise given
         return given

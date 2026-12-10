@@ -172,8 +172,10 @@ ALLOWED = {
         )
     ),
     # The installer's checks of the host itself: pure logic over durable
-    # and the run's lookups it is given.
-    "preflight": set(words("import:stat stat.S_ISREG")),
+    # and the run's lookups it is given; ipaddress reads an address's form.
+    "preflight": set(
+        words("import:ipaddress ipaddress.ip_address import:stat stat.S_ISREG")
+    ),
     # Pure logic over the injected filesystem: the only module that calls
     # its primitives (R-DUR-2).
     "durable": set(

@@ -32,6 +32,7 @@ from .test_installer_state import (
     HOST_LOOKS,
     IS_ACTIVE,
     JOBS,
+    RESOLVES,
     UNIT,
     host_with,
     passes,
@@ -132,13 +133,15 @@ def test_a_regular_etc_os_release_that_cannot_be_read_whole_is_never_passed_over
     out = refused(host, logs=False)
     assert f"{UNKNOWN} (/etc/os-release holds more than 65536 bytes) on" in out
     host.plant(paths.OS_RELEASE, release("ubuntu", "24.04"))
-    for number, why in (
-        (errno.EIO, "Input/output error"),
-        (errno.EACCES, "Permission"),
+    for error, why in (
+        (OSError(errno.EIO, "Input/output error"), "Input/output error"),
+        (OSError(errno.EACCES, "Permission"), "Permission"),
+        # Never the error's own text, nor "None" (``output.reason``).
+        (OSError("\x1b[2Jtext of its own"), "no reason given"),
     ):
         # The look, the open, then the read: each failing in turn.
         for at in range(3):
-            host.failures = {len(host.operations) + at: OSError(number, why)}
+            host.failures = {len(host.operations) + at: error}
             with pytest.raises(
                 preflight.Refused, match=f"/etc/os-release cannot be read: {why}"
             ):
@@ -270,12 +273,13 @@ def first_install():
     host.plant_dir("/var/log", mode=0o775, gid=4)
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
+    host.getent.names = {"sync.example.org": ["203.0.113.7"]}
     return host
 
 
 def test_directories_a_first_install_has_not_made_yet_pass():
     host = first_install()
-    passes(host)
+    passes(host, "--host", "sync.example.org")
     assert all(host.stat(path) is None for path in paths.OWN_DIRS)
     # But not below a directory that fails: the walk stops there.
     spoil(host, "/usr/local", "group-writable")
@@ -513,7 +517,7 @@ def test_the_account_and_group_already_syncs_pass():
     host.getent.accounts = {"root": (0, 0), "parishkit-sync": (10001, 10001)}
     host.getent.groups = {"parishkit-sync": 10001, "www-data": 33}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == list(HOST_LOOKS)
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES]
 
 
 @pytest.mark.parametrize(
@@ -816,6 +820,12 @@ def test_a_subordinate_file_is_read_only_in_a_directory_only_root_can_change():
     host.plant("/srv/ids/subuid", CLEAR, mode=0o644)
     files = ((PurePosixPath("/srv/ids/subuid"), "uid"),)
     preflight.subordinate(host.durable(), files)
+    # A read that fails is said in the system's words, or fixed ones:
+    # never the error's own text, nor "None" (``output.reason``).
+    store = host.durable()
+    store.read_open = lambda fd, size: (_ for _ in ()).throw(OSError("\x1b[2Jown"))
+    with pytest.raises(preflight.Refused, match=r"no plain file \(no reason given\)\."):
+        preflight.subordinate(store, files)
     spoil(host, "/srv/ids", "group-writable")
     with pytest.raises(preflight.Refused, match="in /srv/ids/subuid: /srv/ids is writ"):
         preflight.subordinate(host.durable(), files)
@@ -952,7 +962,7 @@ def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked(tcp, tcp6):
     host = host_with()
     host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == list(HOST_LOOKS)
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES]
 
 
 TAKEN = [
@@ -973,7 +983,7 @@ def test_a_taken_port_passes_only_while_syncs_caddy_is_active(tcp, tcp6, named):
     host.systemctl.active = {"parishkit-sync-caddy.service"}
     passes(host)
     asked = host.calls[len(HOST_LOOKS) + 1 :]
-    assert [call.argv for call in asked] == [IS_ACTIVE]
+    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES]
     assert (asked[0].limit, asked[0].grace) == (60.0, 10.0)
     assert IS_ACTIVE == ("/usr/bin/systemctl", "is-active", "--quiet", CADDY)
 
@@ -1031,7 +1041,7 @@ LOWER = b"0000000a:0050"
         ("tcp", None, "this host has none"),
         ("tcp", OSError(errno.EIO, "Input/output error"), "Input/output error"),
         ("tcp6", OSError(errno.EACCES, "Permission denied"), "Permission denied"),
-        ("tcp", OSError("\x1b[2Jtext of its own"), "it cannot be read"),
+        ("tcp", OSError("\x1b[2Jtext of its own"), "no reason given"),
         ("tcp", TCP + b" " * (FOUR_MIB + 1 - len(TCP)), "it lists more than 4 MiB of"),
         ("tcp6", b"x" * (FOUR_MIB + 1), "it lists more than 4 MiB of sockets"),
         ("tcp", b"", NO_HEADING),
@@ -1121,5 +1131,5 @@ def test_every_limit_of_the_hosts_lookups_is_finite():
     passes(host)
     limits = [preflight.JOBS_WAIT, preflight.JOBS_POLL]
     limits += [value for call in host.calls for value in (call.limit, call.grace)]
-    assert len(limits) == 18 and all(math.isfinite(v) and v > 0 for v in limits)
+    assert len(limits) == 20 and all(math.isfinite(v) and v > 0 for v in limits)
     assert preflight.JOBS_POLL + 2 * preflight.JOBS_GRACE < preflight.JOBS_WAIT == 60.0

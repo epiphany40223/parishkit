@@ -10,7 +10,11 @@ lookups the installer makes, as glibc's getent does:
   none (getent's documented "one or more supplied key could not be
   found");
 - ``passwd`` or ``group`` with no key: every account, or every group,
-  one a line, with status 0.
+  one a line, with status 0;
+- ``ahosts NAME``: for each address ``names`` has for NAME, glibc's
+  three lines (``STREAM``, ``DGRAM``, ``RAW``), the name on the first
+  line of all, with status 0; status 2 and no output for a name it
+  has none for, as for a resolver that failed.
 
 ``scripted`` makes the next lookup in a database (the listing of every
 account: ``enumerate``; of every group: ``groups``) answer an
@@ -34,6 +38,7 @@ class FakeGetent:
 
     accounts: dict = field(default_factory=dict)
     groups: dict = field(default_factory=dict)
+    names: dict = field(default_factory=dict)
     scripted: dict = field(default_factory=dict)
     calls: list = field(default_factory=list)
 
@@ -46,6 +51,8 @@ class FakeGetent:
         script = ("enumerate", "groups")[database == "group"] if whole else database
         if self.scripted.get(script):
             return ended(self.scripted[script].pop(0), call)
+        if database == "ahosts" and len(arguments) == 2:
+            return ended(self._ahosts(arguments[1]), call)
         if database not in ("passwd", "group") or len(arguments) != 2 - whole:
             raise AssertionError(f"the fake getent does not model: getent {arguments}")
         entries = {
@@ -66,3 +73,15 @@ class FakeGetent:
             if key == (str(number) if key.isdecimal() else name):
                 return ended(Outcome(0, line.encode()), call)
         return ended(Outcome(NO_ENTRY), call)
+
+    def _ahosts(self, name):
+        """``getent ahosts NAME``'s answer, as glibc writes it."""
+        lines = [
+            f"{address:<15} {kind:<6} "
+            for address in self.names.get(name, ())
+            for kind in ("STREAM", "DGRAM", "RAW")
+        ]
+        if not lines:
+            return Outcome(NO_ENTRY)
+        lines[0] += name
+        return Outcome(0, "".join(f"{line}\n" for line in lines).encode())

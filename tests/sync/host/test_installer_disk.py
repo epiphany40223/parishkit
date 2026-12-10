@@ -125,7 +125,7 @@ def swap(rest, name=b"/swapfile"):
     ("table", "wrong"),
     [
         (OSError(errno.EIO, "Input/output error"), "Input/output error"),
-        (OSError("\x1b[2Jtext of its own"), "it cannot be read"),
+        (OSError("\x1b[2Jtext of its own"), "no reason given"),
         (HEADING + b"/" + b"a" * 65482 + REST, "it holds more than 64 KiB"),
         (b"", NO_HEADING),
         (b"\n" + HEADING, NO_HEADING),
@@ -642,11 +642,12 @@ def test_podman_is_asked_for_each_image_by_its_exact_call_and_last():
     passes(host)
     assert tuple(host.podman.calls[1:]) == IMAGE_LOOKS
     assert IMAGE_LOOKS[0] == ("image", "exists", IMAGE)
-    assert tuple(host.calls[-1].argv) == ("/usr/bin/podman", *IMAGE_LOOKS[1])
+    # Last but for the name's own lookup, which follows the disk check.
+    assert tuple(host.calls[-2].argv) == ("/usr/bin/podman", *IMAGE_LOOKS[1])
     # Supervised as every lookup: bounded, unheld, the supervisor's own
     # environment, and (the harness) on the allowlist.
-    assert (host.calls[-1].limit, host.calls[-1].grace) == (60.0, 10.0)
-    assert (host.calls[-1].env, host.calls[-1].locks) == ((), ())
+    assert (host.calls[-2].limit, host.calls[-2].grace) == (60.0, 10.0)
+    assert (host.calls[-2].env, host.calls[-2].locks) == ((), ())
     # An absent image counts the images.
     host.podman.images.remove(CADDY_IMAGE)
     assert f"there: {IMAGES}, {MARGIN}" in refused(host)
