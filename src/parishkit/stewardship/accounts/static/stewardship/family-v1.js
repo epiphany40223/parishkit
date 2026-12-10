@@ -1029,10 +1029,27 @@
     return panel;
   }
   // What a summary card's answers say on its status line (#2668); "fix" is
-  // All correct while a field in the hidden panels shows an error.
+  // All correct while a field in the hidden panels shows an error. On a
+  // page with Ministry participation below the card, the "-ministry"
+  // wordings name it before Next, so the line never tells the Family to
+  // move on while that part of the page is still theirs to review (#2997).
+  // They are always true, so nothing guesses whether it was reviewed.
   const CARD_STATUS = {ok: "Marked correct. Choose Next to continue.",
+    "ok-ministry": "Marked correct. Review this member's ministry participation below, then choose Next.",
     edit: "Change what is different below, then choose Next.",
+    "edit-ministry": "Change what is different below, review this member's ministry participation, then choose Next.",
     fix: "A detail above needs a fix. Choose Change details to fix it."};
+  function ministryBelow(member) {
+    // Whether an existing Member's page shows Ministry participation under
+    // the card (#2997): the panel, or, for a Member a refresh took off the
+    // campaign's Ministry list, its unanswered "no longer available"
+    // question (Next stops on that). Both stay fixed until the page is
+    // redrawn: answering the question redraws it, as does every change to
+    // the form that could add or remove the panel.
+    if (!form.ministries) return false;
+    const conflict = conflicts.get("ministries.members." + member.id);
+    return ministryEligible(member) || Boolean(conflict && conflict.choice === undefined);
+  }
   // The facts every card lists (the mockup's); any other field is listed
   // when it carries a mark. Short names for the two long labels.
   const CARD_FACTS = ["birth_date", "marital_status", "language", "email", "mobile_phone"];
@@ -1068,18 +1085,31 @@
       radios[value].addEventListener("change", () => choose(value, label));
     });
     radios.edit.setAttribute("aria-controls", id + "-details");
-    // The status line keeps room for either answer's words (invisible
-    // copies in one grid cell), so choosing moves nothing (UI-R-011).
+    // The status line keeps room for every wording this page can show
+    // (invisible copies in one grid cell), so choosing moves nothing
+    // (UI-R-011). Which wordings those are is fixed for the page (#2997).
     const line = node("div", null, choice, {class: "card-status-line"});
-    Object.keys(CARD_STATUS).forEach((value) => statusWords(node("p", null, line,
-      {class: "card-status card-status-size", "aria-hidden": "true"}), value));
+    const suffix = ministryBelow(member) ? "-ministry" : "";
+    ["ok" + suffix, "edit" + suffix, "fix"].forEach((value) =>
+      statusWords(node("p", null, line, {class: "card-status card-status-size", "aria-hidden": "true"}), value));
     const status = node("p", null, null, {id: id + "-card-status", class: "card-status", role: "status"});
     const details = node("div", null, group, {id: id + "-details", class: "member-details",
       "data-member-details": key});
     function statusWords(element, value) {
       element.replaceChildren();
-      if (value === "ok") icon("ok", element);
+      if (value.startsWith("ok")) icon("ok", element);
       if (value) node("span", CARD_STATUS[value], element);
+    }
+    // Whether the facts showed an error when last painted, and the words
+    // the status line holds now.
+    let errors = false, said = "";
+    function say() {
+      // Put the words for the answer on the status line (a polite live
+      // region, so its text is what is announced), only when they change,
+      // so nothing is announced twice.
+      const value = cardChoices.get(key) || "";
+      const words = value === "ok" && errors ? "fix" : value && value + suffix;
+      if (words !== said) statusWords(status, said = words);
     }
     function paint() {
       // The facts as the fields hold them now, in the page's order: the
@@ -1087,7 +1117,7 @@
       // every field showing an error, with that error, so All correct never
       // hides one unsaid. Returns whether any fact shows an error.
       facts.replaceChildren();
-      let errors = false;
+      errors = false;
       const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
       const names = MEMBER_GROUPS.flatMap(([, list]) => list);
       member.fields.forEach(({name}) => { if (!names.includes(name)) names.push(name); });
@@ -1128,9 +1158,8 @@
     function refresh() {
       // Repaint the facts, and say so when All correct now stands over an
       // error (a page shown again after a refusal, for example).
-      const errors = paint(), value = cardChoices.get(key);
-      if (value === "ok") statusWords(status, errors ? "fix" : "ok");
-      return errors;
+      paint();
+      say();
     }
     function choose(value, anchor = null) {
       // Show an answer: the chosen option, the details shown or hidden, and
@@ -1151,7 +1180,8 @@
       details.hidden = value !== "edit";
       // All correct over a field that shows an error lists that error and
       // says so, rather than "Marked correct" (Next would stop on it anyway).
-      statusWords(status, value === "ok" && paint() ? "fix" : value);
+      if (value === "ok") paint();
+      say();
       if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
     }
     cards.set(key, {choose, paint: refresh});

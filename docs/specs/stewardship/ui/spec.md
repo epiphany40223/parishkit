@@ -378,7 +378,11 @@ topics read from the server
 kept; or the card showing edited values marked Updated once All correct is
 chosen (decided 2026-12-03,
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420); how it does
-so without moving anything is settled when the page is built).
+so without moving anything is settled when the page is built); or the
+card's status naming Ministry participation before Next on a page that has
+the panel, where the prototype says Next at once
+([Existing Member census](../parishioner-portal/spec.md#existing-member-census),
+[#2997](https://github.com/epiphany40223/parishkit/issues/2997)).
 
 **Decided (Administrator, 2026-12-05):** what closes a toggletip. For
 toggletip behaviour the Impeccable guidance is followed where it has an
