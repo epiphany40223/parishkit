@@ -628,19 +628,37 @@ GIVEN_A_TOPIC = frozenset(
         "campaign_clone",  # Copy campaign removed (#145)
         "campaign_comparison",
         "census_changes",
+        "daily_digest_snapshot",
+        "deliveries",
+        "delivery",
+        "delivery_control",
+        "delivery_refusal",
+        "delivery_refusals",
         "family_directory",
+        "family_email_sends",
+        "family_portal",
         "financial_report",
+        "held_emails",
         "index",
         "information_item",
         "information_queue",
         "limitations_report",
+        "mail_queue",
         "pledges_to_enter",
+        "presence",
+        "report_email_edit",
+        "report_email_new",
+        "report_email_send",
+        "report_email_send_item",
+        "report_emails",
         "report_export",
         "reports",
         "response_dashboard",
         "review_wizard",
         "review_wizard_page",
         "timeline",
+        "weekly_digest_item",
+        "weekly_digest_snapshot",
     }
 )
 # The pages added since with no topic, each with the reason it has none, which
@@ -668,6 +686,11 @@ PAGE_TEMPLATES = TEMPLATES | {
     # page is named after its report.
     "reports": "response-dashboard.html",
     "report_export": "report-export.html",
+    # Pages named after their email or report, or by the view.
+    "delivery": "delivery.html",
+    "report_email_edit": "report-email-entry.html",
+    "report_email_send": "report-email-copy.html",
+    "daily_digest_snapshot": "daily-digest.html",
 }
 # The templates a page's module names, which no include tag of its own does.
 MODULE_TEMPLATES = {

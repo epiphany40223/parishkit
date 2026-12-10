@@ -268,6 +268,8 @@ def test_glossary_terms_say_which_topics_use_them():
     assert everything["Testing recipient"] == (
         "Before the campaign",
         "How Stewardship works",
+        "Pause and resume mail",
+        "Report emails",
     )
     for actor in EVERYONE:
         titles = {
