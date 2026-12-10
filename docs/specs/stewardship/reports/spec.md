@@ -1279,7 +1279,9 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   status bar, the pause and resume pages, the Mail queue's Family send
   panel, Family email history and the test-email results use the same
   words.
-- **Family code**, for roles that may see Family codes (`FAMILY_CODES`; the
+- **Family code**, for users who may see Family codes (`FAMILY_CODES`:
+  Administrators, and Staff with the
+  [Family pledges designation](../spec.md#family-pledges-designation); the
   code is neither decrypted nor shown otherwise), as the directory shows it,
   with **Open form** (described below), as the directory has. Unlike the
   directory, which explains Open form in its About panel, the page says
@@ -1627,7 +1629,8 @@ reduced view keeps none, and Ministry leaders still cannot open the page
 **Open form** lets Staff fill in the form for a Family over the phone
 ([#529](https://github.com/epiphany40223/parishkit/issues/529)). It is a
 CSRF-protected POST, from the [timeline](#timeline) or the directory, for
-roles that may see Family codes; it is refused, with one plain page that
+users who may see Family codes (Administrators, and Staff with the
+[Family pledges designation](../spec.md#family-pledges-designation)); it is refused, with one plain page that
 gives no reason, unless the system is in Production and the Family is in the
 current campaign with a code. A signed-in Admin's refusal is audited as a
 denied `family_form_opened` (the Admin and the Family asked for, no reason).
@@ -1806,7 +1809,13 @@ any Family's timeline. A document over it is refused like any malformed
 capture, with no message of its own: the bound was raised rather than
 given a "too many lines" error (#1799). The Family code is never
 captured: the worker decrypts it into the file, under the key-set lock,
-only when the requester may see Family codes. The status page, download, Retry, Cancel and the short
+only when the requester may see Family codes and held the
+[Family pledges designation](../spec.md#family-pledges-designation) under
+the configuration the export was requested under. Such a file, which can
+also hold pledge lines, then needs the designation for its download too, in
+the service and in SQL (`stewardship_export_request_authorized_v1`,
+migration 0228, #3018): a requester who loses the designation can no
+longer download it. The status page, download, Retry, Cancel and the short
 download window are the shared
 [point-in-time](../operations/spec.md#point-in-time-exports) lifecycle's.
 The request records `export_requested` with its line count, and the download
@@ -1999,7 +2008,14 @@ the source for report emails'
 
 ## Campaign Family directory
 
-**Access:** Admin and Staff.
+**Access:** Admin and Staff. The Family code column, the Exact Family code
+filter, the Testing-mode code note, [Open form](#open-form) and the
+downloads (both files hold each Family's code) are for Administrators and
+Staff with the [Family pledges designation](../spec.md#family-pledges-designation). A Staff member without it sees the rest of the page,
+with one line where the download row would be: "Downloads hold Family
+codes, so they are offered only to people designated to see individual
+Family pledges." A request that carries an Exact Family code, or asks for
+a download, gets the designation's role refusal.
 
 One **Campaign Family directory** page serves both Family-code
 lookup and postal outreach; they were separate pages until
@@ -3875,7 +3891,18 @@ ships with the update switched off.
 
 ## Financial stewardship detail
 
-**Access:** Admin and Staff only.
+**Access:** Admin and Staff only. The Family table and its export are for
+Administrators and Staff with the [Family pledges designation](../spec.md#family-pledges-designation)
+([#3018](https://github.com/epiphany40223/parishkit/issues/3018)). A Staff
+member without it sees the page's heading, Families counted choice and
+summary of the whole population (its tiles and charts), and, in place of the
+Filters panel, the Matching Families line, the table and the export row, one
+information notice: "Individual Family pledges are shown only to people
+designated to see them. Ask an Administrator." It is a notice, not a
+refusal, since nothing is wrong. The page then takes no filter and no page:
+a request that carries one gets the designation's role refusal, since the
+summary of a narrowed set (one Family's name, say) would be that Family's
+pledge.
 
 This required report closes the operational path for report/export-only
 pledges. One row per currently effective live Family response. Every export
@@ -4130,7 +4157,9 @@ facts, from the response each Edit reviewed onward
 
 ### Pledges
 
-**Access:** Admin and Staff only; no Ministry leader sees it.
+**Access:** Administrators, and Staff with the [Family pledges designation](../spec.md#family-pledges-designation); no Ministry leader sees
+it. For anyone else the menu entry and its count are left out, and a direct
+address gets the designation's role refusal.
 
 **Pledges** (`/admin/reports/financial/pledges/`,
 [#1686](https://github.com/epiphany40223/parishkit/issues/1686)) is the
@@ -4312,7 +4341,7 @@ no box and no action icons, and its Actions cell is an "Open in Pledges"
 link that opens Pledges at that stage, named for screen readers by its row
 ("Open in Pledges: the answer of" and the Family's name, which starts with the visible
 text, so voice control finds it). It is listed for viewers who may
-open Pledges (Administrators and Staff) while the campaign has the
+open Pledges (Administrators, and Staff with the [Family pledges designation](../spec.md#family-pledges-designation)) while the campaign has the
 financial module, only while Show is everything (the Show choices name the
 two Limitations answers only) and matching the search as Pledges' search
 does. Its stage counts in the Stage choice whose value it shares (To
