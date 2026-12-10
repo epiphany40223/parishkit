@@ -244,7 +244,8 @@ start goes through them, and nothing else in the package may import
   `/usr/local/lib/parishkit-sync` on disk, at most 256 MiB (cosign v3.1.6
   for amd64 is about 147 MB), which `durable` made and curl writes in place
   (`write_by`, [Durability](#durability)); a status 23 names whichever
-  directory it was.
+  directory it was. cosign's `--max-time` is 900 s, so a link of about
+  0.16 MB/s (1.3 Mbit/s) still brings it.
   The URL is at most 2,048 characters. The call's limit is `--max-time` and
   10 s, so curl's own timeout comes first, said with both limits and the
   time curl took (R-PROC-1). Its answer is read by one rule: the output
@@ -1596,7 +1597,9 @@ tests give it endings that are not that.
   portal's name, or that it moves from the installed name
   to `--host`'s, and the host's changes the administrator consents to
   (with apt, whichever of podman, netavark, aardvark-dns,
-  ca-certificates and curl are missing; cosign if missing; a 1 GiB
+  ca-certificates and curl are missing; cosign v3.1.6, installed by the
+  installer itself from GitHub, if the one there is missing or not
+  exactly that release, root's and unwritable by others; a 1 GiB
   swapfile if no swap is in use, multipathd off, the account if missing, the portal run; task
   7.3 keeps the list in step), then, only when the sweep's first pass
   (below) found a leftover to remove, that the run removes those too.
@@ -1734,6 +1737,11 @@ tests give it endings that are not that.
     without options: a release published again with another image is
     refused, never installed
     ([#2959](https://github.com/epiphany40223/parishkit/issues/2959)).
+  - **7.2-Q18** cosign is kept only if it is a regular file, root's,
+    with one name, writable by neither its group nor others, executable
+    by its owner, within its bound, and hashes to its pin; its mode need
+    not be 0755. Anything else but a directory is replaced, a link never
+    followed; a directory refuses (task 7.2d2).
 - **`release.json`** (task 7.2c2, `release`): the working directory,
   `/run/parishkit-sync-install`, is walked to and made fresh, root's
   0700, after whatever an earlier run left at its name is removed by
@@ -1762,6 +1770,46 @@ tests give it endings that are not that.
   open until then, only as the walk proves on the descriptors it opens
   that it is the one this run made (device and inode); anything else at
   its name is left and said, and so is a directory already gone.
+- **cosign** (task 7.2d2, `release.install_cosign`; R-OTH-5, R-DUR-23):
+  `/usr/local/lib/parishkit-sync/cosign` is looked at with no link
+  followed, and a regular file there is opened, its descriptor deciding:
+  it is kept only if it is the file looked at, root's, with one name, no
+  setuid, setgid or sticky bit, writable by neither its group nor
+  others, executable by its owner, at most 256 MiB, and its sha256 the
+  pin for this machine (7.2-Q18; its mode need not be 0755): the install
+  log says so, and nothing is written. A directory at the name refuses,
+  for the administrator to look at and remove, and so does one the open
+  finds (it is looked at again); anything else, a link or other file the
+  look or the open finds included, is replaced, the reason said ("in
+  place of what is there: it is a link"). An fstat of the open file that
+  fails refuses. A hash is
+  read in bounded chunks within 60 s, an interrupt ending it between
+  them; a file that grows past 256 MiB as it is read refuses. Its
+  directory is made if missing, 0755 root's, it and its parent flushed,
+  before the download is said; a missing `/usr/local/lib`, which the
+  trust walk passes, refuses here in words of its own
+  (`FileNotFoundError`), with the `mkdir` that makes it, and a look at
+  the directory that fails otherwise refuses with the system's reason.
+  cosign is then downloaded, unheld
+  (7.2-Q10), from sigstore's release of v3.1.6 into the temporary file
+  `write_by` makes there, 0755 root's, within 900 s and 256 MiB, and
+  hashed against the pin before it is flushed and renamed into place.
+  Every failure says what failed and that the cosign there is as it
+  was: curl's own words (a 404 asks whether v3.1.6 is still published),
+  another hash (both named, the report page given), a temporary file not
+  as it was made for curl, a link or other file at its name, a create,
+  fstat, open, read, flush, close or rename that failed, each by the
+  stage it came at, the download past its bound or its hash past its
+  time (N-3). What the run did gains "made
+  /usr/local/lib/parishkit-sync" once it is made and "installed cosign
+  v3.1.6 at …" once the rename is done, so a directory flush that then
+  fails names both. Two residuals: a curl that would not die after KILL
+  (`Unfinished`) has its temporary file's name removed and may write on
+  into the unlinked inode until it dies; and an installer killed
+  outright leaves its unheld curl running, for at most 900 s in its own
+  process group, which writes on into the temporary file's inode once
+  the next run's sweep unlinks its name (at most 256 MiB, which the
+  disk check counts), while the new run uses a fresh name (N-6).
 - **The interim end** (task 7.1e2b, until the rest of task 7.2 on add
   the change): status 1, "This installer ends here: the change itself
   is not written yet (#2225).", then the portal's words and what the
@@ -1787,7 +1835,8 @@ the one-offs; the unfinished change and the release order;
 `--rollback`'s backup; systemd and its jobs; the account and the
 subordinate IDs; ports; disk; the name and its resolution; the sweep's
 first pass; the confirmation; systemd's jobs once more; the sweep's
-removals; apt (task 7.2b); `release.json` (task 7.2c2). Until the
+removals; apt (task 7.2b); `release.json` (task 7.2c2); cosign (task
+7.2d2). Until the
 rest of task 7.2 on add the
 change, the run ends there (the interim end).
 
@@ -2662,8 +2711,10 @@ makes unnecessary, kept so its number is not reused.
   scrubs every code it saw from what it prints.
 - **R-OTH-4** Units and one-offs are hardened as the smoke test runs them;
   only the key commands mount the keyring read-write.
-- **R-OTH-5** cosign is pinned by version and per-architecture sha256 and
-  checked before use; the verify commands equal the release workflow's.
+- **R-OTH-5** cosign is pinned by version (the release workflow's
+  `COSIGN_VERSION`) and per-architecture sha256 (x86_64's alone until
+  arm64 is supported, #2958) and checked before use: one kept is hashed
+  on every run; the verify commands equal the release workflow's.
 - **R-OTH-6** `release.json` is untrusted: its shape checked first, the
   Sync digest trusted only after verification, the Caddy digest only from
   the verified label, values shown bounded and plain; a release published

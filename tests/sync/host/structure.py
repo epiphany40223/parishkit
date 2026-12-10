@@ -178,8 +178,14 @@ ALLOWED = {
     "packages": set(),
     # Downloads: pure logic over the run and durable store it is given.
     "download": set(),
-    # release.json: pure logic over the run and durable store it is given.
-    "release": set(words("contextlib.suppress import:contextlib")),
+    # release.json and cosign: pure logic over the run and durable store
+    # it is given; it reads a stat result's type (cosign's kept-check).
+    "release": set(
+        words(
+            "contextlib.suppress import:contextlib import:stat stat.S_ISDIR "
+            "stat.S_ISLNK stat.S_ISREG"
+        )
+    ),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(

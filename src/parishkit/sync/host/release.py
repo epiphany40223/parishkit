@@ -18,15 +18,25 @@ began with, and the image ``state.json`` says is installed. A release
 published again with another image is refused either way, with no
 override: the release's side of that is #2959.
 
+cosign (``install_cosign``, task 7.2d2, R-OTH-5, R-DUR-23), which
+verifies the release, is pinned by its version and, per machine, by the
+sha256 sigstore publishes for it. The one at ``paths.COSIGN`` is kept
+only if it hashes to its pin; otherwise curl downloads it into the
+temporary file ``Durable.write_by`` makes beside it, and it is hashed
+against the pin before it is renamed into place.
+
 Pure logic over the run and durable store it is given, so all of it is
 tested against the fake curl of the tests' harness.
 """
 
 import contextlib
+import errno
+import hashlib
 import re
+import stat
 
-from . import download, paths, state
-from .output import shown
+from . import download, durable, paths, state
+from .output import reason, shown
 
 # The repository's pages: a release's (its tag after it), where its
 # release.json is downloaded from (``url``), and its issues; each a whole
@@ -48,6 +58,72 @@ TOTAL = 60
 FIELDS = ("caddy_image", "sync_image", "version")
 SYNC_REPOSITORY = "ghcr.io/epiphany40223/parishkit-sync"
 SYNC_IMAGE = re.compile(re.escape(SYNC_REPOSITORY) + "@sha256:[0-9a-f]{64}")
+
+# cosign: the release workflow's version (sync-release.yml's
+# COSIGN_VERSION, which a test holds this to), from sigstore's own
+# release, pinned for each machine (as the kernel names it,
+# ``Host.machine``) to its name there and the sha256 its
+# cosign_checksums.txt publishes. amd64's alone until arm64 is supported
+# (#2958): a test holds the keys to ``preflight.MACHINES``, so aarch64
+# cannot be added without its pin.
+COSIGN_VERSION = "v3.1.6"
+COSIGN = f"cosign {COSIGN_VERSION}"
+COSIGN_URL = (
+    "https://github.com/sigstore/cosign/releases/download/{version}/cosign-linux-{arch}"
+)
+COSIGN_PINS = {
+    "x86_64": (
+        "amd64",
+        "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
+    ),
+}
+# Its download's bounds: at most ``download.COSIGN_LIMIT`` bytes (256
+# MiB; v3.1.6's cosign-linux-amd64 is 147,143,814 bytes, its arm64 one
+# 137,823,539) within ``download.TOTAL_LIMIT``, 900 s, at which the
+# asset needs about 0.16 MB/s (1.3 Mbit/s); 300 s would need about 0.49
+# MB/s, which a slow parish link could miss, with no override. Each hash
+# of it, of the one there and of the one downloaded, gets ``HASH_LIMIT``
+# seconds.
+COSIGN_LIMIT = download.COSIGN_LIMIT
+COSIGN_TOTAL = download.TOTAL_LIMIT
+HASH_LIMIT = 60
+# What a write of cosign that failed with an ``OSError`` before its
+# rename says, by the stage ``write_by``'s callbacks had marked
+# (``unwritten``): before curl was started on the temporary file (its
+# create, or its fstat once made), after curl wrote it (its open), while
+# the check read it, and after the check passed (the close after the
+# flush, or the rename); and what the open says of a link or other file
+# at its name then. After curl, the open and the fstat of what it
+# opened (the adapter's own, and ``write_by``'s) both come before the
+# check: the open's error names the path, as ``os.open``'s and the
+# adapter's refusals do, and an fstat's names none (``unwritten``).
+STAGES = {
+    "made": "could not be made ready for curl",
+    "filled": "could not be opened after curl wrote it",
+    "opened": "could not be looked at after it was opened",
+    "checking": "could not be read",
+    "checked": f"could not be closed or renamed to {paths.COSIGN}",
+}
+OPENED = {
+    errno.ELOOP: "is a link now, which is never followed",
+    durable.NOT_REGULAR: "is not a regular file now",
+}
+# What the kept-check says of a directory at cosign's name, which no
+# rename replaces, and of a file it could not read through.
+IS_DIRECTORY = (
+    f"{paths.COSIGN} is a directory, not cosign: look at what it holds and "
+    "remove it yourself, then run the installer again."
+)
+UNCHECKED = (
+    f", so it cannot be checked against {COSIGN}'s sha256. Put that right, "
+    "then run the installer again."
+)
+# What the kept-check says of a link or other file at cosign's name,
+# whether its look or, should it change between them, its open finds it.
+NOT_A_FILE = {
+    errno.ELOOP: "it is a link",
+    durable.NOT_REGULAR: "it is not a regular file",
+}
 
 
 class Refused(Exception):
@@ -85,7 +161,9 @@ def fetched(run, store, work_fd, version):
             with contextlib.suppress(OSError):
                 store.unlink_at(work_fd, NAME)
     except download.Failed as failed:
-        raise Refused(f"{failed}{hint(failed, version)}") from None
+        release = f"{state.TAG}{version}"
+        missing = f"Is {release} published, with its {NAME}? See {PAGE}{release}."
+        raise Refused(f"{failed}{hint(failed, missing)}") from None
     try:
         return state.parsed(data, lambda fields: problem(fields, version))
     except ValueError as error:
@@ -95,13 +173,12 @@ def fetched(run, store, work_fd, version):
         ) from None
 
 
-def hint(failed, version):
+def hint(failed, missing):
     """What a download that the server answered with an HTTP error adds:
-    for 404, whether the release is published; for 403 and 429, to try
-    again later."""
+    for 404, ``missing`` (whether what it downloads is published); for
+    403 and 429, to try again later."""
     if failed.http == "404":
-        release = f"{state.TAG}{version}"
-        return f" Is {release} published, with its {NAME}? See {PAGE}{release}."
+        return f" {missing}"
     if failed.http in ("403", "429"):
         return " GitHub may be limiting this host's requests: try again later."
     return ""
@@ -158,3 +235,248 @@ def compare(image, target, installed, record):
                 "under the same version, which would change the portal's code "
                 f"with no snapshot taken. {REPORT_IT}"
             )
+
+
+def cosign_url(arch):
+    """Where cosign for ``arch`` (sigstore's name for it) is downloaded
+    from: its pinned release's own asset."""
+    return COSIGN_URL.format(version=COSIGN_VERSION, arch=arch)
+
+
+def install_cosign(run, store, machine, say, record, done):
+    """The pinned cosign at ``paths.COSIGN`` (R-OTH-5, R-DUR-23): kept if
+    the file there passes ``unkept``, which ``record`` logs; otherwise its
+    directory made if missing (``make_lib``), the download said (``say``,
+    with why the file there is replaced), and cosign downloaded through
+    ``run``, unheld (7.2-Q10), into the temporary file ``store.write_by``
+    makes in ``paths.LIB_DIR``, 0755 root's, hashed against ``machine``'s
+    pin (``check``) and only then renamed into place.
+
+    ``done`` is given each change as it is made, the directory, then
+    cosign once it is renamed, for what the run did; a failure after
+    either still names it. Every failure is ``Refused``, in words
+    (``unwritten``), and until the rename the file there is as it was.
+    """
+    arch, pin = COSIGN_PINS[machine]
+    url = cosign_url(arch)
+    why = unkept(store, pin)
+    if why is None:
+        record(f"Kept {COSIGN} at {paths.COSIGN}: its sha256 is its pin's.")
+        return
+    make_lib(store, done)
+    say(f"Downloading {COSIGN} to {paths.COSIGN}{why}.")
+    # How far the write got, for its words (``STAGES``), and the
+    # temporary file once curl is started on it.
+    at = {"stage": "made", "temp": None}
+
+    def fill(temp):
+        """curl writes the download into ``temp``, in place."""
+        at.update(stage="filled", temp=temp)
+        download.get(run, COSIGN, url, temp, COSIGN_LIMIT, COSIGN_TOTAL)
+
+    def check(reader):
+        """Refuse a download whose sha256 is not the pin."""
+        at["stage"] = "checking"
+        found = sha256(store, reader)
+        if found != pin:
+            raise Refused(
+                f"The {COSIGN} downloaded from {url} does not have its published "
+                f"sha256 (expected {pin}, found {found}): it was discarded, and "
+                f"{paths.COSIGN} is as it was. Something between this host and "
+                "GitHub may have changed it: run the installer again, and if it "
+                f"happens again report it at {REPORT}."
+            )
+        at["stage"] = "checked"
+
+    try:
+        store.write_by(paths.COSIGN, fill, check, mode=0o755)
+    except durable.NotFlushed as error:
+        if error.failed != paths.LIB_DIR:
+            raise Refused(unwritten(error, at)) from None
+        # After the rename: the new cosign is in place, not yet flushed.
+        done(f"installed {COSIGN} at {paths.COSIGN}")
+        raise Refused(
+            f"{COSIGN} was installed at {paths.COSIGN}, but {paths.LIB_DIR} "
+            f"could not be flushed ({reason(error.error)}), so a power cut "
+            "could still undo that. Run the installer again."
+        ) from None
+    except download.Failed as failed:
+        missing = f"Is {COSIGN} still published at {url}?"
+        raise Refused(
+            f"{failed}{hint(failed, missing)} {paths.COSIGN} is as it was."
+        ) from None
+    except (OSError, durable.NotAsMade, durable.TooLarge, durable.TimedOut) as error:
+        raise Refused(unwritten(error, at)) from None
+    done(f"installed {COSIGN} at {paths.COSIGN}")
+
+
+def unkept(store, pin):
+    """Why the file at ``paths.COSIGN`` is not kept, as words that follow
+    "Downloading … to PATH" ("" for nothing there), or None if it is kept
+    (7.2-Q18).
+
+    It is looked at with no link followed: a link or any other file that
+    is not regular is replaced by the rename, never followed, and so is
+    one that has become a link or such a file when it is opened (its
+    open, with no link followed, says ``ELOOP`` or ``NOT_REGULAR``). A
+    directory refuses, as no rename replaces one. A regular file is
+    opened, and what its descriptor says decides, so nothing can change
+    between a look and the read: the same file (device and inode),
+    root's, with one name, no setuid, setgid or sticky bit, writable by
+    neither its group nor others, executable by its owner, within
+    ``COSIGN_LIMIT``, and its sha256 the pin. A file that cannot be
+    looked at or read, or read in time, or that grows past the bound as
+    it is read, refuses (``Refused``)."""
+    try:
+        try:
+            found = store.lstat(paths.COSIGN)
+        except FileNotFoundError:
+            return ""
+        if stat.S_ISDIR(found.st_mode):
+            raise Refused(IS_DIRECTORY)
+        if stat.S_ISLNK(found.st_mode):
+            why = NOT_A_FILE[errno.ELOOP]
+        elif not stat.S_ISREG(found.st_mode):
+            why = NOT_A_FILE[durable.NOT_REGULAR]
+        else:
+            why = opened_unkept(store, found, pin)
+    except (OSError, durable.TooLarge, durable.TimedOut) as error:
+        raise Refused(f"{unread(error, paths.COSIGN)}{UNCHECKED}") from None
+    return None if why is None else f", in place of what is there: {why}"
+
+
+def opened_unkept(store, found, pin):
+    """``unkept``'s look at the regular file ``lstat`` described as
+    ``found``, through its descriptor: why it is not kept, or None. An
+    open that finds no regular file looks again, since the open of a
+    directory, no link followed, also says ``NOT_REGULAR``: a directory
+    put there meanwhile refuses as the first look's does, before any
+    download; anything else is replaced. An fstat of the descriptor that
+    fails refuses, the descriptor closed."""
+    try:
+        fd = store.open_read(paths.COSIGN)
+    except OSError as error:
+        if error.errno not in NOT_A_FILE:
+            raise
+        if error.errno == durable.NOT_REGULAR and stat.S_ISDIR(
+            store.lstat(paths.COSIGN).st_mode
+        ):
+            raise Refused(IS_DIRECTORY) from None
+        return NOT_A_FILE[error.errno]
+    try:
+        try:
+            opened = store.fstat(fd)
+        except OSError as error:
+            raise Refused(
+                f"{paths.COSIGN} {STAGES['opened']} ({reason(error)}){UNCHECKED}"
+            ) from None
+        faults = (
+            (
+                (opened.st_dev, opened.st_ino) != (found.st_dev, found.st_ino),
+                "it changed as it was opened",
+            ),
+            (opened.st_uid != 0, "it is not root's"),
+            (opened.st_nlink != 1, "it has another name too"),
+            (opened.st_mode & 0o7000, "it has a setuid, setgid or sticky bit"),
+            (opened.st_mode & 0o022, "its group or others may write it"),
+            (not opened.st_mode & 0o100, "it is not executable"),
+            (opened.st_size > COSIGN_LIMIT, f"it is larger than {COSIGN_LIMIT} bytes"),
+        )
+        why = next((why for fault, why in faults if fault), None)
+        if why is None and sha256(store, fd) != pin:
+            why = f"its sha256 is not {COSIGN}'s"
+        return why
+    finally:
+        store.close(fd)
+
+
+def sha256(store, fd):
+    """The sha256 of the file open at ``fd``, read through ``store`` in
+    bounded chunks (``Durable.chunks_of``: at most ``COSIGN_LIMIT``
+    bytes, within ``HASH_LIMIT`` seconds, ``stop`` between them)."""
+    digest = hashlib.sha256()
+    for chunk in store.chunks_of(fd, COSIGN_LIMIT, HASH_LIMIT, f"hashing {COSIGN}"):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def unread(error, what):
+    """Words for a read of ``what`` that failed: past its bound
+    (``TooLarge``), its time (``TimedOut``), or the system's reason."""
+    if isinstance(error, durable.TooLarge):
+        return f"{what} is larger than {error.size} bytes"
+    if isinstance(error, durable.TimedOut):
+        return (
+            f"{what} could not be hashed within {error.limit:.0f} s (stopped "
+            f"after {error.elapsed:.1f} s)"
+        )
+    return f"{what} could not be read ({reason(error)})"
+
+
+def unwritten(error, at):
+    """What a write of cosign that failed before its rename says (N-3):
+    the file not as it was made for curl (``NotAsMade``); the download
+    past its bound, which curl's should have stopped, or its hash past
+    its time; its flush; or an ``OSError``, by the stage ``at`` names
+    (``STAGES``), a link or other file at the temporary file's name
+    said as such once curl had written it."""
+    temp = at["temp"] or f"its temporary file in {paths.LIB_DIR}"
+    if isinstance(error, durable.NotAsMade):
+        why = f"{temp} is not as it was made for curl to write into: it {error.why}"
+    elif isinstance(error, durable.NotFlushed):
+        why = f"{temp} could not be flushed to disk ({reason(error.error)})"
+    elif isinstance(error, (durable.TooLarge, durable.TimedOut)):
+        why = unread(error, f"the {COSIGN} downloaded")
+        if isinstance(error, durable.TooLarge):
+            why += ", which curl's limit should have stopped"
+    else:
+        stage = at["stage"]
+        if stage == "filled" and error.filename is None:
+            stage = "opened"  # an fstat's, not the open's (``STAGES``)
+        opened = OPENED.get(error.errno) if stage == "filled" else None
+        why = f"{temp} {opened or STAGES[stage]}"
+        why += "" if opened else f" ({reason(error)})"
+    return (
+        f"{COSIGN} could not be installed: {why}. Nothing of it was kept, and "
+        f"{paths.COSIGN} is as it was. Run the installer again once that is "
+        "put right."
+    )
+
+
+def make_lib(store, done):
+    """Make ``paths.LIB_DIR``, 0755 root's, and flush it and its parent,
+    if it is missing, telling ``done`` once it is made (``Refused`` if it
+    cannot be looked at or made: ``/usr/local/lib`` missing, which Ubuntu
+    ships, is said with the command that makes it)."""
+    made = f"made {paths.LIB_DIR}"
+    try:
+        store.lstat(paths.LIB_DIR)
+        return
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        raise Refused(
+            f"{paths.LIB_DIR} could not be looked at ({reason(error)}). Put "
+            "that right, then run the installer again."
+        ) from None
+    try:
+        store.make_dir(paths.LIB_DIR, 0o755)
+    except FileNotFoundError:
+        parent = paths.LIB_DIR.parent
+        raise Refused(
+            f"{paths.LIB_DIR} could not be made: {parent} does not exist, though "
+            f"Ubuntu has it. Make it (sudo mkdir -m 0755 {parent}), then run the "
+            "installer again."
+        ) from None
+    except durable.NotFlushed as error:
+        done(made)
+        raise Refused(
+            f"{paths.LIB_DIR} was made, but could not be flushed "
+            f"({reason(error.error)}). Run the installer again."
+        ) from None
+    except OSError as error:
+        raise Refused(
+            f"{paths.LIB_DIR} could not be made ({reason(error)}). Put that "
+            "right, then run the installer again."
+        ) from None
+    done(made)

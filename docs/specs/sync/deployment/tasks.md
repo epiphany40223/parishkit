@@ -833,8 +833,10 @@ CI pin tests updated.
     counts cosign's download, 256 MiB, on that directory's filesystem,
     always. R-DUR-1, 23, 26, B-21.
     Tiers L, S, P (one node, P7: curl's `-o` writes in place).
-  - [ ] 7.2d2 **The pinned cosign** (planned as about 950, a cap of
-    about 1,283; needs 7.2d): in `release`, cosign v3.1.6 kept where it
+  - [x] 7.2d2 **The pinned cosign** (planned as about 950, a cap of
+    about 1,283; about 1,360 changed lines as built, review rounds 1
+    and 2 and the independent review included; needs 7.2d): in
+    `release`, cosign v3.1.6 kept where it
     is if it hashes to its sha256 pin (amd64's alone,
     [#2958](https://github.com/epiphany40223/parishkit/issues/2958)),
     else downloaded into `write_by`'s temporary file and checked before
@@ -844,12 +846,12 @@ CI pin tests updated.
     300 s would need about 0.49 MB/s (3.9 Mbit/s), which a slow parish
     link could miss with no override (7.2d's independent review, N-2).
     R-OTH-5, R-DUR-23. Tiers L, S.
-    - [ ] Every failure of `write_by` in words, with tests, not only
+    - [x] Every failure of `write_by` in words, with tests, not only
       `durable.NotAsMade` and `download.Failed`: an `OSError` (a link
       or other file at the temporary's name, ELOOP or NOT_REGULAR, and
       a failed create, flush or rename), `durable.TooLarge` and
       `durable.TimedOut` (N-3).
-    - [ ] The spec's text for two residuals (N-6): an unheld curl left
+    - [x] The spec's text for two residuals (N-6): an unheld curl left
       running after the installer is killed outright writes on into
       the temporary file's inode once the next run's sweep unlinks it
       (at most 256 MiB, which the disk check counts); and a missing
@@ -958,7 +960,11 @@ CI pin tests updated.
   question shows after Ctrl-Q within 7.1e2a's bounded wait (its 600 s
   limit), and past it the refusal shows after Ctrl-Q (7.1e1's review,
   S-1; #2927); and `getent ahosts`'s `AI_ADDRCONFIG`, which on an
-  IPv6-only host fails a name with only an A record (N-6).
+  IPv6-only host fails a name with only an A record (N-6). And cosign's
+  (7.2d2): its release's URL redirects to GitHub's asset host, within
+  `--max-redirs 5`; the asset is 147,143,814 bytes, under the 256 MiB
+  bound; it hashes to the amd64 pin; and it runs from
+  `/usr/local/lib/parishkit-sync`.
   R-REF-8, R-LCK-15, R-OTH-15, R-OTH-3 (the test's own scrubbing), R-OTH-21
   (the split of the builds). Tiers L, E.
 - [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a

@@ -29,6 +29,8 @@ from .fakecurl import scripted
 from .fakehost import FakeHost
 from .fakepodman import Outcome
 from .test_installer import (
+    COSIGN_URL,
+    FAKE_COSIGN,
     RELEASE,
     ZIPAPP,
     installer_run,
@@ -280,23 +282,30 @@ def test_an_own_directory_others_can_change_is_refused_before_any_state_is_read(
 
 def first_install():
     """A fake Ubuntu host with nothing of Sync's: none of the installer's
-    own directories but what the system ships (/etc, /usr/local, /var/lib)."""
+    own directories but what the system ships (/etc, /usr/local and its
+    lib, /var/lib)."""
     host = FakeHost()
     ubuntu(host)
-    for directory in ("/run", "/var/lib", "/usr/local", "/etc"):
+    for directory in ("/run", "/var/lib", "/usr/local/lib", "/etc"):
         host.plant_dir(directory)
     host.plant_dir("/var/log", mode=0o775, gid=4)
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
     host.getent.names = {"sync.example.org": ["203.0.113.7"]}
     host.curl.defaults[url(RELEASE)] = scripted(body=published())
+    host.curl.defaults[COSIGN_URL] = scripted(body=FAKE_COSIGN)
     return host
 
 
 def test_directories_a_first_install_has_not_made_yet_pass():
     host = first_install()
-    passes(host, "--host", "sync.example.org")
-    assert all(host.stat(path) is None for path in paths.OWN_DIRS)
+    host.answers = ["yes"]
+    out = acquired(host, "--host", "sync.example.org", cosign=FAKE_COSIGN)
+    assert f"; and installed cosign v3.1.6 at {paths.COSIGN}." in out
+    # None of them made but cosign's (7.2d2), root's 0755.
+    others = [path for path in paths.OWN_DIRS if path != paths.LIB_DIR]
+    assert all(host.stat(path) is None for path in others)
+    assert host.stat(paths.LIB_DIR) == ("dir", 0o755, 0, 0)
     # But not below a directory that fails: the walk stops there.
     spoil(host, "/usr/local/lib", "another's")
     assert refused(host).startswith(f"{paths.LIB_DIR}, a directory")

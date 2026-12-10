@@ -9,7 +9,7 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (tasks 7.1a to 7.2c2; the rest of 7.2 to 7.6 add
+The run, in order (tasks 7.1a to 7.2d2; the rest of 7.2 to 7.6 add
 the change itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
@@ -136,7 +136,12 @@ the change itself):
     compared, by release, with the record's ``to_image`` and
     ``state.json``'s (``release.compare``). Cleanup removes the working
     directory, only if it is still the one this run made.
-20. Then, for now, the end: until the rest of 7.2 on add the change,
+20. cosign (``Installer.cosign``, task 7.2d2): the pinned one kept if
+    the file there hashes to its pin; otherwise downloaded, unheld,
+    into the temporary file ``Durable.write_by`` makes in
+    ``paths.LIB_DIR`` (made, 0755, if missing), hashed against the pin
+    and only then renamed into place (``release.install_cosign``).
+21. Then, for now, the end: until the rest of 7.2 on add the change,
     the run ends there with status 1, saying nothing of the portal's
     was changed (``NOT_YET``) and naming what the run did.
 
@@ -272,7 +277,9 @@ NOT_CONFIRMED = "Not confirmed (only y or yes confirms). Nothing was changed."
 HOST_CHANGES = (
     "This changes the host: it installs with apt whichever of "
     f"{', '.join(packages.PACKAGES[:-1])} and {packages.PACKAGES[-1]} are "
-    "missing, and cosign if it is missing, adds a 1 GiB swapfile if no "
+    f"missing, installs {release_json.COSIGN} itself, from GitHub, if the one "
+    "there is missing or not exactly that release, root's and unwritable by "
+    "others, adds a 1 GiB swapfile if no "
     "swap is in use, turns multipathd off (its service and socket), "
     f"adds the account {paths.ACCOUNT} (uid and gid {paths.ACCOUNT_ID}) if "
     "it is missing, and runs the portal."
@@ -1325,6 +1332,7 @@ class Installer(flow.Run):
         self.sweep(regular, other)
         self.acquire()
         self.fetch_release(installed, record)
+        self.cosign()
         raise Interim(f"{ENDS_HERE} {self.changed()}")
 
     def fetch_release(self, installed, record):
@@ -1340,6 +1348,26 @@ class Installer(flow.Run):
         fields = release_json.fetched(self.plain_run, self.store, self.work_fd, version)
         release_json.compare(fields["sync_image"], self.target, installed, record)
         self.published = fields
+
+    def cosign(self):
+        """cosign (step 20, task 7.2d2, ``release.install_cosign``), for
+        this machine: each change it makes is added to ``did`` as it is
+        made (``done``), the directory, then cosign once renamed."""
+        self.step = "checking cosign"
+        release_json.install_cosign(
+            self.plain_run,
+            self.store,
+            self.host.machine(),
+            self.say,
+            self.record,
+            self.done,
+        )
+
+    def done(self, *changes, replace=False):
+        """Add ``changes``, each a change the run made, to ``did``: the
+        one way the run records one. With ``replace``, in place of the
+        last (a step tried, now done)."""
+        self.did = (*(self.did[:-1] if replace else self.did), *changes)
 
     def work(self):
         """Make the working directory (R-PROC-11), ``paths.WORK_DIR``, in
@@ -1485,12 +1513,11 @@ class Installer(flow.Run):
         named = ", ".join(needed)
         self.say(f"Installing with apt: {named}.")
         packages.apt(self.apt_run, self.supervisor, self.say, "update")
-        tried = f"tried to install with apt: {named}"
-        self.did = (*self.did, "updated apt's package lists", tried)
+        self.done("updated apt's package lists", f"tried to install with apt: {named}")
         packages.apt(self.apt_run, self.supervisor, self.say, "install", needed)
         self.step = "looking up the packages Sync needs again"
         packages.all_installed(self.plain_run)
-        self.did = (*self.did[:-1], f"installed with apt: {named}")
+        self.done(f"installed with apt: {named}", replace=True)
         packages.clean(self.held_run, self.supervisor, self.say)
 
     def apt_run(self, call):

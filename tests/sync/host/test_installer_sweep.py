@@ -218,7 +218,7 @@ def test_a_leftover_of_cosigns_download_is_removed_and_named():
     host.plant(cosign, b"half a download", mode=0o755)
     left = sorted([*left, cosign])
     assert acquired(host, removed=left) == ended(left)
-    assert host.names(paths.LIB_DIR) == []
+    assert host.names(paths.LIB_DIR) == [paths.COSIGN.name]
     said = f"Removed {cosign}, the leftover of an interrupted write."
     assert said in log_of(host)
 
