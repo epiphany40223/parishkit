@@ -220,6 +220,10 @@ RULE = (
 # ``syscalls.HELD``. The intent lock is never kept. A host command's
 # holder has the deployment lock shared at 3, which this refuses (B-4).
 INHERITED = ((FIRST_LOCK, paths.DEPLOYMENT_LOCK, True),)
+# The programs an installer's holder mode runs (``flow.held_call``), each
+# only in the exact shapes ``flow_holds`` accepts; each later task adds
+# the program its held calls run.
+PROGRAMS = (paths.PODMAN,)
 
 # The question for the portal's name (B-12), what messages call it,
 # and what its refusals say to give instead of an answer.
@@ -1597,7 +1601,7 @@ def held_call(arguments, syscalls, store):
     (``INHERITED``), its arguments, its program and the call itself
     (``flow_holds``); raise ``locks.NotHeld``, or ``ValueError``, naming
     the first check that fails."""
-    return flow.held_call(arguments, syscalls, store, INHERITED, flow_holds)
+    return flow.held_call(arguments, syscalls, store, INHERITED, flow_holds, PROGRAMS)
 
 
 def flow_holds(argv, store):

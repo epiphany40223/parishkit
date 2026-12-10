@@ -136,6 +136,9 @@ INHERITED = (
     (FIRST_LOCK, paths.DEPLOYMENT_LOCK, False),
     (FIRST_LOCK + 1, paths.COMMAND_LOCK, True),
 )
+# The programs a host command's holder mode runs: Podman alone. Never
+# widened by the installer's (B-4).
+PROGRAMS = (paths.PODMAN,)
 
 PENDING = (
     "An install or update has not finished: a restart of Sync is still "
@@ -222,7 +225,7 @@ def held_call(arguments, syscalls, store):
     nothing but what a host command itself runs, one of ``COMMANDS`` in a
     hardened one-off of the installed image, or the removal of a one-off.
     """
-    return flow.held_call(arguments, syscalls, store, INHERITED, flow_holds)
+    return flow.held_call(arguments, syscalls, store, INHERITED, flow_holds, PROGRAMS)
 
 
 def flow_holds(argv, store):

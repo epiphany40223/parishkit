@@ -842,8 +842,9 @@ the usage status (2), nothing run:
   open file description owns: a probe with `flock` itself would be
   unsound (on a free lock it takes it, on one another process holds
   shared it joins it), and reading changes nothing.
-- **Its program** must be `/usr/bin/podman` (`paths.PODMAN`), and its
-  call exactly one the flow holds (`command.flow_holds`): `oneoff.removal`'s
+- **Its program** must be one its tool names (`command.PROGRAMS`:
+  `/usr/bin/podman` alone, never widened by the installer's
+  apt-get), and its call exactly one the flow holds (`command.flow_holds`): `oneoff.removal`'s
   `rm --force` of one one-off by its name, a one-off's `run` that
   starts with what the flow's own builder (`command.command_call`) writes
   for the one-off it names, the installed image and one of the commands
@@ -1651,9 +1652,10 @@ and checks what the host command's does, before it starts anything,
 refusing with status 2 and nothing run: descriptor 3 must hold the
 deployment lock exclusively, through its own open file description
 (`installer.INHERITED`), which only an installer's spawn passes; the
-program must be `/usr/bin/podman`; and the call must be exactly one the
-flow holds (`installer.flow_holds`), each shape built by the flow's own
-builder: `oneoff.removal`'s `rm --force` of a one-off by its name, or a
+program must be one the installer names (`installer.PROGRAMS`, which
+each later task widens by the program its held calls run); and the
+call must be exactly one the flow holds (`installer.flow_holds`), each
+shape built by the flow's own builder: `oneoff.removal`'s `rm --force` of a one-off by its name, or a
 restore's one-off exactly as `backup.restore_call` writes it for the
 one-off it names. A call that is not one of those shapes is refused as
 not held before any record is read. A restore is held only while the
