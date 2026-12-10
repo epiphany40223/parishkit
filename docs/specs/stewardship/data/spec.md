@@ -372,7 +372,8 @@ which an automation session reaches through `pk-admin post` (the
 `config request cancel` command was retired by #2780); it is the only way
 to cancel an unapplied candidate. Any Administrator may cancel another
 Administrator's change (#2874): the journal is attributed to the one who
-cancelled, and its request keeps the one who made it.
+cancelled, and its request keeps the one who made it, whom the
+cancellation's audit context names as `author_id` (#2919).
 
 `CampaignBoundaryOccurrence` stores campaign, kind (`start` or `close`),
 resolved UTC boundary, immutable execution revision, state, attempts/lease,
@@ -2265,7 +2266,12 @@ The same contract applies to direct receipts without an occurrence.
 (deployment, or parish with an optional campaign reference), actor ID, UTC
 time, and request/task correlation. An optional one-to-one `AuditContext`
 adds the actor kind and structured context validated against a closed schema
-(before/after states or versions where an event has them). Neither stores a
+(before/after states or versions where an event has them, and identifiers
+of other records, such as `author_id`, the author of a cancelled live
+end-date change, whose actor is the Administrator who cancelled it,
+[#2919](https://github.com/epiphany40223/parishkit/issues/2919)). The
+database mirrors each schema's keys in `stewardship_safe_context_v1`, which
+the context's check constraint calls. Neither stores a
 source IP address, free text, URL, session key, submitted values, or viewed
 report data. `OperationalLog` stores
 the five standard levels and structured context. The Admin log view queries both
