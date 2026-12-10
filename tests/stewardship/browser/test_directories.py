@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 from django.urls import reverse
 
-from .waits import same_place, visible
+from .waits import focused, has_attribute, has_text, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -507,3 +507,72 @@ def test_filter_bar_tips_sit_beside_their_labels(page, component_origin, width):
     # Linux Firefox may report the same place a ten-thousandth of a pixel apart.
     assert same_place(boxes(), before)
     page.keyboard.press("Escape")
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_new_sort_headings_sort_in_place_by_click_and_keyboard(
+    page, component_origin, width
+):
+    """Envelope number, deliverable and Responded headings sort (#2996).
+
+    Each heading is a button that names the order it will choose; a click
+    posts its sort with the private filters (never in the address) and the
+    table re-sorts in place: the heading gains ``aria-sort``, the Family
+    heading loses it, and focus returns to the chosen control, so Enter
+    sorts the other way. The page never scrolls sideways at either width.
+    """
+    from .directory_components import NEW_SORTS, SORTED_DIRECTORY
+    from .test_in_place import MARK, MARKED
+
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + SORTED_DIRECTORY + "name")
+    page.evaluate(MARK)
+    sent = []
+
+    def answer(route):
+        """Answer a heading's POST with the page drawn at the sort it sent."""
+        token = dict(pair.split("=", 1) for pair in route.request.post_data.split("&"))[
+            "sort"
+        ]
+        sent.append(route.request.post_data)
+        route.fulfill(
+            response=route.fetch(
+                url=component_origin + SORTED_DIRECTORY + token, method="GET"
+            )
+        )
+
+    page.route("**" + reverse("admin:family_directory"), answer)
+    labels = {
+        "envelope": "Envelope number",
+        "deliverable": "Campaign email deliverable",
+        "responded": "Responded",
+    }
+    family = page.locator('th[data-sort-column="family"]')
+    has_attribute(family, "aria-sort", "ascending")
+    for column in NEW_SORTS:
+        heading = page.locator(f'th[data-sort-column="{column}"]')
+        assert heading.get_attribute("aria-sort") is None
+        button = heading.get_by_role("button")
+        assert button.get_attribute("aria-label") is None
+        has_text(button, f"{labels[column]}↕ (sort ascending)")
+        button.click()
+        has_attribute(heading, "aria-sort", "ascending")
+        assert family.get_attribute("aria-sort") is None
+        focused(heading.get_by_role("button"))
+        has_text(heading.get_by_role("button"), f"{labels[column]}▲ (sort descending)")
+        # The keyboard: Enter on the focused control sorts the other way.
+        page.keyboard.press("Enter")
+        has_attribute(heading, "aria-sort", "descending")
+        focused(heading.get_by_role("button"))
+        has_text(heading.get_by_role("button"), f"{labels[column]}▼ (sort ascending)")
+        assert page.locator("th[aria-sort]").count() == 1
+        export = page.locator('#table-export input[name="sort"]')
+        assert export.input_value() == f"{column}_desc"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # Each sort was one private POST, in place, with the search carried.
+    assert [
+        dict(p.split("=", 1) for p in body.split("&"))["sort"] for body in sent
+    ] == [token for column in NEW_SORTS for token in (column, f"{column}_desc")]
+    assert all("search=Example" in body for body in sent)
+    assert page.evaluate(MARKED) == "kept"
+    assert page.url == component_origin + SORTED_DIRECTORY + "name"

@@ -2032,7 +2032,27 @@ directory is a Family table, so Family (the row header) leads, then Family
 DUID, Envelope number and Family code (which therefore never moves), then any
 Submissions and What to check, then any
 [response dates](#response-filters), and then the directory's own columns.
-Both Family and Family DUID sort. The name is the Family's
+Family, Family DUID, Envelope number, Campaign email deliverable and
+Responded sort, each both ways, through the shared
+[sortable headings](../ui-conventions/spec.md#admin-tables)
+([#2996](https://github.com/epiphany40223/parishkit/issues/2996) added the
+last three). Envelope number sorts as a number (0 is a number), and a Family
+without one is last in either direction. Campaign email deliverable sorts by
+state: No first, grouped by reason in the Email availability filter's order
+(No active Family head, No head email address, No valid head email address,
+All eligible addresses permanently refused), then No longer in this campaign
+(or Not in ParishSoft), then Yes. Responded sorts No before Yes; a response
+Staff entered is a Yes like any other. Each descending order is its
+ascending one reversed, and Families equal in the chosen column keep the
+default order below. These orders are part of the installed selection
+(migration 0227), so they page and export like the others, and the audit
+entry records them as `directory_sort`. An export lists its Families in
+the page's order even when its file leaves the sorted column out: the
+code-list export has no Campaign email deliverable or Responded column, and
+the postal mail merge has none of the three columns #2996 made sortable. A
+Testing view has no Responded column, so a Responded sort falls back to
+Family there, as a hidden [response column](#response-filters)'s does. The
+name is the Family's
 surname followed by its heads of household, so same-surname Families can be
 told apart: "Smith, Anna and John" (three or more heads read "A, B and C"); a
 head whose surname differs from the Family's is shown in full ("Smith, Anna and

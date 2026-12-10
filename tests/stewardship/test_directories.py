@@ -117,6 +117,14 @@ def test_response_columns_follow_the_lists(response, dates, counts):
         ("sort=duid", "duid"),
         ("sort=duid_desc", "duid_desc"),
         ("response=submitted&sort=name_desc", "name_desc"),
+        # So do envelope number, deliverable and Responded (#2996), with
+        # or without the response columns.
+        ("sort=envelope", "envelope"),
+        ("responses=yes&response=submitted&sort=envelope_desc", "envelope_desc"),
+        ("sort=deliverable", "deliverable"),
+        ("response=not-invited&sort=deliverable_desc", "deliverable_desc"),
+        ("sort=responded", "responded"),
+        ("responses=yes&sort=responded_desc", "responded_desc"),
     ],
 )
 def test_a_hidden_response_column_falls_back_to_the_name_order(values, sort):
@@ -128,6 +136,120 @@ def test_a_hidden_response_column_falls_back_to_the_name_order(values, sort):
         selection_parameters(uuid4(), query, postal=False, mac=None)["filters"]["sort"]
         == sort
     )
+
+
+def test_new_column_sorts_start_ascending():
+    """Envelope number, deliverable and Responded: ascending, then descending.
+
+    They are not times or counts, so the first click sorts ascending (#2996).
+    """
+    for key in ("envelope", "deliverable", "responded"):
+        tokens = [
+            token
+            for token, (column, _) in DIRECTORY_SORTING.tokens.items()
+            if column == key
+        ]
+        assert tokens == [key, f"{key}_desc"]
+        assert DIRECTORY_SORTING.tokens[key] == (key, False)
+        assert DIRECTORY_SORTING.tokens[f"{key}_desc"] == (key, True)
+        # The audit entry admits them, and System logs words them.
+        for token in (key, f"{key}_desc"):
+            context = sanitize(ContextKind.ACTION, {"directory_sort": token})
+            assert context == {"directory_sort": token}
+    from parishkit.stewardship.audit.log_descriptions import field_value
+
+    for token, words in (
+        ("envelope", "Envelope number (ascending)"),
+        ("deliverable_desc", "Campaign email deliverable (descending)"),
+        ("responded", "Responded (ascending)"),
+    ):
+        assert str(field_value("directory_sort", token)) == words
+
+
+@pytest.mark.parametrize("sort", ["responded", "responded_desc"])
+def test_a_testing_view_never_orders_by_responded(sort):
+    """A Testing page and export leave Responded out, so its sort falls back.
+
+    The export form carries its mode, so ``parse`` falls back; the page
+    learns its site mode after parsing, so ``in_mode`` does (#2996).
+    """
+    exported = DirectoryQuery.parse({"sort": sort, "mode": "testing"})
+    assert exported.sort == "name"
+    assert exported.audit_values()["directory_sort"] == "name"
+    shown = DirectoryQuery.parse({"sort": sort})
+    assert shown.in_mode("testing") == DirectoryQuery(mode="testing")
+    assert shown.in_mode("production") == shown
+    # The other new sorts read the same data in both modes, so they stay.
+    for kept in ("envelope_desc", "deliverable"):
+        assert DirectoryQuery(sort=kept).in_mode("testing").sort == kept
+        assert DirectoryQuery.parse({"sort": kept, "mode": "testing"}).sort == kept
+
+
+@pytest.mark.parametrize(
+    "sort, column, state, target",
+    [
+        ("envelope", "envelope", "ascending", "envelope_desc"),
+        ("envelope_desc", "envelope", "descending", "envelope"),
+        ("deliverable", "deliverable", "ascending", "deliverable_desc"),
+        ("deliverable_desc", "deliverable", "descending", "deliverable"),
+        ("responded", "responded", "ascending", "responded_desc"),
+        ("responded_desc", "responded", "descending", "responded"),
+    ],
+)
+def test_new_sort_headings_mark_the_order_and_feed_the_export(
+    sort, column, state, target
+):
+    """The sorted heading has ``aria-sort`` and offers the other direction.
+
+    Every other new heading offers its first (ascending) order; the export
+    form carries the sort, so the file lists the page's order; the address
+    bar keeps it (``page_address``, #536).
+    """
+    from uuid import UUID
+
+    from parishkit.stewardship.reports.directory_views import page_address
+
+    query = DirectoryQuery(sort=sort)
+    page = render_to_string(
+        "stewardship/directory.html",
+        {
+            "campaign_id": UUID(int=81),
+            "metadata": {"source_generation": 1},
+            "total": 1,
+            "table": _table(
+                [
+                    {
+                        "family_name": "Example",
+                        "display_name": "Example",
+                        "family_duid": 1,
+                        "responded": True,
+                        "reason": "deliverable",
+                    }
+                ],
+                sort=sort,
+            ),
+            "query": query,
+            "query_fields": query.form_values() | {"mailing": "no"},
+            "report_url": "/families/",
+            "page_address": page_address("/families/", query, postal=False),
+        },
+    )
+    for key in ("envelope", "deliverable", "responded"):
+        heading = page.split(f'data-sort-column="{key}">')
+        assert len(heading) == 2, key
+        opening = heading[0].rsplit("<th", 1)[1]
+        cell = heading[1].split("</th>")[0]
+        if key == column:
+            assert f'aria-sort="{state}"' in opening
+            assert f'name="sort" value="{target}"' in cell
+        else:
+            assert "aria-sort" not in opening
+            assert f'name="sort" value="{key}"' in cell
+        # Envelope number is a numeric column, aligned like Family DUID.
+        assert ('class="numeric"' in opening) is (key == "envelope")
+    export = page.split('id="table-export"')[1].split("</form>")[0]
+    assert f'<input type="hidden" name="sort" value="{sort}">' in export
+    assert f'href="/families/?sort={sort}" data-page-address' in page
 
 
 def test_active_only_responses():
@@ -222,7 +344,7 @@ def test_directory_audit_rejects_private_filter_values(context):
         sanitize(ContextKind.ACTION, context)
 
 
-def _table(rows):
+def _table(rows, sort="name"):
     """The shared POST report table the view builds around one SQL page."""
     from parishkit.stewardship.reports.directories import DIRECTORY_SORTING
     from parishkit.stewardship.web.tables import report_table
@@ -234,7 +356,7 @@ def _table(rows):
         total=len(rows),
         carry=(("search", "private"),),
         sorting=DIRECTORY_SORTING,
-        sort="name",
+        sort=sort,
         action="/admin/directory/",
         sizes=(50,),
     )
@@ -837,7 +959,7 @@ def test_testing_view_is_labelled_and_leaves_out_production_responses(testing):
     filters = page.split('id="table-filters"')[1].split("</form>")[0]
     assert 'name="mode"' not in filters
     assert ("data-testing-responses" in page) is testing
-    assert (">Responded</th>" in page) is not testing
+    assert ('data-sort-column="responded"' in page) is not testing
     assert ("The site is in Testing mode" in page) is testing
 
 

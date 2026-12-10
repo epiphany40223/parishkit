@@ -259,6 +259,7 @@ def components(context, admin):
         }
     )
     pages.update(preset_pages(values | code_list, invited))
+    pages.update(sorted_pages(values | code_list))
     result = {
         path: (
             "text/html",
@@ -341,6 +342,33 @@ def preset_pages(values, counted):
             "page_address": page_address(
                 reverse("admin:family_directory"), query, postal=False
             ),
+        }
+    return pages
+
+
+# The page drawn at each sort of the three columns #2996 made sortable, and
+# at the default name order: SORTED_DIRECTORY + token. A route answers a
+# heading's POST with the page at the sort it sent, as the view would.
+SORTED_DIRECTORY = "/directory-sorted-"
+NEW_SORTS = ("envelope", "deliverable", "responded")
+
+
+def sorted_pages(values):
+    """The code-list page at the name order and at each new column sort.
+
+    The private search travels with each heading's form, as on the real
+    page; the export form carries the sort.
+    """
+    pages = {}
+    for token in (
+        "name",
+        *(f"{key}{end}" for key in NEW_SORTS for end in ("", "_desc")),
+    ):
+        query = DirectoryQuery(search="Example", sort=token)
+        pages[SORTED_DIRECTORY + token] = values | {
+            "query": query,
+            "query_fields": query.form_values() | {"mailing": "no"},
+            "table": _table(values["table_rows"], 51, "no", query),
         }
     return pages
 

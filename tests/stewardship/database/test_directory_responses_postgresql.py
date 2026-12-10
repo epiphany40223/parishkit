@@ -613,7 +613,7 @@ def test_directory_testing_mode_reads_the_rehearsal(
             assert response.status_code == 200, href
             assert f"Matching Families: {count or 2}.".encode() in body, href
             assert b"data-testing-responses" in body
-            assert b">Responded</th>" not in body
+            assert b'data-sort-column="responded"' not in body
             assert b'id="directory-mode"' not in body
             assert f'href="{html.escape(href)}" data-page-address'.encode() in body
         # An old link's or form's mode is refused, whatever its value.
@@ -699,7 +699,7 @@ def test_directory_testing_mode_reads_the_rehearsal(
         response, body = read_page(browser, directory)
         assert response.status_code == 200
         assert b"data-testing-responses" not in body
-        assert b">Responded</th>" in body
+        assert b'data-sort-column="responded"' in body
         assert b'id="directory-mode"' not in body
 
     # A Testing export stays for Administrators only, in Testing mode too:

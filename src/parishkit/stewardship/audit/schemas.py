@@ -835,8 +835,9 @@ DIRECTORY_RESPONSES = frozenset(
         "not-submitted",
     }
 )
-# The directory's sort tokens: Family, DUID and each response column, each
-# either way (#932, #933).
+# The directory's sort tokens: Family, DUID, each response column, envelope
+# number, Campaign email deliverable and Responded, each either way (#932,
+# #933, #2996).
 DIRECTORY_SORTS = frozenset(
     {"name", "name_desc", "duid", "duid_desc"}
     | {
@@ -849,6 +850,9 @@ DIRECTORY_SORTS = frozenset(
             "submitted",
             "last",
             "submissions",
+            "envelope",
+            "deliverable",
+            "responded",
         )
         for suffix in ("", "_desc")
     }

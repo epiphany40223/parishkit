@@ -6054,7 +6054,8 @@ BEGIN
             IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('name','name_desc','duid','duid_desc',
                 'invited','invited_desc','link','link_desc','opened','opened_desc',
                 'progressed','progressed_desc','submitted','submitted_desc','last','last_desc',
-                'submissions','submissions_desc') THEN RETURN false; END IF;
+                'submissions','submissions_desc','envelope','envelope_desc',
+                'deliverable','deliverable_desc','responded','responded_desc') THEN RETURN false; END IF;
         -- How campaign mail can reach the listed Families (#388 L1).
         ELSIF key='directory_reach' THEN
             IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('any','email','mail','neither') THEN RETURN false; END IF;

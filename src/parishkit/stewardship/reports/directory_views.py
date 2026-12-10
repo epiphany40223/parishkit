@@ -11,7 +11,6 @@ to the page's own filters, so the reach the reader chose comes back when the
 mailing columns are turned off; the audit records the reach applied.
 """
 
-from dataclasses import replace
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -254,7 +253,7 @@ def directory(request, campaign_id):
             # so the sort sent is one the selection knows.
             refusal = error
             query = DirectoryQuery.parse({"sort": error.query.sort})
-        query = replace(query, mode=mode)
+        query = query.in_mode(mode)
         admit_mode(principal, query.mode)
         admit_report_read(campaign_id)
         _audit(
