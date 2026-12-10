@@ -1075,7 +1075,11 @@ refused run leaves them. The tests' harness (`refused`, in
 `tests/sync/host/test_installer_state.py`) holds every refusal before a
 change to this, in this task and later ones: no program run but the
 lookups below, unheld; no file written but those (nothing else in the
-log's directory, and the log only appended to); the words said.
+log's directory, and the log only appended to); the words said. It
+passes over two things said before a refusal, each only in its form,
+each part of the characters it can hold, and at its place (after any
+wait for systemd's jobs): the disk check's line of the database's
+size, and the confirmation's summary (task 7.1e2b).
 
 - **State.** `state.json` and the record are read as the host command
   reads them (R-REF-1, R-REF-3). With `state.json` missing, the marks of
@@ -1413,7 +1417,7 @@ log's directory, and the log only appended to); the words said.
   address) refuses, saying to give `--host NAME`. `--yes` asks
   nothing, so on a first install without `--host` it refuses before
   any question. A `--host` other than the installed name is taken,
-  and the confirmation says so (task 7.1e2b). A typed name may hold
+  and the confirmation names both names (task 7.1e2b). A typed name may hold
   anything, so it is held to `--host`'s rule (ASCII first, the spaces
   around it dropped, lowercased, a public DNS name) and is never
   shown or logged as typed. A public DNS name has two labels or more,
@@ -1462,10 +1466,46 @@ log's directory, and the log only appended to); the words said.
   localhost.` gave 2 in task 7.1e1's container), so the name is asked
   as given and 8.1 checks a search domain;
   the question may wait 600 s under both locks, and nothing is looked at again
-  after it but, in 7.1e2b, systemd's jobs (ports, disk and the account
+  after it but systemd's jobs (ports, disk and the account
   are as read before it, and later steps fail on their own); and
   messages other than the question are still written unbounded
   ([Processes](#processes-and-signals)).
+- **The confirmation** (R-REF-15, B-14; `Installer.confirm`, task
+  7.1e2b). Said first, to the terminal and the log: for `--rollback`
+  the bash's banner (going back from which release to which, the
+  backup that replaces the database, and that the database as it is
+  now is kept as the snapshot, or, with a change unfinished, that the
+  snapshot taken before it began is kept; or, when an earlier run
+  already restored the backup of the rollback it finishes, that this
+  run restores none and only finishes); there is no test-mode or
+  rehearsal banner (R-OTH-21). Then the summary: the run's kind (the
+  first install, an upgrade from which release, the same release
+  again, a rehearsal replaced, an unfinished change finished, or going
+  back, or finishing going back with the backup restored), the
+  portal's name, or that it moves from the installed name
+  to `--host`'s, and the host's changes the administrator consents to
+  (Podman and cosign if missing, a 1 GiB swapfile if no swap is in
+  use, multipathd off, the account if missing, the portal run; task
+  7.3 keeps the list in step). Then, unless `--yes`, one question
+  through `Installer.ask`: one short printable line, since it may be
+  all the terminal shows (standard output may be a file): the kind,
+  the release and the name, both names when the portal moves, and
+  that it makes the changes listed above, which the install log
+  holds too (by its path), ending `[y/N]`; never the backup's path. It
+  stays under 1,024 bytes, two names of 253 characters and releases of
+  nine digits a part included. It
+  confirms only if ASCII (checked first, as typed) and, the spaces
+  (U+0020) around it dropped and lowercased, `y` or `yes`; anything else,
+  the end of input included, refuses ("Not confirmed (only y or yes
+  confirms). Nothing was changed."), never echoed. No terminal, no
+  answer in time or a bad answer refuses as the name's do, saying to
+  give `--yes`. `--yes` asks nothing, and the log notes that it was
+  not asked.
+- **systemd's jobs once more** (R-PROC-20, B-15;
+  `preflight.jobs_again`, task 7.1e2b), after the confirmation, with
+  `--yes` too: one lookup, with no wait, since the administrator has
+  answered. A job for Sync's units refuses at once, naming each, and
+  an answer that cannot be read refuses as the first look's does.
 
 A lookup that will not end after KILL, or cannot be watched, ends the
 run in the supervisor's words (R-PROC-19). While the run has only
@@ -1478,15 +1518,15 @@ to what the administrator answers: jobs, the account, ports (task
 7.1d), disk (task 7.1d2b), and the DNS name last (task 7.1e1). The name
 is the only check that may wait at a terminal, so nothing is asked of
 an administrator whose host would be refused anyway, and only the
-name's own resolution can refuse after it is typed. It waits through
-the bounded answer ([Processes](#processes-and-signals)). So the
-order, to the name (B-9): usage; the trust check; the system; the
+name's own resolution can refuse after it is typed; the confirmation
+follows it. Each waits through the bounded answer
+([Processes](#processes-and-signals)). So the order (B-9): usage; the trust check; the system; the
 handlers, the log and the locks; the installer's own directories;
 `state.json`, the record and the marks; the one-offs; the unfinished
 change and the release order; `--rollback`'s backup; systemd and its
 jobs; the account and the subordinate IDs; ports; disk; the name and
-its resolution. Until task 7.1e2b adds the confirmation and the sweep,
-the run ends there, saying nothing was changed.
+its resolution; the confirmation; systemd's jobs once more. Until task
+7.1e2b adds the sweep, the run ends there, saying nothing was changed.
 
 The fakes encode what these programs answer, and task 8.1 proves each
 on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a

@@ -84,6 +84,35 @@ DATABASE_SAID = re.compile(
     rf"The database (is [0-9]+ bytes \({re.escape(DATABASE)} with its -wal, if any\)|"
     rf"was not found at {re.escape(DATABASE)} \(counted 0\))\.\n"
 )
+# What the confirmation says before its question (7.1e2b), whole: a
+# rollback's banner, if any, the run's kind and name, and the host's
+# changes; each part only of the characters it can hold (a kind: words,
+# releases, cut ones too; a name: a DNS name's).
+KIND, NAME = r"[A-Za-z0-9 .,()-]+", r"[a-z0-9.-]+"
+SUMMARY_SAID = re.compile(
+    rf"(?:{tool.RULER}\n# ROLLBACK: going back from {KIND} to {KIND}\. (?:The "
+    rf"database is replaced by the backup /|An earlier run already restored "
+    rf"its backup, )[^\n]*\n{tool.RULER}\n)?"
+    rf"Ready to {KIND}, (?:for the portal at {NAME}|moving the portal from "
+    rf"{NAME} to {NAME})\.\n{re.escape(tool.HOST_CHANGES)}\n"
+)
+# Where it is said: first, or after a wait for systemd's jobs and the
+# disk check's line of the database (group 1, kept).
+SUMMARY_AT = re.compile(
+    r"((?:Waiting up to 60 s for systemd to finish its jobs for Sync's "
+    rf"units: [^\n]*\n)?(?:{DATABASE_SAID.pattern})?){SUMMARY_SAID.pattern}"
+)
+
+
+def unsummarised(out):
+    """What a run said, without the confirmation's summary, which must
+    be where it is said (``SUMMARY_AT``) if it is there at all."""
+    at = SUMMARY_AT.match(out)
+    # L7: a summary said anywhere else fails the harness.
+    assert at or tool.HOST_CHANGES not in out, out
+    return at.group(1) + out[at.end() :] if at else out
+
+
 # The filesystem's primitives that only look, and those the install log
 # and the lock files are made and written with, which are no change of
 # the run's (B-9); any other is a change.
@@ -120,12 +149,23 @@ def tree(host, shape=None, at=paths.ROOT):
     return (*shape[:-1], tuple(inside))
 
 
-def refused(host, *arguments, held=None, logs=True, supervisor=None, database=False):
+def refused(
+    host,
+    *arguments,
+    held=None,
+    logs=True,
+    supervisor=None,
+    database=False,
+    summary=False,
+):
     """Run the installer on ``host`` (under ``supervisor``, if given),
     which must refuse before any change of its own (R-REF-12); return
     what it said: without the disk check's line of the database's size,
     said before the refusal and held to its exact form here, unless
-    ``database`` (the disk check's own tests read it).
+    ``database`` (the disk check's own tests read it), and without the
+    confirmation's summary, said before its question and held to its
+    form and at its place (``unsummarised``), unless ``summary`` (the confirmation's own
+    tests read it).
 
     The run must end with status 1, say "nothing was changed" (also to
     the install log), have run no program but the allowed lookups,
@@ -165,13 +205,18 @@ def refused(host, *arguments, held=None, logs=True, supervisor=None, database=Fa
     assert free(host)
     # Nothing is left open: every descriptor a check opened is closed.
     assert not host._handles
+    out = out if summary else unsummarised(out)
     said = DATABASE_SAID.match(out)
     return out[said.end() :] if said and not database else out
 
 
 def passes(host, *arguments):
     """Run the installer on ``host``, whose checks must all pass: it ends
-    where the flow ends for now, as a refusal with nothing changed."""
+    where the flow ends for now, as a refusal with nothing changed. The
+    confirmation is answered ``yes`` (after any answer the test scripted
+    first), unless ``--yes`` was given."""
+    if "--yes" not in arguments:
+        host.answers = [*host.answers, "yes"]
     assert refused(host, *arguments).startswith(tool.NOT_YET)
 
 
@@ -378,7 +423,7 @@ def test_an_installed_host_is_looked_at_and_nothing_is_changed():
     # state.json is there, so no mark is looked for: the one-offs alone,
     # then the host's own lookups, in their order.
     assert host.podman.calls == [LISTING]
-    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES]
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS]
 
 
 @pytest.mark.parametrize("podman", [True, False])
@@ -796,6 +841,8 @@ def test_a_recorded_backup_no_message_can_show_is_never_given_altered(
     host.plant(PurePosixPath(path), SQLITE)
     # --rollback takes that very path.
     assert tool.rollback_file(host.durable(), path)[0] == PurePosixPath(path)
+    # This release's own rollback is confirmed, twice (below too).
+    host.answers = ["yes", "yes"]
     outs = [refused(host), refused(host, "--rollback", path)]
     assert outs[0].startswith(
         f"Going back from sync-v1.3.0 to sync-v{version} (restoring the "
@@ -1003,7 +1050,9 @@ def test_while_held_a_refusal_ends_with_the_ways_out_of_the_change(name):
     installed, record, arguments, ways = WAYS[name]
     if isinstance(installed, str):
         installed = release(installed)
-    out = refused(host_with(installed, record, held=True), *arguments)
+    host = host_with(installed, record, held=True)
+    host.answers.append("yes")
+    out = refused(host, *arguments)
     assert out == f"{tool.NOT_YET} {HELD}{ways.format('')}{CHECK}"
 
 

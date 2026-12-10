@@ -775,6 +775,9 @@ CI pin tests updated.
   files it writes atomically in `paths`' table; the keyring's temporary
   is a directory, outside the file sweep, so 7.3 says how its leftover is
   removed, by exact name, no link followed), R-OTH-10, 13, 14, 18. Tier L.
+  The confirmation's list of the host's changes
+  (`installer.HOST_CHANGES`, 7.1e2b), which the administrator consents
+  to, is kept in step with what 7.3 changes.
   7.3 makes the 1 GiB swapfile only when no swap is in use (as the
   bash's `setup_swap` did); 7.1d2b's swap term relies on this. A
   swapfile `swapon` refuses (one with holes, say) is made again. Its

@@ -343,6 +343,7 @@ def test_a_filesystem_with_exactly_what_is_needed_passes_and_a_byte_less_refuses
     # Blocks of one byte, so the boundary is exact.
     host.space[0] = (need, 1)
     # The database's line is said only when the snapshot is counted (Q5).
+    host.answers = [*host.answers, "yes"]
     said = refused(host, *arguments, database=True)
     assert said == f"{line}{tool.NOT_YET}\n"
     host.space[0] = (need - 1, 1)
@@ -642,12 +643,14 @@ def test_podman_is_asked_for_each_image_by_its_exact_call_and_last():
     passes(host)
     assert tuple(host.podman.calls[1:]) == IMAGE_LOOKS
     assert IMAGE_LOOKS[0] == ("image", "exists", IMAGE)
-    # Last but for the name's own lookup, which follows the disk check.
-    assert tuple(host.calls[-2].argv) == ("/usr/bin/podman", *IMAGE_LOOKS[1])
+    # Last but for the name's own lookup, which follows the disk check,
+    # and systemd's jobs once more, after the confirmation.
+    last = host.calls[-3]
+    assert tuple(last.argv) == ("/usr/bin/podman", *IMAGE_LOOKS[1])
     # Supervised as every lookup: bounded, unheld, the supervisor's own
     # environment, and (the harness) on the allowlist.
-    assert (host.calls[-2].limit, host.calls[-2].grace) == (60.0, 10.0)
-    assert (host.calls[-2].env, host.calls[-2].locks) == ((), ())
+    assert (last.limit, last.grace) == (60.0, 10.0)
+    assert (last.env, last.locks) == ((), ())
     # An absent image counts the images.
     host.podman.images.remove(CADDY_IMAGE)
     assert f"there: {IMAGES}, {MARGIN}" in refused(host)

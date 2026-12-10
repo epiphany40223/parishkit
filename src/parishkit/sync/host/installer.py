@@ -9,8 +9,8 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (tasks 7.1a to 7.1e2a; 7.1e2b adds the confirmation
-and the sweep, and 7.2 to 7.6 the change itself):
+The run, in order (tasks 7.1a to 7.1e2b; 7.2 to 7.6 add the change
+itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
    or ``-h``/``--help`` alone; each at most once, as ``--opt VALUE`` or
@@ -115,9 +115,14 @@ and the sweep, and 7.2 to 7.6 the change itself):
     else the installed one, else asked for at the terminal, once
     (``Installer.ask``, the run's first wait there); then it must
     resolve from this host (``preflight.resolves``).
-15. Then, for now, the end: until 7.1e2b adds the confirmation and the
-    sweep, and 7.2 on the change, the run refuses there, saying nothing
-    was changed (``NOT_YET``).
+15. The confirmation (``Installer.confirm``, R-REF-15, B-14): for
+    ``--rollback`` its banner, then a summary of the run (its kind, the
+    name, the portal's move, the host's changes), then, unless
+    ``--yes``, one question; only ``y`` or ``yes`` confirms.
+16. systemd's jobs once more (``preflight.jobs_again``, R-PROC-20): a
+    job that came while the question waited refuses, with no wait.
+17. Then, for now, the end: until 7.2 on add the change, the run
+    refuses there, saying nothing was changed (``NOT_YET``).
 
 The checks after the state's go from what only the host can put right
 to what the administrator answers: jobs, the account, then ports
@@ -125,9 +130,10 @@ to what the administrator answers: jobs, the account, then ports
 nothing is asked at the terminal of a host that would be refused
 anyway. The answer itself is the host's (``Host.answer``, B-13, B-14).
 
-Every refusal up to the confirmation comes before any change of the
-run's own, and says "nothing was changed" (R-REF-12); the install log
-and the lock files are no change (B-9). While Sync is held, whatever
+Every refusal up to the confirmation, and up to the look after it,
+comes before any change of the run's own, and says "nothing was
+changed" (R-REF-12); the install log and the lock files are no change
+(B-9). While Sync is held, whatever
 ends the run failing also names the ways out (``ways_out``, R-REF-13,
 B-29), but for the refusals of ``state.json`` or the record themselves
 (``state.OwnWays``), which name their own; any other ``state.Refused``
@@ -214,6 +220,27 @@ INHERITED = ((FIRST_LOCK, paths.DEPLOYMENT_LOCK, True),)
 NAME = "the portal's DNS name"
 NAME_QUESTION = "The portal's public DNS name (it must already point at this machine): "
 GIVE_NAME = "To install without being asked, give --host NAME."
+
+# The confirmation (R-REF-15, B-14): what messages call it, what its
+# refusals say to give instead of an answer, what ``--yes`` logs in its
+# place, the answers that confirm (ASCII, the spaces around it dropped,
+# lowercased), and the refusal of any other.
+CONFIRMATION = "the confirmation"
+GIVE_YES = "To change this host without being asked, give --yes."
+NOT_ASKED = "Not asked: --yes was given."
+YES = ("y", "yes")
+NOT_CONFIRMED = "Not confirmed (only y or yes confirms). Nothing was changed."
+# What a run changes on the host beyond Sync's own files, said before the
+# question (Q12, as the bash's question said it): task 7.3 makes these,
+# and keeps this in step.
+HOST_CHANGES = (
+    "This changes the host: it installs Podman and cosign if they are "
+    "missing, adds a 1 GiB swapfile if no swap is in use, turns multipathd "
+    f"off (its service and socket), adds the account {paths.ACCOUNT} (uid "
+    f"and gid {paths.ACCOUNT_ID}) if it is missing, and runs the portal."
+)
+# The line around a banner, which nothing else said looks like.
+RULER = "#" * 64
 
 # Where the run ends until later tasks give it the rest (7.1e2b, then
 # the change, 7.2 to 7.6).
@@ -1035,6 +1062,87 @@ def rollback_file(store, given):
     return path, found.st_size
 
 
+def origin_of(installed, record, target):
+    """The release a ``--rollback`` to ``target`` goes back from: the
+    installed one, or, while a change is unfinished, the release the
+    database may now hold: the record's ``from_release`` when this run
+    finishes that very rollback, else its ``to_release``
+    (``rollback_during`` allows no other)."""
+    if record is None:
+        return installed["release"]
+    if record["to_release"] == target:
+        return record["from_release"]
+    return record["to_release"]
+
+
+def kind(installed, record, target, rollback):
+    """What a run of ``target``'s installer does, in words for the
+    summary and the question (lowercase, as after "Ready to"):
+    ``installed`` is ``state.json``'s fields (None on a first install),
+    ``record`` the unfinished change's (None if none), ``rollback``
+    ``--rollback``'s checked backup (None without it). A rehearsal is
+    named in words, never as a release."""
+    to = named(target)
+    if rollback is not None:
+        origin = named(origin_of(installed, record, target))
+        if restored(record, target):
+            return f"finish going back from {origin} to {to}, its backup restored"
+        return f"go back from {origin} to {to}, restoring a backup"
+    if record is not None:
+        if record["from_release"] is None:
+            return f"finish the unfinished first install of Sync {to}"
+        origin = named(record["from_release"])
+        return f"finish the unfinished change from {origin} to {to}"
+    if installed is None:
+        return f"install Sync {to} for the first time"
+    current = installed["release"]
+    if current == target:
+        return f"install Sync {to} again"
+    if current == state.REHEARSAL:
+        return f"replace a rehearsal with Sync {to}"
+    return f"upgrade Sync from {current} to {to}"
+
+
+def restored(record, target):
+    """Whether this run finishes the unfinished rollback ``record`` to
+    ``target`` whose backup an earlier run already restored: ``again``
+    then asks for no backup, and none is restored again."""
+    return (
+        record is not None
+        and record["to_release"] == target
+        and bool(record.get("restored"))
+    )
+
+
+def banner(installed, record, target, backup_path):
+    """A ``--rollback``'s banner, its lines (the bash's, B-14): what it
+    goes back from and to, and that the database is replaced by the
+    backup ``backup_path``, while the database as it is now is kept: as
+    the snapshot first, or, with a change unfinished, by the snapshot
+    taken before it began. When an earlier run already restored the
+    backup (``restored``), it says that this run only finishes."""
+    kept = f"the database as it is now is kept as {paths.SNAPSHOT} first"
+    if record is not None:
+        kept = (
+            f"the snapshot {paths.SNAPSHOT}, taken before the unfinished "
+            "change began, is kept"
+        )
+    going = (
+        f"ROLLBACK: going back from {named(origin_of(installed, record, target))} "
+        f"to {named(target)}."
+    )
+    text = (
+        f"{going} The database is replaced by the backup "
+        f"{output.shown(str(backup_path))} ({kept})."
+    )
+    if restored(record, target):
+        text = (
+            f"{going} An earlier run already restored its backup, so this run "
+            "restores none and finishes going back."
+        )
+    return [RULER, f"# {text}", RULER]
+
+
 class Installer(flow.Run):
     """One installer's run (``flow.Run``): the locks it holds, the
     release it installs, and what its checks found."""
@@ -1089,8 +1197,58 @@ class Installer(flow.Run):
         )
         # Last, and after every check that needs no answer: only the
         # name's own resolution can refuse once it is typed.
-        preflight.resolves(self.plain_run, self.name(options, installed))
+        name = self.name(options, installed)
+        preflight.resolves(self.plain_run, name)
+        self.step = "asking for the confirmation"
+        self.confirm(options, installed, record, name)
+        # A job queued while the question waited (R-PROC-20), refused
+        # with no wait; with --yes too, which asked nothing.
+        self.step = "looking at systemd's jobs again"
+        preflight.jobs_again(self.plain_run)
         raise Refusal(NOT_YET)
+
+    def confirm(self, options, installed, record, name):
+        """Say what this run will do, then ask the administrator to
+        confirm it, unless ``--yes`` was given (R-REF-15, B-14); refuse
+        (``Refusal``) unless only ``y`` or ``yes`` is answered.
+
+        Said first, through ``say`` (the terminal and the log): for
+        ``--rollback``, its banner (``banner``); then the summary: what
+        kind of run this is (``kind``) for which name, and that the
+        portal moves when ``--host`` differs from the installed name;
+        then the host's changes (``HOST_CHANGES``). There is no test or
+        rehearsal banner: the published installer has no such mode
+        (R-OTH-21). The question (``Installer.ask``) is one short line,
+        since it may be all the terminal shows: the kind, the release and
+        the name, both names when the portal moves, and where the list of
+        changes is, above it and in the install log (standard output may
+        be a file); never the backup's path, which may be long or odd. An
+        answer confirms only if it is ASCII (checked first, as typed) and,
+        the spaces (U+0020) around it dropped and lowercased, ``y`` or
+        ``yes``; anything else, the end of input included, refuses, the
+        answer never echoed.
+        """
+        doing = kind(installed, record, self.target, self.rollback_backup)
+        old = None if installed is None else installed["host"]
+        where = f"for the portal at {name}"
+        if old is not None and old != name:
+            # Whole: state.json's host is held to state.HOSTNAME (DNS
+            # characters, at most 253), which output.shown would cut.
+            where = f"moving the portal from {old} to {name}"
+        lines = [f"Ready to {doing}, {where}.", HOST_CHANGES]
+        if self.rollback_backup is not None:
+            lines[:0] = banner(installed, record, self.target, self.rollback_backup[0])
+        self.say("\n".join(lines))
+        if options.get("yes"):
+            self.record(NOT_ASKED)
+            return
+        question = (
+            f"{doing[:1].upper()}{doing[1:]}, {where}, making the changes "
+            f"listed above (they are also in {paths.INSTALL_LOG})? [y/N] "
+        )
+        answer = self.ask(CONFIRMATION, question, GIVE_YES) or ""
+        if not (answer.isascii() and answer.strip(" ").lower() in YES):
+            raise Refusal(NOT_CONFIRMED)
 
     def name(self, options, installed):
         """The portal's DNS name (B-12): ``--host``'s, already checked
