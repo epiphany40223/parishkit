@@ -1,0 +1,14 @@
+/* The Help panel's check page: an Admin page's column, wide enough to run
+   under the panel on a laptop and clear of it on a wide screen. */
+main { max-width: 76rem; margin: 0; }
+.head { display: flex; align-items: center; justify-content: space-between; }
+.line { display: flex; align-items: center; gap: .5rem; }
+.right { display: flex; justify-content: flex-end; gap: .5rem; }
+.straddle { display: block; width: 100%; max-width: none; }
+.wide { min-width: 78rem; }
+.edge { margin-inline-start: 72rem; }
+.away { position: absolute; inset-inline-start: 1rem; inset-block-start: -10rem; }
+.away:focus { inset-block-start: .5rem; background: var(--surface); }
+@media (width < 60rem) {
+  .edge { margin-inline-start: 0; }
+}
