@@ -80,11 +80,6 @@
    at 320 px. Positioning the wrap keeps it inside. */
 .table-wrap { position: relative; }
 
-/* A notice's action wraps under its text when the line is too narrow
-   (320 px), instead of squeezing the text to one word per line. */
-.notice { flex-wrap: wrap; }
-.notice-body { flex: 1 1 14rem; }
-
 /* A cancel dialog's reserved status line, two lines tall so neither
    message moves the buttons: why the keep button is waiting, or, in the
    danger colour, why Sync refused the cancel. */

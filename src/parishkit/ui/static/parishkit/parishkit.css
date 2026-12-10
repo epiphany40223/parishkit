@@ -386,11 +386,34 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   font-size: var(--text-md);
   flex-wrap: wrap;
 }
+/* The family's notice, an icon (or a spinner), a .notice-body and at most
+   one .notice-action, is a grid: the icon in a column of its own beside the
+   text at every width, 320 px included with a classic scrollbar's room
+   reserved (#2420 decision 2, #2643), where a flex body asking for 14rem
+   left the icon alone above its words. Below 40rem the action goes under
+   the text, lined up with it, and wraps only where it is longer than that
+   line; from 40rem it stands at the notice's end. The window, not the
+   notice, sets that width, so in a narrow panel or dialog on a wide window
+   the action's column takes at most half the notice and wraps, and the
+   text keeps the rest. The action always takes the last column, which is
+   the text's when the action is under it. A notice whose body comes first
+   (no icon) gives the text the icon's column too, and a hidden action
+   takes no column. A notice with no .notice-body (a line of text and
+   links) keeps the flex row above, so its words and links are not set in
+   grid cells. Products space a notice but never redraw this layout (UI
+   conventions, "Family components"). */
+.notice:has(> .notice-body) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s3); }
+.notice:has(> .notice-body:first-child) { grid-template-columns: minmax(0, 1fr); }
 .notice > .icon { margin-top: .15rem; }
-.notice-body { flex: 1 1 14rem; min-width: 0; }
+.notice-body { min-width: 0; }
 .notice-title { margin: 0 0 var(--s1); font-weight: 600; }
 .notice-body p { margin: 0; }
-.notice-action { margin-inline-start: auto; align-self: center; white-space: nowrap; }
+.notice-action { grid-column: -2 / -1; justify-self: start; align-self: center; white-space: normal; }
+@media (min-width: 40rem) {
+  .notice:has(> .notice-action:not([hidden])) { grid-template-columns: auto minmax(0, 1fr) fit-content(50%); }
+  .notice:has(> .notice-body:first-child):has(> .notice-action:not([hidden])) { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+  .notice-action { justify-self: end; }
+}
 .notice-info { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, var(--surface)); }
 .notice-info > .icon { color: var(--accent-text); }
 .notice-success { background: var(--success-soft); border-color: var(--success-border); }

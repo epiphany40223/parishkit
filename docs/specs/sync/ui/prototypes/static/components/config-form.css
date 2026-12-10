@@ -127,10 +127,7 @@
 .cf-diff-value { min-width: 0; overflow-wrap: anywhere; }
 
 @media (width < 40rem) {
-  /* A notice's action drops under its text instead of squeezing it. */
-  .cf-main .notice { flex-wrap: wrap; }
-  .cf-main .notice-body { flex-basis: 12rem; }
-  .cf-main .notice-action { margin-inline-start: calc(1rem + var(--s3)); }
+  /* A notice's action goes under its text in the family layer (#2643). */
   .cf-actions .cf-return { margin-inline-start: 0; }
   .cf-actions .btn { flex: 1 1 auto; }
   .cf-diff li { flex-direction: column; gap: 0; }
