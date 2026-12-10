@@ -9,7 +9,7 @@
  * chart-v1.css; no classic page loads it, so it may name the classes of
  * the shared component templates (stat-tiles.html, chart.html,
  * segmented-choice.html, export-actions.html, toggletip.html, spinner.html,
- * the About panel, and the Filters panel with its fields,
+ * and the Filters panel with its fields,
  * filter-actions.html and chips),
  * which keep their markup and their classic look on classic pages.
  * stewardship-admin.css cannot hold these: the bridge imports it on every
@@ -28,12 +28,6 @@
  */
 
 /* ==== Shared partials ===================================================== */
-
-/* ---- About this page ({% aboutpage %}), until help topics replace it ---- */
-
-details.about-page > summary::-webkit-details-marker { display: none; }
-details.about-page > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-details.about-page[open] > summary::before { transform: rotate(45deg); }
 
 /* ---- The "i" toggletip (toggletip.html; the shared toggletip.js) ------- */
 
@@ -244,8 +238,9 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 .panel-body > :last-child { margin-bottom: 0; }
 
 /* A table: rows are short, numbers and dates never wrap, and a wide table
-   scrolls inside its own box (UI-R-030); the caption names it. */
-:is(.table, .data-table) caption { padding: var(--s2) var(--s4); font-weight: 600; text-align: start; }
+   scrolls inside its own box (UI-R-030); the caption names it (a
+   .data-table's is stewardship-parts.css's). */
+.table caption { padding: var(--s2) var(--s4); font-weight: 600; text-align: start; }
 /* The wide tables (Campaign comparison's, Financial stewardship's and the
    directory's): narrower side padding, and a year that never wraps, so
    rows stay one line and more columns fit 1366 px. */

@@ -114,8 +114,6 @@ NARROWER_OVERRIDES = {
 # A copy kept on purpose, for good, has a reason that starts "keep:" and
 # says why instead.
 REASON = re.compile(r"(?:step [2-7]|keep): \S")
-ABOUT = "step 2: Reports' About chevron, byte for byte parts' :is() member"
-CAPTION = "step 2: Reports' caption rule repeats parts' for .data-table"
 CHART = "step 2: the chart partial, again in Mail's report copies"
 CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 CONTROL_ROW = "step 2: Compare on day's row is parts' .table-nav-controls form"
@@ -154,10 +152,6 @@ SHARED_COPIES = {
     },
     "stewardship-reports.css": {
         ".status-badge": STATUS_BADGE,
-        ":is(.table, .data-table) caption": CAPTION,
-        "details.about-page > summary::-webkit-details-marker": ABOUT,
-        "details.about-page > summary::before": ABOUT,
-        "details.about-page[open] > summary::before": ABOUT,
     },
     "stewardship-schedules.css": {
         ".schedule-page .label-row": FIELDS,
@@ -303,7 +297,6 @@ DECLARATION_COPIES = {
         ".compare-day-row": CONTROL_ROW,
         ".contact-details > details > summary::before": CHEVRON,
         ":is(details.chart-table, details.comparison-notes) > summary::before": CHEVRON,
-        "details.about-page > summary::before": ABOUT,
         "details.comparison-notes dl": LABEL_LIST,
         "details.filter-panel > summary::before": CHEVRON,
     },
