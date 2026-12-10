@@ -2040,7 +2040,7 @@ cluster, so a restore does not undo them.
 
 Rolling back from a release that pins Valkey 9.2 to one that pins Valkey
 9.1, on the same data directory, fails once 9.2 has rewritten its data
-(an AOF rewrite or an RDB save): 9.2.1 writes RDB format 81, in the AOF
+(an AOF rewrite or an RDB save): Valkey 9.2 writes RDB format 81, in the AOF
 preamble and `dump.rdb`, and 9.1.4's strict RDB version check refuses it,
 so `valkey` does not start. Before starting the rolled-back services, put
 back a pre-upgrade copy of the deployment's `valkey` data directory, or
