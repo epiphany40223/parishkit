@@ -300,6 +300,11 @@ BAD_FILES = [
         id="nan",
     ),
     pytest.param(
+        dumped(CURRENT)[:-2] + b', "extra": -1e999}\n',
+        "it holds a value JSON does not allow",
+        id="infinite",
+    ),
+    pytest.param(
         dumped({**CURRENT, "padding": "x" * state.LIMIT}),
         "it is larger than any file the tools write",
         id="large",
@@ -325,6 +330,23 @@ def test_a_damaged_state_is_refused_naming_why(content, why):
         state.read_state(store)
     assert str(raised.value).startswith(f"{paths.STATE} cannot be used: {why}")
     assert "Put back the copy" in str(raised.value)
+
+
+PARSE = ("binary", "twice", "twice-inside", "nan", "infinite", "deep")
+PARSE += ("long-number",)
+
+
+@pytest.mark.parametrize(
+    ("content", "why"), [file for file in BAD_FILES if file.id in PARSE]
+)
+def test_any_modules_json_is_parsed_as_strictly(content, why):
+    # The parse alone (``release`` reads its own file): a checker that
+    # finds nothing wrong still never sees what the parse refuses.
+    with pytest.raises(ValueError, match=f"^{why}"):
+        state.parsed(content, lambda fields: None)
+    assert state.parsed(b'{"a": [1]}', lambda fields: None) == {"a": [1]}
+    with pytest.raises(ValueError, match="^checked$"):
+        state.parsed(b"{}", lambda fields: "checked")
 
 
 @pytest.mark.parametrize(
