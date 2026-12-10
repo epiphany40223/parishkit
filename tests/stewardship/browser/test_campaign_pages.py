@@ -311,6 +311,49 @@ def test_the_flow_steps_draw_as_one_row_of_numbered_rings(
     }
 
 
+# The page's top, in document order: which of the trail, the Campaign setup
+# stepper, the step indicator and the heading it draws, and whether each
+# drawn one sits wholly below the one before it.
+TOP = """() => {
+  const parts = {
+    trail: 'main nav[aria-label="Breadcrumb"]',
+    stepper: '#campaign-stepper',
+    steps: '#flow-steps',
+    heading: 'main .page-header h1',
+  };
+  const drawn = Object.entries(parts)
+    .map(([name, selector]) => [name, document.querySelector(selector)])
+    .filter(([, el]) => el && el.checkVisibility())
+    .sort(([, a], [, b]) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  const below = drawn.slice(1).every(([, el], index) =>
+    el.getBoundingClientRect().top
+      >= drawn[index][1].getBoundingClientRect().bottom - 0.5);
+  return {order: drawn.map(([name]) => name), below};
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize(
+    ("path", "order"),
+    [
+        (create.PAGE, ["trail", "stepper", "steps", "heading"]),
+        (stepper.DIRECT_SETTINGS, ["trail", "stepper", "steps", "heading"]),
+        (settings.DRAFT, ["trail", "steps", "heading"]),
+    ],
+)
+def test_the_flow_steps_sit_under_the_trail_and_the_stepper(
+    page, component_origin, path, order, width
+):
+    """The step indicator sits under the trail (admin-portal spec, Page
+    shape: "a step indicator under the trail") and the Campaign setup
+    stepper, above the heading, as on a classic page (admin-base.html),
+    never above the trail (#2971): Create the campaign, and Campaign
+    settings with and without the stepper."""
+    open_page(page, component_origin, path, width=width)
+    assert page.evaluate(TOP) == {"order": order, "below": True}
+
+
 # The error summary's links (#2971): how many, and the distance between
 # each link's last line and the next link's first, centre to centre. A line
 # of a link is under 24 px tall, so the next link's must sit 24 px away

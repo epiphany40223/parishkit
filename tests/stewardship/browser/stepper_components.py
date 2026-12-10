@@ -21,7 +21,8 @@ the form directly. Its save posts to ``DIRECT`` itself, answered with
 ``DIRECT_RETRY`` is the same page whose save is answered with
 ``campaign_settings_components.NOT_APPLIED`` (a change the installer
 refused), so the page stays. ``DIRECT_SETTINGS`` is Campaign settings as the
-wizard draws it, Financial stewardship on, saving to itself (answered with
+wizard draws it, Financial stewardship on, with the Make changes, Review,
+Apply step indicator the view places, saving to itself (answered with
 ``APPLIED``) and going on to ``CONTENT``; ``DIRECT_SETTINGS_REFUSED`` is that
 page drawn again with the campaign name's error, which a test answers a save
 with (status 400).
@@ -84,6 +85,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import (
+    admin_navigation,
     campaign_wizard,
     schedule_suggestions,
     suggested_reports,
@@ -263,7 +265,12 @@ def components(context, admin):
                 context
                 | {
                     "admin_chrome": admin
-                    | {"campaign_wizard": stepper(set(), "settings", direct=True)},
+                    | {
+                        "campaign_wizard": stepper(set(), "settings", direct=True),
+                        "flow_steps": admin_navigation.steps(
+                            SimpleNamespace(flow="change", step="edit")
+                        ),
+                    },
                     "campaign": {
                         "pk": uuid4(),
                         "state": "draft",
