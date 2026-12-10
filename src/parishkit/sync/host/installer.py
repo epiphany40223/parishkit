@@ -41,8 +41,9 @@ itself):
    comes between usage and this check: whatever ran before it would run
    from a file not yet proved.
 3. The system (``preflight.supported``, B-17): Ubuntu 24.04 on x86_64
-   or aarch64, or the run refuses, naming what it found, before the
-   install log is opened: an unsupported host gets no log directory.
+   (aarch64 once an arm64 image ships, #2958), or the run refuses,
+   naming what it found, before the install log is opened: an
+   unsupported host gets no log directory.
 4. The run's skeleton (``flow.Run``): the supervisor's handlers, the
    install log, then the locks (R-LCK-1 to 4): the intent lock, then the
    deployment lock, both exclusive (``locks.Locks.for_installer``),

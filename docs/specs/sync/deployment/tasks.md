@@ -663,8 +663,10 @@ CI pin tests updated.
     - [x] 7.1c **The host's own checks** (planned as about 1,325;
       2,349 changed lines as built, review fixes included; needs 7.1b): a
       `preflight` module (in place of B-26); the system, Ubuntu 24.04
-      on x86_64 or aarch64 (B-17), after the trust check and before the
-      log; under the locks, the trusted-path preflight of
+      on x86_64 or aarch64 (B-17; x86_64 alone since 7.2b, until an
+      arm64 image ships,
+      [#2958](https://github.com/epiphany40223/parishkit/issues/2958)),
+      after the trust check and before the log; under the locks, the trusted-path preflight of
       `/var/lib/parishkit-sync`, `/etc/parishkit-sync`,
       `/etc/containers/systemd` and `/usr/local/sbin`, each as far as
       it exists, before `state.json` is read (B-18); R-PROC-20's

@@ -1028,8 +1028,13 @@ file by its name: nothing is run, and the copy is at the fresh name,
 which the refusal says how to remove.
 
 Next, still before the install log, comes the system (task 7.1c,
-`preflight.supported`): Ubuntu 24.04 on x86_64 or aarch64, or the run
-refuses, saying what is required and what it found. The system is read
+`preflight.supported`): Ubuntu 24.04 on x86_64, or the run refuses,
+saying what is required and what it found. aarch64 is refused too,
+before any change, until an arm64 image ships
+([#2958](https://github.com/epiphany40223/parishkit/issues/2958)): the
+release workflow builds Sync's image for amd64 alone, so on arm64 a run
+would change the host (apt, the sweep) and only then find no image it
+can run. The system is read
 from `/etc/os-release` when that is a regular file, else from
 `/usr/lib/os-release`: on Ubuntu the first is a link to the second, and
 no read follows a link. Each name is looked at first, no link

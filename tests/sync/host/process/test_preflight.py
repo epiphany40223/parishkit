@@ -41,8 +41,11 @@ def test_the_machine_is_what_uname_names(machine, output):
     uname = Call("uname", ("/usr/bin/uname", "-m"), 10, 1, output=output.fileno())
     assert (supervisor.run(uname).status, reports) == (0, [])
     assert Host().machine() == read(output).strip()
-    # The tier P job runs on a machine the installer supports.
-    assert Host().machine() in preflight.MACHINES
+    # CI's tier P job runs on x86_64, the machine the installer supports;
+    # a container on an arm64 developer machine is aarch64, which it
+    # refuses until an arm64 image ships (#2958): the node below proves
+    # whichever this is.
+    assert Host().machine() in (*preflight.MACHINES, "aarch64")
 
 
 def test_ubuntus_os_release_is_read_through_its_fallback_and_supported():
@@ -52,7 +55,19 @@ def test_ubuntus_os_release_is_read_through_its_fallback_and_supported():
     store = Host().durable()
     found = preflight.os_release(store)
     assert (found["ID"], found["VERSION_ID"]) == preflight.SYSTEM
-    preflight.supported(store, Host().machine())
+    # The real machine's reading, end to end: supported on x86_64, and
+    # on aarch64 refused until an arm64 image ships (#2958). Each is
+    # named here, not read from MACHINES, so a MACHINES that took aarch64
+    # again fails this node on an aarch64 host.
+    machine = Host().machine()
+    if machine == "x86_64":
+        preflight.supported(store, machine)
+        return
+    assert machine == "aarch64"
+    with pytest.raises(
+        preflight.Refused, match="on x86_64. This host is ubuntu 24.04 on aarch64"
+    ):
+        preflight.supported(store, machine)
 
 
 def test_the_real_getent_gives_0_for_an_entry_and_2_for_none(machine):

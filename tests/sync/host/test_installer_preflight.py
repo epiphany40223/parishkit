@@ -40,7 +40,7 @@ from .test_installer_state import (
 )
 from .test_supervise import START, Fake, Process
 
-REQUIRED = "This installer installs Sync only on Ubuntu 24.04, on x86_64 or aarch64."
+REQUIRED = "This installer installs Sync only on Ubuntu 24.04, on x86_64."
 UNKNOWN = "a system that could not be identified"
 NEITHER = (
     f"{UNKNOWN} (neither /etc/os-release nor /usr/lib/os-release is a regular file)"
@@ -62,6 +62,8 @@ def release(name, version):
         (release("ubuntu", "22.04"), "aarch64", "ubuntu 22.04 on aarch64"),
         (release("ubuntu", "24.04"), "riscv64", "ubuntu 24.04 on riscv64"),
         (release("ubuntu", "24.04"), "arm64", "ubuntu 24.04 on arm64"),
+        # Until an arm64 image ships (#2958).
+        (release("ubuntu", "24.04"), "aarch64", "ubuntu 24.04 on aarch64"),
         (b"VERSION_ID=24.04\n", "x86_64", "an unnamed system 24.04 on x86_64"),
         (b"ID=ubuntu\n", "x86_64", "ubuntu (no version) on x86_64"),
         (b"ID=ubuntu\nVERSION_ID=24.04\nID=mint\n", "x86_64", "mint 24.04 on"),
@@ -92,10 +94,10 @@ def test_another_system_or_machine_is_refused_before_the_log(content, machine, f
         b"# ID=debian\n ID='ubuntu'\nVERSION_ID=\"24.04\"\nnot a line\n",
     ],
 )
-@pytest.mark.parametrize("machine", preflight.MACHINES)
-def test_ubuntu_24_04_on_either_machine_passes(content, machine):
+def test_ubuntu_24_04_on_x86_64_passes(content):
+    assert preflight.MACHINES == ("x86_64",)
     host = host_with()
-    host.architecture = machine
+    host.architecture = "x86_64"
     ubuntu(host, content)
     passes(host)
 
