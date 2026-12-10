@@ -208,6 +208,7 @@ SHORT = "There is not enough free disk space for this run. "
 FREE_IT = " Free that space, then run the installer again. Nothing was changed.\n"
 MARGIN = "a margin of 512 MiB."
 IMAGES = "1024 MiB for the images"
+COSIGN = "256 MiB for cosign's download"
 
 
 def test_the_names_are_the_hosts_own():
@@ -273,62 +274,70 @@ def recorded():
 
 STATE_FS = "The filesystem of /var/lib/parishkit-sync has "
 SNAPSHOT = "the snapshot of the database and its working copy"
-NEEDS_512 = "needs 512 MiB there: "
+NEEDS_768 = "needs 768 MiB there: "
 ROLLBACK_TERMS = (
     "MiB for the kept copy of the backup, {0} MiB for the copy of the backup "
     "staged for the restore, {1} MiB for the restore into the database, "
 )
 SUMS = [
-    # Only the margin, on the state directory's filesystem.
-    (again, "", 536870912, f"{STATE_FS}511 MiB free, and this run {NEEDS_512}"),
-    # The swapfile, the images and the margin: 2.5 GiB.
+    # cosign's download, counted always, and the margin, on the state
+    # directory's filesystem, which cosign's directory shares here.
+    (
+        again,
+        "",
+        805306368,
+        f"{STATE_FS}767 MiB free, and this run {NEEDS_768}{COSIGN}, ",
+    ),
+    # The swapfile, cosign's download, the images and the margin.
     (
         first,
         "",
-        2684354560,
-        "The filesystem of / has 2559 MiB free, and this run needs 2560 MiB "
-        f"there: 1024 MiB for the swapfile, {IMAGES}, ",
+        2952790016,
+        "The filesystem of / has 2815 MiB free, and this run needs 2816 MiB "
+        f"there: 1024 MiB for the swapfile, {COSIGN}, {IMAGES}, ",
     ),
     # The images, the snapshot (3145728 + 1048577, twice: its working
-    # copy is beside it while it is made) and the margin.
+    # copy is beside it while it is made), cosign and the margin.
     (
         upgrade,
         f"The database is 4194305 bytes ({DB} with its -wal, if any).\n",
-        1619001346,
-        f"{STATE_FS}1544 MiB free, and this run needs 1545 MiB there: 9 MiB "
-        f"for {SNAPSHOT}, {IMAGES}, ",
+        1887436802,
+        f"{STATE_FS}1800 MiB free, and this run needs 1801 MiB there: 9 MiB "
+        f"for {SNAPSHOT}, {COSIGN}, {IMAGES}, ",
     ),
-    # The database, the backup twice, the larger of the two, the images.
+    # The database, the backup twice, the larger of the two, cosign,
+    # the images.
     (
         rollback,
         f"The database is 2097152 bytes ({DB} with its -wal, if any).\n",
-        1633681408,
-        f"{STATE_FS}1557 MiB free, and this run needs 1558 MiB there: 4 MiB "
-        f"for {SNAPSHOT}, 6 {ROLLBACK_TERMS.format(6, 6)}{IMAGES}, ",
+        1902116864,
+        f"{STATE_FS}1813 MiB free, and this run needs 1814 MiB there: 4 MiB "
+        f"for {SNAPSHOT}, 6 {ROLLBACK_TERMS.format(6, 6)}{COSIGN}, {IMAGES}, ",
     ),
     # A backup of 100 bytes over a database of 3 MiB: the restore's
     # journal is the database's size. Each term is rounded up, and what
-    # is needed is their sum as shown (6 + 1 + 1 + 3 + 1024 + 512).
+    # is needed is their sum as shown (6 + 1 + 1 + 3 + 256 + 1024 + 512).
     (
         lambda: rollback(3145728, SQLITE),
         f"The database is 3145728 bytes ({DB} with its -wal, if any).\n",
-        1620050120,
-        f"{STATE_FS}1545 MiB free, and this run needs 1547 MiB there: 6 MiB "
-        f"for {SNAPSHOT}, 1 {ROLLBACK_TERMS.format(1, 3)}{IMAGES}, ",
+        1888485576,
+        f"{STATE_FS}1801 MiB free, and this run needs 1803 MiB there: 6 MiB "
+        f"for {SNAPSHOT}, 1 {ROLLBACK_TERMS.format(1, 3)}{COSIGN}, {IMAGES}, ",
     ),
     # A record counts the snapshot, at 0 when no database is found.
     (
         recorded,
         NOT_FOUND,
-        536870912,
-        f"{STATE_FS}511 MiB free, and this run {NEEDS_512}0 MiB for {SNAPSHOT}, ",
+        805306368,
+        f"{STATE_FS}767 MiB free, and this run {NEEDS_768}0 MiB for {SNAPSHOT}, "
+        f"{COSIGN}, ",
     ),
 ]
 
 
 # How often free space is read in each case's two runs: once for each
 # directory a term is in, however many terms share it.
-READS = (4, 6, 4, 10, 10, 4)
+READS = (6, 8, 6, 12, 12, 6)
 
 
 @pytest.mark.parametrize(
@@ -359,13 +368,13 @@ def test_a_filesystem_with_exactly_what_is_needed_passes_and_a_byte_less_refuses
 
 def test_terms_are_summed_by_filesystem_each_with_its_margin():
     host, arguments = rollback()
-    # /: the swapfile. The state directory's: the snapshot and both
+    # /: the swapfile and cosign. The state directory's: the snapshot and both
     # copies of the backup, whose directories are not made yet.
     # Podman's: the restore and the images. One with no term: not read.
     state = host.mount("/var/lib/parishkit-sync", 553648128, 1)
     podman = host.mount("/var/lib/containers", 1616904192, 1)
     host.mount("/etc/parishkit-sync", 0, 1)
-    host.space[0] = (1610612736, 1)
+    host.space[0] = (1879048192, 1)
     passes(host, *arguments)
     host.space[podman] = (1616904191, 1)
     said = refused(host, *arguments)
@@ -375,17 +384,18 @@ def test_terms_are_summed_by_filesystem_each_with_its_margin():
         f"{MARGIN}{FREE_IT}"
     )
     # Every short filesystem is named, in the order first counted.
-    host.space[0], host.space[state] = (1610612735, 1), (553648127, 1)
+    host.space[0], host.space[state] = (1879048191, 1), (553648127, 1)
     said = refused(host, *arguments)
     assert said.startswith(
-        f"{SHORT}The filesystem of / has 1535 MiB free, and this run needs 1536 "
-        f"MiB there: 1024 MiB for the swapfile, {MARGIN} {STATE_FS}527 MiB free, "
+        f"{SHORT}The filesystem of / has 1791 MiB free, and this run needs 1792 "
+        f"MiB there: 1024 MiB for the swapfile, {COSIGN}, {MARGIN} {STATE_FS}527 "
+        "MiB free, "
         f"and this run needs 528 MiB there: 4 MiB for {SNAPSHOT}, "
         "6 MiB for the kept copy of the backup, 6 MiB for the copy of "
         f"the backup staged for the restore, {MARGIN} The filesystem of {VOLUME} has "
     )
     # Each rollback directory that is there, on a filesystem of its own.
-    host.space[0], host.space[podman] = (1610612736, 1), (1616904192, 1)
+    host.space[0], host.space[podman] = (1879048192, 1), (1616904192, 1)
     kept = host.mount(paths.ROLLBACK_DIR, 543162368, 1)
     host.mount(paths.RESTORING, 543162368, 1)
     host.space[state] = (541065216, 1)
@@ -395,6 +405,27 @@ def test_terms_are_summed_by_filesystem_each_with_its_margin():
         "The filesystem of /var/lib/parishkit-sync/rollback has 517 MiB free, and "
         f"this run needs 518 MiB there: 6 MiB for the kept copy of the backup, {MARGIN}"
     ) in refused(host, *arguments)
+
+
+def test_cosigns_download_counts_on_its_directorys_filesystem_always():
+    # /usr/local on a filesystem of its own: a cosign there already
+    # counts, since only its sha256 could show it is kept. With cosign's
+    # directory not made yet, the deepest directory on its way counts.
+    host, _ = again()
+    host.swap = [PARTITION_ON]
+    local = host.mount("/usr/local", 805306368, 1)
+    host.space[0] = (536870912, 1)
+    passes(host)
+    host.space[local] = (805306367, 1)
+    expected = (
+        f"{SHORT}The filesystem of {paths.LIB_DIR} has 767 MiB free, and this "
+        f"run {NEEDS_768}{COSIGN}, {MARGIN}{FREE_IT}"
+    )
+    assert refused(host) == expected
+    lib = host._lookup(paths.LIB_DIR.parent)
+    for names in (lib.entries, lib.disk):
+        del names[paths.LIB_DIR.name]
+    assert refused(host) == expected.replace(f"{paths.LIB_DIR} ", "/usr/local/lib ")
 
 
 def swap_needed(host):
@@ -639,14 +670,15 @@ def test_images_count_unless_every_image_of_this_release_is_present():
 def test_podman_is_asked_for_each_image_by_its_exact_call_and_last():
     host = host_with({**FIELDS, "caddy_image": CADDY_IMAGE})
     host.podman.images.add(CADDY_IMAGE)
-    host.space[0] = (536870912, 1)
+    host.space[0] = (805306368, 1)
     host.swap = [PARTITION_ON]
     passes(host)
     assert tuple(host.podman.calls[1:]) == IMAGE_LOOKS
     assert IMAGE_LOOKS[0] == ("image", "exists", IMAGE)
     # Last but for the name's own lookup, which follows the disk check,
-    # systemd's jobs once more, after the confirmation, and dpkg's look.
-    last = host.calls[-4]
+    # systemd's jobs once more, after the confirmation, dpkg's look and
+    # release.json's download.
+    last = host.calls[-5]
     assert tuple(last.argv) == ("/usr/bin/podman", *IMAGE_LOOKS[1])
     # Supervised as every lookup: bounded, unheld, the supervisor's own
     # environment, and (the harness) on the allowlist.
@@ -654,7 +686,7 @@ def test_podman_is_asked_for_each_image_by_its_exact_call_and_last():
     assert (last.env, last.locks) == ((), ())
     # An absent image counts the images.
     host.podman.images.remove(CADDY_IMAGE)
-    assert f"there: {IMAGES}, {MARGIN}" in refused(host)
+    assert f"there: {COSIGN}, {IMAGES}, {MARGIN}" in refused(host)
     # An answer that is not a documented one refuses (R-REF-10).
     host.podman.scripted["image"] = [Outcome(125, b"Error: cannot connect")]
     assert refused(host) == (

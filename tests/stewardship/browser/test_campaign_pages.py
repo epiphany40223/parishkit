@@ -37,6 +37,7 @@ PAGES = {
     stepper.DIRECT_SETTINGS: "Campaign settings",
     create.PAGE: "Create the campaign",
     create.REFUSED: "Create the campaign",
+    create.REFUSED_TWICE: "Create the campaign",
     create.APPLIED: "Create the campaign",
     create.FAMILIES: "Create the campaign",
 }
@@ -199,3 +200,193 @@ def test_the_shared_rules_leave_other_pages_alone(
     assert {name: pair[0] for name, pair in found.items()} == {
         name: pair[1] for name, pair in found.items()
     }
+
+
+# The step indicator's look (#2971), as [found, expected] pairs where the
+# expected value is a family token read off a probe in the same list: a
+# flex row of steps with no list markers, each number a 24 px ring of 2 px,
+# an upcoming step's ring in the muted text colour, a done step's filled
+# with the accent and the current step's outlined in the accent on its soft
+# tint, its words in the text colour at a weight of 600 or more. "lines" is
+# how many lines the steps take, and how many steps.
+FLOW = """() => {
+  const list = document.querySelector('.flow-steps');
+  const probe = document.createElement('div');
+  list.append(probe);
+  const token = (property, value) => {
+    probe.style.cssText = `${property}: ${value}`;
+    return getComputedStyle(probe).getPropertyValue(property);
+  };
+  const steps = [...list.querySelectorAll(':scope > li')];
+  const ring = (state) => {
+    const number = list.querySelector(`.flow-step-${state} .flow-step-number`);
+    return number && getComputedStyle(number);
+  };
+  const found = {
+    display: [getComputedStyle(list).display, 'flex'],
+    markers: [
+      steps.map((s) => getComputedStyle(s).listStyleType), ['none', 'none', 'none'],
+    ],
+  };
+  const lines = new Set(steps.map((s) => Math.round(s.getBoundingClientRect().top)));
+  steps.forEach((step, index) => {
+    const number = step.querySelector('.flow-step-number');
+    const box = number.getBoundingClientRect();
+    const style = getComputedStyle(number);
+    found[`ring ${index + 1}`] = [
+      [Math.round(box.width), Math.round(box.height), style.borderTopWidth,
+       style.borderBottomWidth, style.borderTopStyle, style.borderRadius],
+      [24, 24, '2px', '2px', 'solid', '50%'],
+    ];
+  });
+  const upcoming = ring('upcoming');
+  if (upcoming) {
+    found['upcoming ring'] = [
+      upcoming.borderTopColor, token('color', 'var(--text-muted)'),
+    ];
+  }
+  const done = ring('done');
+  if (done) {
+    found['done fill'] = [
+      done.backgroundColor, token('background-color', 'var(--accent)'),
+    ];
+  }
+  const current = ring('current');
+  found['current ring'] = [current.borderTopColor, token('color', 'var(--accent)')];
+  found['current fill'] = [
+    current.backgroundColor, token('background-color', 'var(--accent-soft)'),
+  ];
+  const words = getComputedStyle(list.querySelector('.flow-step-current'));
+  found['current text'] = [words.color, token('color', 'var(--text)')];
+  found['current weight'] = [Number(words.fontWeight) >= 600, true];
+  probe.remove();
+  return {found, lines: [lines.size, steps.length]};
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize(
+    ("path", "keys"),
+    [
+        (settings.DRAFT, {"upcoming ring"}),
+        (create.PAGE, {"upcoming ring"}),
+        (create.APPLIED, {"done fill"}),
+    ],
+)
+def test_the_flow_steps_draw_as_one_row_of_numbered_rings(
+    page, component_origin, path, keys, width, scheme
+):
+    """Make changes, Review, Apply above Campaign settings' open settings
+    and Create the campaign is one row of numbered rings on the converted
+    base, as on a classic page, never a bare numbered list (#2971): each
+    number a 24 px ring of 2 px (the classic sheet's width), the current
+    step's in the accent on its soft tint with its words in the text
+    colour and at least semibold, a done step's filled with it.
+    At 320 px the three steps are wider than the column, so the row wraps
+    as the classic one does, but never to one step a line."""
+    open_page(page, component_origin, path, width=width, scheme=scheme)
+    drawn = page.evaluate(FLOW)
+    lines, count = drawn["lines"]
+    assert count == 3
+    assert lines == 1 if width >= 1024 else lines < count
+    found = drawn["found"]
+    assert (
+        set(found)
+        == {
+            "display",
+            "markers",
+            "ring 1",
+            "ring 2",
+            "ring 3",
+            "current ring",
+            "current fill",
+            "current text",
+            "current weight",
+        }
+        | keys
+    )
+    assert {name: pair[0] for name, pair in found.items()} == {
+        name: pair[1] for name, pair in found.items()
+    }
+
+
+# The page's top, in document order: which of the trail, the Campaign setup
+# stepper, the step indicator and the heading it draws, and whether each
+# drawn one sits wholly below the one before it.
+TOP = """() => {
+  const parts = {
+    trail: 'main nav[aria-label="Breadcrumb"]',
+    stepper: '#campaign-stepper',
+    steps: '#flow-steps',
+    heading: 'main .page-header h1',
+  };
+  const drawn = Object.entries(parts)
+    .map(([name, selector]) => [name, document.querySelector(selector)])
+    .filter(([, el]) => el && el.checkVisibility())
+    .sort(([, a], [, b]) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  const below = drawn.slice(1).every(([, el], index) =>
+    el.getBoundingClientRect().top
+      >= drawn[index][1].getBoundingClientRect().bottom - 0.5);
+  return {order: drawn.map(([name]) => name), below};
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize(
+    ("path", "order"),
+    [
+        (create.PAGE, ["trail", "stepper", "steps", "heading"]),
+        (stepper.DIRECT_SETTINGS, ["trail", "stepper", "steps", "heading"]),
+        (settings.DRAFT, ["trail", "steps", "heading"]),
+    ],
+)
+def test_the_flow_steps_sit_under_the_trail_and_the_stepper(
+    page, component_origin, path, order, width
+):
+    """The step indicator sits under the trail (admin-portal spec, Page
+    shape: "a step indicator under the trail") and the Campaign setup
+    stepper, above the heading, as on a classic page (admin-base.html),
+    never above the trail (#2971): Create the campaign, and Campaign
+    settings with and without the stepper."""
+    open_page(page, component_origin, path, width=width)
+    assert page.evaluate(TOP) == {"order": order, "below": True}
+
+
+# The error summary's links (#2971): how many, and the distance between
+# each link's last line and the next link's first, centre to centre. A line
+# of a link is under 24 px tall, so the next link's must sit 24 px away
+# (UI-A-004; WCAG 2.5.8's spacing), whatever the lines' lengths: the
+# summary's lines are links one to a line, not lines of running text.
+CROWDED = """() => {
+  const links = [...document.querySelectorAll('[data-error-summary] li > a')];
+  const middle = (r) => r.top + r.height / 2;
+  const apart = links.slice(1).map((link, index) => {
+    const above = [...links[index].getClientRects()].at(-1);
+    const below = link.getClientRects()[0];
+    return Math.round((middle(below) - middle(above)) * 10) / 10;
+  });
+  return {links: links.length, crowded: apart.filter((d) => d < 24)};
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_error_summarys_links_are_24_px_apart(
+    page, component_origin, axe_source, width, scheme
+):
+    """An error summary listing two fields keeps its links 24 px apart, one
+    to a line (UI-A-004): its items sit a little apart (#2971), and axe's
+    target-size check passes on it."""
+    open_page(page, component_origin, create.REFUSED_TWICE, width=width, scheme=scheme)
+    assert page.evaluate(CROWDED) == {"links": 2, "crowded": []}
+    page.evaluate(axe_source)
+    assert (
+        page.evaluate(
+            """async () => (await axe.run('[data-error-summary]', {
+                runOnly: ['target-size'],
+            })).violations.length"""
+        )
+        == 0
+    )

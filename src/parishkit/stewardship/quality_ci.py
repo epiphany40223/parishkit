@@ -32,7 +32,7 @@ from . import quality_template as template
 from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import STACK_DUMP_SIGNAL, baseline_receipt
-from .quality_select import SNAPSHOT_USE, build_map
+from .quality_select import SNAPSHOT_USE, TEMPLATE_USE, build_map
 from .quality_sharding import (
     PARTITIONS_PER_JOB,
     baseline_partition,
@@ -525,6 +525,11 @@ def run_shard(
     # The database run appends its snapshot use here (#2742). Created first,
     # so the receipt's digest attests the record even when it stays empty.
     (output / SNAPSHOT_USE).touch(exist_ok=False)
+    # Likewise its template renders (#2844), but only when measured: only a
+    # full run's evidence builds a map, and the database conftest records
+    # only when this file exists.
+    if coverage:
+        (output / TEMPLATE_USE).touch(exist_ok=False)
     data = output / "coverage.data"
     env = environment()
     if coverage:
@@ -637,6 +642,11 @@ def run_shard(
         "snapshot_use_sha256": hashlib.sha256(
             (output / SNAPSHOT_USE).read_bytes()
         ).hexdigest(),
+        "template_use_sha256": (
+            hashlib.sha256((output / TEMPLATE_USE).read_bytes()).hexdigest()
+            if coverage
+            else None
+        ),
     }
     with (output / "receipt.json").open("x", encoding="utf-8") as stream:
         json.dump(receipt, stream)
@@ -1364,7 +1374,9 @@ def combine(root, directory, report, count, test_map=None):
     # Whether every partition's snapshot-use record matches its receipt. The
     # record only feeds the optional test map, so a doubt drops the map
     # (affected runs then run the whole group), never the combined coverage.
-    attested = True
+    # The template-use record (#2844) feeds only the map's optional
+    # templates section, so its doubt drops only that section.
+    attested = templates = True
     for path in receipts:
         receipt = json.loads(path.read_text())
         index = receipt["index"]
@@ -1396,6 +1408,12 @@ def combine(root, directory, report, count, test_map=None):
             use.is_file()
             and receipt.get("snapshot_use_sha256")
             == hashlib.sha256(use.read_bytes()).hexdigest()
+        )
+        rendered = path.parent / TEMPLATE_USE
+        templates = templates and (
+            rendered.is_file()
+            and receipt.get("template_use_sha256")
+            == hashlib.sha256(rendered.read_bytes()).hexdigest()
         )
         tests = json.loads(tests_path.read_text())
         if tests != {"universe": universe, "selected": expected, "completed": expected}:
@@ -1431,6 +1449,7 @@ def combine(root, directory, report, count, test_map=None):
             universe,
             count,
             [path.parent for path in receipts] if attested else None,
+            templates=templates,
         )
     print(f"All {len(universe):,} database tests accounted for across {count} shards")
     print(
@@ -1441,7 +1460,7 @@ def combine(root, directory, report, count, test_map=None):
     return 0 if lines >= FLOOR and branches >= FLOOR else 1
 
 
-def write_map(root, path, data, universe, count, partitions):
+def write_map(root, path, data, universe, count, partitions, *, templates=False):
     """Write the database test map; a failure is logged, never fatal.
 
     The map only lets later "affected" runs skip tests, so it must never
@@ -1449,11 +1468,22 @@ def write_map(root, path, data, universe, count, partitions):
     affected runs fall back to the whole database group, as they do when a
     partition directory's snapshot-use record (#2742) cannot be trusted:
     ``partitions`` is None when one is missing or differs from its receipt.
+    ``templates`` says every partition's template-use record (#2844) is
+    attested; without it the map leaves out only its templates section.
     """
     try:
         if partitions is None:
             raise ValueError("a partition's snapshot-use record is not attested")
-        document = build_map(data, root, universe, count, partitions)
+        if not templates:
+            print(
+                "quality_select: template map left out (a partition's "
+                "template-use record is not attested); template changes keep "
+                "running the whole group",
+                file=sys.stderr,
+            )
+        document = build_map(
+            data, root, universe, count, partitions, templates=templates
+        )
         with outside(root, path).open("x", encoding="utf-8") as stream:
             json.dump(document, stream)
     except Exception as error:  # noqa: BLE001 - optional output only

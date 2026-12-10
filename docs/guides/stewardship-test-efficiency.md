@@ -65,7 +65,10 @@ output per group:
 | Test fixtures (`tests/stewardship/fixtures/`) | as other paths, `compose` kept |
 | Browser tests (`tests/stewardship/browser/`) | `browser`, `operational` |
 | Database tests (`tests/stewardship/database/`) | `postgresql`, `operational` |
-| `tools/`, `scripts/`, `tests/test_*.py` | `operational` |
+| `tests/test_*.py` the database or browser tests can load (see below) | `operational` and that group |
+| `tools/`, `scripts/`, other `tests/test_*.py` | `operational` |
+| Shared UI component checks (`tests/shared_ui/`) no database test reaches (see below) | all but `postgresql` |
+| `ci.yml` changed only in Sync's jobs (see below) | all but `postgresql` |
 | CI, deployment and test infrastructure (see below) | all |
 | Anything else | all |
 
@@ -80,6 +83,30 @@ infrastructure means `.github/`, `deploy/` (including the Dockerfile),
 `tools/ci-pip-install.sh`, settings, schema, migrations, the `quality*.py` CI
 tooling and the shared conftests. "Anything else" includes requirements,
 `pyproject.toml`, `README.md` (an image input) and any new top-level path.
+
+Two rules spare only the `postgresql` group, for changes no database test can
+observe ([#2975](https://github.com/epiphany40223/parishkit/issues/2975)):
+
+- `.github/workflows/ci.yml`, when its change touches only Sync's jobs (`sync`
+  and `sync-*`). The classifier reads the file at the diff's base (the test
+  merge commit's first parent, or an `affected` dispatch's merge base with
+  `main`, so a `ci.yml` change `main` made after the pull request's base never
+  counts as the pull request's own), parses both versions, drops Sync's jobs,
+  and requires everything left to be equal: every top-level key (`on`, `env`,
+  `permissions`, `concurrency`, ...) and every other job. Parsing expands
+  YAML aliases, so an anchored step a Sync job shares with another job changes
+  that job too. Values must match both as exact text and as typed values, so
+  neither a YAML 1.1 coercion (`1` to `true`, `40` to `40.0`) nor a quoting
+  change (`3.10` to `"3.10"`) passes as equal. A job outside Sync's that
+  `needs` a Sync job, a new file, a failed `git show` or an unparsable version
+  keeps every group.
+- `tests/shared_ui/` (the shared UI component checks), unless the database
+  tests reach the directory: the database tests' closure (`database_modules`,
+  described below; it follows bare names such as `shared_ui.toggletip` that
+  pytest resolves from `tests/`) must contain no module that names
+  `shared_ui`. An unknown closure or an unreadable file keeps the group. The
+  check covers the whole directory, since its helpers read each other and
+  their sibling pages.
 
 A mixed change runs the union. Compose-core builds the image, smokes it, runs
 the few tests that need the image (`test_compose.IMAGE_TESTS`) and then its
@@ -117,6 +144,43 @@ imports. The closure is computed from the checkout, so it cannot drift. It
 covers most application modules, because the browser tests import forms,
 views and helpers directly. A parse failure or a deleted module runs the
 engines.
+
+Test code also imports other test code by bare names, because pytest's
+default "prepend" import mode puts `tests/` on `sys.path` (every test module
+and conftest under it has `tests/` as its first directory without an
+`__init__.py`): `from test_parishsoft_source import family` loads
+`tests/test_parishsoft_source.py`, and `import shared_ui.toggletip` loads
+`tests/shared_ui/toggletip.py`. Every closure here (browser reach, the
+compose-core host tests' modules, the database tests' closure below) and the
+selector's import graph resolve those names the way pytest does
+(`quality_paths.pytest_path`, [#2981](https://github.com/epiphany40223/parishkit/issues/2981));
+`test_quality_paths.py` pins the pytest settings that assumption rests on (no
+`pythonpath`, `python_files`, import mode or namespace package setting, no
+`tests/__init__.py`).
+A top-level `tests/test_*.py` module runs `postgresql` when the database
+tests' closure holds it: the static import closure of the database tree and
+the conftests pytest loads above it (`DATABASE_ROOTS`), through `tests.…`,
+relative and bare imports (`database_modules`). Database tests and the shared
+source sample builders import `tests/test_parishsoft_source.py` (and through
+it `tests/test_parishsoft.py`) that way. It runs `browser` when browser reach
+holds it, as above. Test code can also load a module with no import
+statement (`importlib.import_module`, `__import__`, `pytest.importorskip`, a
+`pytest_plugins` string, a `spec_from_file_location` path), so as a backstop
+a top-level test module a closure file names in a quoted module name, or in
+a quoted `.py` path when the file calls a path loader, counts as held, and
+its own imports are followed. (A path alone does not count: the top-level
+conftest lists modules by path to steer collection.) A
+deleted top-level test module always runs `postgresql` (and `browser`): an
+import that still names it, such as `tests.test_gone` inside a function,
+need not leave a name the checks below can catch. If a module in the
+database closure imports a name that is in no import path entry, not in the
+standard library and not installed (such as a deleted test module), or a
+module cannot be parsed, the closure is unknown, the module and name are
+logged, and every top-level test module runs `postgresql`. A name shaped
+like a test module (`test_*`, `*_test`, `conftest`) never counts as a
+library's. So the classifier must run where the database tests'
+dependencies are installed, as `validate` does; elsewhere it errs toward
+running.
 
 An empty or failed diff, a git query past its one-minute limit (logged), a
 pull request checkout that is not GitHub's two-parent test merge, and every
@@ -340,7 +404,8 @@ coverage instead (`parishkit.stewardship.quality_select`):
 - The run keeps the tests whose recorded files changed, every test in a
   changed database test file or in any database test file that imports one
   (directly or through helper modules anywhere under `tests/stewardship`,
-  from a static parse of the imports),
+  from a static parse of the imports, bare names included; see
+  [Path-based job skipping](#path-based-job-skipping)),
   and every test the map does not know (new tests). The shard jobs partition
   only that set and print how many tests the selection ran and skipped, in
   the log and the job summary.
@@ -376,6 +441,42 @@ coverage instead (`parishkit.stewardship.quality_select`):
   test outside the collection, a key restored but never built, a building
   phase with no coverage at all) leaves the map out, so the next `affected`
   runs run the whole group.
+- Coverage cannot see Django templates, so a measured partition also records
+  which templates each test phase renders
+  ([#2844](https://github.com/epiphany40223/parishkit/issues/2844), step 1
+  of its template render map; only the shadow-measured
+  [template-aware decisions](#template-aware-shadow-decisions) use it). Under
+  pytest-django every render already sends Django's `template_rendered`
+  signal: the page, each parent it extends, each template it includes (a
+  variable include only when it is rendered), inclusion tags and
+  `render_to_string`. The database conftest's session fixture
+  (`tests/stewardship/database/template_use.py`) connects to it and appends
+  one line to `template-use.jsonl`, beside `snapshot-use.jsonl`, the first
+  time each coverage context renders each `parishkit` template file. It
+  writes a `started` line first, or a single `broken` line instead when
+  Django's instrumented render is not in place. It also writes `broken`, and
+  stops recording, when a line cannot be written (never failing the test
+  that rendered) or when the session ends with the instrumented render or
+  its receiver lost. If even that `broken` line cannot be written, the
+  session's teardown errors, so the shard fails rather than leave a partial
+  record that looks sound. The shard runner creates the file only for
+  measured runs (an unmeasured or selected run records nothing) and records
+  its digest in the receipt. `tests/stewardship/test_template_use.py` pins
+  the Django behaviour, so an upgrade that changes it fails there. The gate
+  adds an optional `templates` object to the map, with no map schema change:
+  its own `version` (so a later reader can reject an older shape
+  deliberately), `known` (every tracked `src/*/templates/*` file), `files`
+  (each rendered template's tests, with snapshot users credited as for
+  coverage), `unattributed` (templates rendered outside every test phase)
+  and `edges` (the templates each one names in a literal `{% extends %}` or
+  `{% include %}` outside template comments and `{% verbatim %}` blocks).
+  Any doubt leaves out only that object, never the coverage map: a record
+  that is missing, not attested, malformed, `broken` or never started, a
+  rendered template git does not track, a failed listing, or no test
+  rendering `admin-base.html`. `load_map` drops a malformed `templates`
+  object, or one of another `version`, the same way. A template rendered in
+  a subprocess is not recorded, and rendered output reused across tests is
+  credited only to the test that rendered it, as for coverage.
 
 The whole group runs, unselected, whenever the selection cannot be trusted:
 no usable map (none found, an expired artifact, an unfetchable commit, a
@@ -384,8 +485,11 @@ path rules always run everything for (schema, migrations, settings, CI
 tooling and workflows, the top-level conftests), the shared database
 builders and conftests, templates and other non-Python inputs coverage
 cannot see, and any Python file the map has no record of (including test
-helpers outside `src/`), any test module whose importers cannot be traced,
-and any mapped Python file whose change coverage cannot credit to every test
+helpers outside `src/`, and top-level test modules the database tests' closure
+holds or, when it is unknown, all of them; one outside it is skipped, as the
+group decision skips it), any test module whose importers cannot be traced
+(including every one when the database tests' closure is unknown), and any
+mapped Python file whose change coverage cannot credit to every test
 that depends on it. Coverage records code that runs once per process only
 under the first test that triggers it, or under no test at all during
 import, so an AST comparison of the map's version with the checkout's runs
@@ -513,12 +617,18 @@ unexpected error in the own-diff pass becomes `all: own diff error: <type>`,
 so the other decision's outputs, report and artifact are still written.
 
 Database shards record each failed test beside their receipt
-(`tests.json.failed`). When a shard fails and either shadow selection was a
+(`tests.json.failed`). When a shard fails and any shadow selection was a
 subset, the shard compares its failures with each selection and logs a
 `CI_DATABASE_SHADOW_MISS nodeid` line (`CI_DATABASE_SHADOW_OWN_MISS` for
-the own-diff selection) for each failure the selection would have skipped,
+the own-diff selection, `CI_DATABASE_SHADOW_TEMPLATE_MISS` and
+`CI_DATABASE_SHADOW_OWN_TEMPLATE_MISS` for the
+[template-aware ones](#template-aware-shadow-decisions)) for each failure the
+selection would have skipped,
 plus a count per selection in the job summary; a selection whose decision
-was `all` has no file, and its line says `misses: decision was all`. Every
+was `all` has no file, and its line says `misses: decision was all`. A
+template-aware selection's miss line ends in `template` when its template
+rule judged changed templates, so a miss the render record may have caused
+is told apart from a coverage miss. Every
 such would-be miss
 needs an explanation (a flaky test, or a selector gap to fix with a rule
 and a regression test in `test_quality_select.py`) before pull requests
@@ -532,6 +642,86 @@ evidence and the gate builds no coverage report or map. The merge
 checklist and `pr-ready` must say then that a narrowed database selection
 is enough. Release evidence never changes: dispatched full runs never
 select, and `quality_ci combine` refuses selected evidence.
+
+##### Template-aware shadow decisions
+
+Coverage cannot see templates, so under the rules above any changed
+template runs the whole group; in the second shadow report that was the
+largest single reason nothing narrowed. A shadow run therefore makes two
+more decisions ([#2844](https://github.com/epiphany40223/parishkit/issues/2844)
+step 2): the refined rules plus a template rule, from the map-commit diff
+(`CI_DATABASE_SHADOW_TEMPLATE`) and from the own diff
+(`CI_DATABASE_SHADOW_OWN_TEMPLATE`). Each is logged after the own-diff line,
+in the job summary too, and printed by `pr-ready`; the report holds them as
+`template` and `own.template`, and narrowed ones are kept as
+`database-shadow-template-selection.json` and
+`database-shadow-own-template-selection.json`. They come after every other
+decision, so they take nothing from their budget. An unexpected error in
+them, or in describing, logging or writing them, becomes
+`all: template rule error: <type>`, and their own judgements together stop
+after a minute (`TEMPLATE_BUDGET_SECONDS`) with
+`all: template rule over budget: ...`, which names the cap and the time
+spent; either way the other decisions keep their lines and artifact.
+Nothing applies them: neither the strict rules nor `--refine` uses the
+template rule.
+
+The template rule (`quality_select.TemplateRules`) judges each changed file
+under `src/*/templates/` (after Sync's paths and the always-run paths), in
+this order:
+
+1. The map has no usable `templates` section: the whole group.
+2. Not an `.html` file in the `stewardship/` template namespace: the whole
+   group, since another namespace could shadow a third-party template that
+   no Stewardship file names. Two guards also run the whole group for every
+   template: a checkout template that uses `{% cache %}` outside template
+   comments (a cached fragment, and what it includes, renders once for many
+   tests), and test code a database test runs that reads template files as
+   text, found statically (a `templates` path segment in a string constant
+   and a file read or directory listing): a database test file, shared
+   database test code, or the helpers (not the test functions) of a module
+   a database test imports. Such a test asserts on a template without
+   rendering it, so the render record cannot credit it.
+3. Rendered outside every test phase (`unattributed`): the whole group.
+4. Known to the map and still present: the tests that rendered it, plus the
+   database test files whose source names it (its `stewardship/...` name
+   or its file name), with their importers. A conftest or shared database
+   builder naming it runs the whole group.
+5. Known and deleted: as 4, plus every file under `src` that still names
+   it, as in 6.
+6. Not known (added by the pull request, or on `main` after the map): as
+   4, plus every file under `src` that names it. A Python file names it in
+   a string constant (not a docstring) or an f-string whose literal parts
+   match it (`f"stewardship/components/report-copy/{key}.html"` names any
+   `report-copy/*.html`); a template, in its text outside template comments
+   and `{% verbatim %}` blocks. A mapped Python file adds its mapped tests
+   and an unmapped one runs the whole group; a template adds its own
+   judgement, so a new template named only by another new template follows
+   that one's namers. If nothing under `src` names it, or following its
+   namers up through new templates never reaches a Python file or a known
+   template (new templates naming only each other), the whole group runs,
+   because it may be reached by a name the scan cannot see; a database test
+   naming it does not count.
+
+The own-diff decision also runs a drift check for each known template it
+judges, because its map is from an older `main` commit. It walks the
+template's namers upward through the checkout's static `{% extends %}` and
+`{% include %}` links. Each namer whose link is missing from the map's
+`edges` adds its own judgement, and so does each `src` Python file that
+names the template or any template on that walk now but did not at the
+map's commit (`git show`, as the map's commit is already fetched). The
+map-commit decision needs no drift check: its diff already holds what
+`main` changed since the map.
+
+The template rule shares the coverage map's known limits: a template
+rendered in a subprocess is not recorded, and rendered output reused across
+tests (a session-scoped fixture or a hand-written memo) is credited only to
+the test that rendered it. `test_quality_select.py` checks that no function
+decorated with `cache`, `lru_cache` or `cached_property` renders a
+template. Python drift that names no template (a view that newly calls a
+helper that renders it) is the own-diff decision's general gap above, and
+a variable include whose name only a database row holds is reached only
+through tests that rendered it before. Full runs, which never select, still
+catch any such miss.
 
 ### Release evidence
 
@@ -1405,7 +1595,7 @@ IncompleteRead". Every CI pip install therefore goes through
 `tools/ci-pip-install.sh`, which adds pip's own `--retries 5 --timeout 60` and
 retries the whole install up to three times, 20 seconds apart. A genuine
 resolution conflict fails every attempt and still fails the job. Changing the
-wrapper runs every job group, like changing `ci.yml`.
+wrapper runs every job group, like changing `ci.yml` outside Sync's jobs.
 
 Browser assertions that follow a navigation, a disclosure or a script render
 use the auto-waiting `visible()` helper in `tests/stewardship/browser/waits.py`

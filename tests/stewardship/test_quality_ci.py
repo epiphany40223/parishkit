@@ -39,7 +39,11 @@ from parishkit.stewardship import quality_ci as ci
 from parishkit.stewardship import quality_pytest as qp
 from parishkit.stewardship import quality_sharding as sharding
 from parishkit.stewardship.quality_pytest import baseline_receipt
-from parishkit.stewardship.quality_select import SNAPSHOT_USE
+from parishkit.stewardship.quality_select import (
+    SNAPSHOT_USE,
+    TEMPLATE_SANITY,
+    TEMPLATE_USE,
+)
 from parishkit.stewardship.quality_sharding import (
     baseline_partition,
     node_summary,
@@ -2573,6 +2577,9 @@ def test_successful_shard_baseline_and_deadline(
     # The snapshot-use record exists, empty here, and the receipt attests it.
     assert (output / SNAPSHOT_USE).read_bytes() == b""
     assert receipt["snapshot_use_sha256"] == hashlib.sha256(b"").hexdigest()
+    # So does the template-use record of a measured run (#2844).
+    assert (output / TEMPLATE_USE).read_bytes() == b""
+    assert receipt["template_use_sha256"] == hashlib.sha256(b"").hexdigest()
     if index == 1:
         assert json.loads(split.read_text()) == {
             "tree": tree_digest(repository),
@@ -3227,6 +3234,9 @@ def test_selected_shard_skips_coverage_and_may_be_empty(
     assert f"--ci-select={select.resolve()}" in child_call(run, "database").args[0]
     receipt = json.loads((output / "receipt.json").read_text())
     assert receipt["coverage"] is False and receipt["data_sha256"] is None
+    # An unmeasured run builds no map, so it records no template use.
+    assert not (output / TEMPLATE_USE).exists()
+    assert receipt["template_use_sha256"] is None
     line = "the selection runs 3 of 20 and skips 17"
     assert line in capsys.readouterr().out
     assert line in summary.read_text()
@@ -3346,6 +3356,72 @@ def test_combine_credits_snapshot_users_in_the_test_map(
     assert ci.combine(repository, directory, tmp_path / "combined2.json", 2, again) == 0
     assert "restored but never built" in capsys.readouterr().err
     assert not again.exists()
+
+
+def record_template_use(directory, index, renders, *, attest=True):
+    """Write partition ``index``'s template-use record as a measured database
+    run would and, with ``attest``, its digest in the receipt (#2844)."""
+    use = directory / str(index) / TEMPLATE_USE
+    use.write_text(
+        '{"started": true}\n'
+        + "".join(
+            json.dumps({"context": context, "template": template}) + "\n"
+            for context, template in renders
+        )
+    )
+    if attest:
+        path = directory / str(index) / "receipt.json"
+        receipt = json.loads(path.read_text())
+        receipt["template_use_sha256"] = hashlib.sha256(use.read_bytes()).hexdigest()
+        path.write_text(json.dumps(receipt))
+    return use
+
+
+@pytest.mark.parametrize("problem", [None, "altered", "missing", "unattested"])
+def test_combine_adds_attested_template_use_to_the_map(
+    repository, tmp_path, monkeypatch, capsys, problem
+):
+    """Attested template-use records become the map's templates section; a
+    record that is altered, gone or unattested drops only that section."""
+    monkeypatch.setenv("COVERAGE_CORE", "ctrace")
+    template = TEMPLATE_SANITY[0]
+    (repository / template).parent.mkdir(parents=True)
+    (repository / template).write_text("{% block body %}{% endblock %}")
+    git = partial(subprocess.run, cwd=repository, check=True, capture_output=True)
+    git(["git", "init", "-q"])
+    git(["git", "add", "-A"])
+    nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
+    directory = artifacts(repository, tmp_path, monkeypatch, nodes=nodes, contexts=True)
+    record_template_use(directory, 1, [(f"{nodes[3]}|run", template)])
+    use = record_template_use(directory, 2, [])
+    if problem == "altered":
+        use.write_text(use.read_text() + '{"broken": "late"}\n')
+    elif problem == "missing":
+        use.unlink()
+    elif problem == "unattested":
+        path = directory / "2" / "receipt.json"
+        receipt = json.loads(path.read_text())
+        del receipt["template_use_sha256"]
+        path.write_text(json.dumps(receipt))
+    test_map = tmp_path / "map.json"
+    assert (
+        ci.combine(repository, directory, tmp_path / "combined.json", 2, test_map) == 0
+    )
+    written = json.loads(test_map.read_text())
+    assert written["files"]["src/parishkit/shared.py"]
+    err = capsys.readouterr().err
+    if problem is None:
+        assert written["templates"] == {
+            "version": 1,
+            "known": [template],
+            "files": {template: [sorted(nodes).index(nodes[3])]},
+            "unattributed": [],
+            "edges": {},
+        }
+        assert "template map left out" not in err
+    else:
+        assert "templates" not in written
+        assert "template-use record is not attested" in err
 
 
 @pytest.mark.parametrize("problem", ["altered", "missing", "unattested"])

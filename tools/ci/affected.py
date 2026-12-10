@@ -539,12 +539,14 @@ def deleted_too(closure, paths, root):
     return closure | {path for path in paths if not (root / path).exists()}
 
 
-def decide_paths(paths, root, stewardship_groups=None):
+def decide_paths(paths, root, stewardship_groups=None, workflow_base=None):
     """Return ``{output: must_run}`` for one change's known paths.
 
     ``stewardship_groups(paths, root)`` classifies the paths that need
     Stewardship's steps (``stewardship_needs``); it defaults to
-    ``quality_paths.decide_paths`` (imported here, because it needs PyYAML).
+    ``quality_paths.decide_paths`` (imported here, because it needs PyYAML),
+    given ``workflow_base``, ci.yml's text at the diff's base, which lets a
+    Sync-only ci.yml change skip the PostgreSQL group (#2975).
     An empty change set runs everything: a diff
     that lists nothing is more likely a checkout problem than a no-op.
     """
@@ -554,7 +556,10 @@ def decide_paths(paths, root, stewardship_groups=None):
     if stewardship_groups is None:
         from parishkit.stewardship.quality_paths import decide_paths as classify
 
-        stewardship_groups = classify
+        def stewardship_groups(changed, root):
+            """quality_paths' decision, with ci.yml's base text."""
+            return classify(changed, root, workflow_base)
+
     stewardship = [path for path in paths if stewardship_needs(path)]
     decision = (
         dict(stewardship_groups(stewardship, root))
@@ -590,15 +595,19 @@ def decide(event, root, jobs="all", git=None):
     """Classify a pull request's or an "affected" dispatch's changed paths.
 
     The paths come from ``quality_paths.event_paths`` (the pull request's
-    test merge commit, or the branch since its main merge base). Every other
-    event, and any git failure, runs every output.
+    test merge commit, or the branch since its main merge base), and
+    ci.yml's base text, when it changed, from ``quality_paths.base_workflow``
+    (the same base). Every other event, and any git failure, runs every
+    output.
     """
     from parishkit.stewardship import quality_paths
 
-    paths = quality_paths.event_paths(event, root, jobs, git or quality_paths.run_git)
+    git = git or quality_paths.run_git
+    paths = quality_paths.event_paths(event, root, jobs, git)
     if paths is None:
         return dict.fromkeys(OUTPUTS, True)
-    return decide_paths(paths, root)
+    base = quality_paths.base_workflow(event, root, jobs, paths, git)
+    return decide_paths(paths, root, workflow_base=base)
 
 
 # The only ref a product=sync dispatch may run on (see main).

@@ -47,6 +47,7 @@ sections:
     "ParishSoft organization scope": [DAT-03]
     "ParishSoft organization name": [DAT-03]
     "Giving that names an unlisted Family": [DAT-03]
+    "Giving attached to no current Family": [DAT-03, RPT-03]
     "Campaign daily report facts": [DAT-07, RPT-03]
     "Derived fact retention": [OPS-07, RPT-03]
     "Family campaign identity": [DAT-04]

@@ -195,7 +195,7 @@ structural tests enforce.
 | `release` | `release.json`, cosign and its pin, verification, pulls |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
-| `download` | downloads: curl's one call, its answer in words, and reading what it wrote (see [Processes](#processes-and-signals), Downloads) |
+| `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `packages` | the packages Sync needs (Podman, netavark, aardvark-dns, the CA certificates, curl): dpkg's answer read strictly, and apt-get's held calls with their bounded wait for apt's locks (see [The installer](#the-installer)) |
@@ -239,7 +239,13 @@ start goes through them, and nothing else in the package may import
   `-w '%{http_code}'`, and `-o` into the installer's working directory,
   `/run/parishkit-sync-install`. `/run` is a small RAM tmpfs that systemd,
   Podman and the locks share (R-PROC-22), so a download there is at most 16
-  MiB (release.json is 64 KiB; cosign goes to a trusted directory on disk).
+  MiB (release.json is 64 KiB). The one other place `-o` may name is
+  cosign's temporary file, `.cosign.TOKEN.tmp` in
+  `/usr/local/lib/parishkit-sync` on disk, at most 256 MiB (cosign v3.1.6
+  for amd64 is about 147 MB), which `durable` made and curl writes in place
+  (`write_by`, [Durability](#durability)); a status 23 names whichever
+  directory it was. cosign's `--max-time` is 900 s, so a link of about
+  0.16 MB/s (1.3 Mbit/s) still brings it.
   The URL is at most 2,048 characters. The call's limit is `--max-time` and
   10 s, so curl's own timeout comes first, said with both limits and the
   time curl took (R-PROC-1). Its answer is read by one rule: the output
@@ -249,9 +255,12 @@ start goes through them, and nothing else in the package may import
   name, the connection, the time, TLS and certificates, an HTTP error with
   its code, redirects, the size, writing or memory, a transfer cut short,
   or "curl failed with status N"), then curl's own first line, bounded.
-  Before each call the output's name is removed, so a partial file an
-  earlier try left is never read as this one's; that removal, or a run of
-  curl, that fails refuses with the system's reason. What curl wrote is
+  Before each call into the working directory the output's name is
+  removed, so a partial file an earlier try left is never read as this
+  one's; that removal, or a run of curl, that fails refuses with the
+  system's reason. cosign's temporary file is fresh and must be there for
+  curl to write into, so nothing is removed before its call (`download.get`,
+  which takes no other output). What curl wrote is
   read through descriptors, in 64 KiB reads: no link followed, a regular
   file, root's with one name, at most its limit; none at all refuses, as
   curl makes a file even for an empty body. A host that reaches GitHub only
@@ -643,7 +652,17 @@ It provides:
   name. TOKEN is exactly 16 lowercase hexadecimal characters (as
   `secrets.token_hex(8)` makes it), and `durable` refuses a token of any
   other form, so a leftover's name is exact. Nothing reads it, and the
-  installer removes it (R-DUR-26).
+  installer removes it (R-DUR-26). `write_by` is the same write with the
+  content another program puts in the temporary file `durable` made
+  (curl's `-o`, which writes a file already there in place, keeping its
+  inode, owner and mode): the file is then opened with no link followed
+  and must still be the one made (device and inode), with one name and
+  its owner and mode (`durable.NotAsMade` otherwise), and the caller's
+  check reads it, in bounded chunks against a deadline (`chunks_of`, at
+  most one byte past its size, `durable.TooLarge` then), before it is
+  flushed and renamed.
+  Whatever fails or interrupts it before the rename removes the
+  temporary file.
 - **Barriers:** a named set of files and directories flushed together at a
   point the flow names (the hold, the change, the release; R-DUR-4 to 6).
   Only named paths are flushed, never `syncfs` or a global `sync`. A flush
@@ -704,6 +723,29 @@ It provides:
   within a limit (`Durable.copy_open`); and its bytes read back
   (`Durable.pread`). The backup publishes such a copy, never the image's
   user's file ([Backup and restore](#backup-and-restore)).
+- **A tree removed** (R-PROC-11): `Durable.remove_tree_at` removes
+  whatever is at a name in a directory open at a descriptor, a
+  directory emptied first, through descriptors alone: each name looked
+  at as itself (`fs_stat_at`), a directory opened with no link followed
+  and listed through its descriptor, so a link is removed, never what
+  it reaches. Each directory is bound to its device and inode as first
+  looked at: the descriptor opened, and the name just before its
+  `rmdir`, must still be it (and the top the one a caller expects), or
+  it stops (`durable.Replaced`) with nothing more touched, so nothing
+  swapped or mounted in meanwhile is entered or removed. It stops
+  (`durable.NotRemoved`) before removing more at a directory on another
+  filesystem (as `rm --one-file-system`), or past 10,000 names, counted
+  as each directory is listed, or 16 levels; the bounds cap the work
+  done, so a tree past them is left partly removed. Two residuals are
+  accepted. One directory's listing is read whole before the bound on
+  names applies. And the identity check before an `rmdir` and the
+  `rmdir` are two operations, so a directory swapped in between them is
+  removed; that needs write access to root's own 0700 working directory
+  in `/run`, so only root can do it, and root can do anything already;
+  and `rmdir` removes only an empty directory, so the worst is root
+  losing an empty directory root put there. A
+  signal stops it between names (in cleanup, never). The installer's
+  working directory, in `/run`, is its one tree so far.
 - **Transactions:** the snapshot swap and the rollback copy's staging are
   written as explicit sequences of the steps above (R-DUR-7, R-DUR-8), so
   the order is in one place and its tests read like the requirement.
@@ -1098,7 +1140,8 @@ Under the locks, and before any change, it checks what the host holds
 Sync's is read, each directory the installer keeps Sync's files in must
 be one only root can change (`preflight.trusted_paths`):
 `/var/lib/parishkit-sync`, `/etc/parishkit-sync`,
-`/etc/containers/systemd` and `/usr/local/sbin`, each walked from `/`
+`/etc/containers/systemd`, `/usr/local/sbin` and
+`/usr/local/lib/parishkit-sync` (cosign's, 7.2-Q5), each walked from `/`
 (`Durable.walk_trusted`) as far as it exists. A name not there yet
 passes, since every directory above it passed and a first install makes
 the rest itself; anything that exists and fails (another owner, group
@@ -1433,6 +1476,13 @@ tests give it endings that are not that.
     at most the original pages it overwrites (at most the database's
     size), so the extra room is at most the larger of the two. That
     is neither of the two copies above, so it is a term of its own.
+  - **cosign's download**, 256 MiB (`download.COSIGN_LIMIT`), in
+    `/usr/local/lib/parishkit-sync` (task 7.2d): counted always. A
+    replacement is written beside the cosign there before the rename,
+    and only its sha256, checked later (task 7.2d2), could show that
+    the one there is kept, which this check does not read. Where
+    `/usr` or `/usr/local` is a filesystem of its own, this term is
+    what checks it.
 
   A term's filesystem is the device (`st_dev`) of the deepest
   directory that exists on the way to its own, reached by the trusted
@@ -1449,7 +1499,7 @@ tests give it endings that are not that.
   free (rounded down to MiB), each term (rounded up) and the margin,
   and what is needed as the sum of those as shown, so the parts add
   up; it ends "Nothing was changed". On a stock host all
-  is on `/`: a first install needs 2.5 GiB.
+  is on `/`: a first install needs 2.75 GiB.
 
   What is left, each inside the margin or checked again later.
   A `state.json` without `caddy_image` lets Sync's image alone settle
@@ -1468,8 +1518,8 @@ tests give it endings that are not that.
   is stopped, is the one that holds. `_data` is taken to be on the
   volume directory's filesystem. Podman's pull first writes an image's
   blobs to `/var/tmp`: where that is a filesystem of its own it is not
-  counted, and task 7.2e's pull failing there refuses. What `migrate`,
-  apt and cosign write is not counted beyond the margin.
+  counted, and task 7.2e's pull failing there refuses. What `migrate`
+  and apt write is not counted beyond the margin.
 - **The portal's DNS name** (B-12, B-20; `Installer.name`,
   `preflight.resolves`, task 7.1e1), last. It is `--host`'s; else the
   installed one (`state.json`'s `host`), so a run again keeps it
@@ -1547,7 +1597,9 @@ tests give it endings that are not that.
   portal's name, or that it moves from the installed name
   to `--host`'s, and the host's changes the administrator consents to
   (with apt, whichever of podman, netavark, aardvark-dns,
-  ca-certificates and curl are missing; cosign if missing; a 1 GiB
+  ca-certificates and curl are missing; cosign v3.1.6, installed by the
+  installer itself from GitHub, if the one there is missing or not
+  exactly that release, root's and unwritable by others; a 1 GiB
   swapfile if no swap is in use, multipathd off, the account if missing, the portal run; task
   7.3 keeps the list in step), then, only when the sweep's first pass
   (below) found a leftover to remove, that the run removes those too.
@@ -1659,6 +1711,12 @@ tests give it endings that are not that.
   says each package is installed.
 
   Task 7.2's decisions (the PM's, 2026-12-10), as the code cites them:
+  - **7.2-Q5** cosign lives at `/usr/local/lib/parishkit-sync/cosign`,
+    the bash installer's place, written atomically (`write_by`, its
+    temporary file downloaded there by curl, at most 256 MiB), so that
+    directory is one of the installer's own (`paths.OWN_DIRS`) and its
+    leftovers are swept. Its pin is amd64's alone until arm64 is
+    supported ([#2958](https://github.com/epiphany40223/parishkit/issues/2958)).
   - **7.2-Q7** The packages: podman, netavark, aardvark-dns,
     ca-certificates and curl (the downloader from 7.2c on), with
     `--no-install-recommends`.
@@ -1674,6 +1732,84 @@ tests give it endings that are not that.
     `Installer.looking` is cleared as acquisition starts.
   - **7.2-Q12** apt comes first after the sweep, then `release.json`,
     cosign, verification, the pulls, extraction and the dry run.
+  - **7.2-Q16** `release.json`'s Sync image is compared with
+    `state.json`'s whenever `state.json` names this release, with or
+    without options: a release published again with another image is
+    refused, never installed
+    ([#2959](https://github.com/epiphany40223/parishkit/issues/2959)).
+  - **7.2-Q18** cosign is kept only if it is a regular file, root's,
+    with one name, writable by neither its group nor others, executable
+    by its owner, within its bound, and hashes to its pin; its mode need
+    not be 0755. Anything else but a directory is replaced, a link never
+    followed; a directory refuses (task 7.2d2).
+- **`release.json`** (task 7.2c2, `release`): the working directory,
+  `/run/parishkit-sync-install`, is walked to and made fresh, root's
+  0700, after whatever an earlier run left at its name is removed by
+  that name (`Durable.remove_tree_at`; one it cannot remove refuses
+  with `sudo rm -rf --one-file-system --preserve-root=all`, the walk's
+  names shown bounded; a mount at the name itself is told to unmount it,
+  with no `rm`, which would empty it; a directory there that is not
+  root's own 0700 is left for the administrator to look at and remove),
+  a removal the install log records in one line, as the trace of the
+  run killed outright that left it. `release.json` is downloaded
+  into it from its release's own address (at most 64 KiB within 60 s),
+  read, removed, and read as strictly as `state.json`: exactly
+  `version`, `sync_image` and `caddy_image`, strings, the version this
+  installer's, Sync's image `ghcr.io/epiphany40223/parishkit-sync` by
+  its digest (the release workflow's `SYNC_IMAGE`), Caddy's by its
+  digest; a 404 asks whether the release is published, 403 and 429 say
+  to try again later. Its Sync image is then compared by release,
+  whatever the options: with the record's `to_image` when the record
+  goes to this release, and with `state.json`'s `sync_image` when
+  `state.json` names it. Either difference means the release was
+  published again with another image, and refuses, naming both, with
+  no override, pointing at the issues page (the release's side is issue
+  [#2959](https://github.com/epiphany40223/parishkit/issues/2959)). The
+  download is no change, and adds nothing to what the run
+  did. Cleanup removes the working directory, its own descriptor held
+  open until then, only as the walk proves on the descriptors it opens
+  that it is the one this run made (device and inode); anything else at
+  its name is left and said, and so is a directory already gone.
+- **cosign** (task 7.2d2, `release.install_cosign`; R-OTH-5, R-DUR-23):
+  `/usr/local/lib/parishkit-sync/cosign` is looked at with no link
+  followed, and a regular file there is opened, its descriptor deciding:
+  it is kept only if it is the file looked at, root's, with one name, no
+  setuid, setgid or sticky bit, writable by neither its group nor
+  others, executable by its owner, at most 256 MiB, and its sha256 the
+  pin for this machine (7.2-Q18; its mode need not be 0755): the install
+  log says so, and nothing is written. A directory at the name refuses,
+  for the administrator to look at and remove, and so does one the open
+  finds (it is looked at again); anything else, a link or other file the
+  look or the open finds included, is replaced, the reason said ("in
+  place of what is there: it is a link"). An fstat of the open file that
+  fails refuses. A hash is
+  read in bounded chunks within 60 s, an interrupt ending it between
+  them; a file that grows past 256 MiB as it is read refuses. Its
+  directory is made if missing, 0755 root's, it and its parent flushed,
+  before the download is said; a missing `/usr/local/lib`, which the
+  trust walk passes, refuses here in words of its own
+  (`FileNotFoundError`), with the `mkdir` that makes it, and a look at
+  the directory that fails otherwise refuses with the system's reason.
+  cosign is then downloaded, unheld
+  (7.2-Q10), from sigstore's release of v3.1.6 into the temporary file
+  `write_by` makes there, 0755 root's, within 900 s and 256 MiB, and
+  hashed against the pin before it is flushed and renamed into place.
+  Every failure says what failed and that the cosign there is as it
+  was: curl's own words (a 404 asks whether v3.1.6 is still published),
+  another hash (both named, the report page given), a temporary file not
+  as it was made for curl, a link or other file at its name, a create,
+  fstat, open, read, flush, close or rename that failed, each by the
+  stage it came at, the download past its bound or its hash past its
+  time (N-3). What the run did gains "made
+  /usr/local/lib/parishkit-sync" once it is made and "installed cosign
+  v3.1.6 at …" once the rename is done, so a directory flush that then
+  fails names both. Two residuals: a curl that would not die after KILL
+  (`Unfinished`) has its temporary file's name removed and may write on
+  into the unlinked inode until it dies; and an installer killed
+  outright leaves its unheld curl running, for at most 900 s in its own
+  process group, which writes on into the temporary file's inode once
+  the next run's sweep unlinks its name (at most 256 MiB, which the
+  disk check counts), while the new run uses a fresh name (N-6).
 - **The interim end** (task 7.1e2b, until the rest of task 7.2 on add
   the change): status 1, "This installer ends here: the change itself
   is not written yet (#2225).", then the portal's words and what the
@@ -1699,7 +1835,9 @@ the one-offs; the unfinished change and the release order;
 `--rollback`'s backup; systemd and its jobs; the account and the
 subordinate IDs; ports; disk; the name and its resolution; the sweep's
 first pass; the confirmation; systemd's jobs once more; the sweep's
-removals; apt (task 7.2b). Until the rest of task 7.2 on add the
+removals; apt (task 7.2b); `release.json` (task 7.2c2); cosign (task
+7.2d2). Until the
+rest of task 7.2 on add the
 change, the run ends there (the interim end).
 
 The fakes encode what these programs answer, and task 8.1 proves each
@@ -2046,8 +2184,9 @@ skips a check. Tests build a `FakeHost`:
   including their "absent" statuses and their failures. Each fake
   arrives in the pull request whose flow first uses it. The fake curl
   models none of curl's flags: each call ends as its test scripts it
-  (status, output, the file written), and tier P proves what the flags
-  do.
+  (status, output, the file written, in place over a file already
+  there, as curl's `-o` writes, or as a new file of its own), and tier P
+  proves what the flags do, and that `-o` writes in place.
 - **The power-cut model** above.
 - **Determinism:** the fake clock, randomness and IDs make every run of a
   scenario the same, so the sweep's failures reproduce.
@@ -2114,7 +2253,9 @@ skips a check. Tests build a `FakeHost`:
    or later; a node fails without it, never skips) against a local TLS
    server, a child the test starts, with certificates of two throwaway
    authorities the test makes with `cryptography`; `--max-filesize` is
-   proved with a length, without one, and for a chunked body. What proves
+   proved with a length, without one, and for a chunked body, and `-o`
+   into the file `write_by` made writes it in place (its inode, owner and
+   mode kept), a 404 or a file too large leaving the old one. What proves
    curl's environment closed is an `OPENSSL_CONF`, an `SSLKEYLOGFILE` and a
    curlrc that would each change the answer; the certificate and proxy
    variables they also set are ones the flags override anyway. The one
@@ -2381,7 +2522,9 @@ makes unnecessary, kept so its number is not reused.
   failure, all names taken included, keeps the copy and names it.
 - **R-DUR-23** The keyring and cosign are made atomically beside their
   final names; no temporary outlives a failure or an interrupt. cosign's
-  temporary is a file (R-DUR-26 sweeps it); the keyring's is a directory,
+  temporary is a file, `.cosign.TOKEN.tmp` in
+  `/usr/local/lib/parishkit-sync`, made by `durable` and filled by curl
+  (R-DUR-26 sweeps it); the keyring's is a directory,
   which `create-key` fills in a container, so R-DUR-26's sweep of files
   does not reach it and task 7.3 says how a power cut's leftover one is
   removed.
@@ -2568,11 +2711,14 @@ makes unnecessary, kept so its number is not reused.
   scrubs every code it saw from what it prints.
 - **R-OTH-4** Units and one-offs are hardened as the smoke test runs them;
   only the key commands mount the keyring read-write.
-- **R-OTH-5** cosign is pinned by version and per-architecture sha256 and
-  checked before use; the verify commands equal the release workflow's.
+- **R-OTH-5** cosign is pinned by version (the release workflow's
+  `COSIGN_VERSION`) and per-architecture sha256 (x86_64's alone until
+  arm64 is supported, #2958) and checked before use: one kept is hashed
+  on every run; the verify commands equal the release workflow's.
 - **R-OTH-6** `release.json` is untrusted: its shape checked first, the
   Sync digest trusted only after verification, the Caddy digest only from
-  the verified label, values shown bounded and plain.
+  the verified label, values shown bounded and plain; a release published
+  again with another Sync image is refused, never installed.
 - **R-OTH-7** Images run by digest only; a reference cannot be read as an
   option.
 - **R-OTH-8** Downloads are HTTPS only, redirects included, under one total

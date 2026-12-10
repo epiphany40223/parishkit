@@ -7,6 +7,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -216,6 +217,13 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         "database_shadow": "${{ steps.select.outputs.database_shadow }}",
         # ... and from the pull request's own diff alone (#2844 step 2).
         "database_shadow_own": "${{ steps.select.outputs.database_shadow_own }}",
+        # ... and both with the template rule added (#2844 step 2).
+        "database_shadow_template": (
+            "${{ steps.select.outputs.database_shadow_template }}"
+        ),
+        "database_shadow_own_template": (
+            "${{ steps.select.outputs.database_shadow_own_template }}"
+        ),
         # tools/ci/affected.py's switch for the sync-tests job (#2207).
         "sync": "${{ steps.paths.outputs.sync }}",
         # ... for Sync's browser jobs (#2665) ...
@@ -320,6 +328,7 @@ def test_coverage_combination_runs_only_when_shards_ran():
 # The real closure function, kept at import: tests/test_ci_affected.py patches
 # paths.browser_modules to call reachable(), which would otherwise recurse.
 REAL_BROWSER_MODULES = paths.browser_modules
+REAL_DATABASE_MODULES = paths.database_modules
 
 
 @functools.cache
@@ -331,6 +340,19 @@ def reachable():
     helpers (#2738).
     """
     return REAL_BROWSER_MODULES(ROOT)
+
+
+@functools.cache
+def database():
+    """The database tests' closure in this checkout, which must be known.
+
+    None means a module could not be parsed or imports a name no test path,
+    library or installed package holds (logged on stderr); every
+    top-level test module would then run the PostgreSQL group (#2981).
+    """
+    found = REAL_DATABASE_MODULES(ROOT)
+    assert found is not None, "database_modules(ROOT) returned None; see stderr"
+    return found
 
 
 @functools.cache
@@ -360,6 +382,13 @@ CONTAINERS = {**NONE, "compose": True, "operational": True}
 # Synthetic application modules: one the browser tests import, one they do not.
 UI = "src/parishkit/stewardship/accounts/page_forms.py"
 WORKER = "src/parishkit/stewardship/batch_worker.py"
+# Top-level test modules a database test or a browser test imports by a bare
+# name (#2981); test_classify's closures hold them.
+SHARED_SOURCE = "tests/test_parishsoft_source.py"
+SHARED_PAGE = "tests/test_page_helpers.py"
+# test_classify's closures; tests/test_ci_affected.py classifies with them too.
+REACHABLE = frozenset({UI, "tests/stewardship/browser_helpers.py", SHARED_PAGE})
+DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
 
 
 @pytest.mark.parametrize(
@@ -458,6 +487,11 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         ),
         # Tools, wrappers and non-stewardship tests: the operational scenarios.
         (["tools/x.sh", "scripts/y/run.py", "tests/test_config.py"], OPERATIONAL),
+        # A top-level test module a database or browser test imports by its
+        # bare name also runs that group (#2981). compose-core's host-side
+        # tests load this one too (runtime_setup_compose.py).
+        ([SHARED_SOURCE], {**CONTAINERS, "postgresql": True}),
+        ([SHARED_PAGE], {**OPERATIONAL, "browser": True}),
         # A CI helper the compose-core job runs.
         (["tools/ci-docker-mirror.sh"], CONTAINERS),
         # Operator SQL is executed by a database test.
@@ -480,8 +514,22 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
 )
 def test_classify(changed, expected):
     """Skip a group only when no changed path needs it."""
-    reachable = frozenset({UI, "tests/stewardship/browser_helpers.py"})
-    assert paths.classify(changed, reachable, inputs()) == expected
+    assert paths.classify(changed, REACHABLE, inputs(), database=DATABASE) == expected
+
+
+def test_unknown_closures_run_their_group_for_top_level_tests():
+    """Without the database or browser closure, a top-level test module runs
+    that group: some test there may import it (#2981)."""
+    plain = ["tests/test_config.py"]
+    assert paths.classify(plain, REACHABLE, inputs(), database=DATABASE) == OPERATIONAL
+    assert paths.classify(plain, REACHABLE, inputs()) == {
+        **OPERATIONAL,
+        "postgresql": True,
+    }
+    assert paths.classify(plain, None, inputs(), database=DATABASE) == {
+        **OPERATIONAL,
+        "browser": True,
+    }
 
 
 def test_unknown_browser_reach_runs_the_engines_for_application_python():
@@ -752,6 +800,347 @@ def test_deleted_application_modules_run_the_browser_engines(tmp_path):
     assert paths.decide("pull_request", tmp_path, git=git) == ALL
 
 
+def write_tree(root, files):
+    """Write ``files`` (path: text) under ``root``."""
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+
+
+def test_pytest_path_is_the_root_and_each_test_base_directory(tmp_path):
+    """pytest's prepend mode puts each test module's first directory without
+    an __init__.py on sys.path; the checkout root comes first (#2981)."""
+    write_tree(
+        tmp_path,
+        {
+            "tests/test_a.py": "",
+            "tests/pkg/__init__.py": "",
+            "tests/pkg/test_b.py": "",
+            "tests/pkg/inner/__init__.py": "",
+            "tests/pkg/inner/conftest.py": "",
+            # A test directory that is no package is a base of its own.
+            "tests/loose/test_c.py": "",
+            # Helpers alone put nothing on the path, nor do node_modules.
+            "tests/helpers_only/helper.py": "",
+            "tests/js/node_modules/pkg/test_d.py": "",
+        },
+    )
+    assert paths.pytest_path(tmp_path) == (
+        tmp_path,
+        tmp_path / "tests",
+        tmp_path / "tests/loose",
+    )
+
+
+def test_the_checkouts_tests_resolve_bare_names_from_tests():
+    """Every test module's base directory is tests/ itself, which is what
+    lets test code import top-level test modules by bare names (#2981)."""
+    assert paths.pytest_path(ROOT) == (ROOT, ROOT / "tests")
+
+
+def test_pytest_configuration_keeps_the_default_import_path():
+    """pytest_path models pytest's defaults; a setting that changes them
+    (pythonpath, an import mode, other test file names, namespace package
+    discovery, a package marker for tests/ itself) needs it changed too
+    (#2981)."""
+    options = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["pytest"]
+    settings = options["ini_options"]
+    changes_path = {"pythonpath", "python_files", "consider_namespace_packages"}
+    assert not changes_path & set(settings)
+    assert "import-mode" not in str(settings.get("addopts", ""))
+    for other in ("pytest.ini", "setup.cfg", "tox.ini", "tests/__init__.py"):
+        assert not (ROOT / other).exists(), other
+
+
+def test_bare_module_files_resolve_bare_and_nested_names(tmp_path):
+    """Bare names load test-tree files, packages load their __init__ too, and
+    names outside the checkout load nothing (#2981)."""
+    write_tree(
+        tmp_path,
+        {
+            "tests/test_source.py": "",
+            "tests/shared_ui/__init__.py": "",
+            "tests/shared_ui/toggletip.py": "",
+            "tests/stewardship/__init__.py": "",
+            "tests/stewardship/factory.py": "",
+        },
+    )
+    entries = paths.pytest_path(tmp_path)
+    tests = tmp_path / "tests"
+
+    def files(name):
+        """The resolved files of one name, as a set."""
+        return set(paths.bare_module_files(name, entries))
+
+    assert files("test_source") == {tests / "test_source.py"}
+    assert files("test_source.family") == {tests / "test_source.py"}
+    assert files("shared_ui.toggletip") == {
+        tests / "shared_ui/__init__.py",
+        tests / "shared_ui/toggletip.py",
+    }
+    # The same file by its tests.… name, from the root entry.
+    assert files("tests.stewardship.factory") == {
+        tests / "stewardship/__init__.py",
+        tests / "stewardship/factory.py",
+    }
+    assert files("json") == files("parishkit.config") == files("missing") == set()
+
+
+@pytest.mark.parametrize(
+    "name,lost",
+    [
+        # Test-tree modules, packages and namespace directories.
+        ("test_source", False),
+        ("test_source.family", False),
+        ("shared_ui.toggletip", False),
+        ("tests.stewardship.factory", False),
+        # A namespace directory no interpreter path holds.
+        ("namespace_2981.helper", False),
+        # The standard library and installed packages.
+        ("json", False),
+        ("os.path", False),
+        ("__future__", False),
+        ("pytest", False),
+        ("yaml", False),
+        # Anything else may be a test module the walk cannot place, such as
+        # a deleted one a test still imports.
+        ("no_such_module_2981", True),
+        ("test_deleted_2981.family", True),
+        # A test module's name is never a library's, even when one by that
+        # name is importable outside the test tree (fake_libraries below).
+        ("test_installed_2981", True),
+        ("installed_2981_test.family", True),
+        ("conftest", True),
+        ("installed_2981", False),
+    ],
+)
+def test_unresolved_names_neither_test_files_nor_installed_modules(
+    tmp_path, monkeypatch, name, lost
+):
+    """Only a name no import path entry, library or package holds is lost,
+    and a name shaped like a test module is never a library's (#2981)."""
+    write_tree(
+        tmp_path,
+        {
+            "tests/test_source.py": "",
+            "tests/shared_ui/__init__.py": "",
+            "tests/shared_ui/toggletip.py": "",
+            "tests/stewardship/factory.py": "",
+            "tests/namespace_2981/helper.py": "",
+            # Importable from the interpreter's path, outside the entries.
+            "fake_libraries/test_installed_2981.py": "",
+            "fake_libraries/installed_2981_test.py": "",
+            "fake_libraries/conftest.py": "",
+            "fake_libraries/installed_2981.py": "",
+        },
+    )
+    monkeypatch.syspath_prepend(tmp_path / "fake_libraries")
+    assert paths.unresolved(name, paths.pytest_path(tmp_path)) is lost
+
+
+def database_tree(root, extra=None):
+    """A checkout whose database tests import top-level test modules by
+    bare names, directly and through a helper (#2981)."""
+    write_tree(
+        root,
+        {
+            "tests/conftest.py": "import pytest\n",
+            "tests/test_base.py": "def page():\n    return 1\n",
+            "tests/test_source.py": "from test_base import page\n",
+            "tests/test_plain.py": "import json\n",
+            "tests/test_browser_only.py": "",
+            "tests/stewardship/__init__.py": "",
+            "tests/stewardship/samples.py": "from test_source import page\n",
+            "tests/stewardship/database/__init__.py": "",
+            "tests/stewardship/database/test_a.py": (
+                "from tests.stewardship.samples import page\n"
+            ),
+            "tests/stewardship/database/test_b.py": "import test_plain_2\n",
+            "tests/test_plain_2.py": "",
+            "tests/stewardship/browser/__init__.py": "",
+            # A browser test's missing import is no database doubt.
+            "tests/stewardship/browser/test_page.py": (
+                "import test_browser_only\nimport no_such_module_2981\n"
+            ),
+            **(extra or {}),
+        },
+    )
+    return root
+
+
+def test_database_closure_follows_bare_imports(tmp_path):
+    """Direct and transitive bare imports of top-level test modules are in
+    the database tests' closure; others stay out (#2981)."""
+    found = paths.database_modules(database_tree(tmp_path))
+    assert {path for path in found if path.count("/") == 1} == {
+        "tests/conftest.py",
+        "tests/test_base.py",
+        "tests/test_source.py",
+        "tests/test_plain_2.py",
+    }
+    assert "tests/stewardship/samples.py" in found
+    assert not [path for path in found if "/browser/" in path]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        # A database test imports what no path, library or package holds.
+        {"tests/stewardship/database/test_c.py": "import test_deleted_2981\n"},
+        # So does a helper they reach.
+        {"tests/stewardship/samples.py": "from test_gone_2981 import page\n"},
+        # A module in the closure does not parse.
+        {"tests/test_base.py": "def broken(:\n"},
+    ],
+)
+def test_database_closure_doubts_run_the_group(tmp_path, extra, capsys):
+    """An import the walk cannot place or a file it cannot parse leaves the
+    closure unknown, which runs the PostgreSQL group (#2981)."""
+    root = database_tree(tmp_path, extra)
+    assert paths.database_modules(root) is None
+    plain = paths.decide_paths(["tests/test_plain.py"], root)
+    assert plain["postgresql"] is True
+    if "2981" in next(iter(extra.values())):
+        assert "_2981" in capsys.readouterr().err
+
+
+def test_no_database_roots_leave_the_closure_unknown(tmp_path):
+    """A tree without database tests or conftests has no closure to trust."""
+    write_tree(tmp_path, {"tests/test_plain.py": ""})
+    assert paths.database_modules(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "path,postgresql,browser",
+    [
+        ("tests/test_source.py", True, False),
+        ("tests/test_base.py", True, False),
+        ("tests/test_plain_2.py", True, False),
+        ("tests/test_browser_only.py", False, True),
+        ("tests/test_plain.py", False, False),
+        # A deleted module's importers cannot be traced in either closure
+        # (an import inside a function may leave no unresolved name), so
+        # it runs both groups.
+        ("tests/test_gone.py", True, True),
+    ],
+)
+def test_top_level_test_modules_run_the_groups_that_load_them(
+    tmp_path, path, postgresql, browser
+):
+    """The group decision consults both closures for tests/test_*.py (#2981)."""
+    decision = paths.decide_paths([path], database_tree(tmp_path))
+    assert decision["operational"] is True
+    assert decision["postgresql"] is postgresql
+    assert decision["browser"] is browser
+
+
+@pytest.mark.parametrize(
+    "importer",
+    [
+        # Inside a function: tests.… resolves at its top-level name, so
+        # unresolved() sees nothing missing.
+        "def load():\n    from tests.test_gone import page\n",
+        "def load():\n    import tests.test_gone\n",
+        # The bare form, which unresolved() also catches.
+        "def load():\n    import test_gone\n",
+        # No importer left at all: still never proven unused.
+        "",
+    ],
+)
+def test_a_deleted_top_level_test_module_runs_the_shards(tmp_path, importer):
+    """A deleted top-level test module counts as loaded by the database
+    tests: the checkout cannot show which of them still imports it (#2981)."""
+    root = database_tree(tmp_path, {"tests/stewardship/database/test_c.py": importer})
+    decision = paths.decide_paths(["tests/test_gone.py"], root)
+    assert decision["postgresql"] is True
+    assert decision["operational"] is True
+
+
+@pytest.mark.parametrize(
+    "loader",
+    [
+        'import importlib\nimportlib.import_module("test_dynamic")\n',
+        '__import__("test_dynamic")\n',
+        'import pytest\npytest.importorskip("test_dynamic")\n',
+        'pytest_plugins = ["test_dynamic"]\n',
+        (
+            "from importlib.util import spec_from_file_location\n"
+            'spec_from_file_location("x", "tests/test_dynamic.py")\n'
+        ),
+    ],
+)
+def test_top_level_modules_named_in_the_database_closure_count(tmp_path, loader):
+    """Loads no import statement shows are caught by a backstop: a top-level
+    test module a closure file names in a quoted module name, or in a quoted
+    path beside a path loader, counts as loaded, and what it imports or
+    names is followed in turn (#2981)."""
+    root = database_tree(
+        tmp_path,
+        {
+            "tests/stewardship/database/test_c.py": loader,
+            "tests/test_dynamic.py": (
+                "from helper_2981 import page\n"
+                "NEXT = 'test_round_two'\n"
+                # None of these loads test_partial: a longer name, a path
+                # with no path loader in this file (as tests/conftest.py
+                # lists modules), and a comment.
+                "HELPER = 'test_partial_helper'\n"
+                "FILES = ['tests/test_partial.py', 'test_partial.py']\n"
+                "# test_partial\n"
+            ),
+            # Reached only by following test_dynamic's imports.
+            "tests/helper_2981.py": "from test_followed import page\n",
+            "tests/test_followed.py": "page = 1\n",
+            "tests/test_round_two.py": "",
+            "tests/test_partial.py": "",
+        },
+    )
+    found = paths.database_modules(root)
+    assert {
+        "tests/test_dynamic.py",
+        "tests/helper_2981.py",
+        "tests/test_followed.py",
+        "tests/test_round_two.py",
+    } <= found
+    assert "tests/test_partial.py" not in found
+    assert paths.decide_paths(["tests/test_dynamic.py"], root)["postgresql"] is True
+    plain = paths.decide_paths(["tests/test_partial.py"], root)
+    assert plain["postgresql"] is False
+
+
+def test_the_group_decision_parses_the_database_closure_once(tmp_path, monkeypatch):
+    """The shared UI check and the top-level test modules share one
+    computation of the database tests' closure (#2975, #2981)."""
+    root = database_tree(tmp_path)
+    calls = []
+
+    def database_modules(root):
+        calls.append(root)
+        return frozenset()
+
+    monkeypatch.setattr(paths, "database_modules", database_modules)
+    changed = ["tests/shared_ui/toggletip.py", "tests/test_plain.py"]
+    decision = paths.decide_paths(changed, root)
+    assert calls == [root]
+    assert decision["postgresql"] is False
+
+
+def test_real_database_tests_load_test_parishsoft_source(monkeypatch):
+    """The concrete miss of #2981: database tests and the source sample
+    builders import tests/test_parishsoft_source.py by its bare name, so a
+    change to it, or to the module it imports, runs the PostgreSQL group,
+    while a top-level test module nothing imports still does not."""
+    monkeypatch.setattr(paths, "browser_modules", lambda root: reachable())
+    found = database()
+    monkeypatch.setattr(paths, "database_modules", lambda root: found)
+    assert {"tests/test_parishsoft_source.py", "tests/test_parishsoft.py"} <= found
+    for changed in ("tests/test_parishsoft_source.py", "tests/test_parishsoft.py"):
+        assert paths.decide_paths([changed], ROOT)["postgresql"] is True, changed
+    assert paths.decide_paths(["tests/test_config.py"], ROOT) == OPERATIONAL
+    # compose-core's host-side tests load it too (runtime_setup_compose.py).
+    assert "tests/test_parishsoft_source.py" in inputs()
+
+
 # Every tracked top-level entry, pinned so that a new one is a conscious
 # decision. Anything not matched by an explicit rule already runs everything;
 # this keeps that default from being silently narrowed later.
@@ -868,15 +1257,18 @@ def test_database_and_browser_test_checkout_inputs_are_pinned():
             assert paths.classify([input_path], reachable())[group] is True
 
 
-def fake_git(parents, diff, base=None):
-    """Stub git: answer the parent, merge-base and diff queries, recording each."""
+def fake_git(parents, diff, base=None, show=None):
+    """Stub git: answer the parent, merge-base, diff and show queries,
+    recording each. ``show`` is a file's text, split into lines unless the
+    caller asks for ``lines=False`` as run_git would."""
     calls = []
-    answers = {"rev-list": parents, "merge-base": base, "diff": diff}
+    answers = {"rev-list": parents, "merge-base": base, "diff": diff, "show": show}
 
-    def run(root, *args):
+    def run(root, *args, lines=True):
         """Return the canned answer for one git query."""
         calls.append(args)
-        return answers[args[0]]
+        answer = answers[args[0]]
+        return answer.splitlines() if lines and isinstance(answer, str) else answer
 
     run.calls = calls
     return run
@@ -1020,6 +1412,18 @@ def test_real_git_merge_commit_diff(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_git_show_text_is_returned_unaltered(tmp_path):
+    """base_workflow compares a file's text, so lines=False keeps git's
+    output whole: the final newline and characters that splitlines() treats
+    as line breaks (#2975)."""
+    git(tmp_path, "init", "-q")
+    text = "a: 1\nb: 'x\x0cy'\n"
+    commit(tmp_path, "f.yml", text)
+    assert paths.run_git(tmp_path, "show", "HEAD:f.yml", lines=False) == text
+    assert paths.run_git(tmp_path, "show", "HEAD:f.yml") == text.splitlines()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 def test_real_git_affected_dispatch(tmp_path):
     """A branch diffs from its merge base; a commit on main runs everything.
 
@@ -1057,3 +1461,348 @@ def test_main_writes_step_outputs(tmp_path, monkeypatch, capsys):
     assert paths.main(["--event", "pull_request", "--jobs", ""]) == 0
     with pytest.raises(SystemExit):
         paths.main(["--event", "workflow_dispatch", "--jobs", "some"])
+
+
+# A small workflow shaped like ci.yml (#2975): validate, two Sync jobs and
+# the Sync aggregate, and a database shard job that shares an anchored step
+# with a Sync job.
+WORKFLOW_BASE = """\
+name: CI
+on:
+  pull_request:
+env:
+  PYTHON: "3.12"
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: python tools/ci/affected.py
+  sync-tests:
+    needs: validate
+    steps:
+      - &install
+        run: pip install -r requirements.txt
+      - run: pytest tests/sync
+  sync-image:
+    needs: validate
+    steps:
+      - run: docker build deploy/sync
+  sync:
+    needs: [validate, sync-tests, sync-image]
+    steps:
+      - run: echo gate
+  stewardship-postgresql-shard:
+    needs: validate
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2]
+    env:
+      KEEP: yes
+    steps:
+      - *install
+      - run: pytest tests/stewardship/database
+"""
+
+
+def edited(old, new):
+    """WORKFLOW_BASE with one unique piece of text replaced."""
+    assert WORKFLOW_BASE.count(old) == 1, old
+    return WORKFLOW_BASE.replace(old, new)
+
+
+@pytest.mark.parametrize(
+    "new,sync_only",
+    [
+        # Nothing parsed changed (a comment): nothing a shard runs changed.
+        (WORKFLOW_BASE + "# a comment\n", True),
+        # Sync's jobs and its aggregate, edited, added or removed.
+        (edited("pytest tests/sync", "pytest -x tests/sync"), True),
+        (edited("docker build deploy/sync", "docker build --pull deploy/sync"), True),
+        (edited("echo gate", "echo all sync jobs passed"), True),
+        (
+            WORKFLOW_BASE.replace(
+                "  sync:\n", "  sync-podman:\n    needs: validate\n  sync:\n"
+            ),
+            True,
+        ),
+        (
+            edited(
+                "  sync-image:\n    needs: validate\n    steps:\n"
+                "      - run: docker build deploy/sync\n",
+                "",
+            ).replace("sync-tests, sync-image]", "sync-tests]"),
+            True,
+        ),
+        # Anything else: a shared step, the top level or another job.
+        (
+            edited("python tools/ci/affected.py", "python tools/ci/affected.py -v"),
+            False,
+        ),
+        (edited("pytest tests/stewardship/database", "pytest -x tests/x"), False),
+        (edited('PYTHON: "3.12"', 'PYTHON: "3.13"'), False),
+        # Text PyYAML's YAML 1.1 types would make equal in Python, and a
+        # quoting change that keeps the text but changes the type.
+        (edited("job: [1, 2]", "job: [true, 2]"), False),
+        (edited("job: [1, 2]", "job: [1.0, 2]"), False),
+        (edited("KEEP: yes", "KEEP: on"), False),
+        (edited("fail-fast: false", "fail-fast: 0"), False),
+        (edited("timeout-minutes: 40", "timeout-minutes: 40.0"), False),
+        (edited('PYTHON: "3.12"', "PYTHON: 3.12"), False),
+        (edited("  pull_request:\n", "  pull_request:\n  push:\n"), False),
+        (edited("contents: read", "contents: write"), False),
+        (edited("group: ci-", "group: other-"), False),
+        (edited("name: CI\n", "name: CI\nrun-name: x\n"), False),
+        # The anchored step a Sync job defines also feeds the shard job.
+        (edited("run: pip install -r", "run: pip install -U -r"), False),
+        # A new job outside Sync's names, even one that starts with "sync".
+        (WORKFLOW_BASE + "  syncer:\n    needs: validate\n", False),
+        (WORKFLOW_BASE + "  stewardship-new:\n    needs: validate\n", False),
+        # A Sync job renamed out of Sync's names.
+        (edited("  sync-image:\n", "  image:\n"), False),
+        # Unparsable, or not a workflow.
+        ("jobs: [unclosed\n", False),
+        ("- a list\n", False),
+        ("name: CI\n", False),
+        ("jobs: [a, b]\n", False),
+        (
+            WORKFLOW_BASE.split("  stewardship-postgresql-shard:\n")[0]
+            + "  stewardship-postgresql-shard: not a job\n",
+            False,
+        ),
+    ],
+)
+def test_sync_only_workflow_changes_are_exact(new, sync_only):
+    """Only a change confined to Sync's jobs counts as Sync-only (#2975)."""
+    assert paths.sync_only_workflow(WORKFLOW_BASE, new) is sync_only
+    # The comparison is symmetric: undoing the change is judged the same.
+    assert paths.sync_only_workflow(new, WORKFLOW_BASE) is sync_only
+
+
+def test_a_job_that_needs_a_sync_job_keeps_every_group():
+    """A non-Sync job that needs a Sync job could read its outputs, so no
+    Sync job change counts as Sync-only while one does."""
+    needing = edited(
+        "  stewardship-postgresql-shard:\n    needs: validate\n",
+        "  stewardship-postgresql-shard:\n    needs: [validate, sync-tests]\n",
+    )
+    changed = needing.replace("pytest tests/sync", "pytest -x tests/sync")
+    assert paths.sync_only_workflow(needing, needing) is False
+    assert paths.sync_only_workflow(needing, changed) is False
+    single = needing.replace("needs: [validate, sync-tests]", "needs: sync-tests")
+    assert paths.sync_only_workflow(single, single) is False
+
+
+def test_both_sides_unparsable_is_never_sync_only():
+    """Two unreadable documents are not "equal apart from Sync"."""
+    assert paths.sync_only_workflow("- a\n", "- a\n") is False
+    assert paths.sync_only_workflow("jobs: [x\n", "jobs: [x\n") is False
+
+
+def test_the_real_workflow_separates_syncs_jobs():
+    """ci.yml's own shape passes the checks: no other job needs a Sync job,
+    and renaming one Sync job is a Sync-only change. A failure here means a
+    Sync-only ci.yml change runs the shards again; decide whether that is
+    intended (#2975)."""
+    current = (ROOT / paths.WORKFLOW).read_text()
+    jobs = yaml.safe_load(current)["jobs"]
+    assert {"sync", "sync-tests", "stewardship-postgresql-shard"} <= set(jobs)
+    assert paths.sync_only_workflow(current, current) is True
+    renamed = current.replace("\n  sync-podman:\n", "\n  sync-podman-old:\n")
+    assert renamed != current
+    assert paths.sync_only_workflow(renamed, current) is True
+
+
+def real_workflow(old, new):
+    """ci.yml's text with one unique piece of text replaced (a fake base)."""
+    current = (ROOT / paths.WORKFLOW).read_text()
+    assert current.count(old) == 1, old
+    return current.replace(old, new)
+
+
+def test_a_pull_requests_sync_only_ci_yml_change_skips_the_shards():
+    """The base is the test merge commit's first parent, as for the diff,
+    so only the pull request's own ci.yml edit is compared (#2975)."""
+    workflow = paths.WORKFLOW.as_posix()
+    base = real_workflow("\n  sync-podman:\n", "\n  sync-podman-old:\n")
+    git = fake_git(["merge parent head"], [workflow], show=base)
+    assert paths.decide("pull_request", ROOT, git=git) == {**ALL, "postgresql": False}
+    assert git.calls[-1] == ("show", f"parent:{workflow}")
+    # The same with documentation beside it; anything else still adds its own.
+    git = fake_git(["m parent h"], [workflow, "docs/a.md"], show=base)
+    assert paths.decide("pull_request", ROOT, git=git) == {**ALL, "postgresql": False}
+    git = fake_git(
+        ["m parent h"], [workflow, "tests/stewardship/database/a.py"], show=base
+    )
+    assert paths.decide("pull_request", ROOT, git=git) == ALL
+
+
+@pytest.mark.parametrize(
+    "show",
+    [
+        # validate is not Sync's: every group.
+        real_workflow("\n  validate:\n", "\n  validate-old:\n"),
+        # The file is new (git show fails), or its base is not a workflow.
+        None,
+        "- not\n- a workflow\n",
+    ],
+)
+def test_any_other_ci_yml_change_runs_every_group(show):
+    """Only a parsed, Sync-only difference may skip the shards."""
+    git = fake_git(["m parent h"], [paths.WORKFLOW.as_posix()], show=show)
+    assert paths.decide("pull_request", ROOT, git=git) == ALL
+
+
+def test_base_workflow_reads_the_diffs_base():
+    """A dispatch reads its main merge base; git is asked only for ci.yml."""
+    workflow = paths.WORKFLOW.as_posix()
+    git = fake_git(None, None, ["abc123"], "name: CI\n")
+    assert paths.base_workflow(
+        "workflow_dispatch", ROOT, "affected", [workflow], git
+    ) == ("name: CI\n")
+    assert git.calls == [
+        ("merge-base", "origin/main", "HEAD"),
+        ("show", f"abc123:{workflow}"),
+    ]
+    git = fake_git(["m b h"], None, ["abc123"], "name: CI\n")
+    assert paths.base_workflow("pull_request", ROOT, "", ["docs/a.md"], git) is None
+    assert paths.base_workflow("push", ROOT, "", [workflow], git) is None
+    assert (
+        paths.base_workflow("workflow_dispatch", ROOT, "all", [workflow], git) is None
+    )
+    assert git.calls == []
+    for base in (None, [], ["a", "b"]):
+        git = fake_git(None, None, base, "name: CI\n")
+        assert (
+            paths.base_workflow("workflow_dispatch", ROOT, "affected", [workflow], git)
+            is None
+        )
+    git = fake_git(["single"], None, None, "name: CI\n")
+    assert paths.base_workflow("pull_request", ROOT, "", [workflow], git) is None
+
+
+def test_classify_drops_only_the_shards_for_database_free_paths():
+    """database_free removes the PostgreSQL group for its own paths only."""
+    helper = "tests/shared_ui/toggletip.py"
+    workflow = paths.WORKFLOW.as_posix()
+    free = frozenset({helper, workflow})
+    assert paths.classify([helper], None, None, spared=free) == {
+        **ALL,
+        "postgresql": False,
+    }
+    assert paths.classify([workflow], None, None, spared=free) == {
+        **ALL,
+        "postgresql": False,
+    }
+    assert (
+        paths.classify([helper, "docs/a.md"], None, None, spared=free)["postgresql"]
+        is False
+    )
+    assert paths.classify([helper, "src/x.sql"], None, None, spared=free) == ALL
+    assert paths.classify([helper], None, None) == ALL
+
+
+# A synthetic test tree: a database test, the conftests above it, a helper
+# the database test imports, and a non-database test that imports the shared
+# UI helpers (which must not count).
+DATABASE_TREE = {
+    "tests/conftest.py": "",
+    "tests/stewardship/__init__.py": "",
+    "tests/stewardship/conftest.py": "",
+    "tests/stewardship/database/__init__.py": "",
+    "tests/stewardship/database/test_a_postgresql.py": "from ..helper import thing\n",
+    "tests/stewardship/helper.py": "import json\n",
+    "tests/stewardship/test_page.py": "from shared_ui.toggletip import check\n",
+    "tests/helpers.py": "",
+    "tests/shared_ui/__init__.py": "",
+    "tests/shared_ui/toggletip.py": "def check():\n    pass\n",
+}
+
+
+@pytest.mark.parametrize(
+    "changes,reaches",
+    [
+        ({}, False),
+        # The helper the database test imports reaches shared_ui, by a bare
+        # name pytest resolves from tests/, by tests.…, or by a path string.
+        ({"tests/stewardship/helper.py": "from shared_ui import toggletip\n"}, True),
+        ({"tests/stewardship/helper.py": "import tests.shared_ui.toggletip\n"}, True),
+        ({"tests/stewardship/helper.py": "PAGE = 'tests/shared_ui/x.html'\n"}, True),
+        # Through a chain: a bare top-level helper, a tests.… module.
+        (
+            {
+                "tests/stewardship/helper.py": "import helpers\n",
+                "tests/helpers.py": "from shared_ui.toggletip import check\n",
+            },
+            True,
+        ),
+        (
+            {
+                "tests/stewardship/helper.py": "from tests.stewardship import more\n",
+                "tests/stewardship/more.py": "import shared_ui\n",
+            },
+            True,
+        ),
+        (
+            {
+                "tests/stewardship/helper.py": "from stewardship import more\n",
+                "tests/stewardship/more.py": "import shared_ui\n",
+            },
+            True,
+        ),
+        # A conftest pytest loads for the database tests.
+        ({"tests/stewardship/conftest.py": "import shared_ui\n"}, True),
+        ({"tests/stewardship/database/conftest.py": "import shared_ui\n"}, True),
+        # A module in a package nested under the database tree.
+        (
+            {
+                "tests/stewardship/database/sub/__init__.py": "",
+                "tests/stewardship/database/sub/x.py": "import shared_ui\n",
+            },
+            True,
+        ),
+        # A database test that cannot be parsed is a doubt.
+        ({"tests/stewardship/database/test_b_postgresql.py": "def broken(:\n"}, True),
+        # A module outside the closure may import shared_ui freely.
+        ({"tests/stewardship/unused.py": "import shared_ui\n"}, False),
+    ],
+)
+def test_database_reach_of_shared_ui(tmp_path, changes, reaches):
+    """The database tests' closure decides whether shared_ui runs the shards."""
+    write_tree(tmp_path, {**DATABASE_TREE, **changes})
+    assert paths.database_reaches_shared_ui(tmp_path) is reaches
+    helper = "tests/shared_ui/toggletip.py"
+    assert (helper in paths.database_free([helper], tmp_path)) is not reaches
+
+
+def test_no_database_tests_count_as_reaching_shared_ui(tmp_path):
+    """A tree with no database test roots cannot prove anything."""
+    assert paths.database_reaches_shared_ui(tmp_path) is True
+
+
+def test_shared_ui_reach_uses_the_callers_closure(tmp_path):
+    """A caller's cached closure is read, not recomputed, and an unknown
+    closure or an unreadable file in it counts as reaching (#2975)."""
+    write_tree(tmp_path, {**DATABASE_TREE, "tests/named.py": "import shared_ui\n"})
+    reach = paths.database_reaches_shared_ui
+    assert reach(tmp_path) is False
+    assert reach(tmp_path, lambda: frozenset({"tests/named.py"})) is True
+    assert reach(tmp_path, lambda: frozenset({"tests/helpers.py"})) is False
+    assert reach(tmp_path, lambda: None) is True
+    assert reach(tmp_path, lambda: frozenset({"tests/missing.py"})) is True
+
+
+def test_shared_ui_changes_skip_the_shards_in_this_checkout():
+    """No database test reaches tests/shared_ui today, so its helpers and
+    pages skip only the PostgreSQL group. A failure here means a database
+    test now imports or names shared_ui, which correctly runs the shards
+    again for every shared_ui change; update this pin if that is intended
+    (#2975)."""
+    helper = "tests/shared_ui/toggletip.py"
+    page = "tests/shared_ui/toggletip.html"
+    assert paths.database_free([helper, page, "docs/a.md"], ROOT) == {helper, page}

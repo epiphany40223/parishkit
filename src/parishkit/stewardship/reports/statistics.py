@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
 
-from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.campaigns.domain import Money, Percentage
 from parishkit.stewardship.responses.financial_inputs import (
     FinancialDefinition,
     GivingObservation,
@@ -24,6 +24,7 @@ from parishkit.stewardship.source.families import FamilySuppressions, family_rec
 from parishkit.stewardship.web.presentation import out_of
 
 from .money import MoneyAmount, source_cents
+from .unattributed_giving import COLLECTION, UnattributedTotal, summarize
 
 
 class StatisticsUnavailable(ValueError):
@@ -102,6 +103,14 @@ class CampaignStatistics:
     # Family's status (#728). It is the only comparison figure, captured as
     # one aggregate: no Family's own comparison pledges leave the database.
     comparison_pledge_all: MoneyAmount = MoneyAmount(None)
+    # The line beside it (#2922): the pledges in the same funds and period
+    # that no current Family holds (anonymous, or naming a Family or Member
+    # the snapshot's data does not list), totalled by
+    # ``unattributed_giving.summarize`` with its breakdown. None
+    # (unavailable, never zero) whenever ``comparison_pledge_all`` is, and
+    # for a snapshot that does not hold every such record (one promoted
+    # before migration 0223 holds none).
+    comparison_unattributed: UnattributedTotal | None = None
     # The historical cohort's figures (every Family ever eligible in the
     # campaign, #2324), from the same capture as ``active``; None without
     # a source, as ``active`` is.
@@ -116,6 +125,44 @@ class CampaignStatistics:
         if scope not in ("current", "historical"):
             raise ValueError("Unknown population scope.")
         return self.active if scope == "current" else self.cohort
+
+
+def _comparison_unattributed(source, financial, comparison_all):
+    """The comparison pledges no current Family holds, or None (#2922).
+
+    The capture detaches every such pledge in the comparison funds (no
+    Family key or DUID is in them) with the snapshot's own count of its
+    ``unattributed`` records. The total counts only when the figure beside
+    it does and the snapshot holds every record its counts promise: a
+    snapshot promoted before migration 0223 has no such count, and a
+    capture made before #2922 carries no records, so both stay
+    unavailable, never zero. ``summarize`` applies the comparison period's
+    dates and funds again. A malformed record, or a total or breakdown
+    amount beyond ``Money``'s bound (which the page and export could not
+    format), makes the line (only) unavailable.
+    """
+    count = source.get("unattributed_count")
+    expected = source["counts"].get(COLLECTION)
+    payloads = source.get("comparison_unattributed")
+    if (
+        not comparison_all.available
+        or type(count) is not int
+        or type(expected) is not int
+        or count != expected
+        or type(payloads) is not list
+    ):
+        return None
+    try:
+        total = summarize(payloads, financial.comparison).pledge.overall
+        # Money refuses (ValueError) an amount beyond its bound. The tile
+        # formats the total and both details, and signed parts can each
+        # exceed the bound while the total does not, so all three count.
+        for amount in (total.total, total.anonymous, total.unlisted):
+            Money(amount.cents)
+        return total
+    except (ValueError, OverflowError):
+        # Only this line goes unavailable: the other figures stay.
+        return None
 
 
 def _calculate(document):
@@ -221,6 +268,7 @@ def _calculate(document):
         if giving is not None and complete and everyone is not None
         else None
     )
+    unattributed = _comparison_unattributed(source, financial, comparison_all)
 
     def population(identities):
         """Sum exact annual answers, never installment displays or Test versions."""
@@ -248,6 +296,7 @@ def _calculate(document):
         active=population(active),
         giving=giving,
         comparison_pledge_all=comparison_all,
+        comparison_unattributed=unattributed,
         cohort=population(cohort),
         duids={"current": frozenset(active), "historical": frozenset(cohort)},
     )

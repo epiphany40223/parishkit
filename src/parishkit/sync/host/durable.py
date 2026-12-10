@@ -18,7 +18,11 @@ through here (R-DUR-2). What it provides:
   name (TOKEN exactly 16 lowercase hexadecimal characters, refused in any
   other form, so the leftovers can be found by exact name): nothing reads
   it, and the installer, holding the deployment lock exclusively, removes
-  such leftovers (R-DUR-26).
+  such leftovers (R-DUR-26). ``write_by`` is the same write with the
+  content another program puts in the temporary file (curl's ``-o``,
+  which writes into a file already there in place): the file is then
+  checked to be the one made, with its owner and mode, and the caller's
+  check reads it (``chunks_of``, bounded) before the flush and rename.
 - **A new directory**, made with its mode set explicitly (so a setgid bit
   inherited from its parent is cleared), then flushed with its parent.
 - **Named flushes** (R-DUR-20): only the named paths, never ``syncfs`` or
@@ -71,18 +75,24 @@ through here (R-DUR-2). What it provides:
   chose there (``fs_create_at``); ``copy_open`` copies at most a given
   number of bytes into it from another descriptor, within a limit; and
   ``pread`` reads it back from the start (``fs_pread``).
+- **A tree removed** (R-PROC-11): ``remove_tree_at`` removes whatever
+  is at a name in a directory open at a descriptor, a directory with
+  all it holds, through descriptors, no link followed, bounded in names
+  and depth, and never onto another filesystem (``NotRemoved``).
 - **Interrupts**: a bounded copy or comparison calls ``stop``, when
   given, between its chunks, so a signal ends it promptly and its
-  cleanup runs as after any failure (R-PROC-2).
+  cleanup runs as after any failure (R-PROC-2); so does a tree's
+  removal between its names.
 """
 
 import contextlib
 import errno
 import re
 import stat
+from pathlib import PurePosixPath
 
 from . import paths as layout
-from .output import reason
+from .output import reason, shown
 
 # How many temporary names an atomic write tries before giving up: each is
 # fresh randomness, so a clash means something else is making them.
@@ -104,6 +114,14 @@ NOT_ITS_OWN = errno.EPERM
 
 # The size of each read of a bounded copy or comparison.
 CHUNK = 1 << 20
+
+# The most names, and levels of names (the top's the first), that
+# ``remove_tree_at`` removes: far more than any directory of the tools'
+# own holds (the installer's working directory, cosign's cache in 7.2e).
+# They cap the work one removal does, checked as it goes: a tree past
+# either is left partly removed, never walked to its end.
+TREE_NAMES = 10_000
+TREE_DEPTH = 16
 
 # A lock file's note is always this many bytes, padded with spaces, so a
 # note written over a longer one leaves nothing of it.
@@ -408,6 +426,18 @@ class Mislinked(Exception):
         self.removed = removed
 
 
+class NotAsMade(Exception):
+    """The temporary file ``write_by`` made for ``path`` was not, once
+    another program had filled it, the file made (``temp``): ``why``
+    says how (another file at its name, another name, owner or mode)."""
+
+    def __init__(self, path, temp, why):
+        super().__init__(f"{temp}, made for the new content of {path}, {why}")
+        self.path = path
+        self.temp = temp
+        self.why = why
+
+
 class TimedOut(Exception):
     """A bounded copy or comparison passed its limit."""
 
@@ -419,6 +449,36 @@ class TimedOut(Exception):
         self.what = what
         self.limit = limit
         self.elapsed = elapsed
+
+
+class TooLarge(Exception):
+    """A bounded read (``chunks_of``) found more than ``size`` bytes: a
+    condition of the host's file, not a fault of the caller's."""
+
+    def __init__(self, what, size):
+        super().__init__(f"{what} found more than {size} bytes")
+        self.what = what
+        self.size = size
+
+
+class NotRemoved(Exception):
+    """A tree ``remove_tree_at`` stopped removing, before any more of it
+    was removed: ``way``, the names from the directory it was given to
+    where it stopped, as listed from the disk, ``path`` those names
+    joined, raw, and ``why`` (past a bound, or on another filesystem).
+    Its text shows ``path`` bounded and escaped (``output.shown``), as
+    the names may hold anything."""
+
+    def __init__(self, way, why):
+        self.way = tuple(way)
+        self.path = str(PurePosixPath(*self.way))
+        self.why = why
+        super().__init__(f"{shown(self.path)} {why}")
+
+
+class Replaced(NotRemoved):
+    """A directory ``remove_tree_at`` would have entered or removed was
+    not, by device and inode, the one it looked at (or expected)."""
 
 
 class Log:
@@ -483,6 +543,98 @@ class Durable:
             self._discard(temp)
             raise
         self.flush(f"the new content of {path}", [path.parent])
+
+    def write_by(self, path, fill, check, mode=PRIVATE, uid=ROOT, gid=ROOT):
+        """Replace ``path``'s content atomically, as ``write`` does, with
+        content another program writes (R-DUR-1).
+
+        The temporary file is made as ``write`` makes it (exclusively,
+        no link followed, its owner and ``mode`` set before any content),
+        and ``fill(temp)`` has the other program write into it: curl's
+        ``-o`` truncates a file already there and writes it in place,
+        keeping its inode, owner and mode, so nothing has to be re-owned
+        or re-moded afterwards. It is then opened for reading, no link
+        followed, and must still be that file (device and inode), with
+        one name and the owner and mode it was made with, or
+        ``NotAsMade`` is raised: a program that made a file of its own
+        at the name never has it renamed into place. ``check(reader)``
+        reads it (``chunks_of``) and raises to refuse it; it runs before
+        the flush, so a refused file is never flushed. Then, as
+        ``write``: the content flushed through the descriptor this made
+        (a flush is of the file, whoever wrote it), the rename, and the
+        directory flushed.
+
+        Whatever is raised before the rename (by ``fill``, ``check``, an
+        interrupt or a failed flush) closes both descriptors, removes the
+        temporary file and is raised again. A power cut leaves the name
+        whole, old or new, and at worst the temporary file, a leftover
+        the sweep removes (R-DUR-26).
+        """
+        barrier = f"the new content of {path}"
+        temp, fd = self._beside(path, mode, uid, gid)
+        try:
+            try:
+                made = self.fs.fs_fstat(fd)
+                fill(temp)
+                self._as_made(path, temp, made, (mode, uid, gid), check)
+            except BaseException:
+                self._close_quietly(fd)
+                raise
+            # Nothing more to write: flushed through ``fd``, then closed.
+            self._fill(fd, (), temp, barrier)
+            self.fs.fs_rename(temp, path)
+        except BaseException:
+            self._discard(temp)
+            raise
+        self.flush(barrier, [path.parent])
+
+    def _as_made(self, path, temp, made, meta, check):
+        """Open ``temp`` for reading, no link followed; raise
+        ``NotAsMade`` unless it is the file ``made`` describes (device
+        and inode), with one name and ``meta`` (its mode, owner and
+        group); then give it to ``check``. The reader is always closed."""
+        reader = self.fs.fs_open_read(temp)
+        try:
+            found = self.fs.fs_fstat(reader)
+            mode, uid, gid = meta
+            if (found.st_dev, found.st_ino) != (made.st_dev, made.st_ino):
+                why = "is not the file made for it (another program replaced it)"
+            elif found.st_nlink != 1:
+                why = "has another name too"
+            elif (found.st_uid, found.st_gid) != (uid, gid):
+                why = f"is owned by {found.st_uid}:{found.st_gid}, not {uid}:{gid}"
+            elif found.st_mode & 0o7777 != mode:
+                why = f"has mode {found.st_mode & 0o7777:04o}, not {mode:04o}"
+            else:
+                check(reader)
+                return
+            raise NotAsMade(path, temp, why)
+        finally:
+            self._close_quietly(reader)
+
+    def chunks_of(self, fd, size, limit, what, chunk=CHUNK):
+        """Yield the file open at ``fd`` in chunks, from its position to
+        its end, within ``limit`` seconds and at most ``size`` bytes: a
+        caller's check of what ``write_by`` made (its hash, say).
+
+        As a bounded copy reads (R-DUR-20): ``chunk`` bytes at a time,
+        the clock checked against ``limit`` after every read
+        (``TimedOut``) and ``stop`` called between them. No read asks for
+        more than one byte past ``size``, and one that brings it past
+        raises ``TooLarge``, so a file too large, or still growing, is
+        never read whole. A negative ``size`` is the caller's fault
+        (``ValueError``, before any read), never a bound that reads
+        nothing.
+        """
+        if size < 0:
+            raise ValueError(f"{what}: a bound of {size} bytes is no bound")
+        start = self._clock()
+        held = 0
+        while data := self._read(fd, min(chunk, size + 1 - held), start, limit, what):
+            held += len(data)
+            if held > size:
+                raise TooLarge(what, size)
+            yield data
 
     def make_dir(self, path, mode=0o700, uid=ROOT, gid=ROOT):
         """Make a directory and flush it and its parent."""
@@ -620,8 +772,9 @@ class Durable:
         )
 
     def _close_quietly(self, fd):
-        """Close a descriptor whose close can lose nothing (a directory's);
-        a failure is not raised, so it never hides the error in hand."""
+        """Close a descriptor whose close can lose nothing (a directory's,
+        a reader's, or a file's about to be discarded); a failure is not
+        raised, so it never hides the error in hand."""
         with contextlib.suppress(OSError):
             self.fs.fs_close(fd)
 
@@ -978,6 +1131,107 @@ class Durable:
     def remove_dir_at(self, at, name):
         """Remove the empty directory ``name`` from the one open at ``at``."""
         self.fs.fs_rmdir_at(at, _component(name))
+
+    def remove_tree_at(
+        self, at, name, names=TREE_NAMES, depth=TREE_DEPTH, expected=None
+    ):
+        """Remove whatever is at ``name`` in the directory open at ``at``:
+        a directory with everything in it, each directory emptied before
+        it is removed, anything else (a link, a FIFO) by its name alone.
+        Return how many names were removed: 0 if nothing was there.
+
+        Through descriptors only, and no link is ever followed: each name
+        is looked at as itself (``fs_stat_at``), a directory opened with
+        none followed and listed through its descriptor, so a link
+        anywhere is removed, never what it reaches. Each directory is
+        bound to its identity (device and inode) as first looked at: the
+        descriptor opened must be that directory, and the name must still
+        be it just before its ``rmdir``, or ``Replaced`` is raised before
+        anything more is touched, so a directory swapped or mounted in at
+        a name meanwhile is never entered or removed. ``expected``, when
+        given, is the identity the top must have (cleanup's own working
+        directory): anything else there is ``Replaced`` too, untouched.
+        A directory on another filesystem than ``at``'s (a mount) raises
+        ``NotRemoved`` before anything in it is touched, as ``rm
+        --one-file-system`` would leave it. So does a tree past its
+        bounds, checked as the walk goes: more than ``names`` names in
+        all, counted as each directory is listed and before any of its
+        names is removed, or more than ``depth`` levels of them, the
+        top's the first; what was removed before stays removed. ``stop``
+        (the store's: the supervisor's check, which never raises during
+        cleanup, R-PROC-9) is called before each name, so a signal ends
+        it between names. A name gone meanwhile (at its look, its open or
+        its removal) is passed over; any other failure of a primitive
+        (``EBUSY``, ``ENOTEMPTY``) is raised as it is. Nothing is flushed:
+        the trees this removes live in ``/run``, which a reboot empties.
+
+        Two residuals, accepted. One directory's listing is read whole
+        before the bound on names applies, so the bound caps what is
+        removed, not that listing; only root can write the trees this
+        removes. And the identity check before each ``rmdir`` and the
+        ``rmdir`` itself are two operations: a directory swapped in
+        between them is removed. That needs write access to the
+        directory above it, root's own (the working directory is 0700 in
+        ``/run``), so only root can make it happen, and root can do
+        anything already; and ``rmdir`` removes only an empty directory,
+        so the worst is root losing an empty directory root put there.
+        """
+        device = self.fs.fs_fstat(at).st_dev
+        seen, removed = 1, 0
+
+        def remove(at, way, expected=None):
+            """Remove the last of the names ``way`` (the top's first) in
+            the directory open at ``at``, which must be ``expected`` if
+            that is given."""
+            nonlocal seen, removed
+            name = way[-1]
+            if self._stop is not None:
+                self._stop()
+            try:
+                found = self.fs.fs_stat_at(at, name)
+            except FileNotFoundError:
+                return
+            held = (found.st_dev, found.st_ino)
+            if expected is not None and held != expected:
+                raise Replaced(way, "is not the one expected")
+            if not stat.S_ISDIR(found.st_mode):
+                with contextlib.suppress(FileNotFoundError):
+                    self.fs.fs_unlink_at(at, name)
+                    removed += 1
+                return
+            if found.st_dev != device:
+                raise NotRemoved(way, "is on another filesystem")
+            try:
+                fd = self.fs.fs_open_dir(at, name)
+            except FileNotFoundError:
+                return
+            try:
+                opened = self.fs.fs_fstat(fd)
+                if (opened.st_dev, opened.st_ino) != held:
+                    raise Replaced(way, "changed as it was opened")
+                inside = sorted(self.fs.fs_list_dir(fd))
+                seen += len(inside)
+                if seen > names:
+                    raise NotRemoved(way, f"takes the tree past {names} names")
+                if inside and len(way) >= depth:
+                    raise NotRemoved(way, f"takes the tree past {depth} levels")
+                for child in inside:
+                    remove(fd, (*way, child))
+            finally:
+                with contextlib.suppress(OSError):
+                    self.fs.fs_close(fd)
+            # Still that directory at the name: rmdir takes the name alone.
+            try:
+                now = self.fs.fs_stat_at(at, name)
+                if (now.st_dev, now.st_ino) != held:
+                    raise Replaced(way, "changed as it was emptied")
+                self.fs.fs_rmdir_at(at, name)
+            except FileNotFoundError:
+                return
+            removed += 1
+
+        remove(at, (_component(name),), expected)
+        return removed
 
     def list_dir(self, fd):
         """The names in the directory open at ``fd``, sorted."""

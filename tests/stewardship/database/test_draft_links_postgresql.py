@@ -50,7 +50,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.models import Submission
 from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .auth_builders import unguarded
 from .credential_builders import without_draft_links
 from .test_background_grants_postgresql import task_login

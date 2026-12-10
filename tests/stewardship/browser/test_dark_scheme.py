@@ -139,16 +139,20 @@ def test_admin_page_in_dark_has_no_contrast_violation(
 
 @pytest.mark.parametrize("path", PREVIEWS)
 def test_email_sample_preview_stays_a_light_card(page, component_origin, path):
-    """An email preview shows the email as sent: light paper and ink."""
+    """An email preview shows the email as sent: the light surface and
+    text. Preview and test email is on the converted base (#2773), so its
+    sample takes the family's light values."""
     dark_page(page, component_origin, path)
     cards = page.locator(".light-card")
     assert cards.count() > 0
     for card in cards.all():
         visible(card)
         assert card.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
-            COLORS["paper"]
+            FAMILY_COLORS["light"]["surface"]
         )
-        assert card.evaluate("el => getComputedStyle(el).color") == rgb(COLORS["ink"])
+        assert card.evaluate("el => getComputedStyle(el).color") == rgb(
+            FAMILY_COLORS["light"]["text"]
+        )
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -564,8 +568,11 @@ BACKINGS = """(selector) => [...document.querySelectorAll(selector)].map((img) =
 def test_uploaded_images_get_a_white_backing_in_dark(page, component_origin, path):
     """An uploaded image was drawn for the light Family pages and emails, so
     in dark it sits on white, which keeps a dark logo on a transparent
-    background visible. Light is unchanged (no backing), and switching in
-    place moves no image and raises no page error."""
+    background visible. Campaign images, on the converted base (#2774),
+    takes the family's light plate instead (the dark scheme's text colour,
+    as the Family pages' images and the shell's logo do). Light is
+    unchanged (no backing), and switching in place moves no image and
+    raises no page error."""
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.emulate_media(color_scheme="light")
@@ -581,6 +588,9 @@ def test_uploaded_images_get_a_white_backing_in_dark(page, component_origin, pat
     eventually(page, "document.documentElement.dataset.theme", "dark")
     assert page.evaluate("window.__samePage") is True
     dark = page.evaluate(BACKINGS, IMAGE_PREVIEWS[path])
-    assert {background for background, *_ in dark} == {"rgb(255, 255, 255)"}
+    plate = "rgb(255, 255, 255)"
+    if path == ARTWORK:
+        plate = rgb(FAMILY_COLORS["dark"]["text"])
+    assert {background for background, *_ in dark} == {plate}
     assert [box for _, *box in dark] == [box for _, *box in light]
     assert errors == []

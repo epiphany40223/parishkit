@@ -22,6 +22,7 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 from django.db.models import F
 
+from parishkit.stewardship.source.corpus import LATER_KINDS
 from parishkit.stewardship.source.leases import _now, acquire_source
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from parishkit.stewardship.source.snapshots import begin_snapshot, stage_entities
@@ -41,6 +42,9 @@ MIGRATION = (
     / "0044_corpus_evidence_from_snapshot.sql"
 )
 PREVIOUS = Path(__file__).with_name("corpus_evidence_before_0044.sql")
+# The latest frozen copy of the function (0223, #2922, which also counts
+# the giving no current Family holds): what every test leaves installed.
+LATEST = MIGRATION.with_name("0223_unattributed_giving.sql")
 
 
 def definition(text, keyword):
@@ -63,12 +67,18 @@ def previous_definition():
     ).removeprefix("CREATE ")
 
 
+def latest_definition():
+    """The latest frozen file's CREATE OR REPLACE of the function."""
+    return definition(LATEST.read_text(encoding="utf-8"), "CREATE OR REPLACE FUNCTION")
+
+
 @contextmanager
 def installed(version):
-    """Run with ``version`` ("new" or "previous") installed; restore the new one.
+    """Run with ``version`` ("new" or "previous") installed; restore the latest.
 
     The function lives in the shared test database, which transactional tests
-    do not roll back, so the new body is always put back afterwards.
+    do not roll back, so the latest body (0223's, which a later migration
+    gave the function) is always put back afterwards.
     """
     with connection.cursor() as cursor:
         cursor.execute(new_definition() if version == "new" else previous_definition())
@@ -76,7 +86,7 @@ def installed(version):
         yield
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(new_definition())
+            cursor.execute(latest_definition())
 
 
 def evidence(snapshot_id):
@@ -187,7 +197,13 @@ def assert_refused(version, corpus, message):
     with installed(version):
         if message is None:
             counts = evidence(snapshot.pk)["counts"]
-            assert counts == {kind: len(rows) for kind, rows in corpus.items()}
+            # Both definitions predate the collections added after them
+            # (the corpus holds none of those rows).
+            assert counts == {
+                kind: len(rows)
+                for kind, rows in corpus.items()
+                if kind not in LATER_KINDS
+            }
         else:
             with pytest.raises(DatabaseError, match=message), transaction.atomic():
                 evidence(snapshot.pk)

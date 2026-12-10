@@ -11,7 +11,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
 
 from ..campaign_factory import campaign as campaign_record
-from ..test_source_corpus import source
+from ..source_samples import source
 from .campaign_builders import add_draft, campaign_clock, change
 from .credential_builders import family_code, keys, rehearse
 from .test_family_auth_postgresql import login

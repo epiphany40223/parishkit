@@ -2598,10 +2598,10 @@ tests in `browser/test_tabs.py`. **Precedent.**
   into the panel, which is focusable.
 - **Unavailable tabs.** A tab that applies but cannot be opened now is
   greyed, marked `aria-disabled`, still reached by the arrow keys, and shows
-  its reason in a tip on hover, focus and tap, as an
-  [unavailable control](#unavailable-menu-pages) does; choosing it does
-  nothing. A tab that does not apply to this page is left out, not greyed
-  ([conditional fields](#conditional-fields)).
+  its reason in a tip on hover, focus and tap, the
+  [one unavailable-control tip](#row-actions-and-confirmation); choosing
+  it does nothing. A tab that does not apply to this page is left out, not
+  greyed ([conditional fields](#conditional-fields)).
 - **Counts.** A tab may show a count after its label (a number of items in
   its panel), which is part of its accessible name.
 - **Look.** Every tab keeps one size and weight, so choosing one changes
@@ -2708,10 +2708,11 @@ tests of the pages it names. **Precedent.** #1651.
   and keeps its size and place ([no layout shift](#no-layout-shift)), and
   its reason, "Every filter already shows its default.", is a tip shown on
   hover, keyboard focus or tap and announced as its description, like
-  other unavailable in-page controls ([navigation rule
-  10](#navigation-rules)). It becomes available as soon as any filter
-  field changes. The page knows its defaults when it was opened with no
-  filter in its address, or after a Clear; a page opened already filtered
+  other unavailable in-page controls (the
+  [one unavailable-control tip](#row-actions-and-confirmation)). It
+  becomes available as soon as any filter field changes. The page knows
+  its defaults when it was opened with no filter in its address, or after
+  a Clear; a page opened already filtered
   (a count link, a cross-link, a bookmark) keeps Clear filters available
   until then. A POST report shown at its plain address is taken as its
   default view, as a reload shows it.
@@ -5513,16 +5514,46 @@ inventory on #879 lists.
   not a line beside the icon, since a table row has no room for one; the
   Stewardship revamp ([#2420](https://github.com/epiphany40223/parishkit/issues/2420))
   decides whether this stays. **Shared code.** `data-unavailable-tip` on
-  the icon, shown by the shared tip in `admin-menu-v1.js` (the clipped
-  names' tip); drawn by `components/review-worklist-actions.html` and
-  `components/report-actions.html` (Report emails). It is not
-  `data-menu-tip`, the tip of the menu's unavailable entries and of
-  unavailable controls such as [navigation rule 10](#navigation-rules)'s
-  (`components/disabled-control.html`), which binds each control once at
-  page load and so cannot serve rows redrawn in place; merging the two
-  into one delegated tip is
-  [#2656](https://github.com/epiphany40223/parishkit/issues/2656).
+  the icon, drawn by `components/review-worklist-actions.html` and
+  `components/report-actions.html` (Report emails), and shown by the one
+  unavailable-control tip (next rule).
   **Precedent.** [#2613](https://github.com/epiphany40223/parishkit/issues/2613).
+- **One tip for every unavailable control.** One mechanism shows the
+  reason of every unavailable control in the Admin, as the rule above
+  describes: an icon (`data-unavailable-tip`), an in-page control or link
+  (`data-menu-tip`: `components/disabled-control.html`, and
+  [Clear filters](#clear-filters) in `components/filter-actions.html`) and
+  an [unavailable tab](#tabs) (`components/tabs.html`). The same tip shows
+  a [cut-short name](#table-fit-and-row-height) whole (`data-clip-tip`).
+  It shows after the pointer rests on the control, and at once on
+  keyboard focus and on a tap; the pointer can move onto it (WCAG 1.4.13).
+  Choosing an unavailable control only shows it; Escape or a tap elsewhere
+  hides it. The pointer reaching another control hides an unavailable
+  control's tip at once; a cut-short name's tip hides 150 ms after the
+  pointer leaves the name and its tip. A tapped tip lets the next tap
+  through to whatever is under it, and a key press after a tap shows the
+  tip in keyboard mode again. It floats over the page
+  ([no layout shift](#no-layout-shift)): beside an in-page control, or
+  above it where there is no room beside, or below where above does not
+  fit either; below a tab, an icon or a table cell, or above where there
+  is no room below. A tab's tip opens below, not beside, because the next
+  tab sits .25rem past the tab's edge, so the pointer moving to a tip
+  beside it would cross that tab and hide the tip. Its listeners are the
+  document's, so a control a page draws in place (a redrawn row, a
+  re-read table) behaves as one drawn at load
+  ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)).
+  **Wiring.** An in-page control or tab is described by its own
+  `role="tooltip"` tip, named by its `aria-describedby`
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). An icon's
+  and a cut-short name's tip is one shared `aria-hidden` element, since the
+  icon's name or description, or the name's own text, already says the
+  words; describing a decision toggle by its tip too would read its reason
+  twice. **Shared code.** `admin-menu-v1.js`; it stays Stewardship's until
+  the revamp ([#2420](https://github.com/epiphany40223/parishkit/issues/2420))
+  moves the Admin onto the family's shared layer. **Precedent.**
+  [#2656](https://github.com/epiphany40223/parishkit/issues/2656), which
+  merged the two tips the Admin had (one bound to each control at page
+  load, so it missed rows redrawn in place).
 - **Selected state.** On a table whose row actions record a state (a
   review decision, a mark), the icon of the state in force is drawn
   **selected**: filled with that state's status colour, with the glyph in
@@ -6189,7 +6220,9 @@ wraps to at most two lines (`cell-clamp`), so a name as long as any
 in use shows whole; only a name too long even for two lines ends in "…"
 ([#1136](https://github.com/epiphany40223/parishkit/issues/1136)). A name
 cut short this way shows whole in a tip on hover, keyboard focus and
-tap (`data-clip-tip`; a cut name joins the tab order for that, unless it
+tap (`data-clip-tip`, shown by the
+[one unavailable-control tip](#row-actions-and-confirmation); a cut name
+joins the tab order for that, unless it
 is a link's text, as on a worklist, where focus on the link shows the
 tip), not in a bare `title`, which keyboard and touch cannot reach; the
 whole name stays the cell's text for screen readers.
@@ -6264,7 +6297,7 @@ names and values broke letter by letter (Administrator, 2026-10-24).
 **Shared code.** `components/review-worklist.html` and
 `components/clamped-value.html`; `Column.detail`, `Column.dated` and
 `clamp_name` in `web/review_worklist.py` (and `family_link`'s `clamp`);
-the clipped-name tip in `admin-menu-v1.js`; the `review-table` rules in
+the shared tip in `admin-menu-v1.js`; the `review-table` rules in
 `stewardship-review.css`; `test_review_worklist_layout.py`. **Precedent.**
 [#2124](https://github.com/epiphany40223/parishkit/issues/2124).
 

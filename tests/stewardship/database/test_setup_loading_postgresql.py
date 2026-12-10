@@ -40,8 +40,8 @@ from parishkit.stewardship.source.setup_handoff import (
 from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSnapshot
 from parishkit.stewardship.storage import StorageInvariantError
 
+from ..source_samples import provider_pages
 from ..test_setup_forms import VALUES
-from ..test_source_loading import provider_pages
 from .legacy_setup_exchange import (
     publish_recipient,
     receive_credential,

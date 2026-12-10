@@ -554,7 +554,8 @@ def configuration_request_cancel(request, request_id):
     (``live_end_date.cancel_end_edit``, which the retired ``config request
     cancel`` command shared, #2780): its checks, abort journal and
     ``campaign_end_date_cancelled`` event, both attributed to the reader;
-    the event's subject, the request, keeps its author. A recorded
+    the event's subject, the request, keeps its author, whom its context
+    names as ``author_id`` (#2919). A recorded
     cancellation, or the same Administrator's repeat of it, redirects to
     Change status, which the dialog redraws its status region from. Each
     refusal is said in plain words: a reason that is blank or too long at

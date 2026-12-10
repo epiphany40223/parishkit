@@ -1,0 +1,246 @@
+/*
+ * Dates and mail schedules, New and Edit scheduled email and the
+ * date-change review on the converted Admin base, in the family look
+ * (#2772, A5c part 2 of #2420).
+ *
+ * Each page wraps its content in .schedule-page, and every rule here but
+ * the Campaign calendar's two dragging rules is held to it, so nothing
+ * reaches another converted page. The pages' own
+ * sections are family panels; the schedule's fields are Django field
+ * groups and the schedule row (schedule-row.html) a fieldset whose
+ * markup ui-v1.js reads (data-schedule-field, the repeat panels, the
+ * time entry's reading line), so this sheet lays them out as family
+ * fields instead of renaming them: the help line under the label, the
+ * send date and time side by side with their boxes level, From, Until
+ * and Send time on one row while Repeating, and every reserved line
+ * (the time's reading, the repeat summary, the gate hints, the test
+ * status) kept, so nothing moves (UI-R-011). The shared partials these
+ * pages draw (the table selection, sort headings, row actions, the
+ * repeat rule's days, the time entry's reading, the schedule preview,
+ * the review dialog) are stewardship-parts.css's. Linked from these
+ * pages' head blocks only; tokens only (test_converted_pages.py).
+ * Specification: docs/specs/stewardship/ui/spec.md, "Which pages this
+ * governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts, and those of its form and in-place region, a step
+   apart. */
+.schedule-page > * + *, .schedule-page :is([data-in-place-region], form:not(.panel-body)) > * + * { margin-top: var(--s4); }
+.schedule-page :is(.campaign-dates, .schedule-new) { margin: 0; }
+.schedule-page .campaign-dates { color: var(--text-muted); font-size: var(--text-md); }
+.schedule-page .schedule-new { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+/* A notice's icon stays beside its text at 320 px (Family components). */
+.schedule-page .notice { flex-wrap: nowrap; }
+.schedule-page .panel-body > :first-child { margin-top: 0; }
+.schedule-page .panel-body > :last-child { margin-bottom: 0; }
+.schedule-page .panel-body > .table-scroll { margin: var(--s3) 0; }
+.schedule-page .panel-body > p:not(.help) { font-size: var(--text-md); }
+.schedule-page .panel-body > * + p { margin-top: var(--s3); }
+
+/* ---- A schedule's fields and the campaign window ------------------------- */
+
+/* The schedule row and the campaign window are fieldsets drawn as family
+   panels: the legend is the panel's header, a full-width band floated so
+   the fields start below it, and the fields are its body. */
+.schedule-page fieldset.panel { margin-inline: 0; padding: 0 var(--s4) var(--s4); }
+.schedule-page fieldset.panel > legend { float: left; width: calc(100% + 2 * var(--s4)); margin: 0 calc(-1 * var(--s4)) var(--s4); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); font-size: var(--text-base); font-weight: 600; }
+.schedule-page fieldset.panel > legend + * { clear: both; }
+/* Each field group: its label, its help line, its control, then room. */
+.schedule-page :is(fieldset.panel, .schedule-email) > div:not([hidden], .field-error-line, .label-row) { margin: 0 0 var(--s4); }
+.schedule-page fieldset.panel > :last-child, .schedule-page fieldset.panel > div:last-of-type { margin-bottom: 0; }
+.schedule-page .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+.schedule-page .label-row { margin: 0 0 var(--s1); }
+.schedule-page .label-row > .toggletip { display: flex; }
+/* A plain label is as tall as a label row holding an "i" tip, so two
+   short fields side by side keep their boxes level (#1851). */
+.schedule-page :is(label:not(:has(> input)), .label-row) { min-height: 1.5rem; }
+.schedule-page .label-row > label { margin: 0; min-height: 0; }
+.schedule-page fieldset.panel > p { margin: 0 0 var(--s3); font-size: var(--text-md); }
+/* A refused field's message before its box (Django's field group draws it
+   there) goes under the box, then the help line, as a time's reading
+   does; a date's help follows its box too, so two dates side by side keep
+   their boxes level (#1851). */
+.schedule-page div:has(> .field-error-line + :is(input, select, textarea)) { display: flex; flex-direction: column; }
+.schedule-page div:has(> :is(input, select, textarea)) > .field-error-line { order: 1; }
+.schedule-page div:has(> .field-error-line + :is(input, select, textarea), > input[type=date]) > .helptext { order: 2; margin: var(--s1) 0 0; }
+
+/* The short fields (the send date, the send time, the campaign dates, and
+   From and Until while Repeating): each a column of at most 15rem whose
+   help and reading lines follow its box, so side by side their boxes stay
+   level; on a phone each takes the line. */
+.schedule-page :is(fieldset.panel, .schedule-email) > div:has(> input:is([type=date], [data-time-entry=time])):not([hidden]),
+.schedule-page [data-schedule-row] .field:has(> input:is([data-repeat=from], [data-repeat=until])) { display: inline-flex; flex-direction: column; gap: 0; width: min(15rem, 100%); margin-inline-end: var(--s5); vertical-align: top; }
+.schedule-page :is(input[type=date], input[data-time-entry=time]) { max-width: 15rem; }
+/* While Repeating, From, Until and Send time share that row: the repeat
+   panels dissolve so their boxes sit beside the row's own time; the markup
+   is unchanged, so labels, help, errors and tab order stay as they were. */
+@media (min-width: 48rem) {
+  .schedule-page [data-schedule-row] :is([data-repeat-panel], [data-repeat-rule]):not([hidden]) { display: contents; }
+}
+.schedule-page [data-schedule-row] [data-repeat-rule] > :is(.field, fieldset, p):not([hidden], .field:has(> input[type=date])) { display: block; margin: 0 0 var(--s4); }
+.schedule-page .repeat-days { margin-top: var(--s1); }
+/* The New schedule pane's and a Repeating row's time reading keep room for
+   a refusal, so one appearing moves nothing below (#1117, #1944, #469). */
+.schedule-page .schedule-pane .time-reading { min-height: 2lh; }
+.schedule-page [data-schedule-row]:has([data-repeat-panel]:not([hidden]) [data-repeat=from]):not(:has([data-repeat-rule][hidden])) [data-schedule-field=time] .time-reading { min-height: 3lh; }
+/* Sends' Once or Repeating, then its help line. */
+.schedule-page fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s2) 0; }
+.schedule-page fieldset.choice-pair > .choice-pair-options { display: flex; clear: both; width: fit-content; }
+.schedule-page :is(.schedule-repeat-entry, .schedule-sends) > fieldset.choice-pair { margin: 0 0 var(--s1); }
+.schedule-page :is(.schedule-repeat-entry, .schedule-sends) > .help { margin: 0 0 var(--s4); }
+/* The chosen email's summary under its list, and its links (#446). */
+.schedule-page .email-summary { margin-top: var(--s1); font-size: var(--text-md); }
+.schedule-page .email-summary p { margin: var(--s1) 0 0; }
+
+/* Edit of a series' reminder: Apply this edit to, its "Part of" line and
+   choices, then Change the repeat (#469, #1808). */
+.schedule-page fieldset.schedule-series { display: block; max-width: none; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.schedule-page .schedule-delete fieldset { display: block; max-width: none; margin: 0 0 var(--s3); }
+.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }
+.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > legend + .toggletip + * { clear: both; }
+.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > p { margin: 0 0 var(--s2); font-size: var(--text-md); }
+.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: var(--s1) 0; }
+.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div > label { margin: 0; font-weight: 400; }
+.schedule-page .schedule-series-rule { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); }
+.schedule-page .schedule-series-rule > input { margin-top: .2rem; }
+.schedule-page .schedule-series-rule > label { margin: 0; }
+.schedule-page .schedule-series-rule > .helptext { grid-column: 2; margin: var(--s1) 0 0; }
+.schedule-page [data-series-rule]:not([hidden]) { margin: 0 0 var(--s4); }
+
+/* ---- This schedule's email (#446) ---------------------------------------- */
+
+/* Its checkbox beside its label, the help line under the label. */
+.schedule-page .schedule-email > div:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); }
+.schedule-page .schedule-email > div:has(> input[type=checkbox]) > input { grid-column: 1; grid-row: 1; margin-top: .2rem; }
+.schedule-page .schedule-email > div:has(> input[type=checkbox]) > label { grid-column: 2; grid-row: 1; margin: 0; }
+.schedule-page .schedule-email > div:has(> input[type=checkbox]) > .helptext { grid-column: 2; margin: var(--s1) 0 0; }
+.schedule-page .schedule-email fieldset.panel > :is(p, .toggletip) { margin: 0 0 var(--s3); }
+/* The email panel's "i" sits at the right end of its legend's band rather
+   than on a line of its own below it. Floated right after the legend, it
+   is lifted by the legend's bottom margin (--s4) and then 2.1rem into the
+   band: the band is --s3 of padding twice plus a line of --text-base
+   (about 2.9rem), so the 1.5rem button lands near the band's middle at
+   either text size. It depends on the legend rule above (its padding,
+   bottom margin and font size); change them together. */
+.schedule-page .schedule-email fieldset.panel > legend + .toggletip { position: relative; float: right; margin: calc(-1 * var(--s4) - 2.1rem) 0 0; }
+.schedule-page .schedule-email textarea { max-width: none; }
+.schedule-page .schedule-email [data-plain-text] > p { margin: var(--s1) 0 var(--s2); }
+.schedule-page .schedule-email-test > p { margin: 0; }
+.schedule-page .schedule-email-test .toggletip { margin-inline-start: var(--s2); }
+/* The test's status line keeps its line while empty; a refusal reads as
+   an error. */
+.schedule-page .schedule-email-test-status { max-width: none; min-height: 1lh; margin: var(--s2) 0 0; }
+.schedule-page .schedule-email-test-status.is-error { color: var(--danger); font-weight: 600; }
+.schedule-page [data-schedule-email-test-acknowledge]:not([hidden]) { display: flex; gap: var(--s2); align-items: flex-start; }
+.schedule-page [data-schedule-email-test-acknowledge] > label { margin: 0; font-weight: 400; }
+
+/* ---- Review changes and its reasons ---------------------------------------- */
+
+/* The repeat summary keeps two lines, so its words appearing, changing or
+   wrapping never move the button below it (#469). */
+.schedule-page .repeat-summary { min-height: 2lh; margin: var(--s2) 0 0; font-size: var(--text-md); font-weight: 600; }
+/* The button, Cancel, then one cell for the two reasons (the unchanged
+   hint while the form is unchanged, else the complete gate's, reserved):
+   the cell is as wide as the longer and follows the button, so neither
+   moves it (#2025). */
+.schedule-page .schedule-submit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s4) 0 0; }
+.schedule-page .gate-hints { display: inline-grid; flex: 1 1 14rem; }
+.schedule-page .gate-hints > * { grid-area: 1 / 1; margin: 0; }
+.schedule-page .gate-hints:has(> [data-unchanged-hint]:not([data-idle])) > [data-complete-hint] { visibility: hidden; }
+.schedule-page .schedule-submit .unchanged-hint { flex: 1 1 14rem; }
+.schedule-page [data-repeat-dates] { margin-top: var(--s3); }
+
+/* ---- Tables ----------------------------------------------------------------- */
+
+/* The schedule tables keep readable columns on a phone: they scroll
+   sideways inside their own region instead of breaking words. */
+.schedule-page :is(.schedule-table, .suggested-reports-table) { min-width: 46rem; }
+.schedule-page .schedule-table :is(th, td) { overflow-wrap: normal; }
+/* A schedule that already sent is muted and has no control; on the
+   date-change review an editable row opens its editor when chosen. */
+.schedule-page tr.schedule-past { color: var(--text-muted); }
+.schedule-page .schedule-table tr[data-schedule-choose] { cursor: pointer; }
+.schedule-page .schedule-table tr[data-schedule-choose]:hover > * { background: var(--surface-hover); }
+/* "(editing below)" keeps its room while idle, so showing it never
+   re-wraps the cell under the pointer (#736). */
+.schedule-page .schedule-editing { color: var(--text-muted); font-weight: 400; }
+.schedule-page .schedule-editing-idle { visibility: hidden; }
+/* A series reminder's Repeats chip holds its rule as hidden text, clipped
+   by the chip instead of widening a phone's page (#2234). */
+.schedule-page .series-chip { position: relative; margin-top: var(--s1); }
+/* The wizard's Suggested report emails (#2038): each Time cell at least a
+   short field wide, its reading taking the cell's width and keeping four
+   lines, so a reading or refusal appearing moves no row. Its region is
+   positioned, so a field's hidden live region is clipped by it. */
+.schedule-page .table-scroll:has(> .suggested-reports-table) { position: relative; }
+.schedule-page .suggested-reports-table td:has(> .field > input[data-time-entry]) { width: 14rem; min-width: 14rem; }
+.schedule-page .suggested-reports-table .field { margin: 0; }
+.schedule-page .suggested-reports-table .time-reading { min-height: 4lh; width: 0; min-width: 100%; overflow-wrap: anywhere; }
+.schedule-page .suggested-reports-table th > label { font-weight: 500; }
+.schedule-page #suggested-schedules-form > h3 { margin: var(--s5) 0 var(--s2); font-size: var(--text-base); }
+
+/* ---- The review dialog's schedule changes (schedule-changes.html) --------- */
+
+/* Each change a panel of its own inside the dialog, its facts a list. */
+.schedule-page .confirm-dialog [data-review-answer] > section.panel { margin: var(--s3) 0; padding: var(--s3) var(--s4); }
+.schedule-page .confirm-dialog [data-review-answer] > section.panel > :is(h3, h4) { margin: var(--s2) 0 var(--s1); font-size: var(--text-md); }
+.schedule-page .confirm-dialog [data-review-answer] > section.panel > :first-child { margin-top: 0; }
+.schedule-page .confirm-dialog [data-review-answer] > section.panel dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s3); margin: var(--s3) 0 0; font-size: var(--text-sm); }
+.schedule-page .confirm-dialog [data-review-answer] > section.panel dd { margin: 0; font-variant-numeric: tabular-nums; text-align: end; }
+
+/* ---- The Campaign calendar (#469, #1656, #1808) ---------------------------- */
+
+/* View, then Previous and Next; the reason line under them keeps its line
+   while empty, so an end's reason moves nothing. */
+.schedule-page .calendar-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.schedule-page .calendar-nav-reason { min-height: 1lh; margin: var(--s1) 0 var(--s2); }
+/* The month (or week) grids calendar-v1.js draws: each keeps a readable
+   width and scrolls inside its own positioned region on a phone, so its
+   hidden text never widens the page. */
+.schedule-page .calendar-months { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+.schedule-page .calendar-months .table-scroll { position: relative; margin: 0; }
+.schedule-page .calendar-month { width: 100%; min-width: 42rem; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.schedule-page .calendar-month caption { padding: var(--s2) var(--s3); font-weight: 600; text-align: start; }
+.schedule-page .calendar-month :is(th, td) { padding: var(--s1) var(--s2); border: 1px solid var(--border); overflow-wrap: normal; }
+.schedule-page .calendar-month thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+.schedule-page .calendar-month td { height: 4.5rem; vertical-align: top; font-size: var(--text-sm); }
+.schedule-page .calendar-month.calendar-week td { height: 9rem; }
+.schedule-page .calendar-month td[aria-current="date"] { background: var(--accent-soft); }
+.schedule-page .calendar-day { display: block; font-weight: 650; }
+/* A campaign day's (+) Add sits at the end of its number's line, a target
+   at least 24 px square (WCAG 2.2 SC 2.5.8). */
+.schedule-page .calendar-day-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s1); }
+.schedule-page :is(.calendar-add, .calendar-move) { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; margin: 0; padding: 0; border: 1px solid var(--border-control); background: var(--surface); color: var(--accent-text); cursor: pointer; }
+.schedule-page .calendar-add { border-radius: 50%; }
+.schedule-page .calendar-move { border-radius: var(--radius-sm); }
+.schedule-page :is(.calendar-add, .calendar-move):hover { background: var(--accent-soft); }
+.schedule-page :is(.calendar-add, .calendar-move) .action-icon { width: .9rem; height: .9rem; }
+.schedule-page .calendar-marker { display: block; color: var(--accent-text); font-weight: 600; }
+.schedule-page .calendar-month ul { margin: 0; padding: 0; list-style: none; }
+.schedule-page .calendar-month li { margin: var(--s1) 0; }
+.schedule-page .calendar-month li.schedule-past { color: var(--text-muted); }
+/* Operational events: muted, unlinked lines after a day's sends, under a
+   dashed rule so they never read as sends; a send's notes under it. */
+.schedule-page .calendar-month ul.calendar-events { margin-top: var(--s1); padding-top: var(--s1); border-top: 1px dashed var(--border); color: var(--text-muted); font-size: var(--text-xs); }
+.schedule-page .calendar-send-body { min-width: 0; }
+.schedule-page .calendar-note { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+/* A movable send's Move button is drawn from the start; dragging fades the
+   send and outlines the day under the pointer, and a day it can't move to
+   looks unavailable: only colours change, so nothing moves. */
+.schedule-page .calendar-month li.calendar-movable { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s1); }
+.schedule-page .calendar-month li.calendar-dragging { opacity: .55; }
+.schedule-page .calendar-month td.calendar-drop-target { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.schedule-page .calendar-month td.calendar-drop-unavailable { background: var(--surface-sunken); color: var(--text-subtle); }
+/* calendar-v1.js marks <html> while a send is dragged, so the grabbing
+   cursor holds wherever the pointer goes: these two rules are not held to
+   .schedule-page, and only these pages link this sheet. */
+.calendar-drag-active, .calendar-drag-active * { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.calendar-drag-active td.calendar-drop-unavailable, .calendar-drag-active td.calendar-drop-unavailable * { cursor: not-allowed; }
+/* The Move dialog's refusal line follows its buttons and keeps a line, so
+   a refusal of any length moves no control. */
+.schedule-page .calendar-move-dialog .field { margin: var(--s3) 0 0; }
+.schedule-page .calendar-move-dialog input[type=date] { max-width: 15rem; }
+.schedule-page .calendar-move-refusal { min-height: 1lh; margin: var(--s2) 0 0; color: var(--danger); font-weight: 600; }
+.schedule-page .calendar-sends { min-width: 36rem; }

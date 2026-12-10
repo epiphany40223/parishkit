@@ -26,8 +26,18 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import backup, oneoff, packages, paths, state, supervise
+from parishkit.sync.host import (
+    backup,
+    download,
+    durable,
+    oneoff,
+    packages,
+    paths,
+    state,
+    supervise,
+)
 from parishkit.sync.host import installer as tool
+from parishkit.sync.host import release as release_json
 
 from . import words
 from .fakepodman import Container, Outcome
@@ -228,8 +238,64 @@ def refused(
 
 
 # What acquisition may run besides (7.2b): dpkg-query's look, unheld;
-# apt-get's calls are held, each exactly as packages.apt_call writes it.
+# apt-get's calls are held, each exactly as packages.apt_call writes it;
+# and (7.2c2) curl's download of this release's release.json, unheld.
 SHOW = (str(paths.DPKG_QUERY), *packages.SHOW, *packages.PACKAGES)
+WORK, FETCHED = paths.WORK_DIR, paths.WORK_DIR / release_json.NAME
+FETCH = download.call(
+    release_json.NAME,
+    release_json.url("1.2.3"),
+    FETCHED,
+    release_json.LIMIT,
+    release_json.TOTAL,
+).argv
+# And the working directory's own primitives: made in /run, root's 0700,
+# then release.json's and the directory's removal by their names, and
+# those of what ``left`` names, an earlier run's leftover there.
+WORKING = frozenset(words("fs_mkdir_at fs_unlink_at fs_rmdir_at"))
+# And (7.2d2) cosign's download, unheld, into its temporary file, which
+# is made 0755 root's in its directory (made 0755 if missing), flushed,
+# renamed to cosign, or removed after a failed try; and only those.
+LIB = paths.LIB_DIR
+COSIGN_CALL = download.call(
+    release_json.COSIGN,
+    release_json.cosign_url("amd64"),
+    LIB / ".cosign.0000000000000000.tmp",
+    release_json.COSIGN_LIMIT,
+    release_json.COSIGN_TOTAL,
+).argv
+COSIGNING = frozenset(words("fs_create fs_fsync fs_rename fs_mkdir fs_flush"))
+
+
+def cosigns(path):
+    """Whether ``path`` is a temporary file of cosign's in its directory."""
+    path = PurePosixPath(path)
+    return path.parent == LIB and durable.leftover_of(path.name) == "cosign"
+
+
+def cosign_call(argv):
+    """Whether ``argv`` is cosign's download, as ``download.call`` builds
+    it, into a temporary file of cosign's."""
+    at = argv.index("-o") + 1 if "-o" in argv else 0
+    rest = (*argv[:at], *argv[at + 1 :])
+    return (
+        bool(at)
+        and cosigns(argv[at])
+        and rest == COSIGN_CALL[:at] + COSIGN_CALL[at + 1 :]
+    )
+
+
+def cosign_ops(done):
+    """Hold the filesystem primitives of cosign's step to its paths."""
+    for name, *args in done:
+        if name == "fs_create":
+            assert cosigns(args[0]) and args[1:] == [0o755, 0, 0], args
+        elif name == "fs_rename":
+            assert cosigns(args[0]) and args[1] == paths.COSIGN, args
+        elif name == "fs_mkdir":
+            assert args == [LIB, 0o755, 0, 0], args
+        elif name == "fs_flush":
+            assert args[0] in (LIB, LIB.parent), args
 
 
 def acquired(
@@ -242,6 +308,8 @@ def acquired(
     status=1,
     database=False,
     summary=False,
+    left=(),
+    cosign=None,
 ):
     """Run the installer on ``host``, which must end after acquisition
     began, or after the sweep removed ``removed``, in that order (the
@@ -255,13 +323,22 @@ def acquired(
     the allowed lookups and dpkg-query's, unheld, and apt-get's calls,
     each held, of exactly ``packages.apt_call``'s shapes; dpkg's packages
     as they were, plus ``installed``; no filesystem primitive but those
-    that only look, the log's and the locks', and ``fs_unlink`` of
-    exactly ``removed``, each right after its own ``lstat``; every other
-    file as it was; each removal named in the log, and the first
+    that only look, the log's and the locks', ``fs_unlink`` of exactly
+    ``removed``, each right after its own ``lstat``, and the working
+    directory's (7.2c2: made root's 0700 by its name, and only it,
+    release.json and the names ``left`` removed, by name, through a
+    descriptor); every other file as it was, with no working directory
+    left (an earlier run's ``left`` there removed); each removal named in
+    the log, and the first
     ``tool.NAMED`` said; what ``said_well`` holds every run to; the
-    locks let go and nothing left open.
+    locks let go and nothing left open. cosign's step (7.2d2) may
+    download it unheld and use the primitives ``cosign_ops`` allows; its
+    directory may be made, and cosign's file is as it was, or ``cosign``
+    (root's 0755) when given; no temporary file of it is left.
     """
+    lib_absent = host.stat(LIB) is None
     held = state.held(host.durable()) if held is None else held
+    opened = watched(host)
     before, operations, calls = tree(host), len(host.operations), len(host.calls)
     dpkg = host.apt.installed | dict.fromkeys(installed, packages.INSTALLED)
     logged = (host.read(paths.INSTALL_LOG) or b"").decode()  # none yet, perhaps
@@ -273,18 +350,44 @@ def acquired(
         if call.locks:
             assert argv[0] == str(paths.APT_GET) and packages.holds(argv), argv
         else:
-            assert argv in ALLOWED | {SHOW}, argv
+            assert argv in ALLOWED | {SHOW, FETCH} or cosign_call(argv), argv
     assert host.apt.installed == dpkg
     done = host.operations[operations:]
     used = {operation[0] for operation in done}
-    assert used <= LOOKING | LOG_AND_LOCKS | {"fs_unlink"}, sorted(used)
-    unlinked = [(i, op[1]) for i, op in enumerate(done) if op[0] == "fs_unlink"]
+    may = LOOKING | LOG_AND_LOCKS | WORKING | COSIGNING | {"fs_unlink"}
+    assert used <= may, sorted(used)
+    cosign_ops(done)
+    made = {op[2:] for op in done if op[0] == "fs_mkdir_at"}
+    assert made <= {(WORK.name, 0o700, 0, 0)}, made
+    gone = {op[2] for op in done if op[0] in WORKING - {"fs_mkdir_at"}}
+    assert gone <= {WORK.name, release_json.NAME, *left}, gone
+    run = under_run(opened)
+    assert all(op[1] in run for op in done if op[0] in WORKING), done
+    # A failed try's temporary file of cosign's, removed by write_by (no
+    # look first), is not the sweep's.
+    unlinked = [
+        (i, op[1])
+        for i, op in enumerate(done)
+        if op[0] == "fs_unlink"
+        and not (cosigns(op[1]) and done[i - 1] != ("fs_lstat", op[1]))
+    ]
     assert [path for _, path in unlinked] == list(removed)
     assert all(done[i - 1] == ("fs_lstat", path) for i, path in unlinked)
     expected = before
-    for path in removed:
+    dropped = [*removed, WORK] if left else removed
+    for path in dropped:
         expected = without(expected, PurePosixPath(path).parts[1:])
-    assert tree(host) == expected
+    now = tree(host)
+    if host.stat(LIB) is not None:
+        assert not [name for name in host.names(LIB) if cosigns(LIB / name)]
+    if cosign is not None:
+        assert host.read(paths.COSIGN) == cosign
+        assert host.stat(paths.COSIGN) == ("file", 0o755, 0, 0)
+        expected, now = (without(s, paths.COSIGN.parts[1:]) for s in (expected, now))
+    if lib_absent:
+        assert host.stat(LIB) in (None, ("dir", 0o755, 0, 0))
+        now = without(now, LIB.parts[1:])
+    assert now == expected
     said_well(host, out, logged, held)
     lines = {line.partition(" ")[2] for line in log_of(host).splitlines()}
     for path in removed:
@@ -294,6 +397,33 @@ def acquired(
     out = out if summary else unsummarised(out)
     said = DATABASE_SAID.match(out)
     return out[said.end() :] if said and not database else out
+
+
+def watched(host):
+    """Record each directory descriptor a run opens or makes on ``host``
+    as ``(at, name, fd)``, in order (the fake never reuses one)."""
+    seen = []
+    for primitive in ("fs_open_dir", "fs_mkdir_at"):
+        real = getattr(host, primitive)
+
+        def watching(at, name, *rest, real=real):
+            fd = real(at, name, *rest)
+            seen.append((at, name, fd))
+            return fd
+
+        setattr(host, primitive, watching)
+    return seen
+
+
+def under_run(seen):
+    """The descriptors of /run and of the directories opened or made
+    below it, as ``watched`` recorded them."""
+    roots = {fd for at, _, fd in seen if at is None}
+    run = set()
+    for at, name, fd in seen:
+        if (at in roots and name == paths.WORK_DIR.parent.name) or at in run:
+            run.add(fd)
+    return run
 
 
 def without(shape, parts):
@@ -522,7 +652,13 @@ def test_an_installed_host_is_looked_at_and_nothing_is_changed():
     # state.json is there, so no mark is looked for: the one-offs alone,
     # then the host's own lookups, in their order.
     assert host.podman.calls == [LISTING]
-    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS, SHOW]
+    assert [call.argv for call in host.calls[1:]] == [
+        *HOST_LOOKS,
+        RESOLVES,
+        JOBS,
+        SHOW,
+        FETCH,
+    ]
 
 
 @pytest.mark.parametrize("podman", [True, False])

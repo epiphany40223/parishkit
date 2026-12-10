@@ -210,7 +210,8 @@ def test_malformed_or_foreign_retained_records_never_become_family_totals(change
 
 def test_actual_giving_normalization_matches_form_totals(tmp_path):
     """Use the real provider decoder/normalizer, not only hand-built records."""
-    from .test_source_giving import contribution, pledge, read
+    from .source_samples import contribution, pledge
+    from .test_source_giving import read
 
     loaded, _ = read(tmp_path, [pledge()], [contribution()])
     assert loaded.pledges["1"] == record("1200.00", effective_date="2026-01-01")

@@ -14,6 +14,12 @@ the tests that can observe the change:
   file the diff touches, and every test the map does not know (``select``).
 * A changed database test module also runs every database test module that
   imports it, directly or through other test modules (``importing_tests``).
+  Imports by bare names, which pytest resolves from ``tests/`` (``from
+  test_parishsoft_source import family``), count like ``tests.…`` ones
+  (``quality_paths.pytest_path``, #2981).
+* A changed top-level test module (``tests/test_*.py``) is skipped only when
+  no database test can load it (``quality_paths.database_modules``); one
+  they can load is judged as any other test module.
 * A test that restores a prepared database snapshot (#2742) skips the setup
   code that built it, so coverage credits that code only to the test that
   built the snapshot. Each database run therefore records which tests built
@@ -21,6 +27,12 @@ the tests that can observe the change:
   partition receipt), and ``build_map`` credits a file the builder's phase,
   or one of its earlier phases, executed to every test that used the
   snapshot.
+* Coverage cannot see Django templates, so a measured database run also
+  records which templates each test phase rendered (``TEMPLATE_USE``,
+  attested like ``SNAPSHOT_USE``), and ``build_map`` adds them as the map's
+  optional ``templates`` section (``template_map``, #2844). Only the
+  shadow-measured template-aware decisions use it (``TemplateRules``); any
+  doubt about it drops only that section.
 * Tests marked ``sql_rules`` assert only that the database refuses something
   (a trigger, guard or grant). The marker mainly documents them and rarely
   skips anything: they run whenever the map or a changed file selects them,
@@ -65,13 +77,24 @@ gaps: a pull request stacked on another branch has that branch's head,
 which no main or nightly run tested, as its base parent (so a base other
 than ``main`` makes the own decision ``all``), and a main commit whose push
 run has not finished, or failed, was not tested either.
+
+Each shadow run also makes a template-aware decision from each diff
+(``CI_DATABASE_SHADOW_TEMPLATE`` and ``CI_DATABASE_SHADOW_OWN_TEMPLATE``,
+#2844 step 2): the refined rules plus ``TemplateRules``, which select the
+tests the map's ``templates`` section says rendered a changed template
+instead of running the whole group. They are reported, kept in the shadow
+artifact and checked for would-be misses like the others, and nothing
+applies them: neither ``--refine`` nor the strict rules use the template
+rule.
 """
 
 import argparse
 import ast
+import glob
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -81,10 +104,13 @@ from pathlib import Path, PurePosixPath
 from . import quality_process
 from .quality_paths import (
     ALWAYS_RUN,
+    TOP_LEVEL_TESTS,
     _imported_names,
-    _module_files,
+    bare_module_files,
+    database_modules,
     merge_parent,
     needs,
+    pytest_path,
 )
 from .quality_sharding import carriers, estimated_seconds, job_count
 
@@ -112,6 +138,12 @@ BUDGET_SECONDS = 6 * 60
 # shard can start, so a stalled gh or git call may delay it only this long;
 # a spent budget logs "shadow skipped" and reports the whole group.
 SHADOW_BUDGET_SECONDS = 2 * 60
+# The template-aware decisions' own cap on their pure-Python work (scans
+# and judgements), both decisions together; their git calls are already
+# under the budget above. Past it they report "template rule over budget"
+# (with the limit and the time spent), and the decisions before them keep
+# their outputs.
+TEMPLATE_BUDGET_SECONDS = 60
 # Each database run's record of prepared-snapshot use (#2742), beside its
 # tests.json: one JSON object per line with the snapshot's ``key``, the
 # coverage ``context`` (``<nodeid>|<phase>``) of the test phase that built or
@@ -120,6 +152,63 @@ SHADOW_BUDGET_SECONDS = 2 * 60
 # tests/stewardship/database/snapshots.py appends to it.
 SNAPSHOT_USE = "snapshot-use.jsonl"
 SNAPSHOT_FIELDS = frozenset({"key", "context", "built"})
+# Each measured database run's record of the templates its tests rendered
+# (#2844), beside SNAPSHOT_USE: a ``{"started": true}`` line when recording
+# begins, then one ``{"context": ..., "template": ...}`` line the first time
+# a test phase's coverage context renders a template (its repository path),
+# or a single ``{"broken": reason}`` line when Django no longer reports
+# renders. quality_ci.run_shard creates it empty, for measured runs only,
+# and attests it in the receipt; tests/stewardship/database/template_use.py
+# appends to it.
+TEMPLATE_USE = "template-use.jsonl"
+TEMPLATE_FIELDS = frozenset({"context", "template"})
+# The map's optional templates section (no MAP_SCHEMA change: a map
+# without it simply has no template data). Its own ``version`` lets a later
+# reader reject an older section's shape deliberately; load_map drops a
+# section of any other version.
+TEMPLATE_VERSION = 1
+TEMPLATE_KEYS = frozenset({"version", "known", "files", "unattributed", "edges"})
+# Every template file, as a git pathspec (its ``*`` spans directories).
+TEMPLATE_FILES = "src/*/templates/*"
+# Templates a sane record shows some database test rendering: nearly every
+# Admin page extends this one.
+TEMPLATE_SANITY = (
+    "src/parishkit/stewardship/accounts/templates/stewardship/admin-base.html",
+)
+# A literal {% extends %} or {% include %} name. Variable names are not
+# static links (the render record has them).
+TEMPLATE_LINK = re.compile(r"""\{%\s*(?:extends|include)\s+(["'])(.+?)\1""")
+# Text Django never parses as tags, removed before looking for links: a
+# one-line {# ... #} comment (Django's never spans lines), a
+# {% comment %} block and a {% verbatim %} block (its tags are output as
+# text; a named {% verbatim name %} ends only at {% endverbatim name %}).
+TEMPLATE_UNPARSED = re.compile(
+    r"\{#.*?#\}"
+    r"|(?s:\{%\s*comment\b.*?%\}.*?\{%\s*endcomment\s*%\})"
+    r"|(?s:\{%\s*verbatim\b\s*(\S*?)\s*%\}.*?\{%\s*endverbatim\s*\1\s*%\})"
+)
+# The template rule (#2844 step 2, shadow only) narrows only Stewardship's
+# own .html templates: another namespace could shadow a third-party
+# template, which no Stewardship file names.
+TEMPLATE_NAMESPACE = "stewardship/"
+# A {% cache %} tag outside template comments: its fragment is rendered
+# once per cache lifetime, so later tests render neither it nor what it
+# includes, and the render record cannot credit them.
+TEMPLATE_CACHE_TAG = re.compile(r"\{%\s*cache\b")
+# A template name inside a longer string, such as a Python constant. Each
+# match also counts with its leading directories dropped, so a name inside
+# a path still matches.
+TEMPLATE_NAME = re.compile(r"[\w./-]+\.html")
+# A "templates" path segment as source text shows it: inside quotes or
+# beside a slash (reads_template_files' cheap first look).
+TEMPLATES_SEGMENT = re.compile(r"""["'/]templates["'/]""")
+# Calls that read a file or list a directory. A test module that makes one
+# and names a "templates" path segment may read template sources as text,
+# which no render records (``reads_template_files``).
+FILE_READS = frozenset(
+    {"read_text", "read_bytes", "open", "glob", "rglob", "iterdir", "walk"}
+    | {"listdir", "scandir"}
+)
 # The coverage phases of one test, in the order they run. A snapshot frozen
 # in one phase holds the database state of that phase and every earlier one.
 PHASES = ("setup", "run", "teardown")
@@ -181,6 +270,13 @@ SHADOW_SELECTION = "database-shadow-selection.json"
 # is the "own" entry of SHADOW_REPORT.
 SHADOW_OWN_LINE = "CI_DATABASE_SHADOW_OWN"
 SHADOW_OWN_SELECTION = "database-shadow-own-selection.json"
+# The template-aware decisions' lines and selections (#2844 step 2): the
+# refined rules plus the template rule, from the map-commit diff and from
+# the own diff. They are only reported; nothing applies them.
+SHADOW_TEMPLATE_LINE = "CI_DATABASE_SHADOW_TEMPLATE"
+SHADOW_TEMPLATE_SELECTION = "database-shadow-template-selection.json"
+SHADOW_OWN_TEMPLATE_LINE = "CI_DATABASE_SHADOW_OWN_TEMPLATE"
+SHADOW_OWN_TEMPLATE_SELECTION = "database-shadow-own-template-selection.json"
 # Inputs that decide database grants and roles: a change here also runs the
 # sql_rules tests. (Schema and migrations already run everything.)
 SQL_RULE_INPUTS = ("src/*grants*.py", "src/*provisioning*.py")
@@ -321,7 +417,127 @@ def credit_snapshots(contexts, groups):
             return set(contexts) | credited
 
 
-def build_map(data, root, universe, count, partitions):
+def read_template_use(partitions):
+    """Return every partition's ``TEMPLATE_USE`` renders as ``(context, path)``.
+
+    Each partition's file must exist and show that recording started (a
+    ``started`` line, so a session that never connected is not read as one
+    that rendered nothing). A ``broken`` line (Django no longer reports
+    renders) or any malformed line raises ValueError, which drops only the
+    map's templates section.
+    """
+    renders = []
+    for directory in partitions:
+        path = Path(directory) / TEMPLATE_USE
+        if not path.is_file():
+            raise ValueError(f"{path} is missing")
+        started = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            if record == {"started": True}:
+                started = True
+            elif isinstance(record, dict) and set(record) == {"broken"}:
+                raise ValueError(f"template recording broke in {path}: {record}")
+            elif (
+                isinstance(record, dict)
+                and set(record) == TEMPLATE_FIELDS
+                and isinstance(record["context"], str)
+                and "|" in record["context"]
+                and isinstance(record["template"], str)
+            ):
+                renders.append((record["context"], record["template"]))
+            else:
+                raise ValueError(f"malformed template use in {path}: {line}")
+        if not started:
+            raise ValueError(f"{path} never started recording")
+    return renders
+
+
+def template_links(root, known, texts=None):
+    """Map each known template to the known templates it names statically.
+
+    The names are the literal ``{% extends %}`` and ``{% include %}``
+    arguments, resolved to every known file with that template name (the
+    path after ``templates/``); a name no known file has, such as a
+    third-party template's, is left out, as is a tag inside a template
+    comment or a ``{% verbatim %}`` block, which Django never runs
+    (``TEMPLATE_UNPARSED``). Step 2's drift check compares
+    these links with the checkout's own. ``texts``, when given, holds each
+    known template's text with ``TEMPLATE_UNPARSED`` already removed, so
+    nothing is read again.
+    """
+    by_name = {}
+    for path in known:
+        by_name.setdefault(path.partition("/templates/")[2], []).append(path)
+    links = {}
+    for path in known:
+        text = (
+            texts[path]
+            if texts is not None
+            else TEMPLATE_UNPARSED.sub(
+                "", (root / path).read_text(encoding="utf-8", errors="replace")
+            )
+        )
+        targets = {
+            target
+            for _, name in TEMPLATE_LINK.findall(text)
+            for target in by_name.get(name, ())
+        }
+        if targets:
+            links[path] = sorted(targets)
+    return links
+
+
+def template_map(root, index, groups, partitions, tool=None):
+    """Build the map's optional ``templates`` section (#2844).
+
+    ``known`` lists every tracked template file; ``files`` maps each
+    rendered one to the database tests (by index) that rendered it, with
+    snapshot users credited exactly as coverage contexts are
+    (``credit_snapshots``); ``unattributed`` lists templates rendered with
+    an empty or unknown context (outside every test phase), and ``edges``
+    the static links (``template_links``). Any doubt raises: the git
+    listing fails, a record is doubtful (``read_template_use``), a rendered
+    template is not a tracked template file, or a ``TEMPLATE_SANITY``
+    template was rendered by no test.
+    """
+    listed = (tool or run_tool)(root, "git", "ls-files", "--", TEMPLATE_FILES)
+    if listed is None:
+        raise ValueError("cannot list the template files")
+    known = sorted(set(listed))
+    rendered = {}
+    for context, path in read_template_use(partitions):
+        rendered.setdefault(path, set()).add(context)
+    if unknown := sorted(set(rendered) - set(known)):
+        raise ValueError(f"rendered {unknown[0]} is not a tracked template file")
+    files, unattributed = {}, []
+    for path, contexts in sorted(rendered.items()):
+        attributed = {
+            context
+            for context in contexts
+            if _node(context) in index and context.rpartition("|")[2] in PHASES
+        }
+        if attributed != contexts:
+            unattributed.append(path)
+        tests = {
+            index[node]
+            for context in credit_snapshots(attributed, groups)
+            if (node := _node(context)) in index
+        }
+        if tests:
+            files[path] = sorted(tests)
+    if missing := [path for path in TEMPLATE_SANITY if path not in files]:
+        raise ValueError(f"no database test rendered {missing[0]}")
+    return {
+        "version": TEMPLATE_VERSION,
+        "known": known,
+        "files": files,
+        "unattributed": unattributed,
+        "edges": template_links(root, known),
+    }
+
+
+def build_map(data, root, universe, count, partitions, *, templates=False):
     """Map each measured ``src/`` file to the database tests that execute it.
 
     ``data`` is combined CoverageData recorded with ``--cov-context=test``,
@@ -337,6 +553,11 @@ def build_map(data, root, universe, count, partitions):
     no snapshot. A recorded build context with no coverage at all means the
     record and the coverage disagree (a renamed phase, say), so it raises
     ValueError rather than write a map that would credit nothing.
+
+    ``templates`` (every partition's ``TEMPLATE_USE`` is attested) adds the
+    optional ``templates`` section (``template_map``). Any doubt about it,
+    or any error building it, leaves out only that section, logged: the
+    coverage map stands, and template changes keep running the whole group.
     """
     index = {node: number for number, node in enumerate(universe)}
     records = read_snapshot_use(partitions)
@@ -363,11 +584,67 @@ def build_map(data, root, universe, count, partitions):
     unmeasured = sorted(recorded - measured)
     if unmeasured:
         raise ValueError(f"snapshot build context {unmeasured[0]} has no coverage")
-    return {"schema": MAP_SCHEMA, "count": count, "tests": universe, "files": files}
+    document = {"schema": MAP_SCHEMA, "count": count, "tests": universe, "files": files}
+    if templates:
+        try:
+            document["templates"] = template_map(root, index, groups, partitions)
+        except Exception as error:  # noqa: BLE001 - the optional section only
+            print(
+                f"quality_select: template map left out ({type(error).__name__}: "
+                f"{error}); template changes keep running the whole group",
+                file=sys.stderr,
+            )
+    return document
+
+
+def _indexes(numbers, size):
+    """Whether ``numbers`` is a list of test indexes below ``size``."""
+    return isinstance(numbers, list) and all(
+        type(n) is int and 0 <= n < size for n in numbers
+    )
+
+
+def _paths(paths):
+    """Whether ``paths`` is a list of path strings."""
+    return isinstance(paths, list) and all(isinstance(path, str) for path in paths)
+
+
+def usable_templates(section, size):
+    """Whether a map's ``templates`` section is well formed (``template_map``).
+
+    Its ``version`` must be ``TEMPLATE_VERSION``, every path it names a
+    known template, and every test index below ``size``, the map's test
+    count.
+    """
+    if not (isinstance(section, dict) and set(section) == TEMPLATE_KEYS):
+        return False
+    # type() rather than isinstance(): JSON true would equal 1.
+    version = section["version"]
+    if not (type(version) is int and version == TEMPLATE_VERSION):
+        return False
+    known, files = section["known"], section["files"]
+    unattributed, edges = section["unattributed"], section["edges"]
+    if not (_paths(known) and _paths(unattributed)):
+        return False
+    names = set(known)
+    return (
+        set(unattributed) <= names
+        and isinstance(files, dict)
+        and set(files) <= names
+        and all(_indexes(numbers, size) for numbers in files.values())
+        and isinstance(edges, dict)
+        and set(edges) <= names
+        and all(_paths(targets) and set(targets) <= names for targets in edges.values())
+    )
 
 
 def load_map(path, count):
-    """Return a usable map from ``path``, or None (whole group) with a reason."""
+    """Return a usable map from ``path``, or None (whole group) with a reason.
+
+    A malformed optional ``templates`` section is dropped, with a reason,
+    leaving the rest of the map usable; a map without one has no template
+    data.
+    """
     try:
         document = json.loads(Path(path).read_text(encoding="utf-8"))
         tests, files = document["tests"], document["files"]
@@ -377,17 +654,21 @@ def load_map(path, count):
             and isinstance(tests, list)
             and all(isinstance(node, str) for node in tests)
             and isinstance(files, dict)
-            and all(
-                isinstance(numbers, list)
-                and all(type(n) is int and 0 <= n < len(tests) for n in numbers)
-                for numbers in files.values()
-            )
+            and all(_indexes(numbers, len(tests)) for numbers in files.values())
         )
     except (OSError, ValueError, KeyError, TypeError):
         valid = False
     if not valid:
         print(f"quality_select: unusable test map {path}", file=sys.stderr)
         return None
+    if "templates" in document and not usable_templates(
+        document["templates"], len(tests)
+    ):
+        print(
+            f"quality_select: left out the unusable template map in {path}",
+            file=sys.stderr,
+        )
+        del document["templates"]
     return document
 
 
@@ -496,12 +777,413 @@ def needles(path):
     the path from parts (``ROOT / "tools" / "stewardship-ops"``) still
     counts; and for Python, the module name, for a test that imports it by
     name. Matching too much only selects more.
+
+    A template is named by its Django name (``stewardship/...``) or its
+    file name; its directory's name (``stewardship``, ``components``) would
+    match nearly every test.
     """
     pure = PurePosixPath(path)
+    if _template_file(path):
+        return {template_name(path), pure.name}
     found = {pure.name, pure.parent.name}
     if pure.suffix == ".py":
         found.add(pure.stem)
     return {needle for needle in found if needle and needle != "."}
+
+
+def _template_file(path):
+    """Whether a repository path is a template file (``TEMPLATE_FILES``)."""
+    return _matches(path, (TEMPLATE_FILES,))
+
+
+def template_name(path):
+    """A template file's Django name: its path after ``templates/``."""
+    return path.partition("/templates/")[2]
+
+
+def python_references(text):
+    """Return ``(names, patterns)`` by which Python source may name templates.
+
+    ``names`` are the template names (``TEMPLATE_NAME``) inside its string
+    constants, each also with its leading directories dropped; bare string
+    statements (docstrings) are left out. ``patterns`` are its f-strings as
+    globs, each replacement field a ``*``
+    (``f"stewardship/report-copy/{key}.html"`` matches any
+    ``report-copy/*.html``), kept only when their literal text holds
+    ``TEMPLATE_NAMESPACE`` or ``.html``: ``f"{a}{b}"`` names nothing in
+    particular. Raises SyntaxError or ValueError for unparsable source.
+    """
+    tree = ast.parse(text)
+    docstrings = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    }
+    names, patterns = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr):
+            literal = "".join(
+                part.value
+                for part in node.values
+                if isinstance(part, ast.Constant) and isinstance(part.value, str)
+            )
+            if TEMPLATE_NAMESPACE in literal or ".html" in literal:
+                patterns.add(
+                    "".join(
+                        glob.escape(part.value)
+                        if isinstance(part, ast.Constant)
+                        else "*"
+                        for part in node.values
+                    )
+                )
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in docstrings
+        ):
+            for match in TEMPLATE_NAME.findall(node.value):
+                parts = match.strip("/").split("/")
+                names.update("/".join(parts[n:]) for n in range(len(parts)))
+    return names, patterns
+
+
+def names_template(references, name):
+    """Whether ``python_references`` output names the template ``name``."""
+    names, patterns = references
+    return name in names or any(fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def reads_template_files(text, helpers_only=False):
+    """Whether test source may read template files as text (a guard).
+
+    That is source naming a ``templates`` path segment in a string constant
+    and calling a file read or a directory listing (``FILE_READS``). Such a
+    test asserts on a template without rendering it, so the render record
+    cannot credit it. ``helpers_only`` leaves out the calls inside test
+    functions (``test*``): a module a database test only imports lends it
+    helpers and constants, not its tests. Unparsable source counts as
+    reading them.
+    """
+    # A cheap textual look first: nearly no module names the directory.
+    if not (
+        TEMPLATES_SEGMENT.search(text) and any(name in text for name in FILE_READS)
+    ):
+        return False
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return True
+    named = any(
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and "templates" in node.value.split("/")
+        for node in ast.walk(tree)
+    )
+    pending, nodes = [tree], []
+    while named and pending:
+        node = pending.pop()
+        if (
+            helpers_only
+            and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test")
+        ):
+            continue
+        nodes.append(node)
+        pending.extend(ast.iter_child_nodes(node))
+    return any(
+        isinstance(node, ast.Call) and _decorator_name(node.func) in FILE_READS
+        for node in nodes
+    )
+
+
+class TemplateBudget(Exception):
+    """The template-aware decisions spent ``TEMPLATE_BUDGET_SECONDS``."""
+
+
+class TemplateRules:
+    """The template rule (#2844 step 2), shadow-measured only.
+
+    ``select`` calls it, when given one, for each changed template file. It
+    returns ``(test indexes, database test files, entry)``, where the entry
+    describes the judgement for the shadow report, or ``(None, None,
+    reason)`` to run the whole group. The rules, in order:
+
+    1. The map has no ``templates`` section: whole group.
+    2. Not an ``.html`` file in the ``TEMPLATE_NAMESPACE`` namespace: whole
+       group. Neither may any checkout template use ``{% cache %}``, nor
+       any test code a database test runs read template files as text
+       (``guard``): the render record cannot see either.
+    3. Rendered outside every test phase (``unattributed``): whole group.
+    4. Known to the map and still present ("known"): the tests that rendered
+       it, plus the database test files whose source names it (``_named``,
+       so a conftest or shared builder naming it runs everything).
+    5. Known and deleted ("deleted"): as 4, plus every file that still names
+       it, as in 6.
+    6. Not known ("new": added by the diff, or on main after the map): as 4,
+       plus the tests of every ``src`` file naming it (``referrers``): a
+       mapped Python file's tests (an unmapped one runs everything) and a
+       template's own judgement, recursively. The whole group runs when
+       nothing under ``src`` names it, or when its namers, followed up
+       through new templates, never reach a Python file or a known
+       template (``anchored``: new templates naming only each other),
+       because it may be reached by a name the scan cannot see.
+
+    ``drift`` (the own-diff decision only) returns a file's text at the
+    map's commit, or None; it turns on the drift check (``drifted``) for
+    known templates. The checkout's scans are kept in ``cache``, which
+    several instances may share. Past ``deadline`` (a ``time.monotonic``
+    value), each judgement raises ``TemplateBudget``.
+    """
+
+    def __init__(
+        self,
+        root,
+        test_map,
+        reach,
+        mentions,
+        sources,
+        drift=None,
+        cache=None,
+        deadline=None,
+    ):
+        """Keep the map's template section, the scanners and a shared cache."""
+        self.root = Path(root)
+        self.section = test_map.get("templates")
+        self.known = set(self.section["known"]) if self.section else set()
+        self.files = test_map["files"]
+        self.reach, self.mentions, self.sources = reach, mentions, sources
+        self.drift = drift
+        self.cache = {} if cache is None else cache
+        self.deadline = deadline
+        self.old = {}  # Map-commit references of a Python file, for drift.
+
+    def __call__(self, path):
+        """Judge one changed template path (rules 1-6)."""
+        return self._judge(path, {path})
+
+    def _judge(self, path, seen):
+        """Judge ``path``; ``seen`` holds the templates already on this walk."""
+        if self.deadline is not None and time.monotonic() > self.deadline:
+            raise TemplateBudget
+        name = template_name(path)
+        if self.section is None:
+            return None, None, f"{path} has no coverage record (no template data)"
+        if not (path.endswith(".html") and name.startswith(TEMPLATE_NAMESPACE)):
+            return None, None, f"{path} is not a Stewardship .html template"
+        if reason := self.guard():
+            return None, None, f"{path}: {reason}"
+        if path in self.section["unattributed"]:
+            return None, None, f"{path} was rendered outside every test phase"
+        tests, reason = _named(path, self.reach, self.mentions)
+        if tests is None:
+            return None, None, reason
+        known = path in self.known
+        present = (self.root / path).is_file()
+        indexes = set(self.section["files"].get(path, ())) if known else set()
+        rule = "new" if not known else "known" if present else "deleted"
+        referrers, drift = set(), set()
+        if rule != "known":
+            referrers = self.referrers(name, path)
+            if referrers is None:
+                return None, None, f"cannot scan which files name {path}"
+            if rule == "new" and not referrers:
+                return None, None, f"{path} is new and no file under src/ names it"
+            if rule == "new" and not self.anchored(path):
+                return (
+                    None,
+                    None,
+                    f"{path} is new and its namers reach no Python file "
+                    "or known template",
+                )
+        elif self.drift is not None:
+            drift = self.drifted(path)
+            if drift is None:
+                return None, None, f"cannot check {path} for drift since the map"
+        for item in sorted((referrers | drift) - seen):
+            if item.endswith(".py"):
+                if item not in self.files:
+                    return None, None, f"{path} is named by unmapped {item}"
+                indexes.update(self.files[item])
+                continue
+            more, files, why = self._judge(item, seen | {item})
+            if more is None:
+                return None, None, why
+            indexes |= more
+            tests |= files
+        entry = {
+            "rule": rule,
+            "tests": len(indexes),
+            "files": sorted(tests),
+            "referrers": sorted(referrers),
+            "drift": sorted(drift),
+        }
+        return indexes, tests, entry
+
+    def templates(self):
+        """The checkout's template files (Sync's left out), path to text.
+
+        The text has template comments and ``{% verbatim %}`` blocks removed
+        (``TEMPLATE_UNPARSED``), as Django never parses them. None when the
+        tree cannot be read.
+        """
+        if "templates" not in self.cache:
+            found = {}
+            try:
+                for path in _python_files(self.root / "src", suffix=""):
+                    relative = path.relative_to(self.root).as_posix()
+                    if _template_file(relative) and not _matches(relative, SYNC_OWN):
+                        found[relative] = TEMPLATE_UNPARSED.sub(
+                            "", path.read_text(encoding="utf-8", errors="replace")
+                        )
+            except OSError:
+                found = None
+            self.cache["templates"] = found
+        return self.cache["templates"]
+
+    def python(self):
+        """Each checkout ``src`` Python file that may name a template, to its
+        ``python_references``; None when one cannot be read or parsed."""
+        if "python" not in self.cache:
+            found = {}
+            try:
+                for path in _python_files(self.root / "src"):
+                    relative = path.relative_to(self.root).as_posix()
+                    if _matches(relative, SYNC_OWN):
+                        continue
+                    text = path.read_text(encoding="utf-8")
+                    # Only source holding either can name a template.
+                    if ".html" in text or TEMPLATE_NAMESPACE in text:
+                        found[relative] = python_references(text)
+            except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+                found = None
+            self.cache["python"] = found
+        return self.cache["python"]
+
+    def guard(self):
+        """Why the render record cannot be trusted for any template, or None.
+
+        A checkout template using ``{% cache %}``, or test code a database
+        test runs (a database test file, a module one imports, a conftest
+        or a shared builder) that reads template files as text
+        (``reads_template_files``). Checked once and cached.
+        """
+        if "guard" not in self.cache:
+            self.cache["guard"] = self._guard()
+        return self.cache["guard"]
+
+    def _guard(self):
+        """``guard``'s uncached check."""
+        templates, sources = self.templates(), self.sources()
+        if templates is None or sources is None:
+            return "cannot scan the templates and test sources"
+        for path, text in sorted(templates.items()):
+            if TEMPLATE_CACHE_TAG.search(text):
+                return f"{path} uses {{% cache %}}"
+        for item, text in sorted(sources.items()):
+            # The substring test skips parsing nearly every module.
+            if "templates" not in text:
+                continue
+            # Only code a database test runs matters (the non-database
+            # baseline runs its own tests whatever is selected): a database
+            # test file or shared database test code in full, and only the
+            # helpers of a module a database test imports.
+            own = _shared(item) or _matches(item, DATABASE_TEST_FILES)
+            if not reads_template_files(text, helpers_only=not own):
+                continue
+            dependents, _ = (set(), None) if own else _refined(item, self.reach)
+            if own or dependents is None or dependents:
+                return f"database test code {item} reads template files as text"
+        return None
+
+    def referrers(self, name, path):
+        """Every checkout ``src`` file but ``path`` naming the template
+        ``name``: a Python file (``names_template``) or a template whose
+        parsed text holds the name. None when the tree cannot be scanned."""
+        python, templates = self.python(), self.templates()
+        if python is None or templates is None:
+            return None
+        found = {item for item, refs in python.items() if names_template(refs, name)}
+        found |= {item for item, text in templates.items() if name in text}
+        return found - {path}
+
+    def anchored(self, path):
+        """Whether the new template ``path``'s namers, followed up through
+        new templates, reach a ``src`` Python file or a known template.
+
+        ``_judge`` stops at templates already on its walk, so two new
+        templates naming only each other would otherwise select nothing,
+        though a view may render one by a name the scan cannot see. This
+        walk keeps its own visited set, so it sees the whole cycle.
+        """
+        chain, pending = {path}, [path]
+        while pending:
+            item = pending.pop()
+            for namer in self.referrers(template_name(item), item) or ():
+                if namer.endswith(".py") or namer in self.known:
+                    return True
+                if namer not in chain:
+                    chain.add(namer)
+                    pending.append(namer)
+        return False
+
+    def includers(self):
+        """The checkout's static links inverted: template to its namers."""
+        if "includers" not in self.cache:
+            templates = self.templates()
+            inverted = {}
+            if templates is not None:
+                for item, targets in template_links(
+                    self.root, sorted(templates), templates
+                ).items():
+                    for target in targets:
+                        inverted.setdefault(target, set()).add(item)
+            self.cache["includers"] = None if templates is None else inverted
+        return self.cache["includers"]
+
+    def drifted(self, path):
+        """What main added after the map that renders the known ``path``.
+
+        The own-diff decision's map comes from an older main commit, so a
+        page main since made include ``path`` (or something including it),
+        or a view main since made render one of them, is not in the map's
+        record for ``path``. This walks ``path``'s namers upward through
+        the checkout's static links and returns each namer whose link is
+        missing from the map's ``edges``, plus each ``src`` Python file
+        naming ``path`` or any template on that walk whose map-commit text
+        (``drift``) did not. None when the tree cannot be scanned.
+        """
+        includers, python = self.includers(), self.python()
+        if includers is None or python is None:
+            return None
+        edges = self.section["edges"]
+        chain, pending, found = {path}, [path], set()
+        while pending:
+            target = pending.pop()
+            for item in includers.get(target, ()):
+                if target not in edges.get(item, ()):
+                    found.add(item)
+                if item not in chain:
+                    chain.add(item)
+                    pending.append(item)
+        names = {template_name(item) for item in chain}
+        for item, refs in python.items():
+            named = {name for name in names if names_template(refs, name)}
+            if named and named - self.old_names(item, named):
+                found.add(item)
+        return found
+
+    def old_names(self, path, names):
+        """Which of ``names`` the map-commit text of ``path`` named."""
+        if path not in self.old:
+            text = self.drift(path)
+            try:
+                self.old[path] = None if text is None else python_references(text)
+            except (SyntaxError, ValueError):
+                self.old[path] = None
+        refs = self.old[path]
+        return set() if refs is None else {n for n in names if names_template(refs, n)}
 
 
 def select(
@@ -511,6 +1193,8 @@ def select(
     global_change=_no_global_change,
     reach=None,
     mentions=None,
+    database=None,
+    templates=None,
 ):
     """Return ``(selection, reason)``; a None selection runs the whole group.
 
@@ -530,17 +1214,29 @@ def select(
     (``_refined``), and a changed file outside ``src/`` selects the database
     test files that name it (``_named``), instead of running the whole
     group. Without them, such a path has no coverage record.
+
+    ``database`` is the test-tree files the database tests can load
+    (``quality_paths.database_modules``); a changed top-level test module
+    outside it is skipped, as the group decision skips it. None, when the
+    closure is unknown, judges every changed top-level test module (#2981).
+
+    ``templates`` (a ``TemplateRules``, shadow-measured only) judges each
+    changed template file; without it, a template has no coverage record.
+    The selection then also has a ``templates`` entry: each judged path's
+    entry and the ``only`` tests nothing but the template rule selected.
     """
     if not paths:
         return None, "the diff lists no paths"
     tests, files = test_map["tests"], test_map["files"]
     picked, changed, sql_rules = set(), set(), False
+    # What the template rule alone selected, kept apart for the report.
+    by_template, template_files, judged = set(), set(), {}
     for path in paths:
         if _matches(path, SYNC_OWN):
             continue
         if _matches(path, ALWAYS_RUN):
             return None, f"{path} always runs every test"
-        if "postgresql" not in needs(path, frozenset()):
+        if "postgresql" not in needs(path, frozenset(), database):
             continue
         if _matches(path, SHARED_TEST_CODE):
             return None, f"{path} is shared database test code"
@@ -564,24 +1260,45 @@ def select(
                 return None, f"{path} {reason}"
             picked.update(files[path])
             sql_rules = sql_rules or _matches(path, SQL_RULE_INPUTS)
+        elif templates is not None and _template_file(path):
+            numbers, dependents, entry = templates(path)
+            if numbers is None:
+                return None, entry
+            by_template |= numbers
+            template_files |= dependents
+            judged[path] = entry
         else:
             return None, f"{path} has no coverage record"
     selection = {
         "schema": MAP_SCHEMA,
-        "tests": sorted(tests[number] for number in picked),
+        "tests": sorted(tests[number] for number in picked | by_template),
         "known": tests,
-        "files": sorted(changed),
+        "files": sorted(changed | template_files),
         "sql_rules": sql_rules,
     }
-    return selection, (
+    reason = (
         f"{len(selection['tests']):,} mapped tests, "
-        f"{len(changed):,} changed or importing test files, "
+        f"{len(selection['files']):,} changed or importing test files, "
         f"unmapped sql_rules tests {'included' if sql_rules else 'skipped'}"
+    )
+    if templates is None:
+        return selection, reason
+    without = known_selected(
+        {"known": tests, "tests": [tests[n] for n in picked], "files": changed}
+    )
+    only = sorted(set(known_selected(selection)) - set(without))
+    selection["templates"] = {"paths": judged, "only": only}
+    return selection, (
+        f"{reason}, {len(judged):,} templates selecting {len(only):,} more tests"
     )
 
 
 def load_selection(path):
-    """Read a selection file into sets for fast per-test lookups."""
+    """Read a selection file into sets for fast per-test lookups.
+
+    ``templates`` holds the template paths a template-aware selection's
+    template rule judged (#2844 step 2); it is empty for any other.
+    """
     document = json.loads(Path(path).read_text(encoding="utf-8"))
     if document["schema"] != MAP_SCHEMA:
         raise ValueError("Unknown database test selection")
@@ -590,6 +1307,7 @@ def load_selection(path):
         "known": frozenset(document["known"]),
         "files": frozenset(document["files"]),
         "sql_rules": document["sql_rules"] is True,
+        "templates": frozenset(document.get("templates", {}).get("paths", ())),
     }
 
 
@@ -615,12 +1333,16 @@ def import_graph(root):
     tests, so a chain through a shared helper such as
     ``tests/stewardship/campaign_factory.py`` is followed too, and so are
     the other ``GRAPH_ROOTS`` (the top-level test modules and conftest, and
-    the shared UI test helpers), so a chain through them is not lost. Only
-    direct imports are recorded; ``importing_tests`` follows them. Any unreadable or
-    unparsable module returns None, which runs the whole group for a changed
-    test module.
+    the shared UI test helpers), so a chain through them is not lost. Every
+    name pytest's import path resolves counts: ``tests.…`` names, relative
+    imports, and bare names such as ``from test_parishsoft_source import
+    family`` or ``import shared_ui.toggletip`` (``quality_paths.pytest_path``,
+    #2981). Only direct imports are recorded; ``importing_tests`` follows
+    them. Any unreadable or unparsable module returns None, which runs the
+    whole group for a changed test module.
     """
     imported_by = {}
+    entries = pytest_path(root)
     # The same helper modules are imported by hundreds of files, so each
     # name's files are looked up once (17,000 lookups were 3,000 names).
     files = {}
@@ -628,10 +1350,8 @@ def import_graph(root):
         for path in _graph_files(root):
             source = path.relative_to(root).as_posix()
             for name in _imported_names(path, root):
-                if not name.startswith("tests."):
-                    continue
                 if name not in files:
-                    files[name] = _module_files(root, name)
+                    files[name] = bare_module_files(name, entries)
                 for target in files[name]:
                     target = target.relative_to(root).as_posix()
                     if target != source:
@@ -652,15 +1372,18 @@ def _graph_files(root):
     return found
 
 
-def _python_files(directory):
-    """List a tree's Python files, never descending into node_modules."""
+def _python_files(directory, suffix=".py"):
+    """List a tree's Python files, never descending into node_modules.
+
+    ``suffix`` picks other files instead (``""`` lists every file).
+    """
     found = []
     for parent, directories, files in os.walk(directory):
         directories[:] = sorted(
             name for name in directories if name not in ("node_modules", "__pycache__")
         )
         found.extend(
-            Path(parent, name) for name in sorted(files) if name.endswith(".py")
+            Path(parent, name) for name in sorted(files) if name.endswith(suffix)
         )
     return found
 
@@ -955,17 +1678,26 @@ def decide_both(root, directory, count, tool=None):
 
 
 def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
-    """Return ``(strict, refined, found, own_decision)`` for the checkout.
+    """Return ``(strict, refined, found, own_decision, template)``.
 
     The first three are ``decide_both``'s. ``own_decision`` is None unless
-    ``own`` asks for the own-diff decision (#2844 step 2), and then a dict:
-    ``strict`` and ``refined`` pairs from the same map but only the pull
-    request's own diff (``own_base``), the ``base`` commit (None when there
-    was none) and the ``seconds`` it took. It is made after the map-commit
-    decisions, so it can never change them or take their budget first, and
-    an exception in it becomes an ``own diff error`` decision instead.
-    ``base_ref`` is the pull request's base branch (``GITHUB_BASE_REF``):
-    any but ``main`` makes the own decision ``base is not main``.
+    ``own`` asks for the shadow decisions (#2844 step 2), and then a dict:
+    ``strict``, ``refined`` and ``template`` pairs from the same map but
+    only the pull request's own diff (``own_base``), the ``base`` commit
+    (None when there was none) and the ``seconds`` its strict and refined
+    decisions took. It is made after the map-commit decisions, so it can
+    never change them or take their budget first, and an exception in it
+    becomes an ``own diff error`` decision instead. ``base_ref`` is the pull
+    request's base branch (``GITHUB_BASE_REF``): any but ``main`` makes the
+    own decision ``base is not main``.
+
+    ``template`` is None unless ``own`` asks, and then the map-commit
+    diff's template-aware decision (the refined rules plus
+    ``TemplateRules``) as ``{"decision": pair, "seconds": ...}``, where the
+    seconds cover both template-aware decisions. They come last, so they
+    take nothing from the decisions before them, and an exception in them
+    becomes a ``template rule error`` decision. Only the own-diff one runs
+    the drift check, against the map's commit.
 
     All tool calls share ``BUDGET_SECONDS`` (see ``bounded``), and every
     selection shares the import graph and the test sources; the map-commit
@@ -977,8 +1709,16 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
 
     def doubted(doubt):
         """Every decision runs the whole group for the same reason."""
-        mine = {"strict": doubt, "refined": doubt, "base": None, "seconds": 0.0}
-        return doubt, doubt, None, mine if own else None
+        if not own:
+            return doubt, doubt, None, None, None
+        mine = {
+            "strict": doubt,
+            "refined": doubt,
+            "template": doubt,
+            "base": None,
+            "seconds": 0.0,
+        }
+        return doubt, doubt, None, mine, {"decision": doubt, "seconds": 0.0}
 
     found = find_map(root, directory, count, tool)
     if found is None:
@@ -989,11 +1729,23 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         return doubted((None, f"cannot diff against the map's commit {commit}"))
     graph = []  # Parsed once, and only when a test module changed.
     sources = {}  # Read once, and only when a data file changed.
+    closure = []  # The database tests' closure, likewise.
+
+    def database():
+        """The test-tree files the database tests can load, on first use."""
+        if not closure:
+            closure.append(database_modules(root))
+        return closure[0]
 
     def imported_by():
-        """The test tree's import graph, parsed on first use."""
+        """The test tree's import graph, parsed on first use.
+
+        None, which runs the whole group for any changed test module, when
+        the database tests' closure is unknown: one of them may import a
+        name the graph cannot place (``quality_paths.unresolved``, #2981).
+        """
         if not graph:
-            graph.append(import_graph(root))
+            graph.append(import_graph(root) if database() is not None else None)
         return graph[0]
 
     def importers(path):
@@ -1010,22 +1762,27 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
             return None
         return importers_of(path, imported_by())
 
-    def mentions(path):
-        """The test-tree modules whose source names a changed file."""
+    def test_sources():
+        """Every test-tree module's source, read on first use, or None."""
         if not sources:
             try:
                 sources.update(
-                    (item.relative_to(root).as_posix(), item.read_text("utf-8"))
-                    for item in _graph_files(root)
+                    {
+                        item.relative_to(root).as_posix(): item.read_text("utf-8")
+                        for item in _graph_files(root)
+                    }
                 )
             except (OSError, UnicodeDecodeError):
                 return None
+        return sources
+
+    def mentions(path):
+        """The test-tree modules whose source names a changed file."""
+        texts = test_sources()
+        if texts is None:
+            return None
         wanted = needles(path)
-        return {
-            name
-            for name, text in sources.items()
-            if any(needle in text for needle in wanted)
-        }
+        return {name for name, text in texts.items() if any(n in text for n in wanted)}
 
     def changed_since(base, since):
         """A memoized ``global_change`` of base's version against the checkout's.
@@ -1051,17 +1808,52 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
 
         return changed
 
+    def loaded(paths):
+        """``select``'s ``database`` closure for one diff's paths (#2981)."""
+        # Only a changed top-level test module consults the closure.
+        top_level = any(_matches(path, TOP_LEVEL_TESTS) for path in paths)
+        loads = database() if top_level else frozenset()
+        if loads is not None:
+            # A deleted one counts as loaded, as in the group decision
+            # (quality_paths.decide_paths): an import inside a function,
+            # such as tests.test_gone, leaves no unresolved name behind.
+            loads |= {path for path in paths if not (root / path).exists()}
+        return loads
+
     def both(paths, changed, prefix):
         """The strict and refined decisions for one diff, with ``prefix``."""
         paths = [path for path in paths if path]
-        strict = select(paths, test_map, importers, changed)
+        loads = loaded(paths)
+        strict = select(paths, test_map, importers, changed, database=loads)
         refined = select(
-            paths, test_map, importers, changed, reach=reach, mentions=mentions
+            paths,
+            test_map,
+            importers,
+            changed,
+            reach=reach,
+            mentions=mentions,
+            database=loads,
         )
         return (strict[0], prefix + strict[1]), (refined[0], prefix + refined[1])
 
+    def templated(paths, changed, prefix, rules):
+        """The template-aware decision for one diff, with ``prefix``."""
+        paths = [path for path in paths if path]
+        chosen_tests, reason = select(
+            paths,
+            test_map,
+            importers,
+            changed,
+            reach=reach,
+            mentions=mentions,
+            database=loaded(paths),
+            templates=rules,
+        )
+        return chosen_tests, prefix + reason
+
     source = f"map from run {identifier} ({commit[:12]})"
-    strict, refined = both(paths, changed_since(commit, "the map"), f"{source}: ")
+    on_map = changed_since(commit, "the map")
+    strict, refined = both(paths, on_map, f"{source}: ")
     stamp = tool(root, "git", "log", "-1", "--format=%ct", commit)
     try:
         age = round((time.time() - int(stamp[0])) / 3600, 1)
@@ -1069,16 +1861,19 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         age = None
     found = {"run": identifier, "commit": commit, "age_hours": age}
     if not own:
-        return strict, refined, found, None
+        return strict, refined, found, None, None
 
     def own_pass():
-        """Return ``(base, (strict, refined))`` for the own diff alone."""
+        """Return ``(base, (strict, refined), own diff, changed, prefix)``.
+
+        The last three are None when there is no own diff to judge.
+        """
         if base_ref and base_ref != "main":
             # A pull request stacked on another branch: its base parent is
             # that branch's head, whose unmerged changes no main or nightly
             # run tested, so the own diff's safety argument does not hold.
             doubt = (None, "base is not main")
-            return None, (doubt, doubt)
+            return None, (doubt, doubt), None, None, None
         base = own_base(root, tool)
         mine = None
         if base is not None:
@@ -1093,30 +1888,61 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
                 "so it has no own diff"
             )
             doubt = (None, f"{source}: {why}")
-            return base, (doubt, doubt)
+            return base, (doubt, doubt), None, None, None
         changed = changed_since(base, "the pull request's base")
-        return base, both(mine, changed, f"{source}, own diff from {base[:12]}: ")
+        prefix = f"{source}, own diff from {base[:12]}: "
+        return base, both(mine, changed, prefix), mine, changed, prefix
 
     began = time.monotonic()
     try:
-        base, pair = own_pass()
+        base, pair, mine, on_base, prefix = own_pass()
     except Exception as error:
         # Shadow only: a bug here must never cost the map-commit decision
         # its outputs, report and artifact, which main() writes afterwards.
         # Only the exception's type is kept; its text could carry paths.
         doubt = (None, f"own diff error: {type(error).__name__}")
-        base, pair = None, (doubt, doubt)
-    return (
-        strict,
-        refined,
-        found,
-        {
-            "strict": pair[0],
-            "refined": pair[1],
-            "base": base,
-            "seconds": time.monotonic() - began,
-        },
-    )
+        base, pair, mine, on_base, prefix = None, (doubt, doubt), None, None, None
+    decision = {
+        "strict": pair[0],
+        "refined": pair[1],
+        "template": pair[1],
+        "base": base,
+        "seconds": time.monotonic() - began,
+    }
+
+    def map_text(path):
+        """A file's text at the map's commit, or None (the drift check)."""
+        lines = tool(root, "git", "show", f"{commit}:{path}")
+        return None if lines is None else "\n".join(lines)
+
+    began = time.monotonic()
+    deadline = began + TEMPLATE_BUDGET_SECONDS
+    try:
+        cache = {}
+        rules = TemplateRules(
+            root, test_map, reach, mentions, test_sources, None, cache, deadline
+        )
+        template = templated(paths, on_map, f"{source}: ", rules)
+        if mine is not None:
+            rules = TemplateRules(
+                root, test_map, reach, mentions, test_sources, map_text, cache, deadline
+            )
+            decision["template"] = templated(mine, on_base, prefix, rules)
+    except Exception as error:
+        # As for the own diff: the decisions before keep their outputs.
+        # A spent template budget says so, with its limit and the time
+        # spent (a timeout must log both).
+        doubt = (
+            None,
+            f"template rule over budget: its {TEMPLATE_BUDGET_SECONDS} s cap "
+            f"was spent after {time.monotonic() - began:.1f} s"
+            if isinstance(error, TemplateBudget)
+            else f"template rule error: {type(error).__name__}",
+        )
+        template = doubt
+        decision["template"] = doubt if mine is not None else decision["template"]
+    seconds = time.monotonic() - began
+    return strict, refined, found, decision, {"decision": template, "seconds": seconds}
 
 
 def decide(root, directory, count, tool=None):
@@ -1147,23 +1973,22 @@ def _size(nodes):
     }
 
 
-def _decision(strict, refined, count):
-    """Describe one refined decision, its strict twin and a subset's size.
+def _describe(decision, count):
+    """Describe one ``(selection, reason)`` decision and a subset's size.
 
     Sizes are the map's known tests by count, file and estimated seconds
     (``quality_sharding.estimated_seconds``). ``would_jobs`` scales the
     fixed shard matrix by the selected share of the estimated seconds, never
     below the carrier jobs that run the non-database baseline: an estimate
-    of what #2844's later job scaling could run, not a plan.
+    of what #2844's later job scaling could run, not a plan. A template-aware
+    subset also has ``templates``: each judged template path's entry
+    (``TemplateRules``) and the size and files of the tests only the
+    template rule selected.
     """
-    selection, jobs = refined[0], job_count(count)
+    selection, jobs = decision[0], job_count(count)
     described = {
         "decision": "all" if selection is None else "subset",
-        "reason": refined[1],
-        "strict": {
-            "decision": "all" if strict[0] is None else "subset",
-            "reason": strict[1],
-        },
+        "reason": decision[1],
     }
     if selection is not None:
         nodes = known_selected(selection)
@@ -1175,17 +2000,39 @@ def _decision(strict, refined, count):
             "would_jobs": min(jobs, max(carriers(count), math.ceil(jobs * share))),
             "selected_files": sorted({node.split("::", 1)[0] for node in nodes}),
         }
+        if "templates" in selection:
+            only = selection["templates"]["only"]
+            described["templates"] = {
+                "paths": selection["templates"]["paths"],
+                "only": _size(only),
+                "only_files": sorted({node.split("::", 1)[0] for node in only}),
+            }
     return described
 
 
-def shadow_report(strict, refined, count, elapsed, found, own=None):
+def _decision(strict, refined, count):
+    """Describe one refined decision (``_describe``) and its strict twin."""
+    return {
+        **_describe(refined, count),
+        "strict": {
+            "decision": "all" if strict[0] is None else "subset",
+            "reason": strict[1],
+        },
+    }
+
+
+def shadow_report(strict, refined, count, elapsed, found, own=None, template=None):
     """Describe what the refined selections would run against the whole group.
 
     The top level is the map-commit decision (``_decision``), with the
     selector's time for it, the map and the shard matrix's job count.
     ``own`` is ``decide_shadow``'s own-diff decision, described the same
     way under ``"own"`` with its base commit and the extra seconds it took;
-    ``"own"`` is None when it was not made.
+    ``"own"`` is None when it was not made. ``template`` is the map-commit
+    template-aware decision (#2844 step 2), described (``_describe``) under
+    ``"template"`` with the seconds both template-aware decisions took, and
+    the own-diff one under ``"own"``'s ``"template"``; each is None when it
+    was not made.
     """
     report = {
         "schema": MAP_SCHEMA,
@@ -1194,27 +2041,72 @@ def shadow_report(strict, refined, count, elapsed, found, own=None):
         "map": found,
         "jobs": job_count(count),
         "own": None,
+        "template": None,
     }
     if own is not None:
         report["own"] = {
             **_decision(own["strict"], own["refined"], count),
             "base": own["base"],
             "elapsed_seconds": round(own["seconds"], 1),
+            "template": None,
         }
+    try:
+        _describe_templates(report, count, own, template)
+    except Exception as error:
+        # Shadow only: a template-aware decision that cannot be described
+        # must not cost the decisions above their report.
+        template_failed(error, own, template)
+        _describe_templates(report, count, own, template)
     return report
 
 
-def _message(token, described, jobs, tail):
-    """One decision's log line: ``TOKEN all: reason`` or a subset's size."""
+def _describe_templates(report, count, own, template):
+    """Add the template-aware decisions to ``shadow_report``'s ``report``."""
+    if own is not None and own.get("template") is not None:
+        report["own"]["template"] = _describe(own["template"], count)
+    if template is not None:
+        report["template"] = {
+            **_describe(template["decision"], count),
+            "elapsed_seconds": round(template["seconds"], 1),
+        }
+
+
+def template_failed(error, own, template):
+    """Turn both template-aware decisions into ``template rule error``.
+
+    For a failure after ``decide_shadow`` (describing, reporting or
+    writing them): ``own`` and ``template`` are changed in place, so
+    nothing writes their selections and the decisions before them keep
+    their outputs. Only the exception's type is kept; its text could
+    carry paths.
+    """
+    doubt = (None, f"template rule error: {type(error).__name__}")
+    if own is not None and own.get("template") is not None:
+        own["template"] = doubt
+    if template is not None:
+        template["decision"] = doubt
+
+
+def _message(token, described, jobs, tail, twin="strict"):
+    """One decision's log line: ``TOKEN all: reason`` or a subset's size.
+
+    ``twin`` names the rules the subset line compares with: the strict
+    rules for a refined decision, the refined rules (``twin`` is then
+    their decision) for a template-aware one.
+    """
     if described["decision"] == "all":
         return f"{token} all: {described['reason']}; {tail}"
     whole, part = described["whole"], described["selected"]
+    other = (
+        f"strict rules: {described['strict']['decision']}"
+        if twin == "strict"
+        else f"refined rules: {twin}"
+    )
     return (
         f"{token} subset: {part['tests']:,} of {whole['tests']:,} known "
         f"tests in {part['files']:,} of {whole['files']:,} files, about "
         f"{part['seconds']:,} of {whole['seconds']:,} estimated seconds, about "
-        f"{described['would_jobs']} of {jobs} jobs; strict rules: "
-        f"{described['strict']['decision']}; {tail}"
+        f"{described['would_jobs']} of {jobs} jobs; {other}; {tail}"
     )
 
 
@@ -1235,13 +2127,72 @@ def own_message(report):
     return _message(SHADOW_OWN_LINE, own, report["jobs"], tail)
 
 
-def write_shadow(directory, report, selection, own_selection=None):
-    """Write the shadow report, and each selection that narrowed."""
+def template_messages(report):
+    """The ``CI_DATABASE_SHADOW_TEMPLATE`` and ``..._OWN_TEMPLATE`` lines.
+
+    Each template-aware decision's line, beside the refined decision it
+    extends; none without template-aware decisions.
+    """
+    template = report.get("template")
+    if template is None:
+        return []
+    tail = f"template rules added {template['elapsed_seconds']:.0f} s"
+    lines = [
+        _message(
+            SHADOW_TEMPLATE_LINE, template, report["jobs"], tail, report["decision"]
+        )
+    ]
+    own = report.get("own")
+    if own is not None and own.get("template") is not None:
+        lines.append(
+            _message(
+                SHADOW_OWN_TEMPLATE_LINE,
+                own["template"],
+                report["jobs"],
+                tail,
+                own["decision"],
+            )
+        )
+    return lines
+
+
+def _template_outputs(report, own, template):
+    """Return ``(selections, (outputs, messages))`` for the template-aware
+    decisions: their selections for ``write_shadow`` (checked to serialize
+    first, so a bad one fails here, not after the report is written), and
+    their output and log lines. Empty without template-aware decisions.
+    """
+    if report["template"] is None:
+        return (), ([], [])
+    selections = (
+        template["decision"][0],
+        own["template"][0] if own and own.get("template") else None,
+    )
+    for chosen_tests in selections:
+        json.dumps(chosen_tests)
+    outputs = [f"database_shadow_template={report['template']['decision']}"]
+    if own is not None and report["own"]["template"] is not None:
+        decision = report["own"]["template"]["decision"]
+        outputs.append(f"database_shadow_own_template={decision}")
+    return selections, (outputs, template_messages(report))
+
+
+def write_shadow(directory, report, selection, own_selection=None, templates=()):
+    """Write the shadow report, and each selection that narrowed.
+
+    ``templates`` holds the template-aware selections, map-commit then own
+    diff (``SHADOW_TEMPLATE_SELECTION``, ``SHADOW_OWN_TEMPLATE_SELECTION``).
+    """
     directory.mkdir(parents=True, exist_ok=True)
     (directory / SHADOW_REPORT).write_text(json.dumps(report), encoding="utf-8")
     for name, chosen_tests in (
         (SHADOW_SELECTION, selection),
         (SHADOW_OWN_SELECTION, own_selection),
+        *zip(
+            (SHADOW_TEMPLATE_SELECTION, SHADOW_OWN_TEMPLATE_SELECTION),
+            templates,
+            strict=False,
+        ),
     ):
         if chosen_tests is not None:
             (directory / name).write_text(json.dumps(chosen_tests), encoding="utf-8")
@@ -1277,10 +2228,16 @@ def report_misses(directory, path, token=SHADOW_LINE, label="shadow"):
     """Return the log and summary lines comparing failures with a selection.
 
     ``token`` and ``label`` name the selection: the map-commit shadow one
-    by default, or the own-diff one (``SHADOW_OWN_LINE``). The last line
+    by default, or the own-diff one (``SHADOW_OWN_LINE``), or a
+    template-aware one. The last line
     is the count, for the job summary. ``write_shadow`` writes a selection
     only when its decision was ``subset``, so a selection missing beside
     the artifact's report means that decision was ``all``.
+
+    When the selection's template rule judged changed templates, each miss
+    line ends in `` template``: the miss may be the template rule's (a
+    render the record did not credit), not coverage's, and is explained
+    apart from coverage misses.
     """
     failed = failed_tests(directory)
     if not failed:
@@ -1293,7 +2250,8 @@ def report_misses(directory, path, token=SHADOW_LINE, label="shadow"):
     except (OSError, ValueError, KeyError, TypeError) as error:
         return [f"{token} misses: no {label} selection to compare ({error})"]
     missed = misses(failed, selection)
-    lines = [f"{token}_MISS {node}" for node in missed]
+    blame = " template" if selection["templates"] else ""
+    lines = [f"{token}_MISS {node}{blame}" for node in missed]
     lines.append(
         f"{token} misses: {len(missed):,} of {len(failed):,} failed "
         f"database tests fall outside the {label} selection"
@@ -1316,8 +2274,12 @@ def main(argv=None):
     unless ``--shadow`` asks only to report. ``--report`` writes the shadow
     report directory and ``database_shadow=subset|all``, and under
     ``--shadow`` also the own-diff decision's ``database_shadow_own``.
-    ``--misses`` compares a shard's failed tests with ``--shadow-selection``
-    (and ``--own-selection``, when given) instead.
+    Under ``--shadow`` it also writes the template-aware decisions'
+    ``database_shadow_template`` and ``database_shadow_own_template``
+    (#2844 step 2). ``--misses`` compares a shard's failed tests with
+    ``--shadow-selection`` (and ``--own-selection``,
+    ``--template-selection`` and ``--own-template-selection``, when given)
+    instead.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int)
@@ -1337,6 +2299,14 @@ def main(argv=None):
     parser.add_argument("--misses", type=Path, help="a shard's partitions")
     parser.add_argument("--shadow-selection", type=Path)
     parser.add_argument("--own-selection", type=Path, help="the own-diff selection")
+    parser.add_argument(
+        "--template-selection", type=Path, help="the template-aware selection"
+    )
+    parser.add_argument(
+        "--own-template-selection",
+        type=Path,
+        help="the own diff's template-aware selection",
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args(argv)
@@ -1344,12 +2314,17 @@ def main(argv=None):
         if args.shadow_selection is None:
             parser.error("--misses needs --shadow-selection")
         blocks = [report_misses(args.misses, args.shadow_selection)]
-        if args.own_selection is not None:
-            blocks.append(
-                report_misses(
-                    args.misses, args.own_selection, SHADOW_OWN_LINE, "own-diff"
-                )
-            )
+        for path, token, label in (
+            (args.own_selection, SHADOW_OWN_LINE, "own-diff"),
+            (args.template_selection, SHADOW_TEMPLATE_LINE, "template-aware"),
+            (
+                args.own_template_selection,
+                SHADOW_OWN_TEMPLATE_LINE,
+                "own-diff template-aware",
+            ),
+        ):
+            if path is not None:
+                blocks.append(report_misses(args.misses, path, token, label))
         print("\n".join(line for block in blocks for line in block))
         _append(args.summary, [block[-1] for block in blocks])
         return 0
@@ -1361,7 +2336,7 @@ def main(argv=None):
     budget = SHADOW_BUDGET_SECONDS if args.shadow else BUDGET_SECONDS
     # Only a shadow run makes the own-diff decision, so an affected
     # dispatch's applied selection and its timing stay as they were.
-    strict, refined, found, own = decide_shadow(
+    strict, refined, found, own, template = decide_shadow(
         Path.cwd(),
         args.map_directory,
         args.count,
@@ -1370,8 +2345,10 @@ def main(argv=None):
         base_ref=os.environ.get("GITHUB_BASE_REF"),
     )
     total = time.monotonic() - start
-    # The map-commit decisions' own time: the own-diff decision comes last.
+    # The map-commit decisions' own time: the own-diff and template-aware
+    # decisions come last.
     elapsed = total - (own["seconds"] if own else 0)
+    elapsed -= template["seconds"] if template else 0
     if args.shadow and refined[0] is None and elapsed >= budget:
         # Say plainly that the shadow gave up, not that the change needs
         # every test; the real run is unaffected either way.
@@ -1379,11 +2356,15 @@ def main(argv=None):
             None,
             f"shadow skipped: its {budget} s budget was spent; {refined[1]}",
         )
+    skipped = f"shadow skipped: its {budget} s budget was spent; "
     if own and own["refined"][0] is None and total >= budget:
-        own["refined"] = (
-            None,
-            f"shadow skipped: its {budget} s budget was spent; {own['refined'][1]}",
-        )
+        own["refined"] = (None, skipped + own["refined"][1])
+    # The template-aware decisions come last, so they are the likeliest to
+    # meet a spent budget; they say so the same way.
+    if template and template["decision"][0] is None and total >= budget:
+        template["decision"] = (None, skipped + template["decision"][1])
+    if own and own.get("template") and own["template"][0] is None and total >= budget:
+        own["template"] = (None, skipped + own["template"][1])
     outputs, messages = [], []
     if not args.shadow:
         selection, reason = refined if args.refine else strict
@@ -1395,14 +2376,29 @@ def main(argv=None):
             f"{reason}"
         )
     if args.report is not None:
-        report = shadow_report(strict, refined, args.count, elapsed, found, own)
+        report = shadow_report(
+            strict, refined, args.count, elapsed, found, own, template
+        )
+        try:
+            templates, template_lines = _template_outputs(report, own, template)
+        except Exception as error:
+            # As in shadow_report: a template-aware failure while reporting
+            # degrades both to "template rule error", and the decisions
+            # before them keep their outputs and artifact.
+            template_failed(error, own, template)
+            report = shadow_report(
+                strict, refined, args.count, elapsed, found, own, template
+            )
+            templates, template_lines = _template_outputs(report, own, template)
         own_selection = own["refined"][0] if own else None
-        write_shadow(args.report, report, refined[0], own_selection)
+        write_shadow(args.report, report, refined[0], own_selection, templates)
         outputs.append(f"database_shadow={report['decision']}")
         messages.append(shadow_message(report))
         if own is not None:
             outputs.append(f"database_shadow_own={report['own']['decision']}")
             messages.append(own_message(report))
+        outputs.extend(template_lines[0])
+        messages.extend(template_lines[1])
         if args.shadow:
             messages.append(
                 "Database tests: shadow only (#2844); every database test still runs."

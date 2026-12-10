@@ -7,7 +7,7 @@ must not disappear because its creation date precedes the financial period.
 No out-of-period detail is returned for staging or written to an HTTP cache.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
@@ -40,6 +40,10 @@ class GivingResult:
     name a Member or Family the load does not hold, left out of the totals
     under a key that reaches one organization (#2921); empty otherwise.
     Each is ``_unlisted``'s description.
+
+    ``unattributed`` holds every one of those anonymous and unlisted
+    records, uncapped, as the ``unattributed`` source collection stages
+    them (#2922): ``unattributed_key`` to ``unattributed_payload``.
     """
 
     pledges: dict
@@ -48,6 +52,34 @@ class GivingResult:
     anonymous_contributions: int
     unlisted_pledges: tuple = ()
     unlisted_contributions: tuple = ()
+    unattributed: dict = field(default_factory=dict)
+
+
+def unattributed_key(kind, identifier):
+    """An unattributed record's source key: its kind and ParishSoft record id.
+
+    Pledge and contribution ids are separate ParishSoft sequences, so the
+    kind keeps them apart in the one collection.
+    """
+    return f"{kind}:{identifier}"
+
+
+def unattributed_payload(*, kind, fund, amount, day, reason):
+    """The ``unattributed`` source payload of one record no Family holds (#2922).
+
+    ``kind`` is "pledge" or "contribution"; ``fund`` the ParishSoft fund ID;
+    ``amount`` the exact two-place decimal text ``_amount`` made (a pledge's
+    current amount, a contribution's amount); ``day`` its effective date (a
+    pledge's start date, a contribution's date); ``reason`` "anonymous" (no
+    Family or Member) or "unlisted" (#2921). No Family key and no DUID.
+    """
+    return {
+        "kind": kind,
+        "fund_key": str(fund),
+        "amount": amount,
+        "effective_date": day.isoformat(),
+        "reason": reason,
+    }
 
 
 def _amount(value):
@@ -205,7 +237,8 @@ def load_giving(client, *, corpus, window, as_of):
     income, so like anonymous giving it is attached to no Family and
     described instead (#2921). A Family created between the Family read and
     the giving read is then left out for one refresh and attached on the
-    next.
+    next. Every anonymous or unlisted in-period record is also returned in
+    ``unattributed`` for the parish-wide totals (#2922).
     """
     if not isinstance(client, CoherentParishSoftClient) or type(as_of) is not date:
         raise InvalidSourcePayload("Giving requires a coherent source client and date.")
@@ -217,6 +250,7 @@ def load_giving(client, *, corpus, window, as_of):
     result = {"pledge": {}, "contribution": {}}
     anonymous = {"pledge": set(), "contribution": set()}
     unlisted = {"pledge": {}, "contribution": {}}
+    unattributed = {}
     tolerate = client.organizations_reached == 1
     seen = {"pledge": {}, "contribution": {}}
     for fund in funds:
@@ -319,6 +353,18 @@ def load_giving(client, *, corpus, window, as_of):
                         )
                     else:
                         _put(result, kind, str(identifier), payload)
+                        continue
+                    # Parish income no current Family holds (#2922): kept
+                    # whole for the parish-wide totals, never as a Family's.
+                    unattributed[unattributed_key(kind, identifier)] = (
+                        unattributed_payload(
+                            kind=kind,
+                            fund=fund,
+                            amount=amount,
+                            day=day,
+                            reason="anonymous" if family is None else "unlisted",
+                        )
+                    )
     return GivingResult(
         result["pledge"],
         result["contribution"],
@@ -326,4 +372,5 @@ def load_giving(client, *, corpus, window, as_of):
         len(anonymous["contribution"]),
         tuple(record for _, record in sorted(unlisted["pledge"].items())),
         tuple(record for _, record in sorted(unlisted["contribution"].items())),
+        unattributed,
     )

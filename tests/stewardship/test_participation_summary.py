@@ -59,7 +59,14 @@ def test_the_capture_is_the_pages_summary_as_plain_json():
         "Active Members",
         "Annual pledges",
         "Last year's pledges (all Families)",
+        "Not attached to a current Family",
     ]
+    # Its own row (#2922), the breakdown joined into its note.
+    assert payload["population"][4] == {
+        "label": "Not attached to a current Family",
+        "value": {"money": "1500.50"},
+        "note": "Anonymous: $1,200.00; Not in ParishSoft: $300.50",
+    }
     assert payload["population"][0] == {
         "label": "Families",
         "value": statistics.active.families,
@@ -102,7 +109,9 @@ def test_the_capture_counts_the_exported_population():
     assert population[2]["value"] == {
         "money": statistics.cohort.annual_pledge.canonical
     }
-    assert {row["note"] for row in population[2:]} == {""}
+    assert {row["note"] for row in population[2:4]} == {""}
+    # The parish-wide line is the same under either population (#2922).
+    assert population[4] == captured(statistics)["population"][4]
 
 
 def test_an_unknown_figure_carries_the_pages_reason_never_zero():
@@ -113,7 +122,8 @@ def test_an_unknown_figure_carries_the_pages_reason_never_zero():
         comparison_pledge_all=MoneyAmount(None),
     )
     population = captured(statistics)["population"]
-    assert {row["value"] for row in population} == {None}
+    assert len(population) == 5
+    assert [row["value"] for row in population] == [None] * 5
     assert {row["note"] for row in population} == {
         "No ParishSoft data has been loaded for this campaign yet."
     }
@@ -121,20 +131,30 @@ def test_an_unknown_figure_carries_the_pages_reason_never_zero():
     assert len(without_giving["population"]) == 2
 
 
+def test_an_unknown_unattributed_line_is_null_with_its_reason():
+    """The Not attached to a current Family line (#2922) is null, never
+    zero, with its own reason when only its records are missing."""
+    statistics = replace(digest_document().statistics, comparison_unattributed=None)
+    row = captured(statistics)["population"][4]
+    assert row["value"] is None
+    assert "not attached to a current Family" in row["note"]
+
+
 def test_rows_add_data_as_of_and_give_shares_only_once_invited():
     """Data as of follows the population; Invited itself has no share, and no
     stage has one before an invitation was delivered, as on the page."""
     rows = summary().rows()
-    assert [row[1] for row in rows[:5]] == [
+    assert [row[1] for row in rows[:6]] == [
         "Campaign Families",
         "Active Members",
         "Annual pledges",
         "Last year's pledges (all Families)",
+        "Not attached to a current Family",
         "Data as of",
     ]
-    assert {row[0] for row in rows[:5]} == {"Population"}
-    assert {row[0] for row in rows[5:]} == {"Families by stage"}
-    assert [row[3] for row in rows[5:]] == [
+    assert {row[0] for row in rows[:6]} == {"Population"}
+    assert {row[0] for row in rows[6:]} == {"Families by stage"}
+    assert [row[3] for row in rows[6:]] == [
         None,
         (600, 1000),
         (500, 1000),
@@ -158,8 +178,8 @@ def test_csv_leads_with_the_summary_rows_under_the_section_column():
     rows = list(reader)
     assert reader.fieldnames[: 1 + len(COLUMNS)] == ["Section", *COLUMNS]
     sections = [row["Section"] for row in rows]
-    assert sections == ["Summary"] * 10 + ["Daily participation"] * 3
-    by_figure = {row["Figure"]: row for row in rows[:10]}
+    assert sections == ["Summary"] * 11 + ["Daily participation"] * 3
+    by_figure = {row["Figure"]: row for row in rows[:11]}
     assert by_figure["Campaign Families"]["Value"] == "1234"
     assert by_figure["Annual pledges"]["Value"] == "123456.78"
     assert by_figure["Last year's pledges (all Families)"]["Value"] == ""
@@ -167,12 +187,18 @@ def test_csv_leads_with_the_summary_rows_under_the_section_column():
         by_figure["Last year's pledges (all Families)"]["Note"]
         == "The total is not added up."
     )
+    # Its own row (#2922): the exact amount, the breakdown as its note.
+    unattributed = by_figure["Not attached to a current Family"]
+    assert (unattributed["Value"], unattributed["Note"]) == (
+        "1500.50",
+        "Anonymous: $1,200.00; Not in ParishSoft: $300.50",
+    )
     assert by_figure["Data as of"]["Value"] == "2026-11-01 21:30:00-08:00"
     assert by_figure["Invited"]["Share compared with Invited"] == ""
     assert by_figure["Submitted"]["Share compared with Invited"] == "41%"
     assert by_figure["Link followed"]["Note"] == "Includes mail-scanner prefetches."
-    assert all(row["Campaign date"] == "" for row in rows[:10])
-    assert all(row["Group"] == "" and row["Campaign date"] for row in rows[10:])
+    assert all(row["Campaign date"] == "" for row in rows[:11])
+    assert all(row["Group"] == "" and row["Campaign date"] for row in rows[11:])
 
 
 def test_xlsx_summary_sheet_keeps_native_types():
@@ -195,6 +221,10 @@ def test_xlsx_summary_sheet_keeps_native_types():
         pledges = rows["Annual pledges"][2]
         assert pledges.value == 123456.78 and pledges.number_format == '"$"#,##0.00'
         assert rows["Last year's pledges (all Families)"][2].value == "Unavailable"
+        unattributed = rows["Not attached to a current Family"]
+        assert unattributed[2].value == 1500.5
+        assert unattributed[2].number_format == '"$"#,##0.00'
+        assert unattributed[4].value.startswith("Anonymous: $1,200.00; ")
         observed = rows["Data as of"][2]
         assert observed.is_date
         assert observed.value == datetime(2026, 11, 1, 21, 30)
@@ -228,6 +258,7 @@ def test_pdf_summary_table_reads_as_the_page(monkeypatch):
     assert shown["Campaign Families"][2] == "1,234"
     assert shown["Annual pledges"][2] == "$123,456.78"
     assert shown["Last year's pledges (all Families)"][2] == "Unavailable"
+    assert shown["Not attached to a current Family"][2] == "$1,500.50"
     assert shown["Submitted"][3] == "41%"
     assert shown["Data as of"][2] == datetime(
         2026, 11, 1, 21, 30, tzinfo=ZoneInfo("America/Los_Angeles")

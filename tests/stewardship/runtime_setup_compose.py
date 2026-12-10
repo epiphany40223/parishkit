@@ -10,10 +10,9 @@ from test_parishsoft_source import page
 
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 
+from .source_samples import contribution, pledge, provider_pages
 from .test_integration_candidates import account
 from .test_setup_forms import VALUES
-from .test_source_giving import contribution, pledge
-from .test_source_loading import provider_pages
 
 # The completed setup's private integration invariants, read with operator
 # SQL; the restore test (runtime_backup_restore) checks they survive a restore.

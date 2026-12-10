@@ -12,7 +12,8 @@
  * by itself a second time, and the panel touches nothing else on the page.
  *
  * Focus moves only where a person asked: into the panel as it is opened, and
- * back to its opener as it is closed. No timing decides where it goes.
+ * back to its opener as it is closed from inside it. No timing decides where
+ * it goes.
  */
 (function () {
   "use strict";
@@ -200,14 +201,15 @@
    * Closes the panel because a person asked, and gives focus back: to its
    * opener, else the Help control, else what can take it in the dialog the
    * panel was in. What takes it is brought just into view if it was not
-   * (UI-A-005).
+   * (UI-A-005). With ``stay``, focus stays where it is instead.
    */
-  function close() {
+  function close(stay = false) {
     const dialog = panel.closest("dialog");
     const inside = dialog ? dialog.querySelectorAll("a[href], button, input, select, textarea, [tabindex]") : [];
     const back = [opener, document.querySelector("[data-help-toggle]"), ...inside].filter((each) => !panel.contains(each));
     remember("");
     hide();
+    if (stay) return;
     const taker = back.find(takeFocus);
     if (taker) taker.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
   }
@@ -361,10 +363,11 @@
   /**
    * Whether the open panel covers ``target``. A control counts if any of it
    * is under the panel, a heading if any of its words are, and a box that
-   * holds the page or a table only if all of it is. Only the inline place
-   * counts, since the panel is as tall as the window.
+   * holds the page or a table only if all of it is; with ``wholly``, anything
+   * only if all of it is. Only the inline place counts, since the panel is
+   * as tall as the window.
    */
-  function covered(target) {
+  function covered(target, wholly = false) {
     if (!(target instanceof Element) || target.contains(panel) || panel.contains(target)) return false;
     // What is drawn over the panel: a modal dialog, a popover.
     const above = target.closest("dialog, [popover]");
@@ -376,7 +379,7 @@
       at = words.getBoundingClientRect();
     }
     const over = panel.getBoundingClientRect();
-    if (target.matches("main, [role='main'], [role='region']")) {
+    if (wholly || target.matches("main, [role='main'], [role='region']")) {
       return at.left >= over.left - 1 && at.right <= over.right + 1;
     }
     return at.right > over.left + 0.5 && at.left < over.right;
@@ -405,9 +408,18 @@
   document.addEventListener("focusin", function (event) {
     const target = event.target;
     const label = pressed && pressed.closest("label");
-    const byPointer = pressed && (target.contains(pressed) || Boolean(label && label.control === target));
+    // A label's press reaches a control the person may not see: one wholly
+    // under the open panel is not the pointer's, so the panel closes over it
+    // as for the keyboard (UI-R-006; Administrator, 2026-12-09, #2616). A
+    // label that holds its control is what the person sees of it, so it too
+    // must be wholly under: a control at the far end of a wide one that
+    // straddles the panel's edge is reached from words in view.
+    const byLabel = Boolean(label && label.control === target) && !target.contains(pressed);
+    const byPointer = pressed && (target.contains(pressed) || byLabel);
+    const unseen = byLabel && isOpen() && covered(target, true)
+      && (!label.contains(target) || covered(label, true));
     // Focus that comes back with the window is still the pointer's.
-    pointed = byPointer || (left && target === left) ? target : null;
+    pointed = (byPointer && !unseen) || (left && target === left) ? target : null;
     left = null;
     // A press gives focus once; a script may then give it to the same one.
     if (byPointer) pressed = null;
@@ -482,6 +494,17 @@
     open(url, link);
   }, true);
 
+  /**
+   * Whether focus is on a control in the page, outside the panel, which
+   * Escape leaves where it is: a person typing in the page keeps their place
+   * (UI-R-006; Administrator, 2026-12-09, #2616). Focus on no control goes
+   * to the opener, as Close gives it, so the next Tab has a place to start.
+   */
+  function inPage() {
+    const at = document.activeElement;
+    return Boolean(at) && at !== document.body && !panel.contains(at);
+  }
+
   // Escape, in this order: a toggletip's open note (toggletip.js takes it
   // early); what prevents its default, so this is heard last, on the window
   // as it bubbles; a modal dialog or a popover that Escape closes; a search
@@ -499,14 +522,14 @@
     }
     // Not also the dialog around a panel that one holds.
     event.preventDefault();
-    close();
+    close(inPage());
   });
   // A browser in which Escape empties no search field leaves it the panel's.
   window.addEventListener("keyup", function (event) {
     const unused = typed && event.key === "Escape" && event.target === typed.field
       && typed.field.value === typed.words;
     if (event.key === "Escape") typed = null;
-    if (unused && isOpen()) close();
+    if (unused && isOpen()) close(inPage());
   });
 
   // A page that comes back as it was left follows what was remembered since.

@@ -47,8 +47,9 @@ SYNC_OUTPUTS = ("sync", "sync_browser", "sync_image")
 
 def stewardship_groups(changed, root):
     """quality_paths' classification as test_classify pins it."""
-    reachable = frozenset({pinned.UI, "tests/stewardship/browser_helpers.py"})
-    return paths.classify(changed, reachable, pinned.inputs())
+    return paths.classify(
+        changed, pinned.REACHABLE, pinned.inputs(), database=pinned.DATABASE
+    )
 
 
 def stewardship_part(decision):
@@ -58,7 +59,9 @@ def stewardship_part(decision):
 
 @pytest.fixture
 def cached_closure(monkeypatch):
-    """Reuse the browser closure test_quality_paths computes (several seconds, once)."""
+    """Reuse the browser closure test_quality_paths computes (several
+    seconds, once). The database tests' closure is cached for every test
+    (cached_database_closure)."""
     monkeypatch.setattr(paths, "browser_modules", lambda root: pinned.reachable())
 
 
@@ -108,6 +111,20 @@ def cached_sync_browser_closure(monkeypatch):
         return REAL_SYNC_BROWSER_MODULES(root)
 
     monkeypatch.setattr(affected, "sync_browser_modules", sync_browser_modules)
+
+
+@pytest.fixture(autouse=True)
+def cached_database_closure(monkeypatch):
+    """As cached_sync_closure, for the database tests' closure, which both
+    the shared UI check (#2975) and top-level test modules (#2981) consult:
+    test_quality_paths computes the checkout's once."""
+
+    def database_modules(root):
+        if root == ROOT:
+            return pinned.database()
+        return pinned.REAL_DATABASE_MODULES(root)
+
+    monkeypatch.setattr(paths, "database_modules", database_modules)
 
 
 @pytest.mark.parametrize("changed,expected", PINNED)
@@ -756,6 +773,16 @@ def test_shared_changes_run_sync_only_within_its_import_closure(
     assert decision["sync"] is sync
 
 
+def test_top_level_tests_database_tests_import_run_postgresql(cached_closure):
+    """The wrapper keeps quality_paths' answer for a top-level test module
+    database tests import by its bare name (#2981): the PostgreSQL group
+    runs for it, and not for one nothing imports."""
+    shared = affected.decide_paths(["tests/test_parishsoft_source.py"], ROOT)
+    assert shared["stewardship"] is True and shared["postgresql"] is True
+    plain = affected.decide_paths(["tests/test_config.py"], ROOT)
+    assert plain["postgresql"] is False and plain["operational"] is True
+
+
 def test_a_family_layer_change_runs_both_products(cached_closure):
     """The UI family layer (#2600) is shared code both images ship, so any
     change under src/parishkit/ui runs both products (and Sync's image job),
@@ -794,7 +821,8 @@ def test_a_shared_component_check_change_runs_both_products(cached_closure):
     jobs run, so a change to any of its files, its page included, runs both.
     The shared shell's own files (shell*, and contract.py, its markup checker,
     #2627) are the shell's unit tests, not a browser job's, so they are left
-    out."""
+    out. No database test reaches the directory, so none of them runs the
+    PostgreSQL group (#2975)."""
     directory = ROOT / "tests" / "shared_ui"
     files = [
         path.relative_to(ROOT).as_posix()
@@ -809,6 +837,7 @@ def test_a_shared_component_check_change_runs_both_products(cached_closure):
         decision = affected.decide_paths([path], ROOT)
         for output in ("stewardship", "sync", "sync_browser", "browser", "compose"):
             assert decision[output] is True, (path, output)
+        assert decision["postgresql"] is False, path
 
 
 def test_sync_closure_follows_imports_but_not_stewardship(tmp_path):
@@ -924,6 +953,42 @@ def test_a_pull_request_classifies_its_merge_commit_diff():
     assert affected.decide("pull_request", ROOT, "", git) == dict.fromkeys(
         affected.OUTPUTS, True
     )
+
+
+@pytest.mark.parametrize(
+    "old,new,postgresql",
+    [
+        # Only a Sync job differs from the base: the shards skip (#2975).
+        ("\n  sync-podman:\n", "\n  sync-podman-old:\n", False),
+        # validate differs: every group, as for any other ci.yml change.
+        ("\n  validate:\n", "\n  validate-old:\n", True),
+    ],
+)
+def test_a_pull_requests_ci_yml_change_is_judged_against_its_base(old, new, postgresql):
+    """The wrapper passes ci.yml's text at the merge commit's first parent to
+    quality_paths, so a Sync-only ci.yml change skips only the shards."""
+    workflow = ROOT / ".github/workflows/ci.yml"
+    current = workflow.read_text()
+    assert current.count(old) == 1
+    calls = []
+    answers = {
+        "rev-list": ["merge parent head"],
+        "diff": [".github/workflows/ci.yml"],
+        "show": current.replace(old, new),
+    }
+
+    def git(root, *args, lines=True):
+        calls.append(args)
+        # ci.yml's base text is asked for whole, as git wrote it.
+        assert lines is (args[0] != "show")
+        return answers[args[0]]
+
+    decision = affected.decide("pull_request", ROOT, "", git)
+    assert decision == {
+        **dict.fromkeys(affected.OUTPUTS, True),
+        "postgresql": postgresql,
+    }
+    assert ("show", "parent:.github/workflows/ci.yml") in calls
 
 
 def test_main_writes_step_outputs(tmp_path, monkeypatch, capsys):

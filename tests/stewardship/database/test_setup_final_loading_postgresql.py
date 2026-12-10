@@ -172,7 +172,7 @@ def test_final_load_has_new_fences_and_exact_selected_financial_coverage(
     if financial:
         from test_parishsoft_source import page
 
-        from ..test_source_giving import contribution, pledge
+        from ..source_samples import contribution, pledge
 
         responses += [
             page([pledge(organizationID=1)]),

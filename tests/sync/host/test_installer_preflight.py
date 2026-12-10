@@ -22,12 +22,24 @@ import pytest
 
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths, preflight
+from parishkit.sync.host.release import url
 from parishkit.sync.host.supervise import Call, Supervisor, Unwatched
 
+from .fakecurl import scripted
 from .fakehost import FakeHost
 from .fakepodman import Outcome
-from .test_installer import ZIPAPP, installer_run, log_of, ubuntu
+from .test_installer import (
+    COSIGN_URL,
+    FAKE_COSIGN,
+    RELEASE,
+    ZIPAPP,
+    installer_run,
+    log_of,
+    published,
+    ubuntu,
+)
 from .test_installer_state import (
+    FETCH,
     HELD_NOTE,
     HOST_LOOKS,
     IS_ACTIVE,
@@ -193,6 +205,7 @@ WAY = {
     paths.CONFIG_DIR: PurePosixPath("/etc"),
     paths.QUADLET_DIR: PurePosixPath("/etc/containers"),
     PurePosixPath("/usr/local/sbin"): PurePosixPath("/usr/local"),
+    paths.LIB_DIR: PurePosixPath("/usr/local/lib"),
 }
 SPOILS = {
     "group-writable": "is writable by others than root (mode 0775)",
@@ -216,7 +229,7 @@ def spoil(host, path, how):
         host.plant(path)
 
 
-def test_the_own_directories_are_the_four_the_installer_writes_into():
+def test_the_own_directories_are_the_five_the_installer_writes_into():
     assert tuple(WAY) == paths.OWN_DIRS
 
 
@@ -269,23 +282,33 @@ def test_an_own_directory_others_can_change_is_refused_before_any_state_is_read(
 
 def first_install():
     """A fake Ubuntu host with nothing of Sync's: none of the installer's
-    own directories but what the system ships (/etc, /usr/local, /var/lib)."""
+    own directories but what the system ships (/etc, /usr/local and its
+    lib, /var/lib)."""
     host = FakeHost()
     ubuntu(host)
-    for directory in ("/run", "/var/lib", "/usr/local", "/etc"):
+    for directory in ("/run", "/var/lib", "/usr/local/lib", "/etc"):
         host.plant_dir(directory)
     host.plant_dir("/var/log", mode=0o775, gid=4)
     host.plant_dir("/root", mode=0o700)
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
     host.getent.names = {"sync.example.org": ["203.0.113.7"]}
+    host.curl.defaults[url(RELEASE)] = scripted(body=published())
+    host.curl.defaults[COSIGN_URL] = scripted(body=FAKE_COSIGN)
     return host
 
 
 def test_directories_a_first_install_has_not_made_yet_pass():
     host = first_install()
-    passes(host, "--host", "sync.example.org")
-    assert all(host.stat(path) is None for path in paths.OWN_DIRS)
+    host.answers = ["yes"]
+    out = acquired(host, "--host", "sync.example.org", cosign=FAKE_COSIGN)
+    assert f"; and installed cosign v3.1.6 at {paths.COSIGN}." in out
+    # None of them made but cosign's (7.2d2), root's 0755.
+    others = [path for path in paths.OWN_DIRS if path != paths.LIB_DIR]
+    assert all(host.stat(path) is None for path in others)
+    assert host.stat(paths.LIB_DIR) == ("dir", 0o755, 0, 0)
     # But not below a directory that fails: the walk stops there.
+    spoil(host, "/usr/local/lib", "another's")
+    assert refused(host).startswith(f"{paths.LIB_DIR}, a directory")
     spoil(host, "/usr/local", "group-writable")
     assert "/usr/local/sbin, a directory" in refused(host)
 
@@ -526,7 +549,13 @@ def test_the_account_and_group_already_syncs_pass():
     host.getent.accounts = {"root": (0, 0), "parishkit-sync": (10001, 10001)}
     host.getent.groups = {"parishkit-sync": 10001, "www-data": 33}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS, SHOW]
+    assert [call.argv for call in host.calls[1:]] == [
+        *HOST_LOOKS,
+        RESOLVES,
+        JOBS,
+        SHOW,
+        FETCH,
+    ]
 
 
 @pytest.mark.parametrize(
@@ -971,7 +1000,13 @@ def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked(tcp, tcp6):
     host = host_with()
     host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS, SHOW]
+    assert [call.argv for call in host.calls[1:]] == [
+        *HOST_LOOKS,
+        RESOLVES,
+        JOBS,
+        SHOW,
+        FETCH,
+    ]
 
 
 TAKEN = [
@@ -992,7 +1027,7 @@ def test_a_taken_port_passes_only_while_syncs_caddy_is_active(tcp, tcp6, named):
     host.systemctl.active = {"parishkit-sync-caddy.service"}
     passes(host)
     asked = host.calls[len(HOST_LOOKS) + 1 :]
-    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES, JOBS, SHOW]
+    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES, JOBS, SHOW, FETCH]
     assert (asked[0].limit, asked[0].grace) == (60.0, 10.0)
     assert IS_ACTIVE == ("/usr/bin/systemctl", "is-active", "--quiet", CADDY)
 
@@ -1140,5 +1175,5 @@ def test_every_limit_of_the_hosts_lookups_is_finite():
     passes(host)
     limits = [preflight.JOBS_WAIT, preflight.JOBS_POLL]
     limits += [value for call in host.calls for value in (call.limit, call.grace)]
-    assert len(limits) == 24 and all(math.isfinite(v) and v > 0 for v in limits)
+    assert len(limits) == 26 and all(math.isfinite(v) and v > 0 for v in limits)
     assert preflight.JOBS_POLL + 2 * preflight.JOBS_GRACE < preflight.JOBS_WAIT == 60.0

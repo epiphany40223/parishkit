@@ -86,6 +86,10 @@ TEXT_LIMIT = 64
 # that merely looks like an identifier is not enough, because a future flat text
 # field or a trigger-written context would otherwise be rendered verbatim.
 DETAIL_FIELDS = frozenset().union(*FIELDS.values())
+# Reviewed fields that hold a portal user's id, which the page shows by name
+# as the Actor column does (log_reads._annotate), on screen only: downloads
+# keep the id (#2919). A cancelled live end-date change's author.
+PERSON_FIELDS = frozenset({"author_id"})
 DETAIL_LIMIT = 128
 # Entries cannot predate the application, and a far-future day cannot be advanced
 # to its exclusive upper bound without overflowing.

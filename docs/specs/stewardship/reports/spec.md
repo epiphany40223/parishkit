@@ -457,7 +457,11 @@ sections in page order, each with the same columns in every format:
 
 - **Summary**: Group, Figure, Value, Share compared with Invited and Note.
   The Population group holds Families, Active Members and, with giving
-  enabled, Annual pledges and Last year's pledges (all Families), then
+  enabled, Annual pledges, Last year's pledges (all Families) and Not
+  attached to a current Family
+  ([#2922](https://github.com/epiphany40223/parishkit/issues/2922)), whose
+  Note is its breakdown in the tile's words ("Anonymous: $1,200.00; Not in
+  ParishSoft: $300.50"), then
   Data as of, the moment these were counted; the Families by stage group
   holds one row per [funnel stage](#funnel-stages) with its count. Both
   groups count the export's population scope, the one its Daily
@@ -489,7 +493,9 @@ scope of the chart being exported) and stores them in the
 request's immutable capture, `stewardship_participation_export_snapshot`
 (frozen migration 0142), so a response or ParishSoft update after the
 request never changes the file, and a retried rendering writes the same
-figures. The page offers no export while the statistics cannot be read; a
+figures. Its guard admits two Population rows, or with giving four (a
+request made before #2922) or five (forward migration 0224, which widened
+0142's check for the Not attached to a current Family row). The page offers no export while the statistics cannot be read; a
 request made just as they became unreadable still captures the funnel, with
 every Population figure unknown and the page's reason, never zero.
 The database admits a capture only for a new participation
@@ -788,12 +794,35 @@ can show either without another read. Cards show, for that population:
 - its annual pledge total, when enabled, with each Family's
   [value in force](#values-in-force-on-financial-stewardship); and
 - "Last year's pledges (all Families)": every Family-linked ParishSoft pledge
-  record in the mapped comparison funds and period (pledges with no Family are
-  not stored), across all Families in the source
+  record in the mapped comparison funds and period (pledges that no current
+  Family holds are never added in: they get a line of their own,
+  [giving attached to no current Family](../data/spec.md#giving-attached-to-no-current-family)),
+  across all Families in the source
   snapshot whatever their status, when available. Every record counts; there
   is no de-duplication. It is the only comparison figure: there is no
   per-population comparison subtotal, and only this one aggregate is captured,
-  never any Family's own pledges.
+  never any Family's own pledges; and
+- beside it, "Not attached to a current Family"
+  ([#2922](https://github.com/epiphany40223/parishkit/issues/2922)): the
+  ParishSoft pledges in the same comparison funds and period that no
+  current Family holds
+  ([giving attached to no current Family](../data/spec.md#giving-attached-to-no-current-family)),
+  never added into Last year's pledges and the same under either
+  population. Its detail breaks it down: "Anonymous: $X" (a pledge naming
+  no Family or Member) and
+  "[Not in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft):
+  $Y" (the stored `unlisted` reason: a pledge naming a Family or Member
+  that ParishSoft's lists no longer include).
+  The capture carries these records whole (they hold no Family key or
+  DUID) with the snapshot's own count of its `unattributed` collection,
+  and the read model's `summarize` (`reports/unattributed_giving.py`)
+  totals them over the comparison period. It is unavailable whenever Last
+  year's pledges are, with their reason, and otherwise when the snapshot
+  does not hold every such record it promised: one promoted before
+  migration 0223 holds none, so a campaign whose figures stay pinned to such
+  a snapshot (an archived campaign's retained one) shows it unavailable for
+  good. A malformed record, or a total or detail beyond the money bound
+  ($999,999,999.99), makes this line alone unavailable.
 
 Giving cards include mapped funds/period and source as-of. Missing/incomplete
 source is never shown as zero: it reads Unavailable, or, in a tile, "—".
@@ -804,8 +833,15 @@ of its Summary panel's [stat tiles](../ui-conventions/spec.md#stat-tiles)
 [#1537](https://github.com/epiphany40223/parishkit/issues/1537)), in the
 page's [Families counted](../ui-conventions/spec.md#population-of-report-figures)
 population ([#2324](https://github.com/epiphany40223/parishkit/issues/2324)):
-Families, Active Members and, with giving enabled, Annual pledges and
-Last year's pledges (all Families). The Active Members tile's note says
+Families, Active Members and, with giving enabled, Annual pledges,
+Last year's pledges (all Families) and Not attached to a current Family,
+whose two detail lines are its breakdown, in USD with cents like the tiles
+beside it; five tiles follow the
+[balanced lines](../ui-conventions/spec.md#stat-tiles) rule. The About
+text says what the line adds up, what each detail line covers (Not in
+ParishSoft: pledges naming a Family or Member that ParishSoft's lists no
+longer include) and that it is never added into last year's pledges. The
+Active Members tile's note says
 whose Members it counts: under Including Families that left, the Members of
 the Families still in the ParishSoft data; under In this campaign today,
 the Members of the campaign Families. Both scopes have the note, so the
@@ -820,8 +856,9 @@ toggletip saying no ParishSoft data has been loaded yet. A pledge total that
 cannot be added up reads "—" the same way, with the reason for its cause:
 no giving definition for the campaign, an answer whose amount is not known
 (annual pledges), or a snapshot that does not hold every pledge for
-last year's period (last year's pledges). No reason promises that a later
-refresh will fix it. Under the tiles one line, "Data as of" the
+last year's period (last year's pledges, and the line beside them), or,
+for that line alone, every such pledge not attached to a current Family.
+No reason promises that a later refresh will fix it. Under the tiles one line, "Data as of" the
 moment the statistics were counted, shows that time in the browser's own
 zone, with no "UTC" label
 ([browser-local times](../ui-conventions/spec.md#dates-and-times),
@@ -1000,8 +1037,8 @@ heading, and the page sends `Cache-Control: no-store`. Top to bottom:
    [#1537](https://github.com/epiphany40223/parishkit/issues/1537)), ending
    with one "Data as of" line.
    - **Population** (in Production mode only): Families, Active Members,
-     Annual pledges and Last year's pledges (all Families), the last two
-     with giving enabled
+     Annual pledges, Last year's pledges (all Families) and Not attached to
+     a current Family, the last three with giving enabled
      ([campaign statistics](#campaign-statistics)). "Data as of" is the
      moment these were counted.
    - **Families by stage**: Invited, Link followed, Form opened, Progressed

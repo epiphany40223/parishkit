@@ -1,9 +1,18 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}
 {% block title %}{% if selected %}{% translate "Earlier version" %}{% else %}{% translate "Content history" %}{% endif %}{% endblock %}
-{% block content %}
-<h1>{% if selected %}{% translate "Earlier version" %}{% else %}{% translate "Content history" %}{% endif %}</h1>
-<p>{{ campaign.active_configuration.name }} — {{ campaign.state|capfirst }}</p>
-<p class="notice">{% translate "Read-only fictional sample — not a live Family or an email delivery. This campaign's retained configuration supplies its content, Parish name and logo." %}</p>
-<section class="panel"><h2>{% translate "Pages and email templates" %}</h2><ul>{% for entry in entries %}<li><a href="{% url 'admin:content_history_revision' entry.id %}">{{ entry.label }}{% if entry.subject %} — {{ entry.subject }}{% endif %}</a></li>{% empty %}<li>{% translate "No content was configured. This campaign's saved settings hold no pages or email templates, so there is nothing to open here." %}</li>{% endfor %}</ul></section>
-{% if selected %}<section class="panel"><h2>{% translate "Retained sample" %}</h2>{% include 'stewardship/content-sample.html' %}</section>{% endif %}
-{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}">{% endblock %}
+{% block heading %}{% if selected %}{% translate "Earlier version" %}{% else %}{% translate "Content history" %}{% endif %}{% endblock %}
+{% block data_line %}{{ campaign.active_configuration.name }} — {{ campaign.state|capfirst }}{% endblock %}
+{% block content %}{% comment %}
+Content history and Earlier version (content_history). A converted page
+(#2773, A5c part 3 of #2420): the family look on admin-page.html, which
+draws the heading and the campaign's name and state on its data line. The
+read-only notice is a family information notice; the list and the
+retained sample are family panels, laid out by stewardship-content.css,
+and the sample (content-sample.html) keeps its markup, drawn in the light
+scheme by stewardship-parts.css as the email is read.
+{% endcomment %}<div class="content-page">
+<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "Read-only fictional sample — not a live Family or an email delivery. This campaign's retained configuration supplies its content, Parish name and logo." %}</p></div></div>
+<section class="panel" aria-labelledby="content-history-entries"><div class="panel-header"><h2 id="content-history-entries">{% translate "Pages and email templates" %}</h2></div><div class="panel-body"><ul class="content-items">{% for entry in entries %}<li><a href="{% url 'admin:content_history_revision' entry.id %}">{{ entry.label }}{% if entry.subject %} — {{ entry.subject }}{% endif %}</a></li>{% empty %}<li>{% translate "No content was configured. This campaign's saved settings hold no pages or email templates, so there is nothing to open here." %}</li>{% endfor %}</ul></div></section>
+{% if selected %}<section class="panel" aria-labelledby="content-history-sample"><div class="panel-header"><h2 id="content-history-sample">{% translate "Retained sample" %}</h2></div><div class="panel-body">{% include 'stewardship/content-sample.html' %}</div></section>{% endif %}
+</div>{% endblock %}

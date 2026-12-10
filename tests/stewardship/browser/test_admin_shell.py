@@ -228,7 +228,9 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
 # of tabs, a form, a dense table, a dashboard, and a confirmation dialog's
 # worth of buttons. None is a page the revamp's groups convert next (#2420),
 # so the samples stay classic as those groups land.
-CLASSIC = ("/ministries", "/share-settings", "/logs", SYSTEM_HEALTH, "/users")
+# Parish settings (/parish-dialog) took Share options' place as the form
+# once Share options converted (#2774).
+CLASSIC = ("/ministries", "/parish-dialog", "/logs", SYSTEM_HEALTH, "/users")
 
 # The layout of each element of the classic body, its box measured from the
 # body's own corner. Colours, shadows and the corner radius change by design,

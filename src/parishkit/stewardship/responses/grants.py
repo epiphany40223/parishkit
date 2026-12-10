@@ -16,6 +16,10 @@ def add_response_web_grants(tables, columns):
         "stewardship_source_pledge",
         "stewardship_snapshot_contribution",
         "stewardship_source_contribution",
+        # The giving no current Family holds (#2922), which parish-wide
+        # report totals read beside the Family-linked giving.
+        "stewardship_snapshot_unattributed",
+        "stewardship_source_unattributed",
         "stewardship_submission",
     ):
         tables[table] = {"SELECT"}

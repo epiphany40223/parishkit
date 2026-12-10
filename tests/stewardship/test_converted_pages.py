@@ -132,6 +132,22 @@ CONVERTED_GROUPS = {
     "campaign": (
         "campaign-settings.html",
         "campaign-create.html",
+        # Part 2, Dates and mail schedules (#2772).
+        "schedule-settings.html",
+        "schedule-entry.html",
+        "schedule-reconcile.html",
+        "schedule-calendar.html",
+        # Part 3, Pages and emails (#2773).
+        "content-catalog.html",
+        "content-settings.html",
+        "content-history.html",
+        "campaign-mail.html",
+        "campaign-mail-families.html",
+        # Part 4, Share options, Campaign images and the No-reminders
+        # WorkGroup (#2774).
+        "share-settings.html",
+        "artwork-settings.html",
+        "reminder-workgroup.html",
     ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
@@ -165,8 +181,8 @@ CONVERTED_PARTS_GROUPS = {
         "mail-queue-status.html",
         "delivery-answer.html",
     },
-    # A5c.
-    "campaign": set(),
+    # A5c. Part 4's share options fields (#2774).
+    "campaign": {"share-fields.html"},
     # H2.
     "help": {"help-leaders.html"},
 }

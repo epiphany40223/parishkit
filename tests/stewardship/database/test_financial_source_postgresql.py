@@ -19,7 +19,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 
 from ..financial_factory import configuration, record
-from ..test_source_corpus import TODAY
+from ..source_samples import TODAY
 from .campaign_builders import change
 from .response_builders import response_source
 from .source_builders import running_source_task
@@ -44,9 +44,12 @@ def financial_source(
     extra_families=None,
     extra_members=None,
     giving_as_of=None,
+    extra_unattributed=None,
 ):
     """Use actual configuration/staging/promotion, with only synthetic money rows.
 
+    `extra_unattributed` adds giving no current Family holds (#2922), keyed
+    `<kind>:<id>` as the load stores it.
     `extra_families` and `extra_members` can make more households eligible, and
     `giving_as_of` backdates the recorded giving cutoff so a test does not
     depend on today. The load is normalized under the campaign's own Families
@@ -104,6 +107,7 @@ def financial_source(
         }
     corpus["pledge"].update(extra_pledges or {})
     corpus["contribution"].update(extra_contributions or {})
+    corpus["unattributed"].update(extra_unattributed or {})
     claim = acquire_source(**running_source_task(), phase="full")
     snapshot = begin_snapshot(claim, organization_id=12345, admit=permit)
     for kind, entities in corpus.items():

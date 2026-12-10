@@ -194,7 +194,7 @@ Do not substitute a real deployment or stop an unrelated service using a port.
 ```sh
 docker run --detach --name parishkit-auth-tests \
   --publish 127.0.0.1:56379:6379 --tmpfs /data \
-  valkey/valkey:9.2.1@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70
+  valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
 docker exec parishkit-auth-tests valkey-cli ping
 ```
 

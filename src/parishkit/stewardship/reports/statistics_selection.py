@@ -122,6 +122,19 @@ WITH selected AS MATERIALIZED (
         AND p.canonical::jsonb->>'effective_date' BETWEEN
             x.configuration->'financial'->>'comparison_start' AND
             x.configuration->'financial'->>'comparison_end'
+), comparison_unattributed AS (
+    -- The pledges in the same funds that no current Family holds (#2922):
+    -- anonymous, or naming a Family or Member the data does not list. They
+    -- carry no Family key or DUID, so they leave whole, and Python totals
+    -- them over the comparison period (reports/unattributed_giving.summarize),
+    -- the line beside the aggregate above. A few hundred at most.
+    SELECT m.source_key,p.canonical::jsonb AS payload
+    FROM selected x JOIN selected_source s ON true
+    JOIN stewardship_snapshot_unattributed m ON m.snapshot_id=s.id
+    JOIN stewardship_source_unattributed p ON p.id=m.payload_id
+    WHERE x.configuration->'modules' ? 'financial' AND p.kind='pledge'
+        AND p.fund_key IN (SELECT jsonb_array_elements_text(
+            x.configuration->'financial'->'comparison_fund_duids'))
 ), edits AS MATERIALIZED (
     -- Each Family's pledge Edit in force (#2202), found exactly as
     -- Financial stewardship finds it (0182), by 0184's narrow definer: the
@@ -169,7 +182,14 @@ SELECT jsonb_build_object(
         -- detaching per-Family rows for Python to re-validate.
         'comparison_pledge_all',(SELECT round(COALESCE(sum(
             (c.payload->>'amount')::numeric),0),2)::text
-            FROM comparison_pledges c)) END,
+            FROM comparison_pledges c),
+        -- Its line (#2922): the records, with the snapshot's own count of
+        -- its unattributed collection, which Python compares with the
+        -- count the snapshot promised before trusting the total.
+        'unattributed_count',(SELECT count(*) FROM stewardship_snapshot_unattributed m
+            WHERE m.snapshot_id=s.id),
+        'comparison_unattributed',COALESCE((SELECT jsonb_agg(u.payload
+            ORDER BY u.source_key) FROM comparison_unattributed u),'[]'::jsonb)) END,
     'corpus',jsonb_build_object(
         'family',{FAMILIES}, 'member',{MEMBERS}, 'contact',{CONTACTS}),
     'ever_eligible',COALESCE((SELECT jsonb_agg(f.family_duid ORDER BY f.family_duid)

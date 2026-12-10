@@ -300,6 +300,11 @@ BAD_FILES = [
         id="nan",
     ),
     pytest.param(
+        dumped(CURRENT)[:-2] + b', "extra": -1e999}\n',
+        "it holds a value JSON does not allow",
+        id="infinite",
+    ),
+    pytest.param(
         dumped({**CURRENT, "padding": "x" * state.LIMIT}),
         "it is larger than any file the tools write",
         id="large",
@@ -325,6 +330,23 @@ def test_a_damaged_state_is_refused_naming_why(content, why):
         state.read_state(store)
     assert str(raised.value).startswith(f"{paths.STATE} cannot be used: {why}")
     assert "Put back the copy" in str(raised.value)
+
+
+PARSE = ("binary", "twice", "twice-inside", "nan", "infinite", "deep")
+PARSE += ("long-number",)
+
+
+@pytest.mark.parametrize(
+    ("content", "why"), [file for file in BAD_FILES if file.id in PARSE]
+)
+def test_any_modules_json_is_parsed_as_strictly(content, why):
+    # The parse alone (``release`` reads its own file): a checker that
+    # finds nothing wrong still never sees what the parse refuses.
+    with pytest.raises(ValueError, match=f"^{why}"):
+        state.parsed(content, lambda fields: None)
+    assert state.parsed(b'{"a": [1]}', lambda fields: None) == {"a": [1]}
+    with pytest.raises(ValueError, match="^checked$"):
+        state.parsed(b"{}", lambda fields: "checked")
 
 
 @pytest.mark.parametrize(
@@ -1105,6 +1127,13 @@ def test_each_state_file_is_in_the_table_of_files_written_atomically():
         assert path in paths.WRITTEN_ATOMICALLY
 
 
+def test_cosign_is_in_the_table_in_a_directory_the_installer_trust_checks():
+    # R-DUR-23: its temporary file, a power cut's or a killed download's
+    # leftover, is swept by its name (R-DUR-26).
+    assert paths.COSIGN in paths.WRITTEN_ATOMICALLY
+    assert paths.COSIGN.parent == paths.LIB_DIR and paths.LIB_DIR in paths.OWN_DIRS
+
+
 # R-DUR-26's sweep.
 
 SBIN = paths.HOST_COMMAND.parent
@@ -1144,6 +1173,8 @@ NOT_OURS = [
     lambda h: h.plant(paths.STATE_DIR / f".install.log.{token(1)}.tmp"),
     lambda h: h.plant(paths.LOG_DIR / f".state.json.{token(1)}.tmp"),
     lambda h: h.plant(SBIN / f".changing.{token(1)}.tmp"),
+    lambda h: h.plant(SBIN / f".cosign.{token(1)}.tmp"),
+    lambda h: h.plant(paths.LIB_DIR / ".cosign.tmp"),
     # Not a regular file.
     lambda h: h.plant_dir(paths.STATE_DIR / f".state.json.{token(9)}.tmp"),
     lambda h: h.plant_fifo(paths.STATE_DIR / f".changing.{token(9)}.tmp"),
@@ -1253,8 +1284,9 @@ def test_what_is_at_a_leftovers_name_but_no_regular_file_is_found_and_left():
 
 @pytest.mark.parametrize("code", [errno.EACCES, errno.EIO, errno.ENOTDIR])
 def test_a_directory_that_cannot_be_listed_stops_the_sweep_before_any_removal(code):
-    # /usr/local/sbin is listed first; its leftovers stay, since the
-    # state directory, listed after it, fails.
+    # /usr/local/lib/parishkit-sync and /usr/local/sbin are listed
+    # first; their leftovers stay, since the state directory, listed
+    # after them, fails.
     host, store, ours = swept_machine()
     failing(host, "fs_list", paths.STATE_DIR, OSError(code, os.strerror(code)))
     with pytest.raises(state.Unlisted) as raised:

@@ -12,7 +12,7 @@ import json
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .auth_builders import signed_in
 from .test_admin_refusal_log_postgresql import entries, user_id
 from .test_branding_views_postgresql import URL as LOGOS

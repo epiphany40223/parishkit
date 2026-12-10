@@ -80,13 +80,19 @@ ACCOUNT_ID = 10001
 # authorities alone, the bundle the ca-certificates package keeps and a
 # directory that cannot exist, so curl reads no default directory of its
 # own: nothing, root included, makes a name under a device (ENOTDIR).
-# Each download is written into the installer's working directory in
-# /run, a small RAM tmpfs that systemd, Podman and the locks share
-# (R-PROC-22), so ``download`` holds each to 16 MiB there.
+# Each download but cosign's is written into the installer's working
+# directory in /run, a small RAM tmpfs that systemd, Podman and the
+# locks share (R-PROC-22), so ``download`` holds each to 16 MiB there.
 CURL = PurePosixPath("/usr/bin/curl")
 CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
 NO_CA_DIR = DEV_NULL / "nonexistent"
 WORK_DIR = PurePosixPath("/run/parishkit-sync-install")
+# The pinned cosign the installer verifies the release with, where the
+# bash installer kept it (7.2-Q5): written atomically by the installer,
+# its temporary file downloaded by curl into its own directory on disk,
+# never into /run (``download.COSIGN_LIMIT``).
+LIB_DIR = PurePosixPath("/usr/local/lib/parishkit-sync")
+COSIGN = LIB_DIR / "cosign"
 
 # The installer's lookups before any change (``preflight``): accounts
 # and groups, and systemd's jobs.
@@ -155,16 +161,17 @@ HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")
 # which must be one only root can change before it reads or writes
 # anything there (``preflight.trusted_paths``, B-18); the state directory
 # first, which the installer walks before the rest.
-OWN_DIRS = (STATE_DIR, CONFIG_DIR, QUADLET_DIR, HOST_COMMAND.parent)
+OWN_DIRS = (STATE_DIR, CONFIG_DIR, QUADLET_DIR, HOST_COMMAND.parent, LIB_DIR)
 IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 
-# Every file the tools write atomically (``durable``'s write). A power cut
-# mid-write can leave ``.NAME.TOKEN.tmp`` beside one, which the installer
-# removes by exactly those names (R-DUR-26), so a file written atomically
-# but missing here would leave its leftovers for ever. A structural test
-# holds every such write to a name in this table; each later task that
-# writes another file atomically adds it here (cosign, 7.2d; the units
-# and other host files, 7.3; ``snapshot.for``, the swap marker and
-# ``verified_by``, 7.4; the rollback copy's ``.for``, 7.6, at a fixed
-# name, since this table holds fixed names only).
-WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND, HOLD, PENDING})
+# Every file the tools write atomically (``durable``'s ``write`` and
+# ``write_by``). A power cut mid-write can leave ``.NAME.TOKEN.tmp``
+# beside one, which the installer removes by exactly those names
+# (R-DUR-26), so a file written atomically but missing here would leave
+# its leftovers for ever. A structural test holds every such write to a
+# name in this table; each later task that writes another file
+# atomically adds it here (the units and other host files, 7.3;
+# ``snapshot.for``, the swap marker and ``verified_by``, 7.4; the
+# rollback copy's ``.for``, 7.6, at a fixed name, since this table holds
+# fixed names only).
+WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND, HOLD, PENDING, COSIGN})

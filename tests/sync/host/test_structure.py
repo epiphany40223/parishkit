@@ -225,6 +225,8 @@ def test_harmless_code_uses_no_sensitive_name():
 # write (WRITERS, SHARED_WRITERS), or the flow could not declare it.
 DURABLE_CALLS = {
     "write": "disk.write(p, b)\n",
+    "write_by": "disk.write_by(p, fill, check, mode=0o755)\n",
+    "chunks_of": "data = b''.join(disk.chunks_of(fd, 16, 1, 'x'))\n",
     "make_dir": "disk.make_dir(p)\n",
     "flush": "disk.flush('the hold', [p, q])\n",
     "publish": "disk.publish(p, q)\n",
@@ -259,6 +261,7 @@ DURABLE_CALLS = {
     "link_new": "name = disk.link_new(fd, fd, ['y'])\n",
     "unlink_at": "disk.unlink_at(fd, 'x')\n",
     "remove_dir_at": "disk.remove_dir_at(fd, 'x')\n",
+    "remove_tree_at": "disk.remove_tree_at(fd, 'x')\n",
     "list_dir": "found = disk.list_dir(fd)\n",
 }
 
@@ -691,6 +694,16 @@ def test_every_atomic_write_writes_a_name_in_the_sweeps_table(module):
     assert atomic_writes_missing_from_the_table(SOURCES[module], exempt) == []
 
 
+def test_the_writing_rules_names_are_not_the_atomic_writers():
+    # The trip-wire's attributes have a name of their own: rebinding
+    # WRITES would leave the "writing files" rule's names unreachable.
+    assert structure.ATOMIC_WRITERS == ("write", "write_by")
+    assert {"os.write*", "os.rename*", "import:shutil"} <= set(structure.WRITES)
+    assert not set(structure.ATOMIC_WRITERS) & set(structure.WRITES)
+    rule = next(r for r in structure.RULES if r[0] == "writing files")
+    assert rule[1] is structure.WRITES
+
+
 def test_only_an_exact_reviewed_call_is_exempt():
     source = "zf.write(path, arcname)\nzf.write(path, other)\n"
     exempt = {"zf.write(path, arcname)"}
@@ -709,6 +722,15 @@ def test_only_an_exact_reviewed_call_is_exempt():
         ("disk.write(*arguments)\n", [None]),
         ("disk.write(**arguments)\n", [None]),
         ("write = disk.write\nwrite(paths.STATE, b'x')\n", [None]),
+        # Durable.write_by, whatever its arguments, called or not.
+        ("store.write_by(paths.STATE, fill, check)\n", []),
+        ("store.write_by(fill=f, check=c, path=paths.HOLD)\n", []),
+        ("store.write_by(where, fill, check)\n", [None]),
+        ("store.write_by(paths.LOG_DIR)\n", ["LOG_DIR"]),
+        ("store.write_by()\n", [None]),
+        ("os.write_by(fd)\n", [None]),
+        ("write = store.write_by\n", [None]),
+        ("jobs.append(store.write_by)\n", [None]),
         # A file's write, and the adapter's.
         (
             "import os, sys\nsys.stdout.write('x')\nbuffer.write(b)\nos.write(fd, b)\n",

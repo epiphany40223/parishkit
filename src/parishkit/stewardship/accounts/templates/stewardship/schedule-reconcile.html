@@ -1,6 +1,13 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Dates and mail schedules" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-schedules.css' %}">{% endblock %}
+{% block heading %}{% translate "Dates and mail schedules" %}{% endblock %}
+{% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
 {% block content %}{% comment %}
+A converted page (#2772, A5c part 2 of #2420): the family look on
+admin-page.html, which draws the heading and the campaign's name on its
+data line; the campaign window, the table and each schedule's editor are
+family panels laid out by stewardship-schedules.css.
 The date-change review (schedule_views._page): the proposed campaign dates
 (from Campaign settings, or a live end date's stranded mailings) with every
 schedule's editor, reviewed and applied together. Review changes posts here
@@ -42,12 +49,11 @@ time zone is a setting; neither is converted. Each send date's window check
 against the dates and zone being proposed, and a saved schedule they leave
 outside has its editor opened with the date refused.
 {% endcomment %}
-<h1>{% translate "Dates and mail schedules" %}</h1>
 {% aboutpage "schedules" %}{% include 'stewardship/schedule-guide.html' with window_text=schedules.window_text %}
 <p>{% translate "Review changes shows what would change and the work it affects; nothing takes effect until you choose Apply and it says Applied." %}</p>{% endaboutpage %}
-<p>{{ campaign.active_configuration.name }}</p>
+<div class="schedule-page">
 <div id="schedule-dates" data-in-place-region>
-{% if window.proposed %}<p class="notice">{% translate "The proposed dates below have not been saved. Resolve the schedules and review the complete change before applying it." %}</p>{% endif %}
+{% if window.proposed %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "The proposed dates below have not been saved. Resolve the schedules and review the complete change before applying it." %}</p></div></div>{% endif %}
 <p><a href="{% url 'admin:content_catalog' %}">{% translate "Create or edit email templates and their subjects" %}</a></p>
 <form method="post" action="{{ post_url }}" id="schedule-dates-form" data-review-open="schedule-dates-review" data-review-summary-after="schedule-dates-review-line" data-require-change="base_digest" data-schedule-zoned>{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="zone" value="{{ zone }}" data-browser-zone>
 <fieldset class="panel"><legend>{% translate "Campaign window" %}</legend>
@@ -56,7 +62,7 @@ outside has its editor opened with the date refused.
 <p class="notice notice-error" id="schedule-dates-zone-missing" data-zone-missing hidden>{% translate "Your browser didn't report a time zone, so these send times can't be read. Check your computer's time zone setting, then reload this page." %}</p>
 {% include 'stewardship/schedule-table.html' %}
 {% include 'stewardship/schedule-fields.html' %}
-<p id="schedule-dates-review-line">{% translate "Change the dates or a schedule to review it." as unchanged_hint %}{% include 'stewardship/components/review-changes-button.html' with hint=unchanged_hint %}</p></form></div>
+<p id="schedule-dates-review-line" class="schedule-submit">{% translate "Change the dates or a schedule to review it." as unchanged_hint %}{% include 'stewardship/components/review-changes-button.html' with hint=unchanged_hint %}</p></form></div>
 {% include "stewardship/components/review-outcome.html" with outcome_id="schedule-dates-outcome" %}
 {% translate "Review dates and mail schedules" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="schedule-dates-review" title=review_title apply_url=list_url outcome_id="schedule-dates-outcome" fallback="schedule-dates-form" %}
-{% endblock %}
+</div>{% endblock %}

@@ -1,0 +1,135 @@
+/*
+ * Pages and emails, the page and email editor, Content history, Preview and
+ * test email and Send to chosen Families on the converted Admin base, in
+ * the family look (#2773, A5c part 3 of #2420).
+ *
+ * Each page wraps its content in .content-page, and every rule here is held
+ * to it, so nothing reaches another converted page. The pages' own sections
+ * are family panels and their notices family notices. The editor's fields
+ * are Django field groups whose markup the review and refusal machinery
+ * shares, so this sheet lays them out as family fields instead of renaming
+ * them: a checkbox beside its label, the content boxes the panel's width,
+ * Preview changes at the footer's end with its reason beside it. Send to
+ * chosen Families keeps every reserved line (the Add status under Find a
+ * Family to add, the Check hint), so nothing moves (UI-R-011). The shared
+ * partials these pages draw (the HTML content editor, the email sample, the
+ * table selection, row actions, the confirmation and review dialogs) are
+ * stewardship-parts.css's; an email sample stays light, as the email is
+ * read. Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts, and those of its in-place regions, a step apart. */
+.content-page > * + *, .content-page [data-in-place-region] > * + * { margin-top: var(--s4); }
+.content-page > p, .content-page [data-in-place-region] > p { margin-bottom: 0; font-size: var(--text-md); }
+/* A notice's icon stays beside its text at 320 px (Family components), and
+   a notice of several paragraphs keeps them apart. */
+.content-page .notice { flex-wrap: nowrap; }
+.content-page .notice-body > p + p { margin-top: var(--s2); }
+.content-page .panel-body > :first-child { margin-top: 0; }
+.content-page .panel-body > :last-child { margin-bottom: 0; }
+.content-page .panel-body > p:not(.help) { font-size: var(--text-md); }
+/* A list of pages, emails or tests: one to a line. */
+.content-page .content-items { margin: 0; padding-inline-start: var(--s5); font-size: var(--text-md); }
+.content-page .content-items > li + li { margin-top: var(--s1); }
+/* A form drawn as a panel (Send this test email, Check these Families)
+   starts at its panel's room: its hidden fields take none. */
+.content-page form.panel > input[type=hidden] + :not(input[type=hidden]) { margin-top: 0; }
+/* A checkbox beside its label (an acknowledgement before a send). */
+.content-page p:has(> input[type=checkbox] + label) { display: flex; align-items: flex-start; gap: var(--s2); }
+.content-page p > input[type=checkbox] + label { margin: 0; font-weight: 400; }
+
+/* ---- Pages and emails ------------------------------------------------------ */
+
+/* Each mail type's heading, table and Create template, a step apart. */
+.content-page #email-templates .panel-body > h3 { margin: var(--s6) 0 var(--s2); font-size: var(--text-base); }
+.content-page #email-templates .panel-body > h3:first-child { margin-top: 0; }
+.content-page .content-create { margin: var(--s2) 0 0; }
+/* A table's region holds its rows' visually hidden words (a test link's
+   email name): those spans are absolutely positioned, and with no
+   positioned ancestor they escaped the region's overflow clip and widened
+   a phone's page. Positioning the region makes it their containing block,
+   so its clip holds them. Kept to this page until the shared .table-scroll
+   rule takes it. */
+.content-page .table-scroll { position: relative; }
+.content-page #email-templates .panel-body > .help { margin-top: var(--s5); }
+
+/* ---- The editor ---------------------------------------------------------- */
+
+/* Each field group, the visual editor, the HTML source and the plain text:
+   its label, its control, then room. */
+.content-page .content-form .panel-body > :is(div, section, details):not([hidden]) { margin: 0 0 var(--s4); }
+.content-page .content-form .panel-body > p { margin: 0; }
+.content-page .content-form textarea { max-width: none; font-family: var(--font-mono); font-size: var(--text-sm); }
+.content-page .content-form .errorlist { margin: 0; }
+.content-page .content-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+/* A field's reserved error line, which Django's field group draws between
+   the label and the box, goes under the box, so the label sits on its box
+   and a refusal appearing moves nothing (UI-R-011). */
+.content-page .content-form div:has(> .field-error-line + :is(input, textarea)) { display: flex; flex-direction: column; }
+.content-page .content-form div:has(> .field-error-line + :is(input, textarea)) > .field-error-line { order: 1; }
+/* A checkbox beside its label, its help line under the label: Show the
+   campaign banner, Remove this selected content, and Generate plain text
+   from HTML (whose plain text follows it in the same group, the box's
+   width). */
+.content-page .content-form .panel-body > div:not([data-plain-text]):has(> input[type=checkbox]),
+.content-page .content-form [data-plain-text] { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
+.content-page .content-form :is(.panel-body > div, [data-plain-text]) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
+.content-page .content-form :is(.panel-body > div:not([data-plain-text]):has(> input[type=checkbox]) > label, [data-plain-text] > label:has(+ input[type=checkbox])) { grid-column: 2; grid-row: 1; margin: 0; }
+.content-page .content-form .panel-body > div:not([data-plain-text]):has(> input[type=checkbox]) > :not(input, label) { grid-column: 2; }
+.content-page .content-form .panel-body > div:not([data-plain-text]):has(> input[type=checkbox]) > .helptext { margin: var(--s1) 0 0; }
+.content-page .content-form [data-plain-text] > :not(input[type=checkbox], label:has(+ input[type=checkbox])) { grid-column: 1 / -1; }
+.content-page .content-form [data-plain-text] > .help { max-width: none; margin: var(--s1) 0 var(--s3); }
+.content-page .content-form [data-plain-text] > .help .btn { margin-inline-start: var(--s2); }
+/* Preview changes at the footer's end, as a step's primary is, its
+   unavailable reason beside it; baseline-aligned, so the reason never
+   moves the button, and the complete gate's hint under them. */
+.content-page .content-preview { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
+.content-page .content-preview :is(p, .help) { max-width: none; margin: 0; }
+.content-page .content-preview > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
+
+/* ---- The editor's review (content-review.html, in the review dialog) ---- */
+
+/* Current and proposed content, then the schedules, each a section. */
+.content-page .review-dialog [data-review-answer] > section { margin: var(--s4) 0 0; }
+.content-page .review-dialog [data-review-answer] > section > h3 { margin: 0 0 var(--s2); font-size: var(--text-base); }
+.content-page .review-dialog [data-review-answer] > section > h3 + h3 { font-size: var(--text-md); }
+.content-page .review-dialog [data-review-answer] > section h4 { margin: var(--s3) 0 var(--s1); font-size: var(--text-md); }
+.content-page .review-dialog [data-review-answer] > section :is(p, ul) { font-size: var(--text-md); }
+.content-page .review-dialog [data-review-answer] > section ul { padding-inline-start: var(--s5); }
+.content-page .review-dialog [data-review-answer] > section li + li { margin-top: var(--s1); }
+
+/* ---- An email sample's subject (content-sample.html) --------------------- */
+
+.content-page .panel-body > h3:has(+ .content-sample) { margin: 0 0 var(--s2); font-size: var(--text-base); }
+
+/* ---- Send to chosen Families ------------------------------------------------ */
+
+/* Find a Family to add: the results open under the field's own positioned
+   wrapper, which holds the Add status line at a reserved height (two
+   lines, three on a phone), so filling it moves neither the open results
+   nor the Family IDs box below; the script caps the results' height so
+   they end above that box (#531). */
+.content-page .find-family-pick { max-width: 40rem; }
+.content-page .find-family-pick form { margin: 0; }
+.content-page .find-family-field { position: relative; }
+.content-page .find-family-added { min-height: 2lh; margin: var(--s1) 0 0; }
+@media (max-width: 40rem) { .content-page .find-family-added { min-height: 3lh; } }
+.content-page .find-family-results { position: absolute; z-index: 15; inset-inline: 0; top: calc(100% + var(--s1)); max-height: min(28rem, 70vh); padding: var(--s2); overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop); }
+.content-page .find-family-results[hidden] { display: none; }
+/* Its answer (find-family-pick-results.html): a summary line, then each
+   Family's name and details beside its Add button. */
+.content-page .find-family-pick .find-family-summary { margin: 0 var(--s1) var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+.content-page .find-family-pick .find-family-list { margin: 0; padding: 0; list-style: none; }
+.content-page .find-family-pick-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2); }
+.content-page .find-family-pick-row + .find-family-pick-row { border-top: 1px solid var(--border); }
+.content-page .find-family-pick .find-family-name { font-weight: 600; }
+.content-page .find-family-pick .find-family-detail { display: block; color: var(--text-muted); font-size: var(--text-sm); }
+.content-page .find-family-pick-row form { flex: none; }
+/* How many tests may still be requested, with its "i". */
+.content-page .label-row { font-size: var(--text-md); }
+/* Check these Families: the DUIDs box, then the button and its hint. */
+.content-page .content-check-form .btn { margin-top: var(--s3); }

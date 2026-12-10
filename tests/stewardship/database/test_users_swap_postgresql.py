@@ -686,6 +686,15 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # (``CLOSURE_CREATED``) brings back an older body, so its
 # ``CLOSURE_REPLACED_ONLY`` entry takes the place of 0109's and restores
 # 0217's body instead.
+# 0223 (#2922) creates the two unattributed giving tables (in CLOSURE_TABLES)
+# with the shared source guards and no function of its own, and replaces in
+# place three baseline functions (the membership guard, the corpus evidence
+# and the setup payload disposal), which no closure file installs again. Its
+# file makes its tables only if missing and can run again whole, so
+# ``CLOSURE_TABLE_FILES`` runs it once its tables are gone.
+# 0224 (#2922) creates nothing: it widens 0142's participation capture guard
+# in place, which 0142's whole rerun brings back older, so
+# ``CLOSURE_REPLACED`` runs 0224's file again after it.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1316,6 +1325,16 @@ CLOSURE_CREATED = {
 CLOSURE_VIEWS = {"stewardship_report_email_completion_ready"}
 
 
+# CLOSURE_TABLES entries whose migration's frozen file creates no function
+# for ``CLOSURE_CREATED`` to find missing, with that migration: when
+# ``swap_pending`` has dropped the table, its file runs again whole. 0223's
+# tables (#2922) use the shared source guards.
+CLOSURE_TABLE_FILES = dict.fromkeys(
+    ("stewardship_source_unattributed", "stewardship_snapshot_unattributed"),
+    ("stewardship_source", "0011_unattributed_giving"),
+)
+
+
 # A closure migration whose frozen file only replaces functions another
 # closure file creates, with that file's migration: when ``swap_pending``
 # installs the creating file again, the replacing one runs again after it,
@@ -1553,6 +1572,13 @@ CLOSURE_REPLACED = {
         ("stewardship_responses", "0026_limitation_handled_undo"),
         "WHEN 'handled' THEN NEW.decision='accepted'",
     ),
+    # 0224 (#2922) widens 0142's participation capture guard, which 0142's
+    # file (CLOSURE_CREATED) makes again; it creates nothing, so its file
+    # runs again whole.
+    "public.stewardship_participation_export_capture_v1()": (
+        ("stewardship_reports", "0060_participation_unattributed_row"),
+        "NOT IN (2,4,5)",
+    ),
 }
 
 
@@ -1778,11 +1804,12 @@ CLOSURE_REPLACED_ONLY = {
     # with the origin check's timeout names, and 0220 (#2892) widens 0219's
     # with a generic command's page, and 0221 (#2889) widens 0220's with
     # the backup dump's timeout name, and 0222 (#2911) widens 0221's with a
-    # shifted read's check, collection and record, so 0222's replacement,
-    # whose body holds every other earlier key, runs alone.
+    # shifted read's check, collection and record, and 0225 (#2919) widens
+    # 0222's with a cancelled change's author, so 0225's replacement, whose
+    # body holds every other earlier key, runs alone.
     "stewardship_safe_context_v1": (
-        ("stewardship_audit", "0013_shifted_scan_reason"),
-        "ELSIF key='shift' THEN",
+        ("stewardship_audit", "0014_cancel_event_author"),
+        "'author_id',",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made
@@ -2727,6 +2754,8 @@ def swap_pending():
     loader = MigrationLoader(connection)
     closure = sorted(runtime_database.users_swap_closure(loader.graph))
     assert set(CLOSURE_CREATED.values()) <= set(closure)
+    assert set(CLOSURE_TABLE_FILES) <= set(CLOSURE_TABLES)
+    assert set(CLOSURE_TABLE_FILES.values()) <= set(closure)
     assert set(CLOSURE_ALTERED.values()) <= set(closure)
     assert {key for key, _ in CLOSURE_REPLACED.values()} <= set(closure)
     assert {key for key, _ in CLOSURE_REPLACED_AGAIN.values()} <= set(closure)
@@ -2791,6 +2820,12 @@ def swap_pending():
             for function, key in CLOSURE_CREATED.items():
                 cursor.execute("SELECT to_regprocedure(%s)", [function])
                 if cursor.fetchone()[0] is None:
+                    module = sys.modules[loader.disk_migrations[key].__module__]
+                    cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+                    installed.add(key)
+            for table, key in CLOSURE_TABLE_FILES.items():
+                cursor.execute("SELECT to_regclass(%s)", [f"public.{table}"])
+                if cursor.fetchone()[0] is None and key not in installed:
                     module = sys.modules[loader.disk_migrations[key].__module__]
                     cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
                     installed.add(key)
@@ -3140,6 +3175,15 @@ def test_database_grants_wait_for_the_swap_closures_functions(tmp_path, monkeypa
             "stewardship_report_email_completion_ready": (
                 "pk_stewardship_web",
                 "SELECT",
+            ),
+            # Giving no current Family holds (0223, #2922): the worker
+            # stages it; web only reads it.
+            **dict.fromkeys(
+                (
+                    "stewardship_source_unattributed",
+                    "stewardship_snapshot_unattributed",
+                ),
+                ("pk_stewardship_worker", "INSERT"),
             ),
         }
         for table in CLOSURE_TABLES:

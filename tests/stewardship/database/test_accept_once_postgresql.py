@@ -47,7 +47,7 @@ from parishkit.stewardship.source.refresh_models import (
 
 from ..log_samples import sample as log_sample
 from ..policy_factory import address
-from ..test_source_corpus import source
+from ..source_samples import source
 from .admin_cli_helpers.generic import generic, out, with_action
 from .auth_builders import signed_in, stale_sign_in, unguarded
 from .automation_builders import paired

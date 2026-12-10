@@ -11,6 +11,7 @@ from .response_builders import (  # noqa: F401
 )
 from .schema_leak_guard import SchemaGuard, schema_connection
 from .schema_leak_guard import failure as schema_leak_failure
+from .template_use import recording as template_recording
 
 
 @pytest.fixture(params=["force_custom_plan", "force_generic_plan"])
@@ -135,6 +136,18 @@ def pytest_collection_modifyitems(items):
                         reason="Requires disposable PostgreSQL database_test profile"
                     )
                 )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _template_use(request, django_test_environment):
+    """Record which templates each test renders, for the test map (#2844).
+
+    Only a measured CI partition records (``template_use.usage_file``).
+    Depending on pytest-django's ``django_test_environment`` makes Django's
+    instrumented render, which sends ``template_rendered``, already live.
+    """
+    with template_recording(request.config):
+        yield
 
 
 @pytest.fixture(scope="session", autouse=True)

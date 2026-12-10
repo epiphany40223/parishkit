@@ -5,7 +5,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
-from test_parishsoft_source import family, member, page
+from test_parishsoft_source import page
 from test_parishsoft_source import source as client_factory
 
 from parishkit.parishsoft_pagination import (
@@ -46,41 +46,14 @@ from parishkit.stewardship.source.loading import (
 )
 from parishkit.stewardship.source.windows import RefreshWindow
 
-from .test_source_corpus import TODAY
-from .test_source_giving import contribution, pledge, window
-
-
-def provider_pages(*, family_change=None, member_change=None):
-    """All core collections are present; the HTTP responses contain no real PII."""
-    return [
-        [{"organizationID": 5}],
-        [
-            family()
-            | {
-                "familyID": 11,
-                "registeredOrganizationID": 5,
-                "lastName": "Example",
-                **(family_change or {}),
-            }
-        ],
-        [],
-        [],
-        [
-            member()
-            | {
-                "familyDUID": 1,
-                "firstName": "Example",
-                "memberType": "Head",
-                "emailAddress": "example@example.org",
-                **(member_change or {}),
-            }
-        ],
-        [],  # end of Members
-        [],  # member contact information: zero-origin probe, page 0
-        [],  # ... and page 1 (family/member workgroups are not requested)
-        page([]),  # ministry types
-        [{"fundId": 9, "name": "Offertory", "active": True}],
-    ]
+from .source_samples import (
+    TODAY,
+    contribution,
+    pledge,
+    provider_pages,
+    window,
+    with_contact_list,
+)
 
 
 def validate_count_trend(counts, *, previous_full_counts, maximum_drop_percent=25):
@@ -434,6 +407,64 @@ def test_invalid_loss_threshold_is_not_coerced(value):
         validate_count_trend(
             counts(), previous_full_counts=None, maximum_drop_percent=value
         )
+
+
+def test_a_baseline_from_before_unattributed_giving_is_still_compared():
+    """#2922: a snapshot promoted before the unattributed collection existed
+    has no count for it; its other counts still bound the drop."""
+    before = counts(family=100)
+    del before["unattributed"]
+    validate_count_trend(counts(family=80), previous_full_counts=before)
+    with pytest.raises(DestructiveSourceChange, match="count loss"):
+        validate_count_trend(counts(family=70), previous_full_counts=before)
+
+
+def test_a_load_must_count_its_unattributed_giving():
+    """This load's own counts are never missing a collection, even a new one."""
+    now = counts()
+    del now["unattributed"]
+    with pytest.raises(InvalidSourcePayload, match="evidence"):
+        validate_count_trend(now, previous_full_counts=counts())
+
+
+def test_unattributed_giving_is_loaded_and_counted_beside_family_giving(tmp_path):
+    """#2922: every anonymous or unlisted in-period record is in the corpus's
+    unattributed collection, counted for staging; the Family collections and
+    the capped evidence are as before."""
+    client = client_factory(
+        tmp_path,
+        [
+            *provider_pages(),
+            page([pledge(), pledge(2, familyID=None, memberID=None)]),
+            page(
+                [
+                    contribution(memberId=1),
+                    contribution(4711, familyId=999, memberId=None),
+                ]
+            ),
+        ],
+    )
+    result = load_full_source(client, window=window(), as_of=TODAY)
+    assert result.corpus["unattributed"] == {
+        "pledge:2": {
+            "kind": "pledge",
+            "fund_key": "9",
+            "amount": "1200.00",
+            "effective_date": "2026-01-01",
+            "reason": "anonymous",
+        },
+        "contribution:4711": {
+            "kind": "contribution",
+            "fund_key": "9",
+            "amount": "100.25",
+            "effective_date": "2026-08-01",
+            "reason": "unlisted",
+        },
+    }
+    assert result.counts["unattributed"] == 2
+    assert result.counts["pledge"] == result.counts["contribution"] == 1
+    assert result.evidence["anonymous_pledges"] == 1
+    assert result.evidence[UNLISTED_GIVING_KEY] == unlisted(ORPHAN)
 
 
 @pytest.mark.parametrize("value", [{}, counts(member=True), counts(family=-1)])
@@ -843,17 +874,6 @@ def test_a_recorded_contact_baseline_is_read():
     """The count a full load recorded is the next full load's baseline."""
     cursor = {"load": {CONTACT_COVERAGE_KEY: {"members": 9, "missing": 4}}}
     assert recorded_contact_missing(cursor) == 4
-
-
-def with_contact_list(values, *rows):
-    """Replace the fixture's empty contact list pages with ``rows``.
-
-    The zero-origin probe reads page 0 and page 1; equal non-empty pages
-    prove a one-origin list, which then ends on an empty page 2.
-    """
-    probe = 6  # see provider_pages
-    contact_pages = [list(rows), list(rows), []] if rows else [[], []]
-    return values[:probe] + contact_pages + values[probe + 2 :]
 
 
 def test_a_member_the_contact_list_left_out_is_counted_missing(tmp_path):

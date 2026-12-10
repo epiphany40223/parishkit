@@ -100,15 +100,16 @@ def test_a_refresh_result_says_how_many_records_changed_under_the_web_role():
     pending, claim = prepared(source_corpus(name="Pending"))
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         assert refresh_result(first.task_id) == (
-            "Checked 9 records from ParishSoft; 9 changed (1 Family, 1 Member, "
+            "Checked 10 records from ParishSoft; 10 changed (1 Family, 1 Member, "
             "1 contact, 1 address, 1 Ministry, 1 Ministry roster entry, 1 fund, "
-            "1 pledge, 1 contribution)."
+            "1 pledge, 1 contribution, "
+            "1 gift or pledge not attached to a current Family)."
         )
         assert refresh_result(same.task_id) == (
-            "Checked 9 records from ParishSoft; 0 changed."
+            "Checked 10 records from ParishSoft; 0 changed."
         )
         assert refresh_result(changed.task_id) == (
-            "Checked 9 records from ParishSoft; 1 changed (1 Family)."
+            "Checked 10 records from ParishSoft; 1 changed (1 Family)."
         )
         # A validated snapshot that was never promoted reports nothing.
         assert refresh_result(pending.task_id) is None

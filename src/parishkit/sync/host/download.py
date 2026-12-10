@@ -18,7 +18,12 @@ bounded and interruptible, in the base environment alone (``env=()``:
 - the system's certificate authorities alone (``paths.CA_BUNDLE``, and
   ``paths.NO_CA_DIR`` in place of curl's own default directory);
 - ``--fail``, so an HTTP error is curl's status 22, and ``-w`` writing
-  the last response's code after everything else.
+  the last response's code after everything else;
+- ``-o`` into one of two places (``directory_of``): a plain name in the
+  installer's working directory in ``/run`` (``WORK_LIMIT``), or
+  cosign's temporary file in ``paths.LIB_DIR`` on disk
+  (``COSIGN_LIMIT``), which ``durable`` made and curl writes in place
+  (``Durable.write_by``).
 
 curl's answer is read by one rule (``refusal``): its output ends with
 the HTTP code, exactly three digits (``000`` when no response came),
@@ -28,23 +33,27 @@ succeeds (R-REF-10). Every other end refuses (``Failed``) in the words
 of its class of curl's statuses (``CLASSES``), with curl's own first
 line after them, shown bounded.
 
-Before each call ``fetch`` removes whatever is at the output's name, so
-no file an earlier, failed try left (a partial one, after 63 or 28) is
-ever read as this one's; ``-o`` follows a link, and nothing is left at
-the name for it to follow. A 200 with an empty body still gives a file:
-curl makes an empty one ("force creation of an empty output file", its
-``post_per_transfer``), so a file missing after it refuses.
+Before each call into the working directory ``fetch`` removes whatever
+is at the output's name, so no file an earlier, failed try left (a
+partial one, after 63 or 28) is ever read as this one's; ``-o`` follows
+a link, and nothing is left at the name for it to follow. A 200 with an
+empty body still gives a file: curl makes an empty one ("force creation
+of an empty output file", its ``post_per_transfer``), so a file missing
+after it refuses. cosign's temporary file is fresh, made exclusively
+for this one call, so ``get`` removes nothing first: it must be there
+for curl to write into, and ``write_by`` checks that curl did.
 
-Pure logic: ``fetch`` takes ``run`` (a host's) and the ``durable`` store
-it removes and reads through, so all of it is tested against the fake
-curl of the tests' harness.
+Pure logic: ``fetch`` and ``get`` take ``run`` (a host's), and
+``fetch`` and ``received`` the ``durable`` store they remove and read
+through, so all of it is tested against the fake curl of the tests'
+harness.
 """
 
 import errno
 import re
 
 from . import paths, supervise
-from .durable import NOT_REGULAR
+from .durable import NOT_REGULAR, leftover_of
 from .output import reason, shown
 from .supervise import Call
 
@@ -56,8 +65,12 @@ URL_LIMIT = 2048
 # The most bytes a download into ``paths.WORK_DIR`` may be: /run is a
 # small RAM tmpfs that systemd, Podman and the locks share (R-PROC-22),
 # and release.json is 64 KiB. cosign goes to a trusted directory on
-# disk instead (7.2d widens the builder for that one destination).
+# disk instead, its temporary file there at most ``COSIGN_LIMIT`` bytes:
+# cosign v3.1.6's cosign-linux-amd64 is 147,143,814 bytes (its arm64
+# one 137,823,539), so 256 MiB leaves room for a later release. The
+# disk check counts it on that directory's filesystem (``preflight.disk``).
 WORK_LIMIT = 16 << 20
+COSIGN_LIMIT = 256 << 20
 # What each read of a download asks for: a read allocates what it asks.
 CHUNK = 64 << 10
 CONNECT = 10
@@ -75,8 +88,9 @@ URL = re.compile(r"https://[!-Z^-z|~]+")
 ANSWER = re.compile(rb"(.*?)(?<![0-9])([0-9]{3})", re.DOTALL)
 
 # curl's exit statuses (curl(1), EXIT CODES), by class, and what each
-# class says, in "Could not download WHAT from URL: ...". Any other is
-# ``OTHER``. ``{http}`` is the HTTP code, ``{limit}`` the most bytes.
+# class says, after ``_failed``'s "Could not download WHAT from URL: ".
+# Any other is ``OTHER``. ``{http}`` is the HTTP code, ``{limit}`` the
+# most bytes.
 CLASSES = (
     ((6,), "this host could not resolve the server's name; check its DNS settings"),
     (
@@ -104,8 +118,7 @@ CLASSES = (
     ((63,), "it is larger than {limit} bytes"),
     (
         (23, 26, 27),
-        f"this host could not write the download into {paths.WORK_DIR}, "
-        "or ran short of memory",
+        "this host could not write the download into {where}, or ran short of memory",
     ),
     (
         (16, 18, 52, 55, 56, 92),
@@ -130,18 +143,19 @@ def call(what, url, output, limit, total):
     bytes within ``total`` seconds, with the fixed argument list above.
 
     Its guards are the flow's own (``ValueError``, R-REF-14): ``url``
-    as ``URL`` says, of at most ``URL_LIMIT`` characters; ``output`` a
-    plain name in ``paths.WORK_DIR``, and so ``limit`` at most
-    ``WORK_LIMIT``; ``total`` at most ``TOTAL_LIMIT``; whole numbers.
+    as ``URL`` says, of at most ``URL_LIMIT`` characters; ``output`` and
+    ``limit`` as ``directory_of`` says; ``total`` at most ``TOTAL_LIMIT``;
+    whole numbers.
     """
+    return _call(what, url, output, limit, total)[0]
+
+
+def _call(what, url, output, limit, total):
+    """``call``'s call, and the directory its output is in (``directory_of``,
+    read once), as a tuple."""
     if not (isinstance(url, str) and len(url) <= URL_LIMIT and URL.fullmatch(url)):
         raise ValueError(f"{what}: not a URL curl may be given: {shown(url)}")
-    name_of(what, output)
-    if not (type(limit) is int and 1 <= limit <= WORK_LIMIT):
-        raise ValueError(
-            f"{what}: a download into {paths.WORK_DIR}, a RAM tmpfs others "
-            f"share, is 1 to {WORK_LIMIT} bytes, not {limit!r}"
-        )
+    where = directory_of(what, output, limit)
     if not (type(total) is int and 1 <= total <= TOTAL_LIMIT):
         raise ValueError(f"{what}: {total!r} is not 1 to {TOTAL_LIMIT} seconds")
     argv = (
@@ -155,7 +169,31 @@ def call(what, url, output, limit, total):
         *("--fail", "--silent", "--show-error"),
         *("-w", "%{http_code}", "-o", str(output), url),
     )
-    return Call(what, argv, total + MARGIN, GRACE, env=())
+    return Call(what, argv, total + MARGIN, GRACE, env=()), where
+
+
+def directory_of(what, output, limit):
+    """The directory a download into ``output`` of at most ``limit``
+    bytes goes to, once both are what one of its two places takes
+    (``ValueError`` otherwise): cosign's temporary file in
+    ``paths.LIB_DIR``, exactly as ``durable`` names it
+    (``.cosign.TOKEN.tmp``), at most ``COSIGN_LIMIT`` bytes; or else a
+    plain name in ``paths.WORK_DIR`` (``name_of``), at most
+    ``WORK_LIMIT``. The path rebuilt from the name must be ``output``
+    itself, so nothing reaches another directory."""
+    name = str(output)[len(str(paths.LIB_DIR)) + 1 :]
+    made = paths.LIB_DIR / name
+    if leftover_of(name) == paths.COSIGN.name and str(made) == str(output):
+        where, most, why = paths.LIB_DIR, COSIGN_LIMIT, "cosign's temporary file"
+    else:
+        name_of(what, output)
+        where, most, why = paths.WORK_DIR, WORK_LIMIT, "a RAM tmpfs others share"
+    if not (type(limit) is int and 1 <= limit <= most):
+        raise ValueError(
+            f"{what}: a download into {where}, {why}, is 1 to {most} bytes, "
+            f"not {limit!r}"
+        )
+    return where
 
 
 def name_of(what, output):
@@ -176,29 +214,62 @@ def fetch(run, store, work_fd, what, url, output, limit, total):
     with HTTP 200 raises ``Failed``, in words (``refusal``), and so does
     a removal or a run of curl that fails. An interrupt goes on as
     ``run`` raises it."""
-    made = call(what, url, output, limit, total)
-    failed = f"Could not download {what} from {shown(url)}"
+    # The call's guards first, so nothing is removed for a call refused.
+    made, where = _call(what, url, output, limit, total)
     try:
         store.unlink_at(work_fd, name_of(what, output))
     except FileNotFoundError:
         pass
     except OSError as error:
         raise Failed(
-            f"{failed}: could not remove an earlier try's file "
+            f"{_failed(what, url)}: could not remove an earlier try's file "
             f"{shown(str(output))} ({reason(error)})."
         ) from None
+    _answered(run, made, what, url, limit, total, where)
+
+
+def get(run, what, url, output, limit, total):
+    """Download ``url`` into cosign's temporary file ``output`` (``call``)
+    through ``run``, removing nothing first: the file is the one
+    ``durable`` made for curl to write into in place. Any other output,
+    one in the working directory included, is refused (``ValueError``):
+    a download there goes through ``fetch``, which removes what an
+    earlier try left first. A download that did not end with HTTP 200
+    raises ``Failed``, in words (``refusal``), and so does a run of curl
+    that fails. An interrupt goes on as ``run`` raises it."""
+    made, where = _call(what, url, output, limit, total)
+    if where != paths.LIB_DIR:
+        raise ValueError(
+            f"{what}: get writes only cosign's temporary file in "
+            f"{paths.LIB_DIR}, not {output!r} (fetch downloads into "
+            f"{paths.WORK_DIR})"
+        )
+    _answered(run, made, what, url, limit, total, where)
+
+
+def _answered(run, made, what, url, limit, total, where):
+    """Run the download ``made``, into ``where``, through ``run``: what
+    ``fetch`` and ``get`` share. It returns only if curl ended with HTTP
+    200; otherwise it raises ``Failed``, in ``refusal``'s words, or with
+    the system's reason if curl could not be run."""
     try:
         result = run(made)
     except OSError as error:
         raise Failed(
-            f"{failed}: could not run {paths.CURL} ({reason(error)})."
+            f"{_failed(what, url)}: could not run {paths.CURL} ({reason(error)})."
         ) from None
     if supervise.status(result) == 0 and result.output == b"200":
         return
-    raise refusal(result, what, url, limit, total)
+    raise refusal(result, what, url, limit, total, where)
 
 
-def refusal(result, what, url, limit, total):
+def _failed(what, url):
+    """How every ``Failed`` of a download starts: what could not be
+    downloaded, from ``url`` shown bounded and plain."""
+    return f"Could not download {what} from {shown(url)}"
+
+
+def refusal(result, what, url, limit, total, where):
     """What a download that did not end with HTTP 200 says (``Failed``).
 
     The output is read by the one rule: curl's words, then the HTTP code
@@ -207,7 +278,8 @@ def refusal(result, what, url, limit, total):
     it, and an output of any other form cannot be read (R-REF-10). Any
     other status says its class's words, and curl's first line; its
     timeout (28) its limits, ``total`` seconds in all, and the time it
-    took (R-PROC-1).
+    took (R-PROC-1); a failed write (23) ``where`` it went (the
+    directory ``directory_of`` gives).
     """
     status = supervise.status(result)
     said = result.output or b""
@@ -234,11 +306,12 @@ def refusal(result, what, url, limit, total):
             status=status,
             total=total,
             elapsed=result.ended.elapsed,
+            where=where,
         )
         lines = words.decode("utf-8", "replace").strip().splitlines()
         if lines:
             why += f"; curl said: {shown(lines[0])}"
-    return Failed(f"Could not download {what} from {shown(url)}: {why}.", status, http)
+    return Failed(f"{_failed(what, url)}: {why}.", status, http)
 
 
 def received(store, work_fd, name, limit):

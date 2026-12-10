@@ -4590,8 +4590,17 @@ installer moves it, as the installer's log says.
   request). Both name the Administrator who cancelled as their actor; the
   request, their subject, keeps the Administrator who made it, as does
   its `campaign_end_date_requested` event, so filtering System logs by the
-  same subject shows who made the change and who cancelled it. An
-  automation session posts the same form
+  same subject shows who made the change and who cancelled it. The
+  cancelled event also names the change's author in its context
+  (`author_id`, the request's actor;
+  [#2919](https://github.com/epiphany40223/parishkit/issues/2919)), on
+  every cancellation, the canceller's own change included, so that entry
+  alone says whose change was cancelled; a download of it carries the
+  author's identifier, which the Actor identifier column gives for that
+  author's own entries. System logs shows it among the entry's recorded
+  detail as **Change made by**, the author drawn as the Actor column draws
+  a portal user, on screen only; downloads keep the identifier (see
+  [Logs](#logs)). An automation session posts the same form
   (`pk-admin post`, with `--yes`, as its dialog asks first). The same
   Administrator repeating the same reason records nothing new. Another
   Administrator's cancellation of a change already being cancelled is
@@ -13876,7 +13885,15 @@ Only Admins access the combined log screen. It supports:
   kind their entry recorded (a Family, the system itself or the server
   operator), and any remaining identity as a service or former user;
 - recorded detail shown with each field named in words, such as "Lag
-  microseconds", while exports keep the stored field names. An entry at
+  microseconds", while exports keep the stored field names. A cancelled
+  live end-date change's author (`author_id`,
+  [#2919](https://github.com/epiphany40223/parishkit/issues/2919)) reads
+  "Change made by" with that portal user drawn as the Actor column draws
+  one: their name linked to their Timeline, an account that is no current
+  user by its address, unlinked, or "Former portal user" for an account
+  the portal no longer has. Like the Actor column's name, it is on screen
+  only: exports keep the identifier, and the text search matches the
+  stored identifier, not the name. An entry at
   WARNING or above, and a recovery entry, also says in a sentence what
   happened this time, read from its closed context: what failed or was late,
   by how much against which limit, and what happens next (retried after how

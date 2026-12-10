@@ -701,6 +701,15 @@ FROZEN = {
     "0222_shifted_scan_reason.sql": (
         "cbffcbabe0e35c7389a5e85d3e877744d859f519cee883c582fd6e0f93ec3aef"
     ),
+    "0223_unattributed_giving.sql": (
+        "b653c19d305808fe2468e885d1ad62baae7d5f2168c76f16ca2d81a463834992"
+    ),
+    "0224_participation_unattributed_row.sql": (
+        "f839f05133d787ba5f1022639d3b4804acc8db076b6c303c9d72f2eb0aa5df12"
+    ),
+    "0225_cancel_event_author.sql": (
+        "46ee9d6d831215cc2610b576b42f9ca40d184ac198263908c66f10b5f8c243de"
+    ),
 }
 
 

@@ -33,6 +33,7 @@ from parishkit.stewardship.reports.statistics import (
     CampaignStatistics,
     PopulationStatistics,
 )
+from parishkit.stewardship.reports.unattributed_giving import UnattributedTotal
 from parishkit.stewardship.source.data_age import Connection, DataAge
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.buttons import EMAIL_TABLE_STYLE
@@ -59,6 +60,12 @@ def document():
         financial=None,
         giving=None,
         comparison_pledge_all=MoneyAmount(100000),
+        # The line beside it (#2922): anonymous pledges and pledges naming a
+        # Family or Member the data does not list.
+        comparison_unattributed=UnattributedTotal(
+            {"anonymous": 120000, "unlisted": 30050},
+            {"anonymous": 3, "unlisted": 1},
+        ),
         # The historical cohort's own figures (#2324): every Family ever in
         # the campaign, so they differ from the current ones.
         cohort=PopulationStatistics(1010, 2350, 905, 805, 3, MoneyAmount(233456)),

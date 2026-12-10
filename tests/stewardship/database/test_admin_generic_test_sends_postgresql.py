@@ -25,7 +25,7 @@ from parishkit.stewardship.accounts.cryptography import (
 from parishkit.stewardship.jobs.family_mail_models import FamilyMailTest
 from parishkit.stewardship.source.refresh_models import SourceRefreshRequest
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .automation_builders import paired
 from .credential_builders import TestKeys
 from .test_admin_generic_postgresql import runner

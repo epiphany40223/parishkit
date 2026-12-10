@@ -30,7 +30,7 @@ from parishkit.stewardship.source.snapshots import (
 )
 from parishkit.stewardship.source.windows import RefreshWindow
 
-from ..test_source_corpus import source
+from ..source_samples import source
 from .campaign_builders import add_draft
 from .credential_builders import keys
 from .source_builders import running_source_task

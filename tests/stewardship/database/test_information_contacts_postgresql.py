@@ -23,7 +23,7 @@ from .test_weekly_observation_postgresql import respond
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
-# What the shared source fixture (test_source_corpus.source, with
+# What the shared source fixture (source_samples.source, with
 # response_source's valid head address) holds for Family 1: the Family
 # record's own address, and its one head's unpublished address and home
 # phone.

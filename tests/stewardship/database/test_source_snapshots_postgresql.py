@@ -90,7 +90,7 @@ def test_staging_is_invisible_until_the_complete_corpus_promotes():
     assert evidence == {
         "before_version": 0,
         "after_version": 1,
-        "count": 9,
+        "count": len(ENTITY_MODELS),
         "source_fingerprint": promoted.content_digest,
         "outcome": "succeeded",
     }

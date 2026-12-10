@@ -15,7 +15,7 @@ from parishkit.stewardship.source.snapshot_models import (
     SourceSnapshot,
 )
 from parishkit.stewardship.source.snapshots import reconstruct_snapshot
-from parishkit.stewardship.source.version_models import SourceFamily
+from parishkit.stewardship.source.version_models import ENTITY_MODELS, SourceFamily
 
 from .lock_observer import backend_pid, wait_for_lock
 from .test_source_compaction_postgresql import cleanup, permit
@@ -56,9 +56,10 @@ def test_failed_deletion_chunk_is_never_readable_and_the_next_run_finishes(
     (marked,) = SourceCompactionBatch.objects.all()
     assert (marked.snapshot_count, marked.membership_count) == (1, 0)
     again = cleanup()
+    # One membership row per collection of the synthetic corpus.
     assert (again.snapshot_count, again.membership_count, again.payload_count) == (
         0,
-        9,
+        len(ENTITY_MODELS),
         1,
     )
     assert SourceFamily.objects.count() == 2
@@ -167,4 +168,8 @@ def test_chunks_committed_before_a_failure_are_still_counted(history, monkeypatc
     )
     assert counts == [(0, 4), (1, 0)]
     again = cleanup()
-    assert (again.snapshot_count, again.membership_count) == (0, 5)
+    # The rest of the one membership row per collection.
+    assert (again.snapshot_count, again.membership_count) == (
+        0,
+        len(ENTITY_MODELS) - 4,
+    )

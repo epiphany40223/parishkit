@@ -32,9 +32,11 @@ ENGINES``. Pull-request runs test Chromium only unless the PR carries the
 ``ci: all-engines`` label (#2797); the tool reports the engines and the label
 but does not judge them. ``quality_select`` prints a ``CI_DATABASE_SHADOW``
 line with what the database test selection would have run (shadow mode,
-#2844), and a ``CI_DATABASE_SHADOW_OWN`` line with what it would have run
-for the pull request's own diff alone; the tool reports both without
-judging them, since every database test still runs.
+#2844), a ``CI_DATABASE_SHADOW_OWN`` line with what it would have run
+for the pull request's own diff alone, and ``CI_DATABASE_SHADOW_TEMPLATE``
+and ``CI_DATABASE_SHADOW_OWN_TEMPLATE`` lines with both again under the
+template rule; the tool reports them without judging them, since every
+database test still runs.
 """
 
 import argparse
@@ -85,6 +87,22 @@ PLAN_LINE = re.compile(r"CI_BROWSER_PLAN \S+: (\d+) job\(s\) testing ?(.*?)\s*$"
 # output that merely contains the token is never shown as the selection.
 SHADOW_LINE = re.compile(r"^\S+ CI_DATABASE_SHADOW ((?:subset|all): .*?)\s*$")
 SHADOW_OWN_LINE = re.compile(r"^\S+ CI_DATABASE_SHADOW_OWN ((?:subset|all): .*?)\s*$")
+SHADOW_TEMPLATE_LINE = re.compile(
+    r"^\S+ CI_DATABASE_SHADOW_TEMPLATE ((?:subset|all): .*?)\s*$"
+)
+SHADOW_OWN_TEMPLATE_LINE = re.compile(
+    r"^\S+ CI_DATABASE_SHADOW_OWN_TEMPLATE ((?:subset|all): .*?)\s*$"
+)
+# The shadow decisions' lines and how the report names each (#2844).
+SHADOW_LINES = (
+    (SHADOW_LINE, "database selection (shadow, not applied)"),
+    (SHADOW_OWN_LINE, "database selection, own diff (shadow, not applied)"),
+    (SHADOW_TEMPLATE_LINE, "database selection, template rule (shadow, not applied)"),
+    (
+        SHADOW_OWN_TEMPLATE_LINE,
+        "database selection, own diff, template rule (shadow, not applied)",
+    ),
+)
 ENGINE_IN_NAME = re.compile(r"(\w+):\d+/\d+")
 # Exit statuses (2 is argparse's usage error, and also a gh or git error).
 EXIT = {"READY": 0, "NOT READY": 1, "WAIT": 3}
@@ -329,20 +347,19 @@ def judge_run(chosen, runs, fetch, repo, labels, reasons, pending):
         pending.append(f"run {status}")
     jobs = fetch_jobs(fetch, repo, chosen["id"])
     validate = next((j for j in jobs if j["name"] == "validate"), None)
-    outputs, plan, shadow, own = {}, None, None, None
+    outputs, plan, shadows = {}, None, [None] * len(SHADOW_LINES)
     if validate and validate["status"] == "completed":
         try:
             log = fetch(f"repos/{repo}/actions/jobs/{validate['id']}/logs")
             outputs, plan = validate_outputs(log)
-            shadow = database_shadow(log)
-            own = database_shadow(log, SHADOW_OWN_LINE)
+            shadows = [database_shadow(log, pattern) for pattern, _ in SHADOW_LINES]
         except RuntimeError as error:
             lines.append(f"  validate log unavailable: {error}")
     shown = " ".join(f"{name}={outputs.get(name, '?')}" for name in OUTPUTS)
     lines.append(f"validate outputs: {shown}")
     lines.append(engines_line(jobs, outputs, plan, labels))
-    lines.append(f"database selection (shadow, not applied): {shadow or 'none'}")
-    lines.append(f"database selection, own diff (shadow, not applied): {own or 'none'}")
+    for (_, label), shadow in zip(SHADOW_LINES, shadows, strict=True):
+        lines.append(f"{label}: {shadow or 'none'}")
     lines.append("jobs:")
     before = len(reasons)
     lines += judge_jobs(jobs, finished, reasons, pending)

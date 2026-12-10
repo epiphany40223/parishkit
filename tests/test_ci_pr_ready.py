@@ -412,3 +412,44 @@ def test_own_diff_shadow_selection_is_printed_next_to_the_other():
         )
         is None
     )
+
+
+def test_template_aware_shadow_selections_follow_the_others():
+    """validate's CI_DATABASE_SHADOW_TEMPLATE and ..._OWN_TEMPLATE lines
+    (#2844 step 2) are printed after the own-diff line, each under its own
+    label; no line is mistaken for another, and the verdict is unchanged."""
+    number, responses = load("green")
+    log = next(path for path in responses if path.endswith("/logs"))
+    shadow = "CI_DATABASE_SHADOW all: map from run 7 (abc): x.html no coverage"
+    own = "CI_DATABASE_SHADOW_OWN all: own diff: x.html has no coverage record"
+    template = "CI_DATABASE_SHADOW_TEMPLATE all: drift; template rules added 1 s"
+    own_template = (
+        "CI_DATABASE_SHADOW_OWN_TEMPLATE subset: 3 of 8,776 known tests in 1 "
+        "of 677 files, about 9 of 27,736 estimated seconds, about 2 of 11 "
+        "jobs; refined rules: all; template rules added 1 s"
+    )
+    responses[log] = [
+        *responses[log],
+        *(f"2026-12-10T10:00:00Z {line}" for line in (own_template, template)),
+        *(f"2026-12-10T10:00:00Z {line}" for line in (own, shadow)),
+    ]
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    first = lines.index(
+        f"database selection, own diff (shadow, not applied): {own.split(' ', 1)[1]}"
+    )
+    assert lines[first + 1 : first + 3] == [
+        "database selection, template rule (shadow, not applied): "
+        + template.split(" ", 1)[1],
+        "database selection, own diff, template rule (shadow, not applied): "
+        + own_template.split(" ", 1)[1],
+    ]
+    lines, _ = judge("green")
+    assert (
+        "database selection, own diff, template rule (shadow, not applied): none"
+        in lines
+    )
+    patterns = [pattern for pattern, _ in pr_ready.SHADOW_LINES]
+    for text in (shadow, own, template, own_template):
+        found = [p for p in patterns if pr_ready.database_shadow(f"T {text}", p)]
+        assert len(found) == 1, text

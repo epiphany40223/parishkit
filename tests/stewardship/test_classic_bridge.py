@@ -47,11 +47,12 @@ CLASSIC = read(STATIC / "ui-v1.css")
 RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 TOKEN = re.compile(r"--([a-z][\w-]*):\s*([^;]+);")
 
-# The names both sheets use, as the plan for the revamp counted them.
+# The names both sheets use, as the plan for the revamp counted them. The
+# classic sheet's last .field rules went with the schedule pages (#2772);
+# classic templates still draw the class, so the bridge still reverts it.
 SHARED_CLASSES = {
     "actions",
     "dialog-body",
-    "field",
     "help",
     "js-required",
     "notice",
@@ -357,6 +358,9 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         "backup-key-clear",
         # The classic gate's panel, shown the same way (#2662).
         "js-required-panel",
+        # The family's field, which classic templates still draw, reverted
+        # on a classic body (#2772).
+        "field",
     }
 
 

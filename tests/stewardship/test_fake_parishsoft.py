@@ -141,6 +141,7 @@ def test_full_load_passes_the_strict_loaders(before_release, tmp_path):
         "fund": 4,
         "pledge": 0,
         "contribution": 0,
+        "unattributed": 0,
     }
     assert str(late) not in result.corpus["family"]
     families = result.corpus["family"].values()

@@ -9,8 +9,8 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (tasks 7.1a to 7.2b; the rest of 7.2 to 7.6 add the
-change itself):
+The run, in order (tasks 7.1a to 7.2d2; the rest of 7.2 to 7.6 add
+the change itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
    or ``-h``/``--help`` alone; each at most once, as ``--opt VALUE`` or
@@ -84,7 +84,7 @@ change itself):
    release older than the installed one installs without ``--rollback``,
    and ``--rollback`` only goes back from a newer release
    (``release_order``, R-REF-5); versions are compared as numbers.
-   Whether the image is the record's ``to_image`` is 7.2c2's to check,
+   Whether the image is the record's ``to_image`` is step 19's to check,
    once ``release.json`` is read: that is after the confirmation and
    apt, so its refusal says "nothing of the portal's was changed", not
    "nothing was changed" (R-REF-12).
@@ -128,7 +128,20 @@ change itself):
 18. Acquisition (``Installer.acquire``, task 7.2b on): the packages Sync
     needs (``packages``), those dpkg says are missing installed with
     apt, held (7.2-Q10, 7.2-Q12).
-19. Then, for now, the end: until the rest of 7.2 on add the change,
+19. ``release.json`` (``Installer.fetch_release``, task 7.2c2): the
+    working directory, ``/run/parishkit-sync-install``, made fresh,
+    root's 0700, anything an earlier run left at its name removed first
+    (``Durable.remove_tree_at``, R-PROC-11); ``release.json`` downloaded
+    into it and checked (``release.fetched``), then its Sync image
+    compared, by release, with the record's ``to_image`` and
+    ``state.json``'s (``release.compare``). Cleanup removes the working
+    directory, only if it is still the one this run made.
+20. cosign (``Installer.cosign``, task 7.2d2): the pinned one kept if
+    the file there hashes to its pin; otherwise downloaded, unheld,
+    into the temporary file ``Durable.write_by`` makes in
+    ``paths.LIB_DIR`` (made, 0755, if missing), hashed against the pin
+    and only then renamed into place (``release.install_cosign``).
+21. Then, for now, the end: until the rest of 7.2 on add the change,
     the run ends there with status 1, saying nothing of the portal's
     was changed (``NOT_YET``) and naming what the run did.
 
@@ -172,6 +185,7 @@ import os
 import posixpath
 import re
 import shlex
+import stat
 import sys
 
 from . import (
@@ -186,6 +200,7 @@ from . import (
     preflight,
     state,
 )
+from . import release as release_json
 from .host import Host, report_stream, standard_descriptors
 from .supervise import (
     BadAnswer,
@@ -262,7 +277,9 @@ NOT_CONFIRMED = "Not confirmed (only y or yes confirms). Nothing was changed."
 HOST_CHANGES = (
     "This changes the host: it installs with apt whichever of "
     f"{', '.join(packages.PACKAGES[:-1])} and {packages.PACKAGES[-1]} are "
-    "missing, and cosign if it is missing, adds a 1 GiB swapfile if no "
+    f"missing, installs {release_json.COSIGN} itself, from GitHub, if the one "
+    "there is missing or not exactly that release, root's and unwritable by "
+    "others, adds a 1 GiB swapfile if no "
     "swap is in use, turns multipathd off (its service and socket), "
     f"adds the account {paths.ACCOUNT} (uid and gid {paths.ACCOUNT_ID}) if "
     "it is missing, and runs the portal."
@@ -300,11 +317,28 @@ ONLY_LOOKED = (
 # A release's page, this and then its tag (``state.TAG`` and its version),
 # which lists its installer's file: a message names the file and this
 # page, never a command that downloads it (B-29).
-RELEASE_PAGE = "https://github.com/epiphany40223/parishkit/releases/tag/"
+RELEASE_PAGE = release_json.PAGE
 # What the ways out say of every installer they name (B-29).
 CHECK = (
     "Before running an installer, check its file against its release's "
     "SHA256SUMS, as the install guide says."
+)
+# The command that removes the installer's working directory (and only
+# it, never across a mount), for whatever cannot be removed.
+# --preserve-root=all refuses the argument itself on another filesystem
+# than its parent: --one-file-system alone judges each entry by the
+# argument's own device, so it would empty a filesystem mounted there.
+REMOVE_WORK = f"sudo rm -rf --one-file-system --preserve-root=all {paths.WORK_DIR}"
+# What a mount at the working directory's very name is told: no rm.
+MOUNTED = (
+    f"Something is mounted at {paths.WORK_DIR}; unmount it (sudo umount "
+    f"{paths.WORK_DIR}), then run the installer again."
+)
+# What a leftover directory not as the installer makes it is told.
+NOT_OURS = (
+    f"{paths.WORK_DIR}, an earlier run's working directory, is not root's "
+    "own 0700 directory: look at what it holds and remove it yourself, then "
+    "run the installer again."
 )
 # The longest path --rollback takes: Linux's own bound (PATH_MAX).
 PATH_LIMIT = 4096
@@ -1110,6 +1144,20 @@ def rollback_file(store, given):
     return path, found.st_size
 
 
+def unremoved(error):
+    """Why a tree in ``/run`` could not be removed, in words: where the
+    walk stopped (names read from the disk, shown bounded and plain) and
+    why (``durable.NotRemoved``), or the system's reason."""
+    if isinstance(error, durable.NotRemoved):
+        stopped = paths.WORK_DIR.parent
+        for name in error.way:
+            stopped /= name  # each one name from a listing: no "/" in it
+        return f"{output.shown(str(stopped))} {error.why}"
+    if error.errno == errno.EPERM:
+        return f"{output.reason(error)}; it may be immutable (lsattr, then chattr -i)"
+    return output.reason(error)
+
+
 def listed(found):
     """The paths ``found`` for a message: the first ``NAMED``, then how
     many more (the install log names each, ``Installer.sweep``)."""
@@ -1209,7 +1257,8 @@ class Installer(flow.Run):
     """One installer's run (``flow.Run``): the locks it holds, the
     release it installs, and what its checks found."""
 
-    REFUSALS = (Refusal, preflight.Refused, packages.Refused, *flow.Run.REFUSALS)
+    REFUSALS = (Refusal, preflight.Refused, packages.Refused, release_json.Refused)
+    REFUSALS += flow.Run.REFUSALS
 
     # The release this run installs (``sync-vX.Y.Z``), once ``go`` has
     # it, and ``--rollback``'s backup once checked: its path and size.
@@ -1227,6 +1276,10 @@ class Installer(flow.Run):
     did = ()
     # Whether an apt-get call was stopped before its end (``apt_run``).
     stopped_apt = False
+    # The working directory (``work``): its parent's descriptor and its
+    # own, and its device and inode as made; then ``release.json``'s
+    # fields, for the verification and pulls (7.2d on).
+    work_at = work_fd = work_made = published = None
 
     def go(self, options, version):
         """Take the locks and check the host (the module's steps 4 to
@@ -1278,7 +1331,160 @@ class Installer(flow.Run):
         preflight.jobs_again(self.plain_run)
         self.sweep(regular, other)
         self.acquire()
+        self.fetch_release(installed, record)
+        self.cosign()
         raise Interim(f"{ENDS_HERE} {self.changed()}")
+
+    def fetch_release(self, installed, record):
+        """``release.json`` (step 19, task 7.2c2): the working directory
+        made (``work``), the file downloaded and checked
+        (``release.fetched``), then its Sync image compared, by release,
+        with what the host has for this one (``release.compare``: the
+        record's ``to_image``, ``state.json``'s ``sync_image``). Its
+        download is no change, so it adds nothing to ``did``."""
+        self.work()
+        self.step = f"downloading {release_json.NAME}"
+        version = self.target.removeprefix(state.TAG)
+        fields = release_json.fetched(self.plain_run, self.store, self.work_fd, version)
+        release_json.compare(fields["sync_image"], self.target, installed, record)
+        self.published = fields
+
+    def cosign(self):
+        """cosign (step 20, task 7.2d2, ``release.install_cosign``), for
+        this machine: each change it makes is added to ``did`` as it is
+        made (``done``), the directory, then cosign once renamed."""
+        self.step = "checking cosign"
+        release_json.install_cosign(
+            self.plain_run,
+            self.store,
+            self.host.machine(),
+            self.say,
+            self.record,
+            self.done,
+        )
+
+    def done(self, *changes, replace=False):
+        """Add ``changes``, each a change the run made, to ``did``: the
+        one way the run records one. With ``replace``, in place of the
+        last (a step tried, now done)."""
+        self.did = (*(self.did[:-1] if replace else self.did), *changes)
+
+    def work(self):
+        """Make the working directory (R-PROC-11), ``paths.WORK_DIR``, in
+        ``/run`` (walked to from ``/``, ``Durable.open_trusted``):
+        whatever an earlier run killed outright left at its name removed
+        first, by that name alone (``Durable.remove_tree_at``), and the
+        removal written to the install log, a trace of that run (no
+        change of this run's portal, so not in ``did``); then a fresh
+        directory made, root's 0700, its descriptor and its device and
+        inode kept for cleanup (``remove_work``). A ``/run`` the walk
+        refuses refuses in the walk's words; a leftover that cannot be
+        removed, or a directory that cannot be made, refuses naming the
+        command that removes what is there."""
+        self.step = "making the installer's working directory"
+        where, name = paths.WORK_DIR, paths.WORK_DIR.name
+        try:
+            self.work_at = self.store.open_trusted(where.parent)
+        except durable.Untrusted as refusal:
+            # The walk's own words: it names / or /run, paths of ours.
+            raise Refusal(
+                f"The installer's working directory {where} cannot be made: "
+                f"{refusal.component} {refusal.why}."
+            ) from None
+        try:
+            self.leftover()
+            gone = self.store.remove_tree_at(self.work_at, name)
+        except (durable.NotRemoved, OSError) as error:
+            raise Refusal(
+                f"{where}, an earlier run's working directory, could not be "
+                f"removed: {unremoved(error)}. Remove it ({REMOVE_WORK}), then "
+                "run the installer again."
+            ) from None
+        if gone:
+            self.record(f"Removed {where}, which an earlier run killed outright left.")
+        try:
+            self.work_fd = self.store.make_dir_at(self.work_at, name, 0o700, 0, 0)
+        except OSError as error:
+            raise Refusal(
+                f"{where} could not be made ({output.reason(error)}). Remove "
+                f"whatever is there ({REMOVE_WORK}), then run the installer again."
+            ) from None
+        made = self.store.fstat(self.work_fd)
+        self.work_made = (made.st_dev, made.st_ino)
+
+    def leftover(self):
+        """Refuse a directory at the working directory's name that the
+        walk is not to remove: one on another filesystem, a mount at the
+        name itself, which is told to unmount it (``MOUNTED``: no ``rm``,
+        which would empty that filesystem); and one that is not root's
+        own 0700 directory, as ``work`` makes it (``NOT_OURS``: another
+        account able to write in it could rename what it likes into it
+        while root empties it). Anything else there is the walk's."""
+        try:
+            found = self.store.stat_at(self.work_at, paths.WORK_DIR.name)
+        except FileNotFoundError:
+            return
+        if not stat.S_ISDIR(found.st_mode):
+            return
+        if found.st_dev != self.store.fstat(self.work_at).st_dev:
+            raise Refusal(MOUNTED)
+        if (found.st_uid, found.st_gid, stat.S_IMODE(found.st_mode)) != (0, 0, 0o700):
+            raise Refusal(NOT_OURS)
+
+    def cleanup_steps(self):
+        """Cleanup's steps: the working directory's removal, then the
+        locks (``flow.Run``'s)."""
+        return [self.remove_work, *super().cleanup_steps()]
+
+    def remove_work(self):
+        """Cleanup's removal of the working directory (R-PROC-11), by its
+        exact name, while its own descriptor stays open (so its inode
+        cannot be reused), and only as the walk proves, on the very
+        descriptors it opens, that it is the one ``work`` made (its
+        device and inode, ``remove_tree_at``'s ``expected``). Without
+        that identity (its ``fstat`` failed) nothing is removed: the
+        directory is left, and said. Then both descriptors are closed: a
+        close that fails is cleanup's own failure, never said as a
+        removal's."""
+        at, fd, self.work_at, self.work_fd = self.work_at, self.work_fd, None, None
+        if at is None:
+            return
+        try:
+            if fd is not None and self.work_made is None:
+                # Made, but its identity never read: never removed blind.
+                self.say(
+                    f"Ownership of {paths.WORK_DIR} could not be established, "
+                    "so it was left."
+                )
+            elif fd is not None:
+                self.remove_made(at)
+        finally:
+            try:
+                if fd is not None:
+                    self.store.close(fd)
+            finally:
+                self.store.close(at)
+
+    def remove_made(self, at):
+        """Remove the working directory this run made, in ``/run`` open at
+        ``at``: anything else at its name is left, and said; nothing there
+        is said, since this run did not remove it; a removal that fails
+        is said, naming the command that removes it (the next run removes
+        it too)."""
+        where = paths.WORK_DIR
+        try:
+            gone = self.store.remove_tree_at(at, where.name, expected=self.work_made)
+        except (durable.NotRemoved, OSError) as error:
+            if isinstance(error, durable.Replaced) and len(error.way) == 1:
+                self.say(f"Left {where} as it is: it is not the one this run made.")
+            else:
+                self.say(
+                    f"Could not remove {where} ({unremoved(error)}): the next "
+                    f"run removes it, or {REMOVE_WORK}."
+                )
+            return
+        if not gone:
+            self.say(f"{where} was gone already: this run did not remove it.")
 
     def acquire(self):
         """Acquisition (task 7.2b on), after the sweep: ``looking`` is
@@ -1307,12 +1513,11 @@ class Installer(flow.Run):
         named = ", ".join(needed)
         self.say(f"Installing with apt: {named}.")
         packages.apt(self.apt_run, self.supervisor, self.say, "update")
-        tried = f"tried to install with apt: {named}"
-        self.did = (*self.did, "updated apt's package lists", tried)
+        self.done("updated apt's package lists", f"tried to install with apt: {named}")
         packages.apt(self.apt_run, self.supervisor, self.say, "install", needed)
         self.step = "looking up the packages Sync needs again"
         packages.all_installed(self.plain_run)
-        self.did = (*self.did[:-1], f"installed with apt: {named}")
+        self.done(f"installed with apt: {named}", replace=True)
         packages.clean(self.held_run, self.supervisor, self.say)
 
     def apt_run(self, call):

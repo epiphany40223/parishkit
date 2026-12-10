@@ -435,6 +435,284 @@ def test_doubtful_snapshot_use_writes_no_map(tmp_path, uses, reason):
         snapshot_map(tmp_path, executed, uses)
 
 
+# The template map (#2844): a small template tree with the sanity template.
+TEMPLATES = "src/parishkit/stewardship/accounts/templates/stewardship"
+ADMIN = f"{TEMPLATES}/admin-base.html"
+PAGE = f"{TEMPLATES}/page.html"
+PART = f"{TEMPLATES}/components/part.html"
+UNUSED = f"{TEMPLATES}/unused.html"
+TEMPLATE_TEXT = {
+    ADMIN: "{% block body %}{% endblock %}",
+    PAGE: (
+        '{% extends "stewardship/admin-base.html" %}{% block body %}'
+        "{% include 'stewardship/components/part.html' with x=1 %}"
+        '{% include tab.template %}{% include "account/elsewhere.html" %}'
+        "{% endblock %}"
+    ),
+    PART: "part",
+    UNUSED: '{%include "stewardship/components/part.html"%}',
+}
+
+
+def template_use_lines(renders, *, started=True):
+    """``TEMPLATE_USE`` text for ``(context, path)`` renders or raw lines."""
+    lines = ['{"started": true}'] if started else []
+    for render in renders:
+        if isinstance(render, str):
+            lines.append(render)
+        else:
+            lines.append(
+                json.dumps(dict(zip(("context", "template"), render, strict=True)))
+            )
+    return "".join(f"{line}\n" for line in lines)
+
+
+def template_tree(tmp_path, *partitions, snapshot_uses=()):
+    """Write the template tree, each partition's records, and return
+    ``(root, partition directories)``. A partition of None has no
+    ``TEMPLATE_USE`` file; a string is that file's whole text."""
+    root = tmp_path.resolve()
+    for path, text in TEMPLATE_TEXT.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    directories = []
+    for number, renders in enumerate(partitions, start=1):
+        directory = root / f"partition-{number}"
+        directory.mkdir()
+        directories.append(directory)
+        (directory / qs.SNAPSHOT_USE).write_text(
+            "".join(
+                json.dumps(dict(zip(USE, use, strict=True))) + "\n"
+                for use in (snapshot_uses if number == 1 else ())
+            )
+        )
+        if renders is not None:
+            text = renders if isinstance(renders, str) else template_use_lines(renders)
+            (directory / qs.TEMPLATE_USE).write_text(text)
+    return root, directories
+
+
+def listing(root, *command, timeout=None):
+    """Stand in for ``git ls-files``: every template file in the tree."""
+    assert command == ("git", "ls-files", "--", qs.TEMPLATE_FILES)
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in (root / "src").rglob("*")
+        if path.is_file()
+    )
+
+
+def test_template_map_records_renders_snapshots_and_links(tmp_path):
+    """Each rendered template maps to its tests; snapshot users are credited.
+
+    test_0 renders page.html (with its parent and include) while building
+    snapshot "ready" in setup, which test_1 restores; test_2 renders the
+    part in its body. A render outside every test (an empty context, or a
+    phase coverage never uses) makes a template unattributed. Two
+    partitions' records merge.
+    """
+    root, partitions = template_tree(
+        tmp_path,
+        [
+            (f"{T[0]}|setup", PAGE),
+            (f"{T[0]}|setup", ADMIN),
+            (f"{T[0]}|setup", PART),
+            ("|", ADMIN),
+        ],
+        [(f"{T[2]}|run", PART), (f"{T[3]}|call", PAGE)],
+        snapshot_uses=[
+            ("ready", f"{T[0]}|setup", True),
+            ("ready", f"{T[1]}|setup", False),
+        ],
+    )
+    index = {node: number for number, node in enumerate(SNAPSHOT_TESTS)}
+    records = qs.read_snapshot_use(partitions)
+    groups = qs.snapshot_groups(records, index)
+    section = qs.template_map(root, index, groups, partitions, tool=listing)
+    assert section == {
+        "version": qs.TEMPLATE_VERSION,
+        "known": sorted([ADMIN, PAGE, PART, UNUSED]),
+        "files": {ADMIN: [0, 1], PAGE: [0, 1], PART: [0, 1, 2]},
+        "unattributed": [ADMIN, PAGE],
+        # Literal names only, resolved to known files: the variable include
+        # and the third-party name are not links.
+        "edges": {PAGE: [ADMIN, PART], UNUSED: [PART]},
+    }
+    assert set(section) == qs.TEMPLATE_KEYS
+    assert qs.usable_templates(section, len(SNAPSHOT_TESTS))
+
+
+def test_template_links_ignore_commented_out_tags(tmp_path):
+    """A tag inside {# #}, a {% comment %} block or a {% verbatim %} block
+    is not a link; one after either block, or in a {# #} spread over lines
+    (not a comment), is. A named verbatim block ends only at its own
+    {% endverbatim name %}."""
+    root = tmp_path.resolve()
+    known = [ADMIN, PAGE, PART]
+    for path in known:
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / ADMIN).write_text(
+        '{# {% include "stewardship/components/part.html" %} #}'
+        "{% comment 'old' %}\n"
+        '{% extends "stewardship/page.html" %}\n'
+        "{% endcomment %}"
+    )
+    (root / PAGE).write_text(
+        '{% comment %}x{% endcomment %}{% extends "stewardship/admin-base.html" %}'
+    )
+    (root / PART).write_text('{#\n{% include "stewardship/page.html" %}\n#}')
+    assert qs.template_links(root, known) == {PAGE: [ADMIN], PART: [PAGE]}
+    (root / ADMIN).write_text(
+        '{% verbatim %}\n{% extends "stewardship/page.html" %}\n{% endverbatim %}'
+        '{% verbatim js %}{% endverbatim %}{% include "stewardship/page.html" %}'
+        "{% endverbatim js %}"
+        '{%verbatim%}{% endverbatim %}{% include "stewardship/components/part.html" %}'
+    )
+    assert qs.template_links(root, known)[ADMIN] == [PART]
+
+
+def template_build(tmp_path, *partitions, templates=True):
+    """Build a whole map over a real git listing of the template tree."""
+    root, directories = template_tree(tmp_path, *partitions)
+    git(root, "init", "-q")
+    git(root, "add", "-A")
+    data = CoverageData(basename=str(tmp_path / "data"))
+    data.set_context(f"{T[0]}|run")
+    source = root / "src/one.py"
+    source.write_text("x = 1\n")
+    data.add_arcs({str(source): {(-1, 1), (1, -1)}})
+    return qs.build_map(
+        data, root, SNAPSHOT_TESTS, 14, directories, templates=templates
+    )
+
+
+def test_build_map_adds_the_templates_section(tmp_path, capsys):
+    """An attested record adds the section beside the unchanged coverage map,
+    from git's own listing of the template files."""
+    test_map = template_build(tmp_path, [(f"{T[4]}|run", ADMIN)])
+    assert test_map["files"] == {"src/one.py": [0]}
+    assert test_map["schema"] == qs.MAP_SCHEMA == 1
+    assert test_map["templates"]["files"] == {ADMIN: [4]}
+    assert test_map["templates"]["known"] == sorted(TEMPLATE_TEXT)
+    assert capsys.readouterr().err == ""
+    # Asked for none (a partition's record is not attested), it has none.
+    again = template_build(
+        tmp_path / "again", [(f"{T[4]}|run", ADMIN)], templates=False
+    )
+    assert "templates" not in again and again["files"] == test_map["files"]
+
+
+@pytest.mark.parametrize(
+    "partitions,reason",
+    [
+        ([None], "is missing"),
+        (["not json\n"], "JSONDecodeError"),
+        ([template_use_lines([f'{{"context": "{T[0]}|run"}}'])], "malformed"),
+        (
+            [template_use_lines(['{"context": "no phase", "template": "x"}'])],
+            "malformed",
+        ),
+        ([template_use_lines(['{"broken": "no signal"}'])], "recording broke"),
+        (['{"broken": "no signal"}\n'], "recording broke"),
+        (
+            [template_use_lines([(f"{T[0]}|run", ADMIN)], started=False)],
+            "never started",
+        ),
+        # One partition fine, the other never connected.
+        ([[(f"{T[0]}|run", ADMIN)], ""], "never started"),
+        (
+            [[(f"{T[0]}|run", ADMIN), (f"{T[0]}|run", "src/x/gone.html")]],
+            "not a tracked",
+        ),
+        # The sanity template rendered by no test, or only outside them.
+        ([[(f"{T[0]}|run", PAGE)]], "no database test rendered"),
+        ([[("|", ADMIN)]], "no database test rendered"),
+    ],
+)
+def test_template_doubts_drop_only_the_templates_section(
+    tmp_path, capsys, partitions, reason
+):
+    """Any doubt leaves the section out, logged; the coverage map stands."""
+    test_map = template_build(tmp_path, *partitions)
+    assert "templates" not in test_map
+    assert test_map["files"] == {"src/one.py": [0]}
+    err = capsys.readouterr().err
+    assert "template map left out" in err and reason in err
+
+
+def test_a_failed_template_listing_drops_only_the_section(tmp_path, capsys):
+    """Without git's listing nothing says which templates exist."""
+    root, partitions = template_tree(tmp_path, [(f"{T[0]}|run", ADMIN)])
+    with pytest.raises(ValueError, match="cannot list the template files"):
+        qs.template_map(root, {T[0]: 0}, [], partitions, tool=lambda *a, **k: None)
+    # build_map over a tree that is no git repository says so and goes on.
+    data = CoverageData(basename=str(tmp_path / "data"))
+    test_map = qs.build_map(data, root, SNAPSHOT_TESTS, 14, partitions, templates=True)
+    assert test_map == {"schema": 1, "count": 14, "tests": SNAPSHOT_TESTS, "files": {}}
+    assert "cannot list the template files" in capsys.readouterr().err
+
+
+GOOD_TEMPLATES = {
+    "version": 1,
+    "known": [ADMIN, PAGE],
+    "files": {ADMIN: [0, 2]},
+    "unattributed": [PAGE],
+    "edges": {PAGE: [ADMIN]},
+}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "not an object",
+        {"extra": []},
+        # Another version's shape is rejected deliberately (JSON true is no
+        # version, though it equals 1 in Python), and so is a section from
+        # before the version (below).
+        {"version": 2},
+        {"version": True},
+        {"version": "1"},
+        {"known": "nope"},
+        {"known": [ADMIN, 3]},
+        {"files": {ADMIN: [3]}},
+        {"files": {ADMIN: [-1]}},
+        {"files": {ADMIN: ["0"]}},
+        {"files": {"src/other.html": [0]}},
+        {"files": []},
+        {"unattributed": ["src/other.html"]},
+        {"unattributed": [[ADMIN]]},
+        {"edges": {PAGE: ["src/other.html"]}},
+        {"edges": {PAGE: ADMIN}},
+        {"edges": {"src/other.html": [ADMIN]}},
+        {"edges": []},
+    ],
+)
+def test_load_map_drops_only_a_malformed_templates_section(tmp_path, capsys, change):
+    """A malformed section is left out; the coverage map stays usable."""
+    path = tmp_path / "map.json"
+    path.write_text(json.dumps({**MAP, "templates": GOOD_TEMPLATES}))
+    assert qs.load_map(path, 14) == {**MAP, "templates": GOOD_TEMPLATES}
+    section = change if isinstance(change, str) else {**GOOD_TEMPLATES, **change}
+    path.write_text(json.dumps({**MAP, "templates": section}))
+    assert qs.load_map(path, 14) == MAP
+    assert "left out the unusable template map" in capsys.readouterr().err
+    unversioned = {k: v for k, v in GOOD_TEMPLATES.items() if k != "version"}
+    path.write_text(json.dumps({**MAP, "templates": unversioned}))
+    assert qs.load_map(path, 14) == MAP
+    assert "left out the unusable template map" in capsys.readouterr().err
+    # A map from before the section (or that left it out) loads as before.
+    path.write_text(json.dumps(MAP))
+    assert qs.load_map(path, 14) == MAP
+    assert capsys.readouterr().err == ""
+
+
+def test_the_sanity_templates_exist():
+    """Every TEMPLATE_SANITY template is a real file of this tree."""
+    for path in qs.TEMPLATE_SANITY:
+        assert (ROOT / path).is_file(), path
+        assert path.startswith("src/") and "/templates/" in path
+
+
 class Tools:
     """Stand in for gh and git, recording calls and failing on request."""
 
@@ -551,25 +829,30 @@ def test_decide_diffs_against_the_map_commit(tmp_path):
     assert qs.decide(root, tmp_path / "none", 14, Tools([]))[0] is None
 
 
-def fake_decisions(monkeypatch, strict, refined, own=None):
+def fake_decisions(monkeypatch, strict, refined, own=None, template=None):
     """Make ``main``'s ``decide_shadow`` return these decisions.
 
-    The own-diff decision is ``own``, or one that runs the whole group,
-    and only when ``main`` asks for it. Returns the list of ``own`` flags
-    ``main`` passed.
+    The own-diff decision is ``own``, or one that runs the whole group, and
+    the map-commit template-aware one ``template``, or one that runs the
+    whole group; both only when ``main`` asks for them. Returns the list of
+    ``own`` flags ``main`` passed.
     """
     asked = []
     mine = own or {
         "strict": (None, "own strict"),
         "refined": (None, "own why"),
+        "template": (None, "own template why"),
         "base": "b" * 40,
         "seconds": 0.0,
     }
+    templated = template or {"decision": (None, "template why"), "seconds": 0.0}
 
     def decide(root, directory, count, tool=None, own=False, base_ref=None):
         """Answer like decide_shadow, recording whether own was asked."""
         asked.append(own)
-        return strict, refined, None, mine if own else None
+        if not own:
+            return strict, refined, None, None, None
+        return strict, refined, None, mine, templated
 
     monkeypatch.setattr(qs, "decide_shadow", decide)
     return asked
@@ -721,6 +1004,119 @@ def test_real_suite_import_graph_traces_shared_test_helpers():
     importers = qs.importing_tests(f"{DB}/test_background_grants_postgresql.py", graph)
     assert f"{DB}/test_family_dispatch_grants_postgresql.py" in importers
     assert f"{DB}/test_boundary_grants_postgresql.py" in importers
+
+
+def test_import_graph_follows_bare_test_imports(tmp_path):
+    """pytest puts tests/ on the path, so test code imports top-level test
+    modules and shared helpers by bare names; the graph follows them (#2981)."""
+    files = {
+        "tests/test_base.py": "def page():\n    return 1\n",
+        "tests/test_source.py": "from test_base import page\n",
+        "tests/shared_ui/__init__.py": "",
+        "tests/shared_ui/toggletip.py": "import json\n",
+        f"{DB}/__init__.py": "",
+        f"{DB}/test_direct.py": "from test_source import page\n",
+        f"{DB}/test_widget.py": "import shared_ui.toggletip\n",
+        f"{DB}/test_other.py": "import json\nimport pytest\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    graph = qs.import_graph(tmp_path)
+    for module in ("tests/test_source.py", "tests/test_base.py"):
+        assert qs.importing_tests(module, graph) == {f"{DB}/test_direct.py"}
+    assert qs.importing_tests("tests/shared_ui/toggletip.py", graph) == {
+        f"{DB}/test_widget.py"
+    }
+    # Standard library and installed names add no edge.
+    assert qs.importers_of("tests/test_base.py", graph) == {
+        "tests/test_source.py",
+        f"{DB}/test_direct.py",
+    }
+
+
+def test_top_level_test_modules_follow_the_database_closure():
+    """A changed top-level test module is skipped only outside the database
+    tests' closure; inside it, or with no closure, it is judged as any test
+    module (#2981)."""
+    shared, plain = "tests/test_source.py", "tests/test_plain.py"
+    loads = frozenset({shared})
+    selection, why = qs.select([FORMS, plain], MAP, database=loads)
+    assert selection["tests"] == [TESTS[0]] and selection["files"] == []
+    for database in (loads, None):
+        selection, why = qs.select([FORMS, shared], MAP, database=database)
+        assert selection is None and f"{shared} has no coverage record" in why
+    importing = {f"{DB}/test_a.py", "tests/stewardship/samples.py"}
+    selection, why = qs.select(
+        [shared], MAP, reach=lambda path: importing, database=loads
+    )
+    assert selection["files"] == [f"{DB}/test_a.py"]
+    selection, why = qs.select(
+        [plain], MAP, reach=lambda path: importing, database=None
+    )
+    assert selection["files"] == [f"{DB}/test_a.py"]
+
+
+def test_real_test_parishsoft_source_change_selects_its_database_tests():
+    """The concrete miss of #2981: database tests and the shared source
+    sample builders import tests/test_parishsoft_source.py by its bare
+    name, so a change to it is never skipped, and the tests reaching it are
+    selected (here, the whole group: a shared builder reaches it)."""
+    graph = qs.import_graph(ROOT)
+    shared = "tests/test_parishsoft_source.py"
+    importers = qs.importing_tests(shared, graph)
+    assert {
+        f"{DB}/test_delivery_workgroup_recovery_postgresql.py",
+        f"{DB}/test_source_corpus_postgresql.py",
+        f"{DB}/test_source_organizations_postgresql.py",
+    } <= importers
+    reach = qs.importers_of(shared, graph)
+    assert "tests/stewardship/source_samples.py" in reach
+    loads = qs.database_modules(ROOT)
+    assert loads is not None and shared in loads
+
+    def importing(path):
+        """The checkout's database test files importing ``path``."""
+        return qs.importing_tests(path, graph)
+
+    strict, why = qs.select([shared], MAP, importing, database=loads)
+    assert strict is None and "no coverage record" in why
+    refined, why = qs.select(
+        [shared],
+        MAP,
+        importing,
+        reach=lambda path: qs.importers_of(path, graph),
+        database=loads,
+    )
+    assert refined is None or importers <= set(refined["files"]), why
+    # A top-level test module no database test loads is still skipped.
+    assert "tests/test_config.py" not in loads
+    selection, why = qs.select(["tests/test_config.py"], MAP, database=loads)
+    assert selection is not None and selection["files"] == [], why
+
+
+def test_real_source_test_modules_stay_out_of_shared_test_code():
+    """Shared database code reaches source_samples.py, not test_source_*.py.
+
+    Database tests borrow the source sample builders from
+    ``tests/stewardship/source_samples.py`` (#2979), so the refined rules
+    no longer run the whole group for an edit to the source test modules,
+    while an edit to the helper itself still does.
+    """
+    graph = qs.import_graph(ROOT)
+
+    def reach(path):
+        """Every test-tree module importing ``path`` in the checkout."""
+        return qs.importers_of(path, graph)
+
+    for name in ("corpus", "giving", "loading"):
+        selection, why = qs.select(
+            [f"tests/stewardship/test_source_{name}.py"], MAP, reach=reach
+        )
+        assert selection is not None, why
+    helper = "tests/stewardship/source_samples.py"
+    selection, why = qs.select([helper], MAP, reach=reach)
+    assert selection is None and "is imported by shared test code" in why
 
 
 BODY_ONLY = "def f(x):\n    return x + 1\n"
@@ -1071,10 +1467,11 @@ def commit_files(root, files, message):
     return git(root, "rev-parse", "HEAD")
 
 
-def pull_request(tmp_path, main_files, pr_files):
+def pull_request(tmp_path, main_files, pr_files, mapped_files=None):
     """Return ``(root, map commit, base)`` for a pull request test merge.
 
-    The map commit holds the mapped files; main then commits
+    The map commit holds the mapped files (and ``mapped_files``); main then
+    commits
     ``main_files`` (its changes since the map) and the pull request,
     branched from the map commit, ``pr_files`` (none: its head is the map
     commit, already in main). HEAD is a detached two-parent merge with
@@ -1092,6 +1489,7 @@ def pull_request(tmp_path, main_files, pr_files):
             WORKFLOW: "on: push\n",
             FACTORY: "X = 1\n",
             f"{DB}/test_b.py": "from tests.stewardship.campaign_factory import X\n",
+            **(mapped_files or {}),
         },
         "map",
     )
@@ -1132,10 +1530,60 @@ def own_decisions(tmp_path, main_files, pr_files, base_ref=None):
     root, mapped, base = pull_request(tmp_path, main_files, pr_files)
     row = {**run(7), "headSha": mapped}
     tools = RepoTools([row], maps={"7": MAP})
-    strict, refined, found, own = qs.decide_shadow(
+    strict, refined, found, own, template = qs.decide_shadow(
         root, tmp_path / "maps", 14, tools, own=True, base_ref=base_ref
     )
     return refined, own, base, tools
+
+
+def test_shadow_selection_follows_bare_imports_of_top_level_tests(tmp_path):
+    """The shadow decisions trace a changed top-level test module to the
+    database tests importing it by its bare name, and run the whole group
+    when a database test imports a name nothing holds (#2981)."""
+    files = {
+        "tests/test_source.py": "def page():\n    return 1\n",
+        "tests/test_plain.py": "",
+        f"{DB}/test_b.py": "from test_source import page\n",
+    }
+    root = checkout(tmp_path, files)
+    tools = Tools([run(7)], maps={"7": MAP}, diff=("tests/test_source.py",))
+    strict, refined, _ = qs.decide_both(root, tmp_path / "maps", 14, tools)
+    assert strict[0] is None and "no coverage record" in strict[1]
+    assert refined[0]["files"] == [f"{DB}/test_b.py"]
+    tools = Tools([run(7)], maps={"7": MAP}, diff=("tests/test_plain.py",))
+    strict, refined, _ = qs.decide_both(root, tmp_path / "plain", 14, tools)
+    assert strict[0] == refined[0] and strict[0]["files"] == []
+    (root / f"{DB}/test_c.py").write_text("import test_deleted_2981\n")
+    tools = Tools([run(7)], maps={"7": MAP}, diff=("tests/test_plain.py",))
+    strict, refined, _ = qs.decide_both(root, tmp_path / "lost", 14, tools)
+    assert strict[0] is None and "no coverage record" in strict[1]
+    assert refined[0] is None and "cannot trace" in refined[1]
+
+
+@pytest.mark.parametrize(
+    "importer",
+    [
+        "def load():\n    from tests.test_gone import page\n",
+        "def load():\n    import tests.test_gone\n",
+        "def load():\n    import test_gone\n",
+    ],
+)
+def test_shadow_selection_runs_the_group_for_a_deleted_top_level_test(
+    tmp_path, importer
+):
+    """A deleted top-level test module counts as loaded by the database
+    tests, as in the group decision, even when the import that still names
+    it (inside a function, by its tests.… name) leaves no unresolved name
+    behind; nothing can trace it, so the whole group runs (#2981)."""
+    files = {
+        "tests/test_plain.py": "",
+        f"{DB}/test_b.py": importer,
+    }
+    root = checkout(tmp_path, files)
+    tools = Tools([run(7)], maps={"7": MAP}, diff=("tests/test_gone.py",))
+    strict, refined, _ = qs.decide_both(root, tmp_path / "maps", 14, tools)
+    assert strict[0] is None and "no coverage record" in strict[1]
+    assert refined[0] is None and "cannot trace" in refined[1]
 
 
 def test_own_base_is_the_test_merges_base_parent():
@@ -1235,7 +1683,7 @@ def test_own_diff_needs_a_test_merge_and_a_map(tmp_path):
     git(root, "checkout", "-q", "--detach", merge)
     failing = ("git", "diff", "--name-only", "--no-renames", base)
     tools = RepoTools([row], fail=[failing], maps={"7": MAP})
-    strict, refined, found, own = qs.decide_shadow(
+    strict, refined, found, own, template = qs.decide_shadow(
         root, tmp_path / "again", 14, tools, own=True
     )
     assert refined[0] is not None, "the map-commit diff still works"
@@ -1258,7 +1706,8 @@ def test_own_diff_is_all_when_the_base_is_not_main(tmp_path, base_ref):
     change = {FORMS: FORMS_TEXT.replace("return 1", "return 2")}
     refined, own, _, tools = own_decisions(tmp_path, {}, change, base_ref)
     assert refined[0] is not None, "the map-commit decision is unchanged"
-    assert own["strict"] == own["refined"] == (None, "base is not main")
+    assert own["strict"] == own["refined"] == own["template"]
+    assert own["template"] == (None, "base is not main")
     assert own["base"] is None
     assert not [call for call in tools.calls if call[:2] == ("git", "rev-list")]
     # main, or no base ref at all, makes the own decision as before.
@@ -1279,7 +1728,8 @@ def test_own_diff_error_keeps_the_map_commit_decision(tmp_path, monkeypatch):
     change = {FORMS: FORMS_TEXT.replace("return 1", "return 2")}
     refined, own, _, _ = own_decisions(tmp_path, {}, change)
     assert refined[0] is not None and refined[0]["tests"] == [TESTS[0]]
-    assert own["strict"] == own["refined"] == (None, "own diff error: RuntimeError")
+    assert own["strict"] == own["refined"] == own["template"]
+    assert own["template"] == (None, "own diff error: RuntimeError")
     assert own["base"] is None and own["seconds"] >= 0
     line = qs.own_message(qs.shadow_report((None, "s"), refined, 14, 1.0, None, own))
     assert line.startswith("CI_DATABASE_SHADOW_OWN all: own diff error: RuntimeError")
@@ -1293,7 +1743,7 @@ def test_main_passes_the_pull_requests_base_ref(tmp_path, monkeypatch):
     def decide(root, directory, count, tool=None, own=False, base_ref=None):
         """Record the base ref and answer all."""
         seen.append(base_ref)
-        return (None, "s"), (None, "r"), None, None
+        return (None, "s"), (None, "r"), None, None, None
 
     monkeypatch.setattr(qs, "decide_shadow", decide)
     monkeypatch.setenv("GITHUB_BASE_REF", "pr/parent")
@@ -1421,6 +1871,7 @@ def test_shadow_main_reports_without_applying(tmp_path, monkeypatch):
     assert asked == [True]
     assert (tmp_path / "output").read_text() == (
         "database_shadow=subset\ndatabase_shadow_own=all\n"
+        "database_shadow_template=all\ndatabase_shadow_own_template=all\n"
     )
     assert not (tmp_path / "selection.json").exists()
     report = json.loads((tmp_path / "shadow" / qs.SHADOW_REPORT).read_text())
@@ -1442,6 +1893,7 @@ def test_shadow_main_keeps_the_own_diff_selection(tmp_path, monkeypatch, capsys)
     own = {
         "strict": (None, "own strict"),
         "refined": (SELECTION, "own why"),
+        "template": (None, "own template why"),
         "base": "b" * 40,
         "seconds": 0.4,
     }
@@ -1449,6 +1901,7 @@ def test_shadow_main_keeps_the_own_diff_selection(tmp_path, monkeypatch, capsys)
     assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
     assert (tmp_path / "output").read_text() == (
         "database_shadow=all\ndatabase_shadow_own=subset\n"
+        "database_shadow_template=all\ndatabase_shadow_own_template=all\n"
     )
     shadow = tmp_path / "shadow"
     assert not (shadow / qs.SHADOW_SELECTION).exists()
@@ -1607,7 +2060,12 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
     assert keep["with"]["name"] == "stewardship-database-shadow"
     assert keep["with"]["path"] == "${{ runner.temp }}/database-shadow/"
     assert keep["continue-on-error"] is True
-    for name in ("database_shadow", "database_shadow_own"):
+    for name in (
+        "database_shadow",
+        "database_shadow_own",
+        "database_shadow_template",
+        "database_shadow_own_template",
+    ):
         assert jobs["validate"]["outputs"][name] == (
             f"${{{{ steps.select.outputs.{name} }}}}"
         )
@@ -1616,10 +2074,12 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
     }
     names = list(shard)
     measure = names.index("Measure isolated database partitions")
-    # Either shadow decision's subset is worth comparing (#2844 step 2).
+    # Any shadow decision's subset is worth comparing (#2844 step 2).
     condition = (
         "${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || "
-        "needs.validate.outputs.database_shadow_own == 'subset') }}"
+        "needs.validate.outputs.database_shadow_own == 'subset' || "
+        "needs.validate.outputs.database_shadow_template == 'subset' || "
+        "needs.validate.outputs.database_shadow_own_template == 'subset') }}"
     )
     download = shard["Download the shadow database selection"]
     compare = shard["Compare failures with the shadow selection"]
@@ -1635,3 +2095,768 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
     assert f"$RUNNER_TEMP/database-shadow/{qs.SHADOW_SELECTION}" in compare["run"]
     own = f'--own-selection "$RUNNER_TEMP/database-shadow/{qs.SHADOW_OWN_SELECTION}"'
     assert own in compare["run"]
+    for option, name in (
+        ("--template-selection", qs.SHADOW_TEMPLATE_SELECTION),
+        ("--own-template-selection", qs.SHADOW_OWN_TEMPLATE_SELECTION),
+    ):
+        assert f'{option} "$RUNNER_TEMP/database-shadow/{name}"' in compare["run"]
+
+
+# The template rule (#2844 step 2, shadow only): a checkout with a page that
+# extends admin-base and includes a component, a view rendering the page,
+# and a database test naming the component.
+VIEW = "src/parishkit/stewardship/accounts/page_views.py"
+NEW = f"{TEMPLATES}/new.html"
+OTHER = f"{TEMPLATES}/other.html"
+NAMES_TEST = f"{DB}/test_names.py"
+TEMPLATE_FILES = {
+    ADMIN: "{% block body %}{% endblock %}",
+    PAGE: (
+        '{% extends "stewardship/admin-base.html" %}'
+        '{% block body %}{% include "stewardship/components/part.html" %}'
+        "{% endblock %}"
+    ),
+    PART: "part",
+    VIEW: 'def page(request):\n    return render(request, "stewardship/page.html")\n',
+    f"{DB}/test_a.py": "def test_one():\n    pass\n",
+    NAMES_TEST: 'NAME = "stewardship/components/part.html"\n',
+}
+TEMPLATE_MAP = {
+    **MAP,
+    "files": {**MAP["files"], VIEW: [1]},
+    "templates": {
+        "version": 1,
+        "known": [ADMIN, PAGE, PART],
+        "files": {ADMIN: [0, 1], PAGE: [1], PART: [2]},
+        "unattributed": [],
+        "edges": {PAGE: [ADMIN, PART]},
+    },
+}
+
+
+def template_checkout(tmp_path, changes=None):
+    """A checkout of ``TEMPLATE_FILES`` with ``changes`` (None deletes)."""
+    files = {**TEMPLATE_FILES, **(changes or {})}
+    return checkout(tmp_path, {path: text for path, text in files.items() if text})
+
+
+def template_rules(root, test_map=TEMPLATE_MAP, drift=None):
+    """A ``TemplateRules`` over ``root`` with decide_shadow's own scanners."""
+    graph = qs.import_graph(root)
+    texts = {
+        path.relative_to(root).as_posix(): path.read_text()
+        for path in qs._graph_files(root)
+    }
+
+    def reach(path):
+        """Every test-tree module importing ``path``, None once deleted."""
+        return qs.importers_of(path, graph) if (root / path).is_file() else None
+
+    def mentions(path):
+        """The test-tree modules naming ``path``."""
+        wanted = qs.needles(path)
+        return {name for name, text in texts.items() if any(n in text for n in wanted)}
+
+    return qs.TemplateRules(root, test_map, reach, mentions, lambda: texts, drift)
+
+
+def template_select(root, paths, test_map=TEMPLATE_MAP, drift=None):
+    """The template-aware selection (refined rules plus templates)."""
+    rules = template_rules(root, test_map, drift)
+    return qs.select(
+        paths,
+        test_map,
+        reach=rules.reach,
+        mentions=rules.mentions,
+        templates=rules,
+    )
+
+
+def test_template_rule_selects_the_tests_that_rendered_a_known_template(tmp_path):
+    """A changed known template selects the tests that rendered it, plus the
+    database test files naming it; without the rule it has no coverage."""
+    root = template_checkout(tmp_path)
+    selection, why = template_select(root, [PAGE])
+    assert selection["tests"] == [TESTS[1]] and selection["files"] == []
+    assert selection["templates"] == {
+        "paths": {
+            PAGE: {
+                "rule": "known",
+                "tests": 1,
+                "files": [],
+                "referrers": [],
+                "drift": [],
+            }
+        },
+        "only": [TESTS[1]],
+    }
+    assert why.endswith("1 templates selecting 1 more tests")
+    selection, _ = template_select(root, [PART])
+    assert selection["tests"] == [TESTS[2]] and selection["files"] == [NAMES_TEST]
+    assert selection["templates"]["paths"][PART]["files"] == [NAMES_TEST]
+    # A test coverage selects too is not "only" the template rule's.
+    selection, why = template_select(
+        root, [PAGE, "src/parishkit/stewardship/reports/views.py"]
+    )
+    assert selection["tests"] == TESTS[1:] and selection["templates"]["only"] == []
+    # The strict and refined rules never use the template rule.
+    for chosen_tests, why in (
+        qs.select([PAGE], TEMPLATE_MAP),
+        qs.select(
+            [PAGE], TEMPLATE_MAP, reach=lambda p: set(), mentions=lambda p: set()
+        ),
+    ):
+        assert chosen_tests is None and f"{PAGE} has no coverage record" in why
+    refined, _ = qs.select(
+        ["src/parishkit/stewardship/forms.py"],
+        TEMPLATE_MAP,
+        reach=lambda p: set(),
+        mentions=lambda p: set(),
+    )
+    assert "templates" not in refined
+
+
+@pytest.mark.parametrize(
+    "path,changes,test_map,reason",
+    [
+        (PAGE, {}, MAP, f"{PAGE} has no coverage record (no template data)"),
+        (
+            f"{TEMPLATES}/notes.txt",
+            {f"{TEMPLATES}/notes.txt": "x"},
+            None,
+            "is not a Stewardship .html template",
+        ),
+        (
+            "src/parishkit/stewardship/accounts/templates/account/login.html",
+            {"src/parishkit/stewardship/accounts/templates/account/login.html": "x"},
+            None,
+            "is not a Stewardship .html template",
+        ),
+        (
+            PART,
+            {},
+            {
+                **TEMPLATE_MAP,
+                "templates": {**TEMPLATE_MAP["templates"], "unattributed": [PART]},
+            },
+            f"{PART} was rendered outside every test phase",
+        ),
+        (
+            PAGE,
+            {f"{DB}/conftest.py": 'PAGE = "stewardship/page.html"\n'},
+            None,
+            f"named by shared test code {DB}/conftest.py",
+        ),
+        (
+            PART,
+            {f"{DB}/campaign_builders.py": 'PART = "part.html"\n'},
+            None,
+            f"named by shared test code {DB}/campaign_builders.py",
+        ),
+        (
+            PAGE,
+            {OTHER: "{% load cache %}{% cache 60 menu %}x{% endcache %}"},
+            None,
+            f"{OTHER} uses {{% cache %}}",
+        ),
+        (
+            PAGE,
+            {
+                f"{DB}/test_reads.py": (
+                    "from pathlib import Path\n"
+                    'ROOT = Path("src") / "templates"\n\n\n'
+                    "def test_x():\n"
+                    '    assert "x" in (ROOT / "x.html").read_text()\n'
+                )
+            },
+            None,
+            f"database test code {DB}/test_reads.py reads template files as text",
+        ),
+        (
+            PAGE,
+            {
+                "tests/stewardship/template_text.py": (
+                    "from pathlib import Path\n\n\n"
+                    "def source(name):\n"
+                    '    return Path("src/x/templates", name).read_text()\n'
+                ),
+                f"{DB}/test_c.py": (
+                    "from tests.stewardship.template_text import source\n"
+                ),
+            },
+            None,
+            "test code tests/stewardship/template_text.py reads template files",
+        ),
+    ],
+)
+def test_template_rule_keeps_every_doubt(tmp_path, path, changes, test_map, reason):
+    """No template data, another file type or namespace, an unattributed
+    render, shared test code naming it, a {% cache %} tag, or database test
+    code reading template files as text: the whole group runs."""
+    root = template_checkout(tmp_path, changes)
+    selection, why = template_select(root, [PAGE, path], test_map or TEMPLATE_MAP)
+    assert selection is None and reason in why
+
+
+def test_template_guards_ignore_comments_and_other_tests(tmp_path):
+    """A commented-out {% cache %}, a non-database test reading templates,
+    and a database test importing such a module's helpers keep the rule."""
+    root = template_checkout(
+        tmp_path,
+        {
+            OTHER: "{# {% cache 60 menu %} #}x",
+            "tests/stewardship/test_shapes.py": (
+                "from pathlib import Path\n"
+                'ROOT = Path("src") / "templates"\n'
+                "LIMIT = 3\n\n\n"
+                "def test_x():\n"
+                '    assert (ROOT / "x.html").read_text()\n'
+            ),
+            f"{DB}/test_c.py": "from tests.stewardship.test_shapes import LIMIT\n",
+        },
+    )
+    selection, _ = template_select(root, [PAGE])
+    assert selection["tests"] == [TESTS[1]]
+
+
+def test_template_rule_follows_a_deleted_templates_namers(tmp_path):
+    """A deleted known template selects its own render tests and every file
+    still naming it (here the page including it)."""
+    root = template_checkout(tmp_path, {PART: None})
+    selection, _ = template_select(root, [PART])
+    assert selection["tests"] == TESTS[1:] and selection["files"] == [NAMES_TEST]
+    entry = selection["templates"]["paths"][PART]
+    assert entry["rule"] == "deleted" and entry["referrers"] == [PAGE]
+
+
+@pytest.mark.parametrize(
+    "changes,selected",
+    [
+        # A mapped view names it.
+        (
+            {VIEW: TEMPLATE_FILES[VIEW] + '\n\nNEW = "stewardship/new.html"\n'},
+            [TESTS[1]],
+        ),
+        # A known page includes it: the page's own render tests.
+        (
+            {PAGE: TEMPLATE_FILES[PAGE] + '{% include "stewardship/new.html" %}'},
+            [TESTS[1]],
+        ),
+        # Another new template includes it, and the mapped view names that.
+        (
+            {
+                OTHER: '{% include "stewardship/new.html" %}',
+                VIEW: TEMPLATE_FILES[VIEW].replace("page.html", "other.html"),
+            },
+            [TESTS[1]],
+        ),
+        # Two new templates name each other, and the mapped view names one:
+        # the cycle is anchored.
+        (
+            {
+                NEW: '{% extends "stewardship/other.html" %}',
+                OTHER: '{% if x == "stewardship/new.html" %}a{% endif %}',
+                VIEW: TEMPLATE_FILES[VIEW].replace("page.html", "other.html"),
+            },
+            [TESTS[1]],
+        ),
+    ],
+)
+def test_new_template_selects_the_tests_of_its_namers(tmp_path, changes, selected):
+    """A template the map does not know selects every src file naming it:
+    a mapped Python file's tests, a known template's render tests, and a
+    new template's own namers, recursively."""
+    root = template_checkout(tmp_path, {NEW: "new", **changes})
+    selection, _ = template_select(root, [NEW])
+    assert selection["tests"] == selected
+    assert selection["templates"]["paths"][NEW]["rule"] == "new"
+
+
+def test_new_template_matches_f_string_names(tmp_path):
+    """An f-string's literal parts name every template they can build."""
+    copy = f"{TEMPLATES}/report-copy/totals.html"
+    root = template_checkout(
+        tmp_path,
+        {
+            copy: "x",
+            VIEW: (
+                'def copy(key):\n    return f"stewardship/report-copy/{key}.html"\n'
+            ),
+        },
+    )
+    selection, _ = template_select(root, [copy])
+    assert selection["tests"] == [TESTS[1]]
+    assert selection["templates"]["paths"][copy]["referrers"] == [VIEW]
+
+
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        ({}, f"{NEW} is new and no file under src/ names it"),
+        # A database test naming it does not show how the app reaches it.
+        (
+            {f"{DB}/test_c.py": 'NAME = "stewardship/new.html"\n'},
+            "is new and no file under src/ names it",
+        ),
+        # Text Django never parses, and docstrings, name nothing.
+        (
+            {OTHER: '{# {% include "stewardship/new.html" %} #}'},
+            "is new and no file under src/ names it",
+        ),
+        (
+            {VIEW: '"""Renders stewardship/new.html."""\n'},
+            "is new and no file under src/ names it",
+        ),
+        (
+            {"src/parishkit/stewardship/fresh.py": 'NEW = "stewardship/new.html"\n'},
+            f"{NEW} is named by unmapped src/parishkit/stewardship/fresh.py",
+        ),
+    ],
+)
+def test_new_template_named_by_nothing_known_runs_everything(tmp_path, changes, reason):
+    """A new template nothing under src names, or one an unmapped Python
+    file names, runs the whole group: it may be reached unseen."""
+    root = template_checkout(tmp_path, {NEW: "new", **changes})
+    selection, why = template_select(root, [NEW])
+    assert selection is None and reason in why
+
+
+@pytest.mark.parametrize("paths", [[NEW], [OTHER], [NEW, OTHER]])
+def test_new_templates_naming_only_each_other_run_everything(tmp_path, paths):
+    """Two new templates naming only each other (one extends the other,
+    which names it in a condition) reach no Python file or known template,
+    so the whole group runs: a view may render one by a computed name."""
+    root = template_checkout(
+        tmp_path,
+        {
+            NEW: '{% extends "stewardship/other.html" %}',
+            OTHER: '<p>{% if x == "stewardship/new.html" %}a{% endif %}</p>',
+            "src/parishkit/stewardship/accounts/computed.py": (
+                'NAME = "stewardship/" + "new" + ".html"\n'
+            ),
+        },
+    )
+    rules = template_rules(root)
+    for path in (NEW, OTHER):
+        assert rules(path) == (
+            None,
+            None,
+            f"{path} is new and its namers reach no Python file or known template",
+        )
+    selection, why = template_select(root, paths)
+    assert selection is None and "reach no Python file or known template" in why
+
+
+def test_drift_check_adds_what_main_linked_after_the_map(tmp_path):
+    """With a drift source (the own-diff decision), a namer whose static
+    link to the template's chain is missing from the map's edges, and a
+    Python file that names the chain now but not at the map's commit,
+    contribute their tests; links the map knew contribute nothing."""
+    test_map = json.loads(json.dumps(TEMPLATE_MAP))
+    test_map["templates"]["known"].append(OTHER)
+    test_map["templates"]["files"][OTHER] = [0]
+    test_map["files"][FORMS] = [0]
+    root = template_checkout(
+        tmp_path,
+        {
+            OTHER: '{% include "stewardship/components/part.html" %}',
+            FORMS: 'def f():\n    return "stewardship/page.html"\n',
+        },
+    )
+    old = {VIEW: TEMPLATE_FILES[VIEW], FORMS: "def f():\n    return 1\n"}
+    selection, _ = template_select(root, [PART], test_map, drift=old.get)
+    entry = selection["templates"]["paths"][PART]
+    assert entry["drift"] == [OTHER, FORMS]
+    assert selection["tests"] == [TESTS[0], TESTS[2]]
+    # Without a drift source (the map-commit decision) nothing is added.
+    selection, _ = template_select(root, [PART], test_map)
+    assert selection["tests"] == [TESTS[2]]
+    assert selection["templates"]["paths"][PART]["drift"] == []
+    # Links and names the map's commit already had add nothing.
+    test_map["templates"]["edges"][OTHER] = [PART]
+    old[FORMS] = 'def f():\n    return "stewardship/page.html"\n'
+    selection, _ = template_select(root, [PART], test_map, drift=old.get)
+    assert selection["templates"]["paths"][PART]["drift"] == []
+    # An unmapped Python file naming the chain since the map runs all.
+    del test_map["files"][FORMS]
+    old[FORMS] = None
+    selection, why = template_select(root, [PART], test_map, drift=old.get)
+    assert selection is None and f"named by unmapped {FORMS}" in why
+
+
+def test_python_references_read_constants_and_f_strings():
+    """Names inside longer strings count, with their leading directories
+    dropped too; docstrings and f-strings naming no template do not."""
+    names, patterns = qs.python_references(
+        '"""Uses stewardship/doc.html."""\n'
+        'A = "templates/stewardship/a.html"\n'
+        "def f(key, x):\n"
+        '    """stewardship/doc2.html"""\n'
+        '    return f"stewardship/[x]/{key}.html", f"{key}{x}", f"{x}.txt"\n'
+    )
+    assert {"stewardship/a.html", "a.html"} <= names
+    assert not {name for name in names if "doc" in name}
+    assert patterns == {"stewardship/[[]x]/*.html"}
+    assert qs.names_template((names, patterns), "stewardship/[x]/k.html")
+    assert not qs.names_template((names, patterns), "stewardship/y/k.html")
+
+
+@pytest.mark.parametrize(
+    "source,helpers_only,expected",
+    [
+        ('P = "src/templates"\nopen(P)\n', False, True),
+        ('P = Path("x") / "templates"\nP.rglob("*.html")\n', False, True),
+        # The segment must be a whole path segment.
+        ('P = "my_templates/x"\nopen(P)\n', False, False),
+        ('"""Reads templates."""\nopen("x")\n', False, False),
+        ('P = "templates"\nprint(P)\n', False, False),
+        ('P = "templates"\n\n\ndef test_x():\n    open(P)\n', False, True),
+        ('P = "templates"\n\n\ndef test_x():\n    open(P)\n', True, False),
+        ('P = "templates"\n\n\ndef helper():\n    open(P)\n', True, True),
+        ('P = "templates"\nopen(\n', False, True),
+    ],
+)
+def test_reads_template_files(source, helpers_only, expected):
+    """The guard's static check: a templates path segment and a file read."""
+    assert qs.reads_template_files(source, helpers_only) is expected
+
+
+def test_needles_name_a_template_by_name_and_file():
+    """A template's needles are its Django name and file name only."""
+    assert qs.needles(PART) == {"stewardship/components/part.html", "part.html"}
+
+
+def test_decide_shadow_makes_the_template_aware_decisions(tmp_path):
+    """On a test merge, the template-aware decisions follow the refined ones:
+    the map-commit one without the drift check, the own-diff one with it.
+    Here main, after the map, made a new page include the changed component
+    and the mapped view render that page; the pull request changes the
+    component."""
+    mapped = {
+        path: text for path, text in TEMPLATE_FILES.items() if path.startswith("src/")
+    }
+    mapped[NAMES_TEST] = TEMPLATE_FILES[NAMES_TEST]
+    main_files = {
+        OTHER: '{% include "stewardship/components/part.html" %}',
+        VIEW: TEMPLATE_FILES[VIEW]
+        + "\n\ndef other(request):\n"
+        + '    return render(request, "stewardship/other.html")\n',
+    }
+    root, map_commit, base = pull_request(
+        tmp_path, main_files, {PART: "changed part"}, mapped
+    )
+    row = {**run(7), "headSha": map_commit}
+    tools = RepoTools([row], maps={"7": TEMPLATE_MAP})
+    strict, refined, found, own, template = qs.decide_shadow(
+        root, tmp_path / "maps", 14, tools, own=True
+    )
+    assert refined[0] is None and own["refined"][0] is None
+    assert f"{PART} has no coverage record" in own["refined"][1]
+    # The map-commit diff holds main's new page and view change: the view's
+    # module-level change runs everything.
+    assert template["decision"][0] is None and template["seconds"] >= 0
+    assert "outside function bodies" in template["decision"][1]
+    chosen_tests, why = own["template"]
+    assert why.startswith(f"map from run 7 ({map_commit[:12]}), own diff from")
+    entry = chosen_tests["templates"]["paths"][PART]
+    assert entry["drift"] == [VIEW, OTHER]
+    assert chosen_tests["tests"] == TESTS[1:]
+    assert chosen_tests["files"] == [NAMES_TEST]
+    assert ("git", "show", f"{map_commit}:{VIEW}") in tools.calls
+    # Without own (an affected dispatch), no template-aware decision.
+    plain = qs.decide_shadow(
+        root, tmp_path / "plain", 14, RepoTools([row], maps={"7": TEMPLATE_MAP})
+    )
+    assert plain[3] is None and plain[4] is None
+
+
+def test_template_rule_error_keeps_the_other_decisions(tmp_path, monkeypatch):
+    """An exception in the template rule becomes a 'template rule error'
+    decision naming only its type; the other decisions stand."""
+
+    def broken(self, path):
+        """Fail the way an unexpected bug would, with a path in the text."""
+        raise RuntimeError("/home/runner/work/secret/path")
+
+    monkeypatch.setattr(qs.TemplateRules, "__call__", broken)
+    change = {FORMS: FORMS_TEXT.replace("return 1", "return 2"), PART: "x"}
+    root, map_commit, _ = pull_request(tmp_path, {}, change, {PART: "part"})
+    row = {**run(7), "headSha": map_commit}
+    tools = RepoTools([row], maps={"7": TEMPLATE_MAP})
+    strict, refined, found, own, template = qs.decide_shadow(
+        root, tmp_path / "maps", 14, tools, own=True
+    )
+    doubt = (None, "template rule error: RuntimeError")
+    assert template["decision"] == own["template"] == doubt
+    assert refined[0] is None and f"{PART} has no coverage record" in refined[1]
+    assert own["refined"][0] is None and own["base"] is not None
+
+
+def test_template_rule_over_budget_keeps_the_other_decisions(tmp_path, monkeypatch):
+    """Template judgements past their cap say so, with the cap and the time
+    spent; the other decisions stand."""
+    monkeypatch.setattr(qs, "TEMPLATE_BUDGET_SECONDS", -1)
+    change = {FORMS: FORMS_TEXT.replace("return 1", "return 2"), PART: "x"}
+    root, map_commit, _ = pull_request(tmp_path, {}, change, {PART: "part"})
+    row = {**run(7), "headSha": map_commit}
+    tools = RepoTools([row], maps={"7": TEMPLATE_MAP})
+    _, refined, _, own, template = qs.decide_shadow(
+        root, tmp_path / "maps", 14, tools, own=True
+    )
+    for decision in (template["decision"], own["template"]):
+        assert decision[0] is None
+        assert decision[1].startswith("template rule over budget: its -1 s cap ")
+        assert " was spent after " in decision[1]
+    assert refined[0] is None and f"{PART} has no coverage record" in refined[1]
+    assert own["refined"][0] is None and own["base"] is not None
+
+
+def test_shadow_report_degrades_an_undescribable_template_decision():
+    """A template-aware selection that cannot be described becomes a
+    'template rule error' in the report; the other decisions stand."""
+    own = {
+        "strict": (None, "own strict"),
+        "refined": (SELECTION, "own why"),
+        "template": ({"bogus": True}, "own template why"),
+        "base": "b" * 40,
+        "seconds": 0.0,
+    }
+    template = {"decision": (SELECTION, "template why"), "seconds": 2.0}
+    report = qs.shadow_report(
+        (None, "strict"), (SELECTION, "why"), 14, 1.0, None, own, template
+    )
+    assert report["decision"] == report["own"]["decision"] == "subset"
+    for described in (report["template"], report["own"]["template"]):
+        assert described["decision"] == "all"
+        assert described["reason"] == "template rule error: KeyError"
+    assert report["template"]["elapsed_seconds"] == 2.0
+
+
+def test_shadow_main_degrades_a_template_reporting_error(tmp_path, monkeypatch):
+    """A failure while logging the template-aware decisions degrades both
+    to 'template rule error' and writes neither selection; the other
+    decisions keep their outputs, lines and artifact."""
+    own = {
+        "strict": (None, "own strict"),
+        "refined": (SELECTION, "own why"),
+        "template": (SELECTION, "own template why"),
+        "base": "b" * 40,
+        "seconds": 0.0,
+    }
+    template = {"decision": (SELECTION, "template why"), "seconds": 0.0}
+    fake_decisions(monkeypatch, (None, "strict"), (SELECTION, "why"), own, template)
+    messages = qs.template_messages
+
+    def broken(report):
+        """Fail on a narrowed template-aware decision, as a bug might."""
+        if report["template"]["decision"] == "subset":
+            raise RuntimeError("/home/runner/work/secret/path")
+        return messages(report)
+
+    monkeypatch.setattr(qs, "template_messages", broken)
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    assert (tmp_path / "output").read_text() == (
+        "database_shadow=subset\ndatabase_shadow_own=subset\n"
+        "database_shadow_template=all\ndatabase_shadow_own_template=all\n"
+    )
+    shadow = tmp_path / "shadow"
+    for name in (qs.SHADOW_SELECTION, qs.SHADOW_OWN_SELECTION):
+        assert json.loads((shadow / name).read_text()) == SELECTION
+    for name in (qs.SHADOW_TEMPLATE_SELECTION, qs.SHADOW_OWN_TEMPLATE_SELECTION):
+        assert not (shadow / name).exists()
+    report = json.loads((shadow / qs.SHADOW_REPORT).read_text())
+    assert report["template"]["reason"] == "template rule error: RuntimeError"
+    summary = (tmp_path / "summary").read_text()
+    for token in (qs.SHADOW_TEMPLATE_LINE, qs.SHADOW_OWN_TEMPLATE_LINE):
+        assert f"{token} all: template rule error: RuntimeError" in summary
+    assert "secret" not in summary
+
+
+def test_shadow_report_describes_the_template_aware_decisions():
+    """Each template-aware decision is sized like the refined ones, with
+    its templates entry, and logged on its own line after the others."""
+    known = [f"{DB}/test_{n % 40}.py::test_{n}" for n in range(400)]
+    selection = {
+        "schema": 1,
+        "tests": known[:5],
+        "known": known,
+        "files": [],
+        "sql_rules": False,
+        "templates": {
+            "paths": {PAGE: {"rule": "known", "tests": 5}},
+            "only": known[1:5],
+        },
+    }
+    own = {
+        "strict": (None, "s"),
+        "refined": (None, "own why"),
+        "template": (selection, "own template why"),
+        "base": "b" * 40,
+        "seconds": 1.0,
+    }
+    template = {"decision": (None, "map template why"), "seconds": 2.4}
+    report = qs.shadow_report((None, "s"), (None, "r"), 29, 3, None, own, template)
+    assert report["template"] == {
+        "decision": "all",
+        "reason": "map template why",
+        "elapsed_seconds": 2.4,
+    }
+    described = report["own"]["template"]
+    assert described["decision"] == "subset" and "strict" not in described
+    each = qs.estimated_seconds(known[0])
+    assert described["templates"] == {
+        "paths": {PAGE: {"rule": "known", "tests": 5}},
+        "only": {"tests": 4, "files": 4, "seconds": 4 * each},
+        "only_files": sorted({node.split("::")[0] for node in known[1:5]}),
+    }
+    assert qs.template_messages(report) == [
+        "CI_DATABASE_SHADOW_TEMPLATE all: map template why; template rules added 2 s",
+        "CI_DATABASE_SHADOW_OWN_TEMPLATE subset: 5 of 400 known tests in 5 of "
+        f"40 files, about {5 * each} of {400 * each:,} estimated seconds, "
+        "about 2 of 11 jobs; refined rules: all; template rules added 2 s",
+    ]
+    assert json.loads(json.dumps(report)) == report
+    # Without template-aware decisions there is nothing to describe or log.
+    report = qs.shadow_report((None, "s"), (None, "r"), 29, 3, None)
+    assert report["template"] is None and qs.template_messages(report) == []
+
+
+def test_shadow_main_keeps_the_template_aware_selections(tmp_path, monkeypatch, capsys):
+    """Narrowed template-aware selections are written beside the others,
+    with their outputs and lines; the time they took is not the selector's."""
+    own = {
+        "strict": (None, "own strict"),
+        "refined": (None, "own why"),
+        "template": (SELECTION, "own template why"),
+        "base": "b" * 40,
+        "seconds": 0.0,
+    }
+    template = {"decision": (SELECTION, "template why"), "seconds": 0.0}
+    fake_decisions(monkeypatch, (None, "strict"), (None, "drift"), own, template)
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    assert (tmp_path / "output").read_text() == (
+        "database_shadow=all\ndatabase_shadow_own=all\n"
+        "database_shadow_template=subset\ndatabase_shadow_own_template=subset\n"
+    )
+    shadow = tmp_path / "shadow"
+    for name in (qs.SHADOW_TEMPLATE_SELECTION, qs.SHADOW_OWN_TEMPLATE_SELECTION):
+        assert json.loads((shadow / name).read_text()) == SELECTION
+    assert not (shadow / qs.SHADOW_SELECTION).exists()
+    lines = capsys.readouterr().out.splitlines()
+    tokens = [line.split(" ", 1)[0] for line in lines if line.startswith("CI_")]
+    assert tokens == [
+        qs.SHADOW_LINE,
+        qs.SHADOW_OWN_LINE,
+        qs.SHADOW_TEMPLATE_LINE,
+        qs.SHADOW_OWN_TEMPLATE_LINE,
+    ]
+    summary = (tmp_path / "summary").read_text()
+    assert "CI_DATABASE_SHADOW_TEMPLATE subset: 1 of 3 known tests" in summary
+
+
+def test_template_aware_decisions_say_when_the_budget_was_spent(tmp_path, monkeypatch):
+    """A spent shadow budget is named on the template-aware lines too."""
+    monkeypatch.setattr(qs, "SHADOW_BUDGET_SECONDS", 0)
+    fake_decisions(monkeypatch, (None, "no map"), (None, "no map"))
+    assert qs.main(shadow_arguments(tmp_path, "--shadow")) == 0
+    summary = (tmp_path / "summary").read_text()
+    for token in (qs.SHADOW_TEMPLATE_LINE, qs.SHADOW_OWN_TEMPLATE_LINE):
+        assert f"{token} all: shadow skipped: its 0 s budget was spent" in summary
+
+
+def test_template_aware_misses_are_attributed(tmp_path, capsys):
+    """A miss of a selection whose template rule judged templates ends in
+    "template"; one whose diff had no template does not. --template-selection
+    and --own-template-selection add their own blocks."""
+    partitions = tmp_path / "partitions"
+    write_failures(partitions, 1, [TESTS[1], TESTS[2]])
+    judged = {**SELECTION, "templates": {"paths": {PAGE: {}}, "only": []}}
+    plain = {**SELECTION, "templates": {"paths": {}, "only": []}}
+    paths = {}
+    for name, document in (("t", judged), ("o", plain), ("s", SELECTION)):
+        paths[name] = tmp_path / f"{name}.json"
+        paths[name].write_text(json.dumps(document))
+    arguments = ["--misses", str(partitions), "--shadow-selection", str(paths["s"])]
+    arguments += ["--template-selection", str(paths["t"])]
+    arguments += ["--own-template-selection", str(paths["o"])]
+    summary = tmp_path / "summary"
+    assert qs.main([*arguments, "--summary", str(summary)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert f"CI_DATABASE_SHADOW_MISS {TESTS[1]}" in out
+    assert f"CI_DATABASE_SHADOW_TEMPLATE_MISS {TESTS[1]} template" in out
+    assert f"CI_DATABASE_SHADOW_OWN_TEMPLATE_MISS {TESTS[1]}" in out
+    assert (
+        "CI_DATABASE_SHADOW_OWN_TEMPLATE misses: 2 of 2 failed database tests "
+        "fall outside the own-diff template-aware selection"
+    ) in out[-1]
+    assert len(summary.read_text().splitlines()) == 3
+
+
+def test_real_tree_template_rule_with_a_synthetic_map():
+    """On the real tree: no template uses {% cache %} and no database test
+    code reads template files as text (else every template change ran the
+    whole group); a known base template selects its render tests; a new
+    report-copy block is found through the registry's f-string; and with
+    the map's edges equal to the checkout's, the drift check adds nothing.
+
+    The synthetic map knows every checkout template, rendered by test 0,
+    with the checkout's own static links as its edges.
+    """
+    probe = qs.TemplateRules(ROOT, {"files": {}}, None, None, None)
+    known = sorted(probe.templates())
+    section = {
+        "version": 1,
+        "known": known,
+        "files": {path: [0] for path in known},
+        "unattributed": [],
+        "edges": qs.template_links(ROOT, known),
+    }
+    assert qs.usable_templates(section, 1)
+    test_map = {"tests": ["t"], "files": {}, "templates": section}
+    rules = template_rules(ROOT, test_map)
+    assert rules.guard() is None
+
+    def variant(files=None, drift=None):
+        """The same scanners and scans, another coverage map or drift."""
+        return qs.TemplateRules(
+            ROOT,
+            {**test_map, "files": files or {}},
+            rules.reach,
+            rules.mentions,
+            rules.sources,
+            drift,
+            rules.cache,
+        )
+
+    numbers, files, entry = rules(ADMIN)
+    assert numbers == {0} and entry["rule"] == "known"
+    registry = "src/parishkit/stewardship/reports/report_blocks/registry.py"
+    block = f"{TEMPLATES}/components/report-copy/brand-new-block.html"
+    numbers, files, why = rules(block)
+    assert numbers is None and why == f"{block} is named by unmapped {registry}"
+    numbers, files, entry = variant(files={registry: [0]})(block)
+    assert numbers == {0} and entry["referrers"] == [registry]
+    numbers, files, entry = variant(drift=lambda path: (ROOT / path).read_text())(ADMIN)
+    assert entry["drift"] == []
+
+
+def test_no_cached_function_renders_a_template():
+    """The render record credits a render to the test that made it, so a
+    rendering function served from a cache (#2844's known limit) would
+    starve later tests; none exists."""
+    renders = {"render", "render_to_string", "get_template", "select_template"}
+    found = []
+    for path in sorted((ROOT / "src/parishkit/stewardship").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            decorators = {qs._decorator_name(item) for item in node.decorator_list}
+            if not decorators & qs.CACHE_DECORATORS:
+                continue
+            found += [
+                f"{path.relative_to(ROOT)}:{node.name}"
+                for call in ast.walk(node)
+                if isinstance(call, ast.Call)
+                and qs._decorator_name(call.func) in renders
+            ]
+    assert found == []

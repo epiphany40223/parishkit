@@ -115,6 +115,10 @@ jobs:
       # diff from the map's commit (#2844 step 2): "subset", "all", or
       # empty when not computed (only pull requests compute it).
       database_shadow_own: ${{ steps.select.outputs.database_shadow_own }}
+      # The template-aware decisions (the refined rules plus the template
+      # rule, #2844 step 2), from each diff: reported, never applied.
+      database_shadow_template: ${{ steps.select.outputs.database_shadow_template }}
+      database_shadow_own_template: ${{ steps.select.outputs.database_shadow_own_template }}
       browser: ${{ steps.paths.outputs.browser }}
       # The JSON list of stewardship-browser-engine's jobs and the engines
       # they test (#2788): Chromium alone for a pull request, every engine
@@ -204,7 +208,9 @@ jobs:
       # CI_DATABASE_SHADOW_OWN, what they would run for the pull request's
       # own diff alone (the test merge commit against its base parent, which
       # the two-commit checkout holds), leaving out what main changed since
-      # the map. To apply the selection to
+      # the map. It reports both again with the template rule added
+      # (CI_DATABASE_SHADOW_TEMPLATE, CI_DATABASE_SHADOW_OWN_TEMPLATE), which
+      # no setting below applies. To apply the selection to
       # pull requests, set SHADOW to false (and pass --refine for the
       # refined rules rather than the strict ones): the shards and the gate
       # already treat a pull request's selection like an affected
@@ -1262,19 +1268,19 @@ jobs:
     # itself, each a copy of one template it migrates once (#2534).
     services:
       valkey-1:
-        image: mirror.gcr.io/valkey/valkey:9.2.1@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70
+        image: mirror.gcr.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
         ports: ["26379:6379"]
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 2s --health-timeout 5s --health-retries 30
       valkey-2:
-        image: mirror.gcr.io/valkey/valkey:9.2.1@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70
+        image: mirror.gcr.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
         ports: ["26380:6379"]
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 2s --health-timeout 5s --health-retries 30
       valkey-3:
-        image: mirror.gcr.io/valkey/valkey:9.2.1@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70
+        image: mirror.gcr.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
         ports: ["26381:6379"]
         options: >-
           --health-cmd "valkey-cli ping"
@@ -1325,21 +1331,22 @@ jobs:
       # Shadow mode (#2844): when a database test failed, say whether the
       # pull request's shadow selections would have run it. A failure outside
       # one is a would-be miss (CI_DATABASE_SHADOW_MISS, or
-      # CI_DATABASE_SHADOW_OWN_MISS for the own-diff selection, in the log)
+      # CI_DATABASE_SHADOW_OWN_MISS for the own-diff selection, and the
+      # _TEMPLATE tokens for the template-aware ones, in the log)
       # to explain before pull requests apply a selection. Never fails the
       # job.
       - name: Download the shadow database selection
-        if: ${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || needs.validate.outputs.database_shadow_own == 'subset') }}
+        if: ${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || needs.validate.outputs.database_shadow_own == 'subset' || needs.validate.outputs.database_shadow_template == 'subset' || needs.validate.outputs.database_shadow_own_template == 'subset') }}
         continue-on-error: true
         uses: actions/download-artifact@v5
         with:
           name: stewardship-database-shadow
           path: ${{ runner.temp }}/database-shadow
       - name: Compare failures with the shadow selection
-        if: ${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || needs.validate.outputs.database_shadow_own == 'subset') }}
+        if: ${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || needs.validate.outputs.database_shadow_own == 'subset' || needs.validate.outputs.database_shadow_template == 'subset' || needs.validate.outputs.database_shadow_own_template == 'subset') }}
         continue-on-error: true
         timeout-minutes: 2
-        run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --own-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-selection.json" --summary "$GITHUB_STEP_SUMMARY"
+        run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --own-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-selection.json" --template-selection "$RUNNER_TEMP/database-shadow/database-shadow-template-selection.json" --own-template-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-template-selection.json" --summary "$GITHUB_STEP_SUMMARY"
       # One artifact holds this job's partition-N directories; the gate
       # merges every job's artifact into one directory before combining.
       # Selected partitions carry no coverage, so they are not kept.

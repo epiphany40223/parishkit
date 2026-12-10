@@ -171,13 +171,21 @@ ALLOWED = {
             "import:os import:parishkit.sync.host.host "
             "import:parishkit.sync.host.syscalls import:posixpath import:sys "
             "os.environ posixpath.abspath sys.argv import:shlex shlex.quote "
-            "posixpath.normpath"
+            "posixpath.normpath import:stat stat.S_ISDIR stat.S_IMODE"
         )
     ),
     # The packages Sync needs: pure logic over the run's calls it is given.
     "packages": set(),
     # Downloads: pure logic over the run and durable store it is given.
     "download": set(),
+    # release.json and cosign: pure logic over the run and durable store
+    # it is given; it reads a stat result's type (cosign's kept-check).
+    "release": set(
+        words(
+            "contextlib.suppress import:contextlib import:stat stat.S_ISDIR "
+            "stat.S_ISLNK stat.S_ISREG"
+        )
+    ),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
@@ -194,7 +202,8 @@ ALLOWED = {
             ".fs_open_dir "
             ".fs_open_read_at .fs_rmdir_at .fs_stat_at .fs_statvfs .fs_unlink_at "
             ".fs_create_at .fs_pread .fs_tmpfile_at "
-            "contextlib.suppress import:contextlib import:stat stat.S_ISREG"
+            "contextlib.suppress import:contextlib import:stat stat.S_ISDIR "
+            "stat.S_ISREG pathlib.PurePosixPath"
         )
     ),
     # The real filesystem adapter: the only module that writes, renames,
@@ -708,6 +717,12 @@ def used_names(source, module=PACKAGE_NAME + "._"):
     return used
 
 
+# The attributes ``durable_write_targets`` reads: durable's two atomic
+# writes, ``write`` and ``write_by`` (not ``WRITES`` above, the names
+# the "writing files" rule forbids).
+ATOMIC_WRITERS = ("write", "write_by")
+
+
 def durable_write_targets(source, exempt=()):
     """Return the target of each call in a source that may be
     ``durable``'s atomic write: the name in ``paths`` it writes, or None.
@@ -715,7 +730,9 @@ def durable_write_targets(source, exempt=()):
     A call may be durable's if it calls ``.write`` with more than one
     argument, or with ``*`` or ``**`` (a file's ``write`` takes one, and
     ``os.write``, the adapter's, is left out), or reaches ``.write``
-    without calling it, which could pass it on. Only ``paths.NAME``, as
+    without calling it, which could pass it on. Any use of ``.write_by``
+    (``Durable.write_by``, whose content another program writes) counts,
+    called with any arguments or not called at all. Only ``paths.NAME``, as
     the first argument or ``path=``, names the target; anything else is
     None, however harmless, so a new call fails closed until it writes a
     name from ``paths``' table (R-DUR-26). ``exempt`` holds the exact
@@ -730,9 +747,10 @@ def durable_write_targets(source, exempt=()):
     }
     targets = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Attribute) or node.attr != "write":
+        if not isinstance(node, ast.Attribute) or node.attr not in ATOMIC_WRITERS:
             continue
-        if isinstance(node.value, ast.Name) and node.value.id == "os":
+        by = node.attr == "write_by"
+        if not by and isinstance(node.value, ast.Name) and node.value.id == "os":
             continue
         call = parents.get(id(node))
         given = None
@@ -742,7 +760,7 @@ def durable_write_targets(source, exempt=()):
             unpacked = any(isinstance(a, ast.Starred) for a in call.args) or any(
                 keyword.arg is None for keyword in call.keywords
             )
-            if len(call.args) + len(call.keywords) < 2 and not unpacked:
+            if len(call.args) + len(call.keywords) < 2 and not unpacked and not by:
                 continue
             keywords = {keyword.arg: keyword.value for keyword in call.keywords}
             given = call.args[0] if call.args else keywords.get("path")

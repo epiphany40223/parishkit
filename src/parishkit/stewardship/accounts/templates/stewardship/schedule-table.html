@@ -7,7 +7,7 @@ opens that schedule's editor (schedule-row.html, id row.anchor) in place; a
 schedule that has already sent shows muted, with no control, and its editor
 stays closed, so its saved values post unchanged. ui-v1.js wires the rows.
 {% endcomment %}<section class="panel" aria-labelledby="schedule-table-title" data-schedule-table>
-<h2 id="schedule-table-title">{% translate "Scheduled emails" %}</h2>
+<div class="panel-header"><h2 id="schedule-table-title">{% translate "Scheduled emails" %}</h2></div><div class="panel-body">
 {% if schedule_rows %}<p>{% translate "Choose a schedule to open its editor below, where you can change it or check Delete. A schedule that has already run can't be changed or deleted." %}</p>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="schedule-table-caption">
 <table class="data-table schedule-table">
@@ -31,4 +31,4 @@ stays closed, so its saved values post unchanged. ui-v1.js wires the rows.
 </table>
 </div>{% else %}<p>{% translate "No schedules are saved yet. Add one below." %}</p>{% endif %}
 <p class="help">{% translate "Every reminder sends after the Initial invitation, and no two Family emails share a date and time." %}</p>
-</section>
+</div></section>

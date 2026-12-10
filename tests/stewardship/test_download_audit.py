@@ -193,6 +193,8 @@ def test_system_logs_show_the_choices_in_words():
         "directory_sort",
         # A report view the open page made by itself (#1620).
         "automatic",
+        # Who made the end-date change a cancellation names (#2919).
+        "author_id",
     }
 
 
