@@ -2275,8 +2275,10 @@ fieldset:is(.editor-mode, .choice-pair) > legend { float: none; width: auto; mar
    only colours and moves nothing (no layout shift). The row never wraps
    and never widens the page: on a narrow screen it scrolls sideways inside
    its own box (min-width: 0 lets it shrink inside a flex or grid parent).
-   The colours are theme tokens, so the row follows the dark scheme. */
-.tabs { min-width: 0; margin-block: 0 1rem; }
+   The colours are theme tokens, so the row follows the dark scheme. The
+   wrapper is .tabs-set: the row also carries the family's .tabs, which
+   the bridge takes back on a classic page. */
+.tabs-set { min-width: 0; margin-block: 0 1rem; }
 .tabs-list { display: flex; gap: .25rem; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border-bottom: var(--button-border-width) solid var(--accent); }
 .tabs-tab { flex: none; display: inline-flex; align-items: center; gap: .4rem; min-height: var(--button-min-height); padding: .5rem 1.1rem; border: var(--button-border-width) solid transparent; border-bottom: 0; border-radius: var(--radius-small) var(--radius-small) 0 0; color: var(--accent); font-weight: 650; text-decoration: none; white-space: nowrap; }
 .tabs-tab[href]:hover { background: var(--accent-soft); color: var(--accent-strong); }

@@ -94,7 +94,7 @@ CONVERTED_GROUPS = {
     ),
     # A4: Home (#2757).
     "home": ("home.html",),
-    # A5: the Reports pages (#2759, #2760).
+    # A5: the Reports pages (#2759, #2760, #2761).
     "reports": (
         "response-dashboard.html",
         "report-empty.html",
@@ -104,6 +104,10 @@ CONVERTED_GROUPS = {
         "financial-report-error.html",
         "directory.html",
         "directory-error.html",
+        "timeline.html",
+        "report-export.html",
+        "report-export-error.html",
+        "report-export-gone.html",
     ),
     # A5m: the Mail pages (#2766, #2770).
     "mail": (

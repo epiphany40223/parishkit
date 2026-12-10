@@ -62,9 +62,6 @@ KNOWN_OVERRIDES = {
         ".export-actions",
         ".export-status",
         ".export-pane",
-        ".data-table :is(th, td)",
-        ".data-table.whole-words :is(th, td)",
-        ".data-table thead th",
         # Part 2: Financial stewardship and the Family directory (#2760).
         ".admin-tip",
         ".field-error-line",
@@ -80,6 +77,12 @@ NARROWER_OVERRIDES = {
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         ".export-pane > form > .export-status": ".export-pane > form > p",
+        # Part 3: the chart's tables keep this sheet's cells, scoped so the
+        # Timeline's shared partials draw as the shared sheet says (#2761).
+        ":where(.chart-table) .data-table :is(th, td)": ".data-table :is(th, td)",
+        ":where(.chart-table) .data-table.whole-words :is(th, td)": (
+            ".data-table.whole-words :is(th, td)"
+        ),
     },
     # The review pages (#2756).
     "stewardship-review.css": {
