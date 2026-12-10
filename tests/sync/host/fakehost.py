@@ -195,11 +195,12 @@ class FakeHost(FakeFilesystem):
             raise table
         return table if table is None else table[: limit + 1]
 
-    def answer(self, what, text, limit=PROMPT_LIMIT):
+    def answer(self, what, text, limit=PROMPT_LIMIT, record=None):
         """Answer a question with the next of ``answers``, its text
         held to a question's form first, as the real host holds it
         (``supervise.question``), and noted. A question with no answer
-        scripted fails the test."""
+        scripted fails the test. Every question is taken at the first
+        try, so ``record`` notes nothing."""
         question(what, text)
         self.asked.append((what, text, limit))
         if not self.answers:

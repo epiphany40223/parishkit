@@ -228,44 +228,64 @@ class HostOs:
 BLOCKED = BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
 
 
-@pytest.mark.parametrize("newline", [None, BLOCKED])
-@pytest.mark.parametrize(
-    ("typed", "answer", "ended"),
-    [
-        ([(START + 3, b"yes\n")], "yes", None),
-        ([(START + 3, b"\xff\n")], BadAnswer, None),
-        # No line was typed: the question's own line is ended, once,
-        # so that the refusal that follows starts a line of its own.
-        ([(START + 3, b"")], None, START + 3),
-        ([(START + 3, b"yes")], None, START + 3),
-        ([], Unanswered, START + 5),
-    ],
-)
-def test_the_question_is_written_once_to_the_answers_own_terminal(
-    monkeypatch, typed, answer, ended, newline
-):
-    # Tier L has no terminal: the reopen is replaced, and host.py's
-    # writes and closes noted. The question goes to the descriptor the
-    # answer is read from, once the terminal is ready (what was typed
-    # before is discarded) and before the wait; never to standard output.
-    keyboard = Keyboard(typed=list(typed))
+def answered(monkeypatch, typed=(), writes=(), newline=None, **settings):
+    """Ask through the real host over a ``Keyboard`` with ``typed``.
+    Tier L has no terminal: the reopen is replaced, and host.py's
+    writes and closes noted. The question's tries end as ``writes``
+    give, in order (a count or an error), then whole; a newline's write
+    raises ``newline``, if set. How it ended (the answer, or the
+    refusal's type), the keyboard and the lines recorded."""
+    signals = list(settings.pop("signals_at", ()))  # a parameter's own list
+    keyboard = Keyboard(typed=list(typed), signals_at=signals, **settings)
     supervisor = Supervisor(keyboard, None)
     supervisor.prepare()
+    tries = list(writes)
 
     def write(fd, data):
-        """Note a write; a newline's may fail, which changes nothing."""
+        """Note a write, which ends as scripted."""
         keyboard.events.append(("write", fd, data, keyboard.clock))
-        if data == b"\n" and newline:
-            raise newline
-        return len(data)
+        outcome = newline if data == b"\n" else (tries.pop(0) if tries else None)
+        if isinstance(outcome, OSError):
+            raise outcome
+        return len(data) if outcome is None else outcome
 
     close = lambda fd: keyboard.events.append(("close", fd))  # noqa: E731
     monkeypatch.setattr(real, "terminal_input", lambda what: 7)
     monkeypatch.setattr(real, "os", HostOs(write=write, close=close))
+    recorded = []
     try:
-        got = Host(supervisor).answer("the confirmation", "go on? ", 5)
-    except (BadAnswer, Unanswered) as refusal:
-        got = type(refusal)
+        got = Host(supervisor).answer("the confirmation", "go on? ", 5, recorded.append)
+    except (BadAnswer, Unanswered, Interrupted, NoTerminal) as refusal:
+        got = NoTerminal if isinstance(refusal, NoTerminal) else type(refusal)
+    return got, keyboard, recorded
+
+
+@pytest.mark.parametrize("newline", [None, BLOCKED])
+@pytest.mark.parametrize(
+    ("typed", "settings", "answer", "ended"),
+    [
+        ([(START + 3, b"yes\n")], {}, "yes", None),
+        ([(START + 3, b"\xff\n")], {}, BadAnswer, None),
+        # A line read whole and then ended late or by a signal: the
+        # terminal echoed its end, so no newline follows it.
+        ([(START + 4, b"yes\n")], {"read_takes": 2.0}, Unanswered, None),
+        ([(START + 3, b"yes\n")], {"signals_at": [(START + 3, 15)]}, Interrupted, None),
+        # No line was typed: the question's own line is ended, once,
+        # so that the refusal that follows starts a line of its own;
+        # after an interrupt too (N-7).
+        ([(START + 3, b"")], {}, None, START + 3),
+        ([(START + 3, b"yes")], {}, None, START + 3),
+        ([], {}, Unanswered, START + 5),
+        ([], {"signals_at": [(START + 2, 15)]}, Interrupted, START + 2),
+    ],
+)
+def test_the_question_is_written_once_to_the_answers_own_terminal(
+    monkeypatch, typed, settings, answer, ended, newline
+):
+    # The question goes to the descriptor the answer is read from, once
+    # the terminal is ready (what was typed before is discarded) and
+    # before the wait; never to standard output.
+    got, keyboard, recorded = answered(monkeypatch, typed, newline=newline, **settings)
     assert got == answer
     assert keyboard.events[1:3] == [
         ("ready", "the confirmation", 7),
@@ -277,7 +297,44 @@ def test_the_question_is_written_once_to_the_answers_own_terminal(
         *last,
         ("close", 7),
     ]
-    assert len(keyboard.kinds("write")) == 1 + len(last)
+    assert len(keyboard.kinds("write")) == 1 + len(last) and recorded == []
+
+
+@pytest.mark.parametrize(
+    ("writes", "answer", "count", "ended"),
+    [
+        ([BLOCKED, BLOCKED], "yes", 3, None),
+        # Taken only at the limit: refused, never written, so no line
+        # is ended (the 21st write would have taken it).
+        ([BLOCKED] * 20, NoTerminal, 20, None),
+        # A part taken on a retry is shown, and its line ended (N-2).
+        ([BLOCKED, 3], NoTerminal, 2, START + 0.25),
+        ([0], NoTerminal, 1, None),
+    ],
+)
+def test_a_question_tried_again_is_shown_once_and_its_tries_noted_once(
+    monkeypatch, writes, answer, count, ended
+):
+    typed = [(START + 3, b"yes\n")]
+    got, keyboard, recorded = answered(monkeypatch, typed, writes)
+    assert got == answer
+    questions = [event for event in keyboard.kinds("write") if event[2] != b"\n"]
+    assert len(questions) == count
+    newlines = [event[3] for event in keyboard.kinds("write") if event[2] == b"\n"]
+    assert newlines == ([ended] if ended else [])
+    tries = f"The question for the confirmation was tried {count} times."
+    assert recorded == ([] if count == 1 else [tries])
+    assert keyboard.events[-1] == ("close", 7)
+
+
+def test_a_signal_in_the_wait_to_show_the_question_ends_no_line(monkeypatch):
+    signal_at = [(START + 0.6, signal.SIGTERM)]
+    got, keyboard, recorded = answered(
+        monkeypatch, (), [BLOCKED] * 20, signals_at=signal_at
+    )
+    assert got == Interrupted and keyboard.events[-1] == ("close", 7)
+    assert [event[2] for event in keyboard.kinds("write")] == [b"go on? "] * 3
+    assert recorded == ["The question for the confirmation was tried 3 times."]
 
 
 def test_a_question_never_shown_leaves_no_line_to_end(monkeypatch):
@@ -293,11 +350,6 @@ def test_a_question_never_shown_leaves_no_line_to_end(monkeypatch):
     assert written == []
 
 
-STOPPED = (
-    "it could not be asked: the terminal takes no output now (stopped with "
-    "Ctrl-S, which Ctrl-Q undoes, or full), and the question is written once "
-    "and never waited for"
-)
 SHORT = (
     "it could not be asked: the terminal took only {} of the question's 7 "
     "bytes (its output is stopped or full), and the rest is never waited for"
@@ -307,7 +359,8 @@ SHORT = (
 @pytest.mark.parametrize(
     ("outcome", "said"),
     [
-        (BLOCKED, STOPPED),
+        # Nothing taken: tried again (``Supervisor.read_answer``).
+        (BLOCKED, False),
         (
             OSError(errno.EIO, "Input/output error"),
             "it could not be asked: the question could not be written to the "
@@ -320,10 +373,10 @@ SHORT = (
         ),
         (3, SHORT.format(3)),
         (0, SHORT.format(0)),
-        (7, None),
+        (7, True),
     ],
 )
-def test_a_question_not_written_whole_refuses_and_is_never_written_again(
+def test_one_show_is_one_write_taken_not_taken_cut_short_or_refused(
     monkeypatch, outcome, said
 ):
     writes = []
@@ -336,12 +389,14 @@ def test_a_question_not_written_whole_refuses_and_is_never_written_again(
         return outcome
 
     monkeypatch.setattr(real, "os", HostOs(write=write))
-    if said is None:
-        real.show("it", 7, b"go on? ")
+    if isinstance(said, bool):
+        assert real.show("it", 7, b"go on? ") is said
     else:
         with pytest.raises(NoTerminal) as refused:
             real.show("it", 7, b"go on? ")
         assert str(refused.value) == said
+        # Only a part shown is cut short: its line is then ended.
+        assert isinstance(refused.value, real.CutShort) == (outcome == 3)
     assert writes == [(7, b"go on? ")]
 
 

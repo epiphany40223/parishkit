@@ -63,11 +63,12 @@ The decisions:
   is, so a signal ends it at once and its limit is kept (what, the
   limit and the time spent are said). What was typed before the
   question is discarded first; the question itself is the host's to
-  write there, once and never waiting (``question`` holds it to one
-  short line). The whole line is read, then judged:
+  write there, never waiting, and tried again within the limit while
+  the terminal takes none of it (``question`` holds it to one short
+  line). The whole line is read, then judged:
   one of more than ``ANSWER_LIMIT`` bytes, or not UTF-8, is refused
   (``BadAnswer``) with what else was typed discarded, and nothing of
-  it is ever said.
+  it is ever said. An interrupt discards what was typed too.
 """
 
 import contextlib
@@ -106,6 +107,9 @@ LINE_LIMIT = 4096
 # The most bytes of a question: far under what a terminal takes in one
 # write (4,096), so one write shows it whole or the terminal is full.
 QUESTION_LIMIT = 1024
+# How often a question the terminal took none of is tried again, in
+# seconds (#2225): soon enough after Ctrl-Q to look at once.
+SHOW_POLL = 0.25
 
 
 class Refused(Exception):
@@ -627,7 +631,7 @@ class Supervisor:
         if self._acts_on_interrupts():
             raise Interrupted(self.interrupts.first)
 
-    def read_answer(self, what, fd, prompt, limit=PROMPT_LIMIT):
+    def read_answer(self, what, fd, prompt, limit=PROMPT_LIMIT, typed=None):
         """Ask at the terminal open at ``fd`` and wait, at most ``limit``
         seconds, for one line; return it as text, without its newline,
         or None if the input ended instead (Ctrl-D, a line cut short by
@@ -648,13 +652,20 @@ class Supervisor:
         The line is read whole, then judged: more than ``ANSWER_LIMIT``
         bytes, or bytes that are not UTF-8, raise ``BadAnswer``; the
         message says nothing of the answer. Whatever else was typed is
-        discarded after every answer, good or bad (``_discard``), so
-        nothing pasted with one is left for the shell to run.
+        discarded after every answer, good or bad, and an interrupt
+        (``_discard``), so nothing pasted with one is left for the shell
+        to run. ``typed()``, if given, is called once a line was read
+        whole: the terminal echoed its end.
 
-        ``prompt()`` comes before the limit starts, so it must never
-        wait: the host's is one write to ``fd`` itself, which is open
-        non-blocking (``host.show``), and its refusal (``NoTerminal``:
-        a terminal that takes no output) ends the question unasked.
+        ``prompt()`` must never wait: the host's is one write to ``fd``
+        itself, which is open non-blocking (``host.show``). It says
+        whether the question was taken; one that was not (``EAGAIN``:
+        output stopped with Ctrl-S, or full) is tried again every
+        ``SHOW_POLL`` seconds through ``pause``, which a signal ends,
+        with what was typed meanwhile discarded before each try. The
+        limit starts once the terminal is ready and covers that wait
+        too, so a caller's locks are held no longer; a question not
+        taken by then refuses (``NoTerminal``, naming the limit).
         """
         if not self._prepared:
             raise RuntimeError("prepare() must come before a wait")
@@ -663,20 +674,34 @@ class Supervisor:
         if self._acts_on_interrupts():
             raise Interrupted(self.interrupts.first)
         self.syscalls.ready_input(what, fd)
-        prompt()
         start = self.syscalls.now()
+        while not prompt():
+            try:
+                self.pause(min(self.syscalls.now() + SHOW_POLL, start + limit))
+            except Interrupted:
+                self._discard(what, fd)
+                raise
+            self._discard(what, fd)
+            # Before the next try, never after: a question shown at the
+            # limit would leave no time to answer it.
+            if self.syscalls.now() - start >= limit:
+                raise NoTerminal(
+                    f"{what} could not be asked: the terminal took no output "
+                    f"within its limit ({_seconds(limit)}; stopped with Ctrl-S, "
+                    "which Ctrl-Q undoes, or full)"
+                )
         line = None
         while line is None:
-            if self._acts_on_interrupts():
-                raise Interrupted(self.interrupts.first)
+            self._stop_asking(what, fd)
             elapsed = self.syscalls.now() - start
             if elapsed >= limit:
                 self._discard(what, fd)
                 raise Unanswered(what, limit, elapsed)
             if self.syscalls.await_input(fd, start + limit):
                 line = self.syscalls.read_line(fd)
-        if self._acts_on_interrupts():
-            raise Interrupted(self.interrupts.first)
+        if line.endswith(b"\n") and typed is not None:
+            typed()
+        self._stop_asking(what, fd)
         elapsed = self.syscalls.now() - start
         if elapsed > limit:
             self._discard(what, fd)
@@ -697,6 +722,15 @@ class Supervisor:
         if answer is None:
             raise BadAnswer(f"The answer to {what} was {wrong}.")
         return answer
+
+    def _stop_asking(self, what, fd):
+        """Raise ``Interrupted`` if a signal now stops the run, once
+        what was typed at the terminal is discarded: HUP and TERM, unlike
+        Ctrl-C's INT, flush nothing, and pasted lines left queued would
+        reach the shell the tool returns to (7.1e1's review, N-5)."""
+        if self._acts_on_interrupts():
+            self._discard(what, fd)
+            raise Interrupted(self.interrupts.first)
 
     def _discard(self, what, fd):
         """Discard what was typed at the terminal and not read: after

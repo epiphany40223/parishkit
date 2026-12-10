@@ -26,7 +26,7 @@ import secrets
 import stat
 import time
 
-from . import oneoff, paths, supervise
+from . import oneoff, paths
 from .durable import (
     HARD_LINKED,
     NOT_ITS_OWN,
@@ -475,7 +475,7 @@ class Host(Disk):
         always has, so a caller cannot tell."""
         return _table(SWAPS, limit)
 
-    def answer(self, what, text, limit=PROMPT_LIMIT):
+    def answer(self, what, text, limit=PROMPT_LIMIT, record=None):
         """Ask at the tool's terminal, standard input's (B-14), and wait
         at most ``limit`` seconds for one line: the line as text, or
         None at the end of input (``Supervisor.read_answer``, which says
@@ -489,29 +489,43 @@ class Host(Disk):
         anything is shown, and one whose terminal does not take the
         question. A run already interrupted ends as that
         (``Interrupted``), before its terminal is looked at. A question
-        shown that ends with no line typed has its line ended, so that
-        what is said next starts its own."""
+        shown, whole or in part, that ends with no line read whole has
+        its line ended, so that what is said next starts its own; one
+        tried more than once is logged by ``record``, if given, once,
+        with how many tries it took."""
         data = question(what, text)
         self.supervisor.check()
         fd = terminal_input(what)
-        shown = []  # not empty while the terminal is on the question's line
+        on_line = False  # True while the terminal is on the question's line
+        tries = 0
+
+        def prompt():
+            """One try at the question's write: whether it was taken."""
+            nonlocal on_line, tries
+            tries += 1
+            try:
+                on_line = show(what, fd, data)
+            except CutShort:
+                on_line = True
+                raise
+            return on_line
+
+        def typed():
+            """A whole line was read, and the terminal echoed its end."""
+            nonlocal on_line
+            on_line = False
+
         try:
-            answer = self.supervisor.read_answer(
-                what, fd, lambda: shown.append(show(what, fd, data)), limit
-            )
-            if answer is not None:
-                shown.clear()  # a line was typed, and its end echoed
-            return answer
-        except supervise.BadAnswer:
-            shown.clear()
-            raise
+            return self.supervisor.read_answer(what, fd, prompt, limit, typed)
         finally:
             # One newline, as well as it can: never waited for or tried
             # again, and its failure changes nothing of the outcome.
             with contextlib.suppress(OSError):
-                if shown:
+                if on_line:
                     os.write(fd, b"\n")
             os.close(fd)
+            if tries > 1 and record is not None:
+                record(f"The question for {what} was tried {tries} times.")
 
     def durable(self, stop=None):
         """``durable`` over this host, with its tokens and clock, and
@@ -538,34 +552,37 @@ def _table(path, limit):
         os.close(fd)
 
 
+class CutShort(NoTerminal):
+    """A question the terminal took only a part of: shown cut short, so
+    its line is ended before what is said next (7.1e1's review, N-2)."""
+
+
 def show(what, fd, data):
     """Write a question's bytes ``data`` to the terminal open,
-    non-blocking, at ``fd``: one write, never waited for and never
-    tried again, so nothing is shown twice and a terminal that takes no
-    output (stopped with Ctrl-S, or full because nothing reads it)
-    cannot hold the run, as a write to standard output could, deaf to
-    signals. Anything but the whole question written refuses
-    (``NoTerminal``), saying which: nothing taken, a part taken (which
-    the terminal then shows), or the system's reason."""
+    non-blocking, at ``fd``: one write, never waited for, so a terminal
+    that takes no output (stopped with Ctrl-S, or full because nothing
+    reads it) cannot hold the run, as a write to standard output could,
+    deaf to signals. True once written whole; False if nothing was
+    taken (``EAGAIN``), which ``Supervisor.read_answer`` tries again,
+    within its limit, and which showed nothing. A part taken
+    (``CutShort``, which the terminal then shows) or the system's
+    reason refuses (``NoTerminal``), saying which."""
     try:
         written = os.write(fd, data)
     except BlockingIOError:
-        raise NoTerminal(
-            f"{what} could not be asked: the terminal takes no output now "
-            "(stopped with Ctrl-S, which Ctrl-Q undoes, or full), and the "
-            "question is written once and never waited for"
-        ) from None
+        return False
     except OSError as error:
         raise NoTerminal(
             f"{what} could not be asked: the question could not be written "
             f"to the terminal ({reason(error)})"
         ) from None
     if written != len(data):
-        raise NoTerminal(
+        raise (CutShort if written else NoTerminal)(
             f"{what} could not be asked: the terminal took only {written} of "
             f"the question's {len(data)} bytes (its output is stopped or "
             "full), and the rest is never waited for"
         )
+    return True
 
 
 def terminal_input(what):
