@@ -58,10 +58,21 @@ decides by a page's base template:
   [stepper button row](../ui-conventions/spec.md#stepper-button-row)
   rules. The current step is a soft fill with a full outline, never a
   side stripe.
+- **The schedule pages keep Stewardship's date and time entry.** On the
+  converted base, Dates and mail schedules, New and Edit scheduled email,
+  the date-change review and the Campaign calendar
+  ([#2772](https://github.com/epiphany40223/parishkit/issues/2772)) still
+  take send times in typed
+  [time boxes](../ui-conventions/spec.md#time-entry) and dates in native
+  date inputs (the UI-R-018 [exception](#exceptions)), and keep every
+  reserved line: the time's reading, the repeat summary, the gate hints
+  and the test status.
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
   cards, the binary choice, the export row, the About panel, the review
-  worklist) keeps its classic classes. On a converted page
+  worklist, the table selection bar, sort headings, the time entry's
+  reading line, the repeat rule and the schedule preview) keeps its
+  classic classes. On a converted page
   `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
   the family look from family tokens; a classic page never loads that
   sheet. The toggletip is the exception: both draw the shared toggletip's
