@@ -1,4 +1,4 @@
-{% load i18n stewardship %}{% comment %}
+{% load i18n static stewardship %}{% comment %}
   Stop this send (#531), just below the Family send panel and outside the
   polled region, so a poll never discards an open preview. The #send-stop
   in-place region is always drawn, so a step's answer always has a region
@@ -41,7 +41,7 @@
   mirrored offer.
 {% endcomment %}<div id="send-stop" data-in-place-region data-live-hover-hold="mail-queue">{% if not stop %}<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>
 {% else %}<section class="panel" aria-labelledby="send-stop-heading">
-<h2 id="send-stop-heading" tabindex="-1" data-in-place-focus>{% if stop.flow == "rest" %}{% if stop.rest_sent %}{% translate "Send to the rest recorded" %}{% else %}{% translate "Send to the rest" %}{% endif %}{% else %}{% translate "Stop this send" %}{% endif %}</h2>
+<div class="panel-header"><h2 id="send-stop-heading" tabindex="-1" data-in-place-focus>{% if stop.flow == "rest" %}{% if stop.rest_sent %}{% translate "Send to the rest recorded" %}{% else %}{% translate "Send to the rest" %}{% endif %}{% else %}{% translate "Stop this send" %}{% endif %}</h2></div><div class="panel-body">
 {% if stop.flow == "rest" %}{% include 'stewardship/mail-queue-rest.html' %}
 {% elif stop.preview %}{% with preview=stop.preview impact=stop.preview.impact %}<div data-stop-preview data-live-hold-open>
 <p>{% if preview.kind == 'initial' %}{% translate "Invitation email" %}{% else %}{% translate "Reminder email" %}{% endif %}, {% translate "scheduled for" %} <time datetime="{{ preview.due_at|instant }}" data-local-instant>{{ preview.due_at|instant }}</time>{% if preview.mode == 'testing' %} ({% translate "Testing" %}){% endif %}.</p>
@@ -52,15 +52,15 @@
 {% if impact.unknown %}<li data-stop-count="unknown">{% url 'admin:deliveries' as outgoing_url %}{% blocktranslate count count=impact.unknown trimmed %}Not sure it arrived: {{ count }} email. It stays for you to resolve on <a href="{{ outgoing_url }}?state=delivery_unknown">Sent mail</a>.{% plural %}Not sure it arrived: {{ count }} emails. They stay for you to resolve on <a href="{{ outgoing_url }}?state=delivery_unknown">Sent mail</a>.{% endblocktranslate %}</li>{% endif %}
 {% if impact.busy %}<li data-stop-count="busy">{% blocktranslate count count=impact.busy trimmed %}Being prepared: {{ count }} email. The worker stops it when it next checks.{% plural %}Being prepared: {{ count }} emails. The worker stops them when it next checks.{% endblocktranslate %}</li>{% endif %}
 </ul>
-<p class="notice">{{ stop.caution }}</p>
+<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{{ stop.caution }}</p></div>
 <div class="actions"><form method="post" action="{% url 'admin:mail_queue' %}#send-stop" data-in-place="stop-confirm" data-in-place-only="mail-queue" data-in-place-message="{% translate 'Send stopped.' %}">{% csrf_token %}<input type="hidden" name="action" value="stop_confirm"><input type="hidden" name="token" value="{{ preview.token }}">{% button type="submit" data-submit-waits %}{% translate "Stop this send" %}{% endbutton %}</form>
 <form method="post" action="{% url 'admin:mail_queue' %}#send-stop" data-in-place="stop-cancel" data-in-place-only data-in-place-message="{% translate 'Send not stopped.' %}">{% csrf_token %}<input type="hidden" name="action" value="stop_cancel">{% button type="submit" variant="secondary" %}{% translate "Cancel" %}{% endbutton %}</form></div>
 </div>{% endwith %}
 {% else %}{% if stop.stopped %}<p data-stop-done>{% blocktranslate count count=stop.stopped.impact.skipped trimmed %}Send stopped. {{ count }} email was cancelled; nothing else from this send goes out after the emails already being handed to the mail service.{% plural %}Send stopped. {{ count }} emails were cancelled; nothing else from this send goes out after the emails already being handed to the mail service.{% endblocktranslate %}</p>
 {% elif stop.refused == "signed_out" %}{% translate "Nothing was stopped." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="stop-refused" outcome=signed_out_outcome %}
-{% elif stop.refused == "busy" %}<p class="notice" data-stop-refused="changed">{% if stop.refusal_text %}{{ stop.refusal_text }}{% else %}{% translate "This changed since you looked; review it again." %}{% endif %} {% translate "Nothing was stopped." %}</p>
-{% elif stop.refused == "denied" %}<p class="notice notice-error" data-stop-refused="denied">{% translate "This preview belongs to another Administrator, so nothing was stopped. Review the send again." %}</p>
-{% elif stop.refused == "invalid" %}<p class="notice notice-error" data-stop-refused="invalid">{% if stop.refusal_text %}{{ stop.refusal_text }}{% else %}{% translate "That request could not be read. Nothing was stopped; review it again." %}{% endif %}</p>
+{% elif stop.refused == "busy" %}<div class="notice notice-warning" data-stop-refused="changed"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% if stop.refusal_text %}{{ stop.refusal_text }}{% else %}{% translate "This changed since you looked; review it again." %}{% endif %} {% translate "Nothing was stopped." %}</p></div>
+{% elif stop.refused == "denied" %}<div class="notice notice-danger" data-stop-refused="denied"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><p class="notice-body">{% translate "This preview belongs to another Administrator, so nothing was stopped. Review the send again." %}</p></div>
+{% elif stop.refused == "invalid" %}<div class="notice notice-danger" data-stop-refused="invalid"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><p class="notice-body">{% if stop.refusal_text %}{{ stop.refusal_text }}{% else %}{% translate "That request could not be read. Nothing was stopped; review it again." %}{% endif %}</p></div>
 {% endif %}
 <div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>{% endif %}
-</section>{% endif %}</div>
+</div></section>{% endif %}</div>

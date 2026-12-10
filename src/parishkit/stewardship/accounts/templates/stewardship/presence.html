@@ -1,7 +1,9 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Families on the form now" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
+{% block heading %}{% translate "Families on the form now" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Families on the form now" %}</h1>
+{% comment %}A converted page (#2766, A5m of #2420): the family look on admin-page.html, its layout in stewardship-mail.css.{% endcomment %}
 {% aboutpage "presence" %}<p>{% translate "A Family that signed in earlier but closed the form, or left it idle in a background tab, is not counted." %}</p>
 <p>{% translate "The list updates itself every 30 seconds while this page is open. Presence does not extend a login, and neither does watching this page. Closed, expired, or ineligible sessions are excluded. Multiple sessions may belong to one Family." %}</p>
 <p>{% translate "Family DUID is the Family's ID number in ParishSoft, shown in its own column so you can sort or copy it." %}</p>{% endaboutpage %}

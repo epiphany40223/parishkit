@@ -1,7 +1,8 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Held emails" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
+{% block heading %}{% translate "Held emails" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Held emails" %}</h1>
 {% aboutpage "held-emails" %}<p>{% translate "After a restore, invitations and reminders that may already have gone out are held, so the site does not send them again. A held email is never sent unless you choose Send again. Holds nobody decided on before the site was released stay in force: decide them here." %}</p>
 <dl>
 <dt>{% translate "Assume these were sent" %}</dt><dd>{% translate "Use this when the mail provider's sent log shows the emails went out. They are not sent again." %}</dd>
@@ -16,7 +17,10 @@
   above them, and the blocked-reminders line keeps two lines (it wraps on a
   phone) whether or not it has text, so nothing moves under the pointer (ui-conventions: no layout
   shift). Sends stay listed once decided, so a row never disappears.
-{% endcomment %}<section class="flow" id="held-emails" data-in-place-region data-keep-height aria-labelledby="held-emails-heading">
+  A converted page (#2770, A5m of #2420): the family look on
+  admin-page.html, its layout in stewardship-mail.css; the shared table
+  and outcome keep their markup (stewardship-parts.css).
+{% endcomment %}<section class="mail-page" id="held-emails" data-in-place-region data-keep-height aria-labelledby="held-emails-heading">
 <h2 id="held-emails-heading" class="visually-hidden">{% translate "Held emails by send" %}</h2>
 {% if not held.groups %}<p data-held-none>{% translate "No held emails. A restore holds emails only while its review is open; none is held for this campaign." %}</p>
 {% else %}<p class="reserve-lines-wrap" data-held-summary>{% if held.reminders_blocked %}<strong>{% blocktranslate count n=held.reminders_blocked trimmed %}{{ n }} Family gets no reminders until its held invitation is decided.{% plural %}{{ n }} Families get no reminders until their held invitations are decided.{% endblocktranslate %}</strong>{% elif not held.undecided %}{% translate "Every held email is decided." %}{% endif %}</p>

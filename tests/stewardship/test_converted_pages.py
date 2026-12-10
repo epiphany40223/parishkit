@@ -100,7 +100,18 @@ CONVERTED_GROUPS = {
         "campaign-comparison-error.html",
     ),
     # A5m: the Mail pages (#2766, #2770).
-    "mail": (),
+    "mail": (
+        "delivery-control.html",
+        "mail-queue.html",
+        "family-email-sends.html",
+        "family-portal-maintenance.html",
+        "presence.html",
+        "deliveries.html",
+        "delivery.html",
+        "delivery-refusals.html",
+        "delivery-refusal.html",
+        "held-emails.html",
+    ),
     # A5c: the Campaign setup pages; part 1, Campaign settings and Create
     # the campaign (#2776).
     "campaign": (
@@ -127,7 +138,13 @@ CONVERTED_PARTS_GROUPS = {
         "campaign-comparison-bands.html",
     },
     # A5m.
-    "mail": set(),
+    "mail": {
+        "family-send-progress.html",
+        "mail-queue-stop.html",
+        "mail-queue-rest.html",
+        "mail-queue-status.html",
+        "delivery-answer.html",
+    },
     # A5c.
     "campaign": set(),
 }
