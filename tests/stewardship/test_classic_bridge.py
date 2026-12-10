@@ -20,11 +20,17 @@ import pytest
 from django.template import engines
 
 import parishkit.ui
+from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.web import buttons
 from parishkit.stewardship.web import design_tokens as tokens
 
 from .test_button_guard import TEMPLATES
-from .test_converted_pages import CONVERTED, NEW_BASES
+from .test_converted_pages import (
+    CONVERTED,
+    CONVERTED_PARTS,
+    CONVERTED_SHEETS,
+    NEW_BASES,
+)
 from .test_design_tokens import MARKS_ON, TEXT_ON, contrast
 from .test_stewardship_accent import (
     ACCENT,
@@ -357,11 +363,23 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
 SHELL = read(Path(parishkit.ui.__file__).parent / "static/parishkit/shell.css")
 # A Django template tag or variable inside an attribute's value.
 TEMPLATE_TAG = re.compile(r"{%.*?%}|{{.*?}}", re.S)
-# The templates that are not classic: the Admin shell, the Admin bases, the
-# new bases and the pages on them. A converted page (such as #2633's Family
+# The templates that are not classic: the Admin shell and its page-wide
+# notices (#2663: the status counts and the banners, outside a classic body,
+# drawn in the family's and Stewardship's classes), the Admin bases, the new
+# bases and the pages on them. A converted page (such as #2633's Family
 # refusals) uses the family layer's own classes, some of which shell.css also
 # names (.icon).
-NOT_CLASSIC = {"admin-base.html", "admin-shell.html"} | NEW_BASES | set(CONVERTED)
+NOT_CLASSIC = (
+    {
+        "admin-base.html",
+        "admin-shell.html",
+        "admin-notices.html",
+        "admin-status.html",
+        "admin-banners.html",
+    }
+    | NEW_BASES
+    | set(CONVERTED)
+)
 
 
 ADMIN_SHEET = read(STATIC / "stewardship-admin.css")
@@ -376,12 +394,15 @@ def test_the_shared_shell_names_no_classic_class():
     are not classic: they share the family layer's classes with the shell."""
     shell = class_names(SHELL) | class_names(ADMIN_SHEET) - SHARED_CLASSES - BUTTONS
     assert {"shell", "sidebar", "topbar", "sidebar-brand", "pk-skip-link"} <= shell
-    assert {"find", "nav-todo", "page-foot"} <= shell
+    assert {"find", "nav-todo", "page-foot", "page-notices", "notice-slim"} <= shell
     assert shell & class_names(CLASSIC) == set()
     carried = {
         (str(path.relative_to(TEMPLATES)), name)
         for path in TEMPLATES.rglob("*.html")
-        if str(path.relative_to(TEMPLATES)) not in NOT_CLASSIC
+        # A converted page (#2756) stands on the family's base, not round a
+        # classic body, so it may carry the family's classes, as may the
+        # partials only converted pages draw (#2759, #2766).
+        if str(path.relative_to(TEMPLATES)) not in NOT_CLASSIC | CONVERTED_PARTS
         for value in re.findall(r'class="([^"]*)"', path.read_text(encoding="utf-8"))
         for name in template_classes(value)
         if name in shell
@@ -407,9 +428,13 @@ def test_a_class_next_to_a_template_tag_is_read():
 
 def test_the_bridge_names_no_shared_shell_class_but_in_its_guard():
     """The bridge restyles no part of the shared shell: it names the shell's
-    parts only to keep ui-v1.css off them."""
+    parts, and Stewardship's page-wide notices (#2663), only to keep
+    ui-v1.css off them."""
     assert class_names(without_guard(BRIDGE)) & class_names(SHELL) == set()
-    assert class_names(guard_text(BRIDGE)) - {"classic-body"} <= class_names(SHELL)
+    assert class_names(guard_text(BRIDGE)) - {"classic-body", "page-notices"} <= (
+        class_names(SHELL)
+    )
+    assert "page-notices" in class_names(ADMIN_SHEET)
 
 
 def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
@@ -568,11 +593,47 @@ def classic_page(chrome):
 
 
 NOW = datetime(2054, 10, 1, tzinfo=UTC)
+# Every page-wide notice on (#2663): the counts, the delivery warning and
+# each standing banner, so the guard is checked over all of their markup.
+NOTICES = {
+    "admin": True,
+    "testing": True,
+    "testing_recipient": "testing@example.org",
+    "debug_in_production": True,
+    "restored": True,
+    "paused": True,
+    "delivery_pause": {
+        "inventory": {"held": 3, "submitting": 0, "unknown": 1},
+        "reason": "Checking a template",
+        "since": NOW,
+        "actor": Actor("Example, Pat", "pat@example.org"),
+        "url": "/admin/mail/delivery/",
+    },
+    "family_closed": True,
+    "family_portal_url": "/admin/mail/family-portal/",
+    "go_live": True,
+    "key_changes": [{"label": "Google Workspace", "url": "/admin/system/google/"}],
+    "critical_count": 2,
+    "critical_events": [
+        {"label": "Mail failed", "count": 2, "ended_at": NOW, "tile": "mail"}
+    ],
+    "critical_shown": "signed",
+    "critical_limit": 500,
+    "critical_since_day": "2054-09-29",
+    "background": {"total": 2, "running": 1},
+    "delivery_unknown": {
+        "count": 1,
+        "other": 2,
+        "mode": "production",
+        "other_mode": "testing",
+    },
+}
 CHROME = dict.fromkeys(("server_now", "idle_deadline", "absolute_deadline"), NOW) | {
+    **NOTICES,
     "home_url": "/admin/",
     "find_family": {"url": "/admin/find-family/"},
     "help_url": "/admin/help/",
-    "account": {"name": "morgan", "role": "Administrator"},
+    "account": {"name": "morgan", "initial": "M", "role": "Administrator"},
     "sections": [
         {
             "key": "one",
@@ -603,6 +664,11 @@ def test_the_guard_covers_every_element_of_the_shell(chrome):
     the shell that way)."""
     html = classic_page(chrome)
     assert html.count('class="classic-body"') == 1
+    if chrome:
+        # Every notice kind is drawn, outside the classic body (#2663).
+        notices = html.split('class="page-notices"')[1].split('class="classic-body"')[0]
+        assert notices.count('class="notice ') == 9
+        assert "data-background-indicator" in notices and "Acknowledge" in notices
     assert unguarded(html, BRIDGE) == []
 
 
@@ -613,6 +679,9 @@ def test_a_shell_element_the_guard_misses_is_named():
     cut = BRIDGE.replace(".topbar, .sidebar, .page-foot", ".topbar, .page-foot")
     missed = unguarded(html, cut)
     assert ("aside", ["sidebar"]) in missed and ("nav", ["nav"]) in missed
+    cut = BRIDGE.replace(".page-foot, .page-notices", ".page-foot")
+    missed = unguarded(html, cut)
+    assert ("div", ["page-notices"]) in missed and ("ul", []) in missed
     stray = html.replace(
         '<div class="shell', '<aside class="stray"></aside><div class="shell'
     )
@@ -650,3 +719,173 @@ def test_ui_v1_still_styles_the_elements_the_guard_keeps_off_the_shell():
         if not re.search(r"[.#\[:]", selector)
     }
     assert plain >= CLASSIC_ELEMENT_RULES
+
+
+# ------------------------- Classic rules that outrank the guard (#2663, item 1)
+
+# The guard's weight is one id and one class (1,1,0). A classic rule
+# outranks it on the shell with an id of its own and enough classes, or with
+# !important, which no unlayered normal rule beats. Each one here could
+# reach the shell and is harmless; a new one fails until it is checked and
+# listed, or kept off the shell.
+OUTRANKING = {
+    # The classic JavaScript gate hides everything but its panel while the
+    # page is still marked js-required; admin-gate-v1.js removes the mark
+    # before the body is parsed.
+    ("ui-v1.css", "html.js-required body > :not(.js-required-panel)"),
+    # A hidden element stays hidden, as the family hides it too.
+    ("ui-v1.css", "[hidden]"),
+    # Reduced motion stops every animation and transition; the shell's
+    # drawer does not slide then either (UI-A-007).
+    ("ui-v1.css", "*"),
+    ("ui-v1.css", "*::before"),
+    ("ui-v1.css", "*::after"),
+    # A field's box directly holding a date, time or number input; no part
+    # of the shell holds one.
+    (
+        "ui-v1.css",
+        ":is(form, fieldset, :where(.field-pair)) > div:has(> input:is("
+        "[type=date], [type=time], [type=datetime-local], [type=month], "
+        "[type=number], [data-time-entry=time])):not(:has(> :is(select, "
+        "textarea))):not([hidden])",
+    ),
+    # The Family form's main, whose own child is its actions bar; the
+    # shell's main holds the page column instead.
+    ("ui-v1.css", "main:has(> #family-actions > .family-nav)"),
+    # Shown again from the bridge's first layer (above).
+    ("setup-v1.css", ".setup-saved-state > [hidden]"),
+    ("setup-v1.css", ".setup-label-switch > [hidden]"),
+    # The Family form's field-error lines (#family-editor, a part of the
+    # Family form's own body): a label, label row or status line after an
+    # error line. No part of the shell sits in #family-editor.
+    (
+        "ui-v1.css",
+        "#family-editor .family-error-line ~ :is(label:not(:has(> input)), .label-row)",
+    ),
+    ("ui-v1.css", '#family-editor .family-error-line ~ p[id$="-status"]'),
+    ("ui-v1.css", '#family-editor .family-error-line ~ p[id$="-unknown-help"]'),
+}
+# Stylesheets drawn in layers by the bridge, or by the shell itself.
+LAYERED = {"classic-bridge.css", "stewardship-accent.css", "stewardship-admin.css"}
+FUNCTIONAL = re.compile(r":[\w-]+\((?:[^()]|\([^()]*\))*\)")
+
+
+def compound(selector):
+    """A selector's subject, the compound it matches, as (tag, classes, ids):
+    states, :is()/:not()/:has() and pseudo-elements left out, so it stands
+    for every element the selector could match."""
+    plain = selector
+    while FUNCTIONAL.search(plain):
+        plain = FUNCTIONAL.sub("", plain)
+    plain = re.sub(r"\[[^\]]*\]|::?[\w-]+", "", plain)
+    last = re.split(r"[\s>+~]+", plain.strip())[-1]
+    tag = re.match(r"[a-zA-Z][\w-]*", last)
+    return (
+        tag[0].lower() if tag else None,
+        set(re.findall(r"\.([\w-]+)", last)),
+        set(re.findall(r"#([\w-]+)", last)),
+    )
+
+
+def shell_parts(html):
+    """Each element of a page outside its classic body, as (tag, classes,
+    id), the head's aside."""
+    ids = []
+
+    class Parts(Tree):
+        """``Tree``, keeping each element's id too."""
+
+        def handle_starttag(self, tag, attrs):
+            ids.append(dict(attrs).get("id"))
+            super().handle_starttag(tag, attrs)
+
+    tree = Parts(html)
+    return [
+        (tag, classes, found)
+        for (tag, classes, above), found in zip(tree.found, ids, strict=True)
+        if tag not in {"head", "meta", "title", "link", "script"}
+        and "classic-body" not in classes | above
+    ]
+
+
+def outweighs_the_guard(selector):
+    """Whether ``selector`` weighs at least the guard's one id and one class
+    (later in the cascade, a classic rule wins a tie). Counted generously:
+    an attribute or a state counts as a class, and :is(), :not() and :has()
+    as all they hold; :where() weighs nothing."""
+    plain = re.sub(r":where\((?:[^()]|\([^()]*\))*\)", "", selector)
+    plain = re.sub(r"\[[^\]]*\]", ".attribute", plain)
+    plain = re.sub(r"::[\w-]+|:(is|not|has)\(", " ", plain)
+    ids = plain.count("#")
+    classes = len(re.findall(r"\.[\w-]|:[\w-]", plain))
+    return ids > 1 or (ids == 1 and classes > 0)
+
+
+def outranking(sheets, parts):
+    """Each (sheet, selector) of ``sheets`` ({name: css}) that outranks the
+    guard and whose subject could match one of ``parts``."""
+    found = set()
+    for name, css in sheets.items():
+        for selectors, body in RULE.findall(css):
+            for selector in top_level(selectors):
+                if not re.search(
+                    r"!\s*important", body, re.I
+                ) and not outweighs_the_guard(selector):
+                    continue
+                tag, classes, own = compound(selector)
+                if any(
+                    tag in (None, part_tag)
+                    and classes <= part_classes
+                    and own <= {part_id}
+                    for part_tag, part_classes, part_id in parts
+                ):
+                    found.add((name, selector))
+    return found
+
+
+def classic_sheets():
+    """Every classic stylesheet, by name, without its comments: neither a
+    layered one nor one only converted pages load (#2756)."""
+    return {
+        path.name: read(path)
+        for path in sorted(STATIC.glob("*.css"))
+        if path.name not in LAYERED | CONVERTED_SHEETS
+    }
+
+
+def test_no_classic_rule_outranks_the_guard_on_the_shell():
+    """No classic !important or id rule reaches a part of the shell (every
+    page-wide notice on) but the harmless ones listed: an unlayered rule
+    that outranks the guard would restyle the shell over its layers."""
+    parts = shell_parts(classic_page(CHROME))
+    assert {"ui-v1.css", "setup-v1.css", "chart-v1.css"} <= set(classic_sheets())
+    assert outranking(classic_sheets(), parts) == OUTRANKING
+
+
+def test_a_rule_that_outranks_the_guard_is_named():
+    """Mutation check: an !important or id rule whose subject is a part of
+    the shell is reported, through :is() and states; one whose subject no
+    part of the shell has is not."""
+    parts = shell_parts(classic_page(CHROME))
+    assert ("aside", {"sidebar"}, "sidebar") in parts
+    assert ("div", {"page-notices"}, None) in parts
+    sheet = (
+        ".sidebar a:hover { color: red !important; }"
+        " #main .nav a { color: red; }"
+        " #sidebar:hover { color: red; }"
+        " :is(.page-notices) p { margin: 0 !important; }"
+        # Below the guard's weight, or a subject no part of the shell has.
+        " #vg-tooltip-element h2 { margin: 0; }"
+        " :where(#main) .nav a { color: red; }"
+        " #table-filters .filter-actions { margin: 0; }"
+        " a[href='#top'] { color: red; }"
+        " .setup-load-done::before { content: none !important; }"
+    )
+    assert outranking({"new.css": sheet}, parts) == {
+        ("new.css", ".sidebar a:hover"),
+        ("new.css", "#main .nav a"),
+        ("new.css", "#sidebar:hover"),
+        ("new.css", ":is(.page-notices) p"),
+    }
+    assert outweighs_the_guard("main:has(> #family-actions > .family-nav)")
+    assert not outweighs_the_guard("#family-flow > h2")

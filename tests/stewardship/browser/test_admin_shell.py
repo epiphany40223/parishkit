@@ -224,10 +224,11 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
     context.close()
 
 
-# Classic pages of different kinds, each now in the shell (#2662): the home
-# page, a form, a dense table, a dashboard, and a confirmation dialog's worth
-# of buttons.
-CLASSIC = ("/home", "/campaign-settings", "/logs", SYSTEM_HEALTH, "/users")
+# Classic pages of different kinds, each now in the shell (#2662): a page
+# of tabs, a form, a dense table, a dashboard, and a confirmation dialog's
+# worth of buttons. None is a page the revamp's groups convert next (#2420),
+# so the samples stay classic as those groups land.
+CLASSIC = ("/ministries", "/share-settings", "/logs", SYSTEM_HEALTH, "/users")
 
 # The layout of each element of the classic body, its box measured from the
 # body's own corner. Colours, shadows and the corner radius change by design,
@@ -310,7 +311,9 @@ def test_the_bridge_keeps_a_classic_pages_layout(page, component_origin, path, w
     open_classic(page, component_origin, path, width)
     page.evaluate(PIN)
     after = page.evaluate(BODY_LAYOUT)
-    assert len(after) > 40 and page.locator("main .classic-body .btn").count() > 0
+    # Every sample is sizeable and holds a button; the Testing banner stands
+    # among the page-wide notices outside the classic body (#2663).
+    assert len(after) > 30 and page.locator("main .classic-body .btn").count() > 0
     assert style(page.locator("html"), "backgroundColor") == FAMILY_SURFACE["light"]
     page.evaluate(UNBRIDGE)
     before = page.evaluate(BODY_LAYOUT)
@@ -332,7 +335,8 @@ SHELL_LOOK = (
     + """.concat(['color', 'backgroundColor', 'fontFamily', 'listStyleType',
       'float', 'clear', 'width', 'height', 'opacity', 'visibility', 'transform']);
   const parts = ['html', 'body', '.pk-skip-link', '.shell', 'main', '.page',
-    '.page-foot', '.page-foot *', '.topbar', '.topbar *', '.sidebar', '.sidebar *'];
+    '.page-foot', '.page-foot *', '.topbar', '.topbar *', '.sidebar', '.sidebar *',
+    '.page-notices', '.page-notices *'];
   return [...document.querySelectorAll(parts.join(', '))].map((el) => {
     const style = getComputedStyle(el);
     const fixed = el.closest('.topbar, .sidebar, .pk-skip-link');

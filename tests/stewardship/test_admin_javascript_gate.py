@@ -8,9 +8,11 @@ extend the ungated ``base.html``. The browser behavior is checked in
 """
 
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from django.template import engines
 from django.template.loader import render_to_string
 from django.test import RequestFactory
 
@@ -18,14 +20,21 @@ from parishkit.stewardship.accounts.admin_editing import error_response
 from parishkit.stewardship.web.error_pages import BrowserErrorMiddleware
 from parishkit.stewardship.web.security import login_denial
 
+from .test_converted_pages import CONVERTED
+
 STEWARDSHIP = Path(__file__).parents[2] / "src/parishkit/stewardship"
 TEMPLATES = STEWARDSHIP / "accounts/templates/stewardship"
 STATIC = STEWARDSHIP / "accounts/static/stewardship"
 
 ADMIN_BASE = "{% extends 'stewardship/admin-base.html' %}"
+# A converted Admin page (#2615, #2756) extends admin-page.html, which gates
+# on the family's own JavaScript panel (UI-R-001). Only the pages
+# test_converted_pages.py lists, whose list only grows, may extend it; every
+# other Admin page still extends admin-base.html.
+CONVERTED_BASE = "{% extends 'stewardship/admin-page.html' %}"
 FAMILY_BASE = "{% extends 'stewardship/base.html' %}"
 # The converted Family and public pages' base (#2633): no gate, no script.
-CONVERTED_BASE = "{% extends 'stewardship/family-base.html' %}"
+CONVERTED_FAMILY_BASE = "{% extends 'stewardship/family-base.html' %}"
 # Pages rendered by both portals pick their base from the server's admin flag.
 SHARED_BASE = (
     "{% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}"
@@ -35,17 +44,17 @@ SHARED_BASE = (
 FAMILY_PAGES = {
     "family.html": FAMILY_BASE,
     # Open form's Family-side refusal (#529), shown in the Family namespace.
-    "family-assist-refused.html": CONVERTED_BASE,
+    "family-assist-refused.html": CONVERTED_FAMILY_BASE,
     # A Family sign-in refusal; denied.html is the Admin one (#2633).
-    "family-denied.html": CONVERTED_BASE,
-    "family-login.html": CONVERTED_BASE,
-    "family-maintenance.html": CONVERTED_BASE,
-    "family-unavailable.html": CONVERTED_BASE,
-    "hosted-file-unavailable.html": CONVERTED_BASE,
+    "family-denied.html": CONVERTED_FAMILY_BASE,
+    "family-login.html": CONVERTED_FAMILY_BASE,
+    "family-maintenance.html": CONVERTED_FAMILY_BASE,
+    "family-unavailable.html": CONVERTED_FAMILY_BASE,
+    "hosted-file-unavailable.html": CONVERTED_FAMILY_BASE,
     # The public information pages (#2354): for anyone, no sign-in.
-    "public-about.html": CONVERTED_BASE,
-    "public-privacy.html": CONVERTED_BASE,
-    "public-terms.html": CONVERTED_BASE,
+    "public-about.html": CONVERTED_FAMILY_BASE,
+    "public-privacy.html": CONVERTED_FAMILY_BASE,
+    "public-terms.html": CONVERTED_FAMILY_BASE,
 }
 # Pages both portals render: error pages and the availability gate.
 SHARED_PAGES = {"availability.html", "error.html"}
@@ -56,6 +65,8 @@ PANEL = (
     "<p>Turn it on in your browser settings, then reload this page.</p>",
 )
 EXTENDS = re.compile(r"\{% extends [^%]*%\}")
+# Elements with no end tag, which the nesting count must not open.
+VOID = {"br", "hr", "img", "input", "link", "meta", "source", "use", "path"}
 
 
 def _extends(path):
@@ -74,13 +85,19 @@ def _pages():
 
 
 def test_every_admin_template_extends_the_gated_base():
-    """A new Admin page cannot skip the gate by extending base.html."""
+    """A new Admin page cannot skip the gate by extending base.html.
+
+    A classic page extends admin-base.html; a converted page extends
+    admin-page.html, and only a page test_converted_pages.py lists may.
+    """
     pages = _pages()
     assert pages.keys() >= FAMILY_PAGES.keys() | SHARED_PAGES
+    assert set(CONVERTED) <= pages.keys()
     wrong = {
         name: tag
         for name, tag in pages.items()
-        if name not in FAMILY_PAGES.keys() | SHARED_PAGES and tag != ADMIN_BASE
+        if name not in FAMILY_PAGES.keys() | SHARED_PAGES
+        and tag != (CONVERTED_BASE if name in CONVERTED else ADMIN_BASE)
     }
     assert not wrong, f"Admin pages must extend admin-base.html: {wrong}"
     # The sign-in, local sign-in and setup pages are gated too, and so is an
@@ -169,6 +186,72 @@ def test_rendered_admin_page_is_gated_and_family_page_is_not():
     assert not re.search(r"<script(?![^>]*\bsrc=)", html)
     assert "style=" not in html
     assert not _gated(render_to_string("stewardship/family-login.html", {}))
+
+
+def _inside(html, wrapper):
+    """The class names of the elements nested in the first element whose
+    class is ``wrapper``."""
+
+    class Nesting(HTMLParser):
+        """Track the depth inside the wrapper while collecting class names."""
+
+        def __init__(self):
+            super().__init__()
+            self.depth, self.found = 0, set()
+
+        def handle_starttag(self, tag, attrs):
+            classes = (dict(attrs).get("class") or "").split()
+            if self.depth:
+                self.found.update(classes)
+                self.depth += tag not in VOID
+            elif wrapper in classes and not self.found:
+                self.depth = 1
+
+        def handle_endtag(self, tag):
+            if self.depth and tag not in VOID:
+                self.depth -= 1
+
+    parser = Nesting()
+    parser.feed(html)
+    return parser.found
+
+
+def test_the_converted_base_is_gated():
+    """admin-page.html draws the family's JavaScript panel and hides the page.
+
+    The family layer (parishkit.css, UI-R-001) hides .js-required and shows
+    .no-js-panel until theme.js, which runs in <head> before the body, marks
+    the root element with the js class. The panel adds no heading, and the
+    whole page, shell included, is inside the hidden wrapper.
+    """
+    page = (
+        f"{CONVERTED_BASE}{{% block heading %}}Test page{{% endblock %}}"
+        "{% block content %}Body{% endblock %}"
+    )
+    html = engines["django"].from_string(page).render({})
+    head, body = html.split("<body", 1)
+    assert '<script src="/static/parishkit/theme.js"></script>' in head
+    assert "theme.js" not in body
+    panel = '<section class="panel no-js-panel">'
+    assert all(part in body for part in (panel, *PANEL))
+    assert body.index(panel) < body.index('<div class="js-required">')
+    assert body.index('<div class="js-required">') < body.index('class="shell')
+    # The shell and the main region are inside the wrapper, not after it.
+    assert {"shell", "main"} <= _inside(html, "js-required")
+    assert html.count("<h1") == 1
+    family = (STEWARDSHIP.parent / "ui/static/parishkit/parishkit.css").read_text(
+        encoding="utf-8"
+    )
+    for rule in (
+        ".js-required { display: none; }",
+        "html.js .no-js-panel { display: none; }",
+        "html.js .js-required { display: revert; }",
+    ):
+        assert rule in family
+    theme = (STEWARDSHIP.parent / "ui/static/parishkit/theme.js").read_text(
+        encoding="utf-8"
+    )
+    assert 'document.documentElement.classList.add("js");' in theme
 
 
 def test_gate_script_and_stylesheet_rules():

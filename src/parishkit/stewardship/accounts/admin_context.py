@@ -13,6 +13,7 @@ from django.urls import reverse
 from parishkit.config import ConfigError
 from parishkit.stewardship.audit.critical_events import ACKNOWLEDGE_LIMIT
 from parishkit.stewardship.audit.critical_events import WINDOW as CRITICAL_WINDOW
+from parishkit.stewardship.audit.critical_events import all_tiled as critical_all_tiled
 from parishkit.stewardship.audit.critical_events import sign as critical_sign
 from parishkit.stewardship.audit.critical_events import summary as critical_summary
 from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
@@ -80,6 +81,7 @@ def portal_chrome(request):
         if admin
         else ({}, [], None, {})
     )
+    critical_groups = critical_summary(critical, critical_ended)
     go_live = bool(
         campaign
         and CampaignCredentialState.objects.filter(
@@ -170,7 +172,11 @@ def portal_chrome(request):
             "family_closed": family_maintenance.current_state().closed,
             "family_portal_url": reverse("admin:family_portal"),
             "critical_count": sum(critical.values()),
-            "critical_events": critical_summary(critical, critical_ended),
+            "critical_events": critical_groups,
+            # Every listed group links its own System health tile, so the
+            # banner leaves out its general System health link (#2678).
+            # Unset (False) keeps that link: the notice never has no route.
+            "critical_tiled": critical_all_tiled(critical_groups),
             # Every listed problem has ended (#633): the banner says so
             # instead of reading as an outage still going on.
             "critical_all_ended": bool(critical)
@@ -198,6 +204,8 @@ def portal_chrome(request):
             # Presence has its own passive endpoint. Do not repeat its current
             # epoch/population/session reads on every ordinary Admin page.
             "presence_count": None,
+            # The person's name and role at the sidebar's foot (#2663).
+            "account": _account(actor),
             "server_now": now,
             "absolute_deadline": session.expires_at,
             "idle_deadline": min(
@@ -1045,6 +1053,37 @@ def _setup_pending():
         return True
 
 
+def _account(actor):
+    """The signed-in person at the sidebar's foot (#2663): name, initial, role.
+
+    The name is their Users-page Name as "Last, First MI.", else their
+    address (``actor_names.account_name``, the Administrator's decision of
+    2026-12-05 on #2678), and ``initial`` its first character for the
+    avatar; the role is the highest one they hold now, from the principal,
+    with no read. One query per page by primary key (the account and its
+    user row's Name as a subquery), inside the pages' query budgets; a
+    page's own actor reads by id set stay its own. None when the portal no
+    longer has the account (the sidebar then shows Sign out alone).
+    """
+    from django.db.models import OuterRef
+
+    from .actor_names import account_name, initial, user_annotations
+    from .policy_models import PortalUser
+    from .user_rows import role_labels
+
+    # A slice, not first(): one row by its key needs no ORDER BY.
+    rows = list(
+        PortalUser.objects.filter(pk=actor.identity)
+        .annotate(**user_annotations(OuterRef("email")))
+        .values_list("email", "actor_user_name")[:1]
+    )
+    if not rows:
+        return None
+    name = account_name(rows[0][1], rows[0][0])
+    roles = role_labels(actor.roles)
+    return {"name": name, "initial": initial(name), "role": roles[0] if roles else ""}
+
+
 def _background_counts(actor, now):
     """Nonterminal task counts for the header, when the actor may see them."""
     if not allows(actor, Capability.BACKGROUND_WORK):
@@ -1104,6 +1143,7 @@ def _setup_chrome(actor, configuration, session):
         "background": _background_counts(actor, now),
         "delivery_unknown": None,
         "presence_count": None,
+        "account": _account(actor),
         "server_now": now,
         "absolute_deadline": session.expires_at,
         "idle_deadline": min(session.expires_at, session.last_activity_at + ADMIN_IDLE),

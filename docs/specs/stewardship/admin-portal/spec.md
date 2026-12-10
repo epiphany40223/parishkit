@@ -1491,6 +1491,34 @@ problem's entries, as
 [health problems on Home and in the banner](#health-problems-on-home-and-in-the-banner)
 describes.
 
+These banners, and the background, presence and "Not sure it arrived"
+counts, are the shell's page-wide notices: they stand at the top of the
+page column, above the page's own content (on a classic page, above its
+classic body), on every Admin page
+([#2663](https://github.com/epiphany40223/parishkit/issues/2663)). Each
+banner is the family's compact notice
+([family components](../../ui-conventions/spec.md#family-components)): an
+icon and its title; a short banner reads as one line with at most one
+action at its end, and a longer one keeps its paragraphs, list, links and
+forms in its body, in the warning style for
+what was a warning and the danger style for what was an error. Each stays a labelled landmark, never an alert, so it is
+not announced again on every page. The two counts are small links on one
+line, and the "Not sure it arrived" warning is a compact notice inside its
+polite live region. Their wording, conditions, links and forms are
+unchanged, and Acknowledge still acts in place.
+
+The critical-problems banner is the compact notices' one recorded
+[exception](../ui/spec.md#exceptions) to their single action
+(Administrator, 2026-12-05,
+[#2678](https://github.com/epiphany40223/parishkit/pull/2678)): it keeps
+two buttons, View these events in System logs and Acknowledge, each
+problem's "See *tile* in System health" link
+([banner events and problems](#health-problems-on-home-and-in-the-banner))
+and its help line. Its general "See what needs attention now in System
+health" link is left out when every listed problem links its own tile,
+and shown when any does not, so the banner always offers a way to System
+health.
+
 ### JavaScript requirement
 
 This general rule lives in the [UX conventions](../ui-conventions/spec.md#javascript-requirement),
