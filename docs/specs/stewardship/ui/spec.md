@@ -91,9 +91,10 @@ decides by a page's base template:
   white, and the icons on the Family pages, which in dark put a light
   plate behind them
   ([colour scheme of Family pages](#colour-scheme-of-family-pages)). So
-  in dark each current image and the review's image sit on that light
-  plate, as the [colour scheme](../ui-conventions/spec.md#colour-scheme)
-  rule says.
+  each page icon, current or in the review, is drawn in a Light and a
+  Dark panel side by side, and the banner in one light panel; an empty
+  slot shows one empty box of the same size
+  ([image previews](../ui-conventions/spec.md#image-previews), #3001).
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
   cards, the binary choice, the export row, the About panel, the review
