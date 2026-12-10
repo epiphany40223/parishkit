@@ -11,8 +11,10 @@ in ``DETAIL_FIELDS`` are, each value on its own (no match across two values
 or through JSON quoting). Both logs' contexts hold only reviewed, closed
 fields, and a value the page would not show (a string longer than
 ``DETAIL_LIMIT``, an object, a list holding anything but numbers) never
-matches, so searching cannot reveal what the page hides. The search text
-travels only in POST bodies, never in a link (``log_rows.LINK_FIELDS``).
+matches, so searching cannot reveal what the page hides. A person field
+(``author_id``, #2919), which the page shows as a name, is searched by its
+stored identifier, never the name. The search text travels only in POST
+bodies, never in a link (``log_rows.LINK_FIELDS``).
 
 A cheap condition over the text of every stored value runs first; the
 exact per-value condition runs only on the rows it passes. Trigram indexes

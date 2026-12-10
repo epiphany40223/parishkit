@@ -10,12 +10,14 @@ stuck as an operator would find it.
 """
 
 import json
+import re
 from html import unescape
 from uuid import uuid4
 
 import pytest
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.actor_names import actor_names
 from parishkit.stewardship.accounts.configuration_installation import (
     DatabaseMaterializer,
 )
@@ -151,6 +153,10 @@ def test_a_stuck_change_is_cancelled_from_change_status(
     [event] = AuditEvent.objects.filter(event_type=EVENT)
     assert (event.subject_id, event.campaign_reference) == (request_id, campaign.pk)
     assert event.actor_id == CampaignConfigurationAbort.objects.get().actor_id
+    # It names the change's author even when that is the canceller (#2919).
+    author = ConfigurationChangeRequest.objects.get(pk=request_id).actor_id
+    assert event.actor_id == author
+    assert event.auditcontext.context == {"author_id": str(author)}
     # The status says the cancellation is recorded, with no Cancel.
     page = status_page(browser, request_id)
     assert OFFER not in page and 'id="change-cancel"' not in page
@@ -316,6 +322,18 @@ def test_another_administrators_stuck_change_is_cancelled(
     assert event.actor_id == abort.actor_id != author
     assert (event.subject_id, event.campaign_reference) == (request_id, campaign.pk)
     assert ConfigurationChangeRequest.objects.get(pk=request_id).actor_id == author
+    # The event's context names the author, the request's actor (#2919),
+    # which System logs shows by name beside the canceller in the Actor
+    # column; the identifier stays in the stored context.
+    assert event.auditcontext.context == {"author_id": str(author)}
+    maker = actor_names([author])[str(author)]
+    logs = unescape(other.get(reverse("admin:logs")).content.decode())
+    row = logs[logs.index(f'id="log-audit-{event.pk}"') :]
+    detail = row[row.index('<td class="log-detail-cell">') : row.index("</tr>")]
+    assert f"<dt>Change made by</dt><dd>{maker.label}" in re.sub(
+        r"<a [^>]*>", "", detail
+    )
+    assert str(author) not in detail
     assert f"Cancellation recorded, with the reason “{reason}”" in status_page(
         browser, request_id
     )

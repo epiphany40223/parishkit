@@ -707,6 +707,9 @@ FROZEN = {
     "0224_participation_unattributed_row.sql": (
         "f839f05133d787ba5f1022639d3b4804acc8db076b6c303c9d72f2eb0aa5df12"
     ),
+    "0225_cancel_event_author.sql": (
+        "46ee9d6d831215cc2610b576b42f9ca40d184ac198263908c66f10b5f8c243de"
+    ),
 }
 
 

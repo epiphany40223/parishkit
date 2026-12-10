@@ -17,7 +17,11 @@ from zoneinfo import ZoneInfo
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
-from parishkit.stewardship.accounts.actor_names import actor_names, actor_text
+from parishkit.stewardship.accounts.actor_names import (
+    actor_names,
+    actor_of,
+    actor_text,
+)
 from parishkit.stewardship.campaigns.read_guards import DEFAULT_LIMITS
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.observability import Event
@@ -26,6 +30,7 @@ from parishkit.stewardship.web.exports import csv_cell
 from parishkit.stewardship.web.tables import bounded_count
 
 from .log_rows import (
+    PERSON_FIELDS,
     LogQuery,
     audit_row,
     change_subject,
@@ -220,13 +225,37 @@ def _keys(rows, depth, *, oldest):
     return list(ordered(rows, oldest=oldest)[:depth])
 
 
+def _named(row, actors):
+    """``row``'s shown detail with each portal user's id as that user's name.
+
+    A field in ``PERSON_FIELDS`` (a cancelled change's author, #2919) is
+    shown as the Actor column shows a portal user: an ``Actor`` the page
+    draws with ``{% actor_link %}``, or "Former portal user" for an
+    account the portal no longer has. ``row["details"]``, which downloads
+    read, keeps the identifier.
+    """
+    return [
+        (label, actor_of(actors, value) if key in PERSON_FIELDS and value else shown)
+        for (key, value), (label, shown) in zip(
+            row["details"], row["detail_rows"], strict=True
+        )
+    ]
+
+
 def _annotate(page):
     """Add display-only actor names, task and change links to one page's rows."""
     # Shown on screen only, for the actors on this page; never audited or logged.
     # Each portal account is its user's Name (else address), linked on the
-    # page to the user's Timeline (#2259); downloads keep the address.
+    # page to the user's Timeline (#2259); downloads keep the address. The
+    # portal users the rows' details name (#2919) are read in the same query.
     identities = {row["actor_id"] for row in page if row["actor_id"]}
-    actors = actor_names(identities)
+    people = {
+        value
+        for row in page
+        for key, value in row["details"]
+        if key in PERSON_FIELDS and value
+    }
+    actors = actor_names(identities | people)
     # Most other actors are background worker processes (each task claim is
     # recorded under the claiming worker's identity), not people.
     workers = set(
@@ -241,6 +270,7 @@ def _annotate(page):
         row["actor_worker"] = row["actor_id"] in workers
         row["task_subject"] = task_subject(row)
         row["change_subject"] = change_subject(row)
+        row["detail_rows"] = _named(row, actors)
     return page
 
 

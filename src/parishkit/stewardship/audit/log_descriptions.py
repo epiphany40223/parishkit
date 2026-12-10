@@ -1141,7 +1141,8 @@ DESCRIPTIONS = {
     ),
     "campaign_end_date_cancelled": _(
         "An Administrator cancelled a live campaign's end-date change that "
-        "had not applied."
+        "had not applied. The actor is who cancelled it; Change made by "
+        "(author_id in downloads), when shown, is who made it."
     ),
     "campaign_setup_step_reviewed": _(
         "An Administrator kept a Campaign setup step as it was and continued."
@@ -1448,6 +1449,8 @@ FIELD_LABELS = {
     "directory_sort": _("Sorted by"),
     # A report view the open page made by itself (#1620).
     "automatic": _("How it was opened"),
+    # A cancelled live end-date change's author (#2919), shown by name.
+    "author_id": _("Change made by"),
 }
 # A response list's sort columns (#851), by sort key, in each list's own
 # column headings; ``-key`` is the same column sorted the other way. The

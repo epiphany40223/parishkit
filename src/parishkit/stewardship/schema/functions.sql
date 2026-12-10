@@ -5789,6 +5789,10 @@ BEGIN
             -- A report view the open page made by itself to bring newer
             -- figures in (#1620; audit.schemas): a boolean.
             'automatic',
+            -- The author of a cancelled live end-date change (#2919;
+            -- audit.schemas): the change request actor, a UUID as every
+            -- _id key.
+            'author_id',
             -- The setup wizard's ParishSoft organization choice (#1554;
             -- audit.schemas): the chosen organization ID and how many
             -- organizations the key reached, held no Families or were

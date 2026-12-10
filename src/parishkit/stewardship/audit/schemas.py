@@ -730,6 +730,11 @@ FIELDS = {
         "organizations_reached",
         "organizations_without_families",
         "organizations_unknown",
+        # The author of a cancelled live end-date change (#2919): the change
+        # request's actor, a UUID as every ``_id`` key, while the event's
+        # actor is the Administrator who cancelled it (#2874). Mirrored in
+        # stewardship_safe_context_v1 (frozen migration 0225).
+        "author_id",
     },
 }
 
