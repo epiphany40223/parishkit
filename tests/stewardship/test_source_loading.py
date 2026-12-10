@@ -830,3 +830,17 @@ def test_a_contact_list_rise_past_the_baseline_is_refused_before_giving(
         previous_contact_missing=None,
     )
     assert result.evidence[CONTACT_COVERAGE_KEY]["missing"] == 1
+
+
+@pytest.mark.parametrize(
+    ("amount", "shown"),
+    [
+        ("1000000000.00", "$1,000,000,000.00"),
+        ("-1000000000.00", "-$1,000,000,000.00"),
+        ("12345678901.50", "$12,345,678,901.50"),
+    ],
+)
+def test_an_amount_beyond_moneys_bound_is_shown_like_other_amounts(amount, shown):
+    """#2928: past Money's bound the page still groups digits and puts the
+    minus sign before the dollar sign, as ``usd`` does."""
+    assert loading._unbounded_usd(amount) == shown
