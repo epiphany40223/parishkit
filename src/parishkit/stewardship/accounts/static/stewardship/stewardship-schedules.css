@@ -164,6 +164,21 @@
    sideways inside their own region instead of breaking words. */
 .schedule-page :is(.schedule-table, .suggested-reports-table) { min-width: 46rem; }
 .schedule-page .schedule-table :is(th, td) { overflow-wrap: normal; }
+/* A Last send cell keeps its counts ("1,031 emails delivered, 2 sends
+   failed") on one line (a shared cell-line) above its Family email history
+   link, so the cell stays two lines tall (UI-R-030) and the table scrolls
+   in its own region sooner, rather than squeezing the cell into a column a
+   word wide and its row to eight lines at tablet widths (#3024). Once the
+   table scrolls, every column that may wrap shrinks to its longest word,
+   so below 80rem an email's name keeps 12rem too, and a long one ("Second
+   reminder for families who have not yet responded") takes three lines,
+   not five. From a laptop window (80rem, 1280 px) the table must fit its
+   region instead (UI-R-030, #2234), which neither scheduled emails table
+   (the list's seven columns, the date-change review's five) can at 1280 px
+   with the counts whole, so there the counts may wrap, only at their
+   comma: each count is its own nowrap phrase. */
+@media (max-width: 79.99rem) { .schedule-page .schedule-table .email-name { min-width: 12rem; } }
+@media (min-width: 80rem) { .schedule-page .schedule-table .last-send-counts { white-space: normal; } }
 /* A schedule's name (Initial invitation, Reminder 1: always short) keeps
    one line, so "Reminder 1" never breaks and an editable row's hidden
    "(editing below)", which keeps its room (#736), stays beside the name

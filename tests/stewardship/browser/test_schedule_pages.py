@@ -15,7 +15,11 @@ A live campaign's dates line keeps its Campaign settings link on one line
 while its row has room, and drops the link to a line of its own whole when
 it is not; the Schedule column's names line up in rows that have sent and
 rows that can still change, each on one line and level with its row's
-other values (#2772).
+other values (#2772). The scheduled emails table's rows stay short: below
+1280 px a Last send's counts keep one line and an email's name keeps a
+readable width, and the table scrolls inside its own region sooner
+instead; from 1280 px the table fits its region and the counts may wrap
+at their comma (#3024).
 """
 
 from statistics import median
@@ -340,6 +344,93 @@ def test_the_schedule_names_line_up_in_past_and_future_rows(
         assert row["lines"] == 1, row
         assert row["others"], row
         assert abs(row["centre"] - median(row["others"])) <= 2, row
+
+
+# Each scheduled email row's Email to send and Last send cells: how many
+# text lines each takes (text whose middles lie within half a line of each
+# other share a line, so a badge or link beside text is not a line of its
+# own) and the email cell's width; the root font size; and whether the
+# page or the table's own region scrolls sideways.
+ROW_CELLS = """() => {
+  const table = document.querySelector('table.schedule-table');
+  const region = table.closest('.table-scroll');
+  const lines = (cell) => {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    const middles = [];
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!text.textContent.trim() || !text.parentElement.checkVisibility()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      for (const rect of range.getClientRects()) {
+        if (rect.width > 0) middles.push((rect.top + rect.bottom) / 2);
+      }
+    }
+    middles.sort((a, b) => a - b);
+    const half = parseFloat(getComputedStyle(cell).lineHeight) / 2;
+    return middles.filter((m, i) => i === 0 || m - middles[i - 1] > half).length;
+  };
+  const last = [...table.querySelectorAll('thead th')]
+    .findIndex((th) => th.textContent.trim() === 'Last send');
+  return {
+    rows: [...table.querySelectorAll('tbody tr')].map((row) => ({
+      email: lines(row.querySelector('.email-name')),
+      width: row.querySelector('.email-name').getBoundingClientRect().width,
+      last: lines(row.children[last]),
+    })),
+    rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    page: document.documentElement.scrollWidth > window.innerWidth,
+    region: region.scrollWidth > region.clientWidth,
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 641, 700, 760, 1280, 1366])
+@pytest.mark.parametrize(
+    "path",
+    [
+        schedules.LIST,
+        schedules.DATES_PAST,
+        stepper.SCHEDULES,
+        schedules.LIST_LONG,
+        schedules.DATES_PAST_LONG,
+    ],
+)
+def test_scheduled_email_rows_stay_short(page, component_origin, path, width):
+    """The scheduled emails table's rows stay short (UI-R-030), on the
+    list, in the wizard and on the date-change review, with short email
+    names and with names as long as a parish's real ones (#3024). The sent
+    Initial invitation's Last send ("1,031 emails delivered, 2 sends failed"
+    above Family email history) once wrapped word by word into a row eight
+    lines tall at tablet widths, and a long email name into five lines.
+
+    Below 1280 px the table scrolls inside its own region, never the page;
+    each Last send takes at most two lines (its counts on one, its link on
+    the next), and each email name keeps at least 12rem, so even "Second
+    reminder for families who have not yet responded" takes at most three
+    lines. From 1280 px the table fits its region, and a Last send takes at
+    most three lines (its counts may break, but only between the two).
+    These are each cell's own text lines, not row heights, so they hold
+    whatever the font."""
+    generated_text(page)
+    open_page(page, component_origin, path, width=width)
+    found = page.evaluate(ROW_CELLS)
+    rows = found["rows"]
+    assert len(rows) == 3, found
+    assert not found["page"], found
+    if width < 1280:
+        # Below 1280 px the table scrolls in its region, so the checks
+        # below are of the squeezed table, not one with room to spare.
+        assert found["region"], found
+        assert all(row["last"] <= 2 for row in rows), found
+        assert all(row["width"] >= 12 * found["rem"] - 0.5 for row in rows), found
+        assert all(row["email"] <= 3 for row in rows), found
+        if path in (schedules.LIST_LONG, schedules.DATES_PAST_LONG):
+            # The long names do wrap, so the bound above is a real one.
+            assert max(row["email"] for row in rows) >= 2, found
+    else:
+        # From 1280 px the table fits its region (UI-R-030, #2234).
+        assert not found["region"], found
+        assert all(row["last"] <= 3 for row in rows), found
 
 
 # The shared rules these pages added to stewardship-parts.css leave the

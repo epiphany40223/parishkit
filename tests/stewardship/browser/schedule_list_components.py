@@ -91,6 +91,9 @@ checks need no database:
   ``DATES_PAST``: the same page once the Initial invitation has sent, so
   its row is read-only (plain text) above the reminders' editable rows
   (#2772).
+- ``LIST_LONG`` and ``DATES_PAST_LONG``: ``LIST`` and ``DATES_PAST`` whose
+  emails have names as long as a parish's real ones (``LONG_NAMES``), for
+  the scheduled emails table's row heights (#3024).
 - ``CALENDAR``: the read-only Campaign calendar (#469) of the same schedules
   plus two report emails (#1786), drawn by the view's own
   ``report_calendar_sends``: the converted Weekly report on each Monday at
@@ -214,6 +217,16 @@ from .automation_components import canonical
 NOW = datetime(2054, 10, 5, 12, tzinfo=UTC)
 LIST = "/schedule-list"
 LIST_LIVE = "/schedule-list-live"
+# LIST and DATES_PAST with real-length email names (LONG_NAMES, #3024).
+LIST_LONG = "/schedule-list-long-names"
+DATES_PAST_LONG = "/schedule-dates-past-long-names"
+# The reminders send the second reminder email, whose name is the longest;
+# the first, unused, is named apart, so neither name gets its ID added.
+LONG_NAMES = {
+    "initial": "Your invitation to make a stewardship commitment for 2055",
+    "reminder": "A reminder to make your stewardship commitment for 2055",
+    "second": "Second reminder for families who have not yet responded",
+}
 BULK = "/schedule-list-bulk"
 REFUSED = "/schedule-list-refused"
 FAILED = "/schedule-list-failed"
@@ -410,23 +423,34 @@ def _report_sends(owner, reports):
         )
 
 
-def _data():
-    """The campaign, its emails and its saved schedules, in sending order."""
+def _data(*, long_names=False):
+    """The campaign, its emails and its saved schedules, in sending order.
+
+    With ``long_names`` the emails have LONG_NAMES' subjects, as a parish's
+    real emails do, rather than the short "initial mail" and "reminder mail".
+    """
     owner = campaign()
+    short = {
+        "initial": "initial mail",
+        "reminder": "reminder mail",
+        "second": "reminder mail",
+    }
+    subjects = LONG_NAMES if long_names else short
     emails = [
-        content(owner["id"], kind="email", slot=kind, subject=f"{kind} mail")
+        content(owner["id"], kind="email", slot=kind, subject=subjects[kind])
         for kind in ("initial", "reminder")
     ]
-    # A second reminder email with the same subject, so the list names the
-    # two apart by the start of their IDs, and its own text (and hand-written
-    # plain text), so Edit's own email can be seen to fill from it (#446).
+    # A second reminder email with the same subject (its own with
+    # long_names), so the list names the two apart by the start of their
+    # IDs, and its own text (and hand-written plain text), so Edit's own
+    # email can be seen to fill from it (#446).
     access = " {{ family_code }} {{ family_url }}"
     emails.append(
         content(
             owner["id"],
             kind="email",
             slot="reminder",
-            subject="reminder mail",
+            subject=subjects["second"],
             html="<p>A second reminder." + access + "</p>",
             text="Hand-written: a second reminder." + access,
         )
@@ -1060,6 +1084,26 @@ def _status(values, state, **receipt):
     )
 
 
+def _long_names(values):
+    """``LIST_LONG`` and ``DATES_PAST_LONG``: ``LIST`` and ``DATES_PAST``
+    whose emails have real-length names (``LONG_NAMES``, #3024)."""
+    owner, emails, rows = _data(long_names=True)
+    return {
+        LIST_LONG: _list(values, owner, emails, rows),
+        DATES_PAST_LONG: (
+            "text/html",
+            _dates(
+                values,
+                owner,
+                emails,
+                rows,
+                post_url=f"{DATES_PAST_LONG}/review",
+                summary={rows[0]["id"]: {"delivered": 1031, "failed": 2}},
+            ),
+        ),
+    }
+
+
 def components(context, admin):
     """Every page above, and the POST answers (see the module docstring)."""
     values = context | {"admin_chrome": admin}
@@ -1285,6 +1329,7 @@ def components(context, admin):
                 summary={initial["id"]: {"delivered": 1031, "failed": 2}},
             ),
         ),
+        **_long_names(values),
     }
     review = _review(owner, [_added(owner, reminders[0]["values"])])
     edit_review = _review(
