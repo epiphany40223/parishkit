@@ -113,7 +113,10 @@ NARROWER_OVERRIDES = {
 # says why instead.
 REASON = re.compile(r"(?:step [2-7]|keep): \S")
 CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
-CONTROL_ROW = "step 2: Compare on day's row is parts' .table-nav-controls form"
+# Compare on day's field row (a day box and its button) and the table
+# navigator's form share a plain wrapping flex row's five declarations, not
+# one component: neither should follow the other's changes.
+CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
 FOOTER = "step 5: a form page's footer row, the one primary at its end"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
