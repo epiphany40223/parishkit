@@ -296,15 +296,14 @@ fieldset.choice-question { margin: 0; padding: 0; border: 0; }
 /* ---- A report email's Preview and the email itself ------------------------- */
 
 /* Preview (report-email-preview.html, the review dialog's answer, #2035):
-   wide enough for the email's desktop layout where the window allows; the
-   dialog scrolls, and a part wider than a phone scrolls inside its body.
+   wide enough for the email's desktop layout where the window allows. Its
+   body scrolls, as every review dialog's does (stewardship-parts.css),
+   and a part wider than a phone scrolls inside it.
    ui-v1.js copies only the answer's children into the dialog's body, so
    the answer's root (data-report-preview) is never there: these rules key
-   on the email inside it. Its width outweighs the shared long-review
-   dialog's 44rem, which New and Edit report email's dialogs take
-   (stewardship-parts.css). */
+   on the email inside it. Its width outweighs every review dialog's
+   44rem (stewardship-parts.css). */
 .page dialog.confirm-dialog.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 2rem)); }
-[data-review-body]:has(> [data-preview-email]) { overflow: auto; }
 [data-review-body]:has(> [data-preview-email]) > * + * { margin-top: var(--s3); }
 .report-preview-recipients { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; }
 .report-preview-recipients dt { color: var(--text-muted); font-weight: 600; }
