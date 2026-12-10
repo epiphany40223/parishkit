@@ -1511,6 +1511,16 @@ column update on the switch's clear. In Testing an Administrator can then
 clear the switch from System health; in Production the guard still refuses
 every clear but this offline one.
 
+### Counted refresh attempts (#2916)
+
+The release that numbers a refresh's attempt on its Background task page
+as the retry allowance counts it is a grant change without a schema change.
+With the [scripted upgrade](#scripted-upgrade) set
+`STEWARDSHIP_SCHEMA_CHANGE=1`; the upgrade check reports `f` and step 4 runs
+migration (nothing new) and then `database-grants`, which gives the web
+login its read of each refresh attempt's claim fence (beside the attempt's
+id and task it already reads). No other step is needed.
+
 ### Preparing reminders ahead (BG-12)
 
 The release that prepares bulk-send reminders before their due time
