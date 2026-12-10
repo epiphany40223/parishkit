@@ -1,0 +1,107 @@
+/*
+ * Campaign settings and Create the campaign on the converted Admin base, in
+ * the family look (#2776, A5c part 1 of #2420).
+ *
+ * Both pages draw one form (campaign-fields.html), a family panel: the
+ * settings in its body, Save or the creation row in its footer. Its fields
+ * are Django field groups (a label or a label with its "i" tip, a help
+ * line, the control) whose markup the review and refusal machinery shares,
+ * so this sheet lays them out as the family's fields instead of renaming
+ * them: the help line under the label, a checkbox beside its label, the two
+ * campaign dates side by side, a live end date's reserved answer line, and
+ * each module's settings (the Ministries, the commitment and comparison
+ * periods, the Families in this campaign) as a section of the panel under
+ * a divider. Linked from those two pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+.campaign-page > * + * { margin-top: var(--s4); }
+.campaign-page > p { margin-bottom: 0; }
+/* A notice's icon stays beside its text at 320 px (Family components). */
+.campaign-page .notice { flex-wrap: nowrap; }
+.campaign-try .btn { margin-inline-end: var(--s2); }
+.campaign-try .help { display: inline; }
+
+/* ---- The form's fields ---------------------------------------------------- */
+
+.campaign-form .panel-body > :last-child { margin-bottom: 0; }
+/* The line ui-v1.js puts at the form's top when the server can't be
+   reached keeps the panel body's room. */
+.campaign-form > [data-in-place-error] { margin: var(--s3) var(--s4) 0; }
+/* Each field group: its label, its help line, its control, then room. */
+.campaign-form :is(.panel-body, fieldset, [data-require-one], .field-pair) > div:not(.label-row, .field-error-line, [data-editor-modes], .editor-mode-panel, [hidden]) { margin: 0 0 var(--s4); }
+.campaign-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+.campaign-form .label-row { margin: 0 0 var(--s1); }
+/* A plain label is as tall as a label row holding an "i" tip, so locking or
+   freeing a setting, which adds or drops its tip, never changes its block's
+   height or moves its control (#1630). */
+.campaign-form :is(label:not(:has(> input)), .label-row) { min-height: 1.5rem; }
+.campaign-form .label-row > label { min-height: 0; }
+.campaign-form .label-row > .toggletip { display: flex; }
+.campaign-form .label-row > label { margin: 0; }
+.campaign-form .errorlist { margin: 0 0 var(--s1); }
+.campaign-form input[type=date] { max-width: 12rem; }
+.campaign-form select[multiple] { min-height: 8rem; padding: var(--s1); background-image: none; }
+/* A locked setting's value stays readable: it is the record an
+   Administrator comes to read once the campaign is live or closed. */
+.campaign-form :is(input, select, textarea):disabled, .campaign-form select:disabled option { color: var(--text-muted); }
+.campaign-form select[multiple] + .help { margin: var(--s1) 0 var(--s4); }
+
+/* A checkbox beside its label, its help line under the label, whichever
+   order the field group draws them in. */
+.campaign-form div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
+.campaign-form div:has(> input[type=checkbox]) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
+.campaign-form div:has(> input[type=checkbox]) > :is(label, .label-row) { grid-column: 2; grid-row: 1; margin: 0; font-weight: 600; }
+/* A locked checkbox's label row (its "i" says why) is exactly as tall as an
+   open one's plain label, so freeing it moves nothing (#1630): the label
+   wraps, never the "i". */
+.campaign-form div:has(> input[type=checkbox]) > .label-row { flex-wrap: nowrap; }
+.campaign-form div:has(> input[type=checkbox]) > .helptext { grid-column: 2; grid-row: 2; margin: var(--s1) 0 0; }
+.campaign-form div:has(> input[type=checkbox]) > .errorlist { grid-column: 2; grid-row: 3; margin: var(--s1) 0 0; }
+
+/* The dates: each a short column whose help line follows its box, so two
+   side by side keep their boxes level. The campaign's two share a row
+   (.field-pair, #2144), and a live end date (.field-live) takes the rest of
+   it, its answer line reserved for the longest answer (the invisible copy
+   in .field-error-size), so no answer moves the settings below. */
+.campaign-form div:has(> input[type=date]):not([hidden]) { display: inline-flex; flex-direction: column; width: min(15rem, 100%); margin-inline-end: var(--s5); vertical-align: top; }
+.campaign-form div:has(> input[type=date]) > .helptext { order: 1; margin: var(--s1) 0 0; }
+.campaign-form .field-pair { display: flex; flex-wrap: wrap; align-items: start; }
+.campaign-form .field-pair > div.field-live:not([hidden]) { flex: 1 1 16rem; width: auto; margin-inline-end: 0; }
+
+/* ---- Sections: a module's settings and the Families ----------------------- */
+
+.campaign-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* A legend floats so an "i" tip after it stays on its line; whatever
+   follows starts below them. */
+.campaign-form fieldset > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }
+.campaign-form fieldset > legend + :not(.toggletip), .campaign-form fieldset > legend + .toggletip + * { clear: both; }
+.campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families) { margin: var(--s6) 0 0; padding: var(--s5) 0 0; border-top: 1px solid var(--border); }
+.campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families) > legend { font-size: var(--text-base); font-weight: 600; }
+.campaign-form fieldset[data-campaign-module] > p { color: var(--text-muted); font-size: var(--text-md); }
+.campaign-form fieldset[data-campaign-module] > legend + .toggletip { margin-top: .1rem; }
+/* The Families section: Basic's presets each with their help line, then the
+   reserved count line the choice updates in place. */
+.campaign-families [data-editor-modes] { margin: var(--s3) 0 0; }
+.campaign-families .editor-mode-panel { margin: var(--s3) 0 0; }
+.choice-with-help { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); margin: 0 0 var(--s3); }
+.choice-with-help > input { grid-row: 1; margin-top: .25rem; }
+.page .choice-with-help > label { grid-column: 2; margin: 0; font-weight: 600; }
+.choice-with-help > .help { grid-column: 2; margin: var(--s1) 0 0; }
+.families-preview { min-height: 3lh; margin: var(--s3) 0 0; }
+
+/* ---- Save, and Create the campaign's row ----------------------------------- */
+
+/* Both footers keep the one primary at their end, as the stepper's action
+   row does, with its hints under it. */
+.campaign-save { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
+.campaign-save :is(p, .help) { max-width: none; margin: 0; }
+/* Save's unavailable reason beside it; baseline-aligned, so a longer reason
+   (nothing can change, or a held setting freed) never moves the button. */
+.campaign-save > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
+.campaign-create-actions { display: block; }
+.campaign-create-actions .campaign-step-actions { display: flex; justify-content: flex-end; margin: 0; padding: 0; border: 0; }
+.campaign-create-actions .help { margin: var(--s1) 0 0 auto; text-align: end; }

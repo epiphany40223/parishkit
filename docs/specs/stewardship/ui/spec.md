@@ -48,6 +48,16 @@ decides by a page's base template:
   its Family information page, in family panels
   ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)). Until
   a page converts, it is classic.
+- **The Campaign setup stepper on a converted page.** A converted
+  Campaign setup step draws the same stepper and action row as a classic
+  one, from the same templates, which keep their markup for the classic
+  steps and the setup wizard. `stewardship-stepper.css`, which
+  `admin-page.html` links only while the stepper shows, draws them from
+  family tokens with the same
+  [step bar](../ui-conventions/spec.md#step-bars) and
+  [stepper button row](../ui-conventions/spec.md#stepper-button-row)
+  rules. The current step is a soft fill with a full outline, never a
+  side stripe.
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
   cards, the binary choice, the toggletip, the export row, the About
