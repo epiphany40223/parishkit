@@ -77,6 +77,23 @@ decides by a page's base template:
   sample's folded plain-text version is not the rendered email, so it
   follows the page's scheme), and the editor's review scrolls in its dialog's body with its title and
   buttons in view, as the schedule pages' reviews do.
+- **Share options, Campaign images and the WorkGroup keep their reviews
+  and fixed slots.** On the converted base, Share options, Campaign
+  images and the No-reminders WorkGroup
+  ([#2774](https://github.com/epiphany40223/parishkit/issues/2774)) keep
+  their reviews, which scroll in their dialog's body as the schedule
+  pages' do. Campaign images keeps each slot's fixed
+  [image preview](../ui-conventions/spec.md#image-previews) frame above
+  its file field, each image scaled to fit inside it whatever its shape,
+  and the slot's reserved status line, which also says why an upload was
+  refused, so a change or a refusal moves no slot. The images were drawn
+  for light backgrounds: Families see the banner in emails, which sit on
+  white, and the icons on the Family pages, which in dark put a light
+  plate behind them
+  ([colour scheme of Family pages](#colour-scheme-of-family-pages)). So
+  in dark each current image and the review's image sit on that light
+  plate, as the [colour scheme](../ui-conventions/spec.md#colour-scheme)
+  rule says.
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
   cards, the binary choice, the export row, the About panel, the review

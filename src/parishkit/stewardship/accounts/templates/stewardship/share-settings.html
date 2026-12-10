@@ -1,8 +1,16 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Share options" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-options.css' %}">{% endblock %}
+{% block heading %}{% translate "Share options" %}{% endblock %}
+{% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
 {% block content %}{% comment %}
 Share options (option_editing.option_settings): the current draft's ordered
-share options. Save is unavailable until the rows differ from the saved
+share options. A converted page (#2774, A5c part 4 of #2420): the family
+look on admin-page.html, which draws the heading, the campaign's name on
+its data line and, inside the campaign wizard, the stepper and its action
+row. The form is a family panel: each option a section of its body
+(share-fields.html), Save and its hints in its footer, laid out by
+stewardship-options.css. Save is unavailable until the rows differ from the saved
 list (data-require-change, #921), with its hint after it. Save posts
 the form without a page load (data-review-open, UX conventions "Review
 dialog", #750): an accepted review opens the shared review dialog below with
@@ -25,12 +33,11 @@ message in the field's reserved line, and the hint after the form says
 what is missing; so does a short label another option has (#1569, ui-v1.js
 data-distinct), marked as it is typed. The hint keeps its line while empty
 (data-complete-hint="reserve"), so its words coming and going move nothing.
-{% endcomment %}
-<h1>{% translate "Share options" %}</h1>
-<p>{{ campaign.active_configuration.name }}</p>
-<div id="settings-editor" data-in-place-region data-refresh-url="{{ refresh_url }}">{% with wizard=admin_chrome.campaign_wizard %}<form id="settings-form" method="post" action="{{ page_url }}" {% if wizard.direct %}data-direct-save data-direct-saved="{% translate 'Share options saved.' %}"{% else %}data-review-open="share-review"{% endif %} data-require-change="base_digest" data-require-complete data-missing-hint="{% translate 'Check the option labels to save.' %}">{% csrf_token %}{% if wizard.direct %}<input type="hidden" name="action" value="save"><input type="hidden" name="request_key" value="{{ wizard.save_key }}">{% else %}<input type="hidden" name="action" value="preview">{% endif %}<input type="hidden" name="base_digest" value="{{ base_digest }}">
-{% include 'stewardship/share-fields.html' %}
-{% if not wizard.direct %}{% if short_only %}{% translate "Change a short label to save it." as option_hint %}{% else %}{% translate "Change an option to save it." as option_hint %}{% endif %}{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="share-complete-hint" hint=option_hint label=save_label %}{% endif %}<p class="help" id="share-complete-hint" data-complete-hint="reserve"></p></form>{% endwith %}</div>
+{% endcomment %}<div class="options-page">
+<div id="settings-editor" data-in-place-region data-refresh-url="{{ refresh_url }}">{% with wizard=admin_chrome.campaign_wizard %}<form id="settings-form" method="post" action="{{ page_url }}" class="panel options-form" {% if wizard.direct %}data-direct-save data-direct-saved="{% translate 'Share options saved.' %}"{% else %}data-review-open="share-review"{% endif %} data-require-change="base_digest" data-require-complete data-missing-hint="{% translate 'Check the option labels to save.' %}">{% csrf_token %}{% if wizard.direct %}<input type="hidden" name="action" value="save"><input type="hidden" name="request_key" value="{{ wizard.save_key }}">{% else %}<input type="hidden" name="action" value="preview">{% endif %}<input type="hidden" name="base_digest" value="{{ base_digest }}">
+<div class="panel-body">{% include 'stewardship/share-fields.html' %}
+{% if wizard.direct %}<p class="help" id="share-complete-hint" data-complete-hint="reserve"></p>{% endif %}</div>
+{% if not wizard.direct %}<div class="panel-footer options-save">{% if short_only %}{% translate "Change a short label to save it." as option_hint %}{% else %}{% translate "Change an option to save it." as option_hint %}{% endif %}<p>{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="share-complete-hint" hint=option_hint label=save_label %}</p><p class="help" id="share-complete-hint" data-complete-hint="reserve"></p></div>{% endif %}</form>{% endwith %}</div>
 {% include 'stewardship/components/review-outcome.html' with outcome_id="share-outcome" %}
 {% translate "Save the share options?" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="share-review" title=review_title apply_url=page_url outcome_id="share-outcome" fallback="settings-form" describedby="share-review-summary" %}
-{% endblock %}
+</div>{% endblock %}

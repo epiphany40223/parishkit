@@ -1,0 +1,136 @@
+/*
+ * Share options, Campaign images and the No-reminders WorkGroup on the
+ * converted Admin base, in the family look (#2774, A5c part 4 of #2420).
+ *
+ * Each page wraps its content in .options-page, and every rule here is held
+ * to it, so nothing reaches another converted page. Share options' and the
+ * WorkGroup's forms are family panels, their fields in the body and Save in
+ * the footer; each share option is a section of that body under a divider,
+ * and each Campaign images slot a panel of its own. The fields are Django
+ * field groups whose markup the review and refusal machinery shares, so
+ * this sheet lays them out as family fields instead of renaming them: the
+ * help line under the label, a checkbox beside its label, a field's
+ * reserved error line under its box. Campaign images keeps each slot's
+ * fixed preview frame above its file field, a light plate behind each image
+ * in dark (it was drawn for the light Family pages and emails), the removal
+ * line's room whether or not it is drawn, and the slot's reserved status
+ * line, which also says why an upload was refused, so nothing moves
+ * (UI-R-011). The shared partials these pages draw (the review dialog and
+ * its outcome line, the toggletip, Save's reason) are stewardship-parts.css's.
+ * Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts, and those of its in-place regions, a step apart. A
+   region that is itself a panel ("Now" on the WorkGroup page) keeps the
+   panel's own spacing: its body sits on its header, padded alike above
+   and below. */
+.options-page > * + *, .options-page [data-in-place-region]:not(.panel) > * + * { margin-top: var(--s4); }
+/* A notice's icon stays beside its text at 320 px (Family components). */
+.options-page .notice { flex-wrap: nowrap; }
+/* A form's status line (review-outcome.html) sits close under the form it
+   speaks for. */
+.options-page > .review-outcome { margin-top: var(--s2); }
+.options-page .panel-body > :first-child { margin-top: 0; }
+.options-page .panel-body > :last-child { margin-bottom: 0; }
+.options-page .panel-body > p { margin: 0 0 var(--s3); font-size: var(--text-md); }
+.options-page .panel-body > p.help { font-size: var(--text-sm); }
+
+/* ---- A form's fields ------------------------------------------------------ */
+
+/* Each field group: its label, its help line, its control, then room. */
+.options-form :is(.panel-body, fieldset) > div:not(.field-error-line, .label-row, [hidden]) { margin: 0 0 var(--s4); }
+.options-form :is(.panel-body, fieldset) > div:last-child { margin-bottom: 0; }
+.options-page .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+.options-page .label-row { margin: 0 0 var(--s1); }
+.options-page .label-row > label { margin: 0; }
+.options-page .label-row > .toggletip { display: flex; }
+/* A field's reserved error line, or a refused upload's error list, which
+   Django's field group draws between the label (and its help) and the box,
+   goes under the box, so the label sits on its box and a refusal appearing
+   moves nothing (UI-R-011). */
+.options-page div:has(> :is(.field-error-line, .errorlist) + input) { display: flex; flex-direction: column; }
+.options-page div:has(> :is(.field-error-line, .errorlist) + input) > :is(.field-error-line, .errorlist) { order: 1; }
+.options-page div:has(> .errorlist + input) > .errorlist { margin: var(--s1) 0 0; }
+/* A checkbox beside its label (Include a free-text response, Delete), its
+   label or label row with an "i" first in the markup. */
+.options-form div:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
+.options-form div:has(> input[type=checkbox]) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
+.options-form div:has(> input[type=checkbox]) > :is(label, .label-row) { grid-column: 2; grid-row: 1; margin: 0; }
+.options-form div:has(> input[type=checkbox]) > :not(input, label, .label-row) { grid-column: 2; }
+/* A locked checkbox's label row keeps its "i" beside the words, which wrap
+   instead. */
+.options-form div:has(> input[type=checkbox]) > .label-row { flex-wrap: nowrap; }
+/* An option's order is a short number. */
+.options-form input[type=number] { max-width: 8rem; }
+
+/* ---- Share options ---------------------------------------------------------- */
+
+/* Each option is a section of the form's body under a divider, its legend
+   the section's heading, floated so its fields start below it. */
+.options-form fieldset.share-option { min-width: 0; margin: var(--s5) 0 0; padding: var(--s5) 0 0; border: 0; border-top: 1px solid var(--border); }
+.options-form fieldset.share-option > legend { float: left; width: 100%; margin: 0 0 var(--s3); padding: 0; font-size: var(--text-base); font-weight: 600; }
+.options-form fieldset.share-option > legend + * { clear: both; }
+
+/* ---- Save ------------------------------------------------------------------ */
+
+/* The footer keeps Save at its end, as the stepper's action row keeps its
+   primary, its unavailable reason beside it (baseline-aligned, so the
+   reason never moves the button) and the complete gate's hint under them. */
+.options-save { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
+.options-save :is(p, .help) { max-width: none; margin: 0; }
+.options-save > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
+/* Inside the wizard the hint ends the body instead. */
+.options-form .panel-body > [data-complete-hint] { margin: var(--s3) 0 0; }
+
+/* ---- Campaign images: each slot ------------------------------------------- */
+
+/* The slot's frame keeps the slot's image size with or without an image,
+   its caption is one line, and the removal line keeps a button's room
+   whether or not it is drawn, so a redraw once a change is applied never
+   moves the slots below (#736). */
+.options-page .artwork-frame { margin: 0 0 var(--s2); }
+.options-page .artwork-frame > figcaption { margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.options-page .artwork-box { display: block; position: relative; max-width: 100%; }
+.options-page .artwork-box-banner { width: 1024px; aspect-ratio: 1024 / 217; }
+.options-page .artwork-box-section { width: 6rem; aspect-ratio: 1; }
+/* Each current image fills its frame, scaled to fit whatever its shape (a
+   wide banner, a tall icon), so it never spills over the caption, Remove
+   this image or the file field. It names the image's class so it outranks
+   the image's own height: auto below, which the review's images keep. */
+.options-page .artwork-box > img.branding-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.options-page .artwork-remove { min-height: var(--control-h); margin: 0 0 var(--s3); }
+/* Remove this image, a quiet button, keeps its words in line with the
+   caption above it. */
+.options-page .artwork-remove .btn { margin-inline-start: calc(-1 * var(--s2) - 1px); padding-inline: var(--s2); }
+/* The upload's controls sit in a plain fieldset only so a slot whose
+   Family page the campaign never shows can grey them all at once (#563). */
+.options-page fieldset.artwork-upload { min-width: 0; margin: 0; padding: 0; border: 0; }
+.options-page fieldset.artwork-upload > div { margin: 0 0 var(--s3); }
+.options-page .artwork-upload + .help { margin: var(--s1) 0 0; }
+/* The slot's status line (review-outcome.html) also says why an upload was
+   refused (#1410), which can be longer than one line: it wraps, whole, in
+   lines kept whether or not it says anything (two, or three on a phone),
+   so neither it nor the one-line "Applied" status moves the slots below. */
+.options-page .artwork-slot .review-outcome { min-height: 2lh; margin: var(--s2) 0 0; white-space: normal; }
+@media (max-width: 40rem) { .options-page .artwork-slot .review-outcome { min-height: 3lh; } }
+
+/* ---- Campaign images: the images ------------------------------------------- */
+
+/* A current or reviewed image, scaled to fit. The images were drawn for
+   the light Family pages and emails: in dark a light plate sits behind
+   their transparent parts, as behind the parish's logo, and adds no size
+   (UX conventions, "Colour scheme"). */
+.options-page img.branding-preview { max-width: 100%; height: auto; border-radius: var(--radius-sm); background: light-dark(transparent, var(--text)); }
+/* An icon at its small size. */
+.options-page img.artwork-section { width: 6rem; }
+/* A browser without light-dark() draws only the light scheme (UI-B-001). */
+@supports not (color: light-dark(#000, #fff)) {
+  .options-page img.branding-preview { background: transparent; }
+}
+/* The review's image and its size under it. */
+.options-page .review-dialog figure { margin: var(--s3) 0; }
+.options-page .review-dialog figcaption { margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }

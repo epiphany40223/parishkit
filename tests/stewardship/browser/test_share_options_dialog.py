@@ -465,9 +465,10 @@ def test_a_refused_repeat_clears_once_resolved(page, component_origin):
 
 
 def test_a_repeat_at_phone_width_in_dark(page, component_origin):
-    """At 320 px in Dark the repeat's words show in the error colour at the
-    box, which has the error border; the page does not scroll sideways and
-    the message moves nothing, even where it wraps."""
+    """At 320 px in Dark the repeat's words show in the danger colour at the
+    box, which has the danger border (the family's, on the converted base,
+    #2774); the page does not scroll sideways and the message moves nothing,
+    even where it wraps."""
     from .test_campaign_stepper import scheme
 
     page.set_viewport_size({"width": 320, "height": 900})
@@ -485,19 +486,23 @@ def test_a_repeat_at_phone_width_in_dark(page, component_origin):
     line = page.locator("#id_options-1-short_label_error")
     colours = line.evaluate(
         """(line) => {
-          const probe = document.createElement("span");
-          probe.style.color = "var(--error-ink)";
-          line.append(probe);
+          const probe = document.createElement("div");
+          probe.style.color = "var(--danger)";
+          line.parentElement.append(probe);
           const ink = getComputedStyle(probe).color;
           probe.remove();
           const box = getComputedStyle(
             document.getElementById("id_options-1-short_label"));
-          return {text: getComputedStyle(line).color, ink, shadow: box.boxShadow,
+          return {text: getComputedStyle(line).color, ink,
+                  border: box.borderTopColor, style: box.borderTopStyle,
+                  width: parseFloat(box.borderTopWidth),
                   wide: document.documentElement.scrollWidth > window.innerWidth};
         }"""
     )
     assert colours["text"] == colours["ink"]
-    assert colours["shadow"] not in ("", "none")
+    # The box's border is drawn, not only coloured.
+    assert colours["border"] == colours["ink"]
+    assert colours["style"] == "solid" and colours["width"] >= 1
     assert colours["wide"] is False
     assert same_place([page.evaluate(PLACE, id) for id in watched], places)
     assert not failures
