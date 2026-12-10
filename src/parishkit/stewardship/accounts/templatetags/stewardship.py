@@ -24,7 +24,7 @@ from parishkit.stewardship.web import (
 )
 from parishkit.stewardship.web.buttons import portal_classes
 from parishkit.stewardship.web.exports import DEFAULT_EXPORT_FORMAT
-from parishkit.stewardship.web.review_worklist import clamp_name
+from parishkit.stewardship.web.review_worklist import clamp_name, labelled_name
 
 register = template.Library()
 # A review region's item key, token and seen token (#2174,
@@ -1233,6 +1233,13 @@ class ReviewApplyNode(template.Node):
             # Template output is already escaped and marked safe.
             self.nodelist.render(context),
         )
+
+
+@register.filter
+def decision_name(icon):
+    """A labelled decision toggle's accessible name (#2767), as drawn by
+    components/review-worklist-actions.html (``labelled_name``)."""
+    return labelled_name(icon)
 
 
 # How many characters of a review work table's value fit its two clamped

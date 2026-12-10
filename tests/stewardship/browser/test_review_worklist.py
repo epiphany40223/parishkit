@@ -3,8 +3,11 @@
 The component is served on ``review_worklist_components``' fixture pages;
 each POST is answered with the fixture page after the decision, as a
 stream's view will answer with its page redrawn. A mark outside every
-region shows the page never reloaded. In Chromium and WebKit (WebKit's
-click does not focus, so focus is checked only after the script moves it).
+region shows the page never reloaded. The host is a converted page, so the
+toggles are labelled decisions (#2767, #2768); the Family hub's icon
+buttons have their own tests (test_hub_actions.py). In
+Chromium and WebKit (WebKit's click does not focus, so focus is checked
+only after the script moves it).
 """
 
 import pytest
@@ -85,8 +88,9 @@ def top(locator):
     )
 
 
-def posts_to(page, origin, answer):
-    """Answer every POST to the page with the fixture ``answer``; the bodies."""
+def posts_to(page, origin, answer, path=PATH):
+    """Answer every POST to the page at ``path`` with the fixture ``answer``;
+    the bodies."""
     sent = []
 
     def choose(request):
@@ -94,19 +98,40 @@ def posts_to(page, origin, answer):
         sent.append(request.post_data)
         return answer
 
-    fulfil_post_with(page, "**" + PATH, origin, choose)
+    fulfil_post_with(page, "**" + path, origin, choose)
     return sent
+
+
+# A labelled decision's word (#2767), by the action the tests name it by.
+WORDS = {"Accept": "Accept", "Edit": "Edit", "Ignore": "Ignore", "Mark": "Entered"}
 
 
 @pytest.mark.parametrize("width", [320, 1280])
 def test_icons_show_the_decision_in_force(page, component_origin, axe_source, width):
     """Each row draws the same icons at every stage, the decision or mark in
     force pressed and filled, the latest one its undo (#2131), and the rest
-    unavailable with their reason.
+    unavailable with their reason; each is labelled, its word the same at
+    every state and held in its name (#2767).
     The filters are always open, Stage first, and the page has no WCAG
     violation at a phone or a desktop width."""
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + PATH)
+    for index, label in ((0, "Accept"), (2, "Accept"), (4, "Ignore"), (6, "Mark")):
+        word = icon(page, index, label).locator(".decision-word").inner_text()
+        assert word == WORDS[label]
+        assert (
+            word.lower() in icon(page, index, label).get_attribute("aria-label").lower()
+        )
+    assert page.locator(".review-actions .icon-button").count() == 0
+    # The region's request out (a redraw or the live check) changes no
+    # decision's colours: unavailable stays greyed, pressed stays filled.
+    looks = """() => [...document.querySelectorAll('.decision-button')].map(
+        (node) => getComputedStyle(node).backgroundColor)"""
+    before = page.evaluate(looks)
+    region = "document.querySelector('[data-table-region]')"
+    page.evaluate(f"{region}.setAttribute('aria-busy', 'true')")
+    assert page.evaluate(looks) == before
+    page.evaluate(f"{region}.removeAttribute('aria-busy')")
     filters = page.locator("#table-filters")
     assert filters.locator("xpath=ancestor::details").count() == 0
     assert filters.locator("label").first.inner_text() == "Stage"
@@ -333,7 +358,8 @@ def test_a_confirmed_rows_pressed_accept_undoes_in_place(page, component_origin)
     assert actions.locator('[data-row-action="back_to_review"]').count() == 0
     accept = icon(page, 8, "Accept")
     assert accept.get_attribute("aria-pressed") == "true"
-    undo = f"Already in ParishSoft; select to send {name(8)} back to review"
+    # Labelled, its name is led by its word, Accept (#2767).
+    undo = f"Accept: Already in ParishSoft; select to send {name(8)} back to review"
     visible(row(page, 8).get_by_role("button", name=undo, exact=True))
     before = boxes(actions)
     accept.click()
@@ -350,20 +376,29 @@ def test_a_confirmed_rows_pressed_accept_undoes_in_place(page, component_origin)
     assert page.evaluate(MARKED) == "kept"
 
 
-def test_a_decision_keeps_every_button_in_place(page, component_origin):
+@pytest.mark.parametrize("width", [1366, 320])
+def test_a_decision_keeps_every_button_in_place(page, component_origin, width):
     """Accept fills its own button and nothing appears or disappears: every
     button of the row keeps its bounding box (UX conventions, "No layout
-    shift"; #2131)."""
+    shift"; #2131), labelled ones too, whose word stays (#2767), in the
+    table and in the cards; the row is redrawn in place and focus returns
+    to the same button, now pressed."""
+    page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + PATH)
+    page.evaluate(MARK)
     sent = posts_to(page, component_origin, ACCEPTED)
     actions = row(page, 0).locator(".table-actions")
     before = boxes(actions)
+    words = actions.locator("button").all_inner_texts()
     icon(page, 0, "Accept").click()
     page.locator("#worklist-decide-dialog").get_by_role("button", name="Record").click()
     has_text(page.locator("#worklist-notice"), ACCEPTED_NOTICE)
     assert "decide=accept" in sent[-1]
     assert icon(page, 0, "Accept").get_attribute("aria-pressed") == "true"
+    assert page.evaluate("document.activeElement.dataset.rowAction") == "accept"
     assert boxes(actions) == before
+    assert actions.locator("button").all_inner_texts() == words
+    assert page.evaluate(MARKED) == "kept"
 
 
 @pytest.mark.parametrize("key", ["Space", "Enter"])
@@ -520,3 +555,20 @@ def test_names_open_the_hub_and_items_their_page(page, component_origin, path, h
         assert name.locator("a").count() == 0 and name.inner_text() == "Member 00"
     item = first.locator("td a")
     assert item.count() == 1 and item.get_attribute("href") == "/review-item/0"
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_labelled_decisions_pass_axe_in_both_schemes(
+    page, component_origin, axe_source, scheme
+):
+    """On a converted page the labelled decisions, pressed, offered and
+    unavailable, have no WCAG violation (contrast included) in the light
+    and the dark scheme, at a laptop and a phone width, and the page never
+    scrolls sideways (#2767)."""
+    page.emulate_media(color_scheme=scheme)
+    for width in (1366, 320):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(component_origin + PATH)
+        assert page.evaluate("document.documentElement.dataset.theme") == scheme
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert_accessible(page, axe_source)

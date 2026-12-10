@@ -4,11 +4,12 @@
  * Classic and converted pages include the same partials (the Family hub's
  * section components, the row dialogs, link cards, the binary choice, the
  * toggletip, the export row, the About panel, the filter templates, the
- * inactivity dialog), so their markup keeps its classic classes and plain
- * elements. On a classic page ui-v1.css draws them. A converted page loads
- * no ui-v1.css, so this sheet draws them from family tokens instead,
- * matching the family's components: plain controls as .input and .select,
- * plain tables as .table, dialogs as .dialog, chips as .badge.
+ * table navigator and sort headings, the inactivity dialog), so their
+ * markup keeps its classic classes and plain elements. On a classic page
+ * ui-v1.css draws them. A converted page loads no ui-v1.css, so this sheet
+ * draws them from family tokens instead, matching the family's components:
+ * plain controls as .input and .select, plain tables as .table, dialogs as
+ * .dialog, chips as .badge.
  *
  * Only admin-page.html loads it, after stewardship-admin.css; the bridge
  * does not import it, so it may name classic classes without reaching a
@@ -104,6 +105,11 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
 .admin-tip { display: none; position: fixed; z-index: 30; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
 .admin-tip.is-shown { display: block; }
 .admin-tip.is-tapped { pointer-events: none; }
+/* A link kept focusable but unavailable (components/disabled-control.html;
+   Census changes' Update ParishSoft while updating is off, #2768): muted,
+   with no underline, its reason on the line beside it or in its tip. */
+.disabled-control { position: relative; display: inline-block; }
+.disabled-control-link, .disabled-control-link:hover { color: var(--text-subtle); text-decoration: none; cursor: not-allowed; }
 
 /* ---- Buttons a partial or ui-v1.js marks --------------------------------- */
 
@@ -140,6 +146,74 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
 .money { white-space: nowrap; }
 @media (max-width: 36rem) { .data-table :is(th, td) { padding-inline: var(--s3); } }
 
+/* ---- The table navigator and sort headings (table-navigator.html) ------- */
+
+/* Every converted page with a paged or sortable table draws these: the
+   Response dashboard (#2759) and the review worklists (#2767). */
+.table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
+.table-nav .table-count { margin: 0; }
+.table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.table-nav-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+.table-nav label { display: inline-flex; align-items: center; gap: var(--s2); color: var(--text); font-weight: 500; }
+/* :where, so the select's own rule below keeps the arrow's room. */
+.table-nav :where(select, input[type=number]) { min-height: var(--control-h-sm); padding: 0 var(--s2); border: 1px solid var(--border-control); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font: inherit; }
+/* The family's select arrow (parishkit.css .select). */
+.table-nav select { appearance: none; padding-inline-end: var(--s8); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat; }
+.table-nav input[type=number] { width: 4.5rem; }
+.table-nav :is(select, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+/* Previous and Next: links in the family's small button look, or the
+   greyed word where there is no such page. */
+.table-nav-controls > a, .table-nav-disabled { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding: 0 var(--s3); border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); color: var(--text); font-weight: 500; text-decoration: none; }
+.table-nav-controls > a:hover { background: var(--surface-hover); }
+.table-nav-disabled { border-color: var(--border); background: var(--surface-sunken); color: var(--text-subtle); }
+.table-nav .btn { min-height: var(--control-h-sm); padding: 0 var(--s3); font-size: var(--text-sm); }
+
+th .sort-form { display: inline; margin: 0; }
+th .sort-link { display: inline-flex; align-items: center; gap: var(--s1); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+th .sort-link:hover, th .sort-link:focus-visible { color: var(--text); text-decoration: underline; }
+th[aria-sort] .sort-link { color: var(--text); }
+.sort-indicator { font-size: .7em; }
+th:not([aria-sort]) .sort-indicator { opacity: .5; }
+
+/* A table's own parts any converted table page draws (#2767): the values a
+   cell stacks one to a line (.stack-line) and a muted line under its value
+   (.cell-detail); a cell that never wraps (.nowrap) or holds one number,
+   right-aligned (.numeric); a name or Ministry that wraps to two lines,
+   then is clamped, whole in its tip (.cell-clamp, data-clip-tip), with a
+   badge beside it wrapping under it rather than widening the column. */
+.data-table .stack-line { display: block; }
+.data-table .cell-detail { display: block; color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
+table .nowrap, table td.numeric { white-space: nowrap; }
+.data-table .numeric { text-align: end; }
+.data-table .select-col { width: 2.75rem; }
+.cell-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; min-width: 14rem; max-width: 18rem; }
+.cell-with-badge { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
+.cell-with-badge > .cell-clamp { flex: 0 1 auto; }
+.cell-with-badge > .status-badge { flex: none; white-space: normal; }
+
+/* The selection bar (table-selection.html): it never changes size as rows
+   are ticked (UI-R-011): the count reserves "100 selected", Select all the
+   room of its longer words (Clear selection), and the reason line keeps
+   its place, only hidden while a selection exists. */
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s2) 0; }
+.bulk-bar .btn { min-height: var(--control-h-sm); margin: 0; padding-inline: var(--s3); font-size: var(--text-sm); }
+.bulk-bar [data-select-all-button] { min-width: calc(15ch + 2 * var(--s3) + 2px); }
+.bulk-count { min-width: 12ch; min-height: 1lh; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bulk-hint { flex-basis: 100%; min-height: 1lh; margin: 0; }
+.bulk-hint[data-cleared] { visibility: hidden; }
+
+/* Apply filters and Clear filters (filter-actions.html): ui-v1.js places
+   the pair beside the last field, Clear under Apply, or on a row of its
+   own (data-filter-place); it never wraps inside itself. Clear's reason is
+   a floating tip, so its state moves nothing. */
+.filter-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); max-width: 100%; }
+#table-filters .filter-actions { flex: 0 0 auto; align-self: end; min-width: 0; margin: 0; }
+.filter-actions .btn { white-space: nowrap; padding-inline: var(--s3); }
+#table-filters .filter-actions[data-filter-wide] { grid-column: span 2; }
+#table-filters .filter-actions[data-filter-place=stacked] { flex-direction: column; align-items: stretch; }
+#table-filters .filter-actions[data-filter-place=row] { display: flex; width: max-content; flex-basis: 100%; grid-column: 1 / -1; justify-self: start; }
+.filter-clear { position: relative; display: inline-block; }
+
 /* ---- Stages, badges and the status icons --------------------------------- */
 
 /* A stage chip and a status badge: the family's .badge. */
@@ -153,9 +227,15 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
 .level-icon-error, .level-icon-critical { color: var(--danger); }
 .level-icon-unknown { color: var(--text-muted); }
 :is(.stage-chip, .status-badge) .level-icon { width: .8rem; height: .8rem; color: currentColor; }
-/* The tag a redrawn row shows when someone else changed it (#2174). */
+/* The tag a redrawn row shows when someone else changed it (#2174). In a
+   cell it goes under the stage as a block that fills the cell and wraps
+   its words; contain: inline-size keeps its width out of the column's
+   sizing, so showing it never widens the column and moves every row
+   (#2768, as the classic rule). The block ends its line, so the <br>
+   before a row's decision line is not drawn. */
 .live-changed { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .45rem; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-xs); font-weight: 600; }
-td > .live-changed { display: flex; width: max-content; margin-top: var(--s1); }
+td > .live-changed { display: flex; contain: inline-size; margin-top: var(--s1); }
+td > .live-changed:not([hidden]) + br { display: none; }
 
 /* ---- Notices a partial or ui-v1.js draws ---------------------------------- */
 
@@ -199,6 +279,10 @@ details.hub-unchanged { margin: var(--s3) 0; }
 
 /* ---- The export row (Downloaded files, Export actions) -------------------- */
 
+/* An export pane: its row, and the line saying why while exporting is
+   unavailable, set apart from the table above it. */
+.export-pane { margin: var(--s4) 0; }
+.export-pane > p, .export-pane > form > p { margin: var(--s1) 0; }
 .export-actions, .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .export-actions { margin: var(--s2) 0; }
 

@@ -2,7 +2,8 @@
 
 At 1366 × 768, with the Testing banner and every About and By Ministry
 disclosure closed, the first table row of Census changes, Additional
-information, Pledges and Ministry requests ends inside the window. The
+information, Pledges, Limitations and Ministry requests ends inside the
+window. The
 room comes from the filter form's reserved hint sharing the notice's
 reserved line (the hint shows there while the filters cannot be applied,
 a decision's notice always wins the line, and nothing moves either way),
@@ -17,6 +18,7 @@ import pytest
 from .census_components import PATH as CENSUS
 from .followup_components import ENTRY, REQUESTS
 from .information_components import PATH as INFORMATION
+from .limitations_components import PATH as LIMITATIONS
 from .pledges_components import PATH as PLEDGES
 from .review_worklist_components import ACCEPTED, ACCEPTED_NOTICE, PATH
 from .test_charts import assert_clean, watch
@@ -27,7 +29,7 @@ from .waits import eventually, has_text
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
 )
-PAGES = (CENSUS, INFORMATION, PLEDGES, REQUESTS, ENTRY)
+PAGES = (CENSUS, INFORMATION, PLEDGES, LIMITATIONS, REQUESTS, ENTRY)
 # The pages whose first row holds a typical Member's contact lines (one
 # email, two phones, #2398) keep this much room under the window's edge, so
 # a font or engine update that adds a pixel or two does not push it out.
@@ -63,11 +65,11 @@ BAR = """() => [...document.querySelectorAll(
   return Math.round(box.top + box.height / 2);
 })"""
 
-# How many of the first row's action icons sit on each of its lines
-# (Pledges holds its four decision toggles two to a line, #2131).
+# How many of the first row's decisions sit on each of its lines: every
+# worklist draws its labelled decisions two to a line (#2767, #2768).
 PAIRS = """() => {
   const lines = new Map();
-  const icons = '#table tbody tr:first-child .icon-button';
+  const icons = '#table tbody tr:first-child .decision-button';
   for (const node of document.querySelectorAll(icons)) {
     const top = Math.round(node.getBoundingClientRect().top);
     lines.set(top, (lines.get(top) || 0) + 1);
@@ -99,8 +101,8 @@ def hold_filters(page, held):
 def test_the_first_row_ends_inside_a_laptop_window(page, component_origin):
     """At 1366×768 each worklist's whole first row is inside the window
     before any scroll, and its bulk bar keeps its buttons, Select all and
-    the selected count on one line; Pledges' four decision toggles sit two
-    to a line, which leaves its Family's answer the room it needs. Ministry
+    the selected count on one line; Pledges' four labelled decisions sit
+    two to a line, which leaves its Family's answer the room it needs. Ministry
     requests' first row, with a typical Member's contact lines, ends with
     room to spare (``CONTACT_MARGIN``)."""
     page.set_viewport_size({"width": 1366, "height": 768})
