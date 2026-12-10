@@ -1,10 +1,18 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% reminder_workgroup_name %}{% endblock %}
-{% block content %}
-<h1>{% reminder_workgroup_name %}</h1>
-{% aboutpage "reminder-workgroup" %}<p>{% translate "Families in this ParishSoft WorkGroup do not get Reminder emails, even if they have not responded. Use it for duplicate or Staff Family records, for example a second Family record ParishSoft keeps for a Staff member who already responded as a parishioner: add those Families to one Family WorkGroup in ParishSoft and name that WorkGroup here." %}</p>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-options.css' %}">{% endblock %}
+{% block heading %}{% reminder_workgroup_name %}{% endblock %}
+{% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
+{% block content %}{% comment %}
+The No-reminders WorkGroup (reminder_workgroup_views). A converted page
+(#2774, A5c part 4 of #2420): the family look on admin-page.html, which
+draws the heading and the campaign's name on its data line. The form is a
+family panel, the name in its body and Save in its footer, and "Now" a
+family panel; a WorkGroup ParishSoft has not got is a family danger
+notice. stewardship-options.css lays them out.
+{% endcomment %}{% aboutpage "reminder-workgroup" %}<p>{% translate "Families in this ParishSoft WorkGroup do not get Reminder emails, even if they have not responded. Use it for duplicate or Staff Family records, for example a second Family record ParishSoft keeps for a Staff member who already responded as a parishioner: add those Families to one Family WorkGroup in ParishSoft and name that WorkGroup here." %}</p>
 <p>{% translate "A Family in the WorkGroup gets no Reminders. Nothing else changes: it still gets the invitation, receipts and confirmations, keeps its code and link, and counts in every report. Changes take effect at the next ParishSoft refresh, and a Reminder already prepared for a Family is not sent once the Family is in the WorkGroup." %}</p>{% endaboutpage %}
-<p>{{ campaign.active_configuration.name }}</p>
+<div class="options-page">
 {% comment %}
 The form's Save button (the action's own label: UX conventions, "A
 confirmation when Review would only repeat the page", #1356) is unavailable
@@ -19,18 +27,18 @@ the form says what was applied. A Review refused for the name keeps the
 dialog shut: ui-v1.js marks the field and shows the summary from this page
 drawn again. Any other refusal (a stale page, an out-of-date preview) shows
 inside the dialog.
-{% endcomment %}<div id="workgroup-editor" data-in-place-region data-refresh-url="{{ refresh_url }}"><form id="settings-form" method="post" action="{{ page_url }}" class="panel" data-review-open="workgroup-review" data-require-change="base_digest">{% csrf_token %}<input type="hidden" name="action" value="preview">
-{{ form.non_field_errors }}{{ form.base_digest }}{{ form.base_digest.errors }}
-<div>{{ form.name.as_field_group }}</div>
-{% translate "Change the WorkGroup name to save it." as name_hint %}{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with hint=name_hint label=save_label %}</form></div>
+{% endcomment %}<div id="workgroup-editor" data-in-place-region data-refresh-url="{{ refresh_url }}"><form id="settings-form" method="post" action="{{ page_url }}" class="panel options-form" data-review-open="workgroup-review" data-require-change="base_digest">{% csrf_token %}<input type="hidden" name="action" value="preview">
+{{ form.base_digest }}<div class="panel-body">{{ form.non_field_errors }}{{ form.base_digest.errors }}
+<div>{{ form.name.as_field_group }}</div></div>
+<div class="panel-footer options-save"><p>{% translate "Change the WorkGroup name to save it." as name_hint %}{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with hint=name_hint label=save_label %}</p></div></form></div>
 {% include 'stewardship/components/review-outcome.html' with outcome_id="workgroup-outcome" %}
 {% reminder_workgroup_name as setting %}{% blocktranslate asvar review_title %}Save the {{ setting }}?{% endblocktranslate %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="workgroup-review" title=review_title apply_url=page_url outcome_id="workgroup-outcome" fallback="settings-form" describedby="workgroup-review-summary" %}
 {% comment %}What the newest refresh found is a region of its own, so the quiet refresh once a change is applied brings it up to date. It sits below the form and its status line, so a status whose length changes never moves the form (#736).{% endcomment %}<section id="workgroup-status" class="panel" data-in-place-region aria-labelledby="workgroup-status-heading">
-<h2 id="workgroup-status-heading">{% translate "Now" %}</h2>
+<div class="panel-header"><h2 id="workgroup-status-heading">{% translate "Now" %}</h2></div><div class="panel-body">
 {% if not current %}<p data-workgroup-status="off">{% translate "No WorkGroup is set: every campaign Family that has not responded gets the Reminders." %}</p>
 {% elif not evidence %}<p data-workgroup-status="pending">{% blocktranslate with name=current trimmed %}“{{ name }}” takes effect at the next ParishSoft refresh.{% endblocktranslate %}
 {% comment %}A rename keeps the previous WorkGroup's exclusions until that refresh (#1305).{% endcomment %}{% if applied.family_duids and applied.found %}<span data-workgroup-previous>{% blocktranslate with previous=applied.name count count=applied.family_duids|length trimmed %}Until then, the {{ count }} Family the newest refresh found in “{{ previous }}” still gets no Reminders.{% plural %}Until then, the {{ count }} Families the newest refresh found in “{{ previous }}” still get no Reminders.{% endblocktranslate %}</span>{% elif applied.family_duids %}<span data-workgroup-previous>{% blocktranslate count count=applied.family_duids|length trimmed %}Until then, the {{ count }} Family skipped now still gets no Reminders.{% plural %}Until then, the {{ count }} Families skipped now still get no Reminders.{% endblocktranslate %}</span>{% else %}{% translate "Until then, no Family's Reminders are skipped." %}{% endif %}</p>
-{% elif not evidence.found %}<p class="notice notice-error" data-workgroup-status="missing">{% comment %}Not found keeps the set applied before (#1305): family_duids is then that kept set.{% endcomment %}{% if evidence.family_duids %}{% blocktranslate with name=current count count=evidence.family_duids|length trimmed %}ParishSoft has no Family WorkGroup named “{{ name }}”. Until a refresh finds it, the {{ count }} Family skipped before still gets no Reminders. Check the name in ParishSoft.{% plural %}ParishSoft has no Family WorkGroup named “{{ name }}”. Until a refresh finds it, the {{ count }} Families skipped before still get no Reminders. Check the name in ParishSoft.{% endblocktranslate %}{% else %}{% blocktranslate with name=current trimmed %}ParishSoft has no Family WorkGroup named “{{ name }}”, so no Family's Reminders are being skipped. Check the name in ParishSoft.{% endblocktranslate %}{% endif %}</p>
+{% elif not evidence.found %}<div class="notice notice-danger" data-workgroup-status="missing"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% comment %}Not found keeps the set applied before (#1305): family_duids is then that kept set.{% endcomment %}{% if evidence.family_duids %}{% blocktranslate with name=current count count=evidence.family_duids|length trimmed %}ParishSoft has no Family WorkGroup named “{{ name }}”. Until a refresh finds it, the {{ count }} Family skipped before still gets no Reminders. Check the name in ParishSoft.{% plural %}ParishSoft has no Family WorkGroup named “{{ name }}”. Until a refresh finds it, the {{ count }} Families skipped before still get no Reminders. Check the name in ParishSoft.{% endblocktranslate %}{% else %}{% blocktranslate with name=current trimmed %}ParishSoft has no Family WorkGroup named “{{ name }}”, so no Family's Reminders are being skipped. Check the name in ParishSoft.{% endblocktranslate %}{% endif %}</p></div></div>
 {% else %}<p data-workgroup-status="found">{% blocktranslate with name=current count count=evidence.family_duids|length trimmed %}The newest ParishSoft refresh found {{ count }} Family in “{{ name }}”; it gets no Reminders.{% plural %}The newest ParishSoft refresh found {{ count }} Families in “{{ name }}”; they get no Reminders.{% endblocktranslate %}</p>{% endif %}
-</section>
-{% endblock %}
+</div></section>
+</div>{% endblock %}

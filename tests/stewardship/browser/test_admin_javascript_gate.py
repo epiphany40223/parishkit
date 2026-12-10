@@ -72,7 +72,7 @@ def test_admin_page_with_javascript_shows_the_normal_page(page, component_origin
 # #2757; UI-R-001).
 @pytest.mark.parametrize(
     ("path", "script"),
-    [("/share-settings", "**/admin-gate-v1.js"), ("/home", "**/parishkit/theme.js")],
+    [("/parish-dialog", "**/admin-gate-v1.js"), ("/home", "**/parishkit/theme.js")],
 )
 def test_admin_page_whose_gate_script_fails_still_explains(
     page, component_origin, path, script
@@ -88,7 +88,7 @@ def test_admin_page_whose_stylesheet_fails_hides_the_panel(page, component_origi
     out. The sheets are a classic page's (Home is converted since #2757)."""
     page.route("**/ui-v1.css", lambda route: route.abort())
     page.route("**/classic-bridge.css", lambda route: route.abort())
-    page.goto(component_origin + "/share-settings")
+    page.goto(component_origin + "/parish-dialog")
     visible(page.locator("main"))
     hidden(page.locator(".js-required-panel"))
 
