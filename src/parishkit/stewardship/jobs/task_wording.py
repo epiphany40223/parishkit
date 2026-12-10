@@ -177,14 +177,19 @@ def phase_words(task_type, phase):
     return PHASES.get(phase, phase.replace("_", " ").capitalize())
 
 
-def retry_reason(task):
-    """Why a still-pending run restarted, or None.
+def last_restart(task):
+    """A still-pending run's newest restart-causing event, or None.
 
     Only a run that is still queued, running or waiting to retry says it
     "started again" or "is trying again": once it has finished, that present
     tense would mislead, and the history table still records every attempt.
     Only restart-causing events are read (one query, newest first), so the
     answer does not depend on which page of history the Admin is viewing.
+    Returns the event's ``action``, ``version``, ``created_at``,
+    ``attempt`` and ``fence``: the action words the reason
+    (``retry_reason``), and a ParishSoft read finds the attempt its
+    allowance counted from the rest
+    (``source.failure_notice.counted_retry``, #2916).
     """
     # A run waiting to retry still carries its failed attempt's number, so it
     # is read even on attempt 1; a first attempt that is queued or running
@@ -193,10 +198,15 @@ def retry_reason(task):
         task["state"] != "retry_wait" and task["attempt"] <= 1
     ):
         return None
-    action = (
+    return (
         TaskRunEvent.objects.filter(run_id=task["id"], action__in=tuple(RETRY_REASONS))
         .order_by("-version")
-        .values_list("action", flat=True)
+        .values("action", "version", "created_at", "attempt", "fence")
         .first()
     )
-    return RETRY_REASONS.get(action)
+
+
+def retry_reason(task):
+    """Why a still-pending run restarted (``last_restart``), or None."""
+    restart = last_restart(task)
+    return RETRY_REASONS.get(restart["action"]) if restart else None

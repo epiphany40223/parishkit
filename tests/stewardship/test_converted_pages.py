@@ -81,8 +81,15 @@ CONVERTED_GROUPS = {
         "review-wizard-start.html",
         "review-wizard-page.html",
     ),
-    # A3: the review worklists (#2767, #2768).
-    "worklists": (),
+    # A3: the review worklists (#2767, #2768): Ministry requests, a Ministry
+    # leader's Review in bulk (A3a); Staff's other four (A3b).
+    "worklists": (
+        "ministry-requests.html",
+        "census-changes.html",
+        "pledges-to-enter.html",
+        "information.html",
+        "limitations-report.html",
+    ),
     # A4: Home (#2757).
     "home": ("home.html",),
     # A5: the Reports pages (#2759, #2760).
@@ -97,9 +104,24 @@ CONVERTED_GROUPS = {
         "directory-error.html",
     ),
     # A5m: the Mail pages (#2766, #2770).
-    "mail": (),
-    # A5c: the Campaign setup pages (#2776).
-    "campaign": (),
+    "mail": (
+        "delivery-control.html",
+        "mail-queue.html",
+        "family-email-sends.html",
+        "family-portal-maintenance.html",
+        "presence.html",
+        "deliveries.html",
+        "delivery.html",
+        "delivery-refusals.html",
+        "delivery-refusal.html",
+        "held-emails.html",
+    ),
+    # A5c: the Campaign setup pages; part 1, Campaign settings and Create
+    # the campaign (#2776).
+    "campaign": (
+        "campaign-settings.html",
+        "campaign-create.html",
+    ),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
 # Partials that converted pages alone draw, so they may use the family's
@@ -120,7 +142,13 @@ CONVERTED_PARTS_GROUPS = {
         "campaign-comparison-bands.html",
     },
     # A5m.
-    "mail": set(),
+    "mail": {
+        "family-send-progress.html",
+        "mail-queue-stop.html",
+        "mail-queue-rest.html",
+        "mail-queue-status.html",
+        "delivery-answer.html",
+    },
     # A5c.
     "campaign": set(),
 }
@@ -467,3 +495,23 @@ def test_a_converted_page_keeps_its_breadcrumbs_as_the_familys():
     assert html.index('class="breadcrumb"') < html.index("<h1>Test page</h1>")
     html = engines["django"].from_string(CLASSIC_PAGE).render({"admin_chrome": chrome})
     assert '<nav class="breadcrumbs" aria-label="Breadcrumb">' in html
+
+
+def test_the_converted_base_draws_the_campaign_setup_stepper():
+    """A converted Campaign setup step keeps its stepper (#2776): the base
+    includes the stepper under the breadcrumbs and its action row after the
+    content, as the classic base does, and links the stepper's family sheet
+    only while the stepper shows."""
+    base = source("admin-page.html")
+    crumbs = base.index("stewardship/admin-breadcrumbs.html")
+    stepper = base.index("stewardship/campaign-stepper.html")
+    content = base.index("{% block content %}")
+    actions = base.index("stewardship/campaign-step-actions.html")
+    assert crumbs < stepper < base.index('<div class="page-header') < content < actions
+    assert (
+        '{% if admin_chrome.campaign_wizard %}<link rel="stylesheet" '
+        "href=\"{% static 'stewardship/stewardship-stepper.css' %}\">{% endif %}"
+    ) in base
+    classic = source("admin-base.html")
+    assert "stewardship/campaign-stepper.html" in classic
+    assert "stewardship/campaign-step-actions.html" in classic

@@ -127,8 +127,11 @@ def assert_resume_unavailable(page, reason):
     """Preview resume is shown unavailable, with the reason in place."""
     text = page.content.decode()
     assert STALE not in text
-    assert "disabled-control-link" in text
-    assert 'aria-describedby="resume-unavailable-reason"' in text
+    # The family's unavailable button (UI-R-013, #2766), described by its reason.
+    assert (
+        '<button type="button" aria-disabled="true" '
+        'aria-describedby="resume-unavailable-reason"'
+    ) in text
     assert 'name="action" value="preview_resume"' not in text
     assert reason in text
     assert page.context["health"]["required"] and not page.context["health"]["ready"]

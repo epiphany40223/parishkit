@@ -7,9 +7,9 @@
  * Only a converted page links it, from its own head block, after
  * chart-v1.css; no classic page loads it, so it may name the classes of
  * the shared component templates (stat-tiles.html, chart.html,
- * segmented-choice.html, table-navigator.html, the sort headings,
- * export-actions.html, toggletip.html, spinner.html, the About panel, and
- * the Filters panel with its fields, filter-actions.html and chips),
+ * segmented-choice.html, export-actions.html, toggletip.html, spinner.html,
+ * the About panel, and the Filters panel with its fields,
+ * filter-actions.html and chips),
  * which keep their markup and their classic look on classic pages.
  * stewardship-admin.css cannot hold these: the bridge imports it on every
  * classic page, and it names no classic class.
@@ -30,7 +30,6 @@
 
 /* ---- About this page ({% aboutpage %}), until help topics replace it ---- */
 
-details.about-page > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 details.about-page > summary::-webkit-details-marker { display: none; }
 details.about-page > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
 details.about-page[open] > summary::before { transform: rotate(45deg); }
@@ -50,14 +49,13 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
    wide enough for its longest value. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0 0 var(--s4); padding: 0; list-style: none; }
 .stat-tiles:last-child { margin-bottom: 0; }
-.stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
-.stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
-.stat-value { font-size: var(--text-2xl); font-weight: 650; line-height: 2.1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stat-value-long { font-size: var(--text-xl); }
+/* Only the line's height differs from stewardship-parts.css. This sheet
+   loads after it, so a font size here would beat the shared
+   .stat-value-long size and push a long value past its tile (#1537). */
+.stat-value { line-height: 2.1rem; }
 /* 1rem, as on classic pages: 17 characters at 1rem fit the 12.5rem tile
    in Linux's wide DejaVu font, and a larger size does not. */
 .stat-value-longest { font-size: 1rem; }
-.stat-detail { font-size: var(--text-sm); color: var(--text-muted); }
 /* On a phone the tiles stack, and a value shrinks with the room left for
    it so it never widens the page: the room is the window less the page's,
    the panel's and the tile's gutters and borders (6rem and 4px) and 20px
@@ -65,7 +63,6 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
    of room over that size. 12px, not a rem, keeps a value legible at
    extreme text sizes without outgrowing the room. */
 @media (max-width: 40rem) {
-  .stat-tiles { grid-template-columns: minmax(0, 1fr); }
   .stat-value { font-size: clamp(12px, (100vw - 6rem - 24px) / 7, var(--text-2xl)); }
   .stat-value-long { font-size: clamp(12px, (100vw - 6rem - 24px) / 8.4, var(--text-xl)); }
   .stat-value-longest { font-size: clamp(12px, (100vw - 6rem - 24px) / 10.5, 1rem); }
@@ -94,54 +91,12 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 
-/* The family's segmented look on links or small POST forms. Each segment
-   keeps one weight, so choosing one changes only colours (no layout shift,
-   UI-R-011). The busy spinner keeps its room and shows only while the read
-   this pair started is under way (ui-v1.js, data-busy-working). */
-.segmented-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0; }
-.segmented-choice-label { font-size: var(--text-md); font-weight: 600; }
-.segmented-choice-options { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
-.segmented-choice-options form { display: contents; }
-/* On a phone a segment that wraps fills its own line, so the pair reads as
-   two choices rather than a broken pill. */
-.segmented-choice-options :is(a, button) { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); font-weight: 600; text-decoration: none; cursor: pointer; }
-.segmented-choice-options :is(a, button):hover { color: var(--text); }
-.segmented-choice-options :is(a, button)[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
-.segmented-choice-options :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* stewardship-parts.css draws the family's segmented look. The busy
+   spinner keeps its room and shows only while the read this pair started
+   is under way (ui-v1.js, data-busy-working). */
 [data-busy-control] > .spinner { visibility: hidden; color: var(--accent-text); }
 :root:has([aria-busy="true"]) [data-busy-control][data-busy-working] > .spinner { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
-/* The notice live-status-v1.js adds when the figures' polling fails keeps
-   its gap from what stands above it, as ui-v1.css gives it on a classic
-   page. */
-.live-status-problem { margin-top: var(--s2); }
-
-/* ---- The table navigator and sort headings (table-navigator.html) ------- */
-
-.table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
-.table-nav .table-count { margin: 0; }
-.table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.table-nav-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
-.table-nav label { display: inline-flex; align-items: center; gap: var(--s2); color: var(--text); font-weight: 500; }
-/* :where, so the select's own rule below keeps the arrow's room. */
-.table-nav :where(select, input[type=number]) { min-height: var(--control-h-sm); padding: 0 var(--s2); border: 1px solid var(--border-control); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font: inherit; }
-/* The family's select arrow (parishkit.css .select). */
-.table-nav select { appearance: none; padding-inline-end: var(--s8); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat; }
-.table-nav input[type=number] { width: 4.5rem; }
-.table-nav :is(select, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
-/* Previous and Next: links in the family's small button look, or the
-   greyed word where there is no such page. */
-.table-nav-controls > a, .table-nav-disabled { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding: 0 var(--s3); border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); color: var(--text); font-weight: 500; text-decoration: none; }
-.table-nav-controls > a:hover { background: var(--surface-hover); }
-.table-nav-disabled { border-color: var(--border); background: var(--surface-sunken); color: var(--text-subtle); }
-.table-nav .btn { min-height: var(--control-h-sm); padding: 0 var(--s3); font-size: var(--text-sm); }
-
-th .sort-form { display: inline; margin: 0; }
-th .sort-link { display: inline-flex; align-items: center; gap: var(--s1); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
-th .sort-link:hover, th .sort-link:focus-visible { color: var(--text); text-decoration: underline; }
-th[aria-sort] .sort-link { color: var(--text); }
-.sort-indicator { font-size: .7em; }
-th:not([aria-sort]) .sort-indicator { opacity: .5; }
 
 /* ---- Export actions (export-actions.html) -------------------------------- */
 
@@ -177,6 +132,9 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 
 /* The classic tables chart.html draws: the family's table look. */
 .data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
+/* The comparison's whole-words table keeps this sheet's cell room (an
+   override left for #2804). */
+.data-table.whole-words :is(th, td) { padding-inline: var(--s4); }
 .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 
 /* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
@@ -220,13 +178,9 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
   .filter-panel > form:not(.filter-bar) { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
   .filter-panel > form:not(.filter-bar) > fieldset { grid-column: span 2; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* A short filter form is a bar: fields share rows, a short one narrower. */
-.filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); }
-.filter-bar > div { flex: 0 1 26rem; min-width: 12rem; }
-.filter-bar > div.short { flex: 0 1 9rem; }
-.filter-bar > :is([data-complete-hint], .hint-row-messages) { flex-basis: 100%; margin: 0; }
-/* On a phone each field takes the whole line, as in the long form's grid. */
-@media (max-width: 40rem) { .filter-bar > div:is(*, .short) { flex: 1 1 100%; } }
+/* A short filter form is a bar (.filter-bar): stewardship-parts.css draws
+   it, fields sharing rows, a short one narrower, each the whole line on a
+   phone. */
 
 /* A money field (#2192): its "$" attached before the box, in the box's
    border and height, following its border colour as it is hovered,
@@ -246,34 +200,20 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
    (.filter-line-hides-hint), the hint, which says the server's words, is
    held hidden while a line shows them. */
 .field-error-line { min-height: 1lh; width: 0; min-width: 100%; font-size: var(--text-sm); }
-.field-error-line:has(> .field-error-size) { display: grid; }
-.field-error-line:has(> .field-error-size) > * { grid-area: 1 / 1; }
-.field-error-size { visibility: hidden; font-weight: 600; }
-[data-complete-hint=reserve] { min-height: 1lh; }
-.hint-row-messages { display: grid; }
-.hint-row-messages > * { grid-area: 1 / 1; margin: 0; }
-.hint-row-messages > .field-error-line { min-height: 0; }
-.hint-row-messages > .field-error-line > .field-error-size:empty { display: none; }
-.hint-row-messages:has(> .field-error-line > .errorlist:not([hidden])) > [data-complete-hint],
+/* stewardship-parts.css sizes the line by its invisible copy, keeps the
+   gate's hint's line and holds the shared row's hint hidden; this sheet
+   adds the hint that sits apart from its lines. */
 .filter-line-hides-hint:has(> .field-error-line > .errorlist:not([hidden]), > fieldset > .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
 
 /* Apply filters and Clear filters (filter-actions.html, #1651), placed by
    the three steps of "Clear filters" (#1776): ui-v1.js measures and marks
-   the pair (data-filter-place, and data-filter-wide in a grid); these
-   rules draw each step. Both buttons have the small inline padding, so
+   the pair (data-filter-place, and data-filter-wide in a grid), and
+   stewardship-parts.css draws each step. Both buttons have the small inline padding, so
    side by side they fit one 14rem grid cell. While Clear has nothing to do
    it is the family's unavailable button, and its reason a floating tip
    (admin-tip, shown by admin-menu-v1.js), so nothing moves;
    stewardship-parts.css shows and hides the tip, and these pages still
    layer it as they did (#2804). */
-.filter-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); max-width: 100%; }
-#table-filters .filter-actions { flex: 0 0 auto; align-self: end; min-width: 0; margin: 0; }
-.filter-actions .btn { padding-inline: var(--s3); }
-#table-filters .filter-actions[data-filter-wide] { grid-column: span 2; }
-#table-filters .filter-actions[data-filter-place=stacked] { flex-direction: column; align-items: stretch; }
-#table-filters .filter-actions[data-filter-place=row] { display: flex; width: max-content; flex-basis: 100%; grid-column: 1 / -1; justify-self: start; }
-.filter-clear { position: relative; display: inline-flex; }
-.filter-actions[data-filter-place=stacked] .filter-clear > .btn { flex: 1 1 auto; }
 .admin-tip { display: none; position: fixed; z-index: 20; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
 
 /* ---- Chips (status-badge: the share methods, Edited, Staff, and the
@@ -335,7 +275,8 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 .band-pane > .panel { margin-bottom: var(--s3); }
 
 /* The download row, then the data notes, closed by default and last. */
-.export-pane { margin-top: var(--s4); }
+.export-pane { margin: var(--s4) 0 0; }
+.export-pane > form > .export-status { margin: var(--s2) 0 0; }
 .export-pane > .notice { margin-bottom: var(--s2); }
 details.comparison-notes > summary { font-size: var(--text-lg); font-weight: 600; }
 details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }

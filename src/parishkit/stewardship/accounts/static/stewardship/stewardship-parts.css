@@ -4,6 +4,7 @@
  * Classic and converted pages include the same partials (the Family hub's
  * section components, the row dialogs, link cards, the binary choice, the
  * toggletip, the export row, the About panel, the filter templates, the
+ * table's navigator, sort headings and selection bar, stat tiles, the
  * inactivity dialog), so their markup keeps its classic classes and plain
  * elements. On a classic page ui-v1.css draws them. A converted page loads
  * no ui-v1.css, so this sheet draws them from family tokens instead,
@@ -16,6 +17,9 @@
  * (.page), never the sidebar or top bar, and are meant for controls with no
  * family class; where one also matches a family control (the unavailable
  * and invalid looks) its values are the family's own.
+ * Each selector is in one rule here, and a group's page sheet repeats none
+ * of them (test_converted_sheet_rules.py), so one group's rule never
+ * restyles another group's pages: a partial two groups draw is drawn here.
  * Tokens only: family, accent and nothing of its own
  * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
  * "Which pages this governs".
@@ -67,16 +71,30 @@
 .money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-radius: var(--radius) 0 0 var(--radius); background: var(--surface-subtle); color: var(--text-muted); font-weight: 600; }
 .money-input > input { border-start-start-radius: 0; border-end-start-radius: 0; }
 .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-color: var(--danger); }
-/* A field's error and refusal lines: the family's .field-error, reserved. */
-.field-error-line { min-height: 1.25rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
+/* A field's error and refusal lines: the family's .field-error, reserved.
+   It takes its box's width, never widening it (a binary choice's). */
+.field-error-line { width: 0; min-width: 100%; min-height: 1.25rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
 .errorlist { margin: 0; padding: 0; list-style: none; color: var(--danger); font-size: var(--text-sm); font-weight: 600; }
 /* A control's reserved status line (UI-R-010): the family's .status-line. */
-.action-status, .reserve-lines-wrap { min-height: 2lh; margin: var(--s2) 0; font-size: var(--text-sm); }
+.action-status { min-height: 2lh; margin: var(--s2) 0; color: var(--text); font-size: var(--text-sm); font-weight: 600; }
+.reserve-lines-wrap { min-height: 2lh; margin: var(--s2) 0; font-size: var(--text-sm); }
 /* A narrow screen wraps a waiting note or refusal onto a third line. */
 @media (max-width: 40rem) { .reserve-lines-wrap { min-height: 3lh; } }
-.action-status { color: var(--text); font-weight: 600; }
 .action-status > p { margin: 0; }
 .export-status { margin: 0 0 var(--s1); }
+/* A label with its "i" on one line (the classic .label-row). */
+.label-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+/* A reserved answer or refusal line sized by an invisible copy of its
+   longest message (.field-error-size, filter_line, #1332), so the message
+   never moves what follows (UI-R-011). */
+.field-error-line:has(> .field-error-size) { display: grid; }
+.field-error-line:has(> .field-error-size) > * { grid-area: 1 / 1; }
+.field-error-size { visibility: hidden; font-weight: 600; }
+/* The reserved status line a review dialog's Apply ends on
+   (review-outcome.html): one line, cut short, so it never moves a control
+   (UI-R-010, UI-R-011). */
+.review-outcome { min-height: 1lh; margin: var(--s2) 0; overflow: hidden; font-size: var(--text-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.review-outcome.is-error { color: var(--danger); }
 
 /* ---- A binary choice and a stream choice: the family's .segmented -------- */
 
@@ -91,7 +109,6 @@ fieldset.choice-pair { margin: 0 0 var(--s4); }
 .choice-pair-options > label:has(> input:disabled) > input { cursor: not-allowed; }
 fieldset.choice-pair:has(input[aria-invalid="true"]) > .choice-pair-options { border-color: var(--danger); }
 fieldset.choice-pair > .help { margin-top: var(--s1); }
-.field-error-line { width: 0; min-width: 100%; }
 
 /* ---- The "i" toggletip (ui-v1.js places its bubble) ---------------------- */
 
@@ -104,6 +121,11 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
 .admin-tip { display: none; position: fixed; z-index: 30; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
 .admin-tip.is-shown { display: block; }
 .admin-tip.is-tapped { pointer-events: none; }
+/* An unavailable in-page link (components/disabled-control.html): muted,
+   with no underline, its reason on the line beside it or in its tip
+   (.admin-tip, above). */
+.disabled-control { position: relative; display: inline-block; }
+.disabled-control-link, .disabled-control-link:hover { color: var(--text-subtle); text-decoration: none; cursor: not-allowed; }
 
 /* ---- Buttons a partial or ui-v1.js marks --------------------------------- */
 
@@ -140,6 +162,148 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
 .money { white-space: nowrap; }
 @media (max-width: 36rem) { .data-table :is(th, td) { padding-inline: var(--s3); } }
 
+/* ---- The table navigator and sort headings (table-navigator.html) ------- */
+
+/* Every converted page with a paged or sortable table draws these: the
+   Response dashboard (#2759), the review worklists (#2767) and the Mail
+   pages (#2766). They keep the Reports sheet's look, which the Response
+   dashboard has on main. */
+.table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s3) 0; font-size: var(--text-sm); color: var(--text-muted); }
+.table-nav .table-count { margin: 0; }
+.table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.table-nav-controls form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+/* The page's field rules above give a label a margin under it and a select
+   the field's full width. In the navigator the label and its select share
+   one line, so neither applies: a full-width select took the label's room
+   and stacked "Rows per page" a word a line, pushing the table down. */
+.table-nav label { display: inline-flex; align-items: center; gap: var(--s2); margin: 0; color: var(--text); font-weight: 500; }
+/* :where, so the select's own rule below keeps the arrow's room. */
+.table-nav :where(select, input[type=number]) { min-height: var(--control-h-sm); padding: 0 var(--s2); border: 1px solid var(--border-control); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font: inherit; }
+/* The family's select arrow (parishkit.css .select). */
+.table-nav select { width: auto; appearance: none; padding-inline-end: var(--s8); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat; }
+.table-nav input[type=number] { width: 4.5rem; }
+.table-nav :is(select, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+/* Previous and Next: links in the family's small button look, or the
+   greyed word where there is no such page. */
+.table-nav-controls > a { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding: 0 var(--s3); border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); color: var(--text); font-weight: 500; text-decoration: none; }
+.table-nav-controls > a:hover { background: var(--surface-hover); }
+.table-nav-disabled { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding: 0 var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-sunken); color: var(--text-subtle); font-weight: 500; text-decoration: none; }
+.table-nav .btn { min-height: var(--control-h-sm); padding: 0 var(--s3); font-size: var(--text-sm); }
+
+/* A sort heading holds its visually hidden direction text, so it is that
+   text's containing block, inside the table's scroll region rather than
+   past the page at 320 px (as the Mail branch drew it; it moves nothing). */
+th .sort-form { display: inline; margin: 0; }
+th .sort-link { position: relative; display: inline-flex; align-items: center; gap: var(--s1); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+th .sort-link:hover, th .sort-link:focus-visible { color: var(--text); text-decoration: underline; }
+th[aria-sort] .sort-link { color: var(--text); }
+.sort-indicator { font-size: .7em; }
+th:not([aria-sort]) .sort-indicator { opacity: .5; }
+
+/* A table's own cells (UX conventions, "Admin tables"; #2767): the values
+   a cell stacks one to a line (.stack-line) and a muted line under its
+   value (.cell-detail); a cell that never wraps (.nowrap); a number,
+   right-aligned and on one line in a body or footer cell while its help
+   may wrap ("Numbers on one line"); the selection column; a name or
+   Ministry that wraps to two lines, then is clamped, whole in its tip
+   (.cell-clamp, data-clip-tip), with a badge beside it wrapping under it
+   rather than widening the column. A heading's words wrap first. */
+.data-table .stack-line { display: block; }
+.data-table .cell-detail { display: block; color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
+table .nowrap, table td.numeric { white-space: nowrap; }
+.data-table .numeric { text-align: end; }
+.data-table :is(td, tbody th, tfoot th).numeric { white-space: nowrap; }
+.data-table .numeric :is(.help, .toggletip-bubble) { white-space: normal; }
+.data-table .select-col { width: 2.75rem; }
+.cell-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; min-width: 14rem; max-width: 18rem; }
+.cell-with-badge { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
+.cell-with-badge > .cell-clamp { flex: 0 1 auto; }
+.cell-with-badge > .status-badge { flex: none; white-space: normal; }
+
+/* The selection bar (table-selection.html): it never changes size as rows
+   are ticked (UI-R-011, #563, #879): the count reserves "100 selected",
+   Select all the room of its longer words (Clear selection), and the
+   reason line keeps its place, only hidden while a selection exists. Its
+   buttons are the family's small ones. */
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s2) 0; }
+.bulk-bar .btn { min-height: var(--control-h-sm); margin: 0; padding-inline: var(--s3); font-size: var(--text-sm); }
+.bulk-bar [data-select-all-button] { min-width: calc(15ch + 2 * var(--s3) + 2px); }
+.bulk-count { min-width: 12ch; min-height: 1lh; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bulk-hint { flex-basis: 100%; min-height: 1lh; margin: 0; }
+.bulk-hint[data-cleared] { visibility: hidden; }
+
+/* ---- Filters: the filter bar, its hint row, Apply and Clear --------------- */
+
+/* A short filter form (form#table-filters.filter-bar): fields share rows,
+   aligned at their foot, a short one narrower; on a phone each takes the
+   line. */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); }
+.filter-bar > div { flex: 0 1 26rem; min-width: 12rem; }
+.filter-bar > div.short { flex: 0 1 9rem; }
+.filter-bar > :is([data-complete-hint], .hint-row-messages) { flex: 0 1 100%; margin: 0; }
+@media (max-width: 40rem) { .filter-bar > div:is(*, .short) { flex: 1 1 100%; } }
+/* A refusal's reserved line shares one row with the complete gate's hint
+   (.hint-row-messages), which hides while the refusal shows the same
+   words; neither moves anything as it comes or goes (UI-R-011). */
+.hint-row-messages { display: grid; }
+.hint-row-messages > * { grid-area: 1 / 1; margin: 0; }
+.hint-row-messages > .field-error-line { min-height: 0; margin: 0; }
+.hint-row-messages > .field-error-line > .field-error-size:empty { display: none; }
+.hint-row-messages:has(> .field-error-line > .errorlist:not([hidden])) > [data-complete-hint] { visibility: hidden; }
+/* Apply filters and Clear filters (filter-actions.html, #1651), placed by
+   the steps of "Clear filters" (#1776): ui-v1.js places the pair beside
+   the last field, Clear under Apply, or on a row of its own
+   (data-filter-place, data-filter-wide); it never wraps inside itself. An
+   unavailable Clear is the family's unavailable button, its reason the
+   floating .admin-tip, so its state moves nothing. */
+.filter-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); max-width: 100%; }
+#table-filters .filter-actions { flex: 0 0 auto; align-self: end; min-width: 0; margin: 0; }
+.filter-actions .btn { padding-inline: var(--s3); white-space: nowrap; }
+#table-filters .filter-actions[data-filter-wide] { grid-column: span 2; }
+#table-filters .filter-actions[data-filter-place=stacked] { flex-direction: column; align-items: stretch; }
+#table-filters .filter-actions[data-filter-place=row] { display: flex; width: max-content; flex-basis: 100%; grid-column: 1 / -1; justify-self: start; }
+.filter-clear { position: relative; display: inline-flex; }
+.filter-actions[data-filter-place=stacked] .filter-clear > .btn { flex: 1 1 auto; }
+
+/* ---- A binary choice of views: the family's .segmented ------------------- */
+
+/* A binary choice (segmented-choice.html) on links or small POST forms.
+   Each segment keeps one weight, so choosing one changes only colours
+   (UI-R-011). */
+.segmented-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0; }
+.segmented-choice-label { font-size: var(--text-md); font-weight: 600; }
+.segmented-choice-options { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.segmented-choice-options form { display: contents; }
+.segmented-choice-options :is(a, button) { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); font-weight: 600; text-decoration: none; cursor: pointer; }
+.segmented-choice-options :is(a, button):hover { color: var(--text); }
+.segmented-choice-options :is(a, button)[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.segmented-choice-options :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* ---- Stat tiles (components/stat-tiles.html) ------------------------------ */
+
+/* A row of cards, each its label, a one-line value and its explanation.
+   Every value's line is 2rem tall whatever its size, so a value that changes
+   in place moves nothing (UI-R-011). On a phone they stack, and a value
+   shrinks with the room left for it so it never widens the page. */
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
+.stat-value { font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat-value-long { font-size: var(--text-xl); }
+.stat-value-longest { font-size: var(--text-lg); }
+.stat-detail { font-size: var(--text-sm); color: var(--text-muted); }
+.stat-value .toggletip { vertical-align: top; margin-top: .25rem; }
+@media (max-width: 40rem) {
+  .stat-tiles { grid-template-columns: minmax(0, 1fr); }
+  .stat-value { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 7, var(--text-2xl)); }
+  .stat-value-long { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 8.4, var(--text-xl)); }
+  .stat-value-longest { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 9.9, var(--text-lg)); }
+}
+/* Four tiles go four or two and two across, never three and one. */
+@media (min-width: 40.0625rem) {
+  .stat-tiles:has(> [data-stat]:nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(clamp(12.5rem, (52.25rem - 100%) * 100000, (100% - var(--s3)) / 2), 1fr)); }
+}
+
 /* ---- Stages, badges and the status icons --------------------------------- */
 
 /* A stage chip and a status badge: the family's .badge. */
@@ -153,11 +317,17 @@ fieldset.choice-pair > .help { margin-top: var(--s1); }
 .level-icon-error, .level-icon-critical { color: var(--danger); }
 .level-icon-unknown { color: var(--text-muted); }
 :is(.stage-chip, .status-badge) .level-icon { width: .8rem; height: .8rem; color: currentColor; }
-/* The tag a redrawn row shows when someone else changed it (#2174). */
+/* The tag a redrawn row shows when someone else changed it (#2174). In a
+   cell it goes under the stage as a block that fills the cell and wraps
+   its words; contain: inline-size keeps its width out of the column's
+   sizing, so showing it never widens the column and moves every row
+   (#2768, as the classic rule). The block ends its line, so the <br>
+   before a row's decision line is not drawn. */
 .live-changed { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .45rem; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-xs); font-weight: 600; }
-td > .live-changed { display: flex; width: max-content; margin-top: var(--s1); }
+td > .live-changed { display: flex; contain: inline-size; margin-top: var(--s1); }
+td > .live-changed:not([hidden]) + br { display: none; }
 
-/* ---- Notices a partial or ui-v1.js draws ---------------------------------- */
+/* ---- Notices, panels and live lines a partial or ui-v1.js draws ---------- */
 
 /* The classic error notice (the form's error summary, a dialog's refusal):
    the family's danger notice. */
@@ -165,6 +335,27 @@ td > .live-changed { display: flex; width: max-content; margin-top: var(--s1); }
 .notice-error > h2 { margin: 0 0 var(--s1); font-size: var(--text-base); }
 .notice-error > ul { margin: 0; padding-inline-start: var(--s5); }
 .page > .notice-error { margin-bottom: var(--s4); }
+/* A classic notice a partial or ui-v1.js draws without the family's icon
+   and body (the delivery holds notice, a signed-out refusal, a review's
+   note, the edits-lost, re-read and polling failure lines): one block,
+   never a row of flex items, in the family notice's plain background, or
+   its danger look as .notice-error (the Mail pages draw theirs in the
+   information look, stewardship-mail.css). A family notice with its tone
+   (.notice-info and the rest) keeps the family's look, body or not. */
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) { display: block; }
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) > :last-child { margin-bottom: 0; }
+/* A classic panel a partial draws without the family's header and body (a
+   change's status, a held-email send's preview): the family body's room
+   inside it, at one class's weight, so a group's own rule for its panel
+   (a review step's) keeps its room. */
+.page :where(.panel:not(:has(> :is(.panel-header, .panel-body)))) { padding: var(--s4); }
+/* The line live-status-v1.js adds under a polled region when a read fails. */
+.live-status-problem { margin-top: var(--s2); }
+/* A still-running line (live-running.html): the spinner, its words, and the
+   help line under them (UI-R-023). */
+.live-running { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); margin: 0 0 var(--s3); }
+.live-running > .spinner { align-self: center; }
+.live-running .help { flex-basis: 100%; margin: 0; }
 
 /* ---- Disclosures: About this page and Show unchanged --------------------- */
 
@@ -199,8 +390,12 @@ details.hub-unchanged { margin: var(--s3) 0; }
 
 /* ---- The export row (Downloaded files, Export actions) -------------------- */
 
-.export-actions, .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.export-actions { margin: var(--s2) 0; }
+/* An export pane: its row, and the line saying why while exporting is
+   unavailable, set apart from the table above it. */
+.export-pane { margin: var(--s4) 0; }
+.export-pane > p, .export-pane > form > p { margin: var(--s1) 0; }
+.export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s2) 0; }
+.export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 
 /* ---- Dialogs: the family's .dialog ---------------------------------------- */
 
@@ -229,3 +424,97 @@ dialog.confirm-dialog:has(.dialog-fields) { width: min(42rem, calc(100vw - 2rem)
 /* ---- Print ----------------------------------------------------------------- */
 
 @media print { .table-scroll { overflow: visible; } }
+
+/* ---- More shared partials, first drawn by the Campaign setup pages (#2776) */
+
+/* A Review or Save button's unavailable reason after it
+   (review-changes-button.html): its space kept while hidden. */
+.unchanged-hint[data-idle] { visibility: hidden; }
+/* The Basic and Advanced switch (components/editor-mode.html): the family's
+   .segmented, as the binary choice above. */
+fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }
+fieldset.editor-mode > legend { float: left; margin: 0; padding: 0; font-size: var(--text-md); font-weight: 600; }
+.editor-mode-options { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.page .editor-mode-options > label { position: relative; display: inline-flex; align-items: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; }
+.page .editor-mode-options > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.editor-mode-options > label:has(> input:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.editor-mode-options > label:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* A change's status panel (configuration-request-status.html, drawn by
+   Create the campaign), a classic panel with no family header or body:
+   the family body's room inside it, its heading the size of a panel's.
+   Only that panel: another page's own bodiless panel (Review one at a
+   time's start panel) keeps its own sheet's look (#2776 review). */
+.page section.panel[data-live-status="configuration"] { padding: var(--s4); }
+.page section.panel[data-live-status="configuration"] > h2 { margin: 0 0 var(--s2); font-size: var(--text-base); }
+/* A change's outcome in words with the family's status colours, after the
+   still-running line (above), and the step it leads to. */
+.live-done { color: var(--success); }
+.live-failed { color: var(--danger); }
+.page .next-step { margin: var(--s3) 0 0; }
+.page .next-step form { margin: var(--s2) 0 0; }
+/* Its button's long label wraps between words on a phone, inside the panel. */
+.page .next-step .btn { height: auto; min-height: var(--control-h); white-space: normal; text-align: center; }
+
+/* ---- More shared partials, first drawn by the Mail pages (#2766) -------- */
+
+/* A classic notice without the family's icon and body (above): its
+   heading and list, as the Mail pages' notices hold them. */
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) > :is(h2, h3) { margin: 0 0 var(--s2); font-size: var(--text-base); }
+.page .notice:not(:has(> .notice-body), .notice-info, .notice-success, .notice-warning, .notice-danger) ul { padding-inline-start: var(--s5); }
+/* A notice's list body. */
+ul.notice-body { margin: 0; padding-inline-start: var(--s5); }
+
+/* The About panel's term lists. */
+.about-page-body dt { font-weight: 600; }
+.about-page-body dd { margin: 0 0 var(--s2); }
+
+/* ---- Admin tables' own cells (UX conventions, "Admin tables") ------------ */
+
+/* A value on a line of its own in a cell, never wrapped. */
+.data-table .cell-line { display: block; white-space: nowrap; }
+/* A whole-words table breaks only between words, and its cells start at
+   their top. */
+.data-table.whole-words :is(th, td) { overflow-wrap: normal; padding-inline: var(--s3); }
+.data-table.whole-words tbody :is(th, td) { vertical-align: top; }
+/* Labelled values in one cell. */
+.data-table dl.cell-pairs { display: grid; grid-template-columns: auto max-content; gap: .1rem var(--s2); margin: 0; }
+.data-table dl.cell-pairs dt { grid-column: 1; color: var(--text-muted); font-weight: 400; }
+.data-table dl.cell-pairs:not(.cell-counts) dt { white-space: nowrap; }
+.data-table dl.cell-counts dd { text-align: end; }
+.data-table dl.cell-pairs dd { grid-column: 2; margin: 0; white-space: nowrap; }
+
+/* ---- Samples ------------------------------------------------------------- */
+
+/* An email's sample is drawn as the email is read, in the light scheme
+   whatever the page's: light-dark() resolves to its light half inside it. */
+.content-sample { padding: var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.content-sample img { max-width: 100%; height: auto; }
+
+/* ---- More shared partials, first drawn by the Sent mail pages (#2770) --- */
+
+/* A classic panel without the family's header and body (above): its parts
+   spaced as the family body's are. */
+.page :where(.panel:not(:has(> :is(.panel-header, .panel-body)))) > :where(* + *) { margin-top: var(--s3); }
+/* A reserved line (a held-email row's reason) keeps its line while empty. */
+.reserve-line { min-height: 1lh; }
+.data-table [data-restore-group] td > form + form { margin-top: var(--s2); }
+/* Its stacked buttons keep the 44 px touch target (#2342). */
+.data-table [data-restore-group] .btn { min-height: 2.75rem; }
+/* A compact form in a cell whose button reads as a link (a Sent mail row's
+   Recipient): the family's link, the same box at rest and on hover, so the
+   name never moves under the pointer (UI-R-011). */
+.inline-form { display: inline; margin: 0; }
+.recipient-link { display: inline; margin: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; text-align: start; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; cursor: pointer; }
+.recipient-link:hover { text-decoration-thickness: 2px; }
+
+/* The filter bar's labels (the bar is above): a label row holds a label and
+   its "i" at the button's height, tip or not, so the cells beside it never
+   move; a hint takes the row's whole width, not a help line's measure, so
+   a long one keeps the one line reserved for it. */
+.page .filter-bar :is(label, .label-row) { margin: 0 0 var(--s1); }
+.filter-bar .label-row { min-height: 1.5rem; }
+.filter-bar .label-row > label { margin: 0; }
+.filter-bar > .help, .hint-row-messages > .help { max-width: none; }
+
+/* Select all N matching shows its pressed state as the selection does. */
+.btn.toggle-button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }

@@ -650,7 +650,8 @@ def test_create_the_campaign_is_step_one_of_the_campaign_wizard(auth_service, go
     assert stepper.count("Not available yet: Create the campaign first.") >= 7
     assert reverse("admin:share_settings") not in stepper
     assert 'id="campaign-step-actions"' not in page
-    assert "stepper-v1.css" in page
+    # A converted page (#2776): the stepper's family sheet, not the classic one.
+    assert "stewardship-stepper.css" in page and "stepper-v1.css" not in page
     for role in ("Chairperson", "Staff"):
         assert re.search(
             rf'<input type="checkbox" name="ministry_leader_roles" value="{role}"'
