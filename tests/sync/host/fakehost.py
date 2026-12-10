@@ -87,7 +87,7 @@ HARNESS_ONLY = frozenset(
         *("architecture", "getent", "systemctl", "listeners", "tables", "swap"),
         "apt",
         *("mount", "space"),
-        *("answers", "asked"),
+        *("answers", "asked", "executed"),
     }
 )
 
@@ -113,9 +113,13 @@ class FakeHost(FakeFilesystem):
     ``getent``, ``systemctl``, ``apt`` for apt-get and dpkg-query,
     every package Sync needs installed, and ``curl``), and ``calls`` lists
     every call ``run``
-    was given. A reboot (``reboots``) gives new FakeHosts with the same
-    user ID and the wall clock's reading, as a real host's wall clock does
-    not go back across a reboot; the monotonic clock, the tokens and the
+    was given. A call run through a descriptor it holds
+    (``Call.program_fd``) must name the path that descriptor was opened
+    by, and ``executed`` gives a fake the bytes it runs: the file open
+    there, as the kernel runs it. A reboot (``reboots``) gives new
+    FakeHosts with the same user ID and the wall clock's reading, as a
+    real host's wall clock does not go back across a reboot; the
+    monotonic clock, the tokens and the
     programs start again (accounts are not modelled across one: no flow
     makes any yet). Podman's containers, images and volumes are kept, as a
     real host keeps them in ``/var/lib/containers``: an image pulled stays
@@ -228,20 +232,42 @@ class FakeHost(FakeFilesystem):
     def run(self, call):
         """Answer a call with its program's fake, after the real host's
         check: a held call's program is the one after its holder's
-        arguments. A program with no fake fails the test, and so does a
-        held call whose lock descriptors are not open lock files: the real
-        spawn could not pass them to its holder (EBADF)."""
+        arguments. Its descriptors are looked at before the call is
+        noted, as the real spawn takes them before anything runs: a held
+        call's lock descriptors must be open lock files, and a held
+        program's descriptor must be open (EBADF otherwise, as the spawn
+        would fail). The fake models a held program only through a
+        descriptor open for reading, of the path ``argv[0]`` names; any
+        other (a directory's, one open for writing, another file's)
+        fails the test, as does a program with no fake."""
         oneoff.check(call)
         for fd in call.locks:
             self._handle(fd, "lock")
-        self.calls.append(call)
         argv = oneoff.program(call)
-        fake = self.programs.get(argv[0])
+        program = argv[0]
+        if call.program_fd is not None:
+            _, how, _, opened = self._handle(call.program_fd)
+            if (how, opened) != ("read", program):
+                raise AssertionError(
+                    f"the fake host does not model {program} run through a "
+                    f"descriptor of {opened} open for {how}"
+                )
+        self.calls.append(call)
+        fake = self.programs.get(program)
         if fake is None:
             raise AssertionError(
-                f"{argv[0]} has no fake: a tier L test runs no program"
+                f"{program} has no fake: a tier L test runs no program"
             )
         return fake(argv, call)
+
+    def executed(self, call):
+        """The bytes ``call`` runs, for its fake: the file its held
+        descriptor is open on, or the one its program's path names now
+        (None if none is there)."""
+        if call.program_fd is not None:
+            return self._handle(call.program_fd, "read")[0].content
+        found = self._lookup(oneoff.program(call)[0])
+        return found.content if found is not None and found.kind == "file" else None
 
     def durable(self, stop=None):
         """``durable`` over this host, with its tokens and clock, and

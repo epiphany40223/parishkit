@@ -377,7 +377,7 @@ class FakeFilesystem(durable.Filesystem):
             raise error(errno.ELOOP, path)
         if node.kind != "file":
             raise error(durable.NOT_REGULAR, path)
-        return self._open(node, "read")
+        return self._open(node, "read", str(path))
 
     def fs_read(self, fd, size):
         """Read from a descriptor's position, moving it on."""
@@ -476,7 +476,7 @@ class FakeFilesystem(durable.Filesystem):
         if at is None:
             if name != str(paths.ROOT):
                 raise ValueError(f"a walk starts at {paths.ROOT}, not {name!r}")
-            return self._open(self.root, "dir")
+            return self._open(self.root, "dir", name)
         node = self._dir(at).entries.get(name)
         if node is None:
             raise error(errno.ENOENT, name)
@@ -484,7 +484,7 @@ class FakeFilesystem(durable.Filesystem):
             raise error(errno.ELOOP, name)
         if node.kind != "dir":
             raise error(errno.ENOTDIR, name)
-        return self._open(node, "dir")
+        return self._open(node, "dir", self._joined(at, name))
 
     def fs_fstat(self, fd):
         """What an open descriptor is."""
@@ -495,7 +495,7 @@ class FakeFilesystem(durable.Filesystem):
         """Make a directory in the one open at ``at``; open it."""
         self._operation("fs_mkdir_at", at, name, mode, uid, gid)
         node = self._add(self._dir(at), name, Node("dir", mode, uid, gid), name)
-        return self._open(node, "dir")
+        return self._open(node, "dir", self._joined(at, name))
 
     def fs_mkdir_plain_at(self, at, name, mode):
         """Make a directory in the one open at ``at`` as ``mkdirat`` does
@@ -540,7 +540,7 @@ class FakeFilesystem(durable.Filesystem):
             raise error(errno.ELOOP, name)
         if node.kind != "file":
             raise error(durable.NOT_REGULAR, name)
-        return self._open(node, "read")
+        return self._open(node, "read", self._joined(at, name))
 
     def fs_tmpfile_at(self, at, mode, uid, gid):
         """Make a file with no name (``O_TMPFILE``) beside the directory
@@ -819,12 +819,22 @@ class FakeFilesystem(durable.Filesystem):
         parent.pending.append((f"create {name}", (("set", name, node),)))
         return node
 
-    def _open(self, node, how):
-        """Give ``node`` a new descriptor, open for ``how``."""
+    def _open(self, node, how, path=None):
+        """Give ``node`` a new descriptor, open for ``how``: its handle is
+        the node, ``how``, its position and the path it was opened by
+        (a directory's, and a file opened for reading, by its path or
+        through a directory's descriptor, for a call run through it;
+        else None)."""
         fd = self._next_fd
         self._next_fd += 1
-        self._handles[fd] = [node, how, 0]
+        self._handles[fd] = [node, how, 0, path]
         return fd
+
+    def _joined(self, at, name):
+        """The path of ``name`` in the directory open at ``at``, as it was
+        opened (None if that is not known)."""
+        base = self._handle(at)[3]
+        return None if base is None else str(PurePosixPath(base) / name)
 
     def _handle(self, fd, how=None):
         """The open file behind ``fd`` (EBADF unless open, and for ``how``

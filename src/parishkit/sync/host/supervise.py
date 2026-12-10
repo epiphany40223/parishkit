@@ -76,7 +76,17 @@ import math
 import signal
 from dataclasses import dataclass
 
+from . import paths
 from .output import shown
+
+# The programs a call may run through a held descriptor
+# (``Call.program_fd``): cosign alone (R-OTH-5). Every guard that judges
+# a call by its program reads argv[0] (``oneoff.check``'s recognition of
+# Podman and its flags, R-OTH-2; the spawn's absolute path), but such a
+# call runs the file the descriptor is open on, whatever argv[0] says. So
+# only a program none of those guards has anything to say of may be run
+# that way, named here, and ``oneoff.check`` refuses any other.
+HELD_PROGRAMS = (str(paths.COSIGN),)
 
 # The signals a tool handles by counting them (R-PROC-2).
 INTERRUPTS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
@@ -202,6 +212,18 @@ class Call:
     ``HELD + 1``, with the tool's standard error at ``REPORT`` for the
     holder's own messages, and to no other, since every descriptor is
     non-inheritable (R-LCK-11). Empty for every call but a holder's.
+
+    A ``quiet`` call's standard output goes to ``/dev/null`` and only its
+    standard error to ``output``, as a shell's ``> /dev/null`` does:
+    cosign's checks, which print every attestation they verify (an SBOM
+    can pass ``OUTPUT_LIMIT``). ``program_fd`` is a descriptor the tool
+    holds open on the program to run: ``syscalls`` gives it to the child
+    at ``syscalls.PROGRAM`` and runs the file through it, so what runs is
+    the file the tool checked, whatever its name holds by then;
+    ``argv[0]`` still names it, and must be one of ``HELD_PROGRAMS``.
+    Neither goes with ``terminal`` or ``locks``: a terminal call's output
+    is the terminal, and a holder keeps its descriptors from 3 up, its
+    program sharing its output.
     """
 
     what: str
@@ -212,6 +234,8 @@ class Call:
     output: int | None = None
     terminal: bool = False
     locks: tuple = ()
+    quiet: bool = False
+    program_fd: int | None = None
 
     def __post_init__(self):
         if not self.what:
@@ -256,6 +280,27 @@ class Call:
             raise ValueError(f"{self.what}: terminal must be True or False")
         if self.terminal and self.output is not None:
             raise ValueError(f"{self.what}: a terminal call's output is the terminal")
+        if not isinstance(self.quiet, bool):
+            raise ValueError(f"{self.what}: quiet must be True or False")
+        if self.program_fd is not None and not (
+            _descriptor(self.program_fd) and self.program_fd != self.output
+        ):
+            raise ValueError(
+                f"{self.what}: program_fd must be a descriptor from 3 up, not "
+                "the output"
+            )
+        if self.program_fd is not None and self.argv[0] not in HELD_PROGRAMS:
+            raise ValueError(
+                f"{self.what}: only {', '.join(HELD_PROGRAMS)} may run through "
+                "a held descriptor"
+            )
+        if (self.quiet or self.program_fd is not None) and (
+            self.terminal or self.locks
+        ):
+            raise ValueError(
+                f"{self.what}: a quiet call, or one run through a held "
+                "descriptor, is neither a terminal's nor a holder's"
+            )
 
 
 def _descriptor(fd):

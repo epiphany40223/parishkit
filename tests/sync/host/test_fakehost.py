@@ -30,7 +30,7 @@ from parishkit.sync.host.supervise import question as supervise_question
 from . import structure
 from .fakefs import FakeFilesystem, token
 from .fakehost import EPOCH, HARNESS_ONLY, FakeHost
-from .fakepodman import Container
+from .fakepodman import Container, Outcome, ended
 from .test_supervise import START, Fake, Keyboard
 
 
@@ -143,6 +143,60 @@ def test_dpkgs_packages_outlast_a_reboot():
 def test_the_fake_apt_fails_what_it_does_not_model(argv):
     with pytest.raises(AssertionError, match="the fake apt does not model"):
         FakeHost().run(Call("x", argv, 5, 1))
+
+
+def test_a_call_through_a_held_descriptor_runs_what_it_was_opened_on():
+    # As the kernel runs the file open at the descriptor: the bytes held,
+    # though another file has since taken the name; by its name, the
+    # other. Opened by its path or through a walk's descriptors alike,
+    # its directory opened or made.
+    host = FakeHost()
+    cosign = paths.COSIGN
+    host.plant_dir(cosign.parent.parent)
+    walked = host.fs_open_dir(None, "/")
+    for name in cosign.parts[1:-2]:
+        walked = host.fs_open_dir(walked, name)
+    made = host.fs_mkdir_at(walked, cosign.parent.name, 0o755, 0, 0)
+    host.plant(cosign, b"checked", mode=0o755)
+    walked = host.fs_open_dir(walked, cosign.parent.name)
+    held = [host.durable().open_read(cosign)]
+    held += [host.fs_open_read_at(at, "cosign") for at in (walked, made)]
+    host.place(cosign, b"swapped", mode=0o755, fresh=True)
+    seen = []
+
+    def program(argv, call):
+        """Note what was run, and end."""
+        seen.append((argv, host.executed(call)))
+        return ended(Outcome(), call)
+
+    host.programs[str(cosign)] = program
+    for fd in held:
+        host.run(Call("x", (str(cosign), "a"), 5, 1, program_fd=fd))
+    assert seen == [((str(cosign), "a"), b"checked")] * 3
+    assert host.executed(Call("x", (str(cosign),), 5, 1)) == b"swapped"
+    assert host.executed(Call("x", ("/srv/none",), 5, 1)) is None
+    # A descriptor of another file than argv[0] names is not modelled (M1).
+    host.plant("/srv/other", b"other", mode=0o755)
+    other = host.durable().open_read(PurePosixPath("/srv/other"))
+    # Nor is one of a directory, or one open for writing.
+    written = host.fs_create(PurePosixPath("/srv/written"), 0o755, 0, 0)
+    for unmodelled in (other, walked, written):
+        with pytest.raises(AssertionError, match="the fake host does not model"):
+            host.run(Call("x", (str(cosign),), 5, 1, program_fd=unmodelled))
+    # One not open cannot be passed on (EBADF).
+    with pytest.raises(OSError) as raised:
+        host.run(Call("x", (str(cosign),), 5, 1, program_fd=written + 100))
+    assert raised.value.errno == errno.EBADF
+    # None of them was run, or noted as a call.
+    assert len(seen) == len(host.calls) == 3
+    # Not even a directory at cosign's own path.
+    other_host = FakeHost()
+    other_host.plant_dir(cosign)
+    at = other_host.fs_open_dir(None, "/")
+    for name in cosign.parts[1:]:
+        at = other_host.fs_open_dir(at, name)
+    with pytest.raises(AssertionError, match="the fake host does not model"):
+        other_host.run(Call("x", (str(cosign),), 5, 1, program_fd=at))
 
 
 def call(host, program, *arguments):

@@ -14,7 +14,11 @@ structural rule holds every other module to that). What it does:
   every catchable signal at its default. ``subprocess`` is never used: it
   reaps a child whenever it is signalled or waited for. A lock holder's
   call also gets its locks, from descriptor ``HELD`` up, and no other
-  call gets one (R-LCK-11).
+  call gets one (R-LCK-11). A quiet call's standard output is
+  ``/dev/null``, its standard error alone going to its file; a call run
+  through a descriptor it holds (``program_fd``) gets that descriptor at
+  ``PROGRAM``, and the kernel runs the file open there
+  (``HELD_PROGRAM_PATH``), not whatever its name holds by then.
 - **The lock holder's own calls** (R-LCK-8): its program is started in
   the holder's group, not one of its own, and signalled only through its
   pidfd; whether anything else in the holder's group runs is read from
@@ -143,7 +147,7 @@ class Syscalls(Decisions):
         if call.terminal:
             check_foreground(call)
         pid = os.posix_spawn(
-            program,
+            spawn_path(call),
             list(call.argv),
             environment,
             file_actions=file_actions(call),
@@ -462,16 +466,35 @@ HELD = 3
 # program's.
 REPORT = HELD + 2
 
+# Where a call run through a descriptor it holds (``Call.program_fd``)
+# finds it, and the name the kernel runs it by: the file open there, the
+# one the tool checked, whatever the name it was opened by holds now. A
+# held call never has one, so ``HELD`` is never in its way.
+PROGRAM = 3
+HELD_PROGRAM_PATH = f"/proc/self/fd/{PROGRAM}"
+
+
+def spawn_path(call):
+    """The path ``posix_spawn`` runs for ``call``: ``HELD_PROGRAM_PATH``
+    for a call run through a held descriptor, else its program's own."""
+    return HELD_PROGRAM_PATH if call.program_fd is not None else call.argv[0]
+
 
 def file_actions(call):
     """Return the spawn's file actions for ``call``.
 
     A terminal call keeps the tool's standard input, output and error;
     any other gets ``/dev/null`` as input and its output file (or
-    ``/dev/null``) as output and error. A call with ``locks`` (a lock
-    holder's) also gets each, in order, at ``HELD`` and ``HELD + 1``, and
-    the tool's own standard error at ``REPORT`` for the holder's messages;
-    no other call gets any of these (R-LCK-11).
+    ``/dev/null``) as output and error, a quiet one ``/dev/null`` as
+    output and its file as error. A call run through a held descriptor
+    gets it at ``PROGRAM`` once the standard descriptors are set, so an
+    output file at ``PROGRAM`` is already copied. One already at
+    ``PROGRAM`` is copied onto itself, which glibc (2.29 and later, its
+    bug 23640; Ubuntu 24.04 ships 2.39) makes inheritable, as POSIX has
+    required since 2024: tier P proves it (P3). A call with ``locks`` (a
+    lock holder's) also gets each, in order, at ``HELD`` and ``HELD +
+    1``, and the tool's own standard error at ``REPORT`` for the
+    holder's messages; no other call gets any of these (R-LCK-11).
 
     These go in two steps, so none is overwritten before it is moved (a
     lock may already sit where another goes): each is first copied to a
@@ -487,11 +510,14 @@ def file_actions(call):
     if not call.terminal:
         null = str(paths.DEV_NULL)
         actions.append((os.POSIX_SPAWN_OPEN, 0, null, os.O_RDONLY, 0))
-        if call.output is None:
+        if call.output is None or call.quiet:
             actions.append((os.POSIX_SPAWN_OPEN, 1, null, os.O_WRONLY, 0))
         else:
             actions.append((os.POSIX_SPAWN_DUP2, call.output, 1))
-        actions.append((os.POSIX_SPAWN_DUP2, 1, 2))
+        error = call.output if call.quiet and call.output is not None else 1
+        actions.append((os.POSIX_SPAWN_DUP2, error, 2))
+    if call.program_fd is not None:
+        actions.append((os.POSIX_SPAWN_DUP2, call.program_fd, PROGRAM))
     if not call.locks:
         return actions
     sources = (*call.locks, 2)
