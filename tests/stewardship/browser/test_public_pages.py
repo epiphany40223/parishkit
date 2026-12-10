@@ -28,9 +28,11 @@ FOOTER = ("About this site", "Privacy policy", "Terms of use")
 
 
 def _footer_below_content(page, content="main"):
-    """The footer's links show, and the footer starts below ``content``:
-    ``main`` on a public page; on an Admin page, whose footer is the foot of
-    the shell's page inside ``main`` (#2662), the classic body above it.
+    """The footer's links show, and the footer starts below every element
+    ``content`` matches: ``main`` on a public page; on an Admin page, whose
+    footer is the foot of the shell's page inside ``main`` (#2662), each of
+    that page's other children (#2773), so a Campaign setup step's action
+    row, drawn after the content block, is covered too.
 
     The page is scrolled to its end first, so a footer drawn over the
     content (fixed or sticky) would be caught.
@@ -39,10 +41,15 @@ def _footer_below_content(page, content="main"):
     for name in FOOTER:
         visible(footer.get_by_role("link", name=name, exact=True))
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
-    main = page.evaluate(
-        "(content) => document.querySelector(content).getBoundingClientRect().bottom",
+    bottoms = page.evaluate(
+        """(content) => Array.from(
+            document.querySelectorAll(content),
+            (element) => element.getBoundingClientRect().bottom,
+        )""",
         content,
     )
+    assert bottoms, content
+    main = max(bottoms)
     top = page.evaluate(
         "document.querySelector('footer.site-footer').getBoundingClientRect().top"
     )
@@ -73,11 +80,13 @@ def test_each_page_reads_well_and_loads_only_this_site(
 
 @pytest.mark.parametrize("width", [320, 1280])
 def test_an_admin_page_ends_with_the_same_footer(page, component_origin, width):
-    """The Admin layout (sidebar, step actions) keeps the footer below it."""
+    """The Admin layout (sidebar, step actions) keeps the footer below it:
+    on the converted base (#2773), below everything else on the page,
+    a Campaign setup step's action row included."""
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(component_origin + "/content-settings")
     visible(page.locator("main h1").first)
-    _footer_below_content(page, "main .classic-body")
+    _footer_below_content(page, "main .page > :not(.page-foot)")
 
 
 def test_the_footer_is_one_short_line_on_a_phone(page, component_origin):
