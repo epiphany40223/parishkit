@@ -8,15 +8,16 @@ Preview and test email (campaign_mail_views). A converted page (#2773, A5c
 part 3 of #2420): the family look on admin-page.html, which draws the
 heading, the campaign's name on its data line and, inside the campaign
 wizard, the stepper and its action row. The TEST notice is a family
-information notice; the sample, Send this test email and Recent test
-results are family panels laid out by stewardship-content.css, and the
-sample (content-sample.html) keeps its markup, drawn in the light scheme
-by stewardship-parts.css as the email is read.
+warning notice, as every Testing and sample notice is (#2999); the
+sample, Send this test email and Recent test results are family panels
+laid out by stewardship-content.css, and the sample (content-sample.html)
+keeps its markup, drawn in the light scheme by stewardship-parts.css as
+the email is read.
 {% endcomment %}
 {% aboutpage "campaign-mail" %}<p>{% translate "The test is a fictional sample with a prominent TEST banner. It does not count as a scheduled email and does not let anyone sign in outside the campaign dates." %}</p>
 <p>{% translate "“Accepted” means the mail service took the message, not that it reached the inbox. Check the Testing recipient's inbox to be sure." %}</p>{% endaboutpage %}
 <div class="content-page">
-<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-mail"/></svg><div class="notice-body"><p>{% translate "TEST — a fictional sample, not a real Family's message. You can send it even before the campaign starts. It is sent only to" %} {{ testing_recipient }}.</p></div></div>
+<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "TEST — a fictional sample, not a real Family's message. You can send it even before the campaign starts. It is sent only to" %} {{ testing_recipient }}.</p></div></div>
 <section class="panel" aria-labelledby="campaign-sample-title"><div class="panel-header"><h2 id="campaign-sample-title">{% translate "Reviewed email sample" %}</h2></div><div class="panel-body">{% include 'stewardship/content-sample.html' %}</div></section>
 {% comment %}
   Send this test email posts in place (ui-v1.js, form[data-in-place], #519):

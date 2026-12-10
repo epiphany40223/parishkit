@@ -42,6 +42,10 @@ from parishkit.stewardship.jobs.send_rest_offer import RestOffer
 PAGE = "/mail-queue"
 FINISHED = "/mail-queue-finished"
 STATUS = "/mail-queue/status"
+# The running send in Testing mode, with its Testing warning (#2999), and
+# its poll, which reads the same running send.
+TESTING = "/mail-queue-testing"
+TESTING_STATUS = "/mail-queue-testing/status"
 # Stop this send (#531): the running page, its polls before and after the
 # stop, and the answers to Stop this send (the preview) and its Confirm.
 # Cancel is answered with STOP_PAGE itself. The test serves these bodies at
@@ -416,6 +420,20 @@ def components(context, admin):
                 "text/html",
                 render_to_string(
                     "stewardship/mail-queue.html", values(finished, EMPTY)
+                ),
+            ),
+            TESTING: (
+                "text/html",
+                render_to_string(
+                    "stewardship/mail-queue.html",
+                    values(running, status_url=TESTING_STATUS, testing=True),
+                ),
+            ),
+            TESTING_STATUS: (
+                "text/html",
+                render_to_string(
+                    "stewardship/mail-queue-status.html",
+                    values(running, testing=True),
                 ),
             ),
             # What the next poll of the running page reads: the send has finished

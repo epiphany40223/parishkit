@@ -405,11 +405,24 @@ TEMPLATES = STATIC.parent.parent / "templates/stewardship"
 
 # The converted pages' Testing notices, which are warnings
 # (ui-conventions "Notices": "Testing and sample notices are warnings"), as
-# their classic plain notice was (#2771).
+# their classic plain notice was (#2771); the Mail queue's, the Campaign
+# Family directory's, the Response dashboard's and the Pages and emails
+# pages' Testing and sample notices, and the plain ones a converted page drew
+# in the information or plain look, too (#2999).
 TESTING_NOTICES = {
     "report-email-copy.html": ("sent in Testing mode",),
     "daily-digest.html": ("for a Testing-mode report email",),
     "weekly-digest.html": ("generated in Testing mode",),
+    "family-send-progress.html": ("these emails go only to the Testing recipient",),
+    "directory.html": ("data-testing-responses",),
+    "response-dashboard.html": ("responses and test emails from the campaign",),
+    "campaign-mail.html": ("TEST — a fictional sample",),
+    "campaign-mail-families.html": ("TEST — each chosen Family",),
+    "content-history.html": ("Read-only fictional sample",),
+    "content-review.html": ("Fictional sample preview",),
+    "report-email-preview.html": ("every message of this report would go",),
+    "schedule-review.html": ("Fictional sample preview",),
+    "components/digest-funnel.html": ("{{ funnel_testing_note }}",),
 }
 
 
