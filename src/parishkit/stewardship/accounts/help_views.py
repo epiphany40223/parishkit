@@ -1,0 +1,128 @@
+"""The help centre and its topic pages (#2614; Stewardship's UI spec, "Help").
+
+``/admin/help/`` shows the getting-started guide with the campaign's phase
+marked, the topics by audience and the glossary; ``/admin/help/<topic>/`` shows
+one topic. Both show a person only what their role reads (``help.access``),
+and a topic they may not read is refused as a page of theirs would be, by
+role. Help holds no parish data but the campaign's name, so a view of it is
+not audited.
+"""
+
+from django.db import DatabaseError
+from django.shortcuts import render
+from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.views.decorators.http import require_safe
+
+from parishkit.config import ConfigError
+from parishkit.stewardship.help import access, centre, rendering
+from parishkit.stewardship.help.topics import load_topics
+from parishkit.stewardship.web.refusals import AccessDenied, UserFacingMissing
+
+from .admin_editing import error_response
+from .authentication import runtime
+from .limiting import LimiterUnavailable
+from .policy import role_level
+from .role_refusal import role_denied_for, signed_out
+from .runtime_models import SystemConfiguration
+from .sessions import authenticated_admin
+
+REFUSALS = (
+    ConfigError,
+    DatabaseError,
+    LimiterUnavailable,
+    LookupError,
+    PermissionError,
+)
+
+
+def _reader(request):
+    """The signed-in person, whatever their role; refused without a session."""
+    actor = authenticated_admin(request, store=runtime().store, activity=True)
+    if actor is None:
+        raise signed_out()
+    if role_level(actor.roles) is None:
+        raise AccessDenied("Access is unavailable.")
+    return actor
+
+
+def _refusal(topic):
+    """Why a person may not read ``topic``: the role its readers have.
+
+    A topic Ministry leaders read is refused only to one who leads no
+    Ministry, which is about scope and not role.
+    """
+    if "ministry_leader" in topic.roles:
+        return AccessDenied("Access is unavailable.")
+    return role_denied_for("staff" if "staff" in topic.roles else "administrator")
+
+
+def centre_context(actor, campaign):
+    """The help centre's template context for ``actor`` and the current campaign.
+
+    Kept apart from the database read so the browser tests render the page
+    exactly as the view does.
+    """
+    phase, shown = centre.phase_of(campaign), centre.centre(actor)
+    return {
+        "centre": shown,
+        # With topics for one audience only there is nothing to filter.
+        "both": len(shown.audiences) > 1,
+        "headings": centre.HEADINGS,
+        "phase": phase,
+        "campaign_name": campaign.active_configuration.name if phase else None,
+        "leader": role_level(actor.roles) == "ministry_leader",
+    }
+
+
+def topic_context(actor, topic):
+    """A topic page's template context; its breadcrumb is the topic's title."""
+    return {
+        "topic": topic,
+        "audience": centre.audience_label(topic),
+        "body": rendering.topic_html(topic.slug, actor),
+        "breadcrumb_label": topic.title,
+    }
+
+
+@require_safe
+def help_centre(request):
+    """Show the help centre as the signed-in person's role reads it."""
+    try:
+        actor = _reader(request)
+        # The chrome reuses this read, so the phase and the menu agree.
+        configuration = SystemConfiguration.objects.select_related(
+            "active_configuration__parish", "current_campaign__active_configuration"
+        ).first()
+        if configuration is None:
+            raise ConfigError("Configuration is unavailable.")
+        request._stewardship_display_configuration = configuration
+        context = centre_context(actor, configuration.current_campaign)
+        response = render(request, "stewardship/help-centre.html", context)
+    except REFUSALS as error:
+        return error_response(error)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@require_safe
+def help_topic(request, topic):
+    """Show one topic, or refuse one the signed-in person's role may not read."""
+    try:
+        actor = _reader(request)
+        found = load_topics().get(topic)
+        if found is None:
+            raise UserFacingMissing(
+                _("There is no help topic at this address."),
+                fix=_("Choose a topic from Help."),
+                link=reverse("admin:help"),
+                link_label=_("Go to Help"),
+            )
+        if not access.sees(actor, found):
+            raise _refusal(found)
+        context = topic_context(actor, found)
+        response = render(request, "stewardship/help-topic.html", context)
+    except REFUSALS as error:
+        return error_response(error)
+    response["Cache-Control"] = "no-store"
+    return response

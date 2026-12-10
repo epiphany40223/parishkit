@@ -150,9 +150,9 @@ def test_getting_started_marks_the_campaigns_part(state, current):
     assert home_steps.getting_started(None).current is None
 
 
-def test_the_card_marks_one_part_in_words_and_links_no_guide_yet():
+def test_the_card_marks_one_part_in_words_and_links_the_guide():
     """ "You are here" in words beside the current part, aria-current on it,
-    and no guide link while this build has no help centre (#2614)."""
+    and the getting-started guide's link, the help centre (#2614)."""
     html = home({"campaign": campaign("active"), "campaign_facts": {}})
     card = re.search(r"<section [^>]*data-getting-started.*?</section>", html, re.S)[0]
     assert card.count('aria-current="step"') == 1
@@ -162,26 +162,13 @@ def test_the_card_marks_one_part_in_words_and_links_no_guide_yet():
         card,
         re.S,
     )
-    assert "data-getting-started-guide" not in card
-    none = home({})
-    assert "data-getting-started" in none and 'aria-current="step"' not in none
-
-
-def test_the_card_links_the_guide_once_the_help_centre_exists(monkeypatch):
-    """When the help centre's URL name resolves, the card links it."""
-    real = home_steps.reverse
-
-    def reverse(name, *args, **kwargs):
-        """The help centre's address, as #2614 names it; others as before."""
-        return "/admin/help/" if name == "admin:help" else real(name, *args, **kwargs)
-
-    monkeypatch.setattr(home_steps, "reverse", reverse)
-    assert home_steps.getting_started(None).guide == "/admin/help/"
-    html = home({"campaign": campaign("closed"), "campaign_facts": {}})
     assert (
         '<a href="/admin/help/" data-getting-started-guide>'
-        "Open the getting-started guide</a>" in html
+        "Open the getting-started guide</a>" in card
     )
+    assert home_steps.getting_started(None).guide == "/admin/help/"
+    none = home({})
+    assert "data-getting-started" in none and 'aria-current="step"' not in none
 
 
 @pytest.mark.parametrize("count", [0, 1, 2])

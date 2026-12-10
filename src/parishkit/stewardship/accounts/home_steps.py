@@ -11,14 +11,14 @@ Nothing here runs a query: the menu (with its open counts and the
 outgoing-mail warning count) is the chrome's.
 
 The Getting started card (``getting_started``) is not a menu entry: it
-links the help centre by its URL name, which every role may open, so the
-link needs no menu state. When the help centre's menu entry lands (#2614),
-the card can take its link from there instead.
+links the help centre (#2614) by its URL name. Help sits in the sidebar's
+foot, outside the menu's groups, and every role may open it, so the link
+needs no menu state.
 """
 
 from typing import NamedTuple
 
-from django.urls import NoReverseMatch, reverse
+from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.pipeline import Stage
@@ -343,26 +343,20 @@ class GettingStarted(NamedTuple):
 
     ``phases`` are (key, title, summary) rows in order, ``current`` the key of the
     part the current campaign is in (None with no campaign, or none
-    certain), and ``guide`` the help centre's address, or None while this
-    build has no help centre.
+    certain), and ``guide`` the help centre's address.
     """
 
     phases: tuple
     current: str | None
-    guide: str | None
+    guide: str
 
 
 def getting_started(campaign):
     """The Getting started card for ``campaign`` (the current one, or None).
 
-    No query: the part comes from the campaign's state. The guide's link is
-    the help centre (``admin:help``, #2614), looked up by name so the card
-    links it by itself once the help centre is in the build, and draws no
-    link before.
+    No query: the part comes from the campaign's state, and the guide is
+    the help centre (``admin:help``, #2614).
     """
-    try:
-        guide = reverse("admin:help")
-    except NoReverseMatch:
-        guide = None
+    guide = reverse("admin:help")
     current = _PHASE_OF.get(campaign.state) if campaign is not None else None
     return GettingStarted(PHASES, current, guide)

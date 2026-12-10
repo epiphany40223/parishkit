@@ -1758,6 +1758,10 @@ Notes on the groups:
   which has its own stepper: nothing else works yet, so this is the one
   exception to a stable menu shape.
 
+The sidebar's foot, below the menu's groups, holds **Help**
+([the help centre](../ui/spec.md#the-help-centre)) for everyone who reads
+any help topic; Help is absent during initial setup.
+
 The sidebar always ends with **Sign out**, at its foot under Appearance, on
 every signed-in Admin page (including during initial setup). It is a POST
 form with the Admin CSRF token to the logout route, because logout is
@@ -1943,8 +1947,10 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    here" (a draft or scheduled campaign is before, an active one during, a
    closed or archived one after); with no current campaign, or a state in
    no certain part, none is marked. Its heading row links the
-   getting-started guide (the help centre) once the help centre exists
-   ([#2757](https://github.com/epiphany40223/parishkit/issues/2757)).
+   getting-started guide, which opens
+   [the help centre](../ui/spec.md#the-help-centre)
+   ([#2757](https://github.com/epiphany40223/parishkit/issues/2757),
+   [#2614](https://github.com/epiphany40223/parishkit/issues/2614)).
 8. The **Ministry catalog changes** notice, when there is one: detail, so
    it comes after the overview.
 
@@ -2199,6 +2205,8 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home, with no data line (#2757). For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
 | `configuration_request` | Change status | Settings page the change came from, when this sign-in confirmed it (else Home); another Administrator's live end-date change: System logs | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) | Also opens another Administrator's live end-date change, from System logs, and its "Return to" is then System logs ([#2874](https://github.com/epiphany40223/parishkit/issues/2874); [cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). The reader's own change opened from System logs still returns to its settings page, else Home. |
 | `configuration_request_cancel` | Change status | Change status | Administrator | (new, #2808) | `/admin/changes/<request>/cancellation/` (POST only) | (same) | The Cancel this change dialog posts here ([cancelling a stuck end-date change](#cancelling-a-stuck-end-date-change)). |
+| `help` | Help | Menu foot: Help | Administrator, Staff, Ministry leader | (new, [#2614](https://github.com/epiphany40223/parishkit/issues/2614)) | (none) | `/admin/help/` | [The help centre](../ui/spec.md#the-help-centre); no group. |
+| `help_topic` | _topic title_ | Help | As the topic's `roles` | (new, [#2614](https://github.com/epiphany40223/parishkit/issues/2614)) | (none) | `/admin/help/<topic>/` | Object-named (exception); `<topic>` is the topic's file name. |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
 | `campaign_create` | Create the campaign | Home | Administrator | (new, #142) | `/admin/campaign/first/` | (same) | Offered on Home only while the deployment has never had a campaign; refused once one exists. Not linked from a change's status page. |
 | `content_history` | Content history | Campaign settings | Administrator | Retained campaign content | `/admin/campaign/content/history/` | (same) |  |
@@ -2340,9 +2348,9 @@ Admin URLs follow the menu, so the address says where the reader is
   and Reports and queries, which share it: Review work was split from
   Reports and queries without moving its pages), `parish` (Parish data),
   `users` (Users and access) and `system` (System). Home is `/admin/`, a
-  change's status page is `/admin/changes/<request>/`, and the sign-in,
-  maintenance and setup wizard pages keep their own prefixes outside the
-  menu.
+  change's status page is `/admin/changes/<request>/`, Help is
+  `/admin/help/`, and the sign-in, maintenance and setup wizard pages keep
+  their own prefixes outside the menu.
 - **No campaign identifier:** every page is `/admin/<group>/<page>/`, for
   example `/admin/campaign/settings/`, `/admin/mail/family-history/` and
   `/admin/reports/responses/`, and campaign pages show the current

@@ -1,0 +1,9 @@
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
+{% block title %}{{ topic.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-help.css' %}">{% endblock %}
+{% block heading %}{{ topic.title }}{% endblock %}
+{% block content %}
+{% comment %}One help topic in full (#2614), named for itself, a converted page in the family look (stewardship-help.css): its audience, its summary and its text as help/rendering.py drew it for this reader, already sanitized. help_links greys out a link to a page the menu greys out now (navigation rule 6).{% endcomment %}<p class="help-audience"><span class="badge badge-neutral">{{ audience }}</span></p>
+<p class="help-summary">{{ topic.summary }}</p>
+<div class="panel help-body">{% help_links body "help-body" %}</div>
+{% endblock %}
