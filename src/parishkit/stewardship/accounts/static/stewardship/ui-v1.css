@@ -1359,42 +1359,34 @@ main:has(> #family-actions > .family-nav) > .flow::after { content: ""; display:
    stewardship-admin.css. */
 body:has(.family-nav) > .site-footer { display: none; }
 #family-actions > .family-nav { margin: 0 auto; width: 100%; max-width: 42rem; }
-/* Step bars (ui-conventions "Step bars", #1402): the Family step bar and the
-   Admin steppers' bar (stepper-steps.html, for the setup wizard and Campaign
-   setup) share these segment rules. Each segment is a 44px-tall control (a
-   button on the Family form, a link to its page in the Admin) drawing a slim
+/* Step bars (ui-conventions "Step bars", #1402): the Admin steppers' bar
+   (stepper-steps.html, for the setup wizard and Campaign setup) on a
+   classic page. Each segment is a 44px-tall link to its page drawing a slim
    bar, with a tooltip on hover and keyboard focus. Color is never the only
-   signal: the "Step N of M" line and aria-current name the current step. The
-   Family selectors are unchanged; the Admin ones only join them. */
-/* The shared theme lays out every main nav as a wrapping flex row, which
-   would shrink this list to nothing; the bar spans the full width instead. */
-main nav.family-track { display: block; margin: 0; }
-.family-track ol { display: flex; gap: 3px; list-style: none; margin: .25rem 0 1rem; padding: 0; }
-.family-track li, .setup-track li { flex: 1 1 0; min-width: 0; margin: 0; position: relative; }
-.family-track ol.family-track-dense { gap: 0; }
-.family-track-dense button::before { border-radius: 0; }
-.family-track button, .setup-track a { display: block; width: 100%; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer; position: relative; }
-.family-track button::before, .setup-track a::before { content: ""; position: absolute; inset-inline: 0; top: 50%; height: .45rem; transform: translateY(-50%); border-radius: 999px; background: var(--track); }
-.family-track .family-track-done::before, .setup-track .setup-track-done::before { background: var(--accent); }
-.family-track .family-track-current::before, .setup-track .setup-track-current::before { background: var(--gold); height: .6rem; }
-.family-track button::after, .setup-track a::after { content: attr(data-tip); position: absolute; top: calc(100% + .1rem); z-index: 2; display: none; width: max-content; max-width: min(16rem, 60vw); padding: .35rem .6rem; border-radius: .4rem; background: var(--ink); color: var(--paper); font-size: .875rem; font-weight: 600; line-height: 1.3; text-align: start; white-space: normal; pointer-events: none; }
+   signal: the "Step N of M" line and aria-current name the current step.
+   The Family form's bar, which these rules once shared, is drawn by
+   stewardship-family-form.css on the Family base (#2648). */
+.setup-track li { flex: 1 1 0; min-width: 0; margin: 0; position: relative; }
+.setup-track a { display: block; width: 100%; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer; position: relative; }
+.setup-track a::before { content: ""; position: absolute; inset-inline: 0; top: 50%; height: .45rem; transform: translateY(-50%); border-radius: 999px; background: var(--track); }
+.setup-track .setup-track-done::before { background: var(--accent); }
+.setup-track .setup-track-current::before { background: var(--gold); height: .6rem; }
+.setup-track a::after { content: attr(data-tip); position: absolute; top: calc(100% + .1rem); z-index: 2; display: none; width: max-content; max-width: min(16rem, 60vw); padding: .35rem .6rem; border-radius: .4rem; background: var(--ink); color: var(--paper); font-size: .875rem; font-weight: 600; line-height: 1.3; text-align: start; white-space: normal; pointer-events: none; }
 /* Anchor each tooltip by where its segment sits (first, middle or last third)
    so, at no more than 60% of the viewport wide, it never runs off a phone. */
-.family-track .family-tip-start::after, .setup-track .setup-tip-start::after { inset-inline-start: 0; }
-.family-track .family-tip-middle::after, .setup-track .setup-tip-middle::after { left: 50%; transform: translateX(-50%); }
-.family-track .family-tip-end::after, .setup-track .setup-tip-end::after { inset-inline-end: 0; }
-.family-track button:hover::after, .family-track button:focus::after,
+.setup-track .setup-tip-start::after { inset-inline-start: 0; }
+.setup-track .setup-tip-middle::after { left: 50%; transform: translateX(-50%); }
+.setup-track .setup-tip-end::after { inset-inline-end: 0; }
 .setup-track a:hover::after, .setup-track a:focus::after { display: block; }
 /* The tooltip is visual only: its text is already the segment's name (and,
    when not yet available, its description), so an empty alternative keeps it
    out of the accessible name. Browsers without alternative text for generated
    content ignore the second declaration and keep the first. */
-.family-track button::after, .setup-track a::after { content: attr(data-tip); content: attr(data-tip) / ""; }
-/* A step not available yet (aria-disabled: one the Family has not reached,
-   #330, or an Admin step whose prerequisites are missing, #1402): the
+.setup-track a::after { content: attr(data-tip); content: attr(data-tip) / ""; }
+/* A step whose prerequisites are missing (aria-disabled, #1402): the
    not-allowed pointer, but drawn by its own track colours rather than the
    shared unavailable button's dimming, which would also dim its tip. */
-.family-track button[aria-disabled=true], .setup-track a[aria-disabled=true] { cursor: not-allowed; opacity: 1; }
+.setup-track a[aria-disabled=true] { cursor: not-allowed; opacity: 1; }
 .family-submitted { margin-block: 0 1rem; }
 .financial-conditional { border: 0; padding: 0; margin: 0; background: none; }
 /* Limitation checkboxes ("cannot attend", "cannot participate", "cannot

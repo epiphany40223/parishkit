@@ -457,15 +457,17 @@ to reach it (Administrator, 2026-10-15, on
 [#1402](https://github.com/epiphany40223/parishkit/issues/1402): the
 setup wizard's bars were not clickable, unlike the Family portal's); a
 step that silently refuses a click, or a hover-only explanation, leaves
-touch and keyboard users guessing. **Shared code.** The segment's bar,
-tap target, tooltip and anchoring (first, middle or last third) are one
-set of rules in `ui-v1.css`, shared by the Family form's bar (drawn by
-`family-v1.js`, whose segments switch pages inside the one form) and the
-Admin steppers' bar (`stepper-steps.html`, shared by the
+touch and keyboard users guessing. **Shared code.** The Admin steppers'
+bar (`stepper-steps.html`, shared by the
 [setup wizard](../admin-portal/spec.md#bootstrap-and-first-admin-wizard)
 and the [Campaign setup stepper](../admin-portal/spec.md#create-the-campaign),
-whose segments are links to separate pages); `ui-v1.js` focuses an
-unavailable Admin segment on click. **Step list.** Beside the bar, an Admin
+whose segments are links to separate pages) draws the segment's bar, tap
+target, tooltip and anchoring (first, middle or last third) from
+`ui-v1.css` on a classic page and `stewardship-stepper.css` on a converted
+one; the Family form's bar (drawn by `family-v1.js`, whose segments switch
+pages inside the one form) draws the same segments from
+`stewardship-family-form.css`. `ui-v1.js` focuses an unavailable Admin
+segment on click. **Step list.** Beside the bar, an Admin
 stepper's full ordered step list is shown open on screens 64rem wide or
 wider and is a collapsed disclosure on narrower ones
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404)). The page
