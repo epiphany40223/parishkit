@@ -336,7 +336,7 @@ start goes through them, and nothing else in the package may import
   would let the call take the terminal from the shell; and a program that
   stops itself again after the one `SIGCONT` waits until its limit.
 - **An answer at the terminal** (the installer's questions, the DNS
-  name of task 7.1e1 and the confirmation of 7.1e2; B-13, B-14) is read
+  name of task 7.1e1 and the confirmation of 7.1e2b; B-13, B-14) is read
   by the tool itself, bounded (`Host.answer`,
   `Supervisor.read_answer`). Standard input must be a terminal whose
   foreground group is the tool's and which gives its input a line at a
@@ -359,25 +359,32 @@ start goes through them, and nothing else in the package may import
   deaf to signals, before the limit had started. The terminal the
   answer comes from is where its reader surely sees it. The question
   is one printable line of at most 1,024 bytes, written once the
-  terminal is ready and before the limit starts, with one write that
-  never waits and is never tried again: a terminal that takes none of
-  it (output stopped with Ctrl-S, or full because nothing reads it;
-  `EAGAIN`), takes only a part, or fails the write refuses the run at
-  once, saying which, and nothing is asked. Only the question's write
-  is bounded so: the refusal goes to standard output as every message
-  does, and when that is the same terminal stopped with Ctrl-S (the
-  usual case, under sudo's own pty too), it waits there for Ctrl-Q,
-  the locks held ([#2927](https://github.com/epiphany40223/parishkit/issues/2927)),
-  so the administrator sees the refusal, not the question, after
-  Ctrl-Q; task 7.1e2 waits a bounded time, which a signal ends, for
-  the terminal to take the question before it refuses. A question shown that
-  ends with no line typed gets one newline written the same way, its
-  failure passed over, so the refusal starts a line of its own. The
-  installer notes in the
+  terminal is ready with a write that never waits. A terminal that
+  takes none of it (output stopped with Ctrl-S, or full because
+  nothing reads it; `EAGAIN`) is tried again every 0.25 s, by a wait
+  that HUP, INT or TERM ends at once, with what was typed meanwhile
+  discarded before each try, so a line typed blind never answers it;
+  nothing is shown twice, since a write that took nothing showed
+  nothing (task 7.1e2a: the PM reversed 7.1e1's "never waited for" on
+  2026-12-09, after its review's S-1). That wait is within the
+  question's own limit, 600 s from the terminal's being ready, which
+  covers the answer too, so the locks are held at most that long for
+  a question; at the limit the run refuses, naming it, and the install
+  log notes once how many tries the write took, when it took more
+  than one. A part taken, or a
+  failed write, refuses at once, saying which. The refusal goes to
+  standard output as every message does, so on a terminal still
+  stopped it waits there for Ctrl-Q, the locks held
+  ([#2927](https://github.com/epiphany40223/parishkit/issues/2927)). A
+  question shown, whole or in part, that ends with no line read whole
+  gets one newline written the same way, its failure passed over, so
+  the refusal starts a line of its own; a line read whole was ended by
+  the terminal's echo. The installer notes in the
   install log that each question was asked, with its text, before it
   is; the answer is never logged or said as it was typed. What was
   typed and not read is discarded (`tcflush`,
-  `TCIFLUSH`) before each prompt and after each answer: before, so a
+  `TCIFLUSH`) before each prompt, after each answer and on an
+  interrupt (HUP and TERM flush nothing themselves): before, so a
   key pressed during an earlier wait never answers a question not yet
   shown; after, good answer or bad, so a second line pasted with one
   is not left for root's shell to run when the tool ends. A flush that
@@ -1404,11 +1411,23 @@ log's directory, and the log only appended to); the words said.
   address) refuses, saying to give `--host NAME`. `--yes` asks
   nothing, so on a first install without `--host` it refuses before
   any question. A `--host` other than the installed name is taken,
-  and the confirmation says so (task 7.1e2). A typed name may hold
+  and the confirmation says so (task 7.1e2b). A typed name may hold
   anything, so it is held to `--host`'s rule (ASCII first, the spaces
   around it dropped, lowercased, a public DNS name) and is never
-  shown or logged as typed: one that fails, an empty line or the end
-  of input refuses, and is not asked again. No terminal, no answer
+  shown or logged as typed. A public DNS name has two labels or more,
+  the last starting with a letter, and is not special-use: its last
+  label is not `localhost`, `test`, `example` or `invalid` (RFC 6761),
+  `local` (RFC 6762), `onion` (RFC 7686), `alt` (RFC 9476), `internal`
+  (ICANN's), or `arpa`, the infrastructure domain (RFC 3172), under
+  which reverse-mapping names are special-use (RFC 6761) and
+  `home.arpa` is (RFC 8375). No public certificate names those: Caddy
+  either uses its own CA (localhost, `.local`, `.internal`,
+  `home.arpa`) or its public request fails. Only the last label
+  counts, so `test.example.org` passes; RFC 6761's second-level `example.com`,
+  `example.net` and `example.org` are left to the resolution check
+  below. `--host`'s, a typed name's and an installed name's refusals
+  all state the rule (task 7.1e2a, N-1). One that fails, an empty
+  line or the end of input refuses, and is not asked again. No terminal, no answer
   within 600 s, and an answer too long or not UTF-8 refuse the same
   way (`Installer.ask`), each saying "nothing was changed" and to
   give `--host NAME`.
@@ -1430,7 +1449,10 @@ log's directory, and the log only appended to); the words said.
   host behind NAT has no public address of its own, and cloud images
   map the host's own name to `127.0.1.1`. The HTTPS check (task 7.5)
   and the check from outside (task 8.1) prove that. What is left: a
-  name that resolves only through `/etc/hosts` passes; a name asked
+  name that resolves only through `/etc/hosts` passes, and the
+  refusal says so; `getent ahosts` uses `AI_ADDRCONFIG`, so on an
+  IPv6-only host a name with only an A record (or a split-horizon one
+  this resolver lacks) gives 2 and refuses (8.1 records it); a name asked
   without a trailing dot is also tried under `resolv.conf`'s search
   domains, so a typo can pass on a host whose search domain answers
   every name. The dot would stop that, but glibc's `files` source then
@@ -1438,7 +1460,7 @@ log's directory, and the log only appended to); the words said.
   localhost.` gave 2 in task 7.1e1's container), so the name is asked
   as given and 8.1 checks a search domain;
   the question may wait 600 s under both locks, and nothing is looked at again
-  after it but, in 7.1e2, systemd's jobs (ports, disk and the account
+  after it but, in 7.1e2b, systemd's jobs (ports, disk and the account
   are as read before it, and later steps fail on their own); and
   messages other than the question are still written unbounded
   ([Processes](#processes-and-signals)).
@@ -1461,7 +1483,7 @@ handlers, the log and the locks; the installer's own directories;
 `state.json`, the record and the marks; the one-offs; the unfinished
 change and the release order; `--rollback`'s backup; systemd and its
 jobs; the account and the subordinate IDs; ports; disk; the name and
-its resolution. Until task 7.1e2 adds the confirmation and the sweep,
+its resolution. Until task 7.1e2b adds the confirmation and the sweep,
 the run ends there, saying nothing was changed.
 
 The fakes encode what these programs answer, and task 8.1 proves each
@@ -1508,16 +1530,21 @@ the container shows. For task 7.1e1 it proves the question's write in
 a pty: that the reopen writes, that the question reaches the terminal
 and not a standard output that is a pipe, and that a terminal whose
 output is stopped (`TCOOFF`, what Ctrl-S does) or that is full refuses
-it at once (`EAGAIN`; a full one may take a part first, and the node
-takes either); and the real `getent ahosts`: `localhost`, answered
+it (`EAGAIN`) at its limit, never shown and nothing left queued (the
+full one filled until it takes nothing at all: a part taken is tier
+L's); for task 7.1e2a, that Ctrl-S before the question and Ctrl-Q
+after it show it, a line typed blind meanwhile discarded, and that a
+real Ctrl-C with `NOFLSH` set wakes the wait to show it, the tool's
+own discard then leaving nothing typed queued; and
+the real `getent ahosts`: `localhost`, answered
 from `/etc/hosts` with status 0 in the form the check reads, a
 loopback address among its lines, and a name under `.invalid`: status
 2 and no output, from a resolver that fails (a container with no
 network) and from one that says there is no such name (CI's job,
 which has one) alike (a public name that resolves is 8.1's). 8.1
-answers the question under real `sudo` with
-standard output piped to `tee` and sent to a file, and with Ctrl-S
-typed before it. systemctl needs a running systemd.
+answers the question under real `sudo` with standard output piped
+to `tee` and sent to a file, and with Ctrl-S typed before it and
+Ctrl-Q within its limit. systemctl needs a running systemd.
 
 Holder mode is reachable by anyone who may run the installer, as root,
 and checks what the host command's does, before it starts anything,

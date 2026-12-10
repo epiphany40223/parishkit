@@ -573,9 +573,9 @@ CI pin tests updated.
   installer installs and Sync's data volume, the strongest mark: a host
   installed once and never upgraded has no snapshot, rollback copy,
   record or pending list, so with no marks a lost `state.json` there
-  reads as a first install over a live database. Eight pull requests
-  (7.1a to 7.1e, 7.1d in three and 7.1e in two), landing in this order:
-  7.1a and 7.1b each branched from `main`, and 7.1c to 7.1e2 are
+  reads as a first install over a live database. Nine pull requests
+  (7.1a to 7.1e, 7.1d and 7.1e in three each), landing in this order:
+  7.1a and 7.1b each branched from `main`, and 7.1c to 7.1e2b are
   stacked, each on the one before.
   The questions they settle are B-1 to B-30 of the 2026-12-09 reading,
   each recorded in the spec by the pull request that implements it:
@@ -715,10 +715,11 @@ CI pin tests updated.
         (`EXDEV`): a limitation for the first task that could (7.4's
         snapshot, 7.6's copies). R-REF-10
         (`podman image exists`), R-REF-12, R-OTH-11. Tier L.
-    - 7.1e1 and 7.1e2 **The DNS name, the confirmation and the sweep**
-      (planned as one 7.1e of about 1,225; read on 2026-12-09 as about
-      2,740 with review's share, so split in two, the PM's decision of
-      that day):
+    - 7.1e1, 7.1e2a and 7.1e2b **The DNS name, the confirmation and
+      the sweep** (planned as one 7.1e of about 1,225; read on
+      2026-12-09 as about 2,740 with review's share, so split in three,
+      the PM's decisions of that day: 7.1e1 and 7.1e2 first, then 7.1e2
+      into 7.1e2a and 7.1e2b):
       - [x] 7.1e1 **The question's write and the DNS name** (planned
         as about 1,355; about 1,400 changed lines as built, review
         fixes included; needs 7.1d2b), in three commits. A read
@@ -735,48 +736,34 @@ CI pin tests updated.
         strictly read, 2 refusing for an unknown name and a failed
         resolver alike; fake `getent ahosts`. R-REF-10, R-REF-12,
         R-REF-15. Tiers L, S, P.
-      - [ ] 7.1e2 **The confirmation and the sweep** (about 1,384;
-        needs 7.1e1): the banner and summary, and the confirmation,
-        which names both names, the installed one and `--host`'s,
-        when `--host` moves the portal, through
+      - [x] 7.1e2a **The question's write and the name's rule**
+        (planned as about 545, the PM's split of 2026-12-09; about
+        930 changed lines as built; needs 7.1e1): 7.1e1's reviews'
+        carried items. On `EAGAIN` the question is tried again every
+        0.25 s within its own 600 s limit, which now covers showing it
+        and the answer, by a wait a signal ends, typed input discarded
+        before each try (S-1, #2927); one newline after a part shown
+        (N-2), none after a line read whole; queued input discarded on
+        an interrupt (N-5); special-use names refuse by their last
+        label, one rule text for every refusal of a name (N-1); the
+        "does not resolve" refusal says `/etc/hosts` passes too (N-6).
+        Tiers L, S, P.
+      - [ ] 7.1e2b **The confirmation and the sweep** (about 1,065
+        raw; needs 7.1e2a): the banner and summary, and the
+        confirmation, which names both names, the installed one and
+        `--host`'s, when `--host` moves the portal, through
         `Installer.ask` (only `y` or `yes` confirms; `--yes` skips
         it), one more look at systemd's jobs after it with no wait,
         R-DUR-26's two-pass sweep (B-24), and an interim end that
         names what the sweep removed; "Nothing was changed" stops
         just before the first removal tried, which clears
-        `Installer.looking` (7.1c's N-5). R-REF-12, R-REF-15,
-        R-PROC-20, R-DUR-26. Tiers L, S. Carried from 7.1e1's reviews,
-        in the first commit:
-        - no newline after a question whose line was read whole and
-          then ended as `Unanswered` or `Interrupted`;
-        - a plain flag, not a list, for "shown and no line typed" in
-          `Host.answer`;
-        - the typed name's refusal states the rule, as the installed
-          name's does;
-        - the never-logged check in `test_installer_name` asserts only
-          where the name is asked;
-        - on `EAGAIN`, a bounded wait, which a signal ends, for the
-          terminal to take the question before refusing, so Ctrl-S
-          shows the question after Ctrl-Q (S-1; the refusal waits on
-          that terminal anyway,
-          [#2927](https://github.com/epiphany40223/parishkit/issues/2927));
-        - special-use names refuse: the `localhost`, `local`,
-          `internal`, `test`, `example` and `invalid` top-level names
-          and `home.arpa` (RFC 6761, RFC 6762, RFC 8375, ICANN's
-          `.internal`); a one-label name refuses already (N-1);
-        - one newline before the refusal after a question written only
-          in part (N-2);
-        - queued input discarded on an interrupt too; Ctrl-C's `ISIG`
-          already flushes unless `NOFLSH` is set, so this is HUP and
-          TERM (N-5);
-        - the "does not resolve" refusal says an `/etc/hosts` entry
-          also passes, and 8.1 notes `AI_ADDRCONFIG` (N-6);
-        - a tier L case for the newline after an interrupt (N-7);
-        - the name is still asked without a trailing dot: in 7.1e1's
-          container `getent ahosts localhost.` gave 2, since glibc's
-          `files` source does not answer a dotted name from
-          `/etc/hosts`; 8.1 checks a search domain instead.
-- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1e2): apt, the pinned
+        `Installer.looking` (7.1c's N-5). The name is still asked
+        without a trailing dot: in 7.1e1's container `getent ahosts
+        localhost.` gave 2, since glibc's `files` source does not
+        answer a dotted name from `/etc/hosts`; 8.1 checks a search
+        domain instead. R-REF-12, R-REF-15, R-PROC-20, R-DUR-26.
+        Tiers L, S.
+- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1e2b): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
   8, 9, R-DUR-23 (cosign), 26 (cosign's name in `paths`' table). Tiers
@@ -819,7 +806,7 @@ CI pin tests updated.
   systemd's jobs (`--no-block` start and stop, and the polling against
   the call's deadline, which also covers a job that arrives after the
   installer's looks; the wait and refusal before any change is 7.1c's,
-  and the one look after the confirmation 7.1e2's, B-15), the HTTPS
+  and the one look after the confirmation 7.1e2b's, B-15), the HTTPS
   check (a failed HTTPS health check refuses, and no setup code is
   printed), the setup code; first install and upgrade end to end, with the
   power-cut sweep and the reboot invariant over both, a later run
@@ -860,8 +847,10 @@ CI pin tests updated.
   commands in its own pty (`use_pty`), so it answers the prompt under
   real sudo, the paste-after-answer case included, and with standard
   output piped or sent to a file, and Ctrl-S typed before it: the
-  question shows after Ctrl-Q within 7.1e2's bounded wait, and past
-  it the refusal shows after Ctrl-Q (7.1e1's review, S-1).
+  question shows after Ctrl-Q within 7.1e2a's bounded wait (its 600 s
+  limit), and past it the refusal shows after Ctrl-Q (7.1e1's review,
+  S-1; #2927); and `getent ahosts`'s `AI_ADDRCONFIG`, which on an
+  IPv6-only host fails a name with only an A record (N-6).
   R-REF-8, R-LCK-15, R-OTH-15, R-OTH-3 (the test's own scrubbing), R-OTH-21
   (the split of the builds). Tiers L, E.
 - [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a
@@ -911,8 +900,8 @@ CI pin tests updated.
   guide says what to do when the check fails (`sudo rm -f` the fresh
   copy, as the refusal says).
 
-That is twenty-seven pull requests after the design: 5.1a to 5.1c, 5.2
-to 5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d in three, 7.1e in two), 7.2 to
+That is twenty-eight pull requests after the design: 5.1a to 5.1c, 5.2
+to 5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d and 7.1e in three each), 7.2 to
 7.6, 8.1 and 8.2, 9.1 and 10.1.
 
 ### Follow-ups this plan changes

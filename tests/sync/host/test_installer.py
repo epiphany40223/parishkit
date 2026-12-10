@@ -261,7 +261,7 @@ def test_a_usage_mistake_is_said_and_nothing_is_done(host, arguments, said):
         (["--yes"], {"yes": True}),
         (["--host", "Sync.Example.ORG"], {"host": "sync.example.org"}),
         (["--host=sync.example.org"], {"host": "sync.example.org"}),
-        (["--host", "a1.b-2.example"], {"host": "a1.b-2.example"}),
+        (["--host", "a1.b-2.example.org"], {"host": "a1.b-2.example.org"}),
         (["--rollback", "/srv/b=1", "--yes"], {"rollback": "/srv/b=1", "yes": True}),
         (["--rollback=/srv/b=1"], {"rollback": "/srv/b=1"}),
         # A value that starts with a dash is given after "=", whatever it
@@ -294,11 +294,11 @@ def test_a_host_name_may_be_253_characters_and_no_more():
 
 
 @pytest.mark.parametrize(
-    "name", ["sync.example.org", "a.b", "x-1.y-2.example", "a" * 63 + ".org"]
+    "name", ["sync.example.org", "a.b", "x-1.y-2.example.org", "a" * 63 + ".org"]
 )
 def test_every_host_the_installer_takes_is_one_state_json_takes(name):
-    # The installer's form is the stricter: state.json can hold its name.
-    assert tool.HOST.fullmatch(name) and state.HOSTNAME.fullmatch(name)
+    # The installer's rule is the stricter: state.json can hold its name.
+    assert tool.public(name) and state.HOSTNAME.fullmatch(name)
 
 
 # The trust check (B-1): before any lock or log line.

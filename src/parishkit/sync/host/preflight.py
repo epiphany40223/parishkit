@@ -695,7 +695,7 @@ def ports(look, sockets):
 
 def resolves(look, name):
     """Refuse (``Refused``) unless ``name``, the portal's (a name that
-    passed the installer's ``HOST``, so it is shown as it is), resolves
+    passed the installer's ``public``, so it is shown as it is), resolves
     from this host: ``getent ahosts NAME``, bounded as every lookup
     (B-12).
 
@@ -722,7 +722,8 @@ def resolves(look, name):
             "with status 2, which it gives for a name that does not exist "
             "and for a resolver that failed alike). Nothing was changed. "
             "Check the name for a typo, point its DNS record at this "
-            "machine, or check this machine's DNS settings; then run the "
+            "machine, or check this machine's DNS settings (an entry for the name "
+            f"in {paths.HOSTS} also passes this check); then run the "
             "installer again."
         )
     if status == 0:

@@ -9,7 +9,7 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (tasks 7.1a to 7.1e1; 7.1e2 adds the confirmation
+The run, in order (tasks 7.1a to 7.1e2a; 7.1e2b adds the confirmation
 and the sweep, and 7.2 to 7.6 the change itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
@@ -17,7 +17,7 @@ and the sweep, and 7.2 to 7.6 the change itself):
    ``--opt=VALUE``, no abbreviation and no empty value; a value that
    starts with ``-`` only as ``--opt=VALUE``, so an option is never
    taken for the value of the one before. ``--host`` must be ASCII, is
-   lowercased, and must be a public DNS name (``HOST``). A mistake exits
+   lowercased, and must be a public DNS name (``public``). A mistake exits
    with ``USAGE_STATUS`` before any lock, log line or program, and the
    help with 0. There is no ``--release`` (the installer installs only
    its own) and no test option (R-OTH-21).
@@ -115,7 +115,7 @@ and the sweep, and 7.2 to 7.6 the change itself):
     else the installed one, else asked for at the terminal, once
     (``Installer.ask``, the run's first wait there); then it must
     resolve from this host (``preflight.resolves``).
-15. Then, for now, the end: until 7.1e2 adds the confirmation and the
+15. Then, for now, the end: until 7.1e2b adds the confirmation and the
     sweep, and 7.2 on the change, the run refuses there, saying nothing
     was changed (``NOT_YET``).
 
@@ -187,6 +187,21 @@ HOST = re.compile(
     r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
     r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"
 )
+# Special-use top-level names (RFC 6761, 6762, 7686, 9476, ICANN's
+# .internal), and arpa, the infrastructure domain (RFC 3172; home.arpa,
+# RFC 8375, is under it), are refused (``public``): no public
+# certificate names them, so Caddy either uses its own CA (localhost,
+# .local, .internal, home.arpa) or its public request fails.
+SPECIAL_USE = frozenset(
+    ("localhost", "local", "internal", "test", "example", "invalid")
+    + ("onion", "alt", "arpa")
+)
+# The rule a portal's name is held to, in the words every refusal of
+# one gives: --host's, a typed one's and an installed one's.
+RULE = (
+    "two labels or more, the last starting with a letter, and not a "
+    "special-use name such as .local, .internal or .arpa"
+)
 
 # What a holder of an installer's call inherits from the tool's spawn
 # (``locks.Locks.held``, R-LCK-8): the deployment lock, exclusive, at
@@ -200,7 +215,7 @@ NAME = "the portal's DNS name"
 NAME_QUESTION = "The portal's public DNS name (it must already point at this machine): "
 GIVE_NAME = "To install without being asked, give --host NAME."
 
-# Where the run ends until later tasks give it the rest (7.1e2, then
+# Where the run ends until later tasks give it the rest (7.1e2b, then
 # the change, 7.2 to 7.6).
 NOT_YET = (
     "This installer ends here: the rest of its checks of the host and the "
@@ -449,7 +464,7 @@ def parse(arguments):
     value is given.
 
     ``--host`` must be ASCII, then is lowercased and must be a public
-    DNS name (``HOST``). The ASCII check comes before any change to the
+    DNS name (``public``). The ASCII check comes before any change to the
     text: ``str.lower`` folds some other characters to ASCII letters
     (U+212A, the Kelvin sign, to ``k``), so a name that is not the one
     typed would pass. It is checked only for its form here: whether it
@@ -487,13 +502,21 @@ def parse(arguments):
         given = found["host"]
         # ASCII first, as given: lowercasing must not be what makes a
         # name pass.
-        if not given.isascii() or not HOST.fullmatch(given.lower()):
+        if not given.isascii() or not public(given.lower()):
             raise Usage(
-                "--host takes the portal's public DNS name, such as "
-                f"sync.example.org, not {output.shown(given)}."
+                f"--host takes the portal's public DNS name ({RULE}), such "
+                f"as sync.example.org, not {output.shown(given)}."
             )
         found["host"] = given.lower()
     return found
+
+
+def public(name):
+    """Whether ``name``, lowercase, may be the portal's DNS name: of
+    ``HOST``'s form and not a special-use name (``SPECIAL_USE``),
+    judged by its last label alone, so ``test.example.org`` passes
+    (N-1)."""
+    return bool(HOST.fullmatch(name)) and name.rpartition(".")[2] not in SPECIAL_USE
 
 
 def typed_name(answer):
@@ -504,18 +527,18 @@ def typed_name(answer):
     An answer may hold anything, control bytes included, so it is held
     to ``--host``'s own rule and never shown: ASCII first, as typed
     (``parse`` says why), then the spaces around it dropped (U+0020
-    alone), lowercased, and a public DNS name (``HOST``). Anything
+    alone), lowercased, and a public DNS name (``public``). Anything
     else, an empty line and the end of input included, refuses the
     run, which never asks again.
     """
     typed = (answer or "").strip(" ")
-    if typed.isascii() and HOST.fullmatch(typed.lower()):
+    if typed.isascii() and public(typed.lower()):
         return typed.lower()
     wrong = "What was typed is not one" if typed else "None was given"
     raise Refusal(
-        f"{NAME[:1].upper()}{NAME[1:]} must be a public DNS name, such as "
-        f"sync.example.org. {wrong}. Nothing was changed. Run the installer "
-        "again, or give --host NAME."
+        f"{NAME[:1].upper()}{NAME[1:]} must be a public DNS name ({RULE}), "
+        f"such as sync.example.org. {wrong}. Nothing was changed. Run the "
+        "installer again, or give --host NAME."
     )
 
 
@@ -1025,7 +1048,7 @@ class Installer(flow.Run):
     # (``preflight.trusted_paths``): until then nothing in it is read.
     proved = False
     # Whether the run has only looked so far, as every step up to the
-    # confirmation does: the first step that changes anything (7.1e2's
+    # confirmation does: the first step that changes anything (7.1e2b's
     # sweep on) clears it, and ``note`` no longer says nothing changed.
     looking = True
 
@@ -1081,20 +1104,19 @@ class Installer(flow.Run):
         nothing, so on a first install it needs ``--host``, and
         refuses before any question. A ``--host`` other than the
         installed name is taken: the portal moves, which the
-        confirmation says (7.1e2).
+        confirmation says (7.1e2b).
         """
         given = options.get("host")
         if given is not None:
             return given
         if installed is not None:
             kept = installed["host"]
-            if HOST.fullmatch(kept):
+            if public(kept):
                 return kept
             raise Refusal(
                 f"The installed portal's name, {output.shown(kept)}, is not a "
-                "public DNS name (two labels or more, the last starting with a "
-                "letter), so this installer does not keep it. Nothing was "
-                "changed. Give the portal's name: --host NAME."
+                f"public DNS name ({RULE}), so this installer does not keep "
+                "it. Nothing was changed. Give the portal's name: --host NAME."
             )
         if options.get("yes"):
             raise Refusal(
@@ -1139,12 +1161,13 @@ class Installer(flow.Run):
         hold nothing of the answer, adding that nothing was changed
         (every question comes before any change, R-REF-12, R-REF-15)
         and ``instead``, the option that needs no answer. It is never
-        asked again. An interrupt goes on as it is.
+        asked again. An interrupt goes on as it is. A question the
+        terminal took only at a later try is logged with how many.
         """
         self.step = f"asking for {what}"
         self.record(f"Asking at the terminal for {what}: {text}")
         try:
-            return self.host.answer(what, text)
+            return self.host.answer(what, text, record=self.record)
         except (NoTerminal, Unanswered, BadAnswer) as unasked:
             why = str(unasked)
             # The supervisor's refusals of a terminal start small and
