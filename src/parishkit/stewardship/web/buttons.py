@@ -36,7 +36,8 @@ LINK_VARIANTS = {"primary", "secondary", "large"}
 # - ui-v1.js, offerAgain: a review step's offer to run again, such as
 #   "Email them now" (link-button)
 # - calendar-v1.js, moveButton (calendar-move)
-# - report-email-editor-v1.js, a recipient chip's Remove (button-secondary)
+# (report-email-editor-v1.js's chip Remove took them when New and Edit
+# report email converted, #2771.)
 FAMILY_VARIANTS = {
     "primary": "btn btn-primary",
     "secondary": "btn",

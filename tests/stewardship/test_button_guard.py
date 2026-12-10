@@ -255,14 +255,43 @@ def test_no_classic_sheet_or_script_knows_a_family_button_class():
         # The revamp's sheets: the bridge, and every stewardship-*.css, which
         # only the new bases and converted pages load (#2756;
         # test_converted_pages.py holds classic pages to that), and the
-        # Family form's script, which only the converted family.html loads
-        # (#2648).
-        if path.name not in {"classic-bridge.css", "family-v1.js"}
+        # scripts only a converted page loads (CONVERTED_PAGE_SCRIPTS).
+        if path.name not in {"classic-bridge.css", *CONVERTED_PAGE_SCRIPTS}
         and not path.name.startswith("stewardship-")
     ]
     assert len(files) > 20
     named = re.compile(r"\.btn\b|[\"'\s]btn(?:-[a-z]+)?[\"'\s]")
     assert [path.name for path in files if named.search(path.read_text())] == []
+
+
+# The scripts a converted page alone loads, so they may name the family's
+# button classes: the Family form's (#2648) and New and Edit report
+# email's, whose chip Remove takes them (#2771).
+CONVERTED_PAGE_SCRIPTS = {
+    "family-v1.js": "family.html",
+    "report-email-editor-v1.js": "report-email-entry.html",
+}
+
+
+@pytest.mark.parametrize("script", sorted(CONVERTED_PAGE_SCRIPTS))
+def test_a_converted_page_script_is_loaded_by_its_page_alone(script):
+    """No other template links a script the classic-class check above
+    leaves out, so no classic page loads it."""
+    link = re.compile(r"[\"'/]stewardship/" + re.escape(script))
+    users = {
+        name for name in ALL_TEMPLATES if link.search((TEMPLATES / name).read_text())
+    }
+    assert users == {CONVERTED_PAGE_SCRIPTS[script]}
+
+
+def test_a_converted_page_script_belongs_to_a_converted_page():
+    """Each such script's page is in the converted pages' registry
+    (test_converted_pages.py), so the classic-class check leaves out only
+    what a converted page loads."""
+    # Imported here: test_converted_pages.py imports this module.
+    from .test_converted_pages import CONVERTED
+
+    assert set(CONVERTED_PAGE_SCRIPTS.values()) <= set(CONVERTED)
 
 
 # ---------------------------------------------------------------- labels

@@ -3,7 +3,9 @@
  * mail, the Mail queue, Family email history, Family portal availability
  * and Families on the form now (#2766); Sent mail, Mail message, Refused
  * addresses, Refused address and Held emails (#2770); Report emails, a
- * report send's saved copy and its saved request (#2771).
+ * report send's saved copy and its saved request, New and Edit report
+ * email, and the saved daily and weekly report pages from before the
+ * report emails (#2771).
  *
  * Only these pages link it, from their head blocks, after the sheets
  * admin-page.html links; no classic page loads it. The shared partials they
@@ -194,6 +196,107 @@ fieldset.choice-question { margin: 0; padding: 0; border: 0; }
    Sent mail link follow it on lines of their own. */
 .report-emails [data-report-badge] { vertical-align: middle; }
 
+/* ---- New and Edit report email --------------------------------------------- */
+
+/* The campaign's dates under the heading, quiet. */
+.report-editor > .campaign-dates { color: var(--text-muted); font-size: var(--text-md); }
+/* The form's panels, a step apart, then its buttons. */
+.report-email-form > * + * { margin-top: var(--s4); }
+/* Each field (its label, control, help and reserved lines) the family's
+   field; a group shown only for its choice keeps no room while hidden. */
+.report-editor .panel-body .field { margin-bottom: var(--s4); }
+.report-editor .panel-body > :last-child, .report-editor .panel-body .field:last-child { margin-bottom: 0; }
+.report-editor .field > .field-error-line { margin: 0; }
+/* A segmented pair (Sends, Frequency, As of, Start from): its legend with
+   its "i" on one line, the segments under them, then its reserved error
+   line and its help. */
+.report-editor fieldset.choice-pair { margin: 0 0 var(--s1); }
+.report-editor fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
+.report-editor fieldset.choice-pair > .choice-pair-options { display: flex; clear: both; width: fit-content; }
+.report-editor fieldset.choice-pair + .help { margin: 0 0 var(--s4); }
+/* Start from: three equal segments; on a phone their long names wrap
+   between words inside their frame (UI-R-021), and its reserved line says
+   what it did. */
+.report-start .choice-pair-options { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; }
+.report-start .choice-pair-options > label { justify-content: center; text-align: center; }
+@media (max-width: 40rem) { .report-start .choice-pair-options > label { padding-inline: var(--s2); } }
+.report-start > .help { margin: var(--s1) 0 0; }
+/* The recipient and block pickers: the box and its Add on one row, which
+   wraps on a phone. */
+.report-picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); max-width: 36rem; }
+.report-picker > :is(input, select) { flex: 1 1 14rem; min-width: 0; }
+/* The chosen recipients, each a chip with its Remove beside its name; a
+   long outside address breaks rather than widen the page. */
+.report-chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0 0; padding: 0; list-style: none; }
+.report-chips:empty { margin: 0; }
+.report-chips > li { display: inline-flex; align-items: center; gap: var(--s2); max-width: 100%; padding: var(--s1) var(--s1) var(--s1) var(--s3); border: 1px solid var(--border); border-radius: 999px; background: var(--surface-subtle); font-size: var(--text-md); }
+.report-chips > li > span { min-width: 0; overflow-wrap: anywhere; }
+.report-chips .btn { height: auto; min-height: var(--control-h-sm); padding-inline: var(--s3); border-radius: 999px; font-size: var(--text-sm); }
+/* The schedule's date, time and number boxes at a reading width; the
+   weekdays and the time's reading as the shared sheet draws them. */
+.report-editor :is(input[type=date], input[data-time-entry=time], input[type=number]) { max-width: 15rem; }
+.report-editor fieldset.editor-mode-panel { margin: 0; }
+/* Next sends: its heading at the panel's size, and its region keeps room
+   for New's table of five sends, so drawing it as the fields change never
+   moves what follows (UI-R-011). Its table wraps only between words
+   ("Weekl" / "y report" is not a line) and scrolls in its own region on a
+   phone (UI-R-030). */
+.report-editor #report-preview-title { margin: var(--s5) 0 var(--s2); font-size: var(--text-base); }
+.report-schedule-preview { min-height: 15.5rem; }
+.report-schedule-preview .table-scroll { margin: 0; }
+.report-schedule-preview .data-table :is(th, td) { overflow-wrap: normal; }
+.report-schedule-preview .bulk-bar { margin: 0 0 var(--s2); }
+/* The Blocks list: each block a row in order, its options and its Move
+   up, Move down and Remove under its name. */
+.report-blocks { margin: 0 0 var(--s4); padding-inline-start: var(--s5); }
+.report-blocks:empty { margin: 0; }
+.report-block { padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
+.report-block:first-child { padding-top: 0; }
+.report-block > p { margin: 0; }
+.report-block > .help { margin-top: var(--s1); }
+.report-block > :is(.field, fieldset) { margin: var(--s3) 0 0; }
+.report-block-label { font-size: var(--text-md); }
+.report-block-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0 0; }
+.report-block-actions .btn { height: auto; min-height: var(--control-h-sm); font-size: var(--text-sm); }
+/* A checkbox before its label: Send only when there is something to
+   report, a Charts box, and the review's Send after the campaign ends. */
+.report-editor :is(.choice, #report-charts > div:has(> input)) { display: flex; align-items: flex-start; gap: var(--s2); }
+.report-editor :is(.choice, #report-charts > div:has(> input)) > label { margin: 0; font-weight: 400; }
+.report-editor .choice + .help { margin: var(--s1) 0 0; }
+/* The Introduction's HTML source and plain text (Django field groups in
+   the shared content editor): the boxes the panel's width in a fixed-width
+   font, and Generate plain text from HTML's box before its label, its
+   notes and the plain text under them. */
+.report-editor :is([data-html-source], [data-plain-text]) textarea { max-width: none; font-family: var(--font-mono); font-size: var(--text-sm); }
+.report-editor [data-html-source] > label { margin-top: var(--s2); }
+.report-editor [data-plain-text] { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--s1) var(--s2); margin-top: var(--s4); }
+.report-editor [data-plain-text] > input[type=checkbox] { grid-row: 1; grid-column: 1; margin-top: .2rem; }
+.report-editor [data-plain-text] > label:has(+ input[type=checkbox]) { grid-row: 1; grid-column: 2; margin: 0; }
+.report-editor [data-plain-text] > :not(input[type=checkbox], label:has(+ input[type=checkbox])) { grid-column: 1 / -1; margin: 0; }
+.report-editor [data-plain-text] > .help { max-width: none; }
+.report-editor [data-plain-text] > .help .btn { margin-inline-start: var(--s2); }
+.report-editor [data-plain-text] > label { margin-top: var(--s2); }
+/* The buttons after the panels: Review (or Add), Preview, Send a test to
+   me and Cancel on one row that wraps, the unchanged hint beside them,
+   then the test's status and the complete gate's hint on reserved
+   lines. */
+.report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.report-actions > a { font-size: var(--text-md); }
+.report-test-status.is-error { color: var(--danger); }
+/* The review dialog's answer (report-email-review.html): the before and
+   after table's words break only where a line would overflow
+   ("Admini" / "strators" is not a line), so on a phone it scrolls in its
+   own region (UI-R-030); its cells start at their top, and the sends
+   lists follow. */
+.report-review-table :is(th, td) { vertical-align: top; overflow-wrap: break-word; }
+.report-review-table th { overflow-wrap: normal; }
+.report-review-table ol { margin: 0; padding-inline-start: var(--s5); }
+[data-review-answer] > :is(h3, p, ul) { margin: var(--s3) 0 0; }
+[data-review-answer] > h3 { font-size: var(--text-md); }
+.report-review-sends { padding-inline-start: var(--s5); }
+[data-review-answer] [data-after-campaign] { margin-top: var(--s3); }
+[data-review-answer] [data-after-campaign] > * + * { margin-top: var(--s2); }
+
 /* ---- A report email's Preview and the email itself ------------------------- */
 
 /* Preview (report-email-preview.html, the review dialog's answer, #2035):
@@ -201,8 +304,10 @@ fieldset.choice-question { margin: 0; padding: 0; border: 0; }
    dialog scrolls, and a part wider than a phone scrolls inside its body.
    ui-v1.js copies only the answer's children into the dialog's body, so
    the answer's root (data-report-preview) is never there: these rules key
-   on the email inside it. */
-dialog.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 2rem)); }
+   on the email inside it. Its width outweighs the shared long-review
+   dialog's 44rem, which New and Edit report email's dialogs take
+   (stewardship-parts.css). */
+.page dialog.confirm-dialog.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 2rem)); }
 [data-review-body]:has(> [data-preview-email]) { overflow: auto; }
 [data-review-body]:has(> [data-preview-email]) > * + * { margin-top: var(--s3); }
 .report-preview-recipients { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; }
@@ -232,7 +337,12 @@ dialog.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 
 
 /* ---- A report send's saved copy and its saved request ---------------------- */
 
-/* A key/value list (About this send, Recipients): the labels in a column
+/* The column .report-copy is the saved copy's, and also that of the saved
+   daily and weekly report pages from before the report emails
+   (daily-digest.html, weekly-digest.html), which draw the same shared
+   panels. */
+/* A key/value list (About this send, Recipients, a saved report's facts):
+   the labels in a column
    as wide as the longest, the values beside them; on a phone each value
    goes under its label. */
 .copy-pairs { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0; }
@@ -281,3 +391,38 @@ dialog.review-dialog:has([data-preview-email]) { width: min(64rem, calc(100vw - 
 .report-copy .chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); color: var(--text-muted); font-size: var(--text-sm); }
 body:has(.report-copy) #vg-tooltip-element { border-color: var(--border); background-color: var(--surface); color: var(--text); font-family: var(--font); }
 body:has(.report-copy) #vg-tooltip-element table tr td.key { color: var(--text-muted); }
+
+/* ---- The saved daily and weekly report pages ------------------------------ */
+
+/* The daily report's chart image fills its panel; its date slider (shown
+   when the script runs) is a full-width range, not a text box, with a
+   44 px touch row. */
+.digest-chart { display: block; width: 100%; height: auto; }
+[data-digest-controls] > * + * { margin-top: var(--s2); }
+[data-digest-controls] input[type=range] { width: 100%; max-width: none; min-height: 44px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+/* The chart's tip (#575): a date heading and short "label: value" lines,
+   the labels right-aligned up to the colon and the values left-aligned.
+   The script places it beside the inspected date inside the chart. The
+   hover guide line (#1536) is a faint line at that date over the image,
+   never in the flow, so it moves nothing, and a print never shows it. */
+.digest-figure { position: relative; }
+.digest-guide { position: absolute; width: 0; border-left: 1px solid var(--text); opacity: .5; pointer-events: none; }
+.digest-guide:not(.digest-guide-open) { display: none; }
+@media print { .digest-guide { display: none; } }
+.digest-tip { position: absolute; z-index: 1; padding: var(--s2) var(--s3); border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-base); line-height: 1.4; white-space: nowrap; box-shadow: var(--shadow-pop); pointer-events: none; }
+.digest-tip-date { margin: 0 0 var(--s1); color: var(--text-muted); font-size: var(--text-md); font-weight: 600; }
+.digest-tip-rows { display: grid; grid-template-columns: max-content max-content; gap: 0 .4em; margin: 0; }
+.digest-tip-rows dt { grid-column: 1; margin: 0; color: var(--text); font-weight: 400; text-align: right; }
+.digest-tip-rows dd { grid-column: 2; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: left; }
+/* On a phone the chart is too small to cover: the tip goes just under it,
+   its space kept while hidden, so the slider below never jumps under a
+   finger dragging it. */
+.digest-tip:not(.digest-tip-open) { display: none; }
+@media (max-width: 40rem) {
+  .digest-tip, .digest-tip:not(.digest-tip-open) { position: static; display: inline-block; margin-top: var(--s2); box-shadow: none; }
+  .digest-tip:not(.digest-tip-open) { visibility: hidden; }
+}
+/* The weekly report's requests, a panel each, then its page links. */
+.weekly-requests > * + * { margin-top: var(--s4); }
+.weekly-pages { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); font-size: var(--text-md); }
+.weekly-pages > .table-count { margin: 0; }

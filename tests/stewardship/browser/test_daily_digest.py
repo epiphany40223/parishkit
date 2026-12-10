@@ -367,8 +367,7 @@ def test_the_saved_report_draws_its_totals_as_tiles_that_fit(
     drawn = page.evaluate(TOTALS_FIT)
     assert [tile["key"] for tile in drawn] == ["responded", "first", "pledges"]
     assert all(
-        (tile["overflow"], tile["lines"], tile["height"]) == (0, 1, 2.1)
-        for tile in drawn
+        (tile["overflow"], tile["lines"], tile["height"]) == (0, 1, 2) for tile in drawn
     ), drawn
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []
@@ -405,8 +404,7 @@ def test_an_unknown_saved_total_reads_a_dash_with_its_reason(
     expect(pledges.locator(".tip-note")).to_be_hidden()
     drawn = page.evaluate(TOTALS_FIT)
     assert all(
-        (tile["overflow"], tile["lines"], tile["height"]) == (0, 1, 2.1)
-        for tile in drawn
+        (tile["overflow"], tile["lines"], tile["height"]) == (0, 1, 2) for tile in drawn
     ), drawn
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []

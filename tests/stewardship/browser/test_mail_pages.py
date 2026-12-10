@@ -4,19 +4,22 @@ Pause and resume mail, the Mail queue (with Stop this send and Send to the
 rest), Family email history, Family portal availability and Families on the
 form now (#2766), Sent mail (with its bulk bar), Mail message, Refused
 addresses, Refused address and Held emails (#2770), and Report emails, a
-report send's saved copy and its saved request (#2771), stand on
-admin-page.html in the family look. Each state here loads
-no ui-v1.css, fits 1366 and 320 px with no sideways page scroll (UI-R-030),
+report send's saved copy and its saved request, New and Edit report
+email, and the saved daily and weekly report pages from before the report
+emails (#2771), stand on admin-page.html in the family look. Each state
+here loads no ui-v1.css, fits 1366 and 320 px with no sideways page scroll (UI-R-030),
 passes axe in light and dark (UI-A-002), and keeps the heading the base
-draws with its About panel first after it. Their behaviour (previews,
+draws with its About panel first after it (the weekly report pages have
+none). Their behaviour (previews,
 Confirm, Stop this send and Send to the rest in place, polls and re-reads,
 filters, bulk actions, answers, clearance and held-email decisions) is in
 their own browser tests (test_send_progress.py, test_delivery_pause.py,
 test_auto_refresh.py, test_sent_mail_filters.py, test_outgoing_mail.py,
 test_delivery_outcome.py, test_refused_addresses.py, test_held_emails.py,
 test_report_emails_page.py, test_report_email_preview.py,
-test_report_email_test.py, test_report_email_copy.py) and the database
-tests, unchanged. A saved copy's email as it was sent stays light in
+test_report_email_test.py, test_report_email_copy.py,
+test_report_email_editor.py, test_daily_digest.py, test_weekly_digest.py)
+and the database tests, unchanged. A saved copy's email as it was sent stays light in
 either scheme, as a recipient reads it.
 """
 
@@ -29,6 +32,14 @@ from .held_emails_components import SIGNED_OUT as HELD_REFUSED
 from .report_email_copy_components import ITEM as COPY_ITEM
 from .report_email_copy_components import PAGE as COPY
 from .report_email_copy_components import STAFF as COPY_STAFF
+from .report_email_editor_components import (
+    EDIT,
+    EDIT_SKIPPED,
+    NEW,
+    NEW_DAILY,
+    WEEKLY,
+    review_answer,
+)
 from .report_emails_components import PAGE as REPORTS
 from .report_emails_components import STAFF as REPORTS_STAFF
 from .send_history_components import PAGE as HISTORY
@@ -42,11 +53,13 @@ from .send_progress_components import (
 )
 from .test_admin_notices import open_page
 from .test_components import axe_violations
+from .test_report_email_editor import BROKEN_WORDS, open_review
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
+DIGEST = "Daily campaign digest — November 2, 2026"
 # Each page state and its heading.
 PAGES = {
     "/delivery-pause": "Pause and resume mail",
@@ -87,7 +100,24 @@ PAGES = {
     COPY: "Daily report — October 8, 2054",
     COPY_STAFF: "Daily report — October 8, 2054",
     COPY_ITEM: "Saved request",
+    NEW: "New report email",
+    NEW_DAILY: "New report email",
+    EDIT: "Weekly report",
+    EDIT_SKIPPED: "Daily report",
+    "/daily-digest": DIGEST,
+    "/daily-digest-unknown": DIGEST,
+    "/daily-digest-comparison": DIGEST,
+    "/daily-digest-funnel": DIGEST,
+    "/weekly-digest": "Weekly report",
+    "/weekly-digest-testing": "Weekly report",
+    "/weekly-detail": "Weekly report item",
 }
+# The saved weekly report pages have no About panel.
+NO_ABOUT = {"/weekly-digest", "/weekly-digest-testing", "/weekly-detail"}
+# Edit report email's content editor asks for the generated plain text,
+# which this offline server does not answer (test_content_editor.py tests
+# it); that refused request is the page's only expected problem.
+PLAIN_TEXT = "/admin/content/plain-text"
 
 # The page's own layout: whether ui-v1.css is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's
@@ -182,10 +212,11 @@ def test_a_mail_page_fits_and_passes_axe_on_the_family_base(
         "sideways": False,
         "past": [],
         "heading": PAGES[path],
-        "next": True,
+        "next": path not in NO_ABOUT,
         "apart": [],
     }
     assert axe_violations(page, axe_source) == []
+    problems = [text for text in problems if not text.endswith(PLAIN_TEXT)]
     assert check_refusals(page, path, problems) == []
 
 
@@ -266,3 +297,160 @@ def test_report_emails_table_keeps_words_whole(page, component_origin, width, sc
     table = page.evaluate(REPORT_TABLE)
     assert table == {"scrolls": width == 320, "broken": []}
     assert page.evaluate(LAYOUT)["sideways"] is False
+
+
+# The editor's review dialog: its width, whether its body scrolls with its
+# buttons in view, and the before and after table's words drawn on more
+# than one line and whether it scrolls in its own region.
+REVIEW = """() => {
+  const dialog = document.querySelector('#report-review');
+  const body = dialog.querySelector('[data-review-body]');
+  const region = dialog.querySelector('.table-scroll');
+  const box = (el) => el.getBoundingClientRect();
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return {
+    width: box(dialog).width / rem,
+    scrolls: body.scrollHeight > body.clientHeight,
+    buttons: box(dialog.querySelector('[data-confirm-accept]')).bottom
+      <= window.innerHeight,
+    table: region.scrollWidth > region.clientWidth,
+  };
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_editors_review_scrolls_in_its_body(
+    page, component_origin, axe_source, width, scheme
+):
+    """New report email's review dialog (#2771) is the long-review dialog:
+    up to 44rem wide, its answer scrolling in its body while Apply and
+    Cancel stay in view; the before and after table breaks no word mid-way
+    ("Admini" / "strators") and, on a phone, scrolls in its own region
+    (UI-R-030), never the page; axe-clean."""
+    answer = review_answer(WEEKLY)
+    page.route(
+        component_origin + "/admin/mail/report-emails/new/",
+        lambda route: route.fulfill(status=200, body=answer, content_type="text/html"),
+    )
+    open_page(page, component_origin, NEW, width=width, scheme=scheme)
+    dialog = open_review(page)
+    review = page.evaluate(REVIEW)
+    if width == 1366:
+        assert review["width"] == pytest.approx(44, abs=0.1)
+    assert review["scrolls"] and review["buttons"]
+    assert review["table"] == (width == 320)
+    assert dialog.locator(".report-review-table td").evaluate_all(BROKEN_WORDS) == []
+    assert page.evaluate(LAYOUT)["sideways"] is False
+    assert axe_violations(page, axe_source) == []
+
+
+# Each shown segmented pair's legend and the room between it and its "i",
+# with --s2's length, both in px.
+LEGEND_TIPS = """() => {
+  const probe = document.createElement('div');
+  probe.style.width = 'var(--s2)';
+  document.querySelector('main .page').append(probe);
+  const s2 = probe.getBoundingClientRect().width;
+  probe.remove();
+  const tips = [...document.querySelectorAll(
+    'fieldset.choice-pair > legend + .toggletip')];
+  return {
+    s2,
+    gaps: tips.filter((tip) => tip.getClientRects().length).map((tip) => [
+      tip.previousElementSibling.textContent,
+      tip.querySelector('.tip-toggle').getBoundingClientRect().left
+        - tip.previousElementSibling.getBoundingClientRect().right,
+    ]),
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("path", [NEW, EDIT, EDIT_SKIPPED])
+def test_a_pairs_legend_keeps_room_before_its_tip(page, component_origin, path, width):
+    """On New, Edit and a skipped send's Edit (#2771) each segmented pair's
+    legend ("Frequency", "As of") stands at least --s2 before its "i", as
+    the shared legend rule spaces it, never touching it."""
+    open_page(page, component_origin, path, width=width)
+    found = page.evaluate(LEGEND_TIPS)
+    assert found["s2"] > 0 and found["gaps"]
+    assert [g for g in found["gaps"] if g[1] < found["s2"] - 0.5] == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_next_sends_keep_words_whole(page, component_origin, width):
+    """Edit's Next sends table (#2771) breaks no word mid-way ("Weekl" /
+    "y report"); on a phone it scrolls in its own region, never the
+    page."""
+    open_page(page, component_origin, EDIT, width=width)
+    table = page.locator("#report-schedule-preview .table-scroll")
+    assert table.locator("td").evaluate_all(BROKEN_WORDS) == []
+    assert table.evaluate("el => el.scrollWidth > el.clientWidth") == (width == 320)
+    assert page.evaluate(LAYOUT)["sideways"] is False
+
+
+# A recipient chip's Remove: its classes and the look the family's
+# secondary button gives it.
+CHIP_REMOVES = """() => [...document.querySelectorAll('[data-chip-remove]')]
+  .map((button) => {
+    const style = getComputedStyle(button);
+    const height = button.getBoundingClientRect().height;
+    return [button.className, style.backgroundColor, style.borderTopColor, height];
+  })"""
+
+
+def test_an_added_chip_looks_like_a_drawn_one(page, component_origin):
+    """A recipient chip the page script adds (#2771) has the {% button %}
+    tag's secondary classes, the family's "btn" too, so its Remove looks
+    exactly like a chip's the server drew."""
+    open_page(page, component_origin, EDIT, width=1366)
+    group = "All Staff (group, 1 person now)"
+    page.get_by_label("Add a recipient").fill(group)
+    page.get_by_role("button", name="Add", exact=True).first.click()
+    page.get_by_role("button", name=f"Remove {group}").wait_for()
+    drawn, added = page.evaluate(CHIP_REMOVES)
+    assert added[0] == "button-secondary btn"
+    assert added == drawn
+
+
+# The daily report's date slider and chart tip, and the table navigator's
+# page size label, in the family look.
+DIGEST_LOOK = """() => {
+  const slider = getComputedStyle(document.querySelector('#digest-day'));
+  const tip = document.querySelector('[data-digest-tip]');
+  tip.hidden = false;
+  tip.classList.add('digest-tip-open');
+  const probe = document.createElement('div');
+  probe.style.setProperty('background-color', 'var(--surface)');
+  probe.style.setProperty('color', 'var(--text)');
+  document.querySelector('main .page').append(probe);
+  const probed = getComputedStyle(probe);
+  const surface = [probed.backgroundColor, probed.color];
+  probe.remove();
+  const label = document.querySelector('.table-nav label');
+  const range = document.createRange();
+  range.selectNodeContents(label.firstChild);
+  return {
+    slider: [slider.borderTopStyle, slider.maxWidth],
+    tip: [getComputedStyle(tip).backgroundColor, getComputedStyle(tip).color],
+    surface,
+    label: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size,
+  };
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_daily_reports_own_parts_take_the_family_look(
+    page, component_origin, scheme
+):
+    """On the saved daily report (#2771) the date slider is a range, not a
+    text box; the chart's tip is the family's surface and text in either
+    scheme; and the table navigator's "Rows per page" stays on one line beside its
+    box."""
+    open_page(page, component_origin, "/daily-digest", width=1366, scheme=scheme)
+    page.locator("[data-digest-controls]").wait_for()
+    look = page.evaluate(DIGEST_LOOK)
+    assert look["slider"] == ["none", "none"]
+    assert look["tip"] == look["surface"]
+    assert look["label"] == 1
