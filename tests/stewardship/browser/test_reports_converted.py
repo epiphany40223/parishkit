@@ -23,7 +23,7 @@ import pytest
 
 from .test_components import axe_violations
 from .timeline_components import ADMIN, HUB_ACTIONS, HUB_PLEDGE, TAB
-from .waits import same_place, styled, visible
+from .waits import has_attribute, same_place, styled, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -188,12 +188,11 @@ def test_the_hub_tabs_are_the_familys_row_above_its_panels(
         )
         == 1
     )
+    key = other.get_attribute("data-tab")
     other.click()
     visible(page.locator("#family-tabs [role=tabpanel][data-tab-loaded]:not([hidden])"))
-    page.wait_for_function(
-        "document.querySelector('#family-tabs [role=tab][aria-selected=true]')"
-        ".dataset.tab !== 'timeline'"
-    )
+    chosen = page.locator(f"#family-tabs [role=tab][data-tab={key}]")
+    has_attribute(chosen, "aria-selected", "true")
     after = page.evaluate(TAB_BOXES)
     assert same_place(after["tabs"], before["tabs"])
     assert page.evaluate(
