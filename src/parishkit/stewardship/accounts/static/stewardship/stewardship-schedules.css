@@ -29,7 +29,15 @@
    apart. */
 .schedule-page > * + *, .schedule-page :is([data-in-place-region], form:not(.panel-body)) > * + * { margin-top: var(--s4); }
 .schedule-page :is(.campaign-dates, .schedule-new) { margin: 0; }
-.schedule-page .campaign-dates { color: var(--text-muted); font-size: var(--text-md); }
+/* The campaign dates are a data line, not prose: it takes the row's width
+   rather than the family's 70ch measure for paragraphs (parishkit.css), so
+   its Campaign settings link wraps only when the row is full; the link then
+   drops to its own line whole, and wraps inside itself only where no line
+   can hold it, as at 320 px (#2772). New and Edit scheduled email and the
+   Campaign calendar share the rule; their dates lines are short and have
+   no link, so nothing changes there. */
+.schedule-page .campaign-dates { max-width: none; color: var(--text-muted); font-size: var(--text-md); }
+.schedule-page .campaign-dates a { display: inline-block; }
 .schedule-page .schedule-new { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
 /* A notice's icon stays beside its text at 320 px (Family components). */
 .schedule-page .notice { flex-wrap: nowrap; }
@@ -158,11 +166,28 @@
    sideways inside their own region instead of breaking words. */
 .schedule-page :is(.schedule-table, .suggested-reports-table) { min-width: 46rem; }
 .schedule-page .schedule-table :is(th, td) { overflow-wrap: normal; }
+/* A schedule's name (Initial invitation, Reminder 1: always short) keeps
+   one line, so "Reminder 1" never breaks and an editable row's hidden
+   "(editing below)", which keeps its room (#736), stays beside the name
+   instead of wrapping under it and lifting the name above its row's other
+   values (#2772). Rows stay short (UI-R-030); below 46rem the table
+   scrolls inside its own region. */
+.schedule-page .schedule-table tbody th { white-space: nowrap; }
 /* A schedule that already sent is muted and has no control; on the
    date-change review an editable row opens its editor when chosen. */
 .schedule-page tr.schedule-past { color: var(--text-muted); }
 .schedule-page .schedule-table tr[data-schedule-choose] { cursor: pointer; }
 .schedule-page .schedule-table tr[data-schedule-choose]:hover > * { background: var(--surface-hover); }
+/* An editable row's name is the quiet button that opens its editor, a
+   read-only row's plain text: the button drops its side padding and its
+   transparent border so both names start at the cell's edge and the
+   Schedule column lines up, a fix for this page (#2772). With no border on
+   any side, forced colours draw the name as text, as the page shows it,
+   not a box whose sides touch the text; the row's own hover is its
+   highlight, the name is underlined under the pointer, and keyboard focus
+   keeps its ring. */
+.schedule-page .schedule-table th > .btn[data-schedule-edit] { padding-inline: 0; border-width: 0; }
+.schedule-page .schedule-table th > .btn[data-schedule-edit]:hover { background: transparent; text-decoration: underline; }
 /* "(editing below)" keeps its room while idle, so showing it never
    re-wraps the cell under the pointer (#736). */
 .schedule-page .schedule-editing { color: var(--text-muted); font-weight: 400; }
