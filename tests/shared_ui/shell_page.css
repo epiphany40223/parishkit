@@ -1,4 +1,4 @@
-/* A stand-in product layer, so the shared shell has an accent (Sync's). */
+/* A stand-in product layer, so the shared checks have an accent (Sync's). */
 :root {
   --accent: light-dark(#2563eb, #6b9bf5);
   --accent-hover: light-dark(#1d4ed8, #8cb2f8);
@@ -9,3 +9,11 @@
   --selection: light-dark(#cddffd, #2a4a86);
 }
 .tall { height: 60rem; }
+/* The family components page (components.html), which has no shell: a
+   column with the narrow shell page's padding. */
+.components-page { max-width: var(--content-max); padding: var(--s5) var(--s4) var(--s10); }
+.components-page h1 { margin-bottom: var(--s4); }
+/* Narrow containers on a wide window: a 20rem panel and a 24rem dialog,
+   where a notice's action must leave its text room (#2643). */
+.components-page .narrow-panel { width: min(20rem, 100%); margin-top: var(--s2); }
+.narrow-dialog { width: min(24rem, calc(100vw - 2rem)); }
