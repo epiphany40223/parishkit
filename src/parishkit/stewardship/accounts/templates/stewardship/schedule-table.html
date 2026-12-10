@@ -23,9 +23,9 @@ stays closed, so its saved values post unchanged. ui-v1.js wires the rows.
   {% for row in schedule_rows %}<tr data-schedule-state="{{ row.status }}"{% if row.read_only %} class="schedule-past"{% else %} data-schedule-choose{% endif %}>
     <th scope="row">{% if row.read_only %}{{ row.label }}{% else %}{% button type="button" variant="link" aria-controls=row.anchor aria-expanded=row.open data-schedule-edit %}<span class="visually-hidden">{% translate "Change" %} </span>{{ row.label }}{% endbutton %}<span class="schedule-editing{% if not row.open %} schedule-editing-idle{% endif %}" data-schedule-editing> {% translate "(editing below)" %}</span>{% endif %}</th>
     <td class="nowrap"><time datetime="{{ row.due|instant }}" data-local-instant data-compact>{{ row.due|instant }}</time></td>
-    <td>{{ row.subject }}</td>
+    <td class="email-name">{{ row.subject }}</td>
     <td><span class="status-badge{% if row.status == 'upcoming' %} status-badge-on{% endif %}">{{ row.status_label }}</span></td>
-    <td>{% if row.last_send %}{% blocktranslate trimmed with shown=row.delivered|number|keep_numbers count delivered=row.delivered %}{{ shown }} email delivered{% plural %}{{ shown }} emails delivered{% endblocktranslate %}{% if row.failed %}, {% blocktranslate trimmed with shown=row.failed|number|keep_numbers count failed=row.failed %}{{ shown }} send failed{% plural %}{{ shown }} sends failed{% endblocktranslate %}{% endif %}<br><a href="{% url 'admin:family_email_sends' %}">{% translate "Family email history" %}</a>{% else %}{% translate "None yet" %}{% endif %}</td>
+    <td>{% if row.last_send %}<span class="cell-line last-send-counts"><span class="nowrap">{% blocktranslate trimmed with shown=row.delivered|number|keep_numbers count delivered=row.delivered %}{{ shown }} email delivered{% plural %}{{ shown }} emails delivered{% endblocktranslate %}</span>{% if row.failed %}, <span class="nowrap">{% blocktranslate trimmed with shown=row.failed|number|keep_numbers count failed=row.failed %}{{ shown }} send failed{% plural %}{{ shown }} sends failed{% endblocktranslate %}</span>{% endif %}</span><a href="{% url 'admin:family_email_sends' %}">{% translate "Family email history" %}</a>{% else %}{% translate "None yet" %}{% endif %}</td>
   </tr>{% endfor %}
   </tbody>
 </table>

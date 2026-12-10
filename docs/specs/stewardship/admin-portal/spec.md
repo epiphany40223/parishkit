@@ -4771,9 +4771,18 @@ Family data. A short line under the table states the rules between schedules.
 The When column shows the whole [compact](../ui-conventions/spec.md#date-format)
 date and time on one line at laptop width (1280 px); the other columns give
 way first, as the [table fit](../ui-conventions/spec.md#table-fit-and-row-height)
-rules say. On a phone the table scrolls sideways inside its own focusable,
-named box, never the page
-([#2234](https://github.com/epiphany40223/parishkit/issues/2234)).
+rules say. In a window narrower than a laptop's (1280 px: a phone, a tablet
+or a narrow desktop window), a table too wide for its box scrolls sideways
+inside its own focusable, named box, never the page
+([#2234](https://github.com/epiphany40223/parishkit/issues/2234)). There
+the last send's counts keep one line above their link, so a last send takes
+at most two lines, and the email's name keeps at least 12rem (192 px), so a
+name as long as "Second reminder for families who have not yet responded"
+takes at most three; the table scrolls sooner rather than squeezing either
+column to its longest word. From 1280 px the table fits its box, and the
+counts may wrap, but only between the delivered and failed counts, so a
+last send takes at most three lines
+([#3024](https://github.com/epiphany40223/parishkit/issues/3024)).
 A reminder that belongs to a remembered series (one that New scheduled
 email's Repeating added,
 [#469](https://github.com/epiphany40223/parishkit/issues/469)) also shows a
