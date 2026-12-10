@@ -1993,7 +1993,28 @@ skips a check. Tests build a `FakeHost`:
    one container, all named for the run, and a short `sleep` as a
    control; it removes the container and the network by exact name. The
    job's one signal is Podman's own: `podman rm --force` kills its
-   container. Sync's release evidence does not require the job, so a run
+   container. The same job proves, with the same image, the Podman
+   answers the installer reads (task 7.2), each call run as the installer
+   runs it (absolute path, base environment, standard output and error
+   apart): `podman image inspect` prints a JSON array of one object, with
+   `Architecture` and the image's labels in both `Config.Labels` and
+   `Labels`; `podman create --log-driver none --pull=never --name NAME
+   --network none IMAGE` (never started) and then
+   `podman cp NAME:/etc/. DIR` copy the directory's contents, root's
+   files as root's and the `os-release` link as a link, and leave `DIR`
+   itself root's and 0700 (`docker cp` gives a destination the source
+   directory's metadata; task 7.2f relies on this fact to keep its work
+   directory root-only, R-OTH-10, or re-checks the mode after the copy
+   if the fact fails), and
+   `podman rm --force NAME` removes it by exact name; and the quadlet
+   generator (`/usr/lib/systemd/system-generators/podman-system-generator
+   --dryrun`, with `QUADLET_UNIT_DIRS` naming a directory with one
+   `.container` unit) ends with status 0, logs only the
+   `quadlet-generator[PID]: Loading source unit file PATH` line on
+   standard error, and prints the unit's `---NAME.service---` header on
+   standard output, the only parts of its output the installer's dry run
+   reads. A runner without the generator fails the job.
+   Sync's release evidence does not require the job, so a run
    in which it was skipped or is missing still counts; one in which it
    failed does not, as for any failed Sync job: a red fact means the
    design's assumption must be proved again (after a runner image changes
