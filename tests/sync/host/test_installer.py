@@ -16,7 +16,9 @@ guard holds every test to that. Tier P runs a held call through the built
 zipapp (process/test_installer.py).
 """
 
+import contextlib
 import errno
+import hashlib
 import io
 import json
 import math
@@ -128,10 +130,39 @@ def published(version=RELEASE, image=IMAGE, **fields):
     return json.dumps({**content, **fields}, indent=2).encode() + b"\n"
 
 
+# The fakes' cosign (task 7.2d2), and the pin each run is given for it
+# (``pinned``): its directory, 0755 as the installer makes it, and the
+# file, kept by every run that does not test cosign; a download of it,
+# when one is made, gives the same bytes.
+FAKE_COSIGN = b"\x7fELF the fakes' cosign v3.1.6"
+FAKE_PIN = hashlib.sha256(FAKE_COSIGN).hexdigest()
+COSIGN_URL = release.cosign_url("amd64")
+
+
+@contextlib.contextmanager
+def pinned(pin=FAKE_PIN):
+    """``release.COSIGN_PINS`` with ``pin`` for x86_64 while a run lasts,
+    the real table again after it (the pin's own tests read that)."""
+    real = release.COSIGN_PINS
+    release.COSIGN_PINS = {"x86_64": ("amd64", pin)}
+    try:
+        yield
+    finally:
+        release.COSIGN_PINS = real
+
+
+def plant_cosign(host, content=FAKE_COSIGN):
+    """Plant cosign's directory and cosign in it, as the installer makes
+    them, and the download of the fakes' cosign."""
+    host.plant(paths.COSIGN, content, mode=0o755)
+    host.curl.defaults[COSIGN_URL] = scripted(body=FAKE_COSIGN)
+
+
 def ready(record=None, log_dir=True):
     """An installed fake host with the installer in /root (root's 0700),
-    root's 0644, and ``record`` as the unfinished change's, if given;
-    without the install log's directory unless ``log_dir``."""
+    root's 0644, the fakes' cosign (``plant_cosign``), and ``record`` as
+    the unfinished change's, if given; without the install log's
+    directory unless ``log_dir``."""
     host = installed(log_dir)
     ubuntu(host)
     # The fixtures' name resolves, and one more that a test may give.
@@ -143,6 +174,7 @@ def ready(record=None, log_dir=True):
     host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
     # Its release's release.json, the same image as state.json's.
     host.curl.defaults[release.url(RELEASE)] = scripted(body=published())
+    plant_cosign(host)
     if record is not None:
         state.write_record(host.durable(), record)
     return host
@@ -157,7 +189,10 @@ def installer_run(host, *arguments, supervisor=None, zipapp=str(ZIPAPP)):
     """Run the installer; return its status, output and errors."""
     supervisor = supervisor or Supervisor(Fake(), None)
     out, errors = io.StringIO(), io.StringIO()
-    status = tool.run(list(arguments), host, supervisor, zipapp, RELEASE, out, errors)
+    with pinned():
+        status = tool.run(
+            list(arguments), host, supervisor, zipapp, RELEASE, out, errors
+        )
     return status, out.getvalue(), errors.getvalue()
 
 

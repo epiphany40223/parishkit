@@ -34,6 +34,7 @@ from .test_installer import (
     free,
     installer_run,
     log_of,
+    pinned,
     published,
 )
 from .test_installer_name import LISTED, QUESTION
@@ -55,8 +56,10 @@ from .test_supervise import START, Fake
 NOT_CONFIRMED = "Not confirmed (only y or yes confirms). Nothing was changed."
 HOST_CHANGES = (
     "This changes the host: it installs with apt whichever of podman, "
-    "netavark, aardvark-dns, ca-certificates and curl are missing, and "
-    "cosign if it is missing, adds a 1 GiB swapfile if no swap is in use, "
+    "netavark, aardvark-dns, ca-certificates and curl are missing, installs "
+    "cosign v3.1.6 itself, from GitHub, if the one there is missing or not "
+    "exactly that release, root's and unwritable by others, adds a 1 GiB "
+    "swapfile if no swap is in use, "
     "turns multipathd "
     "off (its service and socket), adds the account parishkit-sync (uid and "
     "gid 10001) if it is missing, and runs the portal."
@@ -299,7 +302,8 @@ def test_the_longest_question_is_one_printable_line_under_1024_bytes():
     # and this installer's release is the target's.
     arguments = ["--host", new, *ROLLBACK_ARG]
     supervisor, out = Supervisor(Fake(), None), io.StringIO()
-    status = tool.run(arguments, host, supervisor, str(ZIPAPP), target, out)
+    with pinned():
+        status = tool.run(arguments, host, supervisor, str(ZIPAPP), target, out)
     assert status == 1 and f"\n{tool.NOT_YET} Sync is held" in out.getvalue()
     text = host.asked[0][1]
     assert len(f"sync-v{origin}") == len(f"sync-v{target}") == 35
@@ -313,7 +317,7 @@ def test_the_question_names_where_the_list_is_when_output_is_a_file(tmp_path):
     # names the summary's list, which the install log holds too.
     host = host_with()
     host.answers = ["yes"]
-    with (tmp_path / "out").open("w") as out:
+    with (tmp_path / "out").open("w") as out, pinned():
         tool.run([], host, Supervisor(Fake(), None), str(ZIPAPP), "1.2.3", out)
     assert str(paths.INSTALL_LOG) in host.asked[0][1]
     assert "changes listed above" in host.asked[0][1]

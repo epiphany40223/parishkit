@@ -408,9 +408,9 @@ def test_terms_are_summed_by_filesystem_each_with_its_margin():
 
 
 def test_cosigns_download_counts_on_its_directorys_filesystem_always():
-    # /usr/local on a filesystem of its own: the deepest directory there
-    # is on the way to cosign's, which is not made yet. A cosign there
-    # already counts the same: only its sha256 could show it is kept.
+    # /usr/local on a filesystem of its own: a cosign there already
+    # counts, since only its sha256 could show it is kept. With cosign's
+    # directory not made yet, the deepest directory on its way counts.
     host, _ = again()
     host.swap = [PARTITION_ON]
     local = host.mount("/usr/local", 805306368, 1)
@@ -418,12 +418,14 @@ def test_cosigns_download_counts_on_its_directorys_filesystem_always():
     passes(host)
     host.space[local] = (805306367, 1)
     expected = (
-        f"{SHORT}The filesystem of /usr/local has 767 MiB free, and this run "
-        f"{NEEDS_768}{COSIGN}, {MARGIN}{FREE_IT}"
+        f"{SHORT}The filesystem of {paths.LIB_DIR} has 767 MiB free, and this "
+        f"run {NEEDS_768}{COSIGN}, {MARGIN}{FREE_IT}"
     )
     assert refused(host) == expected
-    host.plant(paths.COSIGN, b"cosign", mode=0o755)
-    assert refused(host) == expected.replace("/usr/local ", f"{paths.LIB_DIR} ")
+    lib = host._lookup(paths.LIB_DIR.parent)
+    for names in (lib.entries, lib.disk):
+        del names[paths.LIB_DIR.name]
+    assert refused(host) == expected.replace(f"{paths.LIB_DIR} ", "/usr/local/lib ")
 
 
 def swap_needed(host):
