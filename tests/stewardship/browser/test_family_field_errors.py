@@ -576,15 +576,28 @@ def test_a_required_check_error_moves_nothing(
 def test_the_lines_keep_one_cell_without_has_selectors(page, component_origin, width):
     """A browser without :has() still stacks no message copies (#2598)."""
     page.set_viewport_size({"width": width, "height": 900})
+    stripped = []
 
     def without_has(route):
-        """The stylesheet, its :has() rules dropped as an older browser would."""
+        """A Family sheet, its :has() rules dropped as an older browser would."""
         response = route.fetch()
-        body = re.sub(r"(?m)^[^{}\n]*:has\([^{}\n]*\{[^{}]*\}", "", response.text())
+        body, count = re.subn(
+            r"(?m)^[^{}\n]*:has\([^{}\n]*\{[^{}]*\}", "", response.text()
+        )
+        stripped.append((route.request.url, count))
         route.fulfill(response=response, body=body)
 
-    page.route("**/ui-v1*.css", without_has)
+    # The sheets the Family form loads (stewardship-family.css through
+    # family-base.html, stewardship-family-form.css through family.html),
+    # not ui-v1.css, which no Family page loads (#3004).
+    page.route("**/stewardship-family*.css", without_has)
     prepare(page, component_origin, form=form_payload())
+    # The route reached the form's own sheet and dropped its :has() rules,
+    # so the check below runs without them.
+    assert any(
+        url.endswith("/stewardship-family-form.css") and count
+        for url, count in stripped
+    )
     phone = field(page, "home_phone")
     line = error_line(page, phone).locator("..")
     heights = line.evaluate(
