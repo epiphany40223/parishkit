@@ -39,7 +39,13 @@ KINDS = (
     "fund",
     "pledge",
     "contribution",
+    # In-period giving no current Family holds (#2922), filled by the giving
+    # load beside the Family pledges and contributions.
+    "unattributed",
 )
+# Collections added after launch, which snapshots promoted before them do
+# not count; a count baseline from such a snapshot may lack them.
+LATER_KINDS = ("unattributed",)
 FAMILY_FIELDS = (
     "familyDUID",
     "familyID",

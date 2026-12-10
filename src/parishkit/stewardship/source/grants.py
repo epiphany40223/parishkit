@@ -191,6 +191,8 @@ def add_refresh_worker_grants(tables, columns):
         "fund",
         "pledge",
         "contribution",
+        # The giving no current Family holds (#2922, 0223).
+        "unattributed",
     ):
         for prefix in ("stewardship_source_", "stewardship_snapshot_"):
             # DELETE is separately SQL-guarded to expired setup's exact source

@@ -25,7 +25,7 @@ from parishkit.stewardship.campaigns import campaign_families
 from parishkit.stewardship.observability import debug_logging_enabled
 
 from .canonical import InvalidSourcePayload
-from .corpus import KINDS, normalize_core
+from .corpus import KINDS, LATER_KINDS, normalize_core
 from .count_names import DERIVED_COUNTS, TREND_COLLECTIONS
 from .drop_examples import counted_keys
 from .giving import FUND_NAME_LIMIT, load_giving
@@ -607,12 +607,17 @@ def count_checks(counts, *, previous_full_counts, maximum_drop_percent=25):
     edits likewise do not imply lost core identities. This is a validation
     threshold, never permission to truncate a collection or bypass completeness.
     Missing counts (``None``) give no checks; the caller refuses them as empty.
+    A baseline promoted before a collection was added (``LATER_KINDS``)
+    may lack its count; this load's counts never may.
     """
     _valid_limit(maximum_drop_percent)
-    for values in (counts, previous_full_counts):
+    for values, optional in (
+        (counts, set()),
+        (previous_full_counts, set(LATER_KINDS)),
+    ):
         if values is not None and (
             type(values) is not dict
-            or set(values) != set(KINDS)
+            or not set(KINDS) - optional <= set(values) <= set(KINDS)
             or any(type(value) is not int or value < 0 for value in values.values())
         ):
             raise InvalidSourcePayload("Source count evidence is incomplete.")
@@ -937,7 +942,13 @@ def load_full_source(
             progress("funds", len(data.funds))
         corpus = normalize_core(data, as_of=as_of, families=window.families)
         giving = load_giving(client, corpus=corpus, window=window, as_of=as_of)
-        corpus.update(pledge=giving.pledges, contribution=giving.contributions)
+        corpus.update(
+            pledge=giving.pledges,
+            contribution=giving.contributions,
+            # Every in-period record no current Family holds (#2922),
+            # uncapped, unlike the unlisted_giving evidence below.
+            unattributed=giving.unattributed,
+        )
     except (
         InvalidSourcePayload,
         SourceOrganizationMismatch,

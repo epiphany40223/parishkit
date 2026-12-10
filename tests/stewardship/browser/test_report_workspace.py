@@ -79,6 +79,7 @@ def test_statistics_are_the_summary_first_row(page, component_origin, axe_source
         "Active Members",
         "Annual pledges",
         "Last year's pledges (all Families)",
+        "Not attached to a current Family",
     ]
     expect(page.locator("#response-summary [data-chart]")).to_have_count(0)
     expect(page.get_by_text("Responses and email reach")).to_have_count(0)
@@ -268,6 +269,7 @@ def test_unknown_statistics_read_a_dash_with_a_reason(
         ("Active Members", "—"),
         ("Annual pledges", "—"),
         ("Last year's pledges (all Families)", "—"),
+        ("Not attached to a current Family", "—"),
     ]
     assert all(abs(height - known_height) <= 1 for _label, _text, height in tiles)
     assert page.locator("#response-summary [data-chart]").count() == 0
@@ -277,6 +279,6 @@ def test_unknown_statistics_read_a_dash_with_a_reason(
         tile.get_by_text("No ParishSoft data has been loaded for this campaign yet.")
     )
     group = page.get_by_role("list", name="Population")
-    assert group.locator(".stat-tile").count() == 4
+    assert group.locator(".stat-tile").count() == 5
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []

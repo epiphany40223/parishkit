@@ -159,10 +159,19 @@ decided the points below on 2026-12-03 (#2599 and
   usable.
 - Below 60rem it is a full-height sheet over the page, with Close at its
   top.
-- Escape, Close or the Help control closes it and returns focus to the
-  control that opened it.
-  - Closing a panel that was reopened from its remembered state (below),
-    which no control opened, moves focus to the page's Help control.
+- Close or the Help control closes it and returns focus to the control
+  that opened it.
+  - Escape closes it too, and returns focus to that control if focus was
+    in the panel. Focus on a control in the page, such as a field being
+    typed in, stays where it is. (Administrator, 2026-12-09,
+    [#2616](https://github.com/epiphany40223/parishkit/issues/2616).)
+    Focus on no control at all goes to that control, as Close gives it, so
+    the next Tab has a place to start.
+  - Rejected: Escape always returns focus to the opener, because a person
+    who closes the panel while typing in a field would lose their place.
+  - Focus given back from a panel that was reopened from its remembered
+    state (below), which no control opened, goes to the page's Help
+    control.
 - When a person opens it, focus moves to its heading once the panel is
   visible, found by its state and not by a fixed delay, so the reduced
   motion preference ([UI-A-007](#accessibility)) needs no second path.
@@ -176,6 +185,12 @@ decided the points below on 2026-12-03 (#2599 and
     control by [UI-R-010](#controls-and-saving), to an error summary, or by
     a closing dialog) closes the panel too, whatever the last input, and
     stays there.
+  - A click on a label that gives focus to a control wholly under the
+    panel closes the panel too, and focus stays on that control, since the
+    person cannot see what the click reached. A control only partly under
+    it, pressed or reached by its label, leaves the panel open.
+    (Administrator, 2026-12-09,
+    [#2616](https://github.com/epiphany40223/parishkit/issues/2616).)
   - Rejected: the panel moves aside or narrows until the control shows,
     because the help being read would reflow or jump.
   - Rejected: the page always keeps a column free for the panel, because
@@ -666,7 +681,10 @@ markup is its whole interface, and links drawn later work with no call.
   (`loading`, `failed`, `signed-out`); the script says them once, politely.
 - A control counts as covered if any of it is under the panel, a heading if
   any of its words are, and `<main>` or a `role="region"` box only if all of
-  it is.
+  it is. A label's click closes the panel only over a control all of which
+  is under it, and, for a label that holds its control, only if all of the
+  label is under it too: a wide one straddling the panel's edge is partly
+  in view.
 - Opened at a section, focus goes on from the panel's heading to the section's
   once the topic is there, if it is still on the panel's heading.
 - Opened from a modal `<dialog>` (only that makes the page inert), the panel
@@ -678,12 +696,6 @@ markup is its whole interface, and links drawn later work with no call.
 - Focus given back to a control out of view brings it just into view
   ([UI-A-005](#accessibility)). Focus that returns with the window is the
   pointer's if the pointer put it there.
-- Pending: two points are as UI-R-006 says today, and the Administrator has
-  not decided whether to change them
-  ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)). Escape in
-  a page field also gives focus to the opener (proposed: only focus that was
-  in the panel goes back). A control wholly under the panel that the pointer
-  gave focus, by its label, leaves the panel open (proposed: it closes).
 
 A topic's address is its full page, an absolute path with no query. That page
 holds no panel, since the topic's ids would be doubled, and is `no-store` or

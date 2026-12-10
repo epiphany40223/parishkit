@@ -74,6 +74,21 @@ def test_escape_is_not_heard_in_the_capture_phase():
     assert end == ", true)"
 
 
+def test_escape_gives_back_only_the_panels_focus():
+    """UI-R-006 (Administrator, 2026-12-09, #2616): Escape, heard on keydown
+    or (when a search field did not use it) on keyup, leaves focus where it
+    is only on a control in the page; from in the panel or from no control
+    (the body) it goes back to the opener. The browser checks hold what
+    that does."""
+    script = code(SCRIPT)
+    for kind in ("keydown", "keyup"):
+        ((body, _),) = listener(script, kind)
+        assert "close(inPage())" in body, kind
+        assert "close()" not in body, kind
+    (in_page,) = re.findall(r"function inPage\(\) \{(.*?)\n  \}", script, re.DOTALL)
+    assert "at !== document.body && !panel.contains(at)" in in_page
+
+
 def test_focus_never_waits_for_a_delay():
     """Two timers: one empties the live region, one ends a read. Neither
     moves focus, and there is one place that does (UI-R-006)."""

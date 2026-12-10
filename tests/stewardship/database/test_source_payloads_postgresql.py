@@ -20,14 +20,15 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def version(kind="family", key="1", organization=100, **values):
     """Use normalized synthetic relationships rather than production source data."""
     model, _ = ENTITY_MODELS[kind]
+    # A closed column's synthetic value: a contact owner's kind, and an
+    # unattributed record's kind and reason (#2922).
+    closed = {"owner_kind": "family", "kind": "pledge", "reason": "anonymous"}
     relations = {
-        field.name: values.get(
-            field.name, "family" if field.name == "owner_kind" else "1"
-        )
+        field.name: values.get(field.name, closed.get(field.name, "1"))
         for field in model._meta.fields
         if field.name.endswith("_key")
         and field.name != "source_key"
-        or field.name == "owner_kind"
+        or field.name in closed
     }
     canonical, digest = canonical_payload({"name": "Synthetic", **relations, **values})
     return model.objects.create(

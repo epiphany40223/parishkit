@@ -394,3 +394,28 @@ def test_the_unavailable_tip_stays_while_the_pointer_is_on_it(page, component_or
     visible(tip)
     page.mouse.move(5, 5)
     hidden(tip)
+
+
+def test_the_pointer_reaches_the_unavailable_tip_without_crossing_a_tab(
+    page, component_origin
+):
+    """An unavailable tab's tip opens below the tab: beside it, the next
+    tab, a .25rem gap away, would lie between them and hide the tip as the
+    pointer crossed it. The pointer moving in steps from the tab to the
+    nearest point of its tip keeps the tip (WCAG 1.4.13, #2656)."""
+    open_page(page, component_origin)
+    census = tab(page, "census")
+    census.hover()
+    tip = page.locator("#family-tabs-tip-census")
+    visible(tip)
+    own, box = census.bounding_box(), tip.bounding_box()
+    assert box["y"] >= own["y"] + own["height"]
+    # The tip's point nearest the tab's middle, where a reader heads.
+    start_x, start_y = own["x"] + own["width"] / 2, own["y"] + own["height"] / 2
+    x = min(max(start_x, box["x"] + 2), box["x"] + box["width"] - 2)
+    y = min(max(start_y, box["y"] + 2), box["y"] + box["height"] - 2)
+    page.mouse.move(x, y, steps=20)
+    page.wait_for_timeout(600)
+    visible(tip)
+    page.mouse.move(5, 5)
+    hidden(tip)

@@ -24,7 +24,7 @@ from .canonical import InvalidSourcePayload, canonical_payload
 from .leases import _now, verify_source
 from .ministry_catalog import CURSOR_KEY, record_changes
 from .snapshot_models import SourceCurrent, SourceSnapshot
-from .version_models import ENTITY_MODELS
+from .version_models import ENTITY_MODELS, UNATTRIBUTED_KINDS, UNATTRIBUTED_REASONS
 
 # Per-statement bound for source promotion, which runs under the global
 # work-order lock. Generous next to the seconds real promotions take.
@@ -42,6 +42,21 @@ RELATIONSHIPS = {
     "roster": {"member_key": "member", "ministry_key": "ministry"},
     "pledge": {"family_key": "family", "fund_key": "fund"},
     "contribution": {"family_key": "family", "fund_key": "fund"},
+    # Giving no current Family holds (#2922) names only its fund.
+    "unattributed": {"fund_key": "fund"},
+}
+# The payload fields each kind also stores as columns, which the SQL payload
+# guard checks against the payload: its relationships, unless named here.
+COLUMNS = {
+    "contact": ("owner_kind", "owner_key"),
+    "address": ("owner_kind", "owner_key"),
+    "unattributed": ("fund_key", "kind", "reason"),
+}
+# The closed values a column may hold, where one is closed.
+CLOSED_VALUES = {
+    "owner_kind": {"family", "member"},
+    "kind": set(UNATTRIBUTED_KINDS),
+    "reason": set(UNATTRIBUTED_REASONS),
 }
 
 
@@ -150,20 +165,18 @@ def stage_entities(snapshot_id, claim, *, kind, entities, admit):
         ):
             raise InvalidSourcePayload("Source entity identity is invalid.")
         canonical, digest = canonical_payload(payload)
-        fields = tuple(RELATIONSHIPS.get(kind, {}))
-        if kind in {"contact", "address"}:
-            fields = ("owner_kind", "owner_key")
+        fields = COLUMNS.get(kind, tuple(RELATIONSHIPS.get(kind, {})))
         relations = {field: payload.get(field) for field in fields}
         if any(
             type(value) is not str or not 1 <= len(value) <= 200
             for value in relations.values()
         ):
             raise InvalidSourcePayload("Source relationship identity is invalid.")
-        if kind in {"contact", "address"} and relations["owner_kind"] not in {
-            "family",
-            "member",
-        }:
-            raise InvalidSourcePayload("Source contact/address owner kind is invalid.")
+        for field, value in relations.items():
+            # A contact or address owner kind, or an unattributed record's
+            # kind or reason, outside its closed vocabulary.
+            if field in CLOSED_VALUES and value not in CLOSED_VALUES[field]:
+                raise InvalidSourcePayload(f"Source {kind} {field} is invalid.")
         normalized[key] = (canonical, digest, relations)
     with transaction.atomic():
         snapshot = _staging(snapshot_id, claim, admit)

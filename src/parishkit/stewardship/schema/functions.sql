@@ -7521,7 +7521,9 @@ CREATE FUNCTION public.stewardship_setup_disposable_payload_v1(kind text, identi
 DECLARE permitted boolean;
 BEGIN
     IF kind NOT IN ('family','member','contact','address','ministry','roster',
-                    'fund','pledge','contribution') THEN RETURN false; END IF;
+                    'fund','pledge','contribution','unattributed') THEN
+        RETURN false;
+    END IF;
     -- Each payload must still have an exact expired-setup membership. The
     -- service deletes payloads before those memberships in the same transaction;
     -- deferred foreign keys reject any attempt to leave a dangling reference.
@@ -9275,8 +9277,9 @@ DECLARE kind text;
         relation text[];
         invalid boolean;
 BEGIN
+    -- 'unattributed' (#2922, 0223) is the giving no current Family holds.
     FOREACH kind IN ARRAY ARRAY['family','member','contact','address','ministry',
-        'roster','fund','pledge','contribution'] LOOP
+        'roster','fund','pledge','contribution','unattributed'] LOOP
         EXECUTE format('SELECT COALESCE(jsonb_object_agg(m.source_key,p.digest),'
             '''{}''::jsonb),count(*) FROM %I m JOIN %I p ON p.id=m.payload_id '
             'WHERE m.snapshot_id=$1', 'stewardship_snapshot_'||kind,
@@ -9288,7 +9291,7 @@ BEGIN
         ['member','family_key','family'], ['roster','member_key','member'],
         ['roster','ministry_key','ministry'], ['pledge','family_key','family'],
         ['pledge','fund_key','fund'], ['contribution','family_key','family'],
-        ['contribution','fund_key','fund']
+        ['contribution','fund_key','fund'], ['unattributed','fund_key','fund']
     ] LOOP
         -- An empty collection has nothing to resolve, so an unchanged quick
         -- update (no rows at all) runs no check (#629).
@@ -9586,6 +9589,9 @@ BEGIN
     WHEN 'stewardship_source_contribution' THEN
         SELECT source_key,organization_id INTO payload_key,payload_org
         FROM public.stewardship_source_contribution WHERE id=NEW.payload_id;
+    WHEN 'stewardship_source_unattributed' THEN
+        SELECT source_key,organization_id INTO payload_key,payload_org
+        FROM public.stewardship_source_unattributed WHERE id=NEW.payload_id;
     ELSE
         RAISE EXCEPTION 'Unknown membership payload type' USING ERRCODE='23514';
     END CASE;
