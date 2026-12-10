@@ -11,6 +11,7 @@ import ast
 import re
 from datetime import timedelta
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -392,6 +393,21 @@ def test_closed_vocabularies_are_mirrored_in_sql():
     # fails here rather than only in a PostgreSQL test (#1663).
     for kind in ContextKind:
         assert _sql_schema(kind.value) == FIELDS[kind], kind
+
+
+def test_a_cancelled_changes_author_is_an_action_identifier():
+    """``author_id`` (#2919) is a UUID, recorded as its canonical text, in the
+    action context only; anything else is refused, as SQL refuses it."""
+    author = UUID(int=2919)
+    assert sanitize(ContextKind.ACTION, {"author_id": author}) == {
+        "author_id": str(author)
+    }
+    for value in (str(author), 2919, None, [author], "author"):
+        with pytest.raises(ValueError):
+            sanitize(ContextKind.ACTION, {"author_id": value})
+    assert [kind for kind in ContextKind if "author_id" in FIELDS[kind]] == [
+        ContextKind.ACTION
+    ]
 
 
 def _python_boolean_keys():

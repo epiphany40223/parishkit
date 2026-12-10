@@ -1804,11 +1804,12 @@ CLOSURE_REPLACED_ONLY = {
     # with the origin check's timeout names, and 0220 (#2892) widens 0219's
     # with a generic command's page, and 0221 (#2889) widens 0220's with
     # the backup dump's timeout name, and 0222 (#2911) widens 0221's with a
-    # shifted read's check, collection and record, so 0222's replacement,
-    # whose body holds every other earlier key, runs alone.
+    # shifted read's check, collection and record, and 0225 (#2919) widens
+    # 0222's with a cancelled change's author, so 0225's replacement, whose
+    # body holds every other earlier key, runs alone.
     "stewardship_safe_context_v1": (
-        ("stewardship_audit", "0013_shifted_scan_reason"),
-        "ELSIF key='shift' THEN",
+        ("stewardship_audit", "0014_cancel_event_author"),
+        "'author_id',",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made

@@ -439,7 +439,10 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id):
     ``campaign_end_date_cancelled`` audit event (subject: the request).
     ``actor_id`` is the cancelling Administrator, who need not be the
     request's author (#2874): both records name the canceller, and the
-    request, their subject, keeps its own author.
+    request, their subject, keeps its own author, whom the event's context
+    also names as ``author_id`` (#2919), on every cancellation, the
+    canceller's own change included, so the entry alone says whose change
+    it was.
     ``created``
     is false for a repeat of the same cancellation (the same reason from the
     same Administrator), which changes nothing; ``status`` is the request's
@@ -482,7 +485,8 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id):
     def cancel():
         """Journal the abort.
 
-        Returns the change's campaign when something was recorded, else None.
+        Returns the change's campaign and the request's author (its actor)
+        when something was recorded, else None.
         """
         # The configuration lock, which the installer takes first.
         with connection.cursor() as cursor:
@@ -525,19 +529,23 @@ def cancel_end_edit(request_id, *, reason, actor_id, correlation_id):
         journal_abort(
             intent, reason=reason, actor_id=actor_id, correlation_id=correlation_id
         )
-        return intent.campaign_id
+        return intent.campaign_id, request.actor_id
 
     try:
         with transaction.atomic(durable=True):
-            campaign_id = cancel()
-            created = campaign_id is not None
+            cancelled = cancel()
+            created = cancelled is not None
             if created:
+                campaign_id, author_id = cancelled
                 record_action(
                     Action.CAMPAIGN_END_DATE_CANCELLED,
                     actor_kind=ActorKind.PORTAL_USER,
                     actor_id=actor_id,
                     subject_id=request_id,
                     campaign_id=campaign_id,
+                    # The change's author, read from the request this
+                    # transaction locked (#2919); the actor is the canceller.
+                    context={"author_id": author_id},
                     current_parish=True,
                 )
             status = _status(ConfigurationChangeRequest.objects.get(pk=request_id))

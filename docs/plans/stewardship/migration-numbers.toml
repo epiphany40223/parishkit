@@ -74,3 +74,9 @@ number = 224
 issue = 2922
 branch = "pr/unattributed-giving-dashboard"
 status = "reserved"
+
+[[reservation]]
+number = 225
+issue = 2919
+branch = "pr/cancel-event-author"
+status = "reserved"

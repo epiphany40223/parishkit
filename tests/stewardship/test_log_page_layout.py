@@ -1,13 +1,17 @@
 """System logs layout: level icons, compact filters, cross-link icons, no IDs."""
 
+import json
 import re
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.actor_names import FORMER, Actor
 from parishkit.stewardship.accounts.policy import Capability, Principal, allows
+from parishkit.stewardship.audit import log_reads
 from parishkit.stewardship.audit.log_rows import (
     AUDIT_LABEL,
     LEVEL_LABELS,
@@ -65,11 +69,13 @@ def _audit():
     return row
 
 
-def _render(query=None, rows=None, *, linked=False, open_changes=False):
+def _render(query=None, rows=None, *, linked=False, open_changes=False, request=None):
     """Render the page from the production context builder.
 
     ``open_changes`` is what the view adds: whether the reader may open a
-    live end-date change's Change status (#2874).
+    live end-date change's Change status (#2874). ``request`` carries the
+    reader's admitted principal, which decides whether a user's name links
+    to their Timeline.
     """
     rows = (
         rows
@@ -88,7 +94,7 @@ def _render(query=None, rows=None, *, linked=False, open_changes=False):
             ),
             linked=linked,
         )
-        | {"open_changes": open_changes},
+        | {"open_changes": open_changes, "request": request},
     )
 
 
@@ -666,3 +672,111 @@ def test_the_change_and_task_links_share_one_grid_slot():
 
     css = (Path(accounts.__file__).parent / "static/stewardship/ui-v1.css").read_text()
     assert ".log-link-task, .log-link-change { grid-area: 2 / 2; }" in css
+
+
+# A cancelled live end-date change's author (#2919), a current user named in
+# the Users page's "Last, First" form, whose Timeline id differs from the
+# account id the context records.
+AUTHOR = UUID(int=2919)
+AUTHOR_USER = UUID(int=2920)
+AUTHOR_ACTOR = Actor("Smith, Ann", "ann@example.org", AUTHOR_USER)
+
+
+def _cancelled_entry(names):
+    """A cancelled end-date change's entry naming its author, as the page
+    gets it once ``log_reads`` has read the page's portal users (``names``)."""
+    row = audit_row(
+        {
+            "id": UUID(int=300),
+            "created_at": NOW,
+            "event_type": "campaign_end_date_cancelled",
+            "actor_id": UUID(int=301),
+            "correlation_id": UUID(int=302),
+            "campaign_reference": UUID(int=303),
+            "subject_id": UUID(int=304),
+            "auditcontext__context": {"author_id": str(AUTHOR)},
+        }
+    )
+    row.update(
+        actor=Actor("Jones, Bob", "bob@example.org", UUID(int=305)),
+        actor_worker=False,
+        task_subject=False,
+        change_subject=True,
+        has_related=False,
+    )
+    row["detail_rows"] = log_reads._named(row, names)
+    return row
+
+
+def test_a_cancelled_changes_author_reads_by_name_on_screen():
+    """The author reads "Change made by" and the user's name, linked to their
+    Timeline for an Administrator as the Actor column's name is; the page
+    shows no identifier (#2919)."""
+    administrator = SimpleNamespace(
+        principal=Principal(uuid4(), frozenset({"administrator"}))
+    )
+    html = _render(
+        rows=[_cancelled_entry({str(AUTHOR): AUTHOR_ACTOR})], request=administrator
+    )
+    detail = re.search(r'<td class="log-detail-cell">(.*?)</td>', html, re.S).group(1)
+    assert (
+        f'<dt>Change made by</dt><dd><a href="/admin/users/{AUTHOR_USER}/timeline/">'
+        "Smith, Ann</a></dd>"
+    ) in detail
+    visible = re.sub(r"<[^>]+>", " ", html)
+    assert not UUID_TEXT.search(visible)
+    # The entry's own sentence says what the two names mean.
+    assert (
+        "Change made by (author_id in downloads), when shown, is who made it." in html
+    )
+
+
+def test_an_authors_name_is_unlinked_for_a_reader_who_cannot_open_timelines():
+    """A reader without users' Timelines gets the name alone (#2919)."""
+    staff = SimpleNamespace(principal=Principal(uuid4(), frozenset({"staff"})))
+    html = _render(rows=[_cancelled_entry({str(AUTHOR): AUTHOR_ACTOR})], request=staff)
+    assert "<dt>Change made by</dt><dd>Smith, Ann</dd>" in html
+
+
+def test_an_author_the_portal_no_longer_has_reads_as_a_former_user():
+    """An account that is gone keeps the page's wording, as the Actor
+    column says it, never its identifier (#2919)."""
+    html = _render(rows=[_cancelled_entry({})])
+    assert f"<dt>Change made by</dt><dd>{FORMER}</dd>" in html
+    assert str(AUTHOR) not in html
+
+
+def test_downloads_keep_the_authors_identifier():
+    """The name is on screen only: every download keeps the stored field
+    and its identifier, as it keeps the actor's (#2919)."""
+    row = _cancelled_entry({str(AUTHOR): AUTHOR_ACTOR})
+    assert row["details"] == [("author_id", str(AUTHOR))]
+    body = log_reads.export_body([row], "jsonl", UTC, as_of=NOW)
+    [record] = map(json.loads, body.splitlines())
+    assert record["details"] == {"author_id": str(AUTHOR)}
+    assert record["actor_email"] == "bob@example.org"
+    csv = log_reads.export_body([row], "csv", UTC, as_of=NOW).decode()
+    assert f"author_id={AUTHOR}" in csv and "Smith, Ann" not in csv
+
+
+def test_only_person_fields_are_named():
+    """Every other detail keeps its shown words; an id-shaped field that is
+    not a person's (a snapshot id) is never looked up as one (#2919)."""
+    row = audit_row(
+        {
+            "id": UUID(int=310),
+            "created_at": NOW,
+            "event_type": "report_viewed",
+            "actor_id": None,
+            "correlation_id": None,
+            "campaign_reference": None,
+            "subject_id": None,
+            "auditcontext__context": {
+                "snapshot_id": str(AUTHOR),
+                "report_mode": "testing",
+            },
+        }
+    )
+    shown = log_reads._named(row, {str(AUTHOR): AUTHOR_ACTOR})
+    assert shown == row["detail_rows"]
+    assert [str(value) for _, value in shown] == ["Testing", str(AUTHOR)]
