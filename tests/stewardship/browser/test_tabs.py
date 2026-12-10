@@ -306,7 +306,7 @@ def test_the_row_uses_the_theme_tokens(page, component_origin, axe_source, schem
     assert tab(page, "census").evaluate(style)[1] == rgb(colours["unavailable"])
     page.evaluate(axe_source)
     violations = page.evaluate("""async () => (await axe.run(
-        {include: [['.tabs']]},
+        {include: [['[data-tabs]']]},
         {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']}}
     )).violations.map(({id, nodes}) => ({id, targets: nodes.map(n => n.target)}))""")
     assert violations == []

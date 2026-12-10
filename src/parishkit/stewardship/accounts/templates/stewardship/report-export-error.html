@@ -1,8 +1,10 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}{# A converted page (#2761): its heading on the base's heading line; the refusal, whichever it is, in one family notice, its sentence still the page's own role="status" or role="alert" line, which an export row's script reads (ui-v1.js exportRefusal). #}
 {% block title %}{% translate "Export action unavailable" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">{% endblock %}
+{% block heading %}{% translate "Export action unavailable" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Export action unavailable" %}</h1>
-{% if bound %}{% include 'stewardship/export-request-bound.html' %}{% elif busy %}<p role="status">{% translate "Downloads are temporarily busy. Your generated export has not been discarded. Try again in a few seconds." %}</p>{% elif temporary %}<p role="status">{% translate "Export processing is temporarily unavailable. Your access has not been denied. Try again in a few seconds." %}</p>{% else %}<p role="alert">{% translate "The export request could not be completed. Reload the page before trying again." %}</p>{% endif %}
+<div class="notice {% if busy or temporary %}notice-warning{% else %}notice-danger{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if busy or temporary %}warning{% else %}error{% endif %}"/></svg><div class="notice-body">
+{% if bound %}{% include 'stewardship/export-request-bound.html' %}{% elif busy %}<p role="status">{% translate "Downloads are temporarily busy. Your generated export has not been discarded. Try again in a few seconds." %}</p>{% elif temporary %}<p role="status">{% translate "Export processing is temporarily unavailable. Your access has not been denied. Try again in a few seconds." %}</p>{% else %}<p role="alert">{% translate "The export request could not be completed. Reload the page before trying again." %}</p>{% endif %}</div></div>
 {% if request_id %}<p><a href="{% url 'admin:report_export' request_id %}">{% translate "Return to the export status page" %}</a></p>{% endif %}
 {% if campaign_id %}<p><a href="{% url 'admin:response_dashboard' %}">{% translate "Return to Response dashboard" %}</a></p>{% endif %}
 {% endblock %}

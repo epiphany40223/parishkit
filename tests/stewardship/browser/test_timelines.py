@@ -190,9 +190,7 @@ def test_the_kind_filter_narrows_the_lines_in_place(page, component_origin):
     address = page.url.removeprefix(component_origin).split("#")[0]
     assert canonical(address) == EMAILS
     # The summary is not filtered.
-    assert (
-        "2 times; most recently" in page.locator("#summary-heading + dl").inner_text()
-    )
+    assert "2 times; most recently" in page.locator("#timeline-summary dl").inner_text()
     assert_clean(page, errors)
 
 
@@ -418,7 +416,10 @@ def test_the_hub_strip_and_tabs_frame_the_timeline(page, component_origin):
     # receipt email after it is not the Family's action.
     visible(strip)
     assert "Last portal action: Submitted a response, " in strip.inner_text()
-    visible(strip.locator("time[data-local-instant]"))
+    # The converted page's data line holds both of the strip's lines
+    # (#2761): Last portal action's time comes first, Counted at's after.
+    visible(strip.locator("time[data-local-instant]").first)
+    assert "Counted at" in strip.inner_text().split("Last portal action:")[1]
     tablist = page.get_by_role("tablist", name="Family information")
     timeline = tablist.get_by_role("tab", name="Timeline")
     has_attribute(timeline, "aria-selected", "true")

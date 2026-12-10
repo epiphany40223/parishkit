@@ -175,6 +175,8 @@ def test_an_export_cancelled_elsewhere_settles_its_open_page(page, component_ori
     page.locator("[data-live-state=gone]").wait_for()
     visible(panel.get_by_text("This export is no longer available."))
     visible(panel.get_by_role("link", name="Participation"))
+    # The whole family notice moves in, its icon with it (#2761).
+    assert panel.locator(".notice > svg.icon").count() == 1
     assert page.get_by_role("button", name="Cancel export").count() == 0
     assert panel.evaluate("node => node.getBoundingClientRect().top") == top
     settled = len(reads)

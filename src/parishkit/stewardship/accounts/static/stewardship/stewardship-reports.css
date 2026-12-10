@@ -1,8 +1,9 @@
 /*
  * The Reports pages on a converted Admin page (#2759, step A5 of #2420):
  * the Response dashboard and Campaign comparison, then Financial
- * stewardship and the Campaign Family directory (#2760), redrawn from
- * family tokens.
+ * stewardship and the Campaign Family directory (#2760), then a Family's
+ * Timeline and the report export pages (#2761), redrawn from family
+ * tokens.
  *
  * Only a converted page links it, from its own head block, after
  * chart-v1.css; no classic page loads it, so it may name the classes of
@@ -130,12 +131,15 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 .chart-table .table-scroll { overflow-x: auto; margin-top: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); font-size: var(--text-sm); color: var(--text-muted); }
 
-/* The classic tables chart.html draws: the family's table look. */
-.data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
+/* The classic tables chart.html draws: the family's table look. Only the
+   chart's, in :where() so the weights stay as they were: the Timeline's
+   hub panels draw the shared partials' tables as Review one at a time
+   does (stewardship-parts.css), whose cells wrap (#2761). */
+:where(.chart-table) .data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
 /* The comparison's whole-words table keeps this sheet's cell room (an
    override left for #2804). */
-.data-table.whole-words :is(th, td) { padding-inline: var(--s4); }
-.data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+:where(.chart-table) .data-table.whole-words :is(th, td) { padding-inline: var(--s4); }
+:where(.chart-table) .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
 
 /* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
 
@@ -236,8 +240,11 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 
 /* Each figure region's parts, evenly spaced. The figures status is a live
    region with nothing shown until newer figures are being prepared (its
-   follow-up link stays hidden), so it adds no room then. */
-[data-in-place-region] > * + * { margin-top: var(--s4); }
+   follow-up link stays hidden), so it adds no room then. A region inside
+   a tab panel (the Timeline's hub panels and its table) keeps the shared
+   partials' own spacing, as on Review one at a time; :where() keeps the
+   rule's weight (#2761). */
+[data-in-place-region]:where(:not(.tabs-panel *)) > * + * { margin-top: var(--s4); }
 [data-in-place-region] > .figures-status:not(:has(> :not([hidden]))) { margin-top: 0; }
 .panel-body > .figures-status:has(> :not([hidden])) { margin-bottom: var(--s3); }
 .page .section { margin-top: var(--s6); }
@@ -335,3 +342,55 @@ p.notice { max-width: none; }
 .contact-details dl { margin: var(--s2) 0 0; font-size: var(--text-sm); }
 .contact-details dt { color: var(--text-muted); font-weight: 600; }
 .contact-details dd { margin: 0 0 var(--s2); }
+
+/* ---- A Family's Timeline (#2761) ------------------------------------------ */
+
+/* Every rule here names the Timeline tab's own parts (timeline-panel.html),
+   never the hub's panels, which stewardship-parts.css draws as on Review
+   one at a time. The tab's panels and its export row are spaced as a
+   figure region's parts are (above). */
+
+/* The summary: each field's label beside its value, labels in one column;
+   stacked on a phone. */
+#timeline-summary > dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
+#timeline-summary dt { font-weight: 600; color: var(--text-muted); }
+#timeline-summary dd { margin: 0; }
+#timeline-summary dd > .open-form { margin-top: var(--s2); }
+@media (max-width: 40rem) {
+  #timeline-summary > dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  #timeline-summary dd { margin-bottom: var(--s2); }
+}
+/* The filter bar: Kind grows into the row's room from a short start, and
+   From and Through keep a date box's width, so Kind, the two days and the
+   two filter buttons share one row at 1280 px, with Linux's wider fonts
+   too; on a phone each takes the line (the bar's own rule, which these
+   leave alone). The zone note and the gate's hint each take a row. */
+@media (min-width: 40.0625rem) {
+  .timeline-filters > div.fit { flex: 1 1 12rem; }
+  .timeline-filters > div.short { flex: 0 1 10rem; min-width: 10rem; }
+}
+.timeline-filters > p { flex-basis: 100%; margin: 0; }
+/* The table: When is as wide as its one-line dates and no wider (#2251),
+   and What happened keeps its words whole at a minimum width (#2197), so
+   Details takes the room; on a phone the table scrolls in its own box. */
+.timeline-table tr > :first-child:not([colspan]) { width: 1%; }
+.timeline-table .timeline-what { min-width: 9rem; }
+.timeline-table tbody th { font-weight: 500; }
+
+/* ---- The report export page (#2761) --------------------------------------- */
+
+/* The status panel, the notices and the details, evenly spaced. */
+#export-status, #export-lock > .notice, .export-facts { margin-block: var(--s4); }
+.export-live > * { margin: 0; }
+.export-live > * + * { margin-top: var(--s3); }
+/* The state's sentence, larger than the lines under it; a refusal is a
+   family notice instead (it keeps .export-state, which ui-v1.js reads). */
+.export-state:not(.notice) { font-size: var(--text-lg); font-weight: 600; }
+.export-state-ready { color: var(--accent-text); }
+.export-state > .spinner { margin-inline-end: var(--s2); color: var(--accent-text); }
+/* A ready export's "until" line (#1398): its two sentences share one grid
+   cell, so the line is as tall as the longer one from the start and the
+   switch when the download window ends moves nothing (UI-R-011). */
+.export-window { display: grid; }
+.export-window > span { grid-area: 1 / 1; min-width: 0; }
+.export-window > [data-window-off] { visibility: hidden; }

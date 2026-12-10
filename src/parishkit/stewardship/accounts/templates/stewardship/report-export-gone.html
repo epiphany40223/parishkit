@@ -1,5 +1,7 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}
 {% block title %}{% translate "Export no longer available" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">{% endblock %}
+{% block heading %}{% translate "Export no longer available" %}{% endblock %}
 {% block content %}
 {% comment %}
   An export that has ended (its download window is over, or it was
@@ -8,8 +10,10 @@
   (#1398; UX conventions, "Point-in-time downloads"). The views draw it only
   after the export's owner and capability check, so its report is never
   named to anyone else. An open status page that polls (live-status-v1.js)
-  takes the data-live-gone sentence in place of its status panel.
+  takes the data-live-gone notice in place of its status panel's
+  contents. A converted page (#2761): the heading on the base's heading
+  line, the sentence a family notice of its own, which is the data-live-gone
+  element, so its icon comes along into the status panel.
 {% endcomment %}
-<h1>{% translate "Export no longer available" %}</h1>
-<p data-live-gone>{% blocktranslate trimmed %}This export is no longer available. Export it again from <a href="{{ report_url }}">{{ report_name }}</a>.{% endblocktranslate %}</p>
+<div class="notice notice-info" data-live-gone><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% blocktranslate trimmed %}This export is no longer available. Export it again from <a href="{{ report_url }}">{{ report_name }}</a>.{% endblocktranslate %}</p></div></div>
 {% endblock %}

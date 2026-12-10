@@ -1,8 +1,8 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{# A converted page (#2761, part 3 of A5 of #2420): the heading on admin-page.html's heading line, the status in a family panel, notices with their icons and the export's details as the family's facts; stewardship-reports.css lays them out. #}
 {% block title %}{% translate "Participation export" as fallback %}{{ report_title|default:fallback }}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Participation export" as fallback %}{{ report_title|default:fallback }}{% endblock %}
 {% block content %}
-{% translate "Participation export" as fallback %}<h1>{{ report_title|default:fallback }}</h1>
 {% comment %}
   The live region is what live-status-v1.js refreshes in place while the export is
   queued or running (it re-reads this passive page, which never extends the
@@ -18,13 +18,13 @@
   (data-download-until): when it passes while the page is open,
   live-status-v1.js disables Download in place and the "until" line just
   below it, whose two sentences share one grid cell so its height never
-  changes, shows the expired one instead (#1398; UX conventions,
+  changes (stewardship-reports.css), shows the expired one instead (#1398; UX conventions,
   "Point-in-time downloads").
   The server still answers a later Download with the 410 page.
   While the export's task is still queued (not yet claimed by a worker),
   ``wait`` says why it has not started and how long it has waited (#340).
 {% endcomment %}
-<div id="export-status" data-in-place-region><section class="panel export-live" aria-live="polite" data-live-status="export" data-export-state="{{ status.state }}"{% if status.state == 'queued' or status.state == 'running' or status.state == 'retry_wait' %} data-live-pending data-live-running{% endif %}>
+<div id="export-status" data-in-place-region><section class="panel panel-body export-live" aria-live="polite" data-live-status="export" data-export-state="{{ status.state }}"{% if status.state == 'queued' or status.state == 'running' or status.state == 'retry_wait' %} data-live-pending data-live-running{% endif %}>
 {% if status.state == 'ready' %}
   <p class="export-state export-state-ready" role="status">{% translate "Your file is ready." %}</p>
   <form id="export-download" method="post" action="{% url 'admin:report_export_download' job.pk %}" data-live-autosubmit{% if status.expires_at %} data-download-until="{{ status.expires_at }}"{% endif %}>{% csrf_token %}{% button type="submit" variant="large" %}{% translate "Download export" %}{% endbutton %}</form>
@@ -33,20 +33,20 @@
   <p class="export-state export-state-pending" role="status">{% include "stewardship/components/spinner.html" %} {% if status.state == 'retry_wait' %}{% translate "Trying again in a moment…" %}{% elif wait %}{% include 'stewardship/queue-wait.html' %}{% else %}{% translate "Preparing your file…" %}{% endif %}</p>
   <p class="help">{% translate "This usually takes a few seconds. This page updates by itself and the download starts when the file is ready." %}</p>
 {% elif status.state == 'failed' or status.state == 'abandoned' %}
-  <p class="notice notice-error export-state" role="alert">{% translate "The file could not be created. Try again; if it fails again, check System logs or ask whoever runs the server." %}</p>
+  <p class="notice notice-danger export-state" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><span class="notice-body">{% translate "The file could not be created. Try again; if it fails again, check System logs or ask whoever runs the server." %}</span></p>
   <form id="export-retry" method="post" action="{% url 'admin:report_export_retry' job.pk %}#export-status" data-in-place="export-retry" data-in-place-message="{% translate 'Export retry started.' %}">{% csrf_token %}<input type="hidden" name="request_key" value="{{ retry_key }}">{% button type="submit" enabled=mutable aria-describedby=mutable|yesno:",export-locked" %}{% translate "Retry export" %}{% endbutton %}</form>
 {% endif %}
 {% if can_cancel %}<form id="export-cancel" method="post" action="{% url 'admin:report_export_cancel' job.pk %}#export-status" data-in-place="export-cancel" data-in-place-message="{% translate 'Export cancel requested.' %}">{% csrf_token %}{% button type="submit" variant="secondary" enabled=mutable aria-describedby=mutable|yesno:",export-locked" %}{% translate "Cancel export" %}{% endbutton %}</form>{% endif %}
 {% if status.expires_at and status.state == 'failed' %}<p class="help">{% translate "Retry is available until" %} <time datetime="{{ status.expires_at }}" data-local-instant>{{ status.expires_at }}</time>.</p>{% endif %}
 </section></div>
-{% if testing_codes %}<p class="notice" data-testing-codes>{% translate "These codes work now, in Testing, and keep working after go-live. Answers entered in Testing are deleted at go-live, so don't give codes to Families before go-live." %} {% if testing_codes_administrator %}{% translate "To try the Family form now, send yourself a test invitation." %}{% else %}{% translate "To try the Family form now, ask an Administrator for a test invitation." %}{% endif %}{% if family_test_url %} <a href="{{ family_test_url }}">{% translate "Try the Family form as a chosen Family" %}</a>{% endif %}</p>{% endif %}
+{% if testing_codes %}<p class="notice notice-warning" data-testing-codes><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "These codes work now, in Testing, and keep working after go-live. Answers entered in Testing are deleted at go-live, so don't give codes to Families before go-live." %} {% if testing_codes_administrator %}{% translate "To try the Family form now, send yourself a test invitation." %}{% else %}{% translate "To try the Family form now, ask an Administrator for a test invitation." %}{% endif %}{% if family_test_url %} <a href="{{ family_test_url }}">{% translate "Try the Family form as a chosen Family" %}</a>{% endif %}</span></p>{% endif %}
 {% comment %}
   The parent crumb is the way back (navigation rule 3), so "Return to" is
   drawn only when its link differs from the crumb's: the directory and
   participation exports return with the filters the export used (#1345).
 {% endcomment %}{% if report_url != admin_chrome.back.url %}<p><a href="{{ report_url }}">{% blocktranslate %}Return to {{ report_name }}{% endblocktranslate %}</a></p>{% endif %}
-<div id="export-lock" data-in-place-region>{% if not mutable %}<p class="notice" id="export-locked">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so new exports, cancelling and retrying are unavailable until it finishes or is cancelled; going live can take days. Files that are ready can still be downloaded." %}</p>{% endif %}</div>
-<dl><dt>{% translate "Format" %}</dt><dd>{{ job.format|upper }}</dd>
+<div id="export-lock" data-in-place-region>{% if not mutable %}<p class="notice notice-warning" id="export-locked"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so new exports, cancelling and retrying are unavailable until it finishes or is cancelled; going live can take days. Files that are ready can still be downloaded." %}</span></p>{% endif %}</div>
+<dl class="facts export-facts"><dt>{% translate "Format" %}</dt><dd>{{ job.format|upper }}</dd>
 {% if job.report == 'additional_information' %}
 <dt>{% translate "Matching items" %}</dt><dd>{{ job.information_snapshot.row_count|number }}</dd>
 <dt>{% translate "Workflow history" %}</dt><dd>{% if job.parameters.history %}{% translate "Included" %}{% else %}{% translate "Not included" %}{% endif %}</dd>
@@ -77,5 +77,5 @@
 {% endif %}
 <dt>{% translate "Requested at" %}</dt><dd><time datetime="{{ job.created_at|date:'c' }}" data-local-instant>{{ job.created_at|date:'c' }}</time></dd>
 <dt>{% translate "Export time zone" %}</dt><dd>{{ job.browser_timezone }}</dd></dl>
-<p>{% translate "A retry uses exactly the same data and request time as the original. Refreshing this page does not extend your sign-in." %}</p>
+<p class="help">{% translate "A retry uses exactly the same data and request time as the original. Refreshing this page does not extend your sign-in." %}</p>
 {% endblock %}

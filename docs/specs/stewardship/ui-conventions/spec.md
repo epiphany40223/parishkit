@@ -2550,7 +2550,9 @@ once; separate pages reload on every switch, and drawing every panel up front
 makes each open of the page pay for every panel. **Shared code.**
 `components/tabs.html` (the tab row and the panels), `web/tabs.py` (`Tab`
 and `tab_set`, which read the address and build each tab's link), the tab
-behaviour in `ui-v1.js` and the `.tabs` style in `ui-v1.css`;
+behaviour in `ui-v1.js` and the `.tabs-*` styles in `ui-v1.css` (on a
+[converted page](../ui/spec.md#which-pages-this-governs),
+`stewardship-parts.css`);
 `test_tabs.py` (the component, the helper and the guards) and the browser
 tests in `browser/test_tabs.py`. **Precedent.**
 [#1712](https://github.com/epiphany40223/parishkit/issues/1712)
@@ -2611,7 +2613,14 @@ tests in `browser/test_tabs.py`. **Precedent.**
   focus ring sits inside the tab, drawn in the paper colour on the chosen
   one; the colours are theme tokens, so the row follows the
   [colour scheme](#colour-scheme). On a narrow screen the tab row scrolls
-  sideways inside its own container, and the page never does.
+  sideways inside its own container, and the page never does. On a
+  converted page the row is the family's
+  [tabs](../../ui-conventions/spec.md#family-components) instead: the
+  chosen tab is marked by its accent underline and its stronger text,
+  still with one size and weight for every tab, and the ring sits inside
+  the tab ([where each rule lives now](../ui/spec.md#where-each-rule-lives-now)).
+  Only the row carries the family's tab look, never the panels, so a link
+  inside a panel still looks like a link.
 - **Script.** Tabs need the script, as the whole Admin portal does
   ([JavaScript requirement](#javascript-requirement)); there is no
   no-script fallback.
