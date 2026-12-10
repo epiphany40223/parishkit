@@ -486,7 +486,8 @@ def check_opens_at_its_heading(browser):
 
 def check_closes_and_returns_focus(browser):
     """Escape, Close and the Help control close it, forget it, and give focus
-    to the control that opened it; and it opens again."""
+    to the control that opened it; and it opens again. Escape with focus in
+    the page leaves focus there (Administrator, 2026-12-09, #2616)."""
     with opened(browser, width=1920) as (page, server):
         for opener in ("help", "several-help"):
             for way in ("escape", "close", "help", "escape in the page"):
@@ -503,10 +504,84 @@ def check_closes_and_returns_focus(browser):
                     assert is_open(page)
                     page.keyboard.press("Escape")
                 assert not is_open(page), (opener, way)
-                assert focused(page) == opener, way
+                expected = "stage" if way == "escape in the page" else opener
+                assert focused(page) == expected, way
                 assert memory(page) is None, way
         # A topic already here is not read again.
         assert server.paths() == ["requests"]
+
+
+def check_escape_gives_back_only_the_panels_focus(browser):
+    """UI-R-006 (Administrator, 2026-12-09, #2616): Escape closes the panel
+    wherever focus is, and gives focus back to the Help control only from
+    in the panel. A person typing in a page field stays there, words and
+    caret kept; so does one in a search field whose Escape is the panel's.
+    Focus on no control, as a press on a blank spot of the panel leaves it,
+    goes to the Help control, so the next Tab has a place to start."""
+    with opened(browser, width=1920) as (page, _):
+        # In the panel: its heading, a link in its topic, Close.
+        for name in ("heading", "link", "close"):
+            ask(page)
+            if name == "link":
+                page.locator("[data-help-topic] a", has_text="Limits").focus()
+            elif name == "close":
+                page.locator("[data-help-close]").focus()
+            page.keyboard.press("Escape")
+            assert not is_open(page), name
+            assert focused(page) == "help", name
+            assert memory(page) is None, name
+        # On no control: a press on the blank between the panel's heading
+        # and Close, which leaves the place a Tab starts from in the panel.
+        ask(page)
+        blank = page.evaluate("""() => {
+            const heading = document.getElementById('help-panel-heading')
+              .getBoundingClientRect();
+            const close = document.querySelector('[data-help-close]')
+              .getBoundingClientRect();
+            return {x: (heading.right + close.left) / 2,
+                    y: (close.top + close.bottom) / 2}; }""")
+        page.mouse.click(blank["x"], blank["y"])
+        assert page.evaluate("document.activeElement === document.body")
+        assert is_open(page)
+        page.keyboard.press("Escape")
+        assert not is_open(page)
+        assert focused(page) == "help"
+        assert memory(page) is None
+        # In a page field, typed in by keys after a press put focus there.
+        ask(page)
+        page.locator("#stage").click()
+        page.keyboard.type("Half typ")
+        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("Escape")
+        assert not is_open(page)
+        assert focused(page) == "stage"
+        assert memory(page) is None
+        page.keyboard.type("e")
+        assert page.locator("#stage").input_value() == "Half tyep"
+        # Put there by the keyboard, the same.
+        page.locator("#stage").fill("")
+        ask(page)
+        page.locator("#stage").focus()
+        page.keyboard.type("Typed")
+        page.keyboard.press("Escape")
+        assert not is_open(page)
+        assert focused(page) == "stage"
+        assert page.locator("#stage").input_value() == "Typed"
+        # A search field whose Escape the browser did not use (keyup).
+        ask(page)
+        page.locator("#q").fill("Half typed")
+        page.locator("#q").focus()
+        page.evaluate("""() => { const at = document.getElementById('q');
+            for (const type of ['keydown', 'keyup']) at.dispatchEvent(
+              new KeyboardEvent(type, {key: 'Escape', bubbles: true,
+                cancelable: true})); }""")
+        assert not is_open(page)
+        assert focused(page) == "q"
+        # On the page's other help link, which opened it: focus stays too.
+        ask(page, "#several-help")
+        page.locator("#stage").focus()
+        page.keyboard.press("Escape")
+        assert focused(page) == "stage"
 
 
 def check_by_keyboard(browser):
@@ -1068,9 +1143,10 @@ def check_a_closing_dialogs_focus_closes_it(browser):
 
 
 def check_pointer_use_leaves_it_open(browser):
-    """A press that gives focus to a control partly under the panel, or by
-    its label to one that is wholly, leaves it open; a script that then puts
-    focus there again closes it."""
+    """A press that gives focus to a control partly under the panel, itself
+    or by its label, leaves it open; a script that then puts focus there
+    again closes it. (A label's press to a control wholly under it closes
+    it: ``check_a_label_to_a_control_wholly_under_it``.)"""
     with opened(browser) as (page, _):
         ask(page)
         box = page.locator("#straddle").bounding_box()
@@ -1083,14 +1159,12 @@ def check_pointer_use_leaves_it_open(browser):
         page.set_viewport_size({"width": 1360, "height": 800})
         page.wait_for_timeout(100)
         assert is_open(page)
-        page.locator("#far-label").click()
-        assert page.locator("#far").is_checked()
-        assert focused(page) == "far" or page.context.browser.browser_type.name == (
-            "webkit"
-        )
+        page.locator("#plain").focus()
+        page.locator("label[for=straddle]").click()
+        assert focused(page) == "straddle"
         assert is_open(page)
         page.locator("#plain").focus()
-        focus(page, "far")
+        focus(page, "straddle")
         assert not is_open(page)
         ask(page)
         # Pressed again, it has focus already: the press gave it nothing.
@@ -1107,6 +1181,91 @@ def check_pointer_use_leaves_it_open(browser):
         page.touchscreen.tap(box["x"] + 20, box["y"] + box["height"] / 2)
         until(page, "document.activeElement.id === 'straddle'")
         assert is_open(page)
+
+
+def wholly_under(page, name):
+    """Whether all of the element's inline place is under the open panel."""
+    return page.evaluate(
+        """(id) => { const at = document.getElementById(id).getBoundingClientRect();
+            const over = document.getElementById('help-panel').getBoundingClientRect();
+            return at.left >= over.left && at.right <= over.right; }""",
+        name,
+    )
+
+
+def check_a_label_to_a_control_wholly_under_it(browser):
+    """UI-R-006 (Administrator, 2026-12-09, #2616): a press on a label that
+    gives focus to a control wholly under the panel closes it, as keyboard
+    focus there does; focus stays on the control and the memory is kept. A
+    label whose control is in view leaves it open."""
+    with opened(browser) as (page, _):
+        ask(page)
+        assert wholly_under(page, "far")
+        page.locator("#stage-label").click()
+        assert focused(page) == "stage"
+        assert is_open(page)
+        page.locator("#far-label").click()
+        assert page.locator("#far").is_checked()
+        # WebKit on a Mac gives a checkbox no focus from its label; then
+        # nothing under the panel has focus, and it stays open.
+        if focused(page) == "far":
+            assert not is_open(page)
+            assert memory(page) == "/help/requests/"
+        else:
+            assert page.context.browser.browser_type.name == "webkit"
+            assert is_open(page)
+        # A text field, which every engine gives focus from its label.
+        page.evaluate("""() => { const field = document.createElement('input');
+            field.id = 'far-text';
+            field.style.width = '6rem';
+            document.getElementById('far').after(field);
+            const line = document.createElement('p');
+            const label = document.createElement('label');
+            label.htmlFor = 'far-text';
+            label.id = 'far-text-label';
+            label.textContent = 'Far text';
+            line.append(label);
+            document.getElementById('far-label').closest('p').after(line); }""")
+        page.keyboard.press("Escape")
+        ask(page)
+        assert wholly_under(page, "far-text")
+        page.locator("#far-text-label").click()
+        assert focused(page) == "far-text"
+        assert not is_open(page)
+        assert memory(page) == "/help/requests/"
+        page.keyboard.type("kept")
+        assert page.locator("#far-text").input_value() == "kept"
+
+
+def check_a_wide_label_that_holds_its_control(browser):
+    """A label that holds its control is what the person sees of it: one
+    that straddles the panel's edge is partly in view, so a press on its
+    words there leaves the panel open, though the control at its far end is
+    wholly under it; a script's later focus there closes it (UI-R-006)."""
+    with opened(browser) as (page, _):
+        page.evaluate("""() => { const label = document.createElement('label');
+            label.id = 'wide-label';
+            label.style.display = 'flex';
+            const words = document.createElement('span');
+            words.id = 'wide-words';
+            words.textContent = 'Wide';
+            const field = document.createElement('input');
+            field.id = 'wide';
+            field.style.width = '6rem';
+            field.style.marginInlineStart = 'auto';
+            label.append(words, field);
+            const line = document.createElement('div');
+            line.append(label);
+            document.getElementById('far-label').closest('p').after(line); }""")
+        ask(page)
+        assert wholly_under(page, "wide")
+        assert not wholly_under(page, "wide-label")
+        page.locator("#wide-words").click()
+        assert focused(page) == "wide"
+        assert is_open(page)
+        page.locator("#plain").focus()
+        focus(page, "wide")
+        assert not is_open(page)
 
 
 def check_a_press_that_ends_elsewhere(browser):
@@ -1218,7 +1377,8 @@ def check_what_moves_under_it_closes_it(browser):
 def check_it_is_remembered(browser):
     """Open, it opens on the next page at its topic, not the page's own,
     with no focus taken and nothing said; closing that gives focus to the
-    Help control, and the next page starts closed."""
+    Help control, Escape too with focus on no control (#2616); and the next
+    page starts closed."""
     with opened(browser, width=1920) as (page, server):
         ask(page)
         page.locator("[data-help-topic] a", has_text="Limits").click()
@@ -1652,7 +1812,9 @@ def check_in_a_modal_dialog(browser):
             assert memory(page) == "/help/limits/"
             assert page.locator("body > [data-help-said]").count() == 1
             if width > 960:
+                # Focus on no control goes to the Help control (#2616).
                 page.keyboard.press("Escape")
+                assert not is_open(page)
                 assert focused(page) == "help"
             # Its opener gone, focus stays in the dialog.
             page.evaluate("document.getElementById('dialog').showModal()")
@@ -1915,6 +2077,7 @@ def check_no_axe_violations(browser, axe_source):
 CHECKS = (
     check_opens_at_its_heading,
     check_closes_and_returns_focus,
+    check_escape_gives_back_only_the_panels_focus,
     check_by_keyboard,
     check_it_is_said_once,
     check_escape_is_not_always_its_own,
@@ -1932,6 +2095,8 @@ CHECKS = (
     check_script_focus_under_it_closes_it,
     check_a_closing_dialogs_focus_closes_it,
     check_pointer_use_leaves_it_open,
+    check_a_label_to_a_control_wholly_under_it,
+    check_a_wide_label_that_holds_its_control,
     check_a_press_that_ends_elsewhere,
     check_the_window_left_and_come_back_to,
     check_what_moves_under_it_closes_it,
