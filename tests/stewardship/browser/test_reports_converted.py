@@ -21,6 +21,10 @@ at a time draws them, and the summary's labels beside their values.
 
 import pytest
 
+from . import campaign_test_components as mail_test
+from . import family_test_components as family_test
+from .directory_components import TESTING_DIRECTORY_ALL
+from .send_progress_components import TESTING as MAIL_QUEUE_TESTING
 from .test_components import axe_violations
 from .timeline_components import ADMIN, HUB_ACTIONS, HUB_PLEDGE, TAB
 from .waits import has_attribute, same_place, styled, visible
@@ -37,6 +41,8 @@ PAGES = (
     "/financial-report",
     "/financial-error-400",
     "/family-directory",
+    # The directory in Testing mode, with its Testing-responses warning.
+    TESTING_DIRECTORY_ALL,
     "/directory-error-400",
 )
 # Part 3 (#2761): the Timeline tab, the Family tab with its review actions,
@@ -135,6 +141,50 @@ def test_each_part_3_page_fits_and_is_accessible(
     fits_and_is_clean(
         page, axe_source, problems, notices_required=path in PART_3_NOTICES
     )
+
+
+# The Testing and sample notices drawn as information before #2999, each by
+# its page and its first words: the Mail queue's Family send panel, the
+# Campaign Family directory's and the Response dashboard's, and Preview and
+# test email's, Send to chosen Families' and Content history's.
+TESTING_NOTICES = {
+    MAIL_QUEUE_TESTING: "Testing mode: these emails go only",
+    TESTING_DIRECTORY_ALL: "Testing rehearsal: the Response choice",
+    "/response-dashboard-rehearsal": "Testing rehearsal: responses",
+    mail_test.PAGE: "TEST — a fictional sample",
+    family_test.CHECK: "TEST — each chosen Family",
+    "/content-history": "Read-only fictional sample",
+}
+# A notice's background and border colour beside the warning tokens',
+# resolved the same way in a probe.
+WARNING_LOOK = """(notice) => {
+  const probe = document.createElement('div');
+  probe.className = 'notice notice-warning';
+  notice.parentElement.append(probe);
+  const look = (node) => {
+    const style = getComputedStyle(node);
+    return [style.backgroundColor, style.borderTopColor];
+  };
+  const warning = look(probe);
+  probe.remove();
+  return [look(notice), warning];
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("path", sorted(TESTING_NOTICES))
+def test_testing_notices_are_amber_warnings(page, component_origin, path, scheme):
+    """A Testing or sample notice is a warning (ui-conventions "Notices";
+    #2999): the warning kind with the warning icon, in the warning
+    notice's colours."""
+    converted(page, component_origin, path, 1366, scheme)
+    notice = page.locator("main .notice", has_text=TESTING_NOTICES[path])
+    visible(notice)
+    assert notice.evaluate("n => n.className") == "notice notice-warning"
+    icon = notice.locator(":scope > .icon use").get_attribute("href")
+    assert icon.endswith("#i-warning")
+    look, warning = notice.evaluate(WARNING_LOOK)
+    assert look == warning
 
 
 # Each tab's box, and the row's and the panel area's.

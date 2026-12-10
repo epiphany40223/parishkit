@@ -50,6 +50,7 @@ from .send_progress_components import (
     REST_PREVIEW,
     STOP_PAGE,
     STOP_PREVIEW,
+    TESTING,
 )
 from .test_admin_notices import open_page
 from .test_components import axe_violations
@@ -68,6 +69,7 @@ PAGES = {
     "/delivery-testing-resume": "Pause and resume mail",
     PAGE: "Mail queue",
     FINISHED: "Mail queue",
+    TESTING: "Mail queue",
     STOP_PAGE: "Mail queue",
     STOP_PREVIEW: "Mail queue",
     REST_PAGE: "Mail queue",

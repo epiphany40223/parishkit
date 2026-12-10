@@ -249,12 +249,18 @@ def test_the_editor_previews_the_form_as_it_is(
     assert axe_violations(page, axe_source) == []
 
 
-def test_the_updating_and_testing_notices(page, component_origin):
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_updating_and_testing_notices(page, component_origin, axe_source, scheme):
     """The answer says when its figures are Updating and when Testing would
-    send every message to the Testing recipient."""
+    send every message to the Testing recipient, the Testing line a warning
+    (ui-conventions "Notices"; #2999), axe-clean in either scheme."""
     serve(page, component_origin, RENDER, preview_answer(updating=True, testing=True))
+    page.emulate_media(color_scheme=scheme)
     page.goto(component_origin + PAGE)
     page.get_by_role("button", name="Preview Weekly report").click()
     dialog = page.locator("#report-preview-dialog")
     visible(dialog.get_by_text("Updating —", exact=False))
-    visible(dialog.get_by_text("Testing mode:", exact=False))
+    testing = dialog.locator(".notice", has_text="Testing mode:")
+    visible(testing)
+    assert testing.evaluate("n => n.className") == "notice notice-warning"
+    assert axe_violations(page, axe_source) == []
