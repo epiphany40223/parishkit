@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, output
+from parishkit.sync.host import durable, output, state
 
 from .fakefs import Clock, FakeFilesystem, PowerCut, Tokens, token
 
@@ -211,6 +211,319 @@ def test_a_write_gives_up_when_every_temporary_name_is_taken():
         disk.write(NAME, NEW)
     assert fs.read(NAME) == OLD
     assert fs.operation_names() == ["fs_create"] * durable.ATTEMPTS
+
+
+# write_by: the content another program writes into the temporary file
+# (curl's -o, which writes a file already there in place).
+
+
+def curl_writes(fs, content=NEW, **how):
+    """A ``fill`` that writes ``content`` into the temporary file as
+    curl's ``-o`` does (in place), or as ``how`` says (``place``'s)."""
+    return lambda temp: fs.place(temp, content, **({"truncate": True} | how))
+
+
+def holding(disk, expected=NEW, size=1024):
+    """A ``check`` that reads the file through ``chunks_of`` and refuses
+    (``ValueError``) anything but ``expected``."""
+
+    def check(reader):
+        if b"".join(disk.chunks_of(reader, size, 60, "checking it")) != expected:
+            raise ValueError("it is not what was expected")
+
+    return check
+
+
+def written_by(fs, disk, fill=None, check=None):
+    """``write_by`` of ``NAME``, 0755, with ``fill`` and ``check`` or
+    curl's in-place write of ``NEW`` and a check that it is that."""
+    disk.write_by(
+        NAME, fill or curl_writes(fs), check or holding(disk), mode=0o755, gid=5
+    )
+
+
+def test_write_by_has_another_program_fill_the_file_it_made():
+    fs, disk = machine()
+    written_by(fs, disk)
+    assert (fs.read(NAME), fs.stat(NAME)) == (NEW, ("file", 0o755, 0, 5))
+    assert fs.names(STATE) == ["state.json"]
+    # Made with its owner and mode; filled; reopened, checked as made and
+    # read, to one byte past the check's bound; flushed through the
+    # descriptor made, renamed, the directory flushed.
+    assert fs.operations == [
+        ("fs_create", TEMP, 0o755, 0, 5),
+        ("fs_fstat", 3),
+        ("fs_open_read", TEMP),
+        ("fs_fstat", 4),
+        ("fs_read", 4, 1025),
+        ("fs_read", 4, 1025 - len(NEW)),
+        ("fs_close", 4),
+        ("fs_fsync", 3),
+        ("fs_close", 3),
+        ("fs_rename", TEMP, NAME),
+        ("fs_flush", STATE),
+    ]
+    assert {(r.read(NAME), r.stat(NAME)) for r in fs.reboots()} == {
+        (NEW, ("file", 0o755, 0, 5))
+    }
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_a_power_cut_anywhere_in_a_write_by_leaves_the_name_whole(existing):
+    # R-DUR-1 as for write: every state a reboot could find has the old
+    # content (or none) or the new, whole, with its owner and mode; a
+    # temporary file left is a leftover the sweep finds and removes.
+    fs, disk = machine(existing=existing)
+    written_by(fs, disk)
+    count = len(fs.operations)
+    allowed = {OLD if existing else None, NEW}
+    seen = set()
+    for index in range(count):
+        fs, disk = machine(existing=existing)
+        fs.cut_at = index
+        with pytest.raises(PowerCut):
+            written_by(fs, disk)
+        for rebooted in fs.reboots():
+            content = rebooted.read(NAME)
+            assert content in allowed, index
+            if content == NEW:
+                assert rebooted.stat(NAME) == ("file", 0o755, 0, 5), index
+            seen.add(content)
+            store = durable.Durable(rebooted, Tokens(), Clock())
+            left, other = state.leftovers(store, {NAME})
+            assert (other, len(left) <= 1) == ([], True), index
+            for leftover in left:
+                assert store.remove_leftover(leftover), index
+            assert rebooted.names(STATE) == ["state.json"] * (content is not None)
+    assert seen == allowed
+
+
+@pytest.mark.parametrize(
+    ("failing", "raised"),
+    [
+        (1, OSError),  # the made file's fstat
+        (2, OSError),  # its open for reading
+        (3, OSError),  # that reader's fstat
+        (4, OSError),  # a read
+        (7, durable.NotFlushed),  # the content's flush
+        (9, OSError),  # the rename
+    ],
+)
+def test_a_failed_write_by_keeps_the_old_content_and_no_temporary(failing, raised):
+    fs, disk = machine()
+    fs.failures[failing] = OSError(errno.EIO, "Input/output error")
+    with pytest.raises(raised) as caught:
+        written_by(fs, disk)
+    assert caught.type is raised
+    assert (fs.read(NAME), fs.names(STATE), fs._handles) == (OLD, ["state.json"], {})
+    if raised is durable.NotFlushed:
+        assert (caught.value.barrier, caught.value.failed) == (
+            f"the new content of {NAME}",
+            TEMP,
+        )
+
+
+class Boom(Exception):
+    """What a test's ``fill`` raises."""
+
+
+def failing(fs, error=Boom):
+    """A ``fill`` that writes part of the file, then raises ``error``."""
+
+    def fill(temp):
+        fs.place(temp, NEW[:5], truncate=True)
+        raise error(temp)
+
+    return fill
+
+
+@pytest.mark.parametrize(
+    ("fill", "check", "raised"),
+    [
+        (failing, None, Boom),
+        # Not an Exception: still discarded.
+        (lambda fs: failing(fs, KeyboardInterrupt), None, KeyboardInterrupt),
+        (None, "mismatch", ValueError),
+        (None, "too large", durable.TooLarge),
+    ],
+)
+def test_what_fill_or_check_raises_discards_the_file_unflushed(fill, check, raised):
+    fs, disk = machine()
+    checks = {
+        "mismatch": holding(disk, expected=b"other"),
+        "too large": holding(disk, size=len(NEW) - 1),
+    }
+    with pytest.raises(raised):
+        written_by(fs, disk, fill and fill(fs), checks.get(check))
+    assert (fs.read(NAME), fs.names(STATE), fs._handles) == (OLD, ["state.json"], {})
+    # A refused file is never flushed (nor renamed).
+    assert not {"fs_fsync", "fs_rename"} & set(fs.operation_names())
+    assert fs.operations[-1] == ("fs_unlink", TEMP)
+
+
+def test_an_interrupt_while_the_check_reads_discards_the_file():
+    fs, _ = machine()
+    disk = durable.Durable(fs, Tokens(), Clock(), stopping_after(fs, 1))
+    with pytest.raises(Stop):
+        written_by(fs, disk)
+    assert (fs.read(NAME), fs.names(STATE), fs._handles) == (OLD, ["state.json"], {})
+    assert fs.operation_names().count("fs_read") == 1
+
+
+def test_a_failed_close_after_the_flush_discards_the_file_unrenamed():
+    # N-5 of the independent review: operation 8, the close of the
+    # descriptor made, after its flush. Raised as it is, before the
+    # rename, so the file is discarded as after any other failure.
+    fs, disk = machine()
+    fs.failures[8] = OSError(errno.EIO, "Input/output error")
+    with pytest.raises(OSError) as raised:
+        written_by(fs, disk)
+    assert (type(raised.value), raised.value.errno) == (OSError, errno.EIO)
+    assert fs.operations[7:] == [
+        ("fs_fsync", 3),
+        ("fs_close", 3),
+        ("fs_unlink", TEMP),
+    ]
+    assert (fs.read(NAME), fs.names(STATE)) == (OLD, ["state.json"])
+
+
+def test_a_failed_directory_flush_after_write_bys_rename_is_named():
+    fs, disk = machine()
+    fs.failures[10] = OSError(errno.EIO, "Input/output error")
+    with pytest.raises(durable.NotFlushed) as raised:
+        written_by(fs, disk)
+    assert raised.value.unflushed == (STATE,)
+    assert (fs.read(NAME), fs.names(STATE)) == (NEW, ["state.json"])
+
+
+def replaced(fs):
+    """A fill that unlinks the name and makes a file of its own there,
+    as a program that does not write in place would."""
+    return curl_writes(fs, mode=0o755, fresh=True)
+
+
+def changing(fs, **meta):
+    """A fill that writes in place, then changes the file's ``meta``."""
+
+    def fill(temp):
+        """Write ``temp`` in place, then give its node each of ``meta``."""
+        curl_writes(fs)(temp)
+        for name, value in meta.items():
+            setattr(fs._lookup(temp), name, value)
+
+    return fill
+
+
+def linking(fs):
+    """A fill that writes in place, then gives the file a second name."""
+
+    def fill(temp):
+        curl_writes(fs)(temp)
+        fs.fs_link(temp, STATE / "also")
+
+    return fill
+
+
+@pytest.mark.parametrize(
+    ("fill", "why"),
+    [
+        (replaced, "is not the file made for it (another program replaced it)"),
+        # Its inode's number again, on another filesystem.
+        (
+            lambda fs: changing(fs, device=7),
+            "is not the file made for it (another program replaced it)",
+        ),
+        (linking, "has another name too"),
+        (lambda fs: changing(fs, uid=1000), "is owned by 1000:5, not 0:5"),
+        (lambda fs: changing(fs, gid=0), "is owned by 0:0, not 0:5"),
+        (lambda fs: changing(fs, mode=0o644), "has mode 0644, not 0755"),
+        (lambda fs: changing(fs, mode=0o4755), "has mode 4755, not 0755"),
+    ],
+)
+def test_a_file_not_as_made_is_refused_and_discarded_unchecked(fill, why):
+    fs, disk = machine()
+    checked = []
+    with pytest.raises(durable.NotAsMade) as raised:
+        written_by(fs, disk, fill(fs), checked.append)
+    assert (raised.value.path, raised.value.temp, raised.value.why) == (NAME, TEMP, why)
+    assert str(raised.value) == f"{TEMP}, made for the new content of {NAME}, {why}"
+    assert (checked, fs.read(NAME), fs.read(TEMP), fs._handles) == ([], OLD, None, {})
+
+
+@pytest.mark.parametrize("kind", ["link", "fifo"])
+def test_whatever_else_is_put_at_the_temporary_name_is_refused_never_followed(kind):
+    fs, disk = machine()
+
+    def fill(temp):
+        fs.fs_unlink(temp)
+        fs.plant_link(temp, NAME) if kind == "link" else fs.plant_fifo(temp)
+
+    with pytest.raises(OSError) as raised:
+        written_by(fs, disk, fill)
+    assert (
+        raised.value.errno == {"link": errno.ELOOP, "fifo": durable.NOT_REGULAR}[kind]
+    )
+    assert (fs.read(NAME), fs.names(STATE), fs._handles) == (OLD, ["state.json"], {})
+
+
+def chunked(content, size, chunk=4, clock=None, stop=None):
+    """The fake with ``content`` at ``STATE/f``, and ``chunks_of`` over
+    it, open, at most ``size`` bytes within 1.5 s, ``chunk`` at a time."""
+    fs, _ = machine()
+    fs.plant(STATE / "f", content)
+    disk = durable.Durable(fs, Tokens(), clock or Clock(), stop)
+    return fs, disk.chunks_of(
+        disk.open_read(STATE / "f"), size, 1.5, "hashing it", chunk
+    )
+
+
+def asked(fs):
+    """How many bytes each read asked for."""
+    return [operation[2] for operation in fs.operations if operation[0] == "fs_read"]
+
+
+def test_chunks_of_yields_a_file_of_its_bound_and_never_asks_past_one_more():
+    fs, chunks = chunked(b"0123456789", 10)
+    assert list(chunks) == [b"0123", b"4567", b"89"]
+    assert asked(fs) == [4, 4, 3, 1]
+
+
+def test_chunks_of_refuses_one_byte_past_its_bound():
+    fs, chunks = chunked(b"0123456789", 9)
+    with pytest.raises(durable.TooLarge) as raised:
+        list(chunks)
+    assert (raised.value.what, raised.value.size) == ("hashing it", 9)
+    assert str(raised.value) == "hashing it found more than 9 bytes"
+    assert asked(fs) == [4, 4, 2]
+
+
+def test_chunks_of_refuses_a_negative_bound_before_any_read():
+    # N-4 of the independent review: never a bound that reads nothing.
+    fs, chunks = chunked(b"0123456789", -1)
+    with pytest.raises(ValueError, match="a bound of -1 bytes is no bound"):
+        list(chunks)
+    assert asked(fs) == []
+    _, empty = chunked(b"", 0)
+    assert list(empty) == []
+
+
+def test_chunks_of_stops_past_its_limit_with_the_clock_read_after_each_read():
+    fs, chunks = chunked(b"0123456789", 10, clock=Clock(step=1.0))
+    with pytest.raises(durable.TimedOut) as raised:
+        list(chunks)
+    assert (raised.value.what, raised.value.limit, raised.value.elapsed) == (
+        "hashing it",
+        1.5,
+        2.0,
+    )
+    assert asked(fs) == [4, 4]
+
+
+def test_chunks_of_calls_stop_after_every_read():
+    calls = []
+    fs, chunks = chunked(b"0123456789", 10, stop=lambda: calls.append(len(asked(fs))))
+    list(chunks)
+    assert calls == [1, 2, 3, 4]
 
 
 def test_a_new_directory_is_flushed_with_its_parent():

@@ -35,8 +35,8 @@ against the fake host's getent and systemctl.
   have room for what it writes there and a margin: the images
   (``images_needed``), the swapfile (``swap_needed``, by the swap in
   use, ``swaps``, read as strictly, and what is at the swapfile's
-  name), the snapshot of the database (``database_size``) and, for a
-  rollback, the backup's copies and the restore.
+  name), the snapshot of the database (``database_size``), cosign's
+  download and, for a rollback, the backup's copies and the restore.
 - **The portal's name** (``resolves``, B-12, B-20): it must resolve
   from this host, by ``getent ahosts``. That catches a typo and a
   name with no record; it does not prove the name reaches this host.
@@ -53,7 +53,7 @@ import ipaddress
 import re
 import stat
 
-from . import durable, oneoff, paths, state
+from . import download, durable, oneoff, paths, state
 from .output import reason, shown
 from .supervise import OUTPUT_LIMIT, Call, Result, program_answer
 
@@ -1053,6 +1053,10 @@ def disk(store, *, read, exists, say, podman, installed, record, target, backup)
       and the database, since SQLite writes the backup's pages into
       the live database, which may grow to the backup's size, and
       journals the pages it replaces, at most the database's size;
+    - cosign's download, ``download.COSIGN_LIMIT``, in its directory
+      (``paths.LIB_DIR``), always: a replacement is written beside the
+      cosign there, and only its sha256, checked later, could show
+      that the one there is kept, which this check does not read;
     - the images, ``IMAGES``, in Podman's storage (``images_needed``).
       Podman is asked last, once every filesystem has been walked to
       and read, so that a host that cannot be read refuses before any
@@ -1094,8 +1098,11 @@ def disk(store, *, read, exists, say, podman, installed, record, target, backup)
             ("the restore into the database", max(backup, database), VOLUME),
         ]
     # Every filesystem a term may be on is walked to and read first,
-    # Podman's storage included: no program is started before.
+    # Podman's storage included: no program is started before. The
+    # state directory's comes before cosign's, so a filesystem they
+    # share is named by the state directory.
     terms.append((None, 0, paths.STATE_DIR))
+    terms.append(("cosign's download", download.COSIGN_LIMIT, paths.LIB_DIR))
     # Each directory once, though several terms may share it.
     where = {
         directory: filesystem(store, directory)

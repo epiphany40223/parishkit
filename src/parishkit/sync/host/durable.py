@@ -18,7 +18,11 @@ through here (R-DUR-2). What it provides:
   name (TOKEN exactly 16 lowercase hexadecimal characters, refused in any
   other form, so the leftovers can be found by exact name): nothing reads
   it, and the installer, holding the deployment lock exclusively, removes
-  such leftovers (R-DUR-26).
+  such leftovers (R-DUR-26). ``write_by`` is the same write with the
+  content another program puts in the temporary file (curl's ``-o``,
+  which writes into a file already there in place): the file is then
+  checked to be the one made, with its owner and mode, and the caller's
+  check reads it (``chunks_of``, bounded) before the flush and rename.
 - **A new directory**, made with its mode set explicitly (so a setgid bit
   inherited from its parent is cleared), then flushed with its parent.
 - **Named flushes** (R-DUR-20): only the named paths, never ``syncfs`` or
@@ -422,6 +426,18 @@ class Mislinked(Exception):
         self.removed = removed
 
 
+class NotAsMade(Exception):
+    """The temporary file ``write_by`` made for ``path`` was not, once
+    another program had filled it, the file made (``temp``): ``why``
+    says how (another file at its name, another name, owner or mode)."""
+
+    def __init__(self, path, temp, why):
+        super().__init__(f"{temp}, made for the new content of {path}, {why}")
+        self.path = path
+        self.temp = temp
+        self.why = why
+
+
 class TimedOut(Exception):
     """A bounded copy or comparison passed its limit."""
 
@@ -433,6 +449,16 @@ class TimedOut(Exception):
         self.what = what
         self.limit = limit
         self.elapsed = elapsed
+
+
+class TooLarge(Exception):
+    """A bounded read (``chunks_of``) found more than ``size`` bytes: a
+    condition of the host's file, not a fault of the caller's."""
+
+    def __init__(self, what, size):
+        super().__init__(f"{what} found more than {size} bytes")
+        self.what = what
+        self.size = size
 
 
 class NotRemoved(Exception):
@@ -517,6 +543,98 @@ class Durable:
             self._discard(temp)
             raise
         self.flush(f"the new content of {path}", [path.parent])
+
+    def write_by(self, path, fill, check, mode=PRIVATE, uid=ROOT, gid=ROOT):
+        """Replace ``path``'s content atomically, as ``write`` does, with
+        content another program writes (R-DUR-1).
+
+        The temporary file is made as ``write`` makes it (exclusively,
+        no link followed, its owner and ``mode`` set before any content),
+        and ``fill(temp)`` has the other program write into it: curl's
+        ``-o`` truncates a file already there and writes it in place,
+        keeping its inode, owner and mode, so nothing has to be re-owned
+        or re-moded afterwards. It is then opened for reading, no link
+        followed, and must still be that file (device and inode), with
+        one name and the owner and mode it was made with, or
+        ``NotAsMade`` is raised: a program that made a file of its own
+        at the name never has it renamed into place. ``check(reader)``
+        reads it (``chunks_of``) and raises to refuse it; it runs before
+        the flush, so a refused file is never flushed. Then, as
+        ``write``: the content flushed through the descriptor this made
+        (a flush is of the file, whoever wrote it), the rename, and the
+        directory flushed.
+
+        Whatever is raised before the rename (by ``fill``, ``check``, an
+        interrupt or a failed flush) closes both descriptors, removes the
+        temporary file and is raised again. A power cut leaves the name
+        whole, old or new, and at worst the temporary file, a leftover
+        the sweep removes (R-DUR-26).
+        """
+        barrier = f"the new content of {path}"
+        temp, fd = self._beside(path, mode, uid, gid)
+        try:
+            try:
+                made = self.fs.fs_fstat(fd)
+                fill(temp)
+                self._as_made(path, temp, made, (mode, uid, gid), check)
+            except BaseException:
+                self._close_quietly(fd)
+                raise
+            # Nothing more to write: flushed through ``fd``, then closed.
+            self._fill(fd, (), temp, barrier)
+            self.fs.fs_rename(temp, path)
+        except BaseException:
+            self._discard(temp)
+            raise
+        self.flush(barrier, [path.parent])
+
+    def _as_made(self, path, temp, made, meta, check):
+        """Open ``temp`` for reading, no link followed; raise
+        ``NotAsMade`` unless it is the file ``made`` describes (device
+        and inode), with one name and ``meta`` (its mode, owner and
+        group); then give it to ``check``. The reader is always closed."""
+        reader = self.fs.fs_open_read(temp)
+        try:
+            found = self.fs.fs_fstat(reader)
+            mode, uid, gid = meta
+            if (found.st_dev, found.st_ino) != (made.st_dev, made.st_ino):
+                why = "is not the file made for it (another program replaced it)"
+            elif found.st_nlink != 1:
+                why = "has another name too"
+            elif (found.st_uid, found.st_gid) != (uid, gid):
+                why = f"is owned by {found.st_uid}:{found.st_gid}, not {uid}:{gid}"
+            elif found.st_mode & 0o7777 != mode:
+                why = f"has mode {found.st_mode & 0o7777:04o}, not {mode:04o}"
+            else:
+                check(reader)
+                return
+            raise NotAsMade(path, temp, why)
+        finally:
+            self._close_quietly(reader)
+
+    def chunks_of(self, fd, size, limit, what, chunk=CHUNK):
+        """Yield the file open at ``fd`` in chunks, from its position to
+        its end, within ``limit`` seconds and at most ``size`` bytes: a
+        caller's check of what ``write_by`` made (its hash, say).
+
+        As a bounded copy reads (R-DUR-20): ``chunk`` bytes at a time,
+        the clock checked against ``limit`` after every read
+        (``TimedOut``) and ``stop`` called between them. No read asks for
+        more than one byte past ``size``, and one that brings it past
+        raises ``TooLarge``, so a file too large, or still growing, is
+        never read whole. A negative ``size`` is the caller's fault
+        (``ValueError``, before any read), never a bound that reads
+        nothing.
+        """
+        if size < 0:
+            raise ValueError(f"{what}: a bound of {size} bytes is no bound")
+        start = self._clock()
+        held = 0
+        while data := self._read(fd, min(chunk, size + 1 - held), start, limit, what):
+            held += len(data)
+            if held > size:
+                raise TooLarge(what, size)
+            yield data
 
     def make_dir(self, path, mode=0o700, uid=ROOT, gid=ROOT):
         """Make a directory and flush it and its parent."""
@@ -654,8 +772,9 @@ class Durable:
         )
 
     def _close_quietly(self, fd):
-        """Close a descriptor whose close can lose nothing (a directory's);
-        a failure is not raised, so it never hides the error in hand."""
+        """Close a descriptor whose close can lose nothing (a directory's,
+        a reader's, or a file's about to be discarded); a failure is not
+        raised, so it never hides the error in hand."""
         with contextlib.suppress(OSError):
             self.fs.fs_close(fd)
 

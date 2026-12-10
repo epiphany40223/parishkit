@@ -18,11 +18,17 @@ from parishkit.sync.host import download, paths, syscalls
 from parishkit.sync.host.supervise import Ended, Interrupted, Result
 
 from .fakecurl import scripted
+from .fakefs import token
 from .fakehost import FakeHost
 
 URL = "https://github.com/epiphany40223/parishkit/releases/download/x/release.json"
 OUTPUT = paths.WORK_DIR / "release.json"
 LIMIT = 65536
+# cosign's download: into the temporary file durable makes beside it.
+COSIGN_URL = (
+    "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
+)
+COSIGN_TEMP = paths.LIB_DIR / f".cosign.{token(1)}.tmp"
 
 
 def fetching(host, *answers):
@@ -92,6 +98,71 @@ def test_the_builder_refuses_what_its_flow_should_never_give(url, output, limit,
         download.call("x", url, output, limit, total)
 
 
+def test_cosigns_call_is_the_same_list_into_its_temporary_file():
+    call = download.call("cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
+    assert call.argv == (
+        *("/usr/bin/curl", "-q", "--noproxy", "*"),
+        *("--proto", "=https", "--proto-redir", "=https"),
+        *("--globoff", "--disallow-username-in-url"),
+        *("--location", "--max-redirs", "5"),
+        *("--max-time", "900", "--connect-timeout", "10"),
+        *("--max-filesize", "268435456"),
+        *("--cacert", "/etc/ssl/certs/ca-certificates.crt"),
+        *("--capath", "/dev/null/nonexistent"),
+        *("--fail", "--silent", "--show-error"),
+        *("-w", "%{http_code}", "-o"),
+        f"/usr/local/lib/parishkit-sync/.cosign.{token(1)}.tmp",
+        COSIGN_URL,
+    )
+    # 900 s, TOTAL_LIMIT itself: cosign's total in 7.2d2, about 0.16 MB/s
+    # for the 147,143,814-byte asset (N-2 of the independent review).
+    assert call.argv[14] == str(download.TOTAL_LIMIT)
+    assert (call.limit, call.grace, call.env) == (910, 10.0, ())
+
+
+@pytest.mark.parametrize(
+    ("output", "limit", "where"),
+    [
+        (COSIGN_TEMP, 256 << 20, paths.LIB_DIR),
+        (str(COSIGN_TEMP), 1, paths.LIB_DIR),
+        (OUTPUT, 16 << 20, paths.WORK_DIR),
+        # A name of that form in the working directory is the working
+        # directory's, bounded as it is.
+        (paths.WORK_DIR / COSIGN_TEMP.name, 16 << 20, paths.WORK_DIR),
+    ],
+)
+def test_a_download_goes_into_the_working_directory_or_cosigns_temporary(
+    output, limit, where
+):
+    assert download.directory_of("x", output, limit) == where
+
+
+@pytest.mark.parametrize(
+    ("output", "limit"),
+    [
+        (COSIGN_TEMP, (256 << 20) + 1),
+        (COSIGN_TEMP, 0),
+        (paths.COSIGN, 1),
+        (paths.LIB_DIR / ".cosign.tmp", 1),
+        (paths.LIB_DIR / f".state.json.{token(1)}.tmp", 1),
+        (paths.LIB_DIR / f".cosign.{token(10).upper()}.tmp", 1),
+        (paths.LIB_DIR / f".cosign.{token(1)[1:]}.tmp", 1),
+        (paths.LIB_DIR / f".cosign.{token(1)}0.tmp", 1),
+        (paths.LIB_DIR / "sub" / COSIGN_TEMP.name, 1),
+        (f"{paths.LIB_DIR}//{COSIGN_TEMP.name}", 1),
+        (f"{paths.LIB_DIR}/./{COSIGN_TEMP.name}", 1),
+        (paths.LIB_DIR.parent / COSIGN_TEMP.name, 1),
+        (f"{paths.LIB_DIR}x/{COSIGN_TEMP.name}", 1),
+        # Another directory whose name is as long as LIB_DIR's.
+        (f"{str(paths.LIB_DIR)[:-1]}X/{COSIGN_TEMP.name}", 1),
+        (paths.WORK_DIR / COSIGN_TEMP.name, (16 << 20) + 1),
+    ],
+)
+def test_nothing_else_is_a_place_a_download_may_go(output, limit):
+    with pytest.raises(ValueError):
+        download.call("x", COSIGN_URL, output, limit, 900)
+
+
 def test_the_builders_bounds_are_its_own():
     call = download.call("x", "https://h/" + "x" * 2038, OUTPUT, 16 << 20, 900)
     assert call.argv[17:19] == ("--max-filesize", "16777216")
@@ -118,12 +189,82 @@ def test_an_earlier_tries_file_is_removed_before_the_call_never_read():
     assert host.read(OUTPUT) is None
 
 
+def got_cosign(host, *answers):
+    """Script ``answers`` and ``get`` cosign into its temporary file,
+    which is made first, empty, 0755, as ``durable`` makes it."""
+    host.plant(COSIGN_TEMP, mode=0o755)
+    host.curl.scripted.extend(answers)
+    download.get(host.run, "cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
+
+
+def test_get_removes_nothing_first_and_curl_writes_the_file_in_place():
+    host = FakeHost()
+    host.plant(COSIGN_TEMP, mode=0o755)
+    inode = host.fs_lstat(COSIGN_TEMP).st_ino
+    host.curl.scripted.append(scripted(body=b"cosign"))
+    start = len(host.operations)
+    download.get(host.run, "cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
+    assert "fs_unlink" not in [op[0] for op in host.operations[start:]]
+    assert (host.read(COSIGN_TEMP), host.stat(COSIGN_TEMP)) == (
+        b"cosign",
+        ("file", 0o755, 0, 0),
+    )
+    assert host.fs_lstat(COSIGN_TEMP).st_ino == inode
+    assert host.curl.calls == [
+        download.call("cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900).argv
+    ]
+
+
+def test_a_failed_write_into_cosigns_temporary_names_its_directory():
+    host = FakeHost()
+    with pytest.raises(download.Failed) as raised:
+        got_cosign(host, scripted(23, b"curl: (23) Failure writing output\n", b"200"))
+    assert str(raised.value) == (
+        f"Could not download cosign from {COSIGN_URL}: this host could not "
+        f"write the download into {paths.LIB_DIR}, or ran short of memory; "
+        "curl said: curl: (23) Failure writing output."
+    )
+
+
+@pytest.mark.parametrize("output", [OUTPUT, paths.WORK_DIR / COSIGN_TEMP.name])
+def test_get_never_writes_into_the_working_directory(output):
+    # There a download goes through fetch, which removes an earlier
+    # try's file first: get would leave it to be read as this one's.
+    host = FakeHost()
+    host.plant(output, b"partial")
+    with pytest.raises(ValueError, match="get writes only cosign's temporary"):
+        download.get(host.run, "x", URL, output, LIMIT, 60)
+    assert (host.read(output), host.curl.calls) == (b"partial", [])
+
+
+def test_get_refuses_as_fetch_does():
+    with pytest.raises(download.Failed, match="the server answered HTTP 404") as raised:
+        got_cosign(FakeHost(), scripted(22, b"", b"404"))
+    assert (raised.value.status, raised.value.http) == (22, "404")
+    gone = FileNotFoundError(errno.ENOENT, "No such file or directory")
+    with pytest.raises(download.Failed, match="could not run /usr/bin/curl"):
+        got_cosign(FakeHost(), scripted(raises=gone))
+    with pytest.raises(Interrupted):
+        got_cosign(FakeHost(), scripted(raises=Interrupted(15)))
+
+
 def test_the_fake_curl_writes_over_a_file_at_its_output_as_curl_does():
     host = FakeHost()
     host.plant(OUTPUT, b"older and longer")
     host.curl.scripted.append(scripted(body=b"new"))
     host.run(download.call("x", URL, OUTPUT, LIMIT, 60))
     assert host.read(OUTPUT) == b"new"
+
+
+def test_the_fake_curl_told_fresh_makes_a_file_of_its_own_instead():
+    # A curl that did not write in place: what write_by refuses.
+    host = FakeHost()
+    host.plant(OUTPUT, b"", mode=0o755)
+    inode = host.fs_lstat(OUTPUT).st_ino
+    host.curl.scripted.append(scripted(body=b"new", fresh=True))
+    host.run(download.call("x", URL, OUTPUT, LIMIT, 60))
+    assert (host.read(OUTPUT), host.stat(OUTPUT)) == (b"new", ("file", 0o644, 0, 0))
+    assert host.fs_lstat(OUTPUT).st_ino != inode
 
 
 @pytest.mark.parametrize(
@@ -221,7 +362,7 @@ def test_each_curl_status_says_its_class_and_curls_own_first_line(status, words)
 def test_curls_own_timeout_says_its_limits_and_the_time_it_took():
     # R-PROC-1: what, the limit and the elapsed time, for curl's own 28.
     ended = Result(Ended(28, 10.04), b"curl: (28) Failed to connect\n000")
-    assert str(download.refusal(ended, "x", URL, LIMIT, 45)) == (
+    assert str(download.refusal(ended, "x", URL, LIMIT, 45, paths.WORK_DIR)) == (
         f"Could not download x from {URL}: it did not finish within its time "
         "limits (45 s in all, 10 s to connect); curl gave up after 10.0 s; "
         "curl said: curl: (28) Failed to connect."
@@ -319,6 +460,31 @@ def test_a_failed_open_or_read_says_why(at, said):
     with pytest.raises(download.Failed) as raised:
         download.received(host.durable(), work, "got", LIMIT)
     assert str(raised.value) == f"The download {paths.WORK_DIR}/got {said}"
+
+
+def test_fetch_never_writes_cosigns_temporary_file():
+    # The other way from get's: cosign's temporary file is durable's,
+    # made fresh for curl to write in place, never removed by fetch.
+    host = FakeHost()
+    host.plant(COSIGN_TEMP, b"made", mode=0o755)
+    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    store = host.durable()
+    work = store.open_trusted(paths.WORK_DIR)
+    start = len(host.operations)
+    with pytest.raises(ValueError, match="not a name in /run/parishkit-sync-install"):
+        download.fetch(host.run, store, work, "x", URL, COSIGN_TEMP, 256 << 20, 900)
+    assert "fs_unlink_at" not in [op[0] for op in host.operations[start:]]
+    assert (host.read(COSIGN_TEMP), host.curl.calls) == (b"made", [])
+
+
+def test_a_call_its_guards_refuse_removes_nothing_first():
+    host = FakeHost()
+    host.plant(OUTPUT, b"partial")
+    store = host.durable()
+    work = store.open_trusted(paths.WORK_DIR)
+    with pytest.raises(ValueError):
+        download.fetch(host.run, store, work, "x", URL, OUTPUT, (16 << 20) + 1, 60)
+    assert (host.read(OUTPUT), host.curl.calls) == (b"partial", [])
 
 
 def test_a_failed_removal_of_an_earlier_tries_file_says_why():

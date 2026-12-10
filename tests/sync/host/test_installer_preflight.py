@@ -203,6 +203,7 @@ WAY = {
     paths.CONFIG_DIR: PurePosixPath("/etc"),
     paths.QUADLET_DIR: PurePosixPath("/etc/containers"),
     PurePosixPath("/usr/local/sbin"): PurePosixPath("/usr/local"),
+    paths.LIB_DIR: PurePosixPath("/usr/local/lib"),
 }
 SPOILS = {
     "group-writable": "is writable by others than root (mode 0775)",
@@ -226,7 +227,7 @@ def spoil(host, path, how):
         host.plant(path)
 
 
-def test_the_own_directories_are_the_four_the_installer_writes_into():
+def test_the_own_directories_are_the_five_the_installer_writes_into():
     assert tuple(WAY) == paths.OWN_DIRS
 
 
@@ -297,6 +298,8 @@ def test_directories_a_first_install_has_not_made_yet_pass():
     passes(host, "--host", "sync.example.org")
     assert all(host.stat(path) is None for path in paths.OWN_DIRS)
     # But not below a directory that fails: the walk stops there.
+    spoil(host, "/usr/local/lib", "another's")
+    assert refused(host).startswith(f"{paths.LIB_DIR}, a directory")
     spoil(host, "/usr/local", "group-writable")
     assert "/usr/local/sbin, a directory" in refused(host)
 

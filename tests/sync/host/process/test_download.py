@@ -11,8 +11,10 @@ base environment against the tool's own (its ``OPENSSL_CONF``,
 ``SSLKEYLOGFILE`` and curlrc prove that; the certificate and proxy
 variables the flags override anyway); an empty 200 still a file;
 ``--location`` with HTTPS-only redirects and at most five;
-``--max-filesize`` with a length, without one and chunked; and
-``--max-time`` ending a stall before the supervisor does.
+``--max-filesize`` with a length, without one and chunked;
+``--max-time`` ending a stall before the supervisor does; and ``-o``
+writing in place into the file ``durable`` made for it (cosign's,
+``Durable.write_by``), keeping its inode, owner and mode.
 
 The server is a child this test starts with ``os.posix_spawn`` (never a
 thread in the test process, #2913) and stops through its pidfd. Its
@@ -62,6 +64,9 @@ TOTAL = 20
 # bounded by their limit and the server is killed at the end, so a node
 # that takes longer has lost a bound.
 NODE_LIMIT = 90
+# P7's own outer bound, in seconds (#2225): its three downloads, each
+# bounded by its call's limit (TOTAL and download.MARGIN).
+IN_PLACE_LIMIT = 3 * (TOTAL + download.MARGIN)
 
 # The server: 127.0.0.1's TLS (1.2 at most) on the listening socket it
 # inherits (its descriptor's number is an argument), its answer chosen
@@ -289,7 +294,9 @@ def test_curls_words_come_first_and_the_http_code_last(machine, servers):
     missing = fetched(supervisor, f"{servers['A']}/missing")
     assert missing.ended.status == 22
     assert re.fullmatch(rb"curl: \(22\) [^\n]*404\n.*404", missing.output, re.DOTALL)
-    refused = download.refusal(missing, "a test download", "x", LIMIT, TOTAL)
+    refused = download.refusal(
+        missing, "a test download", "x", LIMIT, TOTAL, paths.WORK_DIR
+    )
     assert (refused.status, refused.http) == (22, "404")
     assert time.monotonic() - started < NODE_LIMIT
 
@@ -375,3 +382,43 @@ def test_a_stall_ends_at_curls_own_deadline_before_the_supervisors(machine, serv
     stalled = fetched(supervisor, f"{servers['A']}/stall", total=2)
     assert (stalled.ended.status, stalled.ended.timed_out) == (28, False)
     assert time.monotonic() - started < 2 + download.MARGIN - 0.5
+
+
+def test_curl_writes_in_place_into_the_file_durable_made_for_it(
+    machine, servers, trusted, monkeypatch
+):
+    # P7 (#2225, 7.2d): write_by makes cosign's temporary file root's
+    # 0755 before curl runs, and curl's -o must write into it in place
+    # (same inode, owner and mode, one name), or write_by refuses it as
+    # not the file made (NotAsMade). A 404 or a file past its limit
+    # leaves the cosign there as it was, and no temporary file.
+    started = time.monotonic()
+    supervisor, reports = machine
+    monkeypatch.setattr(paths, "LIB_DIR", trusted)
+    monkeypatch.setattr(paths, "COSIGN", trusted / "cosign")
+    host = Host(supervisor)
+    store = host.durable()
+    cosign = Path(paths.COSIGN)
+
+    def fill(path):
+        """curl into the temporary file, from A's ``path``."""
+        url = f"{servers['A']}/{path}"
+        return lambda temp: download.get(host.run, "x", url, temp, LIMIT, TOTAL)
+
+    def check(reader):
+        """The file read back must be what the server sent."""
+        assert b"".join(store.chunks_of(reader, LIMIT, TOTAL, "reading it")) == BODY
+
+    store.write_by(paths.COSIGN, fill("ok"), check, mode=0o755)
+    found = cosign.lstat()
+    assert (found.st_mode & 0o7777, found.st_uid, found.st_gid) == (0o755, 0, 0)
+    assert (found.st_nlink, cosign.read_bytes()) == (1, BODY)
+    assert os.listdir(trusted) == ["cosign"]
+    for path, status in (("missing", 22), ("big", 63)):
+        with pytest.raises(download.Failed) as raised:
+            store.write_by(paths.COSIGN, fill(path), check, mode=0o755)
+        assert raised.value.status == status
+        assert (cosign.lstat().st_ino, cosign.read_bytes()) == (found.st_ino, BODY)
+        assert os.listdir(trusted) == ["cosign"]
+    assert reports == []
+    assert time.monotonic() - started < IN_PLACE_LIMIT

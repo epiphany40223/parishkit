@@ -195,7 +195,7 @@ structural tests enforce.
 | `release` | `release.json`, cosign and its pin, verification, pulls |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
-| `download` | downloads: curl's one call, its answer in words, and reading what it wrote (see [Processes](#processes-and-signals), Downloads) |
+| `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `packages` | the packages Sync needs (Podman, netavark, aardvark-dns, the CA certificates, curl): dpkg's answer read strictly, and apt-get's held calls with their bounded wait for apt's locks (see [The installer](#the-installer)) |
@@ -239,7 +239,12 @@ start goes through them, and nothing else in the package may import
   `-w '%{http_code}'`, and `-o` into the installer's working directory,
   `/run/parishkit-sync-install`. `/run` is a small RAM tmpfs that systemd,
   Podman and the locks share (R-PROC-22), so a download there is at most 16
-  MiB (release.json is 64 KiB; cosign goes to a trusted directory on disk).
+  MiB (release.json is 64 KiB). The one other place `-o` may name is
+  cosign's temporary file, `.cosign.TOKEN.tmp` in
+  `/usr/local/lib/parishkit-sync` on disk, at most 256 MiB (cosign v3.1.6
+  for amd64 is about 147 MB), which `durable` made and curl writes in place
+  (`write_by`, [Durability](#durability)); a status 23 names whichever
+  directory it was.
   The URL is at most 2,048 characters. The call's limit is `--max-time` and
   10 s, so curl's own timeout comes first, said with both limits and the
   time curl took (R-PROC-1). Its answer is read by one rule: the output
@@ -249,9 +254,12 @@ start goes through them, and nothing else in the package may import
   name, the connection, the time, TLS and certificates, an HTTP error with
   its code, redirects, the size, writing or memory, a transfer cut short,
   or "curl failed with status N"), then curl's own first line, bounded.
-  Before each call the output's name is removed, so a partial file an
-  earlier try left is never read as this one's; that removal, or a run of
-  curl, that fails refuses with the system's reason. What curl wrote is
+  Before each call into the working directory the output's name is
+  removed, so a partial file an earlier try left is never read as this
+  one's; that removal, or a run of curl, that fails refuses with the
+  system's reason. cosign's temporary file is fresh and must be there for
+  curl to write into, so nothing is removed before its call (`download.get`,
+  which takes no other output). What curl wrote is
   read through descriptors, in 64 KiB reads: no link followed, a regular
   file, root's with one name, at most its limit; none at all refuses, as
   curl makes a file even for an empty body. A host that reaches GitHub only
@@ -643,7 +651,17 @@ It provides:
   name. TOKEN is exactly 16 lowercase hexadecimal characters (as
   `secrets.token_hex(8)` makes it), and `durable` refuses a token of any
   other form, so a leftover's name is exact. Nothing reads it, and the
-  installer removes it (R-DUR-26).
+  installer removes it (R-DUR-26). `write_by` is the same write with the
+  content another program puts in the temporary file `durable` made
+  (curl's `-o`, which writes a file already there in place, keeping its
+  inode, owner and mode): the file is then opened with no link followed
+  and must still be the one made (device and inode), with one name and
+  its owner and mode (`durable.NotAsMade` otherwise), and the caller's
+  check reads it, in bounded chunks against a deadline (`chunks_of`, at
+  most one byte past its size, `durable.TooLarge` then), before it is
+  flushed and renamed.
+  Whatever fails or interrupts it before the rename removes the
+  temporary file.
 - **Barriers:** a named set of files and directories flushed together at a
   point the flow names (the hold, the change, the release; R-DUR-4 to 6).
   Only named paths are flushed, never `syncfs` or a global `sync`. A flush
@@ -1121,7 +1139,8 @@ Under the locks, and before any change, it checks what the host holds
 Sync's is read, each directory the installer keeps Sync's files in must
 be one only root can change (`preflight.trusted_paths`):
 `/var/lib/parishkit-sync`, `/etc/parishkit-sync`,
-`/etc/containers/systemd` and `/usr/local/sbin`, each walked from `/`
+`/etc/containers/systemd`, `/usr/local/sbin` and
+`/usr/local/lib/parishkit-sync` (cosign's, 7.2-Q5), each walked from `/`
 (`Durable.walk_trusted`) as far as it exists. A name not there yet
 passes, since every directory above it passed and a first install makes
 the rest itself; anything that exists and fails (another owner, group
@@ -1456,6 +1475,13 @@ tests give it endings that are not that.
     at most the original pages it overwrites (at most the database's
     size), so the extra room is at most the larger of the two. That
     is neither of the two copies above, so it is a term of its own.
+  - **cosign's download**, 256 MiB (`download.COSIGN_LIMIT`), in
+    `/usr/local/lib/parishkit-sync` (task 7.2d): counted always. A
+    replacement is written beside the cosign there before the rename,
+    and only its sha256, checked later (task 7.2d2), could show that
+    the one there is kept, which this check does not read. Where
+    `/usr` or `/usr/local` is a filesystem of its own, this term is
+    what checks it.
 
   A term's filesystem is the device (`st_dev`) of the deepest
   directory that exists on the way to its own, reached by the trusted
@@ -1472,7 +1498,7 @@ tests give it endings that are not that.
   free (rounded down to MiB), each term (rounded up) and the margin,
   and what is needed as the sum of those as shown, so the parts add
   up; it ends "Nothing was changed". On a stock host all
-  is on `/`: a first install needs 2.5 GiB.
+  is on `/`: a first install needs 2.75 GiB.
 
   What is left, each inside the margin or checked again later.
   A `state.json` without `caddy_image` lets Sync's image alone settle
@@ -1491,8 +1517,8 @@ tests give it endings that are not that.
   is stopped, is the one that holds. `_data` is taken to be on the
   volume directory's filesystem. Podman's pull first writes an image's
   blobs to `/var/tmp`: where that is a filesystem of its own it is not
-  counted, and task 7.2e's pull failing there refuses. What `migrate`,
-  apt and cosign write is not counted beyond the margin.
+  counted, and task 7.2e's pull failing there refuses. What `migrate`
+  and apt write is not counted beyond the margin.
 - **The portal's DNS name** (B-12, B-20; `Installer.name`,
   `preflight.resolves`, task 7.1e1), last. It is `--host`'s; else the
   installed one (`state.json`'s `host`), so a run again keeps it
@@ -1682,6 +1708,12 @@ tests give it endings that are not that.
   says each package is installed.
 
   Task 7.2's decisions (the PM's, 2026-12-10), as the code cites them:
+  - **7.2-Q5** cosign lives at `/usr/local/lib/parishkit-sync/cosign`,
+    the bash installer's place, written atomically (`write_by`, its
+    temporary file downloaded there by curl, at most 256 MiB), so that
+    directory is one of the installer's own (`paths.OWN_DIRS`) and its
+    leftovers are swept. Its pin is amd64's alone until arm64 is
+    supported ([#2958](https://github.com/epiphany40223/parishkit/issues/2958)).
   - **7.2-Q7** The packages: podman, netavark, aardvark-dns,
     ca-certificates and curl (the downloader from 7.2c on), with
     `--no-install-recommends`.
@@ -2103,8 +2135,9 @@ skips a check. Tests build a `FakeHost`:
   including their "absent" statuses and their failures. Each fake
   arrives in the pull request whose flow first uses it. The fake curl
   models none of curl's flags: each call ends as its test scripts it
-  (status, output, the file written), and tier P proves what the flags
-  do.
+  (status, output, the file written, in place over a file already
+  there, as curl's `-o` writes, or as a new file of its own), and tier P
+  proves what the flags do, and that `-o` writes in place.
 - **The power-cut model** above.
 - **Determinism:** the fake clock, randomness and IDs make every run of a
   scenario the same, so the sweep's failures reproduce.
@@ -2171,7 +2204,9 @@ skips a check. Tests build a `FakeHost`:
    or later; a node fails without it, never skips) against a local TLS
    server, a child the test starts, with certificates of two throwaway
    authorities the test makes with `cryptography`; `--max-filesize` is
-   proved with a length, without one, and for a chunked body. What proves
+   proved with a length, without one, and for a chunked body, and `-o`
+   into the file `write_by` made writes it in place (its inode, owner and
+   mode kept), a 404 or a file too large leaving the old one. What proves
    curl's environment closed is an `OPENSSL_CONF`, an `SSLKEYLOGFILE` and a
    curlrc that would each change the answer; the certificate and proxy
    variables they also set are ones the flags override anyway. The one
@@ -2438,7 +2473,9 @@ makes unnecessary, kept so its number is not reused.
   failure, all names taken included, keeps the copy and names it.
 - **R-DUR-23** The keyring and cosign are made atomically beside their
   final names; no temporary outlives a failure or an interrupt. cosign's
-  temporary is a file (R-DUR-26 sweeps it); the keyring's is a directory,
+  temporary is a file, `.cosign.TOKEN.tmp` in
+  `/usr/local/lib/parishkit-sync`, made by `durable` and filled by curl
+  (R-DUR-26 sweeps it); the keyring's is a directory,
   which `create-key` fills in a container, so R-DUR-26's sweep of files
   does not reach it and task 7.3 says how a power cut's leftover one is
   removed.
