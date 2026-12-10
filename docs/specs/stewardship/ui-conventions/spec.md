@@ -221,8 +221,10 @@ window and its dialog without sideways scrolling. The "$" box takes its
 field's border color when the field is hovered or refused. **Why.**
 One look tells the reader the unit, the same way on every page, without
 lengthening the label (Administrator decision, 2026-10-25). **Shared code.**
-The `money-input` field container and its `money-prefix` element
-(`ui-v1.css`), used by the pledge editor (`pledges-edit.html`), Financial
+The `money-input` field container and its `money-prefix` element, drawn
+by each page's sheet (`stewardship-parts.css` and `stewardship-reports.css`
+on converted Admin pages, `stewardship-family-form.css` on the Family form,
+`ui-v1.css` on classic pages), used by the pledge editor (`pledges-edit.html`), Financial
 stewardship's At least and At most (`financial-report.html`) and the Family
 form's annual pledge (`family-v1.js`). **Precedent.**
 [#2192](https://github.com/epiphany40223/parishkit/issues/2192).
@@ -547,7 +549,8 @@ Administrator asked for the Admin wizards to match
 ([#1936](https://github.com/epiphany40223/parishkit/issues/1936)): their
 Campaign setup row wrapped by label length on a narrow screen, and the setup
 wizard's primary dropped to a full-width line of its own. **Shared code.**
-The Family form's sticky bar (`.family-nav` in `ui-v1.css`, drawn by
+The Family form's sticky bar (`.family-nav` in
+`stewardship-family-form.css`, drawn by
 `family-v1.js` into `#family-actions`, the last box of the page's `main`,
 which `family.html` provides) and the Admin action rows (`.setup-actions` and
 `.campaign-step-actions` in `stepper-v1.css`, and on a converted page in
@@ -6736,6 +6739,8 @@ working. It follows the device's colour scheme with no switch
 the Admin-only conventions above (in-place controls, the JavaScript gate,
 Admin tables) do not apply to it. **Why.** Families use
 whatever device and browser they have, and an emailed link cannot be
-re-sent. **Shared code.** `family-v1.js`, `ui-v1.css`, `web/design_tokens.py`.
+re-sent. **Shared code.** `family-base.html` with
+`stewardship-family.css`, and on the Family form `family-v1.js` with
+`stewardship-family-form.css`; `web/design_tokens.py`.
 **Precedent.** #466, #565, #864. The Family flow's own behavior is in the
 [Family portal specification](../parishioner-portal/spec.md).

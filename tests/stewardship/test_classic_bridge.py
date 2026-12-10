@@ -758,21 +758,9 @@ OUTRANKING = {
         "[type=number], [data-time-entry=time])):not(:has(> :is(select, "
         "textarea))):not([hidden])",
     ),
-    # The Family form's main, whose own child is its actions bar; the
-    # shell's main holds the page column instead.
-    ("ui-v1.css", "main:has(> #family-actions > .family-nav)"),
     # Shown again from the bridge's first layer (above).
     ("setup-v1.css", ".setup-saved-state > [hidden]"),
     ("setup-v1.css", ".setup-label-switch > [hidden]"),
-    # The Family form's field-error lines (#family-editor, a part of the
-    # Family form's own body): a label, label row or status line after an
-    # error line. No part of the shell sits in #family-editor.
-    (
-        "ui-v1.css",
-        "#family-editor .family-error-line ~ :is(label:not(:has(> input)), .label-row)",
-    ),
-    ("ui-v1.css", '#family-editor .family-error-line ~ p[id$="-status"]'),
-    ("ui-v1.css", '#family-editor .family-error-line ~ p[id$="-unknown-help"]'),
 }
 # Stylesheets drawn in layers by the bridge, or by the shell itself.
 LAYERED = {"classic-bridge.css", "stewardship-accent.css", "stewardship-admin.css"}
