@@ -1,0 +1,33 @@
+---
+title: Production activation
+audience: staff
+summary: Follow the campaign once Production is confirmed, and cancel a scheduled go-live.
+pages: [production_progress]
+roles: [administrator]
+phase: during
+---
+
+This page follows the campaign once Production is confirmed. It updates by
+itself, so you can leave and come back.
+
+## A campaign that went live at once {#active}
+
+The boxes show **Go live**, **Prepare initial emails** and **Sending**.
+Scheduled mail waits until the preparation finishes. Prepared doesn't mean
+delivered: follow delivery on [Sent mail](page:deliveries).
+
+If preparation fails after its automatic retries, **Retry** may be offered:
+it tries again and repeats no work already done. Otherwise the page points to
+[System logs](page:logs) for the cause. The campaign stays live.
+
+## A scheduled campaign {#scheduled}
+
+A campaign confirmed before its start date follows the mail schedules from its
+start.
+
+Until then, **Cancel go-live** is offered while live mail delivery is not
+paused. Give a reason, then choose Apply, or choose **Keep it scheduled**.
+
+Cancelling cancels the mail not yet sent and makes the campaign a Testing
+draft again, so its settings can change. Testing data deleted earlier is not
+restored, and going live again starts from Check.

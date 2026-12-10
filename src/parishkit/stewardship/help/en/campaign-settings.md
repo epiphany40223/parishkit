@@ -1,0 +1,45 @@
+---
+title: Campaign settings
+audience: staff
+summary: Choose what the Family form asks and when the campaign runs.
+pages: [campaign_settings, campaign_create, content_history, content_history_revision]
+roles: [administrator]
+phase: before
+---
+
+Campaign settings decide what the Family form asks (the census, Ministries, a
+pledge and additional information) and when the campaign runs.
+
+## Create the campaign {#create}
+
+Before the first campaign, Home offers Create the campaign. It makes the
+campaign a draft in [Testing mode](help:glossary#testing-mode): no email
+reaches a Family until you go live. Every page and email starts with default
+text. The campaign's Families and Family codes come with the next full
+ParishSoft refresh.
+
+## Change a setting {#change}
+
+A setting that can't change now is greyed out where it is, and its i button
+says why. Choose **Save** to review your changes, then choose Apply. Nothing
+is saved until you apply. In the campaign wizard, **Save and continue** saves
+and opens the next step.
+
+On a draft that has mail schedules, change the dates and time zone on their
+own: Save then reviews them with the schedules. Days are in the campaign's time
+zone, send times in your computer's.
+
+## Once the campaign is live {#live}
+
+The settings lock when the campaign goes live or is scheduled to. Then only
+its end date, Ministries and Ministry leader roles can change, and a Ministry
+change is reviewed on its own. Families see an added Ministry at their next
+visit. Once the campaign closes, nothing here can change.
+
+## Other choices on this page {#more}
+
+- **Try the Family form as a chosen Family**: in Testing mode, once the
+  Initial invitation has a schedule, this opens
+  [Send to chosen Families](help:pages-and-emails#chosen).
+- **See Content history**: read-only samples of the campaign's pages and
+  emails.
