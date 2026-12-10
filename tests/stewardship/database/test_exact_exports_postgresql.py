@@ -16,17 +16,17 @@ from parishkit.stewardship.reports.exact_models import (
 from parishkit.stewardship.reports.exact_services import (
     TASK_TYPE,
     cancel_exact_export,
-    create_exact_export,
     exact_export_status,
 )
 from parishkit.stewardship.reports.exact_tasks import exact_handler
 from parishkit.stewardship.reports.export_models import ExportPublication
-from parishkit.stewardship.reports.export_services import ExportRequestBound
 from parishkit.stewardship.reports.export_tasks import export_handler, load_document
 from parishkit.stewardship.reports.facts import fact_inputs
 from parishkit.stewardship.reports.models import CampaignDailyFactSet, CampaignFactPin
 from parishkit.stewardship.source.snapshot_models import SourceSnapshotPin
 
+from . import retained_export_builders
+from .retained_export_builders import create_exact_export
 from .test_background_grants_postgresql import task_login
 from .test_policy_postgresql import user
 
@@ -34,7 +34,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def request_exact(harness, principal, **options):
-    """Capture current immutable inputs through the actual requester service."""
+    """A retained latest-data request (``retained_export_builders``)."""
     return create_exact_export(
         harness.service.store,
         principal.pk,
@@ -123,34 +123,13 @@ def test_requester_and_worker_roles_handoff_one_exact_generation(
 
 
 def test_source_pin_is_required_in_same_commit(response_service, monkeypatch):
-    from parishkit.stewardship.reports import exact_services
-
-    monkeypatch.setattr(exact_services, "pin_snapshot", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        retained_export_builders, "pin_snapshot", lambda *args, **kwargs: None
+    )
     with pytest.raises(IntegrityError, match="retained source pin"):
         request_exact(response_service, user("admin@example.org"))
     assert not ExactExportRequest.objects.exists()
     assert not TaskRun.objects.filter(task_type=TASK_TYPE).exists()
-
-
-def test_replay_does_not_recapture_newer_inputs(response_service, monkeypatch):
-    from parishkit.stewardship.reports import exact_services
-
-    principal = user("admin@example.org")
-    request = request_exact(response_service, principal)
-
-    def forbidden(*args):
-        """Replaying an existing identity must not read a new source/date/watermark."""
-        raise AssertionError("recaptured inputs")
-
-    monkeypatch.setattr(exact_services, "current_inputs", forbidden)
-    assert (
-        request_exact(response_service, principal, request_key=request.request_key).pk
-        == request.pk
-    )
-    with pytest.raises(ExportRequestBound):
-        request_exact(
-            response_service, principal, request_key=request.request_key, format="pdf"
-        )
 
 
 def test_cancel_before_build_retains_inputs_without_allocating_generation(

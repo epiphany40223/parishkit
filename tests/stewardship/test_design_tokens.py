@@ -110,14 +110,10 @@ def test_custom_property_fallbacks_match(name):
 # directly. chart-v1.css is exempt: it declares the chart palette (checked
 # below). So are the revamp's sheets (#2615, #2633, #2648), which no classic
 # page loads: test_stewardship_accent.py, test_classic_bridge.py and
-# test_family_shell.py check them.
-NEW_BASE = {
-    "stewardship-accent.css",
-    "stewardship-admin.css",
-    "classic-bridge.css",
-    "stewardship-family.css",
-    "stewardship-family-form.css",
-}
+# test_family_shell.py check them. The bridge and every stewardship-*.css:
+# the Admin bases' own, the Family base's and those only converted pages load
+# (#2756), found by name (test_converted_pages.py).
+NEW_BASE = {"classic-bridge.css"} | {p.name for p in STATIC.glob("stewardship-*.css")}
 TOKEN_ONLY = sorted(
     p.name
     for p in STATIC.glob("*.css")
@@ -412,13 +408,17 @@ def test_neutral_notices_use_the_information_kind(name):
     """The notice class nearest before each listed fragment is notice-info."""
     source = (TEMPLATES / name).read_text()
     for fragment in INFO_NOTICES[name]:
-        start = source.rindex('class="notice', 0, source.index(fragment))
+        # A family notice's words are its .notice-body (#2759), not a kind.
+        before = source[: source.index(fragment)]
+        start = max(m.start() for m in re.finditer(r'class="notice[ "]', before))
         assert source.startswith('class="notice notice-info"', start), fragment
 
 
 # The chart palette (#1264 slice 2; ui-conventions "Colour scheme").
 CHART_CSS = COMMENT.sub("", (STATIC / "chart-v1.css").read_text())
 CHART_LIGHT = re.compile(r":root, \.light-card\s*{(.*?)}", re.S)
+# Every Admin page's dark scheme, classic or converted (#2759).
+CHART_DARK = re.compile(r'@media screen {\s*html\[data-theme="dark"\]\s*{(.*?)}', re.S)
 CHART_SCHEMES = {
     "light": tokens.COLORS | tokens.CHART_COLORS,
     "dark": tokens.DARK_COLORS | tokens.DARK_CHART_COLORS,
@@ -432,7 +432,7 @@ def test_chart_stylesheet_declares_exactly_the_chart_palette():
     assert set(tokens.DARK_CHART_COLORS) == set(tokens.CHART_COLORS)
     assert not set(tokens.CHART_COLORS) & set(tokens.CSS_PROPERTIES)
     light = CHART_LIGHT.search(CHART_CSS)
-    dark = DARK_BLOCK.search(CHART_CSS)
+    dark = CHART_DARK.search(CHART_CSS)
     assert dict(DECLARATION.findall(light[1])) == tokens.CHART_COLORS
     assert dict(DECLARATION.findall(dark[1])) == tokens.DARK_CHART_COLORS
     rest = CHART_CSS.replace(light[0], "").replace(dark[0], "")

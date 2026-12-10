@@ -11,10 +11,10 @@
   script; a page may add one in the head block for an extra it can do
   without, such as the sign-in page's code prefill.
 
-  data-theme="light": Family pages stay light until their dark scheme ships
-  (F5; the Stewardship UI spec's exception to UI-V-001 to UI-V-003), whatever
-  the device asks. fallback-light.css gives browsers without light-dark()
-  the same colours.
+  No data-theme: Family pages follow the device's light or dark scheme,
+  with no switch (#2754, F5; the Stewardship UI spec's exception to UI-V-001
+  to UI-V-003, since a Family has no account to keep a choice).
+  fallback-light.css gives browsers without light-dark() the light colours.
 
   The layout block picks one of two looks for the same markup: "card" (the
   default; sign-in, refusals and status pages: one centred card with the
@@ -32,7 +32,7 @@
 
   Blocks: title, head, layout, body_attributes, brand_after, content.
 {% endcomment %}<!doctype html>
-<html lang="en" data-density="comfortable" data-theme="light">
+<html lang="en" data-density="comfortable">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

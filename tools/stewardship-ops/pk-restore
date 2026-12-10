@@ -614,14 +614,24 @@ refused_pid() {
     (printf 'pk-restore: %s\n' "$(refused_line "$1" "$2")" >&2) || :
     return 0
 }
+killed_after_grace() {
+    # Record that stop_job is sending KILL to $1 (what it stops), which was
+    # still running after TERM and the whole grace: the grace is the time
+    # waited, give or take the checks between its steps, so it is not
+    # measured. On standard error, which the run's log keeps (PS-R-014). It
+    # never fails the cleanup.
+    (printf 'pk-restore: %s still running after TERM and the %s s grace; sending KILL\n' \
+        "$1" "$((STOP_GRACE / 10))" >&2) || :
+    return 0
+}
 # BEGIN process tree (#2562). This block is kept identical in pk-admin and
 # pk-restore, and is_pid and refused_line in lib.sh too: each is a
 # self-contained host script, copied without lib.sh, so it cannot source it
 # (tests/stewardship/test_ops_pid_checks.py compares the copies). It calls
-# `refused_pid`, each script's own, and under dash it writes to `$work`,
-# each script's private temporary directory (see job_running). Called from
-# the traps, so shellcheck sees these as unused (SC2329) or, before 0.10,
-# unreachable (SC2317).
+# `refused_pid` and `killed_after_grace`, each script's own, and under dash
+# it writes to `$work`, each script's private temporary directory (see
+# job_running). Called from the traps, so shellcheck sees these as unused
+# (SC2329) or, before 0.10, unreachable (SC2317).
 NEWLINE='
 '
 # How long a job stopped with TERM may take to end before it gets KILL, in
@@ -734,9 +744,11 @@ stop_tree() {
     kill -s "$3" "$1" 2>/dev/null || :
     return 0
 }
-# Stop this shell's job $1 (its $!; $2 names it for a refusal) and every
-# process under it, then wait for it: TERM, up to STOP_GRACE for the job to
-# end, then KILL to what is left (PS-R-013, PS-R-015, proposed, #2670). A $1
+# Stop this shell's job $1 (its $!; $2 names it for a refusal or a record)
+# and every process under it, then wait for it: TERM, up to STOP_GRACE for
+# the job to end, then KILL to what is left (PS-R-013, PS-R-015, proposed,
+# #2670). Before that KILL, killed_after_grace records what was stopped and
+# the grace it outlived (PS-R-014). A $1
 # that is not a running job when called is left at once, with no walk, no
 # signal and no wait: a job that ended was reaped as it ended (or by the
 # check), and a $! that is no job, such as a process substitution's, is not
@@ -763,6 +775,11 @@ stop_job() {
         sleep 0.1
         set -- "$1" "$2" "$(($3 + 1))"
     done
+    if job_running "$1"; then
+        killed_after_grace "$2"
+    fi
+    # The record runs subshells, and under dash the job may end and be
+    # reaped while they run (see job_running), so it is checked again.
     if job_running "$1"; then
         stop_children "$1" KILL
     fi

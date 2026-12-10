@@ -23,7 +23,10 @@ ONE_SHOT_CONNECTIONS = 2
 # backup holds Django plus pg_dump (2), a scheduled run waits up to 30
 # minutes for the backup lock holding its Django connection (1), a
 # request-mode poll connects before it checks the lock (1), and a timed-out
-# wait still needs its timeout-log connection to record the timeout (1).
+# wait, or a dump stopped at its limit (#2889), still needs its timeout-log
+# connection to record the timeout (1). The two timeout writes share that
+# slot; if both land at once beside a poll, one durable entry may be refused
+# (the process log still holds it).
 BACKUP_CONNECTIONS = 5
 # Each web process's observers beside its request threads: readiness,
 # metrics and the periodic authentication health check.

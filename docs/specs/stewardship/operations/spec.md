@@ -2973,7 +2973,7 @@ Production set can send nothing (see the runbook's
 [Scripted replacement and drill restore](../../../guides/stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)).
 
 `pk-restore` records one exception to PS-R-003 of the
-[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+[process-safety spec](../../process-safety/spec.md#starting-programs)
 (a signal is never set to "ignore";
 [#2671](https://github.com/epiphany40223/parishkit/issues/2671)): the `tee`
 that copies its output to the run's log starts with HUP, INT, TERM and PIPE
@@ -3344,9 +3344,9 @@ exceptions to the durable entry, which go to the process log only:
   meet the same limit and delay the refused answer again (see
   [Admin input refusals](#admin-input-refusals)).
 
-Process safety follows ParishKit's process-safety rules, proposed in
-[#2638](https://github.com/epiphany40223/parishkit/issues/2638) (the
-`PS-R-…` IDs are theirs), with three recorded exceptions
+Process safety follows ParishKit's
+[process-safety rules](../../process-safety/spec.md) (the `PS-R-…` IDs are
+theirs), with three recorded exceptions
 ([#2671](https://github.com/epiphany40223/parishkit/issues/2671)):
 
 - **Short-lived helpers are killed at once.** The helper processes
@@ -3401,13 +3401,18 @@ it as `compare-log.jsonl`.
 
 The backup stops `pg_dump` at two hours (`backup.DUMP_SECONDS`) the same
 way: TERM, the ten-second grace, KILL and a reap of at most five seconds.
-`pg_dump`'s standard input is `/dev/null`. The stop is logged as a
-`task_timed_out` line naming `backup_dump`, the limit and the elapsed
-time, followed by the `backup_dump_failed` refusal. For now that line is
-in the process log only: a durable entry needs `backup_dump` among the
-timeout kinds the database's context check admits, which a forward
-migration adds later
-([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+`pg_dump`'s standard input is `/dev/null`. The stop is recorded as a
+`task_timed_out` WARNING naming `backup_dump`, the limit and the elapsed
+time, followed by the `backup_dump_failed` refusal. The record goes to the
+process log and, as a durable entry System logs shows, to the operational
+log, written under the backup login, which may append timeout entries
+(frozen migration 0221 admits `backup_dump` in the timeout context;
+[#2889](https://github.com/epiphany40223/parishkit/issues/2889)). The
+durable write is best effort, like every timeout entry: on a database
+without 0221 (a scheduled backup while a users swap is pending, or a
+pre-upgrade backup before `migrate`) or one that cannot be reached, the
+process log says the write failed, and the refusal and the non-zero exit
+follow unchanged.
 Anything that limits a whole backup run, such as the scripted upgrade's
 pre-upgrade backup, must allow more than
 `backup.BACKUP_RUN_MIN_OUTER_SECONDS`, so the backup's own stop and its
@@ -3439,8 +3444,9 @@ A new write path therefore needs a forward migration that extends the list.
 
 The pre-flight tool, `tools/stewardship-preflight.py`, is a recorded
 exception to the process-safety rule that every timeout leaves a persistent
-record (PS-R-014 in ParishKit's process-safety rules, proposed in
-[#2638](https://github.com/epiphany40223/parishkit/issues/2638)). It is a
+record (PS-R-014 in ParishKit's
+[process-safety rules](../../process-safety/spec.md#limits-stopping-and-reaping)).
+It is a
 developer tool that a person runs at a terminal, not part of a deployment,
 and it keeps no log file: its record of a stopped call (what, the limit
 and the elapsed time) is its terminal output only, as its
@@ -3579,8 +3585,11 @@ redacted:
 
 - `route`, the resolved page name (such as `admin:campaign_create`), never
   the path or query, with `method` and `status`; or, from the command line,
-  `command`, its catalog name. Every entry carries exactly one of `route`
-  and `command`;
+  `command`, its catalog name or a generic verb (`get`, `post`). Every entry
+  carries exactly one of `route` and `command`;
+- `page`, only with a generic verb's `command` (#2892): the Admin page's URL
+  name (such as `delivery_control`), kept only when it is a registered
+  page, never a name as typed;
 - `form` and `fields`, server-owned form and field names, at most 10.
   `form` is the first refused form's class name in lowercase snake form
   (`CampaignForm` is `campaign_form`). `fields` comes from the form's own
@@ -3621,7 +3630,11 @@ Identifier values (`route`, `method`, `form`, `fields`, `codes`, `reason`,
 `exception_class`) match `^[a-z][a-z0-9_:-]{0,63}$`; `method` is stored in
 lowercase. `command` is a catalog name, at most 64 characters matching
 `^[a-z][a-z-]*( [a-z][a-z-]*){0,3}$` (such as `login wait`), the same
-shape `admin_command_failed` accepts. Python holds the closed sets, as it
+shape `admin_command_failed` accepts. `page` matches
+`^[a-z][a-z0-9_]{0,63}$`, and the database refuses it unless `command` is
+`pages`, `get`, `post` or `help`; `admin_command_failed` holds its
+`command` and `page` by the same rules (frozen migration 0220). An
+action's `page` is unrelated: a page number. Python holds the closed sets, as it
 does for `failure_kind`, so a new reason code needs no migration. The
 entry's correlation is the request's. Its actor is the signed-in user's
 internal `PortalUser` id, never an address; this is the one operational

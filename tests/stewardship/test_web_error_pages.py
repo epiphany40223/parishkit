@@ -388,7 +388,7 @@ def test_unknown_admin_address_shows_the_styled_page(client, debug):
     body = _assert_no_page(response)
     assert 'href="/admin/">Administration home</a>' in body
     # Signed out: the minimal Admin layout, with no menu.
-    assert "admin-sidebar" not in body
+    assert 'id="sidebar"' not in body
     # The outer security envelope still applies.
     assert response["X-Frame-Options"] == "DENY"
 

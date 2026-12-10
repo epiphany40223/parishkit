@@ -130,6 +130,32 @@ def test_a_complete_refusal_keeps_every_allowed_key_in_order():
             {"command": "export create --to /tmp/x", "reason": "usage"},
             {"reason": "usage"},
         ),
+        # A generic verb keeps its page on its own key (#2892).
+        (
+            {"page": "delivery_control", "command": "post", "reason": "denied"},
+            {"command": "post", "page": "delivery_control", "reason": "denied"},
+        ),
+        # A page only with a generic verb, never a route's or a catalog
+        # command's, and only in an Admin URL name's shape.
+        (
+            {"command": "whoami", "page": "index", "reason": "denied"},
+            {"command": "whoami", "reason": "denied"},
+        ),
+        (
+            {"route": "admin:home", "page": "index", "reason": "denied"},
+            {"route": "admin:home", "reason": "denied"},
+        ),
+        (
+            {"route": "admin:home", "command": "get", "page": "index"},
+            {"reason": "unclassified"},
+        ),
+        *(
+            (
+                {"command": "get", "page": page, "reason": "denied"},
+                {"command": "get", "reason": "denied"},
+            )
+            for page in ("admin:index", "Index", "mail-queue", "x" * 65, 2)
+        ),
     ],
 )
 def test_anything_off_the_list_is_dropped(values, expected):
@@ -250,6 +276,27 @@ def test_emit_takes_a_refusal_only_on_its_own_event_and_only_clean():
         emit(Event.ADMIN_INPUT_REFUSED, refusal={**context, "note": "x"})
     with pytest.raises(ValueError):
         emit(Event.ADMIN_INPUT_REFUSED, actor_id="jane@example.org")
+
+
+def test_a_refusal_records_only_a_registered_page():
+    """#2892: ``clean`` checks a page's shape only; a well-shaped page that
+    is not a registered Admin page (``jsmith_pledge``) is dropped from the
+    record's context and refused by ``sanitize`` and ``emit``, as a failure
+    entry's is."""
+    good = {"command": "post", "page": "delivery_control", "reason": "denied"}
+    typed = {**good, "page": "jsmith_pledge"}
+    # The shape alone passes, which is why the writers check registration.
+    assert is_clean(typed)
+    assert sanitize(ContextKind.REFUSAL, dict(good)) == good
+    with pytest.raises(ValueError):
+        sanitize(ContextKind.REFUSAL, typed)
+    emit(Event.ADMIN_INPUT_REFUSED, refusal=good)
+    with pytest.raises(ValueError, match="registered"):
+        emit(Event.ADMIN_INPUT_REFUSED, refusal=typed)
+    record = RefusalRecord(reason="denied", command="post", page="jsmith_pledge")
+    assert record.context() == {"command": "post", "reason": "denied"}
+    record = RefusalRecord(reason="denied", command="post", page="delivery_control")
+    assert record.context() == good
 
 
 def test_the_formatter_rechecks_a_hand_built_line(caplog):

@@ -721,8 +721,9 @@ DESCRIPTIONS = {
     ),
     "admin_command_failed": _(
         "An Admin command-line command (pk-admin) failed unexpectedly. The "
-        "detail names the command and says whether its change may have been "
-        "made; give the entry's correlation id when you report it."
+        "detail names the command (for pk-admin get and post, with the page) "
+        "and says whether its change may have been made; give the entry's "
+        "correlation id when you report it."
     ),
     "retry_refusal_unrecorded": _(
         "A follow-up to an email's addresses refused for now could not set "

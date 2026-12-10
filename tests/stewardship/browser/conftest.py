@@ -164,6 +164,7 @@ from .log_components import components as log_components
 from .menu_components import components as menu_components
 from .ministry_leaders_components import components as ministry_leaders_components
 from .not_found_components import components as not_found_components
+from .notice_components import components as notice_components
 from .past_campaign_components import POSTS as PAST_CAMPAIGN_POSTS
 from .past_campaign_components import components as past_campaign_components
 from .pause_components import components as pause_components
@@ -633,6 +634,9 @@ def component_responses():
         "testing": True,
         "testing_recipient": "testing@example.org",
         "background": {"total": 1, "running": 1},
+        # The person at the sidebar's foot, as every signed-in page has it
+        # (#2663).
+        "account": {"name": "Example, Morgan", "initial": "E", "role": "Administrator"},
         "server_now": NOW,
         "idle_deadline": NOW + timedelta(hours=1),
         "absolute_deadline": NOW + timedelta(hours=12),
@@ -2308,6 +2312,7 @@ def component_responses():
     responses.update(stepper_components(context, admin))
     responses.update(refresh_schedule_components(context, admin, NOW))
     responses.update(integration_dialog_components(context, admin, NOW))
+    responses.update(notice_components(context, admin, NOW))
     # The in-place form page's POST answers (#519, #562): refusals answer
     # with the page the view would render (400 with the summary in the
     # region, 200 with it outside, or a 400 denial page without the region),
@@ -2361,10 +2366,6 @@ def component_responses():
         ("admin-gate-v1.js", "application/javascript"),
         ("admin-menu-v1.js", "application/javascript"),
         ("admin-menu-state-v1.js", "application/javascript"),
-        ("stewardship-accent.css", "text/css"),
-        ("stewardship-admin.css", "text/css"),
-        ("stewardship-family.css", "text/css"),
-        ("stewardship-family-form.css", "text/css"),
         ("classic-bridge.css", "text/css"),
         ("remember-open-v1.js", "application/javascript"),
         ("find-family-v1.js", "application/javascript"),
@@ -2399,6 +2400,12 @@ def component_responses():
         located = finders.find(asset)
         assert located is not None, f"Required component asset is missing: {asset}"
         responses[f"/static/{asset}"] = (kind, Path(located).read_text())
+    # Every revamp sheet (stewardship-*.css: the Admin bases' own, the shared
+    # partials' and each converted group's page sheet, #2420), by name, so a
+    # group that converts adds no line here.
+    sheets = Path(finders.find("stewardship/stewardship-admin.css")).parent
+    for path in sorted(sheets.glob("stewardship-*.css")):
+        responses[f"/static/stewardship/{path.name}"] = ("text/css", path.read_text())
     # The shared family layer (#2615) and its shell (#2627).
     for filename, kind in (
         ("parishkit.css", "text/css"),
@@ -2406,6 +2413,9 @@ def component_responses():
         ("comfortable.css", "text/css"),
         ("shell.css", "text/css"),
         ("shell.js", "application/javascript"),
+        # The collapsible menu groups (UI-R-008), which the sidebar opts into.
+        ("nav-groups.css", "text/css"),
+        ("nav-groups.js", "application/javascript"),
         ("theme.js", "application/javascript"),
         ("icons.svg", "image/svg+xml"),
         ("toggletip.css", "text/css"),
@@ -2613,9 +2623,31 @@ def component_origin(component_responses):
         thread.join(timeout=5)
 
 
+# Every axe.run skips axe's stylesheet preload. The preload reads an
+# @import's address as written and resolves it against the page, not the
+# sheet that imports it, so on a classic Admin page (classic-bridge.css
+# imports the family layer and the shell, #2662) it fetches addresses that
+# answer 404 and injects an inline <style> that the CSP refuses: errors the
+# tests' error checks would blame on the page. Two axe rules use the
+# preload: css-orientation-lock (the CSSOM) and no-autoplay-audio (media).
+# The first is experimental, so it never runs under the tests' tags, and the
+# app has no audio or video, so turning the preload off loses no rule the
+# suite runs.
+AXE_WITHOUT_PRELOAD = """
+;(() => {
+  const run = axe.run.bind(axe);
+  axe.run = (context = document, options = {}, callback) => (
+    typeof options === "function"
+      ? run(context, {preload: false}, options)
+      : run(context, {preload: false, ...options}, callback));
+})();
+"""
+
+
 @pytest.fixture(scope="module")
 def axe_source():
-    """Pinned test-only accessibility scanner, not a browser-delivered dependency."""
+    """Pinned test-only accessibility scanner, not a browser-delivered
+    dependency, with its stylesheet preload off (AXE_WITHOUT_PRELOAD)."""
     path = Path(__file__).parent / "node_modules/axe-core/axe.min.js"
     assert path.is_file(), "Run npm ci --prefix tests/stewardship/browser."
-    return path.read_text()
+    return path.read_text() + AXE_WITHOUT_PRELOAD

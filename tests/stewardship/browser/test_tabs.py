@@ -14,10 +14,8 @@ and helper are unit-tested in tests/stewardship/test_tabs.py.
 
 import pytest
 
-from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
-
 from .tabs_components import PAGE, UNAVAILABLE
-from .test_dark_scheme import rgb
+from .test_dark_scheme import BRIDGED, DARK_BRIDGED, rgb
 from .waits import eventually, focused, has_attribute, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -181,9 +179,12 @@ def test_a_shorter_panel_never_pulls_the_tab_row(page, component_origin, width):
     choosing a short panel keeps the row where it is in the window: the
     panel area holds the height the reader's place needs."""
     open_page(page, component_origin, width=width, height=600)
+    # 40 pixels under the top bar, which stays over the page's top on a
+    # narrow window (the shell, #2662); a wide window has none.
     page.evaluate(
         "window.scrollTo(0, document.querySelector('[role=tablist]')"
-        ".getBoundingClientRect().top + window.scrollY - 40)"
+        ".getBoundingClientRect().top + window.scrollY - 40"
+        " - (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0))"
     )
     before = page.evaluate(ROW_IN_VIEW)
     tab(page, "family").click()
@@ -288,8 +289,9 @@ def test_the_row_scrolls_in_its_own_box_on_a_narrow_screen(page, component_origi
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_row_uses_the_theme_tokens(page, component_origin, axe_source, scheme):
     """The chosen tab is filled in the accent colour with paper text, the
-    others are accent text, and axe finds no violation in the component."""
-    colours = COLORS if scheme == "light" else DARK_COLORS
+    others are accent text, and axe finds no violation in the component. The
+    tokens are the classic ones as the bridge sets them (#2662)."""
+    colours = BRIDGED if scheme == "light" else DARK_BRIDGED
     page.emulate_media(color_scheme=scheme)
     open_page(page, component_origin)
     style = (

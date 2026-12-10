@@ -313,9 +313,7 @@ def access_view(request):
         if state[0]:
             ended = [
                 row
-                for row in own_sessions(
-                    actor.identity, database_now(), include_ended=True
-                )
+                for row in own_sessions(actor.identity, database_now())
                 if not row["live"]
             ]
         context = access_context(state, actor.identity, live_sessions(), ended)

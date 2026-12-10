@@ -54,9 +54,12 @@ def test_the_row_is_small_secondary_and_fits(
     labels = buttons.all_inner_texts()
     assert all(label.startswith("Export ") for label in labels), labels
     # Smaller than the portal's primary button (a 44px target) and in the
-    # secondary look: never the primary's filled accent background.
+    # secondary look: never the primary's filled accent background. The
+    # family's classes name it on a converted page too (stewardship-parts.css
+    # draws its export row); a classic body takes them back.
     primary = page.evaluate(
         """() => { const b = document.createElement("button");
+        b.className = "btn btn-primary";
         document.querySelector("main").append(b); const s = getComputedStyle(b);
         const look = [b.getBoundingClientRect().height, parseFloat(s.fontSize),
         s.backgroundColor]; b.remove(); return look; }"""

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_ops_pid_checks import code, shell_files
+from .shell_text import code, shell_files
 
 ROOT = Path(__file__).resolve().parents[2]
 OPS = ROOT / "tools" / "stewardship-ops"

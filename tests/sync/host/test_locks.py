@@ -225,16 +225,31 @@ def test_the_installer_tolerates_a_probes_momentary_hold(fs, monkeypatch):
         lambda locks_: locks_.for_command(BACKUP),
         # A holder a killed host command left: the deployment lock alone.
         lambda locks_: locks_.take(DEPLOYMENT, False),
+        # A holder a killed installer or update left: exclusive.
+        lambda locks_: locks_.take(DEPLOYMENT, True),
     ],
-    ids=["a host command", "a killed command's holder"],
+    ids=["a host command", "a killed command's holder", "a killed installer's"],
 )
 def test_the_installer_waits_bounded_for_host_commands_then_refuses(fs, holds):
     holds(run(fs).locks)
     tool = run(fs)
     start = len(fs.operations)
-    with pytest.raises(LockRefused, match="nothing was changed"):
+    with pytest.raises(LockRefused) as refused:
         tool.locks.for_installer()
-    assert tool.reports == ["Waiting up to 60 s for a running host command to finish"]
+    # Any of the three holders: the words cover a running host command,
+    # and the held call a killed host command, installer or update left
+    # (B-10).
+    assert tool.reports == [
+        "Waiting up to 60 s for a host command, or a call a killed host "
+        "command, installer or update left, to finish"
+    ]
+    assert str(refused.value) == (
+        "A host command (it may be waiting at a prompt), or a call a killed "
+        "host command, installer or update left, is still running, so "
+        "nothing was changed. "
+        f"Let it finish, then run this again. Find it with: sudo fuser -v "
+        f"{DEPLOYMENT}"
+    )
     # Polled every LOCK_POLL, and no longer than COMMAND_WAIT (R-LCK-3).
     assert tool.fake.clock == START + locks.COMMAND_WAIT
     assert tool.fake.waits == locks.COMMAND_WAIT / locks.LOCK_POLL

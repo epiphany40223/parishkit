@@ -67,7 +67,7 @@ def test_navigation_and_testing_banner_match_current_capabilities(
     assert (b"test@example.org" in body) == (role == "administrator")
     # No ParishSoft capture yet, so Ministries is greyed out for them (#1242).
     assert b'href="/admin/parish/ministries/"' not in body
-    assert (b'id="admin-tip-ministries"' in body) == (role == "administrator")
+    assert (b'id="nav-reason-ministries"' in body) == (role == "administrator")
     # Who else holds access is offered to Administrators only.
     assert (b'href="/admin/users/"' in body) == (role == "administrator")
     assert (b"Parish settings" in body) == (role == "administrator")
@@ -98,7 +98,8 @@ def test_navigation_and_testing_banner_match_current_capabilities(
 
 
 def test_every_admin_page_offers_sign_out_in_the_menu(auth_service, google):
-    """The menu ends with a CSRF-protected Sign out form that ends the session."""
+    """The sidebar ends with a CSRF-protected Sign out form that ends the
+    session, at its foot after the menu (#2662)."""
     store = auth_service.store
     _, owner, _ = add_draft(store, store.active(), uuid4())
     browser, _ = signed_in()
@@ -108,9 +109,12 @@ def test_every_admin_page_offers_sign_out_in_the_menu(auth_service, google):
         "/admin/system/logs/",
     ):
         body = browser.get(path).content.decode()
-        menu = body[body.index('aria-label="Administration"') :]
-        menu = menu[: menu.index("</nav>")]
-        assert '<form method="post" action="/admin/logout">' in menu
+        menu = body[body.index('<aside class="sidebar"') : body.index("</aside>")]
+        assert menu.index('aria-label="Administration"') < menu.index("Sign out")
+        assert (
+            '<form class="account-signout" method="post" action="/admin/logout">'
+            in (menu)
+        )
         assert 'name="csrfmiddlewaretoken"' in menu and "Sign out" in menu
         # No page carries the old product footer.
         assert "Stewardship and census" not in body
@@ -135,7 +139,6 @@ def test_campaign_pages_show_breadcrumbs_and_highlight_the_sidebar(
     assert b'aria-label="Breadcrumb"' in body
     assert b'<span aria-current="page">Pages and emails</span>' in body
     assert f'<a href="{catalog}" aria-current="page">'.encode() in body
-    assert b"admin-section is-current" in body
     edit = browser.get(f"{catalog}email/initial/")
     assert edit.status_code == 200
     # The trail links back to the catalog and names the email being edited.
@@ -504,6 +507,15 @@ CHROME_QUERIES = {
 # integration key change holds the settings queue (one small indexed query),
 # for the banner that says other changes wait.
 BANNER_QUERIES = {"administrator": 1}
+# Not menu cost either: since #2663 every role's chrome reads the signed-in
+# person's Name for the sidebar's foot (actor_names: one query, its user row
+# a subquery); the role comes from the principal, with no read.
+ACCOUNT_QUERIES = 1
+ROLE_WORDS = {
+    "administrator": "Administrator",
+    "staff": "Staff",
+    "ministry_leader": "Ministry leader",
+}
 OPEN_COUNTS = {("administrator", True), ("staff", True)}
 DOWNLOADED = {("administrator", False), ("administrator", True), ("staff", True)}
 
@@ -592,11 +604,15 @@ def test_building_the_menu_adds_only_the_open_counts_query(
     response, content = read(browser, reverse(f"admin:{page}"))
     assert response.status_code == 200
     assert b'aria-label="Administration"' in content
+    # The read pays for the person at the sidebar's foot: a name, and the
+    # role the principal holds.
+    assert b'<span class="account-name">' in content
+    assert f'<span class="account-role">{ROLE_WORDS[role]}</span>'.encode() in content
     before, now = CHROME_QUERIES[(role, draft)]
     if page == "index":
         # Home hands the chrome the instant it read in its own snapshot
         # (``_stewardship_display_now``), so its chrome reads no clock.
         before, now = before - 1, now - 1
-    assert counts == [now + BANNER_QUERIES.get(role, 0)], counts
+    assert counts == [now + BANNER_QUERIES.get(role, 0) + ACCOUNT_QUERIES], counts
     allowed = ((role, draft) in OPEN_COUNTS) + ((role, draft) in DOWNLOADED)
     assert now <= before + allowed, counts

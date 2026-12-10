@@ -603,9 +603,13 @@ no footer, which would lift the row there; the Family code page before the
 form has it. **Why.** Google requires the privacy policy and terms to be
 reachable from the app, and a person anywhere on the site should find out
 what it does with their data in one click. **Shared code.**
-`site-footer.html`, included by `base.html` and `family-base.html`;
+`site-footer.html`, included by `base.html`, `family-base.html` and, in the
+Admin shell's page foot, by `admin-base.html` and `admin-page.html`
+([#2662](https://github.com/epiphany40223/parishkit/issues/2662));
 `.site-footer` in `ui-v1.css` and, on the Family base, in
-`stewardship-family.css`, where each link is a 44 px target.
+`stewardship-family.css`, where each link is a 44 px target; `.page-foot`
+in `stewardship-admin.css`, which also hides it, and drops the page's
+bottom room, on a page with the review wizard's bottom row.
 **Precedent.** [#2354](https://github.com/epiphany40223/parishkit/issues/2354).
 
 ## Admin portal interaction
@@ -1321,11 +1325,14 @@ on a complete-gate hint keeps its one line's height while empty instead of
 hiding it (#959); a field that a choice makes inapplicable stays in
 place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
-fields](#conditional-fields)); each Admin header status pill (Background
-work, Families on the form now) always reserves the size of its short failure
-text ("Background work: unavailable", "Families on the form:
-unavailable"), so a failed poll swaps the pill's text for it without moving
-the header or the page; the "Open the list to retry." hint is visually
+fields](#conditional-fields)); each Admin status count at the top of the page
+(Background work, Families on the form now; in the header before
+[#2662](https://github.com/epiphany40223/parishkit/issues/2662), a small
+link since [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) always
+reserves the size of its short failure text ("Background work:
+unavailable", "Families on the form: unavailable"), so a failed poll swaps
+the count's text for it without moving the page; the "Open the list to
+retry." hint is visually
 hidden at the end of the link, so its accessible name starts with the
 visible words, and is also in the tooltip (#1643).
 **Precedent.** #736 and its review (Administrator, 2026-10-08), #563,
@@ -3518,11 +3525,18 @@ window at every width. The bubble floats over the page, so opening it never
 moves a label or control, never changes the size or scroll of a table's box
 and never scrolls the page ([no layout shift](#no-layout-shift)). It may cover
 the field while open, since a second click on the button, Escape, a click
-elsewhere or a click or tap on the bubble itself closes it (unless the reader
-is selecting its text). Escape returns focus to the button; the other ways
-leave focus where it is. Help that expands inline and pushes
-the page down is reserved for text-labelled disclosures, such as About this
-page, never an "i" (#1289).
+or tap elsewhere or a click or tap on the bubble itself closes it (unless the
+reader is selecting its text). A tap elsewhere closes it on plain text and
+the page's background too, and a tap on the bubble closes it on phones and
+tablets as with a mouse, as the shared toggletip's do
+([toggletip](../../ui-conventions/spec.md#family-components),
+[#2706](https://github.com/epiphany40223/parishkit/issues/2706),
+[#2727](https://github.com/epiphany40223/parishkit/issues/2727)). Escape
+returns focus to the button when focus was on the button or in the bubble,
+and otherwise leaves it where it is; the other ways always leave focus where
+it is. Help
+that expands inline and pushes the page down is reserved for text-labelled
+disclosures, such as About this page, never an "i" (#1289).
 
 Internal identifiers and bookkeeping fields that matter only for
 troubleshooting (delivery, refusal and test references, a retained
@@ -3555,7 +3569,8 @@ The long-paragraph, introduction and internal-field
 checks each keep a short, reviewed list of exceptions, and the long-paragraph
 and introduction exceptions must shrink as their pages are converted. A
 browser test checks on every component fixture with an About panel that the
-closed control is drawn on the heading's line, to its right.
+closed control is drawn on the heading's line, to its right, or, on a
+[converted page](../ui/spec.md#help), first under the heading line.
 
 ### No Technical details panes
 
@@ -3986,23 +4001,17 @@ or dark on screen. By default it follows the operating system's setting
 dark, every colour token takes its dark value, and the browser's own form
 controls and scrollbars turn dark too.
 
-The **Appearance** switch at the top right of every Admin page's header,
-sign-in and setup included, lets a person override that default in this
-browser. It is a small segmented control of three icons: a sun for "Light",
-a moon for "Dark" and a monitor for "Match this device".
+The **Appearance** switch at the foot of the Admin sidebar, on every
+signed-in page and setup included, lets a person override that default in
+this browser. Its place and look are the family's shared shell's
+([shells](../ui/spec.md#shells), #2662): three icons, a sun for "Light", a
+moon for "Dark" and a monitor for "Match this device". Sign-in has no
+sidebar and no switch.
 
-- It is a radio group named "Appearance": one Tab stop, the arrow keys move
-  the choice, and the chosen icon is drawn selected (and checked for screen
-  readers). Each icon has its name as its accessible name and as a matching
-  tooltip, like the [row action](#row-actions-and-confirmation) icons, and
-  is drawn inline in the current text colour.
-- Each segment is a 36-pixel square with the shared focus ring, in both
-  schemes. Choosing one changes only colours, so nothing moves.
-- Wider than a phone, it is pinned to the header's top right corner, and
-  the header's other items (Find a Family, the status pills) wrap before
-  reaching it. On a phone it shares the first row with the parish name, at
-  the right, and everything else in the header moves below it; the page
-  never scrolls sideways. The Menu button stays below the header.
+- It is a group of radios named "Appearance": one Tab stop, the arrow keys
+  move the choice, and the chosen icon is drawn selected (and checked for
+  screen readers). Each icon has its name as its accessible name and as a
+  matching tooltip. Choosing one changes only colours, so nothing moves.
 - "Match this device" is the default, and choosing it saves nothing.
 - "Light" or "Dark" is saved in the browser's `localStorage`, so every
   Admin page in that browser uses it, sign-in included.
@@ -4015,9 +4024,11 @@ never shows the other scheme or the wrong choice first. When the browser
 refuses storage (a private window, blocked site data), the choice lasts
 only for the page it was made on.
 
+The [Family portal](#family-portal) follows the device on its own, with no
+switch and never the Admin choice, as the
+[Stewardship UI spec](../ui/spec.md#colour-scheme-of-family-pages) says.
 Everything else stays light:
 
-- the [Family portal](#family-portal);
 - a printed Admin page;
 - emails, which keep the light tokens and rely on the
   [email button](#shared-visual-style) to survive a mail program's inverted
@@ -4069,17 +4080,18 @@ Appearance choice.
 
 **Why.** Administrators who work in a dark desktop get a portal that
 matches it, without a second stylesheet that would drift from the first.
-Parishioners are the larger and less technical audience and have not asked
-for dark, so the Family portal is left as it is. **Shared code.**
+**Shared code.**
 `DARK_COLORS` in `web/design_tokens.py` is declared by `ui-v1.css` for
 an `admin-document` root (set by `admin-base.html`) with
 `data-theme="dark"`. `admin-gate-v1.js` sets `data-theme` in the head from
 the saved choice or the operating system, keeps the choice as
-`data-theme-choice` (from which `ui-v1.css` draws the selected icon), and
-runs the switch in `admin-appearance.html`, which `admin-base.html` puts at
-the end of the header. `test_design_tokens.py` checks both token sets and
+`data-theme-choice` (from which `admin-menu-state-v1.js`, right after the
+sidebar, checks the selected icon before the first paint), and runs the
+switch in `admin-shell.html`, at the sidebar's foot. `test_design_tokens.py` checks both token sets and
 their contrast, and `CHART_COLORS` and `DARK_CHART_COLORS` (declared by
-`chart-v1.css`) with theirs; `chart-v1.js` draws each chart in its scheme.
+`chart-v1.css`, the dark set for any root with `data-theme="dark"`, so
+converted pages too) with theirs; `chart-v1.js` draws each chart in its
+scheme.
 The browser test `test_dark_scheme.py` checks that key Admin
 pages leave no light surface or light ink in dark. It also checks the
 choice: it overrides the device in place, holds across a reload from the
@@ -4373,7 +4385,9 @@ without scrolling.
   (its word, icon and colour): the error look when any counted problem is
   an error, else the warning look. A line that counts work waiting for
   someone's decision rather than a problem (notices to acknowledge, held
-  emails) is a plain notice, with no state word or icon. The lines sit
+  emails) is a plain notice, with no state word or icon (on a converted
+  page, the family's information notice:
+  [Home page](../admin-portal/spec.md#home-page)). The lines sit
   together in one compact row under the page heading, wrapping on a phone,
   and are left out when there is nothing to count. They are page-load
   state, not an in-place change, so they reserve no space.
@@ -4423,8 +4437,10 @@ without scrolling.
 
 **Why.** The Administrator, 2026-10-18, on Home: "This should be more of an
 overview dashboard (with links to more detailed information) rather than
-detailed information itself." **Shared code.** `components/link-cards.html`
-and `.link-cards` in `ui-v1.css`; `.home-alerts` for the count lines.
+detailed information itself." **Shared code.** `components/link-cards.html`,
+drawn by `.link-cards` in `ui-v1.css` on a classic page and in
+`stewardship-overview.css` on a converted one; `.home-alerts` (in
+`stewardship-overview.css`) for Home's count lines.
 **Precedent.** Admin Home
 ([#1673](https://github.com/epiphany40223/parishkit/issues/1673); see
 [Home page](../admin-portal/spec.md#home-page)).
@@ -6657,10 +6673,10 @@ copies is up to the people who downloaded them (the Administrator,
 JavaScript gate (where its flow needs script, a browser below the
 [browser floor](../../ui-conventions/spec.md#supported-browsers) gets a
 plain notice rather than a broken page), and keeps every link it has emailed
-working. It shares the theme and design tokens with the Admin portal but
-keeps its own spacing and stays light (no
-[dark colour scheme](#colour-scheme)), and the Admin-only conventions above
-(in-place controls, the JavaScript gate, Admin tables) do not apply to it. **Why.** Families use
+working. It follows the device's colour scheme with no switch
+([Stewardship UI spec](../ui/spec.md#colour-scheme-of-family-pages)), and
+the Admin-only conventions above (in-place controls, the JavaScript gate,
+Admin tables) do not apply to it. **Why.** Families use
 whatever device and browser they have, and an emailed link cannot be
 re-sent. **Shared code.** `family-v1.js`, `ui-v1.css`, `web/design_tokens.py`.
 **Precedent.** #466, #565, #864. The Family flow's own behavior is in the

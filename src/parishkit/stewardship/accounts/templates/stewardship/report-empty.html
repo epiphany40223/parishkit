@@ -1,9 +1,10 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n %}
 {% comment %}
   Shown by a report root (Participation or Ministry requests) when there is no
   current campaign report the reader may open; the view names the report.
+  A converted page (#2759): its heading on the base's heading line.
 {% endcomment %}{% block title %}{{ page_name }}{% endblock %}
+{% block heading %}{{ page_name }}{% endblock %}
 {% block content %}
-<h1>{{ page_name }}</h1>
 <p>{% translate "There is no current campaign report for you to view." %}</p>
 {% endblock %}

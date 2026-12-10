@@ -113,7 +113,9 @@ SAMPLES = {
         {
             "failure": "admin_command",
             "failure_kind": FailureKind.UNEXPECTED,
-            "command": "login wait",
+            # A generic verb with its page on its own key (#2892).
+            "command": "post",
+            "page": "delivery_control",
         },
     ),
     Event.RETRY_REFUSAL_UNRECORDED: (

@@ -29,8 +29,9 @@ through here (R-DUR-2). What it provides:
   then linked to a name that must not exist, refusing whatever is there,
   and the name's directory flushed (R-DUR-21, R-DUR-22).
 - **The install log**, opened for appending, root's 0600, no link
-  followed, never a file with another name; ``output.Output`` writes its
-  lines through it.
+  followed, never a file with another name, in a directory of root's
+  alone that ``/var/log`` holds, reached through descriptors
+  (``open_log``); ``output.Output`` writes its lines through it.
 - **Bounded copies and comparisons** (R-DUR-20): in chunks, checking the
   clock against a limit after every read (``TimedOut`` says what, the
   limit and the time taken). A flush of a local file has no time limit: none can
@@ -119,6 +120,10 @@ LEFTOVER = re.compile(
 ROOT = 0
 PRIVATE = 0o600
 
+# The mode bits of the install log and its directory that must be clear:
+# each is root's alone, so no group or other account may even look in it.
+LOG_SHARED = 0o077
+
 # The mode bits that let a group or others add, remove or rename an entry
 # of a directory. A directory the walk passes through must have neither;
 # a sticky bit does not make up for them, since it still lets an entry's
@@ -135,7 +140,7 @@ class Filesystem:
     """The filesystem primitives durable works over.
 
     Paths are ``PurePosixPath`` objects; descriptors are whatever
-    ``fs_create``, ``fs_append`` and ``fs_open_read`` return. Each raises
+    ``fs_create``, ``fs_append_at`` and ``fs_open_read`` return. Each raises
     ``OSError`` as the operating system would. No primitive follows a link
     at the last component of a path, but one at an earlier component is
     followed, so every primitive rests on a precondition: every ancestor
@@ -143,9 +148,8 @@ class Filesystem:
     directory the image's user can write (R-OTH-11) is reached by walking
     from a trusted directory one component at a time, with ``dir_fd`` and
     ``O_NOFOLLOW | O_DIRECTORY`` at each (task 6.2), never through these
-    primitives as they are. The same precondition keeps the install log's
-    link-count check from being raced: only root can remove the log's
-    other name between the open and the check.
+    primitives as they are. The install log is reached so too
+    (``Durable.open_log``), since ``/var/log`` is not root's alone.
     """
 
     def fs_create(self, path, mode, uid, gid):
@@ -154,17 +158,6 @@ class Filesystem:
         It is created exclusively (anything already at ``path``, a link
         included, raises ``FileExistsError``), and its owner and mode are
         set before any content is written.
-        """
-        raise NotImplementedError
-
-    def fs_append(self, path, mode, uid, gid):
-        """Open a regular file for appending, creating it if absent.
-
-        A link raises ``OSError`` (``ELOOP``), a directory ``EISDIR``,
-        another file that is not a regular one ``NOT_REGULAR`` (a FIFO
-        no one reads fails to open first: ``ENXIO``) and a file with more
-        than one name ``HARD_LINKED``. Its owner and mode are set
-        to those given; a file this call created is removed if that fails.
         """
         raise NotImplementedError
 
@@ -272,6 +265,30 @@ class Filesystem:
 
     def fs_fstat(self, fd):
         """Return what an open descriptor is, as an ``os.stat_result``."""
+        raise NotImplementedError
+
+    def fs_append_at(self, at, name, mode, uid, gid):
+        """Open the regular file ``name`` in the directory open at ``at``
+        for appending, creating it if absent, and return its descriptor.
+
+        A link raises ``OSError`` (``ELOOP``), a directory ``EISDIR``,
+        another file that is not a regular one ``NOT_REGULAR`` (a FIFO
+        no one reads fails to open first: ``ENXIO``) and a file with more
+        than one name ``HARD_LINKED``. A file this call created gets the
+        owner and mode given, and is removed if that fails; an existing
+        one is opened as it is, its owner and mode never changed (the
+        caller checks them through the descriptor).
+        """
+        raise NotImplementedError
+
+    def fs_mkdir_plain_at(self, at, name, mode):
+        """Make the directory ``name`` in the directory open at ``at`` as
+        ``mkdirat`` makes it, and nothing more: ``mode`` less the umask,
+        owned by the caller (the parent's group, and its setgid bit, in a
+        setgid parent). Nothing is opened, re-owned or re-moded, so a
+        directory someone swaps in at the name afterwards is never made
+        to pass a check. Anything at the name raises ``FileExistsError``.
+        """
         raise NotImplementedError
 
     def fs_mkdir_at(self, at, name, mode, uid, gid):
@@ -487,8 +504,114 @@ class Durable:
         self.flush(f"publishing {name}", [name.parent])
 
     def open_log(self, path):
-        """Open the install log for appending: root's 0600, no link followed."""
-        return Log(self.fs, self.fs.fs_append(path, PRIVATE, ROOT, ROOT))
+        """Open the install log ``path`` for appending: root's 0600, no link
+        followed, in a directory of root's alone; return its ``Log``.
+
+        The log's directory is in ``/var/log``, which stock Ubuntu makes
+        ``root:syslog`` 0775: the syslog group may rename or replace its
+        entries, so the path primitives' precondition does not hold
+        there, and the log is reached through descriptors instead. The
+        directory above ``/var/log`` (``/var``) is walked to from ``/``
+        (``open_trusted``); ``/var/log`` is opened in it, the log's
+        directory in that (made 0700 if absent, ``_log_directory``), each
+        with no link followed, and the log's directory must then be
+        root's alone: ``root:root`` and closed to its group and others
+        (``LOG_SHARED``), checked through its descriptor. The log is
+        opened in it, and an existing log must be root's alone too: it is
+        never re-owned or re-moded, only refused (``_roots_alone``).
+
+        Nothing on this path is ever re-owned or re-moded, so nothing the
+        syslog group puts in place is made to pass. What is left: it may
+        still rename another directory of ``/var/log`` into the log's
+        place, but the check passes only one of root's own, which no
+        other account can move into ``/var/log`` from elsewhere, so a log
+        line can land only in ``/var/log``, and only in an
+        ``install.log`` already root's alone. Inside the log's directory
+        only root can make, remove or link a name, so the log's
+        link-count check is not raced either.
+        """
+        logs = path.parent.parent
+        try:
+            above = self.open_trusted(logs.parent)
+        except Untrusted as refusal:
+            # An OSError, as every other way the log fails to open.
+            raise OSError(NOT_ITS_OWN, str(refusal)) from None
+        try:
+            at = self.fs.fs_open_dir(above, _component(logs.name))
+        finally:
+            self._close_quietly(above)
+        try:
+            directory = self._log_directory(at, path.parent)
+        finally:
+            self._close_quietly(at)
+        try:
+            fd = self.fs.fs_append_at(
+                directory, _component(path.name), PRIVATE, ROOT, ROOT
+            )
+        finally:
+            self._close_quietly(directory)
+        try:
+            self._roots_alone(fd, "The install log", path, PRIVATE)
+        except BaseException:
+            self._close_quietly(fd)
+            raise
+        return Log(self.fs, fd)
+
+    def _log_directory(self, at, directory):
+        """Open the log's directory in the one open at ``at`` (``/var/log``),
+        making it if absent; return its descriptor once it is proved
+        root's alone (``_roots_alone``).
+
+        An absent one is made 0700 (``fs_mkdir_plain_at``) and then
+        opened by its name like any other, never re-owned or re-moded:
+        root's ``mkdir`` in a ``/var/log`` that is not setgid makes it
+        ``root:root``, at most 0700 whatever the umask. So a directory
+        the syslog group swaps in between the make and the open is
+        refused by the check, never adopted, and so is one made in a
+        setgid ``/var/log`` (its group not root's). One another run made
+        first (``FileExistsError``) is opened the same way.
+        """
+        name = _component(directory.name)
+        try:
+            fd = self.fs.fs_open_dir(at, name)
+        except FileNotFoundError:
+            with contextlib.suppress(FileExistsError):
+                self.fs.fs_mkdir_plain_at(at, name, 0o700)
+            fd = self.fs.fs_open_dir(at, name)
+        try:
+            self._roots_alone(fd, "The install log's directory", directory, 0o700)
+        except BaseException:
+            self._close_quietly(fd)
+            raise
+        return fd
+
+    def _roots_alone(self, fd, what, path, mode):
+        """Check that what is open at ``fd``, ``what`` at ``path``, is
+        root's alone: ``root:root``, with no access for its group or
+        others (``LOG_SHARED``); otherwise raise ``OSError``
+        (``NOT_ITS_OWN``) naming it, what it is, what it must be, and the
+        commands that make it so (``mode`` the one to give it), for an
+        administrator who knows it is Sync's own. Nothing is changed."""
+        found = self.fs.fs_fstat(fd)
+        if (found.st_uid, found.st_gid) == (ROOT, ROOT) and not (
+            found.st_mode & LOG_SHARED
+        ):
+            return
+        raise OSError(
+            NOT_ITS_OWN,
+            f"{what} {path} must be root's alone (owner and group root:root, "
+            "no access for its group or others), but it is "
+            f"{found.st_uid}:{found.st_gid} with mode "
+            f"{found.st_mode & 0o7777:04o}, and it was left as it is. If it is "
+            f"Sync's own, make it so with: sudo chown root:root {path} && "
+            f"sudo chmod {mode:04o} {path}",
+        )
+
+    def _close_quietly(self, fd):
+        """Close a descriptor whose close can lose nothing (a directory's);
+        a failure is not raised, so it never hides the error in hand."""
+        with contextlib.suppress(OSError):
+            self.fs.fs_close(fd)
 
     def open_lock(self, path):
         """Open a lock file, root's 0600, no link followed (R-LCK-6)."""

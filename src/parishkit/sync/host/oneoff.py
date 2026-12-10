@@ -313,6 +313,22 @@ def exists(run, one_off):
     )
 
 
+def volume_exists(run, volume):
+    """Whether Podman has a volume named ``volume``: its 0 or 1 only
+    (R-REF-10); anything else raises ``OneOffError``. A lookup, which
+    changes nothing: the installer's, for Sync's data volume as a mark
+    of an installation (R-REF-2, B-5)."""
+    result = run(
+        _podman(f"looking for the volume {volume}", "volume", "exists", volume)
+    )
+    status = _status(result)
+    if status not in (EXISTS, ABSENT):
+        raise OneOffError(
+            f"Could not tell whether the volume {volume} exists ({_said(result)})."
+        )
+    return status == EXISTS
+
+
 def listing(run):
     """The names of every one-off there is, running or not (R-LCK-12), as
     Podman lists them by the prefix. A failed listing, or one that lists
@@ -341,13 +357,34 @@ def listing(run):
 
 def removal(one_off):
     """The call that removes the one-off ``one_off`` by its exact name,
-    running or not (R-PROC-10); holder mode accepts this shape and no
-    other removal (``command.flow_holds``)."""
+    running or not (R-PROC-10); each tool's holder mode accepts this
+    shape and no other removal (``is_removal``)."""
     if not NAME.fullmatch(one_off):
         raise ValueError(f"not a one-off's name: {one_off!r}")
     return _podman(
         f"removing the one-off container {one_off}", "rm", "--force", one_off
     )
+
+
+def is_removal(argv):
+    """Whether ``argv``, Podman's program and arguments, is exactly
+    ``removal``'s call for one one-off's name, as each tool's holder mode
+    accepts it (``command.flow_holds``, ``installer.flow_holds``)."""
+    podman = tuple(argv[1:])
+    if podman[:2] != ("rm", "--force") or len(podman) != 3:
+        return False
+    return is_name(podman[2]) and argv == removal(podman[2]).argv
+
+
+def named(argv):
+    """The one-off a ``podman run`` names, its ``--name``'s value, or None
+    for any other call, or a name that is not a one-off's (``is_name``):
+    what a holder mode's check builds the call it accepts for."""
+    podman = tuple(argv[1:])
+    if podman[:1] != ("run",) or "--name" not in podman[:-1]:
+        return None
+    found = podman[podman.index("--name") + 1]
+    return found if is_name(found) else None
 
 
 def remove(run, one_off):

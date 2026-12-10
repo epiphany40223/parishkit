@@ -252,15 +252,13 @@ def test_no_classic_sheet_or_script_knows_a_family_button_class():
         path
         for pattern in ("*.css", "*.js")
         for path in static.glob(pattern)
-        # The revamp's own: the Admin shell (#2615) and the Family form,
-        # whose script and sheet only the converted family.html loads (#2648).
-        if path.name
-        not in {
-            "classic-bridge.css",
-            "stewardship-admin.css",
-            "stewardship-family-form.css",
-            "family-v1.js",
-        }
+        # The revamp's sheets: the bridge, and every stewardship-*.css, which
+        # only the new bases and converted pages load (#2756;
+        # test_converted_pages.py holds classic pages to that), and the
+        # Family form's script, which only the converted family.html loads
+        # (#2648).
+        if path.name not in {"classic-bridge.css", "family-v1.js"}
+        and not path.name.startswith("stewardship-")
     ]
     assert len(files) > 20
     named = re.compile(r"\.btn\b|[\"'\s]btn(?:-[a-z]+)?[\"'\s]")

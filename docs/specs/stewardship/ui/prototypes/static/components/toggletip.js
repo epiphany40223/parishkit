@@ -6,8 +6,10 @@
  * note once, as it opens.
  *
  * As in the approved mockup, a press on the note leaves it open and so does
- * focus moving on. Which of these closes it is pending
- * (docs/specs/stewardship/ui/spec.md, Prototypes).
+ * focus moving on. The decided rule (UI-R-005, 2026-12-05) differs on the
+ * first: a press on the note closes it. The shared script follows that
+ * rule; this prototype does not (docs/specs/stewardship/ui/spec.md,
+ * Prototypes).
  */
 (function () {
   "use strict";

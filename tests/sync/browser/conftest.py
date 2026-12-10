@@ -80,8 +80,7 @@ def browser_processes():
         from playwright.sync_api import sync_playwright
     except ImportError:
         pytest.fail(
-            "Playwright is not installed: "
-            "pip install -r requirements/stewardship-browser.txt"
+            "Playwright is not installed: pip install -r requirements/browser.txt"
         )
 
     runner = sync_playwright().start()

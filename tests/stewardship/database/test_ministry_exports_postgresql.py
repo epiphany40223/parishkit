@@ -31,13 +31,13 @@ from parishkit.stewardship.reports.export_services import (
 from parishkit.stewardship.reports.export_tasks import export_handler, load_document
 from parishkit.stewardship.reports.information_rendering import render_information
 from parishkit.stewardship.reports.ministries import MinistryQuery
-from parishkit.stewardship.reports.ministry_exports import create_ministry_export
 
 from ..export_urls import export_action
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
 from .response_builders import activate_response_service
+from .retained_export_builders import create_ministry_export
 from .test_background_grants_postgresql import task_login
 from .test_export_views_postgresql import post, restricted_download_pool
 from .test_information_followup_postgresql import search
@@ -75,7 +75,8 @@ def leader(harness, google, *, roles=("ministry_leader",)):
 
 
 def create(harness, actor, **overrides):
-    """Capture under the real web database role, without migration-owner grants."""
+    """A retained one-Ministry list (``retained_export_builders``), captured
+    under the real web database role, without migration-owner grants."""
     values = dict(
         campaign_id=harness.campaign.pk,
         query=MinistryQuery(),
@@ -123,17 +124,6 @@ def test_capture_scope_and_revocation(response_service, google):
     store = harness.service.store
     admin = user("admin@example.org").pk
     leaving = create(harness, admin, ministry_id=4, action="leave")
-    # The campaign-wide summary export was removed (#1126), and the
-    # Follow-up packet (#2394): neither action nor a missing Ministry is
-    # accepted.
-    for removed in (
-        {"action": "summary", "ministry_id": None},
-        {"action": "summary"},
-        {"action": "packet"},
-        {"ministry_id": None},
-    ):
-        with pytest.raises(ValueError):
-            create(harness, admin, **removed)
     # A list keeps a Member DUID sort (#960), accepted by the capture.
     listed = create(harness, admin, query=MinistryQuery(sort="duid"))
     listed = MinistryExportSnapshot.objects.get(pk=listed.ministry_snapshot_id)

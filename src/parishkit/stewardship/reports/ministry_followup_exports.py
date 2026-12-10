@@ -35,7 +35,7 @@ from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
@@ -50,6 +50,8 @@ from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.schema_primitives import timezone_names
+from parishkit.stewardship.source.snapshot_names import snapshot_family_names
+from parishkit.stewardship.source.source_status import NAME_NOT_RECORDED
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.contracts import (
@@ -62,6 +64,7 @@ from parishkit.stewardship.web.exports import download_headers, page_download
 from parishkit.stewardship.web.presentation import phone as format_phone
 from parishkit.stewardship.web.refusals import Refusal
 from parishkit.stewardship.web.responses import campaign_response
+from parishkit.stewardship.workflows.models import MinistryRequest
 
 from .export_views import SAFE_FAILURES
 from .information_rendering import render_information
@@ -70,7 +73,6 @@ from .ministry_contacts import current_ministry, request_contacts
 from .ministry_documents import MinistryDocument, new_member_labels
 from .ministry_followup import EXPORT_PDF_LIMIT, STATES, FollowupQuery, followup_page
 from .ministry_followup_views import _error, _page_name, _principal
-from .ministry_roster_views import family_keys
 from .ministry_worklist import (
     WorklistQuery,
     chosen,
@@ -245,6 +247,45 @@ def _decision(row):
     if row["decision_label"]:
         return row["decision_label"]
     return UNDECIDED if row["placement"].stage is Stage.TO_REVIEW else ""
+
+
+def family_keys(rows):
+    """Give each follow-up row its Family DUID and Family name, in place.
+
+    One read for the requests' Family DUIDs and one for their names
+    (``_family_names``), for the rows given: the roster-entry columns of a
+    Staff or Administrator's file name each Family as the worklist does.
+    Returns ``rows``.
+    """
+    families = {
+        str(pk): family
+        for pk, family in MinistryRequest.objects.filter(
+            pk__in=[row["id"] for row in rows]
+        ).values_list("pk", "submission__family__family_duid")
+    }
+    names = _family_names({families.get(str(row["id"])) for row in rows} - {None})
+    for row in rows:
+        row["family_duid"] = families.get(str(row["id"]))
+        row["family_name"] = names.get(row["family_duid"], "")
+    return rows
+
+
+def _family_names(duids):
+    """Each Family's surname-and-heads name, from the current ParishSoft data.
+
+    The shared helper names a Family as every Admin table does (#932), and
+    one with no usable surname "Name not recorded in ParishSoft" (#1216).
+    With no promoted data, or a compacted snapshot, the names are blank and
+    the Family DUID still identifies the Family.
+    """
+    if not duids:
+        return {}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT snapshot_id FROM stewardship_source_current WHERE singleton"
+        )
+        found = cursor.fetchone()
+    return snapshot_family_names(found[0], duids, NAME_NOT_RECORDED) if found else {}
 
 
 def queue_document(

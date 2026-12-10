@@ -2759,7 +2759,9 @@ earlier unfinished runs in the campaign, and finished ones stay:
   row, drawn by `review-work-split.html` for both pages:
   - On the left, a **One at a time** pane about 13rem wide, in the accent's
     soft fill with its line colour as a 1px border. At its top, as normal
-    flow: the small uppercase label "One at a time" and the muted line
+    flow: the small sentence-case label "One at a time" (no capitals or
+    extra letter-spacing, like the family's other labels; the
+    Administrator, 2026-12-09) and the muted line
     "Every stream's waiting items, one Family or Member per page." (the
     wording the Administrator approved, 2026-10-25; it names no position, which would be wrong once
     the parts stack and means nothing to a screen reader). Below them, centred in the height left, the
@@ -2770,7 +2772,7 @@ earlier unfinished runs in the campaign, and finished ones stay:
   - In the middle, a thin vertical rule with a small muted "or" at its
     centre. It is decoration, hidden from screen readers, which read the
     pane and then the tables.
-  - On the right, a small uppercase **In bulk** label above the stream
+  - On the right, a small sentence-case **In bulk** label above the stream
     groups, unchanged except that they fit the narrower column: narrower
     stream names and cards, so My review work still fits a laptop window
     under the [overview pages](../ui-conventions/spec.md#overview-pages)

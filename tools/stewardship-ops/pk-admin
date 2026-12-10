@@ -44,9 +44,10 @@
 #       a page that shows personal data is read only this way. --watch
 #       re-reads a page that updates itself every SECONDS (2 to 300) until
 #       it settles or --timeout passes (default and most, 3 hours).
-#   pk-admin [--session NAME] AREA VERB [OPTIONS]
-#       Any other command, for example `whoami`, `sessions` or `commands`.
-#       The per-page commands are deprecated and removed by #2780; use the
+#   pk-admin [--session NAME] whoami
+#       Show the session and its Administrator's current roles. #2780
+#       retired every per-page command, `sessions` (read the
+#       `automation_access` page) and the `commands` catalog; use the
 #       generic interface above.
 #   pk-admin exports clean
 #       Delete every file the retired `export fetch` left (and any
@@ -112,12 +113,10 @@
 # script's background job: the wrapper could not then stop what it starts.
 #
 # Standard input is forwarded to the command after the preamble only when
-# the command line has a `-` input; a command that prompts gets exactly one
-# answer line typed at the terminal (at most 256 bytes). Otherwise input
-# ends after the preamble, so a run never waits on a terminal nobody is
-# typing into, a prompt without a terminal fails at once, and the wrapper
-# never waits for more typing once the command has finished. The commands
-# in PROMPTING below are the ones that read a terminal's answer.
+# the command line has a `-` input. Otherwise input ends after the
+# preamble, so a run never waits on a terminal nobody is typing into, and
+# the wrapper never waits for more typing once the command has finished.
+# No command prompts: a form that needs a confirmation takes `post --yes`.
 
 # Never trace: the session secret passes through this shell's variables.
 set +x
@@ -219,14 +218,25 @@ refused_pid() {
     return 0
 }
 
+# Record that stop_job is sending KILL to $1 (what it stops), which was
+# still running after TERM and the whole grace: the grace is the time waited,
+# give or take the checks between its steps, so it is not measured. On
+# standard error and in the log (PS-R-014); it never fails the cleanup or
+# changes an exit status.
+# shellcheck disable=SC2317,SC2329
+killed_after_grace() {
+    notice "$1 still running after TERM and the $((STOP_GRACE / 10)) s grace; sending KILL"
+    return 0
+}
+
 # BEGIN process tree (#2562). This block is kept identical in pk-admin and
 # pk-restore, and is_pid and refused_line in lib.sh too: each is a
 # self-contained host script, copied without lib.sh, so it cannot source it
 # (tests/stewardship/test_ops_pid_checks.py compares the copies). It calls
-# `refused_pid`, each script's own, and under dash it writes to `$work`,
-# each script's private temporary directory (see job_running). Called from
-# the traps, so shellcheck sees these as unused (SC2329) or, before 0.10,
-# unreachable (SC2317).
+# `refused_pid` and `killed_after_grace`, each script's own, and under dash
+# it writes to `$work`, each script's private temporary directory (see
+# job_running). Called from the traps, so shellcheck sees these as unused
+# (SC2329) or, before 0.10, unreachable (SC2317).
 NEWLINE='
 '
 # How long a job stopped with TERM may take to end before it gets KILL, in
@@ -339,9 +349,11 @@ stop_tree() {
     kill -s "$3" "$1" 2>/dev/null || :
     return 0
 }
-# Stop this shell's job $1 (its $!; $2 names it for a refusal) and every
-# process under it, then wait for it: TERM, up to STOP_GRACE for the job to
-# end, then KILL to what is left (PS-R-013, PS-R-015, proposed, #2670). A $1
+# Stop this shell's job $1 (its $!; $2 names it for a refusal or a record)
+# and every process under it, then wait for it: TERM, up to STOP_GRACE for
+# the job to end, then KILL to what is left (PS-R-013, PS-R-015, proposed,
+# #2670). Before that KILL, killed_after_grace records what was stopped and
+# the grace it outlived (PS-R-014). A $1
 # that is not a running job when called is left at once, with no walk, no
 # signal and no wait: a job that ended was reaped as it ended (or by the
 # check), and a $! that is no job, such as a process substitution's, is not
@@ -368,6 +380,11 @@ stop_job() {
         sleep 0.1
         set -- "$1" "$2" "$(($3 + 1))"
     done
+    if job_running "$1"; then
+        killed_after_grace "$2"
+    fi
+    # The record runs subshells, and under dash the job may end and be
+    # reaped while they run (see job_running), so it is checked again.
     if job_running "$1"; then
         stop_children "$1" KILL
     fi
@@ -1059,16 +1076,6 @@ if [ "$documents" = errors ]; then
     }
 fi
 
-# Commands that prompt for a confirmation, each its full name with the words
-# joined by `_` (for example "census_update-confirm", before #2780 retired
-# it), separated by spaces. They read their answer from a terminal after the
-# preamble. The wrapper matches a command's first two or three words, so a
-# read command sharing a prompting one's first word only never matches.
-# Every catalog command with `prompts` is listed, except one that accepts
-# only `--yes` (YES_ONLY in tests/stewardship/test_pk_admin.py, which checks
-# this list). None is left since #2780: the generic `post` takes `--yes`.
-PROMPTING=""
-
 # The retired per-page commands' key options (#2779): only the generic
 # interface's --secret takes a key now (read above).
 for argument in "$@"; do
@@ -1085,16 +1092,6 @@ if [ -n "$key_source" ]; then
     # shellcheck disable=SC3045
     ulimit -c 0 2>/dev/null || :
 fi
-# Whether the command prompts: its first two or three words, joined by `_`,
-# are in PROMPTING.
-prompts() {
-    for command in $PROMPTING; do
-        if [ "$command" = "$1${2:+_$2}" ] || [ "$command" = "$1${2:+_$2}${3:+_$3}" ]; then
-            return 0
-        fi
-    done
-    return 1
-}
 key_tag=""
 key_limit=""
 key_noun=""
@@ -1162,9 +1159,8 @@ if [ "$key_source" = file ]; then
     fi
 fi
 
-# Forward this standard input after the preamble only for a `-` input; a
-# prompting command run from a terminal gets one answer line (see the
-# header).
+# Forward this standard input after the preamble only for a `-` input (see
+# the header).
 forward=no
 for argument in "$@"; do
     if [ "$argument" = - ]; then
@@ -1175,10 +1171,6 @@ if [ "$generic" = yes ]; then
     # A generic command names its frames `-` too (--from -, --out -); only
     # a NAME=- input is forwarded.
     forward=$generic_forward
-fi
-prompt=no
-if [ -t 0 ] && prompts "$@"; then
-    prompt=yes
 fi
 
 # A watch (`--watch SECONDS` or `--watch=SECONDS`, the number optionally
@@ -1216,12 +1208,12 @@ fi
 
 # The command's input is written by a separate writer through a FIFO, so
 # the wrapper can stop it once the command exits: a writer still waiting at
-# the terminal for an answer the command no longer needs must not keep the
-# wrapper waiting until someone presses Enter. Standard input is passed to
-# the writer explicitly (descriptor 4), since an asynchronous list would
-# otherwise read /dev/null; when standard input is closed it is /dev/null
-# (a failed `exec` redirection would end the shell, so it is tried in a
-# subshell first).
+# the terminal for input the command no longer needs (a FIELD=- or
+# --secret FIELD=- value) must not keep the wrapper waiting until someone
+# presses Enter. Standard input is passed to the writer explicitly
+# (descriptor 4), since an asynchronous list would otherwise read /dev/null;
+# when standard input is closed it is /dev/null (a failed `exec`
+# redirection would end the shell, so it is tried in a subshell first).
 if [ -n "$out_target" ]; then
     # The --out file's temporary name beside its final one (a hard link
     # cannot cross file systems): created owner-only and exclusively by
@@ -1294,7 +1286,7 @@ fi
         # summary in English.
         printf '\n'
         if [ -n "$tty_state" ] && [ -e "$work/key-read" ]; then
-            # Echo back on for the prompt's answer.
+            # Echo back on once the key is read.
             stty "$tty_state" <&4 2>/dev/null || :
             printf '\n' >&5
         fi
@@ -1308,14 +1300,6 @@ fi
     done <"$work/uploads"
     if [ "$forward" = yes ]; then
         cat <&4
-    elif [ "$prompt" = yes ] && [ ! -e "$work/key-long" ]; then
-        # One answer line, at most 256 bytes, sent after the preamble while
-        # the command waits at its prompt; nothing else is read (nor after
-        # a key over the limit, which the command refuses: the rest of the
-        # paste is no answer).
-        if IFS= read -r answer <&4 && [ "${#answer}" -le 256 ]; then
-            printf '%s\n' "$answer"
-        fi
     fi
     # Standard error is quiet (descriptor 5 is the real one): a shell
     # reports a stopped pipeline ("Terminated"), and head a terminal it can

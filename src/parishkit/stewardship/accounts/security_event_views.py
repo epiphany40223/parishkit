@@ -21,14 +21,12 @@ from .policy import Capability
 from .security_events import acknowledge
 
 
-def acknowledge_now(service, actor, event_id, *, record=None):
+def acknowledge_now(service, actor, event_id):
     """Record ``actor``'s acknowledgement of one event, in one transaction.
 
-    The page's work, request-free so that ``pk-admin events acknowledge``
-    shares it: the configuration must be coherent and no restore under
-    review (``ConfigError`` otherwise). ``record``, when given, is called
-    inside the transaction only when a new acknowledgement was recorded, so
-    a caller's own audit row commits with it. Returns whether one was.
+    The configuration must be coherent and no restore under review
+    (``ConfigError`` otherwise). Returns whether a new acknowledgement was
+    recorded.
     """
     with transaction.atomic():
         configuration = coherent_configuration(service.store)
@@ -37,8 +35,6 @@ def acknowledge_now(service, actor, event_id, *, record=None):
         recorded = acknowledge(
             event_id, actor, parish_id=configuration.active_configuration.parish.pk
         )
-        if recorded and record is not None:
-            record()
     return recorded
 
 

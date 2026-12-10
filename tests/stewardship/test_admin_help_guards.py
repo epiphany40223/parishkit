@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from .test_converted_pages import CONVERTED
+
 TEMPLATES = (
     Path(__file__).parents[2]
     / "src/parishkit/stewardship/accounts/templates/stewardship"
@@ -208,6 +210,33 @@ def test_long_help_allowances_are_still_needed():
 
 
 VALUE = re.compile(r"{{.*?}}", re.S)
+# A converted Admin page (#2615, #2756) extends admin-page.html, which draws
+# the page's h1 from its heading block and opens its content block right
+# under the page header (test_the_converted_base_opens_content_under_the_heading).
+# Its own template therefore holds no </h1>: what follows the heading is its
+# content block. Classic pages draw their own h1 and keep </h1> as the mark.
+CONVERTED_BASE = "{% extends 'stewardship/admin-page.html' %}"
+CONTENT = "{% block content %}"
+ATTRIBUTES_HOOK = re.compile(r"{% block \w+_attrs %}{% endblock %}")
+
+
+def page_heading_end(source):
+    """The text in a page's own template that ends its heading, or None.
+
+    ``</h1>`` on a classic page; the content block's opening on a converted
+    one, whose heading admin-page.html draws just above it. None for a
+    template that draws no heading (a fragment or a base). A converted page
+    must spell its extends tag exactly as CONVERTED_BASE:
+    test_admin_javascript_gate.py fails any other spelling, so no converted
+    page can fall through to None and skip these scans.
+    """
+    # The base decides: a converted page's own markup may hold an <h1>
+    # elsewhere (a dialog's), which must not make it scan as a classic one.
+    if source.startswith(CONVERTED_BASE) and CONTENT in source:
+        return CONTENT
+    if "</h1>" in source:
+        return "</h1>"
+    return None
 
 
 def intro_words(source):
@@ -220,6 +249,9 @@ def intro_words(source):
     or ``?``) count, so labels such as "Status:" do not; inside a counted
     message, the values it shows (``{{ ... }}``) are not words of help.
 
+    On a converted page the heading is admin-page.html's, so the
+    introduction starts where its content block does (``page_heading_end``).
+
     Limits, by design of a text scan: the introduction ends at the first
     form, table, list, section, panel, other ``<div>`` or ``{% include %}``, so help
     placed after that, or inside an included template, is not checked here
@@ -227,10 +259,11 @@ def intro_words(source):
     hint counts like any paragraph; and text outside ``<p>`` elements, or not
     marked for translation, is not seen.
     """
-    if "</h1>" not in source:
+    heading_end = page_heading_end(source)
+    if heading_end is None:
         return 0
     after = NOTICE_BLOCK.sub(
-        "", DETAILS.sub("", ABOUT.sub("", source.split("</h1>", 1)[1]))
+        "", DETAILS.sub("", ABOUT.sub("", source.split(heading_end, 1)[1]))
     )
     end = HEADER_END.search(after)
     intro = LINK.sub("", NOTICE.sub("", after[: end.start()] if end else after))
@@ -288,6 +321,16 @@ def visible_intro_words(name):
 # guarantee is structural: the tag comes right after </h1>, optionally inside
 # one {% if %} that holds only the panel, so nothing can be drawn between them.
 ABOUT_AFTER_HEADING = re.compile(r"</h1>\s*(?:{% if [^%]*%}\s*)?{% aboutpage ", re.S)
+# On a converted page (#2756) the panel is the first thing its content block
+# draws, so it stands directly under admin-page.html's page header
+# (stewardship-parts.css draws it on its own line there). Only a tag that
+# draws nothing, one that names a value ({% tag ... as name %}), may come
+# before it; the same single {% if %} holding only the panel is allowed.
+ABOUT_OPENS_CONTENT = re.compile(
+    r"{% block content %}\s*(?:{% \w+ [^%]* as \w+ %}\s*)?"
+    r"(?:{% if [^%]*%}\s*)?{% aboutpage ",
+    re.S,
+)
 ABOUT_PAGES = sorted(name for name in ADMIN_TEMPLATES if "{% aboutpage " in read(name))
 
 
@@ -301,10 +344,65 @@ def test_about_panel_directly_follows_the_page_heading(name):
     """One panel per page, placed right after the h1 so it sits beside it."""
     source = read(name)
     assert source.count("{% aboutpage ") == 1, f"{name}: one About panel per page"
+    if page_heading_end(source) == CONTENT:
+        assert ABOUT_OPENS_CONTENT.search(source), (
+            f"{name}: on a converted page, make {{% aboutpage %}} the first "
+            "thing {% block content %} draws, so it stands under the page "
+            "header; included templates may not hold the panel"
+        )
+        return
     assert ABOUT_AFTER_HEADING.search(source), (
         f"{name}: put {{% aboutpage %}} directly after the page's </h1>, so "
         "its control sits beside the heading; included templates may not "
         "hold the panel"
+    )
+
+
+def test_the_converted_base_opens_content_under_the_heading():
+    """admin-page.html draws nothing between its page header and the content
+    block but the form errors, so a converted page's first content (its About
+    panel, its introduction) is what follows the heading."""
+    base = read("admin-page.html")
+    between = base.split("</h1>", 1)[1].split(CONTENT, 1)[0]
+    # A hook for an element's own attributes ({% block data_line_attrs %},
+    # which a page may add for its data line) draws no content, so it is
+    # not pinned here.
+    between = ATTRIBUTES_HOOK.sub("", between)
+    assert " ".join(between.split()) == (
+        '<div class="help-slot">{% block help_control %}{% endblock %}</div> '
+        '<p class="data-line">'
+        "{% block data_line %}{% endblock %}</p> </div> "
+        "{% include 'stewardship/components/errors.html' %}"
+    )
+
+
+def test_converted_pages_are_scanned_from_their_content_block():
+    """Each converted page is held to the converted rule, and the scan sees
+    an introduction a converted page draws (a page the scan missed would
+    pass both guards without being read). The pages come from
+    test_converted_pages.py's list, so the check holds on any branch,
+    whichever Admin group it converts."""
+    converted = [
+        name for name in ADMIN_TEMPLATES if page_heading_end(read(name)) == CONTENT
+    ]
+    # Every Admin page test_converted_pages.py lists, whichever group
+    # converted it; the Family and public pages (#2633) stand on
+    # family-base.html and have their own help rules.
+    admin = {name for name in CONVERTED if read(name).startswith(CONVERTED_BASE)}
+    assert set(CONVERTED) - admin <= FAMILY_PAGES | {"family-assist-refused.html"}
+    assert admin <= set(converted)
+    assert all(read(name).startswith(CONVERTED_BASE) for name in converted)
+    assert ABOUT_OPENS_CONTENT.search(
+        "{% block content %}{% steps_for review as steps %} {% aboutpage 'x' %}"
+    )
+    assert not ABOUT_OPENS_CONTENT.search(
+        "{% block content %}<p>Hi.</p>{% aboutpage 'x' %}"
+    )
+    assert (
+        intro_words(
+            CONVERTED_BASE + CONTENT + '<p>{% translate "Read this first." %}</p>'
+        )
+        == 3
     )
 
 

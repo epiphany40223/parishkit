@@ -7,6 +7,7 @@ Python object with state, answering as the real program does, its
 answers the calls the tools make, as Podman 4.9 does:
 
 - ``container exists NAME``: 0 if it exists, 1 if not;
+- ``volume exists NAME``: 0 if the volume exists, 1 if not;
 - ``ps --all --filter name=REGEX --format {{.Names}}``: each name the
   pattern finds (a search, as Podman's), one a line;
 - ``rm --force NAME``: 0 once removed, running or not; 1, "no such
@@ -79,10 +80,11 @@ class Outcome:
 
 @dataclass
 class FakePodman:
-    """Podman's containers and images, and the calls made of it."""
+    """Podman's containers, images and volumes, and the calls made of it."""
 
     containers: dict = field(default_factory=dict)
     images: set = field(default_factory=set)
+    volumes: set = field(default_factory=set)
     outcomes: list = field(default_factory=list)
     scripted: dict = field(default_factory=dict)
     calls: list = field(default_factory=list)
@@ -98,6 +100,9 @@ class FakePodman:
             return ended(self.scripted[command].pop(0), call)
         if arguments[:2] == ("container", "exists") and len(arguments) == 3:
             found = arguments[2] in self.containers
+            return ended(Outcome(0 if found else ABSENT), call)
+        if arguments[:2] == ("volume", "exists") and len(arguments) == 3:
+            found = arguments[2] in self.volumes
             return ended(Outcome(0 if found else ABSENT), call)
         if command == "ps":
             return self._ps(arguments, call)

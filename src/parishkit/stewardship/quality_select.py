@@ -48,6 +48,23 @@ selection would run against the whole group (``shadow_report``), and applies
 neither, so the shards still run every test. When a database test fails,
 ``misses`` names any failure outside the shadow selection: a would-be miss
 to explain before pull requests apply a selection.
+
+A shadow run also makes a second, "own-diff" decision (``CI_DATABASE_SHADOW_OWN``,
+#2844 step 2) from the same map but only the pull request's own changes:
+the test merge commit against its base-branch parent (``own_base``), the
+same diff that decided the PostgreSQL group runs at all. The map-commit diff
+above also counts everything merged to main since the map, so one
+always-run or unmapped merge there forces the whole group on every later
+pull request until a newer map exists. The own-diff decision ignores those
+changes: they were tested by main's own full runs, but an interaction
+between them and the pull request's change (a test that reaches a changed
+file only through code main changed since the map) is invisible to it.
+That gap is why it stays shadow-measured, with its own would-be misses,
+and why full runs, which never select, still catch any such miss. Two more
+gaps: a pull request stacked on another branch has that branch's head,
+which no main or nightly run tested, as its base parent (so a base other
+than ``main`` makes the own decision ``all``), and a main commit whose push
+run has not finished, or failed, was not tested either.
 """
 
 import argparse
@@ -62,7 +79,13 @@ from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 from . import quality_process
-from .quality_paths import ALWAYS_RUN, _imported_names, _module_files, needs
+from .quality_paths import (
+    ALWAYS_RUN,
+    _imported_names,
+    _module_files,
+    merge_parent,
+    needs,
+)
 from .quality_sharding import carriers, estimated_seconds, job_count
 
 MAP_ARTIFACT = "stewardship-test-map"
@@ -154,6 +177,10 @@ RUN_CONFIGURATION = (
 SHADOW_LINE = "CI_DATABASE_SHADOW"
 SHADOW_REPORT = "database-shadow.json"
 SHADOW_SELECTION = "database-shadow-selection.json"
+# The own-diff decision's line and selection (#2844 step 2); its report
+# is the "own" entry of SHADOW_REPORT.
+SHADOW_OWN_LINE = "CI_DATABASE_SHADOW_OWN"
+SHADOW_OWN_SELECTION = "database-shadow-own-selection.json"
 # Inputs that decide database grants and roles: a change here also runs the
 # sql_rules tests. (Schema and migrations already run everything.)
 SQL_RULE_INPUTS = ("src/*grants*.py", "src/*provisioning*.py")
@@ -776,7 +803,7 @@ def import_time_functions(tree):
     return reached
 
 
-def global_change(old, new):
+def global_change(old, new, since="the map"):
     """Why a Python change cannot be credited to the tests coverage recorded.
 
     Coverage records code that runs once per process only under the first
@@ -785,10 +812,11 @@ def global_change(old, new):
     method, or to a function module or class code calls (directly or through
     the file's other functions, decorator factories included) returns a
     reason, which runs the whole group. Only a
-    change confined to ordinary function bodies returns None.
+    change confined to ordinary function bodies returns None. ``since``
+    names where ``old`` came from, for the added-or-deleted reason.
     """
     if old is None or new is None:
-        return "was added or deleted since the map"
+        return f"was added or deleted since {since}"
     try:
         before, after = ast.parse(old), ast.parse(new)
     except (SyntaxError, ValueError):
@@ -898,29 +926,68 @@ def find_map(root, directory, count, tool=run_tool):
     return None
 
 
+def own_base(root, tool):
+    """The commit a pull request's own diff starts from, or None.
+
+    A ``pull_request`` run checks out GitHub's test merge commit, whose
+    first parent is the base branch head it was merged onto. Diffing that
+    parent against the merge commit lists exactly the paths the pull
+    request's own diff (its merge base to its head) lists, except a path
+    main already changed the same way, which merging does not change; and
+    unlike the merge base, the parent is inside validate's two-commit
+    checkout. It is also the diff ``quality_paths.changed_paths`` uses to
+    decide whether the PostgreSQL group runs at all. Anything but a
+    two-parent HEAD (a dispatch's branch head, a shallow or failed git)
+    returns None, so the own-diff decision runs the whole group.
+    """
+    return merge_parent(root, lambda where, *args: tool(where, "git", *args))
+
+
 def decide_both(root, directory, count, tool=None):
     """Return ``(strict, refined, found)`` for the checked-out branch head.
 
     ``strict`` and ``refined`` are ``(selection, reason)`` pairs from
     ``select`` without and with its refined rules; ``found`` describes the
     map (``run``, ``commit``, ``age_hours``), or is None when no map was
-    usable. All tool calls share ``BUDGET_SECONDS`` (see ``bounded``), and
-    the two selections share every git call (``changed_globally`` is
-    memoized), so the refined pass costs little more than parsing the
-    import graph.
+    usable. See ``decide_shadow``, which also makes the own-diff decision.
+    """
+    return decide_shadow(root, directory, count, tool)[:3]
+
+
+def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
+    """Return ``(strict, refined, found, own_decision)`` for the checkout.
+
+    The first three are ``decide_both``'s. ``own_decision`` is None unless
+    ``own`` asks for the own-diff decision (#2844 step 2), and then a dict:
+    ``strict`` and ``refined`` pairs from the same map but only the pull
+    request's own diff (``own_base``), the ``base`` commit (None when there
+    was none) and the ``seconds`` it took. It is made after the map-commit
+    decisions, so it can never change them or take their budget first, and
+    an exception in it becomes an ``own diff error`` decision instead.
+    ``base_ref`` is the pull request's base branch (``GITHUB_BASE_REF``):
+    any but ``main`` makes the own decision ``base is not main``.
+
+    All tool calls share ``BUDGET_SECONDS`` (see ``bounded``), and every
+    selection shares the import graph and the test sources; the map-commit
+    selections also share each ``git show``, so the refined pass costs
+    little more than parsing the import graph, and the own-diff pass a
+    diff and a ``git show`` per mapped file it changed.
     """
     tool = tool or bounded(run_tool)
+
+    def doubted(doubt):
+        """Every decision runs the whole group for the same reason."""
+        mine = {"strict": doubt, "refined": doubt, "base": None, "seconds": 0.0}
+        return doubt, doubt, None, mine if own else None
+
     found = find_map(root, directory, count, tool)
     if found is None:
-        doubt = (None, "no usable test map from a recent full run")
-        return doubt, doubt, None
+        return doubted((None, "no usable test map from a recent full run"))
     test_map, commit, identifier = found
     paths = tool(root, "git", "diff", "--name-only", "--no-renames", commit, "HEAD")
     if paths is None:
-        doubt = (None, f"cannot diff against the map's commit {commit}")
-        return doubt, doubt, None
+        return doubted((None, f"cannot diff against the map's commit {commit}"))
     graph = []  # Parsed once, and only when a test module changed.
-    verdicts = {}
     sources = {}  # Read once, and only when a data file changed.
 
     def imported_by():
@@ -960,32 +1027,95 @@ def decide_both(root, directory, count, tool=None):
             if any(needle in text for needle in wanted)
         }
 
-    def changed_globally(path):
-        """Compare the map's version of a mapped file with the checkout's."""
-        if path not in verdicts:
-            old = tool(root, "git", "show", f"{commit}:{path}")
-            try:
-                new = (root / path).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                new = None
-            verdicts[path] = global_change(None if old is None else "\n".join(old), new)
-        return verdicts[path]
+    def changed_since(base, since):
+        """A memoized ``global_change`` of base's version against the checkout's.
 
-    paths = [path for path in paths if path]
-    prefix = f"map from run {identifier} ({commit[:12]}): "
-    strict = select(paths, test_map, importers, changed_globally)
-    refined = select(
-        paths, test_map, importers, changed_globally, reach=reach, mentions=mentions
-    )
+        The map-commit decisions compare with the map's commit; the own-diff
+        one with the pull request's base parent, so main's own changes to
+        the file since the map are not judged as the pull request's.
+        """
+        verdicts = {}
+
+        def changed(path):
+            """Compare base's version of a mapped file with the checkout's."""
+            if path not in verdicts:
+                old = tool(root, "git", "show", f"{base}:{path}")
+                try:
+                    new = (root / path).read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    new = None
+                verdicts[path] = global_change(
+                    None if old is None else "\n".join(old), new, since
+                )
+            return verdicts[path]
+
+        return changed
+
+    def both(paths, changed, prefix):
+        """The strict and refined decisions for one diff, with ``prefix``."""
+        paths = [path for path in paths if path]
+        strict = select(paths, test_map, importers, changed)
+        refined = select(
+            paths, test_map, importers, changed, reach=reach, mentions=mentions
+        )
+        return (strict[0], prefix + strict[1]), (refined[0], prefix + refined[1])
+
+    source = f"map from run {identifier} ({commit[:12]})"
+    strict, refined = both(paths, changed_since(commit, "the map"), f"{source}: ")
     stamp = tool(root, "git", "log", "-1", "--format=%ct", commit)
     try:
         age = round((time.time() - int(stamp[0])) / 3600, 1)
     except (TypeError, IndexError, ValueError):
         age = None
+    found = {"run": identifier, "commit": commit, "age_hours": age}
+    if not own:
+        return strict, refined, found, None
+
+    def own_pass():
+        """Return ``(base, (strict, refined))`` for the own diff alone."""
+        if base_ref and base_ref != "main":
+            # A pull request stacked on another branch: its base parent is
+            # that branch's head, whose unmerged changes no main or nightly
+            # run tested, so the own diff's safety argument does not hold.
+            doubt = (None, "base is not main")
+            return None, (doubt, doubt)
+        base = own_base(root, tool)
+        mine = None
+        if base is not None:
+            mine = tool(
+                root, "git", "diff", "--name-only", "--no-renames", base, "HEAD"
+            )
+        if mine is None:
+            why = (
+                f"cannot diff the pull request's own changes from {base}"
+                if base
+                else "HEAD is not a pull request test merge commit, "
+                "so it has no own diff"
+            )
+            doubt = (None, f"{source}: {why}")
+            return base, (doubt, doubt)
+        changed = changed_since(base, "the pull request's base")
+        return base, both(mine, changed, f"{source}, own diff from {base[:12]}: ")
+
+    began = time.monotonic()
+    try:
+        base, pair = own_pass()
+    except Exception as error:
+        # Shadow only: a bug here must never cost the map-commit decision
+        # its outputs, report and artifact, which main() writes afterwards.
+        # Only the exception's type is kept; its text could carry paths.
+        doubt = (None, f"own diff error: {type(error).__name__}")
+        base, pair = None, (doubt, doubt)
     return (
-        (strict[0], prefix + strict[1]),
-        (refined[0], prefix + refined[1]),
-        {"run": identifier, "commit": commit, "age_hours": age},
+        strict,
+        refined,
+        found,
+        {
+            "strict": pair[0],
+            "refined": pair[1],
+            "base": base,
+            "seconds": time.monotonic() - began,
+        },
     )
 
 
@@ -1017,8 +1147,8 @@ def _size(nodes):
     }
 
 
-def shadow_report(strict, refined, count, elapsed, found):
-    """Describe what the refined selection would run against the whole group.
+def _decision(strict, refined, count):
+    """Describe one refined decision, its strict twin and a subset's size.
 
     Sizes are the map's known tests by count, file and estimated seconds
     (``quality_sharding.estimated_seconds``). ``would_jobs`` scales the
@@ -1026,61 +1156,95 @@ def shadow_report(strict, refined, count, elapsed, found):
     below the carrier jobs that run the non-database baseline: an estimate
     of what #2844's later job scaling could run, not a plan.
     """
-    selection = refined[0]
-    report = {
-        "schema": MAP_SCHEMA,
+    selection, jobs = refined[0], job_count(count)
+    described = {
         "decision": "all" if selection is None else "subset",
         "reason": refined[1],
         "strict": {
             "decision": "all" if strict[0] is None else "subset",
             "reason": strict[1],
         },
-        "elapsed_seconds": round(elapsed, 1),
-        "map": found,
-        "jobs": job_count(count),
     }
     if selection is not None:
         nodes = known_selected(selection)
         whole, part = _size(selection["known"]), _size(nodes)
         share = part["seconds"] / whole["seconds"] if whole["seconds"] else 1
-        report |= {
+        described |= {
             "whole": whole,
             "selected": part,
-            "would_jobs": min(
-                report["jobs"],
-                max(carriers(count), math.ceil(report["jobs"] * share)),
-            ),
+            "would_jobs": min(jobs, max(carriers(count), math.ceil(jobs * share))),
             "selected_files": sorted({node.split("::", 1)[0] for node in nodes}),
+        }
+    return described
+
+
+def shadow_report(strict, refined, count, elapsed, found, own=None):
+    """Describe what the refined selections would run against the whole group.
+
+    The top level is the map-commit decision (``_decision``), with the
+    selector's time for it, the map and the shard matrix's job count.
+    ``own`` is ``decide_shadow``'s own-diff decision, described the same
+    way under ``"own"`` with its base commit and the extra seconds it took;
+    ``"own"`` is None when it was not made.
+    """
+    report = {
+        "schema": MAP_SCHEMA,
+        **_decision(strict, refined, count),
+        "elapsed_seconds": round(elapsed, 1),
+        "map": found,
+        "jobs": job_count(count),
+        "own": None,
+    }
+    if own is not None:
+        report["own"] = {
+            **_decision(own["strict"], own["refined"], count),
+            "base": own["base"],
+            "elapsed_seconds": round(own["seconds"], 1),
         }
     return report
 
 
-def shadow_message(report):
-    """One ``CI_DATABASE_SHADOW`` line for the log, pr-ready and the summary."""
-    strict = report["strict"]["decision"]
-    timing = f"selector {report['elapsed_seconds']:.0f} s"
-    if report["map"] and report["map"]["age_hours"] is not None:
-        timing += f", map commit {report['map']['age_hours']:.0f} h old"
-    if report["decision"] == "all":
-        return f"{SHADOW_LINE} all: {report['reason']}; {timing}"
-    whole, part = report["whole"], report["selected"]
+def _message(token, described, jobs, tail):
+    """One decision's log line: ``TOKEN all: reason`` or a subset's size."""
+    if described["decision"] == "all":
+        return f"{token} all: {described['reason']}; {tail}"
+    whole, part = described["whole"], described["selected"]
     return (
-        f"{SHADOW_LINE} subset: {part['tests']:,} of {whole['tests']:,} known "
+        f"{token} subset: {part['tests']:,} of {whole['tests']:,} known "
         f"tests in {part['files']:,} of {whole['files']:,} files, about "
         f"{part['seconds']:,} of {whole['seconds']:,} estimated seconds, about "
-        f"{report['would_jobs']} of {report['jobs']} jobs; strict rules: "
-        f"{strict}; {timing}"
+        f"{described['would_jobs']} of {jobs} jobs; strict rules: "
+        f"{described['strict']['decision']}; {tail}"
     )
 
 
-def write_shadow(directory, report, selection):
-    """Write the shadow report, and its selection when there is one."""
+def shadow_message(report):
+    """One ``CI_DATABASE_SHADOW`` line for the log, pr-ready and the summary."""
+    timing = f"selector {report['elapsed_seconds']:.0f} s"
+    if report["map"] and report["map"]["age_hours"] is not None:
+        timing += f", map commit {report['map']['age_hours']:.0f} h old"
+    return _message(SHADOW_LINE, report, report["jobs"], timing)
+
+
+def own_message(report):
+    """The ``CI_DATABASE_SHADOW_OWN`` line, or None without an own decision."""
+    own = report.get("own")
+    if own is None:
+        return None
+    tail = f"own diff added {own['elapsed_seconds']:.0f} s"
+    return _message(SHADOW_OWN_LINE, own, report["jobs"], tail)
+
+
+def write_shadow(directory, report, selection, own_selection=None):
+    """Write the shadow report, and each selection that narrowed."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / SHADOW_REPORT).write_text(json.dumps(report), encoding="utf-8")
-    if selection is not None:
-        (directory / SHADOW_SELECTION).write_text(
-            json.dumps(selection), encoding="utf-8"
-        )
+    for name, chosen_tests in (
+        (SHADOW_SELECTION, selection),
+        (SHADOW_OWN_SELECTION, own_selection),
+    ):
+        if chosen_tests is not None:
+            (directory / name).write_text(json.dumps(chosen_tests), encoding="utf-8")
 
 
 def failed_tests(directory):
@@ -1109,20 +1273,30 @@ def misses(failed, selection):
     return [node for node in failed if not chosen(node, False, selection)]
 
 
-def report_misses(directory, path):
-    """Return the log and summary lines comparing failures with a selection."""
+def report_misses(directory, path, token=SHADOW_LINE, label="shadow"):
+    """Return the log and summary lines comparing failures with a selection.
+
+    ``token`` and ``label`` name the selection: the map-commit shadow one
+    by default, or the own-diff one (``SHADOW_OWN_LINE``). The last line
+    is the count, for the job summary. ``write_shadow`` writes a selection
+    only when its decision was ``subset``, so a selection missing beside
+    the artifact's report means that decision was ``all``.
+    """
     failed = failed_tests(directory)
     if not failed:
-        return [f"{SHADOW_LINE} misses: no failed database test was recorded"]
+        return [f"{token} misses: no failed database test was recorded"]
+    path = Path(path)
+    if not path.exists() and (path.parent / SHADOW_REPORT).is_file():
+        return [f"{token} misses: decision was all"]
     try:
         selection = load_selection(path)
     except (OSError, ValueError, KeyError, TypeError) as error:
-        return [f"{SHADOW_LINE} misses: no shadow selection to compare ({error})"]
+        return [f"{token} misses: no {label} selection to compare ({error})"]
     missed = misses(failed, selection)
-    lines = [f"{SHADOW_LINE}_MISS {node}" for node in missed]
+    lines = [f"{token}_MISS {node}" for node in missed]
     lines.append(
-        f"{SHADOW_LINE} misses: {len(missed):,} of {len(failed):,} failed "
-        "database tests fall outside the shadow selection"
+        f"{token} misses: {len(missed):,} of {len(failed):,} failed "
+        f"database tests fall outside the {label} selection"
         + (" (would-be misses: explain each before enabling)" if missed else "")
     )
     return lines
@@ -1140,8 +1314,10 @@ def main(argv=None):
 
     Selecting writes the selection file and ``database_selection=subset|all``,
     unless ``--shadow`` asks only to report. ``--report`` writes the shadow
-    report directory and ``database_shadow=subset|all``. ``--misses``
-    compares a shard's failed tests with ``--shadow-selection`` instead.
+    report directory and ``database_shadow=subset|all``, and under
+    ``--shadow`` also the own-diff decision's ``database_shadow_own``.
+    ``--misses`` compares a shard's failed tests with ``--shadow-selection``
+    (and ``--own-selection``, when given) instead.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--count", type=int)
@@ -1160,15 +1336,22 @@ def main(argv=None):
     )
     parser.add_argument("--misses", type=Path, help="a shard's partitions")
     parser.add_argument("--shadow-selection", type=Path)
+    parser.add_argument("--own-selection", type=Path, help="the own-diff selection")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args(argv)
     if args.misses is not None:
         if args.shadow_selection is None:
             parser.error("--misses needs --shadow-selection")
-        lines = report_misses(args.misses, args.shadow_selection)
-        print("\n".join(lines))
-        _append(args.summary, lines[-1:])
+        blocks = [report_misses(args.misses, args.shadow_selection)]
+        if args.own_selection is not None:
+            blocks.append(
+                report_misses(
+                    args.misses, args.own_selection, SHADOW_OWN_LINE, "own-diff"
+                )
+            )
+        print("\n".join(line for block in blocks for line in block))
+        _append(args.summary, [block[-1] for block in blocks])
         return 0
     if None in (args.count, args.map_directory) or (
         args.selection is None and not args.shadow
@@ -1176,15 +1359,30 @@ def main(argv=None):
         parser.error("selecting needs --count, --map-directory and --selection")
     start = time.monotonic()
     budget = SHADOW_BUDGET_SECONDS if args.shadow else BUDGET_SECONDS
-    strict, refined, found = decide_both(
-        Path.cwd(), args.map_directory, args.count, tool=bounded(run_tool, budget)
+    # Only a shadow run makes the own-diff decision, so an affected
+    # dispatch's applied selection and its timing stay as they were.
+    strict, refined, found, own = decide_shadow(
+        Path.cwd(),
+        args.map_directory,
+        args.count,
+        tool=bounded(run_tool, budget),
+        own=args.shadow,
+        base_ref=os.environ.get("GITHUB_BASE_REF"),
     )
-    if args.shadow and refined[0] is None and time.monotonic() - start >= budget:
+    total = time.monotonic() - start
+    # The map-commit decisions' own time: the own-diff decision comes last.
+    elapsed = total - (own["seconds"] if own else 0)
+    if args.shadow and refined[0] is None and elapsed >= budget:
         # Say plainly that the shadow gave up, not that the change needs
         # every test; the real run is unaffected either way.
         refined = (
             None,
             f"shadow skipped: its {budget} s budget was spent; {refined[1]}",
+        )
+    if own and own["refined"][0] is None and total >= budget:
+        own["refined"] = (
+            None,
+            f"shadow skipped: its {budget} s budget was spent; {own['refined'][1]}",
         )
     outputs, messages = [], []
     if not args.shadow:
@@ -1197,12 +1395,14 @@ def main(argv=None):
             f"{reason}"
         )
     if args.report is not None:
-        report = shadow_report(
-            strict, refined, args.count, time.monotonic() - start, found
-        )
-        write_shadow(args.report, report, refined[0])
+        report = shadow_report(strict, refined, args.count, elapsed, found, own)
+        own_selection = own["refined"][0] if own else None
+        write_shadow(args.report, report, refined[0], own_selection)
         outputs.append(f"database_shadow={report['decision']}")
         messages.append(shadow_message(report))
+        if own is not None:
+            outputs.append(f"database_shadow_own={report['own']['decision']}")
+            messages.append(own_message(report))
         if args.shadow:
             messages.append(
                 "Database tests: shadow only (#2844); every database test still runs."

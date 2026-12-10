@@ -51,11 +51,6 @@ class SendStopped(UserFacingStale):
     one Family at a time.
     """
 
-    # The command line's code, closed reason and words (admin_cli).
-    command_code = "stale_version"
-    command_reason = "send_stopped"
-    command_message = SEND_STOPPED_TEXT
-
     def __init__(self):
         """The one refusal, with its closed reason."""
         super().__init__(SEND_STOPPED_TEXT, reason="send_stopped")
@@ -72,9 +67,6 @@ class InvitationAfterReminder(SendStopped):
     the reason ``invitation_after_reminder``). A subclass, so every place
     that answers a stopped send's refusal answers this one too.
     """
-
-    command_reason = "invitation_after_reminder"
-    command_message = INVITATION_AFTER_REMINDER_TEXT
 
     def __init__(self):
         """The one refusal, with its closed reason."""

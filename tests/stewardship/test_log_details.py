@@ -100,6 +100,23 @@ def test_a_failed_admin_command_names_the_command():
     assert "Details: command: export create; category: unexpected failure." in text
 
 
+def test_a_failed_generic_command_names_its_verb_and_page():
+    """#2892: the verb and the page read as the operator typed them."""
+    context = {
+        "failure": "admin_command",
+        "failure_kind": "unexpected_failure",
+        "command": "post",
+        "page": "delivery_control",
+    }
+    text = explain("failure", context)
+    assert (
+        "Details: command: post delivery_control; category: unexpected failure." in text
+    )
+    # A verb whose page was not a registered one has no page.
+    text = explain("failure", {**context, "command": "get", "page": None})
+    assert "Details: command: get; category: unexpected failure." in text
+
+
 def test_every_failure_word_has_a_sentence():
     for failure in FAILURES:
         assert explain("failure", {"failure": failure})
@@ -275,6 +292,10 @@ def test_a_refused_command_unclassified_and_capped_entry_reads_plainly():
         )
         == "pk-admin export create: Kind refused (invalid choice)."
     )
+    # A generic verb names its page as typed (#2892).
+    assert explain(
+        "refusal", {"command": "post", "page": "delivery_control", "reason": "denied"}
+    ).startswith("pk-admin post delivery_control: Refused (")
     text = explain(
         "refusal",
         {

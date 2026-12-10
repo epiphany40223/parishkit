@@ -3,11 +3,11 @@
 The pages are ``menu_components.py``: an Administrator's real menu on Pages
 and emails (near the top of the menu) and on System logs (near its end). On a
 wide, short window the sidebar scrolls on its own. Following a menu link
-keeps the clicked entry at the same height on screen on the next page, after
-the remembered groups are set; with nothing saved the current page's entry
+keeps the clicked entry at the same height on screen on the next page; with
+nothing saved the current page's entry
 is brought into view; only a plain activation of a menu link saves anything;
 and the page works with browser storage blocked (admin-portal spec, "Menu
-groups").
+groups"). The scroll area is the shared shell's sidebar (#2662).
 """
 
 import json
@@ -56,7 +56,7 @@ def _wide(page, origin, path=PATH):
     """Open ``path`` on a wide, short window, where the menu scrolls on its own."""
     page.set_viewport_size({"width": 1280, "height": 600})
     page.goto(origin + path)
-    sidebar = page.locator("nav.admin-sidebar")
+    sidebar = page.locator("#sidebar")
     # The menu is taller than the window, so it is its own scroll area.
     assert sidebar.evaluate("nav => nav.scrollHeight > nav.clientHeight")
     return sidebar
@@ -87,7 +87,7 @@ def _assert_kept(page, top, name=TARGET):
     """Entry ``name`` is current and sits where it was on screen when clicked."""
     from playwright.sync_api import expect
 
-    sidebar = page.locator("nav.admin-sidebar")
+    sidebar = page.locator("#sidebar")
     expect(sidebar.locator('a[aria-current="page"]')).to_have_text(name)
     assert abs(sidebar.evaluate(TOP, name) - top) <= 1
     assert _shown(sidebar, name)
@@ -104,7 +104,7 @@ def test_following_a_menu_link_keeps_the_entry_in_place(page, component_origin, 
     sidebar = _wide(page, component_origin)
     top = _follow(page, sidebar, how)
     # The new page's menu is scrolled, not left at its top.
-    assert page.locator("nav.admin-sidebar").evaluate("nav => nav.scrollTop") > 0
+    assert page.locator("#sidebar").evaluate("nav => nav.scrollTop") > 0
     _assert_kept(page, top)
     # Nothing went to the browser's lasting storage.
     assert page.evaluate("localStorage.length") == 0
@@ -112,40 +112,35 @@ def test_following_a_menu_link_keeps_the_entry_in_place(page, component_origin, 
 
 
 def test_the_entry_stays_in_place_when_the_page_was_scrolled(page, component_origin):
-    """The page scrolled down (header off screen) still keeps the entry in place.
-
-    The sticky sidebar then starts at the window's top, while on the new page
-    it starts below the header, so restoring the menu's scrollTop alone would
-    move the entry by the header's height. The walk goes from System logs up
-    to Pages and emails: an entry near the menu's end cannot rise that far,
-    since the new page's menu then reaches past the window's bottom edge.
-    """
+    """The page scrolled down still keeps the entry in place: the sticky
+    sidebar stays at the window's top while the page scrolls under it, and
+    the new page, opened at its top, scrolls its menu to match."""
     sidebar = _wide(page, component_origin)
-    href = sidebar.get_by_role("link", name=TARGET).get_attribute("href")
-    sidebar = _wide(page, component_origin, href)
-    # Make the page tall enough to scroll, then scroll it past the header.
+    # Make the page tall enough to scroll, then scroll it.
     page.evaluate("document.querySelector('main').style.minHeight = '3000px'")
     page.evaluate("window.scrollTo(0, 400)")
     assert page.evaluate("window.scrollY") == 400
     assert sidebar.evaluate("nav => nav.getBoundingClientRect().top") == 0
-    top = _follow(page, sidebar, name="Pages and emails")
-    _assert_kept(page, top, "Pages and emails")
-    # Here only a scrolled menu puts the entry that high on screen.
-    assert page.locator("nav.admin-sidebar").evaluate("nav => nav.scrollTop") > 0
+    top = _follow(page, sidebar)
+    # The new page's menu is scrolled and the entry sits where it was,
+    # halfway down: a fresh load would bring it in at the menu's bottom.
+    assert page.locator("#sidebar").evaluate("nav => nav.scrollTop") > 0
+    _assert_kept(page, top)
 
 
 def test_the_entry_stays_in_place_after_collapsed_groups_are_set(
     page, component_origin
 ):
-    """Groups that collapse on the new page are applied before the restore.
+    """Groups that collapse on the new page are set before the restore
+    (nav-groups.js runs right after the menu, before the scroll script).
 
-    Campaign setup, above the entry, is stored collapsed but forced open on
+    Campaign setup, above the entry, is stored collapsed but starts open on
     Pages and emails, which it holds; on System logs it collapses.
     """
     sidebar = _wide(page, component_origin)
     page.evaluate(
-        "for (const key of ['campaign', 'mail'])"
-        " localStorage.setItem(`pk-admin-menu-group:${key}`, 'closed')"
+        "localStorage.setItem('pk-nav-collapsed:stewardship',"
+        " JSON.stringify({campaign: true, mail: true}))"
     )
     page.reload()
     visible(sidebar.get_by_role("link", name="Pages and emails"))
@@ -224,21 +219,21 @@ def test_only_a_plain_menu_link_activation_saves(page, component_origin):
 
 
 def test_a_narrow_screen_menu_link_opens_the_page_at_its_top(page, component_origin):
-    """On a phone the menu is a disclosure and the page is never scrolled."""
+    """On a phone the menu is the drawer, closed on the new page, and the
+    page is never scrolled."""
     from playwright.sync_api import expect
 
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(component_origin + PATH)
+    toggle = page.get_by_role("button", name="Menu")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.click()
     sidebar = page.get_by_role("navigation", name="Administration")
-    menu = sidebar.locator("details[data-admin-menu]")
-    expect(menu).not_to_have_attribute("open", "")
-    sidebar.locator("details[data-admin-menu] > summary").click()
     target = sidebar.get_by_role("link", name=TARGET)
     with page.expect_navigation():
         target.click()
-    expect(sidebar.locator("details[data-admin-menu]")).not_to_have_attribute(
-        "open", ""
-    )
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    assert page.locator("#sidebar").is_hidden()
     visible(page.locator("main h1"))
     assert page.evaluate("window.scrollY") == 0
 
@@ -259,7 +254,7 @@ def test_the_menu_works_with_storage_blocked(browser_engine, component_origin):
         failures = []
         page.on("pageerror", lambda error: failures.append(str(error)))
         page.goto(component_origin + PATH)
-        sidebar = page.locator("nav.admin-sidebar")
+        sidebar = page.locator("#sidebar")
         # The test really blocks storage.
         assert page.evaluate(
             "(() => { try { sessionStorage; return false; } catch { return true; } })()"
@@ -268,9 +263,6 @@ def test_the_menu_works_with_storage_blocked(browser_engine, component_origin):
         visible(page.locator("main h1"))
         # Nothing could be saved, so the new page shows its own entry.
         assert _shown(sidebar, TARGET)
-        # Groups still collapse.
-        sidebar.locator('details[data-menu-group="mail"] > summary').click()
-        hidden(sidebar.get_by_role("link", name="Sent mail"))
         assert not failures
     finally:
         context.close()

@@ -189,7 +189,7 @@ class UserForm(AdminForm):
                 "autocomplete": "off",
                 "list": "user-names",
                 "required": True,
-                "aria-describedby": "id_name_help id_name_error",
+                "aria-describedby": "id_name_format id_name_help id_name_error",
                 "data-user-name": True,
                 "data-missing-hint": MESSAGES["name_required"],
             }

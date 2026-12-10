@@ -665,7 +665,8 @@ def test_serious_entries_and_recoveries_say_what_happened(page, component_origin
     assert texts[2].startswith("977 outbox delivery tasks started late")
     assert "the longest waited 17 min (the limit is 90 s)" in texts[2]
     banner = page.locator(".critical-events")
-    assert "(all have ended)" in banner.locator("strong").inner_text()
+    # The compact notice's title (#2663).
+    assert "(all have ended)" in banner.locator(".notice-title").inner_text()
     ended = banner.locator(".critical-ended time")
     assert ended.get_attribute("datetime").endswith("+00:00")
     # The page script shows the end time in the browser's zone.
