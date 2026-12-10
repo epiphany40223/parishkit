@@ -262,33 +262,6 @@ def allows(principal, capability, *, ministry_id=None, family_id=None):
     )
 
 
-def report_columns(principal, requested, *, ministry_id=None):
-    """Ministry-only exports cannot leak financial fields or Family manual codes."""
-    if not isinstance(principal, Principal):
-        return ()
-    if "administrator" in principal.roles or "staff" in principal.roles:
-        return tuple(requested)
-    if not allows(principal, Capability.MINISTRY_REPORT, ministry_id=ministry_id):
-        return ()
-    permitted = {
-        "member_name",
-        "member_duid",
-        "gender",
-        "age",
-        "phones",
-        "emails",
-        "addresses",
-        "ministry",
-        "chairs",
-        "year",
-        "interest",
-        "outcome",
-        "email_date",
-        "phone_date",
-    }
-    return tuple(column for column in requested if column in permitted)
-
-
 def current_principal(store, user_id):
     """Reload verified YAML-backed policy and ParishSoft leadership every request."""
     from .configuration_installation import coherent_configuration

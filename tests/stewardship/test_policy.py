@@ -11,7 +11,6 @@ from parishkit.stewardship.accounts.policy import (
     Capability,
     Principal,
     allows,
-    report_columns,
     resolve_pledges,
     resolve_roles,
     role_level,
@@ -193,19 +192,11 @@ def test_family_scope_is_separate_from_admin_roles(capability):
     assert not allows(principal, capability, family_id=uuid4())
 
 
-def test_report_column_privacy():
-    """Leader exports cannot widen scope through requested column names."""
-    columns = ("member_name", "phones", "manual_code", "pledge", "private_unknown")
+def test_capability_names_and_missing_principals_grant_nothing():
+    """A raw capability name, or no principal at all, is never access."""
     minister = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({123}))
-    assert report_columns(minister, columns, ministry_id=123) == (
-        "member_name",
-        "phones",
-    )
-    assert report_columns(minister, columns, ministry_id=456) == ()
-    assert report_columns(Principal(uuid4(), frozenset({"staff"})), columns) == columns
     assert not allows(minister, "ministry_report", ministry_id=123)
     assert not allows(None, Capability.CONFIGURE)
-    assert report_columns(None, columns) == ()
 
 
 @pytest.mark.parametrize(
@@ -403,7 +394,6 @@ def test_ministry_scope_rejects_noncanonical_identifiers(ministry, capability):
     """Python bool/float equality is not proof of a canonical Ministry DUID."""
     leader = Principal(uuid4(), frozenset({"ministry_leader"}), frozenset({1, 123}))
     assert not allows(leader, capability, ministry_id=ministry)
-    assert report_columns(leader, ("member_name",), ministry_id=ministry) == ()
 
 
 def test_principal_scope_cannot_exceed_persisted_duid_range():
