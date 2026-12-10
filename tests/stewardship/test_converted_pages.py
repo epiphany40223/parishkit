@@ -121,6 +121,11 @@ CONVERTED_GROUPS = {
         "report-emails.html",
         "report-email-copy.html",
         "report-email-copy-item.html",
+        # Its second slice: New and Edit report email, and the saved daily
+        # and weekly report pages from before the report emails (#2771).
+        "report-email-entry.html",
+        "daily-digest.html",
+        "weekly-digest.html",
     ),
     # A5c: the Campaign setup pages; part 1, Campaign settings and Create
     # the campaign (#2776).

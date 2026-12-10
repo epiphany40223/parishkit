@@ -76,7 +76,9 @@
     text.textContent = label;
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "button-secondary";
+    // The {% button %} tag's secondary classes, as the server draws a chip's
+    // Remove: the page is converted (#2771), so the family's "btn" too.
+    remove.className = "button-secondary btn";
     remove.setAttribute("data-chip-remove", "");
     remove.setAttribute("aria-label", fill(form.dataset.removeLabel, {name: label}));
     remove.textContent = form.dataset.removeText || "Remove";

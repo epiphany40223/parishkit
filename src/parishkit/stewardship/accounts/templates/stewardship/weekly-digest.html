@@ -1,12 +1,16 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
+{% comment %}A saved weekly report page, and one request's page under it, from before the report emails (report-emails spec, "Saved copies": their addresses stay, for links in emails already sent; reports/weekly_views.py).
+A converted page (#2771, A5m part 3 of #2420): the family look on admin-page.html, which draws the heading and the parish and campaign on its data line; its layout is stewardship-mail.css, where the page draws the saved copy's column (.report-copy). Its notices are family notices and each request a family panel; the shared partials (the funnel panel, the Family-name link, the email sample) keep their markup.{% endcomment %}
 {% block title %}{% if detail %}{% translate "Weekly report item" %}{% else %}{% translate "Weekly report" %}{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
+{% block heading %}{% if detail %}{% translate "Weekly report item" %}{% else %}{% translate "Weekly report" %}{% endif %}{% endblock %}
+{% block data_line %}{{ snapshot.configuration.parish.name }} — {{ snapshot.timezone_configuration.name }}{% endblock %}
 {% block content %}
-<h1>{% if detail %}{% translate "Weekly report item" %}{% else %}{% translate "Weekly report" %}{% endif %}</h1>
-{% if manual %}<p class="notice notice-info">{% translate "Manually requested report. This is a separate report and does not replace the regularly scheduled Weekly report." %}</p>{% endif %}
-<p>{{ snapshot.configuration.parish.name }} — {{ snapshot.timezone_configuration.name }}</p>
-<p class="notice notice-info">{% translate "Saved report: Family names and request text are as they were when this report was made. Each request's current status is checked when you open the page. This page does not send email or change follow-up records." %}</p>
-{% if snapshot.preparation.mode == 'testing' %}<p class="notice">{% translate "This report was generated in Testing mode." %}</p>{% endif %}
-<dl>
+<div class="mail-page report-copy">
+{% if manual %}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{% translate "Manually requested report. This is a separate report and does not replace the regularly scheduled Weekly report." %}</p></div>{% endif %}
+<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{% translate "Saved report: Family names and request text are as they were when this report was made. Each request's current status is checked when you open the page. This page does not send email or change follow-up records." %}</p></div>
+{% if snapshot.preparation.mode == 'testing' %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "This report was generated in Testing mode." %}</p></div>{% endif %}
+<dl class="copy-pairs">
 <dt>{% translate "Captured at" %}</dt><dd><time datetime="{{ snapshot.observed_at|date:'c' }}" data-local-instant>{{ snapshot.observed_at|date:'c' }}</time></dd>
 <dt>{% translate "Campaign time zone" %}</dt><dd>{{ snapshot.timezone_configuration.timezone }}</dd>
 <dt>{% if manual %}{% translate "Current actionable requests at capture" %}{% else %}{% translate "New actionable requests at capture" %}{% endif %}</dt><dd>{{ information_count|number }}</dd>
@@ -14,25 +18,26 @@
 </dl>
 {% if not total %}<p>{% translate "No new requests needing follow-up, and no corrections, arrived in the period this report covers. Whether the report email was delivered is shown under Sent mail." %}</p>{% endif %}
 {# The requests and their page links are one region; Previous and Next page refresh it in place (ui-v1.js, a[data-in-place], #519), and the "Page 2 of 5" line (.table-count) is announced. #}
-<div id="weekly-report-page" data-in-place-region>
+<div id="weekly-report-page" class="weekly-requests" data-in-place-region>
 {% for row in rows %}
 <section class="panel">
-{# The shared Family-name link (#1570): the saved name opens the Family's Timeline. #}<h2>{% family_link row.family_id row.value.family_name %} — {% translate "Family DUID" %} {{ row.value.family_duid|duid }}</h2>
+{# The shared Family-name link (#1570): the saved name opens the Family's Timeline. #}<div class="panel-header"><h2>{% family_link row.family_id row.value.family_name %} — {% translate "Family DUID" %} {{ row.value.family_duid|duid }}</h2></div><div class="panel-body">
 <p>{% translate "Submitted" %}: <time datetime="{{ row.value.submitted_at|date:'c' }}" data-local-instant>{{ row.value.submitted_at|date:'c' }}</time></p>
-<dl><dt>{% translate "Status at capture" %}</dt><dd>{{ row.captured }}</dd>
+<dl class="copy-pairs"><dt>{% translate "Status at capture" %}</dt><dd>{{ row.captured }}</dd>
 <dt>{% translate "Current status" %}</dt><dd>{{ row.current }}</dd></dl>
-{% if not row.actionable %}<p class="notice">{% translate "This request is no longer actionable. Any text retained below is historical, not the Family's current request." %}</p>{% endif %}
+{% if not row.actionable %}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{% translate "This request is no longer actionable. Any text retained below is historical, not the Family's current request." %}</p></div>{% endif %}
 {% if row.text %}
 {% if detail %}<h3>{% translate "Full text at capture" %}</h3><div class="content-sample">{{ row.text }}</div>
 {% else %}<p>{{ row.text }}</p><p><a href="{{ row.url }}">{% translate "Open full captured request and current status" %}</a></p>{% endif %}
 {% else %}<p>{% translate "This correction intentionally omits the former request text." %}</p>{% endif %}
-</section>
+</div></section>
 {% endfor %}
-{% if total and not detail %}<nav aria-label="{% translate 'Report pages' %}">
+{% if total and not detail %}<nav class="weekly-pages" aria-label="{% translate 'Report pages' %}">
 <p class="table-count">{% translate "Page" %} {{ page|number }} {% translate "of" %} {{ pages|number }}</p>
 {% if previous_page %}<a href="?page={{ previous_page }}#weekly-report-page" data-in-place="page-previous" data-in-place-fallback="page-next" data-in-place-message="{% translate 'Report page shown.' %}">{% translate "Previous page" %}</a>{% endif %}
 {% if next_page %}<a href="?page={{ next_page }}#weekly-report-page" data-in-place="page-next" data-in-place-fallback="page-previous" data-in-place-message="{% translate 'Report page shown.' %}">{% translate "Next page" %}</a>{% endif %}
 </nav>{% endif %}
 </div>
 {% if not detail %}{% include 'stewardship/components/digest-funnel.html' %}{% endif %}
+</div>
 {% endblock %}
