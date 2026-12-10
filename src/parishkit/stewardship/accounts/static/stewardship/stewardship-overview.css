@@ -1,15 +1,15 @@
 /*
  * Stewardship's overview components on a converted Admin page (#2757, step
- * A4 of #2420): Home's regions, the stat tiles, the link cards, the Review
- * work split and the few classic parts they hold (the status lead, the
- * toggletip and sized text), redrawn from family tokens. The shared
+ * A4 of #2420): Home's regions, the link cards, the Review work split
+ * and the few classic parts they hold (the status lead, the toggletip and
+ * sized text), redrawn from family tokens. The shared
  * partials' rules (stewardship-parts.css, which admin-page.html links
  * first) are not repeated here.
  *
  * Only a converted page links it, from its own head block, after the
  * sheets admin-page.html links; no classic page loads it, so it may name
- * the classes the shared component templates draw (stat-tiles.html,
- * link-cards.html, review-work-split.html, toggletip.html), which keep
+ * the classes the shared component templates draw (link-cards.html,
+ * review-work-split.html, toggletip.html), which keep
  * their classic look on classic pages. stewardship-admin.css cannot hold
  * these: the bridge imports it on every classic page, and it names no
  * classic class.
@@ -77,18 +77,6 @@
 .status-error { color: var(--danger); }
 .status-warning { color: var(--warning); }
 .status-word { font-weight: 600; }
-
-/* ---- Stat tiles (components/stat-tiles.html) ---------------------------- */
-
-/* stewardship-parts.css draws the tiles, their values and the phone
-   layout; this sheet adds the share bar. */
-/* The share bar sits at the tile's foot. Its empty track has a control
-   edge (3:1), so a short bar still reads as part of a whole. */
-.stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
-.stat-bar progress { display: block; width: 100%; height: .625rem; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); overflow: hidden; appearance: none; }
-.stat-bar progress::-webkit-progress-bar { background: var(--surface-sunken); }
-.stat-bar progress::-webkit-progress-value { background: var(--accent); }
-.stat-bar progress::-moz-progress-bar { background: var(--accent); }
 
 /* ---- Link cards (components/link-cards.html) ---------------------------- */
 

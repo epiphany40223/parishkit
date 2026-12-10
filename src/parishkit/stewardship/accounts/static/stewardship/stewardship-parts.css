@@ -4,8 +4,8 @@
  * Classic and converted pages include the same partials (the Family hub's
  * section components, the row dialogs, link cards, the binary choice, the
  * toggletip, the export row, the About panel, the filter templates, the
- * table's navigator, sort headings and selection bar, stat tiles, the
- * inactivity dialog, the tabs), so their markup keeps its classic classes
+ * table's navigator, sort headings and selection bar, stat tiles, charts,
+ * the inactivity dialog, the tabs), so their markup keeps its classic classes
  * and plain elements. On a classic page ui-v1.css draws them. A converted
  * page loads no ui-v1.css, so this sheet draws them from family tokens
  * instead, matching the family's components: plain controls as .input and
@@ -299,10 +299,11 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 
 /* ---- Stat tiles (components/stat-tiles.html) ------------------------------ */
 
-/* A row of cards, each its label, a one-line value and its explanation.
-   Every value's line is 2rem tall whatever its size, so a value that changes
-   in place moves nothing (UI-R-011). On a phone they stack, and a value
-   shrinks with the room left for it so it never widens the page. */
+/* A row of cards, each its label, a one-line value, its explanation and
+   its share bar. Every value's line is 2rem tall whatever its size, so a
+   value that changes in place moves nothing (UI-R-011). On a phone they
+   stack, and a value shrinks with the room left for it so it never widens
+   the page. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
 .stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
 .stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
@@ -313,6 +314,13 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 /* An unknown value's "i" sits in the value's line without growing it: its
    own line is the button's height, not the value's 2rem (#2771). */
 .stat-value .toggletip { vertical-align: top; margin-top: .25rem; line-height: 1; }
+/* The share bar sits at the tile's foot. Its empty track has a control
+   edge (3:1), so a short bar still reads as part of a whole. */
+.stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
+.stat-bar progress { display: block; width: 100%; height: .625rem; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); overflow: hidden; appearance: none; }
+.stat-bar progress::-webkit-progress-bar { background: var(--surface-sunken); }
+.stat-bar progress::-webkit-progress-value { background: var(--accent); }
+.stat-bar progress::-moz-progress-bar { background: var(--accent); }
 @media (max-width: 40rem) {
   .stat-tiles { grid-template-columns: minmax(0, 1fr); }
   .stat-value { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 7, var(--text-2xl)); }
@@ -381,16 +389,33 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .live-running > .spinner { align-self: center; }
 .live-running .help { flex-basis: 100%; margin: 0; }
 
-/* ---- Disclosures: About this page and Show unchanged --------------------- */
+/* ---- Disclosures: About this page, Show unchanged, a chart's Exact values */
 
 details.about-page { margin: 0 0 var(--s4); }
-details.about-page > summary, details.hub-unchanged > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.about-page, details.hub-unchanged) > summary::-webkit-details-marker { display: none; }
-:is(details.about-page, details.hub-unchanged) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.about-page, details.hub-unchanged)[open] > summary::before { transform: rotate(45deg); }
+details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+:is(details.about-page, details.hub-unchanged, details.chart-table) > summary::-webkit-details-marker { display: none; }
+:is(details.about-page, details.hub-unchanged, details.chart-table) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.about-page, details.hub-unchanged, details.chart-table)[open] > summary::before { transform: rotate(45deg); }
 .about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
 .about-page-body > :last-child { margin-bottom: 0; }
 details.hub-unchanged { margin: var(--s3) 0; }
+
+/* ---- Charts (components/chart.html; chart-v1.css draws the figure) ------ */
+
+/* The Reports pages and Mail's report copies draw charts. chart-v1.css
+   colours a chart's summary, its notes and the tooltip with the classic
+   tokens, which a converted page does not declare, and it loads after
+   this sheet (chart-scripts.html, in the page's head block), so these
+   rules name the page column (.page) or body to outrank it. A chart that
+   cannot be drawn shows its summary, which the family hides with
+   !important while the chart draws its values. Exact values opens as the
+   disclosures above do. */
+.page .chart-summary { color: var(--text-muted); font-size: var(--text-sm); }
+.page .chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
+details.chart-table { margin-top: var(--s3); }
+.page .chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); color: var(--text-muted); font-size: var(--text-sm); }
+body #vg-tooltip-element { border-color: var(--border); background-color: var(--surface); color: var(--text); font-family: var(--font); }
+body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 
 /* ---- Tabs (components/tabs.html; ui-conventions "Tabs") ------------------ */
 

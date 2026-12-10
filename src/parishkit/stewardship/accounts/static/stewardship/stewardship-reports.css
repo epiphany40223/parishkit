@@ -9,7 +9,7 @@
  * chart-v1.css; no classic page loads it, so it may name the classes of
  * the shared component templates (stat-tiles.html, chart.html,
  * segmented-choice.html, export-actions.html, toggletip.html, spinner.html,
- * the About panel, and the Filters panel with its fields,
+ * and the Filters panel with its fields,
  * filter-actions.html and chips),
  * which keep their markup and their classic look on classic pages.
  * stewardship-admin.css cannot hold these: the bridge imports it on every
@@ -28,12 +28,6 @@
  */
 
 /* ==== Shared partials ===================================================== */
-
-/* ---- About this page ({% aboutpage %}), until help topics replace it ---- */
-
-details.about-page > summary::-webkit-details-marker { display: none; }
-details.about-page > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-details.about-page[open] > summary::before { transform: rotate(45deg); }
 
 /* ---- The "i" toggletip (toggletip.html; the shared toggletip.js) ------- */
 
@@ -69,26 +63,19 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
   .stat-value-longest { font-size: clamp(12px, (100vw - 6rem - 24px) / 10.5, 1rem); }
 }
 /* Balanced lines (#1537): a row of four or five tiles never leaves one
-   alone on a line, so four go 4 or 2 + 2 across and five go 5 or 3 + 2.
-   As in ui-v1.css, whose comment explains the arithmetic: each track's
-   minimum is 12.5rem while the whole row fits on one line, and otherwise
-   a half or a third of the row ("(W - 100%) * 100000" is huge until the
-   row is W wide); five whose third is under 12.5rem stack. W is the row's
-   width with every tile at 12.5rem and the gaps (.75rem each). */
+   alone on a line, so four go 4 or 2 + 2 across (stewardship-parts.css)
+   and five go 5 or 3 + 2. As in ui-v1.css, whose comment explains the
+   arithmetic: each track's minimum is 12.5rem while the whole row fits on
+   one line, and otherwise a third of the row ("(W - 100%) * 100000" is
+   huge until the row is W wide); five whose third is under 12.5rem stack.
+   W is the row's width with every tile at 12.5rem and the gaps (.75rem
+   each). */
 @media (min-width: 40.0625rem) {
-  .stat-tiles:has(> [data-stat]:nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(clamp(12.5rem, (52.25rem - 100%) * 100000, (100% - .75rem) / 2), 1fr)); }
   .stat-tiles:has(> [data-stat]:nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(clamp(12.5rem, (65.5rem - 100%) * 100000, (100% - 1.5rem) / 3), min(100%, (39rem - 100%) * 100000)), 1fr)); }
 }
 /* An unknown value's "—" keeps its toggletip inside the value's line,
    so a value that becomes unknown in place moves nothing. */
 .stat-value .toggletip { vertical-align: top; margin-top: .3rem; line-height: 1; }
-/* The share bar sits at the tile's foot. Its empty track has a control
-   edge (3:1), so a short bar still reads as part of a whole. */
-.stat-bar { display: block; margin-top: auto; padding-top: var(--s2); }
-.stat-bar progress { display: block; width: 100%; height: .625rem; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-sunken); overflow: hidden; appearance: none; }
-.stat-bar progress::-webkit-progress-bar { background: var(--surface-sunken); }
-.stat-bar progress::-webkit-progress-value { background: var(--accent); }
-.stat-bar progress::-moz-progress-bar { background: var(--accent); }
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 
@@ -112,24 +99,15 @@ details.about-page[open] > summary::before { transform: rotate(45deg); }
 
 /* ---- Charts (chart.html; chart-v1.css draws the figure) ------------------ */
 
-/* chart-v1.css colours its summary and the tooltip with the classic tokens,
-   which a converted page does not declare. */
-.chart-summary { color: var(--text-muted); font-size: var(--text-sm); }
-#vg-tooltip-element { border-color: var(--border); background-color: var(--surface); color: var(--text); font-family: var(--font); }
-#vg-tooltip-element table tr td.key { color: var(--text-muted); }
-/* A chart that cannot be drawn shows its summary, which the family hides
-   with !important while the chart draws its values (chart-v1.css). */
-.chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
-details.chart-table { margin-top: var(--s3); }
-/* Exact values and the data notes open like About this page: a chevron,
-   not the browser's own marker. */
-:is(details.chart-table, details.comparison-notes) > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; list-style: none; cursor: pointer; }
-:is(details.chart-table, details.comparison-notes) > summary::-webkit-details-marker { display: none; }
-:is(details.chart-table, details.comparison-notes) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.chart-table, details.comparison-notes)[open] > summary::before { transform: rotate(45deg); }
-details.chart-table > summary { color: var(--accent-text); font-size: var(--text-md); font-weight: 600; }
+/* stewardship-parts.css draws the summary, the notes, the tooltip and
+   Exact values' disclosure; this sheet keeps Exact values' table as the
+   Reports pages have it. The data notes open like Exact values: a
+   chevron, not the browser's own marker. */
+details.comparison-notes > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; list-style: none; cursor: pointer; }
+details.comparison-notes > summary::-webkit-details-marker { display: none; }
+details.comparison-notes > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+details.comparison-notes[open] > summary::before { transform: rotate(45deg); }
 .chart-table .table-scroll { overflow-x: auto; margin-top: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); font-size: var(--text-sm); color: var(--text-muted); }
 
 /* The classic tables chart.html draws: the family's table look. Only the
    chart's, in :where() so the weights stay as they were: the Timeline's
@@ -244,8 +222,9 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 .panel-body > :last-child { margin-bottom: 0; }
 
 /* A table: rows are short, numbers and dates never wrap, and a wide table
-   scrolls inside its own box (UI-R-030); the caption names it. */
-:is(.table, .data-table) caption { padding: var(--s2) var(--s4); font-weight: 600; text-align: start; }
+   scrolls inside its own box (UI-R-030); the caption names it (a
+   .data-table's is stewardship-parts.css's). */
+.table caption { padding: var(--s2) var(--s4); font-weight: 600; text-align: start; }
 /* The wide tables (Campaign comparison's, Financial stewardship's and the
    directory's): narrower side padding, and a year that never wraps, so
    rows stay one line and more columns fit 1366 px. */
@@ -278,12 +257,14 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 .export-pane > .notice { margin-bottom: var(--s2); }
 details.comparison-notes > summary { font-size: var(--text-lg); font-weight: 600; }
 details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }
-details.comparison-notes dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
-details.comparison-notes dt { font-weight: 600; color: var(--text-muted); }
-details.comparison-notes dd { margin: 0; }
+/* A list of labels beside their values (the data notes, and a Family's
+   Timeline summary below): the labels in one column; stacked on a phone. */
+details.comparison-notes dl, #timeline-summary > dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
+details.comparison-notes dt, #timeline-summary dt { font-weight: 600; color: var(--text-muted); }
+details.comparison-notes dd, #timeline-summary dd { margin: 0; }
 @media (max-width: 40rem) {
-  details.comparison-notes dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
-  details.comparison-notes dd { margin-bottom: var(--s2); }
+  details.comparison-notes dl, #timeline-summary > dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  details.comparison-notes dd, #timeline-summary dd { margin-bottom: var(--s2); }
 }
 
 /* ---- Financial stewardship and the Campaign Family directory (#2760) ---- */
@@ -341,16 +322,9 @@ p.notice { max-width: none; }
    one at a time. The tab's panels and its export row are spaced as a
    figure region's parts are (above). */
 
-/* The summary: each field's label beside its value, labels in one column;
-   stacked on a phone. */
-#timeline-summary > dl { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: 0; font-size: var(--text-md); }
-#timeline-summary dt { font-weight: 600; color: var(--text-muted); }
-#timeline-summary dd { margin: 0; }
+/* The summary: each field's label beside its value, as the data notes
+   draw theirs (above); a Family's Open form sits under its code. */
 #timeline-summary dd > .open-form { margin-top: var(--s2); }
-@media (max-width: 40rem) {
-  #timeline-summary > dl { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
-  #timeline-summary dd { margin-bottom: var(--s2); }
-}
 /* The filter bar: Kind grows into the row's room from a short start, and
    From and Through keep a date box's width, so Kind, the two days and the
    two filter buttons share one row at 1280 px, with Linux's wider fonts

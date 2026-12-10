@@ -39,8 +39,6 @@
 .schedule-page .campaign-dates { max-width: none; color: var(--text-muted); font-size: var(--text-md); }
 .schedule-page .campaign-dates a { display: inline-block; }
 .schedule-page .schedule-new { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
-/* A notice's icon stays beside its text at 320 px (Family components). */
-.schedule-page .notice { flex-wrap: nowrap; }
 .schedule-page .panel-body > :first-child { margin-top: 0; }
 .schedule-page .panel-body > :last-child { margin-bottom: 0; }
 .schedule-page .panel-body > .table-scroll { margin: var(--s3) 0; }
