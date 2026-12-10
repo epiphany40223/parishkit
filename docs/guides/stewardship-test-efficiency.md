@@ -495,10 +495,24 @@ under the first test that triggers it, or under no test at all during
 import, so an AST comparison of the map's version with the checkout's runs
 the whole group for a change outside function bodies (module and class
 statements, decorators, signatures and defaults), to a function decorated
-with `cache`, `lru_cache` or `cached_property`, to a `ready()` method, or to
+with `cache`, `lru_cache` or `cached_property`, to a `ready()` method, to
 a function that module or class code of the same file calls at import,
 directly, through the file's other functions or as a decorator factory (for
-example `admin_cli.py`'s `COMMANDS = COMMANDS + _read_specs() + ...`).
+example `admin_cli.py`'s `COMMANDS = COMMANDS + _read_specs() + ...`), or
+to a method of a class that code builds or otherwise runs, and to a
+function such a method calls
+([#3023](https://github.com/epiphany40223/parishkit/issues/3023)). That
+last check reuses the module rule's import-time analysis
+(`module_summary`, see the module-aware decision below): a class built at
+import (`THROTTLE = Throttle()`, `read_guards.py`'s `DEFAULT_LIMITS =
+ReadLimits()`, whose `__post_init__` runs), formatted (`format(Money(),
+"")`) or named by other import-time code reaches every method it has and
+its local bases' methods, so a change to any of them, or to a function
+they call, runs the whole group. It errs toward more tests: a class named
+only as a base or an annotation counts as run. Its work is capped at 30
+seconds over one diff's files (`IMPORT_BUDGET_SECONDS`); a spent cap or an
+error in it runs the whole group, and the logged reason names the cap and
+the time spent, or the error's type.
 Every git and gh call has a one-minute limit and the whole selection a
 six-minute budget, inside the step's ten minutes; a kill or a spent budget
 is logged with its limit and elapsed time and runs the whole group, as does
@@ -507,10 +521,22 @@ a failure of the step itself (its output is then empty).
 Known limits: a selection trusts that a test which executed none of a
 changed function's lines cannot observe the change. Code an ordinary
 function runs only once per process, for example a function another file's
-import-time code calls, a session-scoped fixture or a hand-written memo, is
+import-time code calls, a method of a class another file builds at import
+(an instance in its module-level code or a class body, such as
+`content_forms.py`'s `RuleField` form fields, whose `__init__` calls
+`apply()`, or `parishsoft_source.py`'s module-level `RetryPolicy`, whose
+`__post_init__` runs), a session-scoped fixture or a hand-written memo, is
 credited only to the first test that ran it (or to none); code run in a subprocess (such as the upgrade-parity test's) carries no
-test context at all. Full runs still execute every test, so such a miss
-surfaces at the next train or release run, never in release evidence.
+test context at all. The same-file import-time check also misses a few
+rarer cases, none in `src` today: a class decorator that instantiates its
+class (`@register` on `class Plugin`), a nested class its outer class's
+body instantiates (only the top-level owner is checked), an `Enum`
+subclass's `__init__`, `__new__` or `_generate_next_value_`, which run at
+class creation, and a decorated function its decorator calls (`@run_now`).
+[#3031](https://github.com/epiphany40223/parishkit/issues/3031) tracks the
+cross-module and same-file cases. Full runs still execute every test, so
+such a miss surfaces at the next train or release run, never in release
+evidence.
 
 Coverage is evaluated only for full runs and release evidence, so an
 `affected` dispatch runs its shards without coverage and the gate skips the
@@ -778,8 +804,10 @@ code passes it on. The whole group runs when:
 - a changed name is read by code that runs at import outside a simple
   assignment: the other statements, or the body of a function or class
   they, a default value or a simple value reach;
-- an added, removed or re-signed function, or a changed method of a class,
-  runs at import, or any of `global_change`'s per-function reasons holds.
+- a function or method that runs at import was added, removed, re-signed
+  or changed: one module code calls, a method of a class that runs or of
+  its local bases, or a function such a method calls; or any of
+  `global_change`'s per-function reasons holds.
 
 Otherwise it selects the file's mapped tests. For each changed import or
 simple assignment, with every simple assignment reading one, and each

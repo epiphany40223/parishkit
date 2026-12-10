@@ -45,9 +45,11 @@ database builders and conftests, templates and every other input coverage
 cannot see, any Python file the map has no record of, and any mapped
 Python change coverage cannot attribute to every test that depends on it
 (``global_change``): code outside function bodies, which runs once at import,
-a changed cached function, a changed ``ready()``, or a changed function
-the file's import-time code calls. Full runs and release
-evidence never use a selection; ``quality_ci.combine`` refuses one.
+a changed cached function, a changed ``ready()``, a changed function
+the file's import-time code calls, or a changed method of a class that
+code builds or otherwise runs (and a function such a method calls, #3023).
+Full runs and release evidence never use a selection;
+``quality_ci.combine`` refuses one.
 
 A ready pull request runs the selector in shadow mode (#2844): it computes
 the selection under the rules above ("strict") and under the refined rules
@@ -159,6 +161,10 @@ TEMPLATE_BUDGET_SECONDS = 60
 # proposal 4), like TEMPLATE_BUDGET_SECONDS: past it, it reports "module
 # rule over budget", and every decision before it keeps its outputs.
 MODULE_BUDGET_SECONDS = 60
+# global_change's import-time class check (#3023) caps its pure-Python work
+# at this, totalled over every file one diff judges. Past it, each further
+# file runs the whole group with a reason naming the cap and the time spent.
+IMPORT_BUDGET_SECONDS = 30
 # Each database run's record of prepared-snapshot use (#2742), beside its
 # tests.json: one JSON object per line with the snapshot's ``key``, the
 # coverage ``context`` (``<nodeid>|<phase>``) of the test phase that built or
@@ -1637,17 +1643,74 @@ def _function_change(before, after):
     return None
 
 
-def global_change(old, new, since="the map"):
+def import_time_method(before, after, clock=None):
+    """Why a changed function runs through a class at import, or None (#3023).
+
+    ``_function_change`` follows only calls between the file's functions,
+    so it misses a method of a class that module code builds or otherwise
+    runs (``THROTTLE = Throttle()``, a ``@dataclass`` whose ``__post_init__``,
+    perhaps a local base's, runs, ``format(Money(), "")``) and a function
+    such a method calls. That code runs while the module is imported, so
+    coverage credits it to no test. This reuses the module rule's
+    ``module_summary``, whose ``reached`` follows classes too: reaching one
+    reaches every method it has and its local bases' methods, through
+    their names (``_import_bodies``). A changed, added or removed function
+    whose top-level owner either version reaches returns a reason
+    (``_changed_method``); a top-level function whose name a reached method
+    shares counts as reached. Known misses (#3031): a method reached only
+    by its bare name through an instance built inside another function,
+    and one of several defs sharing a qualified name (a property setter,
+    an if/else def), since ``_functions`` keeps only the last.
+
+    ``clock`` (``{"seconds": ...}``) totals the time this check spends over
+    one diff's files. Past ``IMPORT_BUDGET_SECONDS`` it returns a reason
+    naming the cap and the time spent, as it does for any error, so a slow
+    or broken check only ever runs more tests.
+    """
+    clock = {"seconds": 0.0} if clock is None else clock
+
+    def spent():
+        """The over-budget reason, once the cap has been passed."""
+        if clock["seconds"] > IMPORT_BUDGET_SECONDS:
+            return (
+                "was not checked for code run at import: its "
+                f"{IMPORT_BUDGET_SECONDS} s cap was spent after "
+                f"{clock['seconds']:.1f} s"
+            )
+        return None
+
+    if over := spent():
+        return over
+    began = time.monotonic()
+    try:
+        reached = module_summary(before)["reached"] | module_summary(after)["reached"]
+        name = _changed_method(before, after, reached)
+    except Exception as error:
+        # Only the type: the text could carry source.
+        return f"cannot be checked for code run at import ({type(error).__name__})"
+    finally:
+        clock["seconds"] += time.monotonic() - began
+    if over := spent():
+        return over
+    if name is None:
+        return None
+    return f"changes {name}, which can run when the module is imported"
+
+
+def global_change(old, new, since="the map", clock=None):
     """Why a Python change cannot be credited to the tests coverage recorded.
 
     Coverage records code that runs once per process only under the first
     test that triggered it (or under no test at all, at import). So any
     change outside function bodies, to a cached function, to a ``ready()``
-    method, or to a function module or class code calls (directly or through
-    the file's other functions, decorator factories included) returns a
-    reason, which runs the whole group. Only a
-    change confined to ordinary function bodies returns None. ``since``
-    names where ``old`` came from, for the added-or-deleted reason.
+    method, to a function module or class code calls (directly or through
+    the file's other functions, decorator factories included), or to a
+    method of a class module code builds or otherwise runs, or a function
+    such a method calls (``import_time_method``, which shares ``clock``
+    across one diff's files), returns a reason, which runs the whole group.
+    Only a change confined to ordinary function bodies returns None.
+    ``since`` names where ``old`` came from, for the added-or-deleted
+    reason.
     """
     if old is None or new is None:
         return f"was added or deleted since {since}"
@@ -1659,6 +1722,12 @@ def global_change(old, new, since="the map"):
     function = _function_change(before, after)
     if _skeleton(before) != _skeleton(after):
         return OUTSIDE_BODIES
+    if function is None:
+        # The class check can only add a reason where the others found
+        # none. It runs after the skeleton check, which wins anyway, so it
+        # spends the shared cap only where its verdict counts; _skeleton
+        # stripped the bodies it needs, so it gets fresh trees.
+        function = import_time_method(ast.parse(old), ast.parse(new), clock)
     return function
 
 
@@ -1756,8 +1825,10 @@ def _import_bodies(tree):
 
     So reaching a class (an instance built, ``format`` or ``str`` of one, a
     ``sorted`` key) reaches every method it has, and its local bases'
-    methods through their names. The module rule uses it; the per-function
-    checks of ``global_change`` keep ``_function_bodies``.
+    methods through their names. The module rule uses it, and so does
+    ``global_change`` through ``import_time_method`` (#3023); only
+    ``global_change``'s per-function checks (``_function_change``) keep
+    ``_function_bodies``.
     """
     bodies = _function_bodies(tree)
     for node in ast.walk(tree):
@@ -2017,13 +2088,19 @@ def _loaded_module(first, second, path=None, exists=None):
 
 
 def _changed_method(before, after, reached):
-    """The first changed method (or nested function) of a class or function
-    that import-time code can run (``reached``), or None."""
+    """The first changed, added or removed function, method or nested
+    function whose top-level function or class import-time code can run
+    (``reached``), or None.
+
+    A top-level function counts too: one a reached class's method calls
+    (``Throttle.__init__`` calling ``compute()``) runs at import, though
+    no module statement names it (#3023).
+    """
     old_functions, new_functions = _functions(before), _functions(after)
     for name in sorted(old_functions.keys() | new_functions.keys()):
         owner = name.partition(".")[0]
         old, new = old_functions.get(name, (None,)), new_functions.get(name, (None,))
-        if name != owner and owner in reached and old[0] != new[0]:
+        if owner in reached and old[0] != new[0]:
             return name
     return None
 
@@ -2709,7 +2786,9 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         returned function's ``versions`` gives the two texts it compared,
         for the module rule.
         """
-        verdicts, texts = {}, {}
+        # The import-time class check's time, totalled over this diff's
+        # files (IMPORT_BUDGET_SECONDS).
+        verdicts, texts, clock = {}, {}, {"seconds": 0.0}
 
         def versions(path):
             """Base's version of a file and the checkout's, read once."""
@@ -2725,7 +2804,7 @@ def decide_shadow(root, directory, count, tool=None, own=False, base_ref=None):
         def changed(path):
             """Compare base's version of a mapped file with the checkout's."""
             if path not in verdicts:
-                verdicts[path] = global_change(*versions(path), since)
+                verdicts[path] = global_change(*versions(path), since, clock)
             return verdicts[path]
 
         changed.versions = versions

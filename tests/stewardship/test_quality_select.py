@@ -1220,6 +1220,279 @@ def test_real_admin_cli_specs_run_at_import():
     assert "_pairing_options" in qs.import_time_functions(tree)
 
 
+# Classes used at import (#3023): a method of a class module code builds
+# or runs, and a function such a method calls, run while the module is
+# imported, so coverage credits them to no test.
+THROTTLE = (
+    "def compute():\n    return 1\n\n\n"
+    "class Throttle:\n    def __init__(self):\n        self.rate = compute()\n\n\n"
+    "THROTTLE = Throttle()\n"
+)
+POST_INIT = (
+    "from dataclasses import dataclass\n\n\n"
+    "class Base:\n    def __post_init__(self):\n        self.ready = 1\n\n\n"
+    "@dataclass\nclass Money(Base):\n    cents: int = 0\n\n\n"
+    "ZERO = Money()\n"
+)
+FORMATTED = (
+    "from dataclasses import dataclass\n\n\n"
+    "@dataclass\nclass Money:\n    def __format__(self, spec):\n"
+    "        return '1'\n\n\n"
+    "LABEL = format(Money(), '')\n"
+)
+IDLE_CLASS = "class Throttle:\n    def __init__(self):\n        self.rate = 1\n"
+AT_IMPORT = "which can run when the module is imported"
+
+
+@pytest.mark.parametrize(
+    "old,new,reason",
+    [
+        # The issue's scenario: THROTTLE = Throttle() runs __init__ ...
+        (
+            THROTTLE,
+            THROTTLE.replace("compute()\n", "compute() + 1\n"),
+            f"changes Throttle.__init__, {AT_IMPORT}",
+        ),
+        # ... and the function __init__ calls.
+        (
+            THROTTLE,
+            THROTTLE.replace("return 1", "return 2"),
+            f"changes compute, {AT_IMPORT}",
+        ),
+        # A @dataclass built at import runs its local base's __post_init__.
+        (
+            POST_INIT,
+            POST_INIT.replace("ready = 1", "ready = 2"),
+            f"changes Base.__post_init__, {AT_IMPORT}",
+        ),
+        # format(Money(), "") runs __format__ inside a simple assignment.
+        (
+            FORMATTED,
+            FORMATTED.replace("'1'", "'2'"),
+            f"changes Money.__format__, {AT_IMPORT}",
+        ),
+        # A class nothing uses at import, or only a function body builds,
+        # keeps its method changes attributable.
+        (IDLE_CLASS, IDLE_CLASS.replace("rate = 1", "rate = 2"), None),
+        (
+            IDLE_CLASS + "\n\ndef build():\n    return Throttle()\n",
+            IDLE_CLASS.replace("rate = 1", "rate = 2")
+            + "\n\ndef build():\n    return Throttle()\n",
+            None,
+        ),
+        # A change outside function bodies still says so, so the module
+        # rule (shadow only) judges it.
+        (
+            "X = 1\n" + THROTTLE,
+            "X = 2\n" + THROTTLE.replace("compute()\n", "compute() + 1\n"),
+            "outside function bodies",
+        ),
+        # So does one beside a per-function reason (f, which X = f() calls).
+        (
+            "A = 1\n\n\ndef f():\n    return 1\n\n\nX = f()\n",
+            "A = 2\n\n\ndef f():\n    return 2\n\n\nX = f()\n",
+            "outside function bodies",
+        ),
+    ],
+)
+def test_global_change_runs_classes_used_at_import(old, new, reason):
+    """A changed method of a class module code builds or runs, or a function
+    such a method calls, is a global change (#3023); a class nothing runs at
+    import is not."""
+    result = qs.global_change(old, new)
+    if reason is None:
+        assert result is None
+    elif reason == "outside function bodies":
+        assert result == qs.OUTSIDE_BODIES
+    else:
+        assert result == reason
+
+
+def test_module_rule_runs_functions_classes_reach_at_import():
+    """The module rule shares the check: a function only a class built at
+    import calls, changed beside a constant, runs the whole group (#3023)."""
+    old = "X = 1\n" + THROTTLE
+    new = "X = 2\n" + THROTTLE.replace("return 1", "return 2")
+    assert qs.global_change(old, new) == qs.OUTSIDE_BODIES
+    assert qs.module_change(old, new) == (None, f"changes compute, {AT_IMPORT}")
+
+
+def test_select_runs_the_whole_group_for_classes_used_at_import():
+    """select() runs the whole group for a changed method of a class used at
+    import and keeps the narrow selection for one nothing uses (#3023)."""
+    path = "src/parishkit/stewardship/forms.py"
+    versions = {
+        "used": (THROTTLE, THROTTLE.replace("compute()\n", "compute() + 1\n")),
+        "unused": (IDLE_CLASS, IDLE_CLASS.replace("rate = 1", "rate = 2")),
+    }
+    for kind, (old, new) in versions.items():
+        selection, why = qs.select(
+            [path], MAP, global_change=lambda p, o=old, n=new: qs.global_change(o, n)
+        )
+        if kind == "used":
+            assert selection is None
+            assert why == f"{path} changes Throttle.__init__, {AT_IMPORT}"
+        else:
+            assert selection["tests"] == [TESTS[0]], why
+
+
+def test_import_time_check_budget_and_errors_run_the_whole_group(monkeypatch):
+    """A spent cap, before or during the check, and any error in it give a
+    reason (the whole group) naming the cap and time, or the error's type."""
+    old, new = IDLE_CLASS, IDLE_CLASS.replace("rate = 1", "rate = 2")
+    before, after = ast.parse(old), ast.parse(new)
+    assert qs.import_time_method(before, after) is None
+    # Spent before it starts: no analysis at all.
+    calls = []
+    monkeypatch.setattr(qs, "module_summary", lambda tree: calls.append(tree) or 1 / 0)
+    clock = {"seconds": qs.IMPORT_BUDGET_SECONDS + 0.5}
+    why = qs.import_time_method(before, after, clock)
+    assert calls == [] and why == (
+        f"was not checked for code run at import: its {qs.IMPORT_BUDGET_SECONDS} s "
+        f"cap was spent after {qs.IMPORT_BUDGET_SECONDS + 0.5:.1f} s"
+    )
+    # Any error in it.
+    why = qs.import_time_method(before, after, {"seconds": 0.0})
+    assert why == "cannot be checked for code run at import (ZeroDivisionError)"
+    assert qs.global_change(old, new) == why
+    path = "src/parishkit/stewardship/forms.py"
+    selection, reason = qs.select(
+        [path], MAP, global_change=lambda p: qs.global_change(old, new)
+    )
+    assert selection is None and reason == f"{path} {why}"
+    monkeypatch.undo()
+    # Spent during it: the time is added to the clock and judged after.
+    ticks = iter([100.0, 100.0 + qs.IMPORT_BUDGET_SECONDS + 1])
+    monkeypatch.setattr(qs.time, "monotonic", lambda: next(ticks))
+    clock = {"seconds": 0.0}
+    why = qs.import_time_method(before, after, clock)
+    assert clock["seconds"] == qs.IMPORT_BUDGET_SECONDS + 1
+    assert why.startswith("was not checked for code run at import: its ")
+
+
+def test_import_time_cap_spent_on_one_file_runs_the_next_file_whole(monkeypatch):
+    """The cap is shared over one diff's files: time the check spends on one
+    file, though that file's own verdict stays narrow, can spend the cap for
+    the next, which then runs the whole group (#3023)."""
+    texts = {
+        FORMS: (IDLE_CLASS, IDLE_CLASS.replace("rate = 1", "rate = 2")),
+        "src/parishkit/stewardship/reports/views.py": (
+            IDLE_CLASS,
+            IDLE_CLASS.replace("rate = 1", "rate = 3"),
+        ),
+    }
+    # Each check spends the time between its two readings, so each file
+    # costs three quarters of the cap: under it alone, over it with the
+    # file before.
+    step, now = qs.IMPORT_BUDGET_SECONDS * 0.75, {"t": 100.0}
+
+    def tick():
+        """A clock that advances by ``step`` at every reading."""
+        now["t"] += step
+        return now["t"]
+
+    monkeypatch.setattr(qs.time, "monotonic", tick)
+    # Alone, with a clock of its own, each file keeps its narrow verdict.
+    for old, new in texts.values():
+        assert qs.global_change(old, new, clock={"seconds": 0.0}) is None
+    clock, judged = {"seconds": 0.0}, []
+
+    def shared(path):
+        """Judge one file of the diff on the diff's one clock."""
+        judged.append(path)
+        return qs.global_change(*texts[path], clock=clock)
+
+    selection, why = qs.select(list(texts), MAP, global_change=shared)
+    assert judged == list(texts)
+    assert selection is None
+    spent = 2 * step
+    assert clock["seconds"] == spent
+    assert why == (
+        f"{list(texts)[1]} was not checked for code run at import: its "
+        f"{qs.IMPORT_BUDGET_SECONDS} s cap was spent after {spent:.1f} s"
+    )
+
+
+def test_global_change_spends_no_cap_outside_function_bodies(monkeypatch):
+    """A change outside function bodies is OUTSIDE_BODIES whatever the
+    class check would say, so the check does not run and spends none of
+    the shared cap; it still runs for a body-only change (#3023)."""
+    calls = []
+    check = qs.import_time_method
+
+    def recorded(before, after, clock=None):
+        """Note each run of the class check."""
+        calls.append(clock)
+        return check(before, after, clock)
+
+    monkeypatch.setattr(qs, "import_time_method", recorded)
+    clock = {"seconds": 0.0}
+    old = "X = 1\n" + THROTTLE
+    new = "X = 2\n" + THROTTLE.replace("compute()\n", "compute() + 1\n")
+    assert qs.global_change(old, new, clock=clock) == qs.OUTSIDE_BODIES
+    assert calls == [] and clock["seconds"] == 0.0
+    new = THROTTLE.replace("compute()\n", "compute() + 1\n")
+    assert qs.global_change(THROTTLE, new, clock=clock) == (
+        f"changes Throttle.__init__, {AT_IMPORT}"
+    )
+    assert calls == [clock]
+
+
+def test_real_read_limits_post_init_runs_at_import():
+    """On the real tree: read_guards builds DEFAULT_LIMITS = ReadLimits() at
+    import, so a change to ReadLimits.__post_init__ runs the whole group,
+    while one to campaign_lock_key, which nothing runs at import, does not
+    (#3023)."""
+    text = (ROOT / "src/parishkit/stewardship/campaigns/read_guards.py").read_text()
+    assert "\nDEFAULT_LIMITS = ReadLimits()\n" in text
+    message = "Read limits require bounded positive integers."
+    assert text.count(message) == 1
+    changed = text.replace(message, message.replace("Read", "These read"))
+    assert qs.global_change(text, changed) == (
+        f"changes ReadLimits.__post_init__, {AT_IMPORT}"
+    )
+    message = "Campaign identifiers must be UUIDs."
+    assert text.count(message) == 1
+    changed = text.replace(message, message.replace("Campaign", "These campaign"))
+    assert qs.global_change(text, changed) is None
+
+
+def test_decisions_share_one_import_check_clock_per_diff(tmp_path, monkeypatch):
+    """Each diff's verdicts share one import-time clock, and a Throttle
+    change runs the whole group in the applied and own decisions (#3023)."""
+    views = "src/parishkit/stewardship/reports/views.py"
+    used = THROTTLE.replace("compute()\n", "compute() + 1\n")
+    clocks = []
+    check = qs.import_time_method
+
+    def recorded(before, after, clock=None):
+        """Note the clock each verdict was given."""
+        clocks.append(clock)
+        return check(before, after, clock)
+
+    monkeypatch.setattr(qs, "import_time_method", recorded)
+    # forms.py sorts first, so both files are judged before views.py's
+    # change runs the whole group.
+    root, mapped, base = pull_request(
+        tmp_path,
+        {},
+        {FORMS: IDLE_CLASS.replace("rate = 1", "rate = 2"), views: used},
+        {FORMS: IDLE_CLASS, views: THROTTLE},
+    )
+    row = {**run(7), "headSha": mapped}
+    tools = RepoTools([row], maps={"7": MAP})
+    strict, refined, _, own, _ = qs.decide_shadow(
+        root, tmp_path / "maps", 14, tools, own=True
+    )
+    for decision in (strict, refined, own["strict"], own["refined"]):
+        assert decision[0] is None
+        assert decision[1].endswith(f"{views} changes Throttle.__init__, {AT_IMPORT}")
+    assert None not in clocks
+    # One clock per diff (the map's and the base parent's), each shared by
+    # the verdicts on that diff's files.
+    assert len({id(clock) for clock in clocks}) == 2 < len(clocks)
+
+
 def test_mapped_global_change_runs_the_whole_group():
     """select() trusts global_change's verdict for a mapped file."""
     path = "src/parishkit/stewardship/forms.py"
@@ -1245,8 +1518,27 @@ def test_budget_fits_inside_the_workflow_step():
     """Every per-call kill and the budget log land before GitHub kills the step."""
     validate = workflow()["validate"]
     step = next(item for item in validate["steps"] if item.get("id") == "select")
-    assert step["timeout-minutes"] * 60 > qs.BUDGET_SECONDS + qs.TOOL_TIMEOUT_SECONDS
+    # An affected dispatch's own pure-Python cap (#3023) counts too.
+    spent = qs.BUDGET_SECONDS + qs.TOOL_TIMEOUT_SECONDS + qs.IMPORT_BUDGET_SECONDS
+    assert step["timeout-minutes"] * 60 > spent
     assert validate["timeout-minutes"] >= 25 + step["timeout-minutes"]
+
+
+def test_shadow_budgets_fit_inside_the_workflow_step():
+    """A shadow run's caps all fit inside the select step too: its tool
+    budget, the import-time class check's cap once for each of its two
+    diffs (the map's and the base parent's, #3023), and the template- and
+    module-aware caps."""
+    step = next(
+        item for item in workflow()["validate"]["steps"] if item.get("id") == "select"
+    )
+    spent = (
+        qs.SHADOW_BUDGET_SECONDS
+        + 2 * qs.IMPORT_BUDGET_SECONDS
+        + qs.TEMPLATE_BUDGET_SECONDS
+        + qs.MODULE_BUDGET_SECONDS
+    )
+    assert step["timeout-minutes"] * 60 > spent
 
 
 # Shadow mode and the refined rules (#2844).
