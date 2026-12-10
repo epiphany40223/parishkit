@@ -1,0 +1,16 @@
+---
+title: Data to fix in ParishSoft
+audience: staff
+summary: See which kinds of ParishSoft data problem are waiting, and open the page that lists each.
+pages: [parishsoft_fixes]
+roles: [administrator, staff]
+phase: any
+---
+
+Each block counts one kind of problem, which is corrected in ParishSoft, and
+links the page that lists it. A corrected problem leaves this page after the
+next ParishSoft refresh.
+
+An Administrator can also clear a refused email address once someone has
+checked that the mailbox works again. The counts update about once a minute.
+You see only the kinds whose list you can open.

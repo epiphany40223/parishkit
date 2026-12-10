@@ -1,0 +1,49 @@
+---
+title: Hosted files
+audience: staff
+summary: Upload files and images that Family pages and emails can link to or show.
+pages: [hosted_files, hosted_file_rename, hosted_file_delete]
+roles: [administrator]
+phase: any
+---
+
+Family pages and emails can link to the files uploaded here, and show images.
+Anyone with a file's link can open it, so never upload anything private.
+
+## Upload a file {#upload}
+
+Under **Upload a file**, choose the file, then **Upload**. PDF, Word (.docx),
+Excel (.xlsx), PowerPoint (.pptx), PNG, JPEG and still GIF files are accepted,
+up to 10 MB each, and 100 files and 200 MB in all. Older Office files (.doc,
+.xls, .ppt), files with macros and animated images are refused.
+
+Images lose their hidden details, such as location, and are fitted within
+2,048 pixels.
+
+## Use a file {#use}
+
+Copy the file's placeholder from the **Placeholder** column into a page or
+email, and write your own link text. For an image, copy its image tag instead,
+and describe the image in alt, or leave alt empty if it is only decoration.
+Many email programs hide images until the reader allows them, so keep
+important information in the text too.
+
+## Rename or delete a file {#change}
+
+**Used in** lists the pages and emails that use each file. A file in use can't
+be renamed or deleted: remove it from them first.
+
+- To change an unused file's placeholder name, choose its Edit icon, type the
+  new name and choose **Change name**. The file's link stays the same.
+- To delete, choose a row's Delete icon, or tick files and choose **Delete
+  selected**. It asks first, and deletes nothing if any chosen file is in use.
+
+Deleting a file breaks its link everywhere, even in emails already sent, which
+then show a “no longer available” page. To replace a file, upload the new one,
+switch the pages and emails to it, then delete the old one.
+
+## A file marked Missing {#missing}
+
+Its stored copy is gone, usually after a restore, and its link shows the “no
+longer available” page. Upload it again, switch the pages and emails to the
+new one, then delete the missing entry.

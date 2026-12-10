@@ -1,0 +1,27 @@
+---
+title: Change status
+audience: staff
+summary: Follow one settings change until it is applied, and see why one was not.
+pages: [configuration_request]
+roles: [administrator]
+phase: any
+---
+
+This page follows one settings change. Some pages link it as “See the change's
+status”. It updates by itself, and the change is not saved until the page says
+it is applied, usually within a few seconds.
+
+When it says **Not applied**, it says why. If the settings changed after you
+reviewed the change, or the change did not pass its checks, nothing was
+changed: start it again from the current settings. If your account may no
+longer make the change, nothing was changed.
+
+## Cancel a stuck end-date change {#cancel}
+
+When your change to a live campaign's end date has started but can't finish,
+the page offers **Cancel this change**. Give a reason, then choose **Cancel the
+change**. The campaign keeps its end date, the earlier settings come back, and
+the page then says Not applied, with your reason.
+
+A cancelled change can't be resumed. To change the end date later, review it
+again on [Campaign settings](page:campaign_settings).
