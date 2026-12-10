@@ -29,8 +29,6 @@
    panel's own spacing: its body sits on its header, padded alike above
    and below. */
 .options-page > * + *, .options-page [data-in-place-region]:not(.panel) > * + * { margin-top: var(--s4); }
-/* A notice's icon stays beside its text at 320 px (Family components). */
-.options-page .notice { flex-wrap: nowrap; }
 /* A form's status line (review-outcome.html) sits close under the form it
    speaks for. */
 .options-page > .review-outcome { margin-top: var(--s2); }

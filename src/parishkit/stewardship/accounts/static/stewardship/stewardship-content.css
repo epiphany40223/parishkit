@@ -25,9 +25,7 @@
 /* The page's parts, and those of its in-place regions, a step apart. */
 .content-page > * + *, .content-page [data-in-place-region] > * + * { margin-top: var(--s4); }
 .content-page > p, .content-page [data-in-place-region] > p { margin-bottom: 0; font-size: var(--text-md); }
-/* A notice's icon stays beside its text at 320 px (Family components), and
-   a notice of several paragraphs keeps them apart. */
-.content-page .notice { flex-wrap: nowrap; }
+/* A notice of several paragraphs keeps them apart. */
 .content-page .notice-body > p + p { margin-top: var(--s2); }
 .content-page .panel-body > :first-child { margin-top: 0; }
 .content-page .panel-body > :last-child { margin-bottom: 0; }

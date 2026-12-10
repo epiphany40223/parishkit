@@ -118,7 +118,6 @@ CONTROL_ROW = "step 2: Compare on day's row is parts' .table-nav-controls form"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
 FOOTER = "step 5: a form page's footer row, the one primary at its end"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
-NOTICE = "step 2: the 320 px notice stop-gap that #2643 replaced"
 PLAIN_TEXT = "step 5: the plain-text editor, Pages and emails and report editor"
 SHARE_BAR = "step 2: the stat tiles' share bar, the same in three sheets"
 SPACING = "step 5: a form page's and its panel body's spacing"
@@ -212,7 +211,6 @@ PAGE_SHEET_REPEATS = {
         "stewardship-options.css",
         "stewardship-schedules.css",
     ): {
-        ".notice": NOTICE,
         ".panel-body > :first-child": SPACING,
     },
     ("stewardship-content.css", "stewardship-schedules.css"): {
