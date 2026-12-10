@@ -220,7 +220,9 @@ def placement_on(page):
 # Help slot instead, so the panel is the first thing after the page header,
 # until the page's help topic replaces it (stewardship/ui spec, "Help"). A
 # refused form's error summary, which the converted base draws right under
-# the header, may stand between them.
+# the header, may stand between them. A page whose About shares that place
+# with another disclosure (Ministry requests' By Ministry, #2767) leads the
+# row of both.
 PLACEMENT = """() => {
   const panel = document.querySelector("details[data-about-page]");
   if (!panel) return "no About panel after loading";
@@ -229,6 +231,9 @@ PLACEMENT = """() => {
     header = header.previousElementSibling;
   }
   if (header && header.matches(".page-header-help")) return "";
+  const row = panel.parentElement;
+  if (!header && row.matches(".heading-row")
+      && row.previousElementSibling?.matches(".page-header-help")) return "";
   const heading = panel.previousElementSibling;
   if (!heading || heading.tagName !== "H1") return "not after the h1";
   const h = heading.getBoundingClientRect();

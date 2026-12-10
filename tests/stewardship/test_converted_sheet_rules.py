@@ -59,20 +59,6 @@ KNOWN_OVERRIDES = {
         "@media (min-width: 40.0625rem) "
         ".stat-tiles:has(> [data-stat]:nth-child(4):last-child)",
         ".stat-value .toggletip",
-        "nav.table-nav",
-        ".table-nav-controls",
-        ".table-nav-controls form",
-        ".table-nav label",
-        ".page .table-nav label",
-        ".table-nav :where(select, input[type=number])",
-        ".page .table-nav :is(select, input[type=number])",
-        ".table-nav-disabled",
-        ".table-nav .btn",
-        "th .sort-link",
-        "th .sort-link:hover",
-        "th .sort-link:focus-visible",
-        ".sort-indicator",
-        "th:not([aria-sort]) .sort-indicator",
         ".export-actions",
         ".export-status",
         ".export-pane",
@@ -88,9 +74,6 @@ KNOWN_OVERRIDES = {
 NARROWER_OVERRIDES = {
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
-        ".page .table-nav select[data-page-size]": (
-            ".page .table-nav :is(select, input[type=number])"
-        ),
         ".export-pane > form > .export-status": ".export-pane > form > p",
     },
     # The review pages (#2756).

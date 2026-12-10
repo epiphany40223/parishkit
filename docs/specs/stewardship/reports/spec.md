@@ -2460,9 +2460,12 @@ replaces the queue table, its Status and Outcome filters and its bulk
 outcomes; the request pages, the remembered view and
 Export these requests stay. From the top, the page shows:
 
-1. The heading, with the page help (About this page, holding the
+1. The heading, then the page help (About this page, holding the
    ParishSoft data date; [a leader's](#a-ministry-leaders-view) is short)
-   and, for Staff and Administrators, By Ministry's control beside it.
+   and, for Staff and Administrators, By Ministry's control beside it, on
+   the line under the heading, whose own line holds the Help slot of a
+   [converted page](../ui/spec.md#which-pages-this-governs)
+   ([#2767](https://github.com/epiphany40223/parishkit/issues/2767)).
    (Roster
    changes to enter, once linked here, is this page's To enter by hand
    Stage since R39;
@@ -2474,11 +2477,11 @@ Export these requests stay. From the top, the page shows:
    filters in place and the table's height changes with them, so anything
    below the table would move under the pointer
    ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). It is a
-   closed disclosure whose control sits on the heading's line after About
-   this page, drawn like it, so the worklist's first rows start on a
+   closed disclosure whose control sits after About this page, drawn like
+   it, so the worklist's first rows start on a
    laptop's first screen
    ([#1653](https://github.com/epiphany40223/parishkit/issues/1653)).
-   Opened, the counts take their own full-width row below the heading's
+   Opened, the counts take their own full-width row below the controls'
    row (below About's help when that is open too) and move only what
    follows them; opening either one never moves the other's control
    ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). Each

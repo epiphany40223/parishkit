@@ -62,13 +62,17 @@ UNDONE_NOTICE = "Mobile phone for Member 06 sent back to review."
 CONFIRMED_NOTICE = "Mobile phone for Member 08 sent back to review."
 STALE_NOTICE = STALE.format(name="Home address for Martin, Luke and Emily")
 
-# The host page: the stream's heading, then the shared component.
+# The host page, converted (admin-page.html), as every stream page that
+# includes the component is since #2768: the stream's heading, then the
+# shared component, its decisions labelled.
 HOST = engines["django"].from_string(
-    "{% extends 'stewardship/admin-base.html' %}"
+    "{% extends 'stewardship/admin-page.html' %}{% load static %}"
     "{% block title %}Review worklist{% endblock %}"
-    "{% block content %}<h1>Review worklist</h1>"
-    '{% include "stewardship/components/review-worklist.html" %}'
-    "{% endblock %}"
+    '{% block head %}<link rel="stylesheet" href="'
+    "{% static 'stewardship/stewardship-review.css' %}\">{% endblock %}"
+    "{% block heading %}Review worklist{% endblock %}"
+    '{% block content %}{% include "stewardship/components/review-worklist.html"'
+    " with labelled=True %}{% endblock %}"
 )
 # A stream's own filter after Stage, and its Add editor, as each stream
 # will give them.

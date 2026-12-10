@@ -744,7 +744,7 @@ OUTRANKING = {
     # of the shell holds one.
     (
         "ui-v1.css",
-        ":is(form, fieldset, :where(.field-pair)) > div:has(> input:is("
+        ":is(form, fieldset) > div:has(> input:is("
         "[type=date], [type=time], [type=datetime-local], [type=month], "
         "[type=number], [data-time-entry=time])):not(:has(> :is(select, "
         "textarea))):not([hidden])",

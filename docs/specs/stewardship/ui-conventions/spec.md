@@ -548,7 +548,9 @@ wizard's primary dropped to a full-width line of its own. **Shared code.**
 The Family form's sticky bar (`.family-nav` in `ui-v1.css`, drawn by
 `family-v1.js` into `#family-actions`, the last box of the page's `main`,
 which `family.html` provides) and the Admin action rows (`.setup-actions` and
-`.campaign-step-actions` in `stepper-v1.css`, drawn by
+`.campaign-step-actions` in `stepper-v1.css`, and on a converted page in
+`stewardship-stepper.css`
+([#2776](https://github.com/epiphany40223/parishkit/issues/2776)), drawn by
 `setup-navigation.html`, `setup-test-actions.html`,
 `campaign-step-actions.html`, Create the campaign and the Go live pages),
 whose controls name their slot with `data-nav-slot`. **Status.** The Family
@@ -6117,17 +6119,17 @@ carries its name for screen readers (`stack-line`); a row is then as tall
 as its stacked lines and no taller. Where a row holds several related values
 that may each be long or blank, or that appear only on some rows (a census
 change's ParishSoft value, the Family's answer and an edited value), one
-cell may list them as labelled values instead (`dl.cell-pairs-wrap`): each
+cell may list them as labelled values instead (the
+[review work tables'](#review-work-tables) `value-label` lines): each
 small muted label on its own line above its value, so no label column widens
 the cell, the values wrapping within a readable minimum width, the heading
 naming the group, and a blank value shown as a muted "(blank)" rather than
 an empty line. A value the system never read (not merely empty at its
 source) shows a muted "(not read)" instead, so the two are never confused.
 A downloaded file gives each labelled value its own column.
-A worklist whose rows are acted on one by one, and which may be wider than
-its box, keeps its Actions column in view at the box's end while the rest
-scrolls sideways beneath it (`sticky-actions`), with its icons two to a
-line so it takes little of a narrow box. A money cell may show whole dollars,
+A worklist acted on row by row holds its decisions two to a line, so
+its Actions column takes little of the box
+([review work tables](#review-work-tables)). A money cell may show whole dollars,
 rounded half away from zero, where cents would widen a table; screen readers
 hear the exact amount, and exports and totals keep the cents. Number
 and date cells never wrap (`numeric`, `nowrap`), and a cell that holds only
@@ -6141,7 +6143,7 @@ classes, not from a copy of them; `nowrap` works in any table, #2179, so
 a table with a `nowrap` cell sits, like any table that may not fit a
 phone, in a `table-scroll` box that is a focusable, named region:
 `tabindex="0"`, `role="region"` and a label); the `stack-line` class; the
-`whole_dollars` template tag; `cell-pairs-wrap` and `sticky-actions`;
+`whole_dollars` template tag;
 the button-label browser test at 320 px and 1280 px.
 **Precedent.** #614, #952 (Portal users' rows wrapping to several lines), and
 the Financial stewardship report's stacked ParishSoft totals and whole
@@ -6223,8 +6225,10 @@ shared component:
   freely, still at word boundaries first, so the answer takes two lines
   rather than widening the table. An email address under a name (one long
   word) may break anywhere (`overflow-wrap: anywhere`) rather than widen
-  its column; a phone number stays on one line. Times never wrap. The Actions cell holds its icons two to a line,
-  so it stays narrow. Every Family, Member and Ministry name wraps
+  its column; a phone number stays on one line. Times never wrap. The Actions cell holds its decisions two to a line
+  (labelled buttons on a converted page,
+  [labelled decisions](../ui/spec.md#labelled-decisions)), so it stays
+  narrow. Every Family, Member and Ministry name wraps
   between words to at most two lines, then is clamped, whole in its tip,
   as the [cut-short values](#table-fit-and-row-height) guideline says; a
   Ministry name's column is wide enough that a name as long as any in use
@@ -6257,7 +6261,7 @@ names and values broke letter by letter (Administrator, 2026-10-24).
 `components/clamped-value.html`; `Column.detail`, `Column.dated` and
 `clamp_name` in `web/review_worklist.py` (and `family_link`'s `clamp`);
 the clipped-name tip in `admin-menu-v1.js`; the `review-table` rules in
-`ui-v1.css`; `test_review_worklist_layout.py`. **Precedent.**
+`stewardship-review.css`; `test_review_worklist_layout.py`. **Precedent.**
 [#2124](https://github.com/epiphany40223/parishkit/issues/2124).
 
 ### Short labels in tables
