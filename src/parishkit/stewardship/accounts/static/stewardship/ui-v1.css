@@ -502,7 +502,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
 .review-work-wizard .review-work-kicker { color: var(--accent-strong); }
 .review-work-wizard-help, .review-work-wizard-off { font-size: .9rem; line-height: 1.45; color: var(--muted); }
 .review-work-wizard > .button, .review-work-wizard-off { flex: 0 1 auto; max-width: 100%; margin-block: 0; }
-.review-work-or { display: flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.review-work-or { display: flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 600; color: var(--muted); }
 .review-work-or::before, .review-work-or::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--border); }
 .review-work-tables { min-width: 0; }
 .review-work-tables > .review-work-kicker { margin-bottom: .4rem; }
