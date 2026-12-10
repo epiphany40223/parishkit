@@ -1144,7 +1144,9 @@ Family or Member DUID; it holds:
   exact to the cent and possibly negative, as for Family giving;
 - `effective_date`: a pledge's start date or a contribution's date;
 - `reason`: `anonymous` (it names no Family or Member) or `unlisted` (it
-  names a Family or Member the load does not hold).
+  names a Family or Member the load does not hold: one removed from
+  ParishSoft, a gift naming only a removed Member, or a Family created
+  between the load's Family read and its giving read).
 
 The collection is part of the snapshot's collection counts and content
 digest like every other, so two snapshots that differ only in this giving
@@ -1152,12 +1154,17 @@ differ. Like all giving it is not checked for a fall in its count (the
 [drop check](../background-processing/spec.md#full-cycle)). A refresh's task
 page counts its changes as "gifts or pledges not attached to a current
 Family". A snapshot promoted before migration 0223 has no such collection:
-its totals are unavailable, never zero, until the next full refresh.
+its totals are unavailable, never zero. The next full refresh's snapshot
+has it, but a report that stays pinned to the older snapshot (an archived
+campaign's retained one) stays unavailable for good.
 
 **Totals.** Each parish-wide figure of ParishSoft giving gets one line
 beside it, "Not attached to a current Family", totalled over the same funds
 and period with the same date rules. The line's detail breaks it down into
-anonymous giving and giving from a Family no longer listed. It is never
+anonymous giving and giving naming a Family or Member that ParishSoft's
+lists no longer include, which pages and downloads word
+[Not in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft).
+It is never
 added into the figure beside it, and it is unavailable whenever that figure
 is. The figures are:
 
@@ -1182,9 +1189,11 @@ as before.
 window (funds, start and end dates, and the giving date that ends a
 contribution period), per kind, the overall and per-fund totals, each with
 its anonymous and no-longer-listed amounts and record counts, or
-unavailable. The pages and their exports draw the line once the report
-pages' Admin revamp ([#2769](https://github.com/epiphany40223/parishkit/pull/2769))
-has landed, under #2922.
+unavailable. The Response dashboard and its export draw the line from the
+campaign statistics' one-statement capture, which carries the comparison
+pledges' records and the collection's count, totalled by the read model's
+`summarize` (see the
+[campaign statistics](../reports/spec.md#campaign-statistics)).
 
 ### Campaign daily report facts
 
