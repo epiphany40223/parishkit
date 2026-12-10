@@ -67,13 +67,23 @@ decides by a page's base template:
   date inputs (the UI-R-018 [exception](#exceptions)), and keep every
   reserved line: the time's reading, the repeat summary, the gate hints
   and the test status.
+- **The Pages and emails pages keep the email as it is read.** On the
+  converted base, Pages and emails, the page and email editor with its
+  review, Content history and its earlier versions, Preview and test
+  email and Send to chosen Families
+  ([#2773](https://github.com/epiphany40223/parishkit/issues/2773)) draw
+  every email sample in the light scheme whatever the page's, as the
+  [colour scheme](../ui-conventions/spec.md#colour-scheme) rule says (a
+  sample's folded plain-text version is not the rendered email, so it
+  follows the page's scheme), and the editor's review scrolls in its dialog's body with its title and
+  buttons in view, as the schedule pages' reviews do.
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both draw (the Family hub's sections, row dialogs, link
   cards, the binary choice, the export row, the About panel, the review
   worklist, the table selection bar, sort headings, the time entry's
-  reading line, the repeat rule and the schedule preview) keeps its
-  classic classes. On a converted page
-  `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
+  reading line, the repeat rule, the schedule preview, the HTML content
+  editor and the email sample) keeps its classic classes. On a converted
+  page `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
   the family look from family tokens; a classic page never loads that
   sheet. The toggletip is the exception: both draw the shared toggletip's
   markup ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)),
