@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Help panel checks</title>
+  <link rel="stylesheet" href="/parishkit/parishkit.css">
+  <link rel="stylesheet" href="/parishkit/toggletip.css">
+  <link rel="stylesheet" href="/parishkit/help.css">
+  <link rel="stylesheet" href="/accent.css">
+  <link rel="stylesheet" href="/help_panel.css">
+  <script src="/parishkit/toggletip.js" defer></script>
+  <script src="/parishkit/help.js" defer></script>
+</head>
+<body>
+  <a class="away" id="skip" href="#main">Skip to content</a>
+  <main id="main" tabindex="-1">
+    <div class="head">
+      <h1 id="title" tabindex="-1">Requests</h1>
+      <button class="btn btn-sm" type="button" id="help" data-help-toggle="/help/requests/" aria-expanded="false" aria-controls="help-panel"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg>Help</button>
+    </div>
+
+    <div class="field">
+      <div class="tip-line">
+        <label class="label" for="stage" id="stage-label">Stage</label>
+        <button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="stage-tip" aria-label="More information" aria-describedby="stage-label"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button>
+        <span class="tip-note" id="stage-tip" hidden>Where a request is. <a href="/help/requests/#help-requests-stages" id="stage-link" data-help-open>More in Help</a></span>
+      </div>
+      <input class="input" id="stage" autocomplete="off">
+    </div>
+
+    <div><label for="q">Find</label> <input type="search" id="q"></div>
+
+    <div class="line">
+      <h2 id="several">Decide several</h2>
+      <a class="btn btn-icon" id="several-help" href="/help/requests/#help-requests-several" data-help-open aria-label="Help: decide several"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></a>
+    </div>
+    <p><label class="check" for="far"><span id="far-label">Include the ones already entered</span></label></p>
+    <div class="right"><input type="checkbox" id="far"></div>
+    <div><label for="straddle">Note</label> <input class="input straddle" id="straddle" autocomplete="off"></div>
+    <p><button class="btn" type="button" id="plain">Do it</button></p>
+    <div class="right">
+      <button class="btn" type="button" id="right">Accept</button>
+      <button class="btn" type="button" id="open-dialog">Change the limit</button>
+      <a id="plain-link" href="/elsewhere/">Elsewhere</a>
+    </div>
+    <div class="error-summary" id="errors" tabindex="-1"><p>Two fields need attention.</p><a href="#stage">Stage</a></div>
+    <h2 id="wide-heading" tabindex="-1">Short words</h2>
+    <h2 class="edge" id="edge-heading" tabindex="-1">At the right edge</h2>
+
+    <div class="table-wrap" id="table" tabindex="0" role="region" aria-label="Requests">
+      <table class="table wide">
+        <thead><tr><th scope="col">Member</th><th scope="col">Ministry</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+          <tr><td><a href="#main" id="row-link">One</a></td><td>Choir</td><td class="actions-cell"><button class="btn btn-sm" type="button" id="row-action" aria-label="Accept One">Accept</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div id="later"></div>
+    <div class="tall"></div>
+    <p><button class="btn" type="button" id="last">Last</button></p>
+  </main>
+
+  <dialog class="dialog" id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-header"><h2 id="dialog-title">Change the limit?</h2></div>
+    <div class="dialog-body">
+      <div class="field">
+        <div class="tip-line">
+          <label class="label" for="limit" id="limit-label">Limit</label>
+          <button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="limit-tip" aria-label="More information" aria-describedby="limit-label"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button>
+          <span class="tip-note" id="limit-tip" hidden>The most in one day. <a href="/help/requests/#help-requests-several" id="limit-link" data-help-open>More in Help</a></span>
+        </div>
+        <input class="input" id="limit" inputmode="numeric">
+      </div>
+      <p><a id="dialog-help" href="/help/limits/" data-help-open>How limits work</a></p>
+    </div>
+    <div class="dialog-footer"><button class="btn" type="button" id="dialog-cancel">Cancel</button></div>
+  </dialog>
+
+  <aside class="help-panel" id="help-panel" aria-labelledby="help-panel-heading" data-help-panel data-help-base="/help/" hidden>
+    <div class="help-panel-top">
+      <h2 id="help-panel-heading" tabindex="-1" data-help-heading>Help</h2>
+      <button class="btn btn-icon" type="button" data-help-close aria-label="Close help"><svg class="icon icon-lg" aria-hidden="true"><use href="/parishkit/icons.svg#i-close"/></svg></button>
+    </div>
+    <div class="help-panel-body" tabindex="0" role="group" aria-label="Help topic" data-help-body>
+      <p class="help-panel-state" data-help-state="loading" hidden><span class="spinner" aria-hidden="true"></span>Loading this topic…</p>
+      <p class="help-panel-state" data-help-state="failed" hidden>This topic could not be loaded. <a href="/help/" data-help-full target="_blank" rel="noopener">Open it in full page<span class="visually-hidden"> (new tab)</span></a></p>
+      <p class="help-panel-state" data-help-state="signed-out" hidden>Your session ended. Sign in again in a new tab, then open Help again.</p>
+      <div class="help-panel-topic" data-help-topic></div>
+    </div>
+    <div class="help-panel-foot">
+      <a href="/help/">All help topics</a>
+      <a href="/help/" data-help-full target="_blank" rel="noopener">Open in full page<span class="visually-hidden"> (new tab)</span></a>
+    </div>
+  </aside>
+</body>
+</html>
