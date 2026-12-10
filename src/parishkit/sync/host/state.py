@@ -40,6 +40,7 @@ installed from it needs a fresh install.
 """
 
 import json
+import math
 import re
 import stat
 
@@ -277,6 +278,15 @@ def _no_constant(name):
     raise _Damaged("it holds a value JSON does not allow")
 
 
+def _finite(text):
+    """A JSON number with a fraction or exponent, refused unless finite:
+    ``1e999`` would otherwise be read as infinity."""
+    value = float(text)
+    if not math.isfinite(value):
+        _no_constant(text)
+    return value
+
+
 def _whole(store, path):
     """The content of a plain, root's, whole file at ``path``.
 
@@ -315,13 +325,19 @@ def _whole(store, path):
     return data
 
 
-def _parsed(data, checked):
+def parsed(data, checked):
     """A JSON file's fields from its content, parsed strictly and checked
-    by ``checked``; ``ValueError`` says, in words built here, what is
-    wrong."""
+    by ``checked`` (None, or what is wrong); ``ValueError`` says, in
+    words built here, what is wrong. Strictly: UTF-8, each name of an
+    object once, no NaN or infinity (nor a number too large to be
+    finite), nesting and numbers bounded. Any
+    module reading JSON it did not write (``release``) reads it so."""
     try:
         fields = json.loads(
-            data.decode("utf-8"), object_pairs_hook=_once, parse_constant=_no_constant
+            data.decode("utf-8"),
+            object_pairs_hook=_once,
+            parse_constant=_no_constant,
+            parse_float=_finite,
         )
     except UnicodeDecodeError:
         raise ValueError("it is not UTF-8 text") from None
@@ -343,9 +359,9 @@ def _parsed(data, checked):
 
 
 def _load(store, path, checked):
-    """A JSON file's fields, as ``_whole`` reads it and ``_parsed`` checks
+    """A JSON file's fields, as ``_whole`` reads it and ``parsed`` checks
     it; ``ValueError`` says what is wrong."""
-    return _parsed(_whole(store, path), checked)
+    return parsed(_whole(store, path), checked)
 
 
 def _dumped(fields, checked):
@@ -367,7 +383,7 @@ def _dumped(fields, checked):
     data = (text + "\n").encode("ascii")
     if len(data) > LIMIT:
         raise ValueError("it is larger than any file the tools write")
-    _parsed(data, checked)
+    parsed(data, checked)
     return data
 
 

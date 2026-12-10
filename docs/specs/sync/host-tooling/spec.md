@@ -704,6 +704,29 @@ It provides:
   within a limit (`Durable.copy_open`); and its bytes read back
   (`Durable.pread`). The backup publishes such a copy, never the image's
   user's file ([Backup and restore](#backup-and-restore)).
+- **A tree removed** (R-PROC-11): `Durable.remove_tree_at` removes
+  whatever is at a name in a directory open at a descriptor, a
+  directory emptied first, through descriptors alone: each name looked
+  at as itself (`fs_stat_at`), a directory opened with no link followed
+  and listed through its descriptor, so a link is removed, never what
+  it reaches. Each directory is bound to its device and inode as first
+  looked at: the descriptor opened, and the name just before its
+  `rmdir`, must still be it (and the top the one a caller expects), or
+  it stops (`durable.Replaced`) with nothing more touched, so nothing
+  swapped or mounted in meanwhile is entered or removed. It stops
+  (`durable.NotRemoved`) before removing more at a directory on another
+  filesystem (as `rm --one-file-system`), or past 10,000 names, counted
+  as each directory is listed, or 16 levels; the bounds cap the work
+  done, so a tree past them is left partly removed. Two residuals are
+  accepted. One directory's listing is read whole before the bound on
+  names applies. And the identity check before an `rmdir` and the
+  `rmdir` are two operations, so a directory swapped in between them is
+  removed; that needs write access to root's own 0700 working directory
+  in `/run`, so only root can do it, and root can do anything already;
+  and `rmdir` removes only an empty directory, so the worst is root
+  losing an empty directory root put there. A
+  signal stops it between names (in cleanup, never). The installer's
+  working directory, in `/run`, is its one tree so far.
 - **Transactions:** the snapshot swap and the rollback copy's staging are
   written as explicit sequences of the steps above (R-DUR-7, R-DUR-8), so
   the order is in one place and its tests read like the requirement.
@@ -1674,6 +1697,39 @@ tests give it endings that are not that.
     `Installer.looking` is cleared as acquisition starts.
   - **7.2-Q12** apt comes first after the sweep, then `release.json`,
     cosign, verification, the pulls, extraction and the dry run.
+  - **7.2-Q16** `release.json`'s Sync image is compared with
+    `state.json`'s whenever `state.json` names this release, with or
+    without options: a release published again with another image is
+    refused, never installed
+    ([#2959](https://github.com/epiphany40223/parishkit/issues/2959)).
+- **`release.json`** (task 7.2c2, `release`): the working directory,
+  `/run/parishkit-sync-install`, is walked to and made fresh, root's
+  0700, after whatever an earlier run left at its name is removed by
+  that name (`Durable.remove_tree_at`; one it cannot remove refuses
+  with `sudo rm -rf --one-file-system --preserve-root=all`, the walk's
+  names shown bounded; a mount at the name itself is told to unmount it,
+  with no `rm`, which would empty it; a directory there that is not
+  root's own 0700 is left for the administrator to look at and remove),
+  a removal the install log records in one line, as the trace of the
+  run killed outright that left it. `release.json` is downloaded
+  into it from its release's own address (at most 64 KiB within 60 s),
+  read, removed, and read as strictly as `state.json`: exactly
+  `version`, `sync_image` and `caddy_image`, strings, the version this
+  installer's, Sync's image `ghcr.io/epiphany40223/parishkit-sync` by
+  its digest (the release workflow's `SYNC_IMAGE`), Caddy's by its
+  digest; a 404 asks whether the release is published, 403 and 429 say
+  to try again later. Its Sync image is then compared by release,
+  whatever the options: with the record's `to_image` when the record
+  goes to this release, and with `state.json`'s `sync_image` when
+  `state.json` names it. Either difference means the release was
+  published again with another image, and refuses, naming both, with
+  no override, pointing at the issues page (the release's side is issue
+  [#2959](https://github.com/epiphany40223/parishkit/issues/2959)). The
+  download is no change, and adds nothing to what the run
+  did. Cleanup removes the working directory, its own descriptor held
+  open until then, only as the walk proves on the descriptors it opens
+  that it is the one this run made (device and inode); anything else at
+  its name is left and said, and so is a directory already gone.
 - **The interim end** (task 7.1e2b, until the rest of task 7.2 on add
   the change): status 1, "This installer ends here: the change itself
   is not written yet (#2225).", then the portal's words and what the
@@ -1699,7 +1755,8 @@ the one-offs; the unfinished change and the release order;
 `--rollback`'s backup; systemd and its jobs; the account and the
 subordinate IDs; ports; disk; the name and its resolution; the sweep's
 first pass; the confirmation; systemd's jobs once more; the sweep's
-removals; apt (task 7.2b). Until the rest of task 7.2 on add the
+removals; apt (task 7.2b); `release.json` (task 7.2c2). Until the
+rest of task 7.2 on add the
 change, the run ends there (the interim end).
 
 The fakes encode what these programs answer, and task 8.1 proves each
@@ -2572,7 +2629,8 @@ makes unnecessary, kept so its number is not reused.
   checked before use; the verify commands equal the release workflow's.
 - **R-OTH-6** `release.json` is untrusted: its shape checked first, the
   Sync digest trusted only after verification, the Caddy digest only from
-  the verified label, values shown bounded and plain.
+  the verified label, values shown bounded and plain; a release published
+  again with another Sync image is refused, never installed.
 - **R-OTH-7** Images run by digest only; a reference cannot be read as an
   option.
 - **R-OTH-8** Downloads are HTTPS only, redirects included, under one total

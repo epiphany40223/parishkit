@@ -90,7 +90,7 @@ TOOLS: dict[str, Tool] = {
         (
             *("backup", "download", "durable", "flow", "host", "installer"),
             *("locks", "oneoff", "output", "packages", "paths", "preflight"),
-            *("state", "supervise", "syscalls"),
+            *("release", "state", "supervise", "syscalls"),
         ),
         "installer",
     ),

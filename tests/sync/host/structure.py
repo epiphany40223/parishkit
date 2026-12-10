@@ -171,13 +171,15 @@ ALLOWED = {
             "import:os import:parishkit.sync.host.host "
             "import:parishkit.sync.host.syscalls import:posixpath import:sys "
             "os.environ posixpath.abspath sys.argv import:shlex shlex.quote "
-            "posixpath.normpath"
+            "posixpath.normpath import:stat stat.S_ISDIR stat.S_IMODE"
         )
     ),
     # The packages Sync needs: pure logic over the run's calls it is given.
     "packages": set(),
     # Downloads: pure logic over the run and durable store it is given.
     "download": set(),
+    # release.json: pure logic over the run and durable store it is given.
+    "release": set(words("contextlib.suppress import:contextlib")),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
@@ -194,7 +196,8 @@ ALLOWED = {
             ".fs_open_dir "
             ".fs_open_read_at .fs_rmdir_at .fs_stat_at .fs_statvfs .fs_unlink_at "
             ".fs_create_at .fs_pread .fs_tmpfile_at "
-            "contextlib.suppress import:contextlib import:stat stat.S_ISREG"
+            "contextlib.suppress import:contextlib import:stat stat.S_ISDIR "
+            "stat.S_ISREG pathlib.PurePosixPath"
         )
     ),
     # The real filesystem adapter: the only module that writes, renames,

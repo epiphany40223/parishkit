@@ -8,7 +8,10 @@ and the file it wrote at ``-o``, if any, put there as another program
 would (``place``), over a regular file already there, as curl's ``-o``
 truncates one. What the flags do is tier P's to prove, against the
 real curl; that the call has them is the pinned argument list's
-(``test_download.py``). A call with nothing scripted fails the test.
+(``test_download.py``). A call with nothing scripted is answered with
+``defaults``' download for its URL, a test's ordinary one (the
+installer's fixtures' release.json); a call for any other URL fails
+the test.
 Part of the fake host's harness, held to the structural rules.
 """
 
@@ -42,13 +45,15 @@ class FakeCurl:
     place: object
     scripted: list = field(default_factory=list)
     calls: list = field(default_factory=list)
+    defaults: dict = field(default_factory=dict)
 
     def __call__(self, argv, call):
-        """Answer one call with the next scripted download."""
+        """Answer one call with the next scripted download, else its
+        URL's default one."""
         self.calls.append(tuple(argv))
-        if not self.scripted:
+        if not self.scripted and argv[-1] not in self.defaults:
             raise AssertionError(f"no download is scripted for {argv[-1]}")
-        answer = self.scripted.pop(0)
+        answer = self.scripted.pop(0) if self.scripted else self.defaults[argv[-1]]
         if answer.body is not None:
             self.place(argv[argv.index("-o") + 1], answer.body, truncate=True)
         return ended(answer.outcome, call)

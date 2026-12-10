@@ -186,9 +186,9 @@ def test_the_name_is_hosts_else_the_installed_one_else_asked_for_once(installed)
         assert (resolved(host), host.asked) == ([OTHER], [QUESTION, FIRST])
         # A typed name is said and logged only as it was normalised.
         assert not re.search(r"Portal|NET|net  ", log_of(host))
-    # Last but for systemd's jobs once more, after the confirmation, and
-    # dpkg's look.
-    assert host.calls[-3].argv == resolved(host)[-1]
+    # Last but for systemd's jobs once more, after the confirmation,
+    # dpkg's look and release.json's download.
+    assert host.calls[-4].argv == resolved(host)[-1]
 
 
 def test_yes_on_a_first_install_needs_host_and_asks_nothing():

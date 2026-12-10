@@ -1380,3 +1380,273 @@ def test_free_space_is_what_others_than_root_may_use_on_the_descriptors_filesyst
     with pytest.raises(durable.Untrusted) as refused:
         disk.open_trusted(TRUSTED)
     assert refused.value.why == "could not be opened (no reason given)"
+
+
+# A tree removed through descriptors (R-PROC-11): the installer's working
+# directory, left by a run killed outright.
+
+
+def tree_under_trusted():
+    """``trusted`` with a tree at TRUSTED/work: a file, a FIFO, a link to
+    a file outside the tree and one to a directory outside it, and a
+    nested directory; and the descriptor of TRUSTED."""
+    fs, disk = trusted()
+    fs.plant(TRUSTED / "outside", b"kept")
+    fs.plant_dir(TRUSTED / "elsewhere")
+    fs.plant(TRUSTED / "elsewhere/inner", b"kept too")
+    fs.plant(TRUSTED / "work/a/b/file", b"x")
+    fs.plant_fifo(TRUSTED / "work/a/fifo")
+    fs.plant_link(TRUSTED / "work/to-file", TRUSTED / "outside")
+    fs.plant_link(TRUSTED / "work/a/to-dir", TRUSTED / "elsewhere")
+    return fs, disk, disk.open_trusted(TRUSTED)
+
+
+def test_a_tree_is_removed_through_descriptors_and_no_link_is_followed():
+    fs, disk, at = tree_under_trusted()
+    assert disk.remove_tree_at(at, "work") == 7
+    assert fs.names(TRUSTED) == ["elsewhere", "outside"]
+    # What each link reached is untouched.
+    assert fs.read(TRUSTED / "outside") == b"kept"
+    assert fs.read(TRUSTED / "elsewhere/inner") == b"kept too"
+    # Only the descriptor-relative primitives: no path is resolved again,
+    # and every directory opened is closed.
+    used = set(fs.operation_names()) - {"fs_open_dir", "fs_fstat", "fs_close"}
+    assert used == {"fs_stat_at", "fs_list_dir", "fs_unlink_at", "fs_rmdir_at"}
+    opened = [op[2] for op in fs.operations if op[0] == "fs_open_dir"]
+    assert opened[-3:] == ["work", "a", "b"]
+    assert list(fs._handles) == [at]
+
+
+@pytest.mark.parametrize("kind", ["file", "link", "fifo", None])
+def test_anything_else_at_the_name_is_removed_by_its_name_alone(kind):
+    fs, disk = trusted()
+    fs.plant(TRUSTED / "outside", b"kept")
+    plant = {
+        "file": lambda: fs.plant(TRUSTED / "work", b"x"),
+        "link": lambda: fs.plant_link(TRUSTED / "work", TRUSTED),
+        "fifo": lambda: fs.plant_fifo(TRUSTED / "work"),
+        None: lambda: None,
+    }
+    plant[kind]()
+    at = disk.open_trusted(TRUSTED)
+    assert disk.remove_tree_at(at, "work") == (0 if kind is None else 1)
+    assert fs.names(TRUSTED) == ["outside"]
+
+
+def chain(fs, levels):
+    """A chain of ``levels`` directories at TRUSTED/work, the top's the
+    first, a file in the last."""
+    path = TRUSTED / "work"
+    for level in range(1, levels):
+        path /= str(level)
+    fs.plant_dir(path)
+    fs.plant(path / "file")
+
+
+@pytest.mark.parametrize(("levels", "passes"), [(4, True), (5, False)])
+def test_a_tree_deeper_than_its_bound_is_refused_before_it_goes_deeper(levels, passes):
+    # The file makes one level more: four levels pass a depth of 5, five
+    # make six, which do not.
+    fs, disk = trusted()
+    chain(fs, levels)
+    at = disk.open_trusted(TRUSTED)
+    if passes:
+        assert disk.remove_tree_at(at, "work", depth=5) == levels + 1
+        assert fs.names(TRUSTED) == []
+        return
+    with pytest.raises(durable.NotRemoved) as refused:
+        disk.remove_tree_at(at, "work", depth=5)
+    assert str(refused.value) == "work/1/2/3/4 takes the tree past 5 levels"
+    assert "fs_unlink_at" not in fs.operation_names()
+    assert list(fs._handles) == [at]
+    assert durable.TREE_DEPTH == 16
+
+
+@pytest.mark.parametrize(("files", "passes"), [(3, True), (4, False)])
+def test_a_tree_of_more_names_than_its_bound_is_refused_once_listed(files, passes):
+    # The top, its one directory and its files: 2 + files names.
+    fs, disk = trusted()
+    for number in range(files):
+        fs.plant(TRUSTED / f"work/dir/{number}")
+    at = disk.open_trusted(TRUSTED)
+    if passes:
+        assert disk.remove_tree_at(at, "work", names=5) == 5
+        return
+    with pytest.raises(durable.NotRemoved, match="^work/dir takes the tree past 5"):
+        disk.remove_tree_at(at, "work", names=5)
+    # Refused as the directory was listed, before any name in it went.
+    assert "fs_unlink_at" not in fs.operation_names()
+    assert durable.TREE_NAMES == 10_000
+
+
+def test_a_directory_on_another_filesystem_is_never_entered():
+    fs, disk = trusted()
+    fs.plant(TRUSTED / "work/mounted/file")
+    fs.mount(TRUSTED / "work/mounted", 4096)
+    at = disk.open_trusted(TRUSTED)
+    with pytest.raises(durable.NotRemoved, match="^work/mounted is on another"):
+        disk.remove_tree_at(at, "work")
+    assert fs.names(TRUSTED / "work/mounted") == ["file"]
+
+
+def test_a_failure_is_raised_as_it_is_and_what_was_removed_stays_removed(
+    monkeypatch,
+):
+    fs, disk, at = tree_under_trusted()
+
+    def busy(at, name):
+        raise OSError(errno.EBUSY, "Device or resource busy")
+
+    monkeypatch.setattr(fs, "fs_rmdir_at", busy)
+    with pytest.raises(OSError, match="busy"):
+        disk.remove_tree_at(at, "work")
+    # The first directory's rmdir (work/a/b) failed: its file stays gone.
+    assert fs.names(TRUSTED / "work/a/b") == []
+    assert list(fs._handles) == [at]
+
+
+def test_a_name_gone_meanwhile_is_passed_over(monkeypatch):
+    fs, disk, at = tree_under_trusted()
+    unlink = fs.fs_unlink_at
+
+    def raced(at, name):
+        # Removed by someone else between the look and the unlink.
+        unlink(at, name)
+        raise FileNotFoundError(errno.ENOENT, "gone", name)
+
+    monkeypatch.setattr(fs, "fs_unlink_at", raced)
+    # Each of the four that are no directory was gone by its unlink, so
+    # only the three directories count as this call's.
+    assert disk.remove_tree_at(at, "work") == 3
+    assert fs.names(TRUSTED) == ["elsewhere", "outside"]
+
+
+def test_a_signal_stops_a_removal_between_names():
+    fs, _ = trusted()
+    fs.plant(TRUSTED / "work/a")
+    fs.plant(TRUSTED / "work/b")
+    checks = []
+
+    def stop():
+        checks.append(len(fs.operations))
+        if len(checks) == 3:
+            raise KeyboardInterrupt
+
+    disk = durable.Durable(fs, Tokens(), Clock(), stop=stop)
+    at = disk.open_trusted(TRUSTED)
+    with pytest.raises(KeyboardInterrupt):
+        disk.remove_tree_at(at, "work")
+    # Checked before each name: stopped before b, so a was removed, and b
+    # and the top are still there.
+    assert fs.names(TRUSTED / "work") == ["b"]
+    assert list(fs._handles) == [at]
+
+
+def swap_in(fs, path):
+    """Move the directory at ``path`` aside (to ``path.old``) and plant
+    another there, holding a file of its own, as only root could."""
+    parent = fs._lookup(path.parent)
+    parent.entries[f"{path.name}.old"] = parent.entries.pop(path.name)
+    fs.plant(path / "precious", b"not the tree's")
+
+
+def test_a_directory_swapped_in_as_it_is_opened_is_never_entered():
+    fs, disk, at = tree_under_trusted()
+    real = fs.fs_open_dir
+
+    def swapping(at, name):
+        # Between the look at work/a and its open.
+        if name == "a":
+            swap_in(fs, TRUSTED / "work/a")
+        return real(at, name)
+
+    fs.fs_open_dir = swapping
+    with pytest.raises(durable.Replaced, match="^work/a changed as it was opened$"):
+        disk.remove_tree_at(at, "work")
+    assert fs.names(TRUSTED / "work/a") == ["precious"]
+    assert list(fs._handles) == [at]
+
+
+def test_a_directory_swapped_in_as_it_was_emptied_is_never_removed():
+    fs, disk = trusted()
+    fs.plant(TRUSTED / "work/a/file")
+    real = fs.fs_unlink_at
+
+    def swapping(at, name):
+        # Once a is emptied, another, empty directory takes its name: an
+        # rmdir by the name alone would remove it.
+        real(at, name)
+        work = fs._lookup(TRUSTED / "work")
+        work.entries["a.old"] = work.entries.pop("a")
+        fs.plant_dir(TRUSTED / "work/a")
+
+    fs.fs_unlink_at = swapping
+    at = disk.open_trusted(TRUSTED)
+    with pytest.raises(durable.Replaced, match="^work/a changed as it was emptied$"):
+        disk.remove_tree_at(at, "work")
+    assert fs.stat(TRUSTED / "work/a") == ("dir", 0o755, 0, 0)
+
+
+def test_a_top_that_is_not_the_one_expected_is_left_untouched():
+    fs, disk, at = tree_under_trusted()
+    made = disk.stat_at(at, "work")
+    with pytest.raises(durable.Replaced, match="^work is not the one expected$"):
+        disk.remove_tree_at(at, "work", expected=(made.st_dev, made.st_ino + 1))
+    assert "fs_unlink_at" not in fs.operation_names()
+    assert disk.remove_tree_at(at, "work", expected=(made.st_dev, made.st_ino)) == 7
+
+
+@pytest.mark.parametrize("primitive", ["fs_open_dir", "fs_rmdir_at"])
+def test_a_directory_gone_as_it_is_opened_or_removed_is_passed_over(primitive):
+    fs, disk = trusted()
+    fs.plant(TRUSTED / "work/a/file")
+    real = getattr(fs, primitive)
+
+    def gone(at, name):
+        if name == "a":
+            del fs._lookup(TRUSTED / "work").entries["a"]
+        return real(at, name)
+
+    setattr(fs, primitive, gone)
+    at = disk.open_trusted(TRUSTED)
+    # Only the top counts as removed by this call, and its file if it
+    # was reached first.
+    assert disk.remove_tree_at(at, "work") == (1 if primitive == "fs_open_dir" else 2)
+    assert fs.names(TRUSTED) == []
+
+
+def test_a_directory_swapped_in_at_its_rmdir_is_removed_the_accepted_residual():
+    """The identity check before an ``rmdir`` and the ``rmdir`` are two
+    operations: an empty directory swapped in exactly between them is
+    the one removed. This is the accepted residual (remove_tree_at's
+    docstring): only root can write the directory above, and ``rmdir``
+    removes only an empty directory."""
+    fs, disk = trusted()
+    fs.plant(TRUSTED / "work/file")
+    real = fs.fs_rmdir_at
+
+    def swapping(at, name):
+        fs._lookup(TRUSTED).entries["work.old"] = fs._lookup(TRUSTED).entries.pop(name)
+        fs.plant_dir(TRUSTED / name)
+        return real(at, name)
+
+    fs.fs_rmdir_at = swapping
+    at = disk.open_trusted(TRUSTED)
+    assert disk.remove_tree_at(at, "work") == 2
+    # The swapped-in, empty one went; the one walked, emptied, is left.
+    assert fs.names(TRUSTED) == ["work.old"] and fs.names(TRUSTED / "work.old") == []
+
+
+def test_a_refusals_names_are_kept_raw_and_said_bounded():
+    fs, disk = trusted()
+    odd = "\x1b[2J" + "y" * 300
+    fs.plant(TRUSTED / "work" / odd / "file")
+    fs.mount(TRUSTED / "work" / odd, 4096)
+    at = disk.open_trusted(TRUSTED)
+    with pytest.raises(durable.NotRemoved) as refused:
+        disk.remove_tree_at(at, "work")
+    assert refused.value.way == ("work", odd)
+    assert refused.value.path == f"work/{odd}"
+    text = str(refused.value)
+    assert text == f"{output.shown(f'work/{odd}')} is on another filesystem"
+    assert "\x1b" not in text and "y" * 300 not in text
