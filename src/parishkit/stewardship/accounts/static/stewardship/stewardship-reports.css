@@ -230,10 +230,9 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 
 /* A money field (#2192): its "$" attached before the box, in the box's
    border and height, following its border colour as it is hovered,
-   focused or refused (colour only, so nothing moves). */
+   focused or refused (colour only, so nothing moves). stewardship-parts.css
+   places the box and its lines and squares the box's start corners. */
 .money-input { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
-.money-input > :not(.money-prefix, input) { grid-column: 1 / -1; }
-.money-input > input { border-start-start-radius: 0; border-end-start-radius: 0; }
 .money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); background: var(--surface-sunken); color: var(--text-muted); font-weight: 600; }
 .money-input:has(> input:hover) > .money-prefix { border-color: var(--text-muted); }
 .money-input:has(> input:focus-visible) > .money-prefix { border-color: var(--focus); }
@@ -264,7 +263,9 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
    rules draw each step. Both buttons have the small inline padding, so
    side by side they fit one 14rem grid cell. While Clear has nothing to do
    it is the family's unavailable button, and its reason a floating tip
-   (admin-tip, shown by admin-menu-v1.js), so nothing moves. */
+   (admin-tip, shown by admin-menu-v1.js), so nothing moves;
+   stewardship-parts.css shows and hides the tip, and these pages still
+   layer it as they did (#2804). */
 .filter-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); max-width: 100%; }
 #table-filters .filter-actions { flex: 0 0 auto; align-self: end; min-width: 0; margin: 0; }
 .filter-actions .btn { padding-inline: var(--s3); }
@@ -274,8 +275,6 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 .filter-clear { position: relative; display: inline-flex; }
 .filter-actions[data-filter-place=stacked] .filter-clear > .btn { flex: 1 1 auto; }
 .admin-tip { display: none; position: fixed; z-index: 20; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
-.admin-tip.is-shown { display: block; }
-.admin-tip.is-tapped { pointer-events: none; }
 
 /* ---- Chips (status-badge: the share methods, Edited, Staff, and the
    "no longer in" marks) ------------------------------------------------- */
