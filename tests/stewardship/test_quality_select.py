@@ -435,6 +435,284 @@ def test_doubtful_snapshot_use_writes_no_map(tmp_path, uses, reason):
         snapshot_map(tmp_path, executed, uses)
 
 
+# The template map (#2844): a small template tree with the sanity template.
+TEMPLATES = "src/parishkit/stewardship/accounts/templates/stewardship"
+ADMIN = f"{TEMPLATES}/admin-base.html"
+PAGE = f"{TEMPLATES}/page.html"
+PART = f"{TEMPLATES}/components/part.html"
+UNUSED = f"{TEMPLATES}/unused.html"
+TEMPLATE_TEXT = {
+    ADMIN: "{% block body %}{% endblock %}",
+    PAGE: (
+        '{% extends "stewardship/admin-base.html" %}{% block body %}'
+        "{% include 'stewardship/components/part.html' with x=1 %}"
+        '{% include tab.template %}{% include "account/elsewhere.html" %}'
+        "{% endblock %}"
+    ),
+    PART: "part",
+    UNUSED: '{%include "stewardship/components/part.html"%}',
+}
+
+
+def template_use_lines(renders, *, started=True):
+    """``TEMPLATE_USE`` text for ``(context, path)`` renders or raw lines."""
+    lines = ['{"started": true}'] if started else []
+    for render in renders:
+        if isinstance(render, str):
+            lines.append(render)
+        else:
+            lines.append(
+                json.dumps(dict(zip(("context", "template"), render, strict=True)))
+            )
+    return "".join(f"{line}\n" for line in lines)
+
+
+def template_tree(tmp_path, *partitions, snapshot_uses=()):
+    """Write the template tree, each partition's records, and return
+    ``(root, partition directories)``. A partition of None has no
+    ``TEMPLATE_USE`` file; a string is that file's whole text."""
+    root = tmp_path.resolve()
+    for path, text in TEMPLATE_TEXT.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    directories = []
+    for number, renders in enumerate(partitions, start=1):
+        directory = root / f"partition-{number}"
+        directory.mkdir()
+        directories.append(directory)
+        (directory / qs.SNAPSHOT_USE).write_text(
+            "".join(
+                json.dumps(dict(zip(USE, use, strict=True))) + "\n"
+                for use in (snapshot_uses if number == 1 else ())
+            )
+        )
+        if renders is not None:
+            text = renders if isinstance(renders, str) else template_use_lines(renders)
+            (directory / qs.TEMPLATE_USE).write_text(text)
+    return root, directories
+
+
+def listing(root, *command, timeout=None):
+    """Stand in for ``git ls-files``: every template file in the tree."""
+    assert command == ("git", "ls-files", "--", qs.TEMPLATE_FILES)
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in (root / "src").rglob("*")
+        if path.is_file()
+    )
+
+
+def test_template_map_records_renders_snapshots_and_links(tmp_path):
+    """Each rendered template maps to its tests; snapshot users are credited.
+
+    test_0 renders page.html (with its parent and include) while building
+    snapshot "ready" in setup, which test_1 restores; test_2 renders the
+    part in its body. A render outside every test (an empty context, or a
+    phase coverage never uses) makes a template unattributed. Two
+    partitions' records merge.
+    """
+    root, partitions = template_tree(
+        tmp_path,
+        [
+            (f"{T[0]}|setup", PAGE),
+            (f"{T[0]}|setup", ADMIN),
+            (f"{T[0]}|setup", PART),
+            ("|", ADMIN),
+        ],
+        [(f"{T[2]}|run", PART), (f"{T[3]}|call", PAGE)],
+        snapshot_uses=[
+            ("ready", f"{T[0]}|setup", True),
+            ("ready", f"{T[1]}|setup", False),
+        ],
+    )
+    index = {node: number for number, node in enumerate(SNAPSHOT_TESTS)}
+    records = qs.read_snapshot_use(partitions)
+    groups = qs.snapshot_groups(records, index)
+    section = qs.template_map(root, index, groups, partitions, tool=listing)
+    assert section == {
+        "version": qs.TEMPLATE_VERSION,
+        "known": sorted([ADMIN, PAGE, PART, UNUSED]),
+        "files": {ADMIN: [0, 1], PAGE: [0, 1], PART: [0, 1, 2]},
+        "unattributed": [ADMIN, PAGE],
+        # Literal names only, resolved to known files: the variable include
+        # and the third-party name are not links.
+        "edges": {PAGE: [ADMIN, PART], UNUSED: [PART]},
+    }
+    assert set(section) == qs.TEMPLATE_KEYS
+    assert qs.usable_templates(section, len(SNAPSHOT_TESTS))
+
+
+def test_template_links_ignore_commented_out_tags(tmp_path):
+    """A tag inside {# #}, a {% comment %} block or a {% verbatim %} block
+    is not a link; one after either block, or in a {# #} spread over lines
+    (not a comment), is. A named verbatim block ends only at its own
+    {% endverbatim name %}."""
+    root = tmp_path.resolve()
+    known = [ADMIN, PAGE, PART]
+    for path in known:
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / ADMIN).write_text(
+        '{# {% include "stewardship/components/part.html" %} #}'
+        "{% comment 'old' %}\n"
+        '{% extends "stewardship/page.html" %}\n'
+        "{% endcomment %}"
+    )
+    (root / PAGE).write_text(
+        '{% comment %}x{% endcomment %}{% extends "stewardship/admin-base.html" %}'
+    )
+    (root / PART).write_text('{#\n{% include "stewardship/page.html" %}\n#}')
+    assert qs.template_links(root, known) == {PAGE: [ADMIN], PART: [PAGE]}
+    (root / ADMIN).write_text(
+        '{% verbatim %}\n{% extends "stewardship/page.html" %}\n{% endverbatim %}'
+        '{% verbatim js %}{% endverbatim %}{% include "stewardship/page.html" %}'
+        "{% endverbatim js %}"
+        '{%verbatim%}{% endverbatim %}{% include "stewardship/components/part.html" %}'
+    )
+    assert qs.template_links(root, known)[ADMIN] == [PART]
+
+
+def template_build(tmp_path, *partitions, templates=True):
+    """Build a whole map over a real git listing of the template tree."""
+    root, directories = template_tree(tmp_path, *partitions)
+    git(root, "init", "-q")
+    git(root, "add", "-A")
+    data = CoverageData(basename=str(tmp_path / "data"))
+    data.set_context(f"{T[0]}|run")
+    source = root / "src/one.py"
+    source.write_text("x = 1\n")
+    data.add_arcs({str(source): {(-1, 1), (1, -1)}})
+    return qs.build_map(
+        data, root, SNAPSHOT_TESTS, 14, directories, templates=templates
+    )
+
+
+def test_build_map_adds_the_templates_section(tmp_path, capsys):
+    """An attested record adds the section beside the unchanged coverage map,
+    from git's own listing of the template files."""
+    test_map = template_build(tmp_path, [(f"{T[4]}|run", ADMIN)])
+    assert test_map["files"] == {"src/one.py": [0]}
+    assert test_map["schema"] == qs.MAP_SCHEMA == 1
+    assert test_map["templates"]["files"] == {ADMIN: [4]}
+    assert test_map["templates"]["known"] == sorted(TEMPLATE_TEXT)
+    assert capsys.readouterr().err == ""
+    # Asked for none (a partition's record is not attested), it has none.
+    again = template_build(
+        tmp_path / "again", [(f"{T[4]}|run", ADMIN)], templates=False
+    )
+    assert "templates" not in again and again["files"] == test_map["files"]
+
+
+@pytest.mark.parametrize(
+    "partitions,reason",
+    [
+        ([None], "is missing"),
+        (["not json\n"], "JSONDecodeError"),
+        ([template_use_lines([f'{{"context": "{T[0]}|run"}}'])], "malformed"),
+        (
+            [template_use_lines(['{"context": "no phase", "template": "x"}'])],
+            "malformed",
+        ),
+        ([template_use_lines(['{"broken": "no signal"}'])], "recording broke"),
+        (['{"broken": "no signal"}\n'], "recording broke"),
+        (
+            [template_use_lines([(f"{T[0]}|run", ADMIN)], started=False)],
+            "never started",
+        ),
+        # One partition fine, the other never connected.
+        ([[(f"{T[0]}|run", ADMIN)], ""], "never started"),
+        (
+            [[(f"{T[0]}|run", ADMIN), (f"{T[0]}|run", "src/x/gone.html")]],
+            "not a tracked",
+        ),
+        # The sanity template rendered by no test, or only outside them.
+        ([[(f"{T[0]}|run", PAGE)]], "no database test rendered"),
+        ([[("|", ADMIN)]], "no database test rendered"),
+    ],
+)
+def test_template_doubts_drop_only_the_templates_section(
+    tmp_path, capsys, partitions, reason
+):
+    """Any doubt leaves the section out, logged; the coverage map stands."""
+    test_map = template_build(tmp_path, *partitions)
+    assert "templates" not in test_map
+    assert test_map["files"] == {"src/one.py": [0]}
+    err = capsys.readouterr().err
+    assert "template map left out" in err and reason in err
+
+
+def test_a_failed_template_listing_drops_only_the_section(tmp_path, capsys):
+    """Without git's listing nothing says which templates exist."""
+    root, partitions = template_tree(tmp_path, [(f"{T[0]}|run", ADMIN)])
+    with pytest.raises(ValueError, match="cannot list the template files"):
+        qs.template_map(root, {T[0]: 0}, [], partitions, tool=lambda *a, **k: None)
+    # build_map over a tree that is no git repository says so and goes on.
+    data = CoverageData(basename=str(tmp_path / "data"))
+    test_map = qs.build_map(data, root, SNAPSHOT_TESTS, 14, partitions, templates=True)
+    assert test_map == {"schema": 1, "count": 14, "tests": SNAPSHOT_TESTS, "files": {}}
+    assert "cannot list the template files" in capsys.readouterr().err
+
+
+GOOD_TEMPLATES = {
+    "version": 1,
+    "known": [ADMIN, PAGE],
+    "files": {ADMIN: [0, 2]},
+    "unattributed": [PAGE],
+    "edges": {PAGE: [ADMIN]},
+}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "not an object",
+        {"extra": []},
+        # Another version's shape is rejected deliberately (JSON true is no
+        # version, though it equals 1 in Python), and so is a section from
+        # before the version (below).
+        {"version": 2},
+        {"version": True},
+        {"version": "1"},
+        {"known": "nope"},
+        {"known": [ADMIN, 3]},
+        {"files": {ADMIN: [3]}},
+        {"files": {ADMIN: [-1]}},
+        {"files": {ADMIN: ["0"]}},
+        {"files": {"src/other.html": [0]}},
+        {"files": []},
+        {"unattributed": ["src/other.html"]},
+        {"unattributed": [[ADMIN]]},
+        {"edges": {PAGE: ["src/other.html"]}},
+        {"edges": {PAGE: ADMIN}},
+        {"edges": {"src/other.html": [ADMIN]}},
+        {"edges": []},
+    ],
+)
+def test_load_map_drops_only_a_malformed_templates_section(tmp_path, capsys, change):
+    """A malformed section is left out; the coverage map stays usable."""
+    path = tmp_path / "map.json"
+    path.write_text(json.dumps({**MAP, "templates": GOOD_TEMPLATES}))
+    assert qs.load_map(path, 14) == {**MAP, "templates": GOOD_TEMPLATES}
+    section = change if isinstance(change, str) else {**GOOD_TEMPLATES, **change}
+    path.write_text(json.dumps({**MAP, "templates": section}))
+    assert qs.load_map(path, 14) == MAP
+    assert "left out the unusable template map" in capsys.readouterr().err
+    unversioned = {k: v for k, v in GOOD_TEMPLATES.items() if k != "version"}
+    path.write_text(json.dumps({**MAP, "templates": unversioned}))
+    assert qs.load_map(path, 14) == MAP
+    assert "left out the unusable template map" in capsys.readouterr().err
+    # A map from before the section (or that left it out) loads as before.
+    path.write_text(json.dumps(MAP))
+    assert qs.load_map(path, 14) == MAP
+    assert capsys.readouterr().err == ""
+
+
+def test_the_sanity_templates_exist():
+    """Every TEMPLATE_SANITY template is a real file of this tree."""
+    for path in qs.TEMPLATE_SANITY:
+        assert (ROOT / path).is_file(), path
+        assert path.startswith("src/") and "/templates/" in path
+
+
 class Tools:
     """Stand in for gh and git, recording calls and failing on request."""
 

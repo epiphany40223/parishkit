@@ -21,6 +21,11 @@ the tests that can observe the change:
   partition receipt), and ``build_map`` credits a file the builder's phase,
   or one of its earlier phases, executed to every test that used the
   snapshot.
+* Coverage cannot see Django templates, so a measured database run also
+  records which templates each test phase rendered (``TEMPLATE_USE``,
+  attested like ``SNAPSHOT_USE``), and ``build_map`` adds them as the map's
+  optional ``templates`` section (``template_map``, #2844). Selection does
+  not use it yet; any doubt about it drops only that section.
 * Tests marked ``sql_rules`` assert only that the database refuses something
   (a trigger, guard or grant). The marker mainly documents them and rarely
   skips anything: they run whenever the map or a changed file selects them,
@@ -72,6 +77,7 @@ import ast
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -120,6 +126,41 @@ SHADOW_BUDGET_SECONDS = 2 * 60
 # tests/stewardship/database/snapshots.py appends to it.
 SNAPSHOT_USE = "snapshot-use.jsonl"
 SNAPSHOT_FIELDS = frozenset({"key", "context", "built"})
+# Each measured database run's record of the templates its tests rendered
+# (#2844), beside SNAPSHOT_USE: a ``{"started": true}`` line when recording
+# begins, then one ``{"context": ..., "template": ...}`` line the first time
+# a test phase's coverage context renders a template (its repository path),
+# or a single ``{"broken": reason}`` line when Django no longer reports
+# renders. quality_ci.run_shard creates it empty, for measured runs only,
+# and attests it in the receipt; tests/stewardship/database/template_use.py
+# appends to it.
+TEMPLATE_USE = "template-use.jsonl"
+TEMPLATE_FIELDS = frozenset({"context", "template"})
+# The map's optional templates section (no MAP_SCHEMA change: a map
+# without it simply has no template data). Its own ``version`` lets a later
+# reader reject an older section's shape deliberately; load_map drops a
+# section of any other version.
+TEMPLATE_VERSION = 1
+TEMPLATE_KEYS = frozenset({"version", "known", "files", "unattributed", "edges"})
+# Every template file, as a git pathspec (its ``*`` spans directories).
+TEMPLATE_FILES = "src/*/templates/*"
+# Templates a sane record shows some database test rendering: nearly every
+# Admin page extends this one.
+TEMPLATE_SANITY = (
+    "src/parishkit/stewardship/accounts/templates/stewardship/admin-base.html",
+)
+# A literal {% extends %} or {% include %} name. Variable names are not
+# static links (the render record has them).
+TEMPLATE_LINK = re.compile(r"""\{%\s*(?:extends|include)\s+(["'])(.+?)\1""")
+# Text Django never parses as tags, removed before looking for links: a
+# one-line {# ... #} comment (Django's never spans lines), a
+# {% comment %} block and a {% verbatim %} block (its tags are output as
+# text; a named {% verbatim name %} ends only at {% endverbatim name %}).
+TEMPLATE_UNPARSED = re.compile(
+    r"\{#.*?#\}"
+    r"|(?s:\{%\s*comment\b.*?%\}.*?\{%\s*endcomment\s*%\})"
+    r"|(?s:\{%\s*verbatim\b\s*(\S*?)\s*%\}.*?\{%\s*endverbatim\s*\1\s*%\})"
+)
 # The coverage phases of one test, in the order they run. A snapshot frozen
 # in one phase holds the database state of that phase and every earlier one.
 PHASES = ("setup", "run", "teardown")
@@ -321,7 +362,121 @@ def credit_snapshots(contexts, groups):
             return set(contexts) | credited
 
 
-def build_map(data, root, universe, count, partitions):
+def read_template_use(partitions):
+    """Return every partition's ``TEMPLATE_USE`` renders as ``(context, path)``.
+
+    Each partition's file must exist and show that recording started (a
+    ``started`` line, so a session that never connected is not read as one
+    that rendered nothing). A ``broken`` line (Django no longer reports
+    renders) or any malformed line raises ValueError, which drops only the
+    map's templates section.
+    """
+    renders = []
+    for directory in partitions:
+        path = Path(directory) / TEMPLATE_USE
+        if not path.is_file():
+            raise ValueError(f"{path} is missing")
+        started = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            if record == {"started": True}:
+                started = True
+            elif isinstance(record, dict) and set(record) == {"broken"}:
+                raise ValueError(f"template recording broke in {path}: {record}")
+            elif (
+                isinstance(record, dict)
+                and set(record) == TEMPLATE_FIELDS
+                and isinstance(record["context"], str)
+                and "|" in record["context"]
+                and isinstance(record["template"], str)
+            ):
+                renders.append((record["context"], record["template"]))
+            else:
+                raise ValueError(f"malformed template use in {path}: {line}")
+        if not started:
+            raise ValueError(f"{path} never started recording")
+    return renders
+
+
+def template_links(root, known):
+    """Map each known template to the known templates it names statically.
+
+    The names are the literal ``{% extends %}`` and ``{% include %}``
+    arguments, resolved to every known file with that template name (the
+    path after ``templates/``); a name no known file has, such as a
+    third-party template's, is left out, as is a tag inside a template
+    comment or a ``{% verbatim %}`` block, which Django never runs
+    (``TEMPLATE_UNPARSED``). Step 2's drift check compares
+    these links with the checkout's own.
+    """
+    by_name = {}
+    for path in known:
+        by_name.setdefault(path.partition("/templates/")[2], []).append(path)
+    links = {}
+    for path in known:
+        text = TEMPLATE_UNPARSED.sub(
+            "", (root / path).read_text(encoding="utf-8", errors="replace")
+        )
+        targets = {
+            target
+            for _, name in TEMPLATE_LINK.findall(text)
+            for target in by_name.get(name, ())
+        }
+        if targets:
+            links[path] = sorted(targets)
+    return links
+
+
+def template_map(root, index, groups, partitions, tool=None):
+    """Build the map's optional ``templates`` section (#2844).
+
+    ``known`` lists every tracked template file; ``files`` maps each
+    rendered one to the database tests (by index) that rendered it, with
+    snapshot users credited exactly as coverage contexts are
+    (``credit_snapshots``); ``unattributed`` lists templates rendered with
+    an empty or unknown context (outside every test phase), and ``edges``
+    the static links (``template_links``). Any doubt raises: the git
+    listing fails, a record is doubtful (``read_template_use``), a rendered
+    template is not a tracked template file, or a ``TEMPLATE_SANITY``
+    template was rendered by no test.
+    """
+    listed = (tool or run_tool)(root, "git", "ls-files", "--", TEMPLATE_FILES)
+    if listed is None:
+        raise ValueError("cannot list the template files")
+    known = sorted(set(listed))
+    rendered = {}
+    for context, path in read_template_use(partitions):
+        rendered.setdefault(path, set()).add(context)
+    if unknown := sorted(set(rendered) - set(known)):
+        raise ValueError(f"rendered {unknown[0]} is not a tracked template file")
+    files, unattributed = {}, []
+    for path, contexts in sorted(rendered.items()):
+        attributed = {
+            context
+            for context in contexts
+            if _node(context) in index and context.rpartition("|")[2] in PHASES
+        }
+        if attributed != contexts:
+            unattributed.append(path)
+        tests = {
+            index[node]
+            for context in credit_snapshots(attributed, groups)
+            if (node := _node(context)) in index
+        }
+        if tests:
+            files[path] = sorted(tests)
+    if missing := [path for path in TEMPLATE_SANITY if path not in files]:
+        raise ValueError(f"no database test rendered {missing[0]}")
+    return {
+        "version": TEMPLATE_VERSION,
+        "known": known,
+        "files": files,
+        "unattributed": unattributed,
+        "edges": template_links(root, known),
+    }
+
+
+def build_map(data, root, universe, count, partitions, *, templates=False):
     """Map each measured ``src/`` file to the database tests that execute it.
 
     ``data`` is combined CoverageData recorded with ``--cov-context=test``,
@@ -337,6 +492,11 @@ def build_map(data, root, universe, count, partitions):
     no snapshot. A recorded build context with no coverage at all means the
     record and the coverage disagree (a renamed phase, say), so it raises
     ValueError rather than write a map that would credit nothing.
+
+    ``templates`` (every partition's ``TEMPLATE_USE`` is attested) adds the
+    optional ``templates`` section (``template_map``). Any doubt about it,
+    or any error building it, leaves out only that section, logged: the
+    coverage map stands, and template changes keep running the whole group.
     """
     index = {node: number for number, node in enumerate(universe)}
     records = read_snapshot_use(partitions)
@@ -363,11 +523,67 @@ def build_map(data, root, universe, count, partitions):
     unmeasured = sorted(recorded - measured)
     if unmeasured:
         raise ValueError(f"snapshot build context {unmeasured[0]} has no coverage")
-    return {"schema": MAP_SCHEMA, "count": count, "tests": universe, "files": files}
+    document = {"schema": MAP_SCHEMA, "count": count, "tests": universe, "files": files}
+    if templates:
+        try:
+            document["templates"] = template_map(root, index, groups, partitions)
+        except Exception as error:  # noqa: BLE001 - the optional section only
+            print(
+                f"quality_select: template map left out ({type(error).__name__}: "
+                f"{error}); template changes keep running the whole group",
+                file=sys.stderr,
+            )
+    return document
+
+
+def _indexes(numbers, size):
+    """Whether ``numbers`` is a list of test indexes below ``size``."""
+    return isinstance(numbers, list) and all(
+        type(n) is int and 0 <= n < size for n in numbers
+    )
+
+
+def _paths(paths):
+    """Whether ``paths`` is a list of path strings."""
+    return isinstance(paths, list) and all(isinstance(path, str) for path in paths)
+
+
+def usable_templates(section, size):
+    """Whether a map's ``templates`` section is well formed (``template_map``).
+
+    Its ``version`` must be ``TEMPLATE_VERSION``, every path it names a
+    known template, and every test index below ``size``, the map's test
+    count.
+    """
+    if not (isinstance(section, dict) and set(section) == TEMPLATE_KEYS):
+        return False
+    # type() rather than isinstance(): JSON true would equal 1.
+    version = section["version"]
+    if not (type(version) is int and version == TEMPLATE_VERSION):
+        return False
+    known, files = section["known"], section["files"]
+    unattributed, edges = section["unattributed"], section["edges"]
+    if not (_paths(known) and _paths(unattributed)):
+        return False
+    names = set(known)
+    return (
+        set(unattributed) <= names
+        and isinstance(files, dict)
+        and set(files) <= names
+        and all(_indexes(numbers, size) for numbers in files.values())
+        and isinstance(edges, dict)
+        and set(edges) <= names
+        and all(_paths(targets) and set(targets) <= names for targets in edges.values())
+    )
 
 
 def load_map(path, count):
-    """Return a usable map from ``path``, or None (whole group) with a reason."""
+    """Return a usable map from ``path``, or None (whole group) with a reason.
+
+    A malformed optional ``templates`` section is dropped, with a reason,
+    leaving the rest of the map usable; a map without one has no template
+    data.
+    """
     try:
         document = json.loads(Path(path).read_text(encoding="utf-8"))
         tests, files = document["tests"], document["files"]
@@ -377,17 +593,21 @@ def load_map(path, count):
             and isinstance(tests, list)
             and all(isinstance(node, str) for node in tests)
             and isinstance(files, dict)
-            and all(
-                isinstance(numbers, list)
-                and all(type(n) is int and 0 <= n < len(tests) for n in numbers)
-                for numbers in files.values()
-            )
+            and all(_indexes(numbers, len(tests)) for numbers in files.values())
         )
     except (OSError, ValueError, KeyError, TypeError):
         valid = False
     if not valid:
         print(f"quality_select: unusable test map {path}", file=sys.stderr)
         return None
+    if "templates" in document and not usable_templates(
+        document["templates"], len(tests)
+    ):
+        print(
+            f"quality_select: left out the unusable template map in {path}",
+            file=sys.stderr,
+        )
+        del document["templates"]
     return document
 
 

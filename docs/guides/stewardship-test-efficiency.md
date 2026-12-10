@@ -402,6 +402,41 @@ coverage instead (`parishkit.stewardship.quality_select`):
   test outside the collection, a key restored but never built, a building
   phase with no coverage at all) leaves the map out, so the next `affected`
   runs run the whole group.
+- Coverage cannot see Django templates, so a measured partition also records
+  which templates each test phase renders
+  ([#2844](https://github.com/epiphany40223/parishkit/issues/2844), step 1
+  of its template render map; selection does not use it yet). Under
+  pytest-django every render already sends Django's `template_rendered`
+  signal: the page, each parent it extends, each template it includes (a
+  variable include only when it is rendered), inclusion tags and
+  `render_to_string`. The database conftest's session fixture
+  (`tests/stewardship/database/template_use.py`) connects to it and appends
+  one line to `template-use.jsonl`, beside `snapshot-use.jsonl`, the first
+  time each coverage context renders each `parishkit` template file. It
+  writes a `started` line first, or a single `broken` line instead when
+  Django's instrumented render is not in place. It also writes `broken`, and
+  stops recording, when a line cannot be written (never failing the test
+  that rendered) or when the session ends with the instrumented render or
+  its receiver lost. If even that `broken` line cannot be written, the
+  session's teardown errors, so the shard fails rather than leave a partial
+  record that looks sound. The shard runner creates the file only for
+  measured runs (an unmeasured or selected run records nothing) and records
+  its digest in the receipt. `tests/stewardship/test_template_use.py` pins
+  the Django behaviour, so an upgrade that changes it fails there. The gate
+  adds an optional `templates` object to the map, with no map schema change:
+  its own `version` (so a later reader can reject an older shape
+  deliberately), `known` (every tracked `src/*/templates/*` file), `files`
+  (each rendered template's tests, with snapshot users credited as for
+  coverage), `unattributed` (templates rendered outside every test phase)
+  and `edges` (the templates each one names in a literal `{% extends %}` or
+  `{% include %}` outside template comments and `{% verbatim %}` blocks).
+  Any doubt leaves out only that object, never the coverage map: a record
+  that is missing, not attested, malformed, `broken` or never started, a
+  rendered template git does not track, a failed listing, or no test
+  rendering `admin-base.html`. `load_map` drops a malformed `templates`
+  object, or one of another `version`, the same way. A template rendered in
+  a subprocess is not recorded, and rendered output reused across tests is
+  credited only to the test that rendered it, as for coverage.
 
 The whole group runs, unselected, whenever the selection cannot be trusted:
 no usable map (none found, an expired artifact, an unfetchable commit, a
