@@ -209,15 +209,14 @@ a:hover { text-decoration-thickness: .15em; }
 [data-background-indicator], [data-presence-indicator] { display: inline-block; min-height: 44px; margin-block: .25rem; padding: .6rem .9rem; line-height: 1.4; border: 1px solid var(--border); border-radius: 999px; background: var(--paper-soft); color: var(--ink); font-size: .875rem; font-weight: 550; text-decoration: none; }
 [data-background-indicator]:hover, [data-presence-indicator]:hover { border-color: var(--accent); color: var(--accent-strong); }
 /* Each pill's counts, its "status unavailable" sentence and an invisible
-   copy of that sentence (.pill-size, as .field-error-size does for field
-   errors) share one grid cell. The copy always reserves the sentence's
-   size, so a failed poll (ui-v1.js un-hides the sentence, and the counts
-   give way to it) changes the pill's text, never its size, and nothing in
-   the header or below it moves (#1643). visibility: hidden also drops the
+   copy of that sentence (as .field-error-size does for field errors) share
+   one grid cell. The copy always reserves the sentence's size, so a failed
+   poll (ui-v1.js un-hides the sentence, and the counts give way to it)
+   changes the pill's text, never its size, and nothing in the header or
+   below it moves (#1643). visibility: hidden also drops the
    counts from the accessibility tree, so the link's name is the sentence. */
 :is([data-background-indicator], [data-presence-indicator]) { display: inline-grid; align-items: center; }
 :is([data-background-indicator], [data-presence-indicator]) > * { grid-area: 1 / 1; }
-.pill-size { visibility: hidden; }
 :is([data-background-indicator], [data-presence-indicator]):has(> :is([data-background-unavailable], [data-presence-unavailable]):not([hidden])) > :first-child { visibility: hidden; }
 /* The delivery warning's two links (the other mode's, then this mode's,
    #1576) sit side by side: each is a full 24px target with room between
@@ -277,7 +276,6 @@ img { max-width: 100%; height: auto; }
 /* Not the 44px navigation links (nav a): a footer link is a small text
    link, with WCAG 2.2's 24px minimum target height. */
 .site-footer a { min-height: 0; padding: .3rem 0; color: var(--muted); }
-.public-page h2 { margin-top: 2rem; }
 
 /* Line the header up with the Admin pages' wider column. */
 .admin-body .site-header { --header-inline: max(1rem, calc((100% - 94rem) / 2 + 1rem)); }
@@ -418,8 +416,7 @@ fieldset.choice-group:has(> label > input:is([type=checkbox], [type=radio])[aria
 
 /* Field sizing. A field is only as wide as its content needs: dates, times
    and numbers are short, dropdowns medium, free text wider, and long text
-   full width. Widgets may choose explicitly with the size-* classes (xs to l)
-   when a field's content is shorter than its type suggests, such as a code. */
+   full width. */
 input:is([type=date], [type=time], [type=datetime-local], [type=month]) { max-width: 12rem; }
 input[type=number] { max-width: 10rem; }
 input:is([type=email], [type=url], [type=tel]) { max-width: 34rem; }
@@ -478,11 +475,6 @@ input[data-time-entry=list] { max-width: 24rem; }
 select:not([multiple]):not([size]) { max-width: 26rem; }
 select[multiple], select[size] { max-width: 40rem; }
 textarea { max-width: 56rem; }
-:is(input, select, textarea).size-xs { max-width: 7rem; }
-:is(input, select, textarea).size-s { max-width: 12rem; }
-:is(input, select, textarea).size-m { max-width: 20rem; }
-:is(input, select, textarea).size-l { max-width: 34rem; }
-:is(input, select, textarea).size-full { max-width: none; }
 /* A Django field group (label, help, errors, control) shows its help text
    directly under the control, in the smaller muted help style. The help keeps
    its aria-describedby link, so the reading order for assistive technology is
@@ -764,7 +756,6 @@ button.health-toggle:hover .health-box { box-shadow: 0 2px 6px rgb(16 24 40 / 16
    hatched edge make it recognizable without relying on color alone. */
 .local-environment { padding: .5rem var(--gutter); background: var(--warning-bg); color: var(--warning-ink); border-bottom: .35rem solid; border-image: repeating-linear-gradient(135deg, var(--warning-border) 0 .75rem, var(--warning-bg) .75rem 1.5rem) 1; text-align: center; font-size: .95rem; }
 .local-environment strong { letter-spacing: .08em; margin-inline-end: .5rem; }
-.testing-indicator { display: inline-block; margin-block: 0 1rem; padding: .35rem .9rem; border: 1px solid var(--warning-border); border-radius: 999px; background: var(--warning-bg); color: var(--warning-ink); font-size: .9rem; }
 .changed { border-inline-start: .3rem solid var(--accent); padding-inline-start: .75rem; background: var(--accent-soft); border-radius: 0 var(--radius-small) var(--radius-small) 0; }
 
 /* Disclosure */
@@ -1020,11 +1011,6 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
 .campaign-load-summary-slot > * { grid-area: 1 / 1; margin: 0; }
 .campaign-load-summary-ghost { visibility: hidden; }
 @media (max-width: 40rem) { .campaign-load-count { min-height: 2lh; } }
-/* Setup's load lines under the saved-record bar ("The load started: 3
-   minutes ago", "Last sign of activity: ..."): their times grow as the load
-   runs and can wrap on a phone (Firefox at 320 px), so a phone reserves two
-   lines for each and nothing below moves (UX conventions "No layout shift"). */
-@media (max-width: 40rem) { .setup-load-line { min-height: 3.2em; min-height: 2lh; } }
 /* Its button's slot (source-refresh.html) is one grid cell holding the
    button, when there is one, over invisible copies of both its labels
    (Load and Try again), so it is as tall as the taller button at every width
@@ -1608,11 +1594,8 @@ th:not([aria-sort]) .sort-indicator { opacity: .45; }
   :where(.admin-body) th, :where(.admin-body) td { padding: .6rem .7rem; }
   :where(.admin-body) caption { padding: .85rem .7rem; }
 }
-/* Standing notices stay prominent but shorter; the Testing banner reads as
-   one line: its label, then the recipient and the configuration link. */
+/* Standing notices stay prominent but shorter. */
 :where(.admin-body) .notice { padding: .6rem 1rem; margin-block: .75rem; }
-.testing-banner > strong { margin-inline-end: .5rem; }
-.testing-banner > p { display: inline; }
 /* The About control sits beside the page heading rather than on its own
    line, open or closed (#602). Not scoped to .admin-body: the setup wizard
    has no Admin chrome, and the About panel exists only on staff pages.
