@@ -9,8 +9,8 @@ the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
 Everything else is ``run``'s flow, over a host and a supervisor it is
 given, so tier L drives it against the fake host.
 
-The run, in order (tasks 7.1a to 7.1e2b; 7.2 to 7.6 add the change
-itself):
+The run, in order (tasks 7.1a to 7.2b; the rest of 7.2 to 7.6 add the
+change itself):
 
 1. Usage (``parse``): ``--host NAME``, ``--rollback BACKUP``, ``--yes``,
    or ``-h``/``--help`` alone; each at most once, as ``--opt VALUE`` or
@@ -84,7 +84,7 @@ itself):
    release older than the installed one installs without ``--rollback``,
    and ``--rollback`` only goes back from a newer release
    (``release_order``, R-REF-5); versions are compared as numbers.
-   Whether the image is the record's ``to_image`` is 7.2's to check,
+   Whether the image is the record's ``to_image`` is 7.2c2's to check,
    once ``release.json`` is read: that is after the confirmation and
    apt, so its refusal says "nothing of the portal's was changed", not
    "nothing was changed" (R-REF-12).
@@ -125,10 +125,12 @@ itself):
 17. The sweep (``Installer.sweep``, R-DUR-26, B-24), the run's first
     change: every leftover of an interrupted atomic write found first,
     then each regular one removed.
-18. Then, for now, the end: until 7.2 on add the change, the run
-    refuses there with status 1, saying nothing was changed
-    (``NOT_YET``), or naming what the sweep removed and that nothing
-    else was.
+18. Acquisition (``Installer.acquire``, task 7.2b on): the packages Sync
+    needs (``packages``), those dpkg says are missing installed with
+    apt, held (7.2-Q10, 7.2-Q12).
+19. Then, for now, the end: until the rest of 7.2 on add the change,
+    the run ends there with status 1, saying nothing of the portal's
+    was changed (``NOT_YET``) and naming what the run did.
 
 The checks after the state's go from what only the host can put right
 to what the administrator answers: jobs, the account, then ports
@@ -139,7 +141,9 @@ anyway. The answer itself is the host's (``Host.answer``, B-13, B-14).
 Every refusal up to the sweep's first removal comes before any change
 of the run's own, and says "nothing was changed" (R-REF-12); the
 install log and the lock files are no change (B-9). Whatever ends the
-run after it names what was removed instead (``Installer.note``).
+run from that removal, or from acquisition's start if none was made,
+says instead that nothing of the portal's was changed, and names what
+the run did (``Installer.note``, 7.2-Q11).
 While Sync is held, whatever ends the run failing also names the ways
 out (``ways_out``, R-REF-13, B-29), but for the refusals of
 ``state.json`` or the record themselves (``state.OwnWays``), which name
@@ -156,10 +160,11 @@ holds, through descriptor 3, the deployment lock exclusively
 on; and its program must be exactly a call the flow holds
 (``flow_holds``): a restore's one-off exactly as ``backup.restore_call``
 writes it, of the image the unfinished change's record goes to (B-2),
-or the ``rm --force`` of a one-off by its name. Each later task adds its
-own held calls there, by its own builders (B-3). A host command's
-holder mode refuses all of these, and this one a host command's calls
-and locks (B-4).
+or the ``rm --force`` of a one-off by its name; or apt-get's calls,
+exactly as ``packages.apt_call`` writes them (``packages.holds``). Each
+later task adds its own held calls there, by its own builders (B-3). A
+host command's holder mode refuses all of these, and this one a host
+command's calls and locks (B-4).
 """
 
 import errno
@@ -169,7 +174,18 @@ import re
 import shlex
 import sys
 
-from . import backup, durable, flow, locks, oneoff, output, paths, preflight, state
+from . import (
+    backup,
+    durable,
+    flow,
+    locks,
+    oneoff,
+    output,
+    packages,
+    paths,
+    preflight,
+    state,
+)
 from .host import Host, report_stream, standard_descriptors
 from .supervise import (
     BadAnswer,
@@ -223,7 +239,7 @@ INHERITED = ((FIRST_LOCK, paths.DEPLOYMENT_LOCK, True),)
 # The programs an installer's holder mode runs (``flow.held_call``), each
 # only in the exact shapes ``flow_holds`` accepts; each later task adds
 # the program its held calls run.
-PROGRAMS = (paths.PODMAN,)
+PROGRAMS = (paths.PODMAN, paths.APT_GET)
 
 # The question for the portal's name (B-12), what messages call it,
 # and what its refusals say to give instead of an answer.
@@ -244,10 +260,12 @@ NOT_CONFIRMED = "Not confirmed (only y or yes confirms). Nothing was changed."
 # question (Q12, as the bash's question said it): task 7.3 makes these,
 # and keeps this in step.
 HOST_CHANGES = (
-    "This changes the host: it installs Podman and cosign if they are "
-    "missing, adds a 1 GiB swapfile if no swap is in use, turns multipathd "
-    f"off (its service and socket), adds the account {paths.ACCOUNT} (uid "
-    f"and gid {paths.ACCOUNT_ID}) if it is missing, and runs the portal."
+    "This changes the host: it installs with apt whichever of "
+    f"{', '.join(packages.PACKAGES[:-1])} and {packages.PACKAGES[-1]} are "
+    "missing, and cosign if it is missing, adds a 1 GiB swapfile if no "
+    "swap is in use, turns multipathd off (its service and socket), "
+    f"adds the account {paths.ACCOUNT} (uid and gid {paths.ACCOUNT_ID}) if "
+    "it is missing, and runs the portal."
 )
 # What the summary adds when the sweep's first pass found leftovers to
 # remove (N-e): the run's first change, made after the confirmation.
@@ -257,11 +275,18 @@ SWEEPS = (
 # The line around a banner, which nothing else said looks like.
 RULER = "#" * 64
 
-# Where the run ends until later tasks give it the change (7.2 to 7.6):
-# with nothing removed by the sweep (``NOT_YET``), or after a removal,
-# which ``removals`` names.
+# What every ending says from the sweep's first removal on, or from
+# acquisition's start if it made none (7.2-Q11): no longer that nothing was
+# changed, since the run has changed the host (or may have: a removal
+# that fails proves nothing either way), but never the portal.
+PORTAL = (
+    "Nothing of the portal's was changed (its units, files, state and data "
+    "are as they were)."
+)
+# Where the run ends until later tasks give it the change (7.2 to 7.6),
+# with nothing done (``NOT_YET``), or naming what the run did.
 ENDS_HERE = "This installer ends here: the change itself is not written yet (#2225)."
-NOT_YET = f"{ENDS_HERE} Nothing was changed."
+NOT_YET = f"{ENDS_HERE} {PORTAL}"
 # How many removed leftovers a message names; the install log has each.
 NAMED = 20
 # What is added when a lookup could not be stopped (R-PROC-19) or
@@ -321,8 +346,9 @@ class Refusal(Exception):
 
 
 class Interim(Refusal):
-    """The interim end after the sweep removed something: its message
-    names what, so ``Installer.note`` adds no note of it."""
+    """The interim end, after acquisition: its message says what the run
+    did (``Installer.changed``), so ``Installer.note`` adds no note of
+    it."""
 
 
 class Usage(ValueError):
@@ -1183,7 +1209,7 @@ class Installer(flow.Run):
     """One installer's run (``flow.Run``): the locks it holds, the
     release it installs, and what its checks found."""
 
-    REFUSALS = (Refusal, preflight.Refused, *flow.Run.REFUSALS)
+    REFUSALS = (Refusal, preflight.Refused, packages.Refused, *flow.Run.REFUSALS)
 
     # The release this run installs (``sync-vX.Y.Z``), once ``go`` has
     # it, and ``--rollback``'s backup once checked: its path and size.
@@ -1192,11 +1218,15 @@ class Installer(flow.Run):
     # (``preflight.trusted_paths``): until then nothing in it is read.
     proved = False
     # Whether the run has only looked so far, as every step does up to
-    # the first removal the sweep tries, which clears it: ``note`` then
-    # no longer says nothing changed.
+    # the first removal the sweep tries, or acquisition's start, which
+    # clears it: ``note`` then no longer says nothing changed.
     looking = True
-    # The leftovers the sweep removed, in order (``sweep``).
+    # The leftovers the sweep removed, in order (``sweep``), and what
+    # acquisition did, each in words (``changed``).
     removed = ()
+    did = ()
+    # Whether an apt-get call was stopped before its end (``apt_run``).
+    stopped_apt = False
 
     def go(self, options, version):
         """Take the locks and check the host (the module's steps 4 to
@@ -1247,12 +1277,70 @@ class Installer(flow.Run):
         self.step = "looking at systemd's jobs again"
         preflight.jobs_again(self.plain_run)
         self.sweep(regular, other)
-        if self.removed:
-            raise Interim(
-                f"{ENDS_HERE} It removed {removals(self.removed)}; nothing else "
-                "was changed."
-            )
-        raise Refusal(NOT_YET)
+        self.acquire()
+        raise Interim(f"{ENDS_HERE} {self.changed()}")
+
+    def acquire(self):
+        """Acquisition (task 7.2b on), after the sweep: ``looking`` is
+        cleared first, so every ending from here says that nothing of the
+        portal's was changed and names what the run did (``note``,
+        7.2-Q11). Then apt, first (7.2-Q12): the packages dpkg says are
+        missing (``packages.missing``, a lookup, unheld) installed with
+        ``apt-get update`` and ``install``, each held (7.2-Q10) and
+        stopped at once by a signal (7.2-Q9); dpkg asked again, so that
+        a package apt left not installed refuses
+        (``packages.all_installed``); then apt's cache emptied
+        (``packages.clean``, 7.2-Q8). With none missing, apt is not run.
+        The 7.2-Q labels are the spec's, in the installer's acquisition.
+
+        Once update has run, every ending names it, and from the
+        install's start apt's part too, so the administrator knows apt may
+        have changed the host: as tried, then, once dpkg says every
+        package is installed, as done. ``clean`` runs
+        under ``held_run`` itself, never ``apt_run``: it runs no dpkg, so
+        its stop needs no dpkg hint."""
+        self.looking = False
+        self.step = "looking up the packages Sync needs"
+        needed = packages.missing(self.plain_run)
+        if not needed:
+            return
+        named = ", ".join(needed)
+        self.say(f"Installing with apt: {named}.")
+        packages.apt(self.apt_run, self.supervisor, self.say, "update")
+        tried = f"tried to install with apt: {named}"
+        self.did = (*self.did, "updated apt's package lists", tried)
+        packages.apt(self.apt_run, self.supervisor, self.say, "install", needed)
+        self.step = "looking up the packages Sync needs again"
+        packages.all_installed(self.plain_run)
+        self.did = (*self.did[:-1], f"installed with apt: {named}")
+        packages.clean(self.held_run, self.supervisor, self.say)
+
+    def apt_run(self, call):
+        """Run an apt-get call held (7.2-Q10). Whatever ends it once its child
+        has started (the supervisor records each child it spawns), an
+        interrupt, a call that would not end or could not be watched, or
+        anything unexpected the supervisor stopped it for (PS-R-015), is
+        noted (``stopped_apt``), so that the note says how to finish
+        dpkg's work (``packages.STOPPED``, 7.2-Q9). A signal already pending
+        stops the call before its child starts, and a pause between tries
+        has none: neither is noted."""
+        started = len(self.supervisor.children)
+        try:
+            return self.held_run(call)
+        except Exception:
+            if len(self.supervisor.children) > started:
+                self.stopped_apt = True
+            raise
+
+    def changed(self):
+        """What every ending says once the run has changed the host
+        (7.2-Q11): that nothing of the portal's was, then what the run did:
+        the leftovers the sweep removed (``removals``) and acquisition's
+        steps (``did``)."""
+        done = [f"removed {removals(self.removed)}"] if self.removed else []
+        done += self.did
+        before = f" Before this, the installer {'; and '.join(done)}." if done else ""
+        return PORTAL + before
 
     def leftovers(self):
         """The sweep's first pass (``state.leftovers``, R-DUR-26, B-24),
@@ -1296,8 +1384,8 @@ class Installer(flow.Run):
         was changed" holds up to the first removal the sweep makes: a
         removal that fails refuses, naming the file and why, and never
         says it (Q11), since one before it may have been made; ``note``
-        names those. Should none be made after all, ``removed`` is empty
-        and the run's end says, truly, that nothing was changed.
+        names those, and that nothing of the portal's was changed
+        (``changed``), as every ending from then on does.
         """
         if other:
             self.say(
@@ -1430,15 +1518,18 @@ class Installer(flow.Run):
         Before them, for a lookup that would not die or could not be
         watched (``Unfinished``, ``Unwatched``): the supervisor says
         only that, so this adds that nothing was changed, while that is
-        so (``looking``, R-REF-12). And after the sweep removed anything,
-        whatever ended the run (a refusal, an interrupt), what it removed
-        (``removals``), but for the interim end, which names it itself."""
+        so (``looking``, R-REF-12). Once it is not, whatever ended the
+        run (a refusal, an interrupt) gets that nothing of the portal's
+        was changed and what the run did (``changed``, 7.2-Q11), but for
+        the interim end, which says it itself; and, after an apt-get call
+        was stopped, how to finish dpkg's work (``packages.STOPPED``,
+        7.2-Q9)."""
         unended = isinstance(ending, (Unfinished, Unwatched))
         parts = [ONLY_LOOKED if unended and self.looking else ""]
-        if self.removed and not isinstance(ending, Interim):
-            parts.append(
-                f"Before this, the installer removed {removals(self.removed)}."
-            )
+        if not self.looking and not isinstance(ending, Interim):
+            parts.append(self.changed())
+        if self.stopped_apt:
+            parts.append(packages.STOPPED)
         if self.proved and not isinstance(ending, state.OwnWays):
             parts.append(ways_out(self.store, self.target))
         return " ".join(part for part in parts if part)
@@ -1605,7 +1696,7 @@ def held_call(arguments, syscalls, store):
 
 
 def flow_holds(argv, store):
-    """Whether ``argv``, Podman's program and arguments, is exactly a call
+    """Whether ``argv``, a program and its arguments, is exactly a call
     an installer's flow holds (B-3: exact shapes, each built by the
     flow's own builder, so none can drift from what the flow writes);
     ``ValueError`` if the record cannot pin a restore's image.
@@ -1617,10 +1708,14 @@ def flow_holds(argv, store):
     of a restore's shape (``is_restore``) has the record read: any other
     is not held, whatever the record says. A host
     command's calls (``command.command_call``, ``backup.backup_call``)
-    are never one (B-4). Later tasks add theirs here: apt-get and
-    systemctl, with their programs, and the ``create-key``, ``migrate``
-    and ``collectstatic`` one-offs.
+    are never one (B-4). In 7.2b: apt-get's update, install and clean,
+    exactly as ``packages.apt_call`` writes them (``packages.holds``).
+    Later tasks add theirs here: systemctl, with its program, the
+    extraction container's, and the ``create-key``, ``migrate`` and
+    ``collectstatic`` one-offs.
     """
+    if argv[0] == str(paths.APT_GET):
+        return packages.holds(argv)
     if oneoff.is_removal(argv):
         return True
     one_off = oneoff.named(argv)

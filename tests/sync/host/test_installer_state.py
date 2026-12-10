@@ -1,6 +1,6 @@
 """The installer's checks of the host's state, the release order and the
 unfinished change, and the "nothing was changed" harness (tier L, task
-7.1b).
+7.1b), with its converse, ``acquired`` (task 7.2b).
 
 ``refused`` is the harness every test of an installer's refusal before
 any change uses, here and in later tasks (R-REF-12): it runs the
@@ -26,7 +26,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import backup, oneoff, paths, state, supervise
+from parishkit.sync.host import backup, oneoff, packages, paths, state, supervise
 from parishkit.sync.host import installer as tool
 
 from . import words
@@ -129,6 +129,30 @@ UNCOUNTED = (paths.INSTALL_LOG, paths.INTENT_LOCK, paths.DEPLOYMENT_LOCK)
 HELD_NOTE = f"Sync is held stopped ({paths.HOLD} exists) because a change of release"
 
 
+# A command that downloads: never said (B-29).
+DOWNLOADS = re.compile(r"\b(?:curl|wget)\s+(?:-\S|\S*://)")
+
+
+def said_well(host, out, logged, held, logs=True):
+    """Hold what any run the harnesses check said, a refusal's
+    (``refused``) or one after a change (``acquired``): the install
+    log's earlier lines (``logged``) still in place and each line said a
+    whole line of it, after its timestamp (one only inside a longer
+    logged line was not logged), unless the run ended before the log
+    (``logs`` False); the ways out named exactly when Sync is ``held``
+    (R-REF-13); no command that downloads an installer (B-29); and a
+    rehearsal named in words, never as a release (R-REF-13's ways
+    too)."""
+    if logs:
+        assert log_of(host).startswith(logged)
+        lines = {line.partition(" ")[2] for line in log_of(host).splitlines()}
+        assert {line for line in out.splitlines() if line.strip()} <= lines
+    assert (HELD_NOTE in out) == held, out
+    assert not DOWNLOADS.search(out), out
+    for literal in ("from rehearsal", "to rehearsal", "rehearsal's installer"):
+        assert literal not in out, out
+
+
 def tree(host, shape=None, at=paths.ROOT):
     """The fake host's whole tree but the install log and the installer's
     lock files (``UNCOUNTED``), comparable: each file's owner, mode and
@@ -185,12 +209,7 @@ def refused(
     status, out, errors = installer_run(host, *arguments, supervisor=supervisor)
     assert (status, errors) == (1, "")
     assert "nothing was changed" in out.lower()
-    if logs:
-        # Each line said is a whole line of the log, after its timestamp:
-        # one only inside a longer logged line was not logged.
-        lines = {line.partition(" ")[2] for line in log_of(host).splitlines()}
-        assert {line for line in out.splitlines() if line.strip()} <= lines
-        assert log_of(host).startswith(logged)
+    said_well(host, out, logged, held, logs)
     for call in host.calls[calls:]:
         assert not call.locks, call.argv
         assert logs and tuple(oneoff.program(call)) in ALLOWED, call.argv
@@ -198,11 +217,8 @@ def refused(
     may = LOOKING | LOG_AND_LOCKS if logs else LOOKING
     assert used <= may, sorted(used - may)
     assert tree(host) == before
-    assert (HELD_NOTE in out) == held, out
-    assert "curl" not in out
-    # A rehearsal is named in words, never as a release (R-REF-13's ways too).
-    for literal in ("from rehearsal", "to rehearsal", "rehearsal's installer"):
-        assert literal not in out, out
+    # Before any change, curl is named only as a package the run installs.
+    assert "curl" not in out.replace(tool.HOST_CHANGES, "")
     assert free(host)
     # Nothing is left open: every descriptor a check opened is closed.
     assert not host._handles
@@ -211,14 +227,96 @@ def refused(
     return out[said.end() :] if said and not database else out
 
 
+# What acquisition may run besides (7.2b): dpkg-query's look, unheld;
+# apt-get's calls are held, each exactly as packages.apt_call writes it.
+SHOW = (str(paths.DPKG_QUERY), *packages.SHOW, *packages.PACKAGES)
+
+
+def acquired(
+    host,
+    *arguments,
+    removed=(),
+    installed=(),
+    held=None,
+    supervisor=None,
+    status=1,
+    database=False,
+    summary=False,
+):
+    """Run the installer on ``host``, which must end after acquisition
+    began, or after the sweep removed ``removed``, in that order (the
+    converse of ``refused``, R-REF-12, 7.2-Q11); return what it said, without
+    the confirmation's summary unless ``summary`` and, unless
+    ``database``, the disk check's line of the database, as ``refused``
+    returns it.
+
+    Status ``status`` (1, or 128 plus a signal's number); never "nothing
+    was changed", always that nothing of the portal's was; no program but
+    the allowed lookups and dpkg-query's, unheld, and apt-get's calls,
+    each held, of exactly ``packages.apt_call``'s shapes; dpkg's packages
+    as they were, plus ``installed``; no filesystem primitive but those
+    that only look, the log's and the locks', and ``fs_unlink`` of
+    exactly ``removed``, each right after its own ``lstat``; every other
+    file as it was; each removal named in the log, and the first
+    ``tool.NAMED`` said; what ``said_well`` holds every run to; the
+    locks let go and nothing left open.
+    """
+    held = state.held(host.durable()) if held is None else held
+    before, operations, calls = tree(host), len(host.operations), len(host.calls)
+    dpkg = host.apt.installed | dict.fromkeys(installed, packages.INSTALLED)
+    logged = (host.read(paths.INSTALL_LOG) or b"").decode()  # none yet, perhaps
+    ended, out, errors = installer_run(host, *arguments, supervisor=supervisor)
+    assert (ended, errors) == (status, "")
+    assert "nothing was changed" not in out.lower() and tool.PORTAL in out, out
+    for call in host.calls[calls:]:
+        argv = tuple(oneoff.program(call))
+        if call.locks:
+            assert argv[0] == str(paths.APT_GET) and packages.holds(argv), argv
+        else:
+            assert argv in ALLOWED | {SHOW}, argv
+    assert host.apt.installed == dpkg
+    done = host.operations[operations:]
+    used = {operation[0] for operation in done}
+    assert used <= LOOKING | LOG_AND_LOCKS | {"fs_unlink"}, sorted(used)
+    unlinked = [(i, op[1]) for i, op in enumerate(done) if op[0] == "fs_unlink"]
+    assert [path for _, path in unlinked] == list(removed)
+    assert all(done[i - 1] == ("fs_lstat", path) for i, path in unlinked)
+    expected = before
+    for path in removed:
+        expected = without(expected, PurePosixPath(path).parts[1:])
+    assert tree(host) == expected
+    said_well(host, out, logged, held)
+    lines = {line.partition(" ")[2] for line in log_of(host).splitlines()}
+    for path in removed:
+        assert f"Removed {path}, the leftover of an interrupted write." in lines
+    assert all(str(path) in out for path in removed[: tool.NAMED])
+    assert free(host) and not host._handles
+    out = out if summary else unsummarised(out)
+    said = DATABASE_SAID.match(out)
+    return out[said.end() :] if said and not database else out
+
+
+def without(shape, parts):
+    """``tree``'s ``shape`` of a directory less the file its path's
+    ``parts`` (below that directory) name."""
+    *head, inside = shape
+    if len(parts) == 1:
+        return (*head, tuple(entry for entry in inside if entry[0] != parts[0]))
+    return (
+        *head,
+        tuple((n, without(c, parts[1:]) if n == parts[0] else c) for n, c in inside),
+    )
+
+
 def passes(host, *arguments):
     """Run the installer on ``host``, whose checks must all pass: it ends
-    where the flow ends for now, as a refusal with nothing changed. The
-    confirmation is answered ``yes`` (after any answer the test scripted
-    first), unless ``--yes`` was given."""
+    where the flow ends for now, after acquisition, which installs
+    nothing on the default fake host. The confirmation is answered
+    ``yes`` (after any answer the test scripted first), unless ``--yes``
+    was given."""
     if "--yes" not in arguments:
         host.answers = [*host.answers, "yes"]
-    assert refused(host, *arguments).startswith(tool.NOT_YET)
+    assert acquired(host, *arguments).startswith(tool.NOT_YET)
 
 
 def release(version):
@@ -424,7 +522,7 @@ def test_an_installed_host_is_looked_at_and_nothing_is_changed():
     # state.json is there, so no mark is looked for: the one-offs alone,
     # then the host's own lookups, in their order.
     assert host.podman.calls == [LISTING]
-    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS]
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS, SHOW]
 
 
 @pytest.mark.parametrize("podman", [True, False])
@@ -844,7 +942,9 @@ def test_a_recorded_backup_no_message_can_show_is_never_given_altered(
     assert tool.rollback_file(host.durable(), path)[0] == PurePosixPath(path)
     # This release's own rollback is confirmed, twice (below too).
     host.answers = ["yes", "yes"]
-    outs = [refused(host), refused(host, "--rollback", path)]
+    # This release's own rollback goes on, past acquisition's start.
+    goes = acquired if version == "1.2.3" else refused
+    outs = [refused(host), goes(host, "--rollback", path)]
     assert outs[0].startswith(
         f"Going back from sync-v1.3.0 to sync-v{version} (restoring the "
         "backup its record names) has not finished"
@@ -867,7 +967,7 @@ def test_a_recorded_backup_no_message_can_show_is_never_given_altered(
         assert "characters)" not in out and "setup code removed" not in out
     # Once restored, the change needs no backup, and none is spoken of.
     state.write_record(host.durable(), {**record, "restored": True})
-    out = refused(host, "--rollback", path) if version == "1.2.3" else refused(host)
+    out = goes(host, "--rollback", path) if version == "1.2.3" else refused(host)
     assert "RECORDED_BACKUP" not in out and "--rollback '" not in out
 
 
@@ -1053,7 +1153,7 @@ def test_while_held_a_refusal_ends_with_the_ways_out_of_the_change(name):
         installed = release(installed)
     host = host_with(installed, record, held=True)
     host.answers.append("yes")
-    out = refused(host, *arguments)
+    out = acquired(host, *arguments)
     assert out == f"{tool.NOT_YET} {HELD}{ways.format('')}{CHECK}"
 
 

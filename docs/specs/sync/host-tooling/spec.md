@@ -194,6 +194,7 @@ structural tests enforce.
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
+| `packages` | the packages Sync needs (Podman, netavark, aardvark-dns, the CA certificates, curl): dpkg's answer read strictly, and apt-get's held calls with their bounded wait for apt's locks (see [The installer](#the-installer)) |
 | `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account, ports 80 and 443, and the disk check with its strict reading of the swap in use (see [The installer](#the-installer)) |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
@@ -1076,9 +1077,12 @@ the other three directories gets the note.
 
 Every refusal here says "nothing was changed" (R-REF-12), and so does
 every one after, up to the first removal the sweep makes (task
-7.1e2b); whatever ends the run from then on never does, and names what
-the sweep removed instead. The install log, its directory and the lock
-files are not changes, for R-REF-12 or for R-REF-15: they are made
+7.1e2b); whatever ends the run from then on, or from acquisition's
+start if the sweep removed nothing (task 7.2b), never does: it says
+"Nothing of the portal's was changed (its units, files, state and data
+are as they were)." and then what the run did ("Before this, the
+installer removed …; and installed with apt: …", 7.2-Q11). The
+install log, its directory and the lock files are not changes, for R-REF-12 or for R-REF-15: they are made
 before the confirmation, and a refused run leaves them. The tests'
 harness (`refused`, in `tests/sync/host/test_installer_state.py`)
 holds every refusal before a
@@ -1088,12 +1092,15 @@ log's directory, and the log only appended to); the words said. It
 passes over two things said before a refusal, each only in its form,
 each part of the characters it can hold, and at its place (after any
 wait for systemd's jobs): the disk check's line of the database's
-size, and the confirmation's summary (task 7.1e2b). Its converse (`changed`, in
-`tests/sync/host/test_installer_sweep.py`, task 7.1e2b) holds every
-ending after the sweep's first removal: status 1 and never "nothing was
-changed"; no program but those lookups, unheld; no filesystem change
-but the log's, the locks' and the removal, after its own look, of
-exactly the leftovers it is given, each named in the log (and the
+size, and the confirmation's summary (task 7.1e2b). Its converse
+(`acquired`, beside it; task 7.1e2b's `changed`, widened by 7.2b)
+holds every ending after the sweep's first removal or acquisition's
+start: status 1 and never "nothing was changed", always the portal's
+words above; no program but those lookups and `dpkg-query`'s, unheld,
+and apt-get's calls, each held, of exactly their builder's shapes;
+dpkg's packages as before, plus exactly those it is given; no
+filesystem change but the log's, the locks' and the removal, after its
+own look, of exactly the leftovers it is given, each named in the log (and the
 first 20 said); every other file as it was; the locks let go and no
 descriptor left; the ways out named exactly when Sync is held. Its own
 tests give it endings that are not that.
@@ -1157,7 +1164,7 @@ tests give it endings that are not that.
   means the restore may be partial, and a whole restore over a partial
   one is safe. Task 7.6 tightens this with the kept copy's same-content
   check and the retry (R-REF-6). Whether the image is the record's
-  `to_image` is checked in task 7.2, after `release.json` is read; that
+  `to_image` is checked in task 7.2c2, after `release.json` is read; that
   is after the confirmation, so its refusal says "nothing of the
   portal's was changed", not "nothing was changed".
 - **`--rollback` while a change is unfinished** is allowed to finish an
@@ -1423,7 +1430,7 @@ tests give it endings that are not that.
   is stopped, is the one that holds. `_data` is taken to be on the
   volume directory's filesystem. Podman's pull first writes an image's
   blobs to `/var/tmp`: where that is a filesystem of its own it is not
-  counted, and task 7.2's pull failing there refuses. What `migrate`,
+  counted, and task 7.2e's pull failing there refuses. What `migrate`,
   apt and cosign write is not counted beyond the margin.
 - **The portal's DNS name** (B-12, B-20; `Installer.name`,
   `preflight.resolves`, task 7.1e1), last. It is `--host`'s; else the
@@ -1501,8 +1508,9 @@ tests give it endings that are not that.
   back, or finishing going back with the backup restored), the
   portal's name, or that it moves from the installed name
   to `--host`'s, and the host's changes the administrator consents to
-  (Podman and cosign if missing, a 1 GiB swapfile if no swap is in
-  use, multipathd off, the account if missing, the portal run; task
+  (with apt, whichever of podman, netavark, aardvark-dns,
+  ca-certificates and curl are missing; cosign if missing; a 1 GiB
+  swapfile if no swap is in use, multipathd off, the account if missing, the portal run; task
   7.3 keeps the list in step), then, only when the sweep's first pass
   (below) found a leftover to remove, that the run removes those too.
   Then, unless `--yes`, one question
@@ -1558,11 +1566,80 @@ tests give it endings that are not that.
   not end) says "Before this, the installer removed N leftover(s) of
   interrupted writes", naming the first 20 paths and how many more;
   the install log has each.
-- **The interim end** (task 7.1e2b, until task 7.2 on add the change):
-  status 1, "This installer ends here: the change itself is not
-  written yet (#2225).", then "Nothing was changed." if the sweep
-  removed nothing, or else that it removed N leftover(s) (named as
-  above) and nothing else was changed.
+- **Acquisition: apt** (`Installer.acquire`, `packages`, task 7.2b),
+  first after the sweep, and where `Installer.looking` is cleared.
+  `dpkg-query --show --showformat='${Package} ${db:Status-Status}\n'`
+  of podman, netavark, aardvark-dns, ca-certificates and curl, unheld,
+  read strictly: one `NAME STATUS` line for each package dpkg knows, its
+  status one of dpkg's words, and dpkg-query's own "no packages found
+  matching NAME" for each it does not, which only status 1 may come
+  with; each package once (in any order: the second form is its
+  standard error); anything else, a timeout included, refuses. A
+  package listed twice (installed for two architectures) refuses,
+  naming it. Only `installed` counts. If any is missing,
+  `apt-get -o DPkg::Lock::Timeout=N` `update -q`, then `install -y -q
+  --no-install-recommends --no-remove -o Dpkg::Options::=--force-confdef
+  -o Dpkg::Options::=--force-confold` of the missing ones (in that
+  order), then `clean`, each held. The administrator consents only to
+  installing what is missing: apt never removes anything. A package that
+  conflicts with an installed one (Docker CE's containerd.io, say) makes
+  apt refuse with status 100 before it changes anything, and the
+  failure gives apt's lines naming the conflict. On the fixed base each
+  call has `DEBIAN_FRONTEND=noninteractive`, `NEEDRESTART_SUSPEND=1`
+  (Ubuntu's needrestart hook restarts no service, the portal's
+  included), `UCF_FORCE_CONFFOLD=1` (ucf keeps a file the administrator
+  changed, as dpkg's confold does) and `APT_LISTCHANGES_FRONTEND=none`.
+  After the install, dpkg is asked again, and a package still not
+  installed (a trigger pending, one half configured) refuses, naming
+  each, with "run sudo dpkg --configure -a, then run the installer
+  again". apt waits for dpkg's lock itself, but not for its lists' or
+  cache's, so an update or install that ends with status 100 and apt's
+  line "E: Could not get lock LOCK. It is held by process N (NAME)",
+  the same without " (NAME)" (the holder ended between apt's reads, or
+  is out of its sight: `/proc`'s hidepid, another PID namespace), or
+  "… - open (…)" is tried again every 5 s through the supervisor's
+  pause, the wait said once: update and install each wait at most 600 s
+  of their own, all their tries together, each try's `N` the whole
+  seconds left of it and its limit 900 s on top. Past it the refusal
+  names the lock, its holder, the limit and the time spent; any other
+  failure gives how apt ended and its last five lines, each shown
+  bounded (R-OTH-9). `clean` waits for no lock (`N` is 0, one try), and
+  a failed `clean`, a lock included, is a warning, and the run goes on
+  (7.2-Q8). A signal stops an apt-get call at once (R-PROC-2). Whatever
+  ends an update or install once its child has started (a signal, a
+  call that would not end or could not be watched, the supervisor's
+  stop for anything unexpected), or stops one at its limit, adds "run
+  sudo dpkg --configure -a, then run the installer again" (7.2-Q9), and
+  so does every other failure of an install but a lock, which is sure
+  to come before dpkg (a maintainer script that failed, status 100; a
+  kill for memory, 137); each in place of the refusal's own advice to
+  run it again. A signal pending before the child starts, or one in a
+  pause between tries, adds none, and neither does anything that ends
+  `clean`, which runs no dpkg. Once update has run, every ending names
+  "updated apt's package lists"; from the install's start, "tried to
+  install with apt: …", which becomes "installed with apt: …" once dpkg
+  says each package is installed.
+
+  Task 7.2's decisions (the PM's, 2026-12-10), as the code cites them:
+  - **7.2-Q7** The packages: podman, netavark, aardvark-dns,
+    ca-certificates and curl (the downloader from 7.2c on), with
+    `--no-install-recommends`.
+  - **7.2-Q8** `apt-get clean` right after an install; its failure is
+    a warning only.
+  - **7.2-Q9** An interrupt or a timeout stops apt-get at once
+    (R-PROC-2), and the message adds `sudo dpkg --configure -a` and to
+    run the installer again afterwards.
+  - **7.2-Q10** apt's calls are held (and, from 7.2f, the extraction
+    container's); pulls and cosign are not.
+  - **7.2-Q11** From the first change on, every ending says "Nothing
+    of the portal's was changed" and what the run did, and
+    `Installer.looking` is cleared as acquisition starts.
+  - **7.2-Q12** apt comes first after the sweep, then `release.json`,
+    cosign, verification, the pulls, extraction and the dry run.
+- **The interim end** (task 7.1e2b, until the rest of task 7.2 on add
+  the change): status 1, "This installer ends here: the change itself
+  is not written yet (#2225).", then the portal's words and what the
+  run did, as above.
 
 A lookup that will not end after KILL, or cannot be watched, ends the
 run in the supervisor's words (R-PROC-19). While the run has only
@@ -1584,8 +1661,8 @@ the one-offs; the unfinished change and the release order;
 `--rollback`'s backup; systemd and its jobs; the account and the
 subordinate IDs; ports; disk; the name and its resolution; the sweep's
 first pass; the confirmation; systemd's jobs once more; the sweep's
-removals. Until tasks 7.2 on add the change, the run ends there (the
-interim end).
+removals; apt (task 7.2b). Until the rest of task 7.2 on add the
+change, the run ends there (the interim end).
 
 The fakes encode what these programs answer, and task 8.1 proves each
 on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a
@@ -1613,7 +1690,11 @@ user's (task 7.1d2b); and
 as `JOB UNIT TYPE STATE` with status 0, and with no job either
 nothing at all (what systemd 255's source does with `--no-legend`,
 and what the fake answers) or the line "No jobs running.": the
-installer takes both, and 8.1 records which a real host gives. Tier P
+installer takes both, and 8.1 records which a real host gives. For
+task 7.2b, 8.1 also proves `dpkg-query`'s two line forms and status 1
+for a package it does not know, apt's "Could not get lock" lines with
+status 100, and that the five packages give a named network its DNS.
+Tier P
 proves `getent`'s two statuses and both listings, the os-release link
 and the stock `/etc/subuid` and `/etc/subgid` in its Ubuntu 24.04
 container, and, for task 7.1d, both tables' form with listeners of its
@@ -1657,15 +1738,18 @@ each later task widens by the program its held calls run); and the
 call must be exactly one the flow holds (`installer.flow_holds`), each
 shape built by the flow's own builder: `oneoff.removal`'s `rm --force` of a one-off by its name, or a
 restore's one-off exactly as `backup.restore_call` writes it for the
-one-off it names. A call that is not one of those shapes is refused as
-not held before any record is read. A restore is held only while the
+one-off it names; or, from task 7.2b, apt-get's `update`, `install`
+and `clean` exactly as `packages.apt_call` writes them (`N` a whole
+number from 0 to 600, as written; `install`'s packages one or more of
+the five, in their order, none twice). A call that is not one of those
+shapes is refused as not held before any record is read. A restore is held only while the
 record of an unfinished change (`changing`) is valid and has
 `rollback_backup`, and only for the record's `to_image`: a rollback
 restores before the older release's `migrate`, while `state.json` still
 names the newer release, so `state.json`'s image is never the pin. The
 held `migrate` and `collectstatic` one-offs a change runs later (task
 7.4) are pinned the same way. Each later task adds its own held calls
-(apt-get, systemctl, the extraction container, `create-key`) as exact
+(systemctl, the extraction container, `create-key`) as exact
 shapes, and the host command's holder mode is never widened by them.
 Each tool's holder mode refuses the other's locks and calls: the
 installer's a host command's (the deployment lock shared at 3, the
@@ -2440,8 +2524,9 @@ makes unnecessary, kept so its number is not reused.
 - **R-OTH-8** Downloads are HTTPS only, redirects included, under one total
   deadline, with no proxy and the system's certificate authorities only
   (no `SSL_CERT_*` or proxy variable is honoured).
-- **R-OTH-9** apt runs in the C locale with bounded lock waits, and its
-  failures are reported with its own words.
+- **R-OTH-9** apt runs in the C.UTF-8 locale (every program's fixed
+  base, `LC_ALL=C.UTF-8`) with bounded lock waits, and its failures are
+  reported with its own words.
 - **R-OTH-10** What the tools make is root's and not writable by others;
   the keyring is 10001:10001 0700 and its keys are never read. The
   exceptions are the image's user's own: a backup's working directory

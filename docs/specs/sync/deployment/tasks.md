@@ -655,7 +655,7 @@ CI pin tests updated.
     held (not held, they do: that install finished); a different backup
     with `--rollback` finishes an unrestored rollback (7.6 tightens
     it); a refusal of `state.json` or the record names its own ways;
-    7.2's `to_image` refusal says "nothing of the portal's was changed".
+    7.2c2's `to_image` refusal says "nothing of the portal's was changed".
   - 7.1c to 7.1e **Preflight, the confirmation and the sweep** (planned
     as one 7.1c of about 1,500; about 4,000 as read on 2026-12-09, so
     split in three, the PM's decision of that day, each stacked on the
@@ -769,13 +769,38 @@ CI pin tests updated.
         checks a search domain instead. R-REF-12, R-REF-15, R-PROC-20, R-DUR-26.
         Tiers L, S. Its harness `changed`, `refused`'s converse, holds
         every ending after the sweep's first removal.
-- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1e2b): apt, the pinned
-  cosign, `release.json`, the HTTPS client, verification, pulls, host-file
+- 7.2 **Acquisition** (planned as about 1,400; about 5,200 as read on
+  2026-12-10, so split, the PM's decision of that day): apt, the pinned
+  cosign, `release.json`, the downloads, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
   8, 9, R-DUR-23 (cosign), 26 (cosign's name in `paths`' table). Tiers
   L, S. A file written atomically must live in a directory the
   installer trust-checks first (`paths.OWN_DIRS`): the sweep lists and
   removes by path, and refuses any other directory (7.1e2b, S-1).
+  - [x] 7.2b **apt, and the run past the sweep** (planned as about
+    1,000; needs 7.1e2b): a `packages` module; `dpkg-query` read
+    strictly; podman, netavark, aardvark-dns, ca-certificates and curl
+    installed with `--no-install-recommends` and `--no-remove` (apt
+    never removes a package), apt-get held (each tool's holder mode now
+    names its programs), with the bounded wait for apt's locks;
+    `apt-get clean` a warning only, with no wait; a stop mid-call
+    says `sudo dpkg --configure -a`; `Installer.looking` cleared as
+    acquisition starts, and every ending from then on says nothing of
+    the portal's was changed and what the run did; the `acquired`
+    harness in place of `changed`; fake apt. Its drive-by refuses
+    aarch64 until an arm64 image ships
+    ([#2958](https://github.com/epiphany40223/parishkit/issues/2958)).
+    R-OTH-9 (C.UTF-8). Tiers L, S.
+  - [ ] 7.2c **The curl call** (about 892 raw, a cap of about 1,204;
+    needs 7.2b): the downloads through curl as a supervised child. The
+    planned 7.2a, an in-process HTTPS client, was dropped for curl (the
+    PM's decision of 2026-12-10). Tiers L, S, P.
+  - [ ] 7.2c2 **`release.json`** (about 775 raw, a cap of about 1,046;
+    needs 7.2c): `release.json` and its checks, the `to_image` check.
+    Tiers L, S.
+  - [ ] 7.2d **The pinned cosign**; 7.2e **Verification and pulls**;
+    7.2f **Host files and the dry run**, each stacked on the one
+    before.
 - [ ] 7.3 **Host changes** (about 1,400; needs 7.2): swapfile and `fstab`,
   `multipathd`, the account, the keyring and `create-key`, host files,
   the pending list's use, `sync.yaml`, units no longer shipped.
@@ -852,9 +877,12 @@ CI pin tests updated.
   generator over the filled-in units and `podman healthcheck run` on
   both, no setup code in any log; its own CI job, gated on
   host-tooling paths and full runs.
-  It also proves, on the real machine, what the fakes encode of getent's
-  and systemctl's answers, `/proc/swaps` and free space on a second
-  real filesystem, `podman image exists`'s 0 and 1, and that stock
+  It also proves, on the real machine, what the fakes encode of getent's,
+  systemctl's, `dpkg-query`'s and apt's answers (7.2b), that an install
+  with `NEEDRESTART_SUSPEND=1` restarts no unit and that a host with a
+  package that conflicts (Docker CE's containerd.io, say) refuses with
+  nothing removed (7.2b), `/proc/swaps`
+  and free space on a second real filesystem, `podman image exists`'s 0 and 1, and that stock
   Ubuntu's Podman storage, its `volumes` and a volume's directory are
   root's alone with `_data` the image's user's (B-16; listed in
   [The installer](../host-tooling/spec.md#the-installer)), and it
@@ -915,8 +943,10 @@ CI pin tests updated.
   guide says what to do when the check fails (`sudo rm -f` the fresh
   copy, as the refusal says).
 
-That is twenty-eight pull requests after the design: 5.1a to 5.1c, 5.2
-to 5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d and 7.1e in three each), 7.2 to
+That is thirty-four pull requests after the design: 5.1a to 5.1c, 5.2
+to 5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d and 7.1e in three each), 7.2 in
+six (7.2b, 7.2c, 7.2c2, 7.2d to 7.2f) and its `ci.yml` pull request
+([#2961](https://github.com/epiphany40223/parishkit/pull/2961)), 7.3 to
 7.6, 8.1 and 8.2, 9.1 and 10.1.
 
 ### Follow-ups this plan changes

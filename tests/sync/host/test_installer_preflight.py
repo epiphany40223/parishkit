@@ -33,7 +33,9 @@ from .test_installer_state import (
     IS_ACTIVE,
     JOBS,
     RESOLVES,
+    SHOW,
     UNIT,
+    acquired,
     host_with,
     passes,
     refused,
@@ -311,7 +313,7 @@ def test_other_units_jobs_are_not_waited_for():
     host.systemctl.jobs = list(OTHERS)
     host.answers = ["yes"]
     supervisor = Supervisor(Fake(), None)
-    out = refused(host, supervisor=supervisor)
+    out = acquired(host, supervisor=supervisor)
     assert out == f"{tool.NOT_YET}\n" and supervisor.syscalls.clock == START
     # Once, and once more after the confirmation (7.1e2b).
     assert host.systemctl.calls == [JOBS[1:], JOBS[1:]]
@@ -323,7 +325,7 @@ def test_a_job_for_syncs_units_is_waited_for_and_the_run_goes_on_when_it_ends():
     host.systemctl.finish_after = 3
     host.answers = ["yes"]
     supervisor = Supervisor(Fake(), None)
-    out = refused(host, supervisor=supervisor)
+    out = acquired(host, supervisor=supervisor)
     waiting = (
         f"Waiting up to 60 s for systemd to finish its jobs for Sync's units: {NAMED}."
     )
@@ -427,11 +429,12 @@ def test_a_lookup_that_could_not_be_watched_says_nothing_was_changed():
     host = host_with()
     host.getent.scripted["groups"] = [Outcome(raises=Unwatched("listing"))]
     assert refused(host) == f"{tool.ONLY_LOOKED}\n"
-    # Only while the run has only looked: later tasks' changes end that.
+    # Only while the run has only looked: once a change may have been
+    # made, nothing of the portal's was changed (7.2-Q11).
     host.getent.scripted["groups"] = [Outcome(raises=Unwatched("listing"))]
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(tool.Installer, "looking", False)
-        assert installer_run(host)[:2] == (1, "")
+        assert installer_run(host)[:2] == (1, f"{tool.PORTAL}\n")
 
 
 @pytest.mark.parametrize(("jobs", "seconds"), [([], 61.0), ([START_JOB], 40.0)])
@@ -456,7 +459,7 @@ def test_no_jobs_at_the_deadline_itself_passes():
     supervisor = Supervisor(Fake(), None)
     slow(host, supervisor, preflight.JOBS_WAIT, late=True)
     host.answers = ["yes"]
-    assert refused(host, supervisor=supervisor) == f"{tool.NOT_YET}\n"
+    assert acquired(host, supervisor=supervisor) == f"{tool.NOT_YET}\n"
 
 
 def test_systemctls_own_words_for_no_jobs_are_no_jobs():
@@ -523,7 +526,7 @@ def test_the_account_and_group_already_syncs_pass():
     host.getent.accounts = {"root": (0, 0), "parishkit-sync": (10001, 10001)}
     host.getent.groups = {"parishkit-sync": 10001, "www-data": 33}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS]
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS, SHOW]
 
 
 @pytest.mark.parametrize(
@@ -968,7 +971,7 @@ def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked(tcp, tcp6):
     host = host_with()
     host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS]
+    assert [call.argv for call in host.calls[1:]] == [*HOST_LOOKS, RESOLVES, JOBS, SHOW]
 
 
 TAKEN = [
@@ -989,7 +992,7 @@ def test_a_taken_port_passes_only_while_syncs_caddy_is_active(tcp, tcp6, named):
     host.systemctl.active = {"parishkit-sync-caddy.service"}
     passes(host)
     asked = host.calls[len(HOST_LOOKS) + 1 :]
-    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES, JOBS]
+    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES, JOBS, SHOW]
     assert (asked[0].limit, asked[0].grace) == (60.0, 10.0)
     assert IS_ACTIVE == ("/usr/bin/systemctl", "is-active", "--quiet", CADDY)
 
@@ -1137,5 +1140,5 @@ def test_every_limit_of_the_hosts_lookups_is_finite():
     passes(host)
     limits = [preflight.JOBS_WAIT, preflight.JOBS_POLL]
     limits += [value for call in host.calls for value in (call.limit, call.grace)]
-    assert len(limits) == 22 and all(math.isfinite(v) and v > 0 for v in limits)
+    assert len(limits) == 24 and all(math.isfinite(v) and v > 0 for v in limits)
     assert preflight.JOBS_POLL + 2 * preflight.JOBS_GRACE < preflight.JOBS_WAIT == 60.0
