@@ -34,11 +34,15 @@ def test_an_unavailable_icons_reason_shows_on_keyboard_focus(
     in place, the redrawn row's unavailable icons show their reasons too."""
     from playwright.sync_api import expect
 
-    # Tall enough that reaching row 2 scrolls nothing: scrolled, a card's
-    # selection box can pass under the shell's sticky top bar, where axe
-    # counts it within 24 px of the menu button (target size; Linux fonts,
-    # 700 px, #2768). That is the shell's, not these toggles' (#2945, which
-    # restores 900 px once fixed).
+    # Tall enough that reaching row 2 scrolls nothing. At 900 px, focusing
+    # row 2 centres it, and at that scroll position another row's selection
+    # box, or the select-all box above the cards, can straddle the shell's
+    # sticky top bar, which axe's target-size counts against the menu button
+    # (Linux fonts, 700 px). Which box straddles changes with the engine and
+    # with the cards' scroll margin (#2945), so this is the bar against
+    # whatever lies under it, not these toggles; the focused card's own box
+    # stays below the bar (test_review_card_scroll.py). Restoring 900 px
+    # waits on #2952.
     page.set_viewport_size({"width": width, "height": 1600})
     page.goto(component_origin + PATH)
     ignore = icon(page, 2, "Ignore")
