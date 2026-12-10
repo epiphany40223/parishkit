@@ -65,7 +65,7 @@ that remove a value are still entered by hand.
 To list only these, set **How it reaches ParishSoft** to Automatic only, and
 choose **Apply filters**.
 
-Don't type them into ParishSoft. An Administrator sends them.
+Don't type them into ParishSoft. Administrators send them.
 
 ## Send them to ParishSoft {#update roles=administrator}
 
