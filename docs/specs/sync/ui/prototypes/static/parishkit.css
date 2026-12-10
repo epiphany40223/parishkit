@@ -262,7 +262,20 @@ html.js .js-required { display: revert; }
 .input::placeholder, .textarea::placeholder { color: var(--text-subtle); opacity: 1; }
 .input:hover, .select:hover, .textarea:hover { border-color: var(--text-muted); }
 .input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
-.input[aria-invalid="true"], .select[aria-invalid="true"], .textarea[aria-invalid="true"] { border-color: var(--danger); }
+/* A refused field (UI-R-015) is never marked by colour alone (UI-A-006): an
+   inset shadow doubles its edge. Forced colours draw no shadow and repaint
+   borders, so there an outline inside the border marks it, except under
+   keyboard focus, where the focus ring shows instead. Neither changes the
+   field's size, so a refusal coming or going moves nothing (UI-R-011).
+   Focused, the field keeps its error edge and the ring stands 2 px outside
+   it, so the two stay apart (#2598, #2944). WCAG 1.4.1 is already met by
+   the error line under the field (UI-R-015); the doubled edge, and its
+   outline in forced colours, are an extra cue (UI-A-006). */
+.input[aria-invalid="true"], .select[aria-invalid="true"], .textarea[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+.input[aria-invalid="true"]:focus-visible, .select[aria-invalid="true"]:focus-visible, .textarea[aria-invalid="true"]:focus-visible { outline-offset: 2px; }
+@media (forced-colors: active) {
+  .input[aria-invalid="true"]:not(:focus-visible), .select[aria-invalid="true"]:not(:focus-visible), .textarea[aria-invalid="true"]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
+}
 /* Unavailable fields look the same for disabled and aria-disabled (which
    stays focusable, UI-R-013); background-color keeps the select's arrow. */
 .input:disabled, .select:disabled, .textarea:disabled,

@@ -93,6 +93,24 @@ def assert_error(page, control, text):
     expect(control).to_have_accessible_description(re.compile("^" + re.escape(text)))
 
 
+def assert_refused_mark(page, control):
+    """The shared layer's refused mark (parishkit.css) covers the form's
+    field: a doubled edge, and in forced colours, which drop the shadow, an
+    outline inside the border once focus is elsewhere (UI-A-006, #2944).
+    Forced colours are checked where the engine emulates them; Chromium and
+    WebKit must, so the check cannot be skipped quietly there."""
+    expect(control).to_have_css("box-shadow", f"{ERROR_BORDER} 0px 0px 0px 1px inset")
+    control.blur()
+    page.emulate_media(forced_colors="active")
+    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
+    assert forced or page.context.browser.browser_type.name == "firefox"
+    if forced:
+        expect(control).to_have_css("outline-style", "solid")
+        expect(control).to_have_css("outline-width", "1px")
+        expect(control).to_have_css("outline-offset", "-2px")
+    page.emulate_media(forced_colors="none")
+
+
 def assert_axe(page, axe_source):
     """No WCAG violation, and the page never scrolls sideways.
 
@@ -136,6 +154,7 @@ def test_a_member_field_error_names_its_field_and_moves_nothing(
     expect(first).to_have_css("outline-style", "solid")
     expect(first).to_have_css("outline-offset", "2px")
     capture(page, "field-error")
+    assert_refused_mark(page, first)
     # Correcting it clears the line without moving anything either (the page's
     # title follows the name as it is typed, before the line clears).
     first.fill("Alexandra")
@@ -277,6 +296,16 @@ def test_pledge_errors_move_nothing(page, component_origin, axe_source, width):
         "Enter a dollar amount, like 1200 or 1200.50.",
     )
     assert_unmoved(page, before)
+    # The $ joined to the refused amount takes its doubled edge too.
+    expect(pledge).to_have_attribute("aria-invalid", "true")
+    prefix = page.locator(".money-input:has(#financial-annual_pledge) > .money-prefix")
+    expect(prefix).to_have_css("border-top-color", ERROR_BORDER)
+    expect(prefix).to_have_css(
+        "box-shadow",
+        f"{ERROR_BORDER} 0px 1px 0px 0px inset, {ERROR_BORDER} 0px -1px 0px 0px inset,"
+        f" {ERROR_BORDER} 1px 0px 0px 0px inset",
+    )
+    assert_refused_mark(page, pledge)
     assert_axe(page, axe_source)
     capture(page, "pledge-errors")
 

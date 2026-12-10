@@ -219,6 +219,67 @@ def test_a_refused_save_focuses_the_summary_and_marks_the_field(settings_page, a
     expect(page.locator("#s-client-id-error")).to_have_text("")
 
 
+# A field's computed look: what marks it refused, and its size.
+FIELD_LOOK = """(node) => {
+  const style = getComputedStyle(node);
+  const box = node.getBoundingClientRect();
+  return {border: style.borderTopColor, shadow: style.boxShadow,
+    outline: [style.outlineStyle, style.outlineWidth, style.outlineOffset],
+    focused: node.matches(":focus-visible"),
+    size: [box.width, box.height]};
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_refused_field_is_marked_without_colour_alone(settings_page, app, scheme):
+    """UI-A-006, UI-R-022: a refused field is marked by more than its
+    colour. A doubled edge (an inset shadow in the error colour) marks it;
+    in forced colours, which drop shadows and repaint borders, an outline
+    inside its border does, and keyboard focus shows the focus ring instead,
+    outside the edge. UI-R-011: the refusal changes no field's size
+    (#2944). Chromium must emulate forced colours; another engine is checked
+    there too when it does."""
+    page = settings_page
+    page.emulate_media(color_scheme=scheme)
+    visit(page, app.url("/settings/"))
+    field = page.locator("#s-client-id")
+    before = field.evaluate(FIELD_LOOK)
+    assert before["shadow"] == "none"
+    field.fill("")
+    page.locator("#provider-save").click()
+    expect(page.locator("#provider-region .error-summary")).to_be_focused()
+    expect(field).to_have_attribute("aria-invalid", "true")
+    refused = field.evaluate(FIELD_LOOK)
+    assert refused["size"] == before["size"]
+    assert refused["border"] != before["border"]
+    assert refused["shadow"] == f"{refused['border']} 0px 0px 0px 1px inset"
+
+    page.emulate_media(color_scheme=scheme, forced_colors="active")
+    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
+    assert forced or page.context.browser.browser_type.name != "chromium"
+    if forced:
+        look = field.evaluate(FIELD_LOOK)
+        assert look["outline"] == ["solid", "1px", "-2px"]
+        assert look["size"] == before["size"]
+        field.focus()
+        look = field.evaluate(FIELD_LOOK)
+        assert look["focused"]
+        assert look["outline"] == ["solid", "2px", "2px"]
+        page.locator("#provider-region .error-summary").focus()
+
+    # Outside forced colours no outline marks it; focused, the edge stays
+    # and the ring stands outside it.
+    page.emulate_media(color_scheme=scheme, forced_colors="none")
+    assert field.evaluate(FIELD_LOOK)["outline"][0] == "none"
+    field.focus()
+    look = field.evaluate(FIELD_LOOK)
+    assert look["focused"]
+    assert look["outline"] == ["solid", "2px", "2px"]
+    assert look["shadow"] == refused["shadow"]
+    assert look["border"] == refused["border"]
+    assert look["size"] == before["size"]
+
+
 def test_the_provider_says_before_saving_who_is_signed_out(settings_page, app):
     """A new client ID warns that everyone is signed out; a new secret alone
     does not. Microsoft's tenant field shows only for Microsoft (UI-R-014)."""
