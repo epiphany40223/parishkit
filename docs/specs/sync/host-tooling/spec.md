@@ -195,7 +195,7 @@ structural tests enforce.
 | `release` | `release.json`, cosign and its pin, verification, pulls |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
-| `download` | downloads: curl's one call, its answer in words, and reading what it wrote (see [Processes](#processes-and-signals), Downloads) |
+| `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `packages` | the packages Sync needs (Podman, netavark, aardvark-dns, the CA certificates, curl): dpkg's answer read strictly, and apt-get's held calls with their bounded wait for apt's locks (see [The installer](#the-installer)) |
@@ -239,7 +239,12 @@ start goes through them, and nothing else in the package may import
   `-w '%{http_code}'`, and `-o` into the installer's working directory,
   `/run/parishkit-sync-install`. `/run` is a small RAM tmpfs that systemd,
   Podman and the locks share (R-PROC-22), so a download there is at most 16
-  MiB (release.json is 64 KiB; cosign goes to a trusted directory on disk).
+  MiB (release.json is 64 KiB). The one other place `-o` may name is
+  cosign's temporary file, `.cosign.TOKEN.tmp` in
+  `/usr/local/lib/parishkit-sync` on disk, at most 256 MiB (cosign v3.1.6
+  for amd64 is about 147 MB), which `durable` made and curl writes in place
+  (`write_by`, [Durability](#durability)); a status 23 names whichever
+  directory it was.
   The URL is at most 2,048 characters. The call's limit is `--max-time` and
   10 s, so curl's own timeout comes first, said with both limits and the
   time curl took (R-PROC-1). Its answer is read by one rule: the output
@@ -249,9 +254,12 @@ start goes through them, and nothing else in the package may import
   name, the connection, the time, TLS and certificates, an HTTP error with
   its code, redirects, the size, writing or memory, a transfer cut short,
   or "curl failed with status N"), then curl's own first line, bounded.
-  Before each call the output's name is removed, so a partial file an
-  earlier try left is never read as this one's; that removal, or a run of
-  curl, that fails refuses with the system's reason. What curl wrote is
+  Before each call into the working directory the output's name is
+  removed, so a partial file an earlier try left is never read as this
+  one's; that removal, or a run of curl, that fails refuses with the
+  system's reason. cosign's temporary file is fresh and must be there for
+  curl to write into, so nothing is removed before its call (`download.get`,
+  which takes no other output). What curl wrote is
   read through descriptors, in 64 KiB reads: no link followed, a regular
   file, root's with one name, at most its limit; none at all refuses, as
   curl makes a file even for an empty body. A host that reaches GitHub only
@@ -2113,8 +2121,9 @@ skips a check. Tests build a `FakeHost`:
   including their "absent" statuses and their failures. Each fake
   arrives in the pull request whose flow first uses it. The fake curl
   models none of curl's flags: each call ends as its test scripts it
-  (status, output, the file written), and tier P proves what the flags
-  do.
+  (status, output, the file written, in place over a file already
+  there, as curl's `-o` writes, or as a new file of its own), and tier P
+  proves what the flags do, and that `-o` writes in place.
 - **The power-cut model** above.
 - **Determinism:** the fake clock, randomness and IDs make every run of a
   scenario the same, so the sweep's failures reproduce.
@@ -2181,7 +2190,9 @@ skips a check. Tests build a `FakeHost`:
    or later; a node fails without it, never skips) against a local TLS
    server, a child the test starts, with certificates of two throwaway
    authorities the test makes with `cryptography`; `--max-filesize` is
-   proved with a length, without one, and for a chunked body. What proves
+   proved with a length, without one, and for a chunked body, and `-o`
+   into the file `write_by` made writes it in place (its inode, owner and
+   mode kept), a 404 or a file too large leaving the old one. What proves
    curl's environment closed is an `OPENSSL_CONF`, an `SSLKEYLOGFILE` and a
    curlrc that would each change the answer; the certificate and proxy
    variables they also set are ones the flags override anyway. The one

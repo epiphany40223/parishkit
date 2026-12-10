@@ -80,13 +80,19 @@ ACCOUNT_ID = 10001
 # authorities alone, the bundle the ca-certificates package keeps and a
 # directory that cannot exist, so curl reads no default directory of its
 # own: nothing, root included, makes a name under a device (ENOTDIR).
-# Each download is written into the installer's working directory in
-# /run, a small RAM tmpfs that systemd, Podman and the locks share
-# (R-PROC-22), so ``download`` holds each to 16 MiB there.
+# Each download but cosign's is written into the installer's working
+# directory in /run, a small RAM tmpfs that systemd, Podman and the
+# locks share (R-PROC-22), so ``download`` holds each to 16 MiB there.
 CURL = PurePosixPath("/usr/bin/curl")
 CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
 NO_CA_DIR = DEV_NULL / "nonexistent"
 WORK_DIR = PurePosixPath("/run/parishkit-sync-install")
+# The pinned cosign the installer verifies the release with, where the
+# bash installer kept it (7.2-Q5): written atomically by the installer,
+# its temporary file downloaded by curl into its own directory on disk,
+# never into /run (``download.COSIGN_LIMIT``).
+LIB_DIR = PurePosixPath("/usr/local/lib/parishkit-sync")
+COSIGN = LIB_DIR / "cosign"
 
 # The installer's lookups before any change (``preflight``): accounts
 # and groups, and systemd's jobs.
