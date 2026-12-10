@@ -77,7 +77,8 @@ def test_each_role_has_its_parts():
         ADMINISTRATOR: (["before", "during", "after"], ["staff", "it"]),
         STAFF: (["during", "after"], ["staff"]),
         LEADER: ([], ["staff"]),
-        LEADS_NOTHING: ([], []),
+        # Their start page is the one page they open.
+        LEADS_NOTHING: ([], ["staff"]),
     }
     for actor in EVERYONE:
         assert centre.centre(actor).start and centre.centre(actor).leaders
@@ -194,7 +195,11 @@ def test_headings_summaries_and_introductions_are_found(actor):
     assert found_by(actor, "words", "portal", "uses")[-len(terms) :] == terms
     started = found_by(actor, "getting", "started")
     assert started[0] == shown.start.title
-    assert len(started) == 1 + sum(len(guide.steps) for guide in shown.guides)
+    # Every guide's step, under the heading; a topic that names Getting
+    # started (Your start page, on Home's card) is found too.
+    assert set(started) >= {
+        step.title for guide in shown.guides for step in guide.steps
+    }
     # The leaders' introduction, and every guide's summary.
     steps = [step.title for step in shown.leaders.steps]
     assert found_by(actor, "all", "you", "need")[: len(steps)] == steps
@@ -248,7 +253,17 @@ def test_glossary_terms_say_which_topics_use_them():
 
     everything = used(ADMINISTRATOR)
     assert everything["Commitment period"] == ("Ministry requests",)
-    assert everything["Stage"] == ("Ministry requests",)
+    assert everything["Stage"] == (
+        "Additional information",
+        "Census changes",
+        "Limitations",
+        "Ministry requests",
+        "Pledges",
+        "Review one at a time",
+        "Review work overview",
+        "Using the review lists",
+        "Your start page",
+    )
     assert everything["Testing recipient"] == (
         "Before the campaign",
         "How Stewardship works",

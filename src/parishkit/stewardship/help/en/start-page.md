@@ -1,0 +1,78 @@
+---
+title: Your start page
+audience: staff
+summary: See what is waiting for you, and choose where to begin.
+pages: [index]
+roles: [administrator, staff, ministry_leader]
+phase: any
+---
+
+This page shows what is waiting for you.
+
+## If nothing is waiting {#leader-nothing roles=ministry_leader}
+
+If the page says only “Nothing is waiting for you to review.”, you lead no
+Ministry in this campaign. Ask the parish office if you expected to.
+
+## Start on My review work {#leader roles=ministry_leader}
+
+If you see two steps:
+
+1. Download the requests for your Ministries, if you want them on paper or in
+   a spreadsheet.
+2. Choose [Review one at a time](page:review_wizard) or
+   [Review in bulk](page:ministry_report). Both show the same requests, so
+   either one is enough.
+
+The number under each choice counts the requests nobody has decided. When it
+is 0, both still show the requests already decided. The steps to decide are in
+[Ministry requests](help:ministry-requests#decide).
+
+## Start on My review work {#staff roles=staff}
+
+My review work is your start page. It shows what Families sent, list by list.
+
+## Start on Home {#home roles=administrator}
+
+Home shows what needs attention first. Below that are the campaign, the
+review work, the next steps and **Getting started**, the campaign year's
+three parts. Its **Open the getting-started guide** opens the help centre.
+
+## Clear what needs attention {#attention roles=administrator}
+
+- Read the lines at the top. Most link to the page that lists the problem or
+  the waiting work.
+- Read each event under **Security events awaiting acknowledgement**. Choose
+  **Acknowledge** only once you know the change was planned.
+- Read **ParishSoft Ministry changes**, when it shows. The campaign never
+  changes its Ministries by itself. To stop showing a Ministry to Families,
+  remove it in [Campaign settings](page:campaign_settings).
+
+> **Ask IT:** For a system problem, a failed task, or a security event nobody
+> planned, ask your IT person. They can look at
+> [System health](page:system_health) and [Background work](page:background).
+
+## Check the campaign {#campaign roles=administrator}
+
+The campaign's panel shows its dates, the next Family mailing and how many
+Families responded. The responded count leaves out answers given in
+[Testing mode](help:glossary#testing-mode).
+
+**ParishSoft data as of** says when the newest data was read. With no
+campaign yet, [create the campaign](help:before-the-campaign#create) here, once
+ParishSoft data is loaded.
+
+## Open your review work {#review roles=administrator,staff}
+
+1. Choose a card to open what it counts. Each card counts what waits at one
+   [stage](help:glossary#stage).
+2. Or choose [Review one at a time](page:review_wizard) to see one Family or
+   Member per page.
+
+The counts update by themselves. A greyed card says why it can't be opened
+now. [Review work overview](help:review-work) explains the lists.
+
+## Take the next step {#next roles=administrator}
+
+Choose a card under **Next steps**. The cards change as the campaign moves
+from Testing to its close. A greyed card says why it can't be opened now.

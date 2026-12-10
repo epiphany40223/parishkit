@@ -1,0 +1,61 @@
+---
+title: Using the review lists
+audience: staff
+summary: Find, decide, undo and download many items at once.
+pages: []
+roles: [administrator, staff]
+phase: during
+---
+
+A review list shows many items in one table, with a decision on each row.
+
+## Find what you want {#find}
+
+Every review list works this way, such as
+[Census changes](page:census_changes).
+
+1. Choose a **Stage**. Each choice shows how many items it holds.
+2. Set the other filters, if you need them.
+3. Choose **Apply filters**. **Clear filters** brings back the usual list.
+
+## Decide one item {#decide}
+
+1. Choose an icon in the row of the list, such as
+   [Pledges](page:pledges_to_enter): **Accept**, **Edit** or **Ignore**.
+   Additional information and Limitations have no Edit.
+2. Add a note if you like. Choose **Record**, or **Save** after an edit.
+
+## Decide several at once {#several}
+
+1. Tick the rows on a list, such as [Pledges](page:pledges_to_enter).
+2. Choose **Accept**, **Ignore** or another button above the table.
+3. Choose **Record**.
+
+Ticks cover the page you are on. To tick rows, show 100 per page or fewer. A
+button waits until every ticked row offers it. If someone else changed one
+first, nothing is recorded.
+
+## Undo {#undo}
+
+1. Choose the filled icon in the row again, on a list such as
+   [Pledges](page:pledges_to_enter). If two are filled, choose the mark:
+   Entered by hand or Handled.
+2. Choose **Record**. The item goes back one step.
+
+Undoing never changes ParishSoft: correct it there yourself. Undoing a step
+after the decision, such as a mark, needs a note that says why.
+
+A change being sent to ParishSoft can't be undone while the update runs. A
+greyed icon says why it can't be chosen: point at it, or hear it with a screen
+reader.
+
+## When someone else is working too {#others}
+
+A row that someone else changes updates by itself, usually within a minute.
+It then says “Changed by someone else”.
+
+## Download the list {#download}
+
+Choose an export button below the table. The file holds the items your
+filters show. [Additional information](help:additional-information#download)
+has one difference.
