@@ -522,3 +522,59 @@ ul.notice-body { margin: 0; padding-inline-start: var(--s5); }
 
 /* Select all N matching shows its pressed state as the selection does. */
 .btn.toggle-button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+
+/* ---- More shared partials, first drawn by the schedule pages (#2772) ------ */
+
+/* The table selection bar, sort headings, whole-words tables and the binary
+   choice these pages draw are above. Each rule here matches only its
+   partial's own classes, or the schedule pages' wrapper, so no other
+   converted page's notices, panels, tables or dialogs change (#2776
+   review). */
+/* A ticked row of the scheduled emails table is tinted, so a selection
+   reads at a glance. Only that table: the review worklist's and Mail's
+   ticked rows keep their own look. */
+.data-table.schedule-table tbody tr:has(input[data-select-row]:checked) > * { background: var(--accent-soft); }
+/* A row's Delete (table-actions.html) in the danger colour, so it stands
+   apart from Edit by more than its icon. */
+.btn-icon.icon-button-danger { color: var(--danger); }
+.btn-icon.icon-button-danger:hover { background: var(--danger-soft); }
+/* A plain select cuts a long chosen option short with an ellipsis, as the
+   classic sheet does, so its text (Email to send's "… — sent by Reminder 1,
+   Reminder 2") never paints past its box and scrolls a phone's page
+   sideways in WebKit. */
+.page :where(select:not(.select, [multiple], [size])) { overflow: hidden; text-overflow: ellipsis; }
+/* An upcoming schedule's status badge, in the accent. */
+.status-badge-on { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
+/* The typed time entry's reading line (data-time-entry, ui-v1.js): it keeps
+   its line while empty, and a refusal reads as an error. */
+.time-reading { min-height: 1lh; margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.time-reading.is-error { color: var(--danger); font-weight: 600; }
+/* The repeat rule's weekdays (components/repeat-rule.html) wrap side by
+   side; no day chosen outlines the group, which takes no room (#1915). */
+.repeat-days { display: flex; flex-wrap: wrap; column-gap: var(--s5); }
+.page .repeat-days > label { display: inline-flex; min-height: 1.5rem; font-weight: 400; }
+.repeat-days:has(> label > input[aria-invalid="true"]) { outline: 2px solid var(--danger); outline-offset: var(--s1); border-radius: var(--radius-sm); }
+/* A repeat rule's date list awaiting a newer answer: muted in place. */
+[data-repeat-preview][aria-busy="true"], [data-repeat-preview][aria-busy="true"] * { color: var(--text-muted); cursor: progress; }
+/* The schedule preview (components/occurrences.html): a day's times in
+   columns, a struck send muted; the compact list plain. */
+details.schedule-day { margin: var(--s1) 0; }
+details.schedule-day > summary { font-weight: 600; cursor: pointer; }
+.schedule-day-times { columns: 14rem auto; margin: var(--s1) 0 var(--s2); padding: 0; list-style: none; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.occurrence-list { margin: var(--s1) 0 var(--s2); padding: 0; list-style: none; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+:is(.schedule-day-times, .occurrence-list) s { color: var(--text-muted); }
+/* The schedule pages' review dialogs (components/confirm-dialog.html with
+   review): each fits the window, its title, buttons, status line and
+   refusal in view while a long review scrolls in its body; it stops short
+   of the height limit by a refusal's room, which it grows into once a
+   refusal shows (#1482), and a recorded change's Apply keeps its space,
+   so Cancel never moves. Held to .schedule-page, so the review dialogs on
+   pages already approved in the family look (Campaign settings, Create
+   the campaign, Mail's Deliveries) keep the shared dialog above. */
+.schedule-page dialog.confirm-dialog.review-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(90dvh - min(7rem, 20dvh)); margin-top: 5dvh; overflow: hidden; }
+.schedule-page dialog.confirm-dialog.review-dialog:has(> [data-confirm-error]:not([hidden])) { max-height: 90dvh; }
+.schedule-page dialog.review-dialog[open] { display: flex; flex-direction: column; }
+.schedule-page .review-dialog > * { flex: none; }
+.schedule-page .review-dialog .dialog-body { flex: 1 1 auto; min-height: 0; margin-bottom: var(--s4); overflow: auto; }
+.schedule-page .review-dialog .dialog-body > :first-child { margin-top: 0; }
+.schedule-page .review-dialog [data-confirm-accept][data-recorded] { visibility: hidden; }
