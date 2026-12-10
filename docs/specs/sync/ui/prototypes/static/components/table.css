@@ -11,8 +11,7 @@
 .rules-run { display: grid; justify-items: end; width: min(100%, 20rem); }
 .rules-run .status-line { margin-top: var(--s1); }
 .rules-ok { display: inline-flex; align-items: center; gap: .2rem; color: var(--success); }
-.rules-notice { flex-wrap: wrap; margin-bottom: var(--s5); }
-.rules-notice .notice-body { flex: 1 1 12rem; }
+.rules-notice { margin-bottom: var(--s5); }
 
 /* Bulk bar: always drawn, so ticking a row never moves anything. The
    count keeps a reserved width so its changing text cannot push Select

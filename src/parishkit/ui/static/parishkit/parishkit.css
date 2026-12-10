@@ -154,6 +154,23 @@ code, kbd, samp, .mono { font-family: var(--font-mono); font-size: .9em; }
   white-space: nowrap; border: 0;
 }
 
+/* The skip link (UI-A-005): a page's first Tab stop, shown only while
+   focused, leading to its main content. Every family page uses this one,
+   with or without the shell (#2643; shell.js finds it by data-skip-link,
+   and the shell's print rule hides it). At least a control's height, so
+   the comfortable size makes it a 44 px target (UI-V-004). Named
+   .pk-skip-link because Stewardship's classic sheet styles .skip-link. */
+.pk-skip-link {
+  position: absolute; top: var(--s2); left: var(--s2); z-index: 50;
+  display: inline-flex; align-items: center; min-height: var(--control-h);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  background: var(--surface); color: var(--accent-text);
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+.pk-skip-link:focus-visible { transform: none; }
+
 /* What a page hides stays hidden, whatever its display (UI-R-014): .field,
    .actions, .notice and other components set display, which would beat the
    user agent's own [hidden] rule. */
@@ -369,11 +386,24 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   font-size: var(--text-md);
   flex-wrap: wrap;
 }
+/* The family's notice (UI conventions, "Family components"; #2643): a
+   grid, so the icon keeps a column of its own beside the text even at
+   320 px. Below 40rem the action goes under the text; from 40rem (the
+   window's width, not the notice's) it takes at most half the notice, at
+   its end. Without an icon the text takes the icon's column too; a notice
+   with no .notice-body (text and links) keeps the flex row above. */
+.notice:has(> .notice-body) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s3); }
+.notice:has(> .notice-body:first-child) { grid-template-columns: minmax(0, 1fr); }
 .notice > .icon { margin-top: .15rem; }
-.notice-body { flex: 1 1 14rem; min-width: 0; }
+.notice-body { min-width: 0; }
 .notice-title { margin: 0 0 var(--s1); font-weight: 600; }
 .notice-body p { margin: 0; }
-.notice-action { margin-inline-start: auto; align-self: center; white-space: nowrap; }
+.notice-action { grid-column: -2 / -1; justify-self: start; align-self: center; white-space: normal; }
+@media (min-width: 40rem) {
+  .notice:has(> .notice-action:not([hidden])) { grid-template-columns: auto minmax(0, 1fr) fit-content(50%); }
+  .notice:has(> .notice-body:first-child):has(> .notice-action:not([hidden])) { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+  .notice-action { justify-self: end; }
+}
 .notice-info { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, var(--surface)); }
 .notice-info > .icon { color: var(--accent-text); }
 .notice-success { background: var(--success-soft); border-color: var(--success-border); }

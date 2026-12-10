@@ -48,10 +48,6 @@
    (the family layer sets a notice's paragraphs flush). */
 .mail-page .notice-title { font-size: var(--text-base); }
 .mail-page .notice-body > * + * { margin-top: var(--s1); }
-/* A notice's icon stays beside its text at 320 px, where a notice inside a
-   panel has less room than the family's wrap point (UI conventions, Family
-   components: Notices). */
-.mail-page .notice:has(> .notice-body) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); }
 /* A classic notice without the family's icon and body (the delivery holds
    notice, a bulk preview's stale note, the polling and re-read lines):
    the family's information look on the Mail pages, where such a notice

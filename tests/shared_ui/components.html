@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Family component checks</title>
+  <script src="/parishkit/theme.js"></script>
+  <link rel="stylesheet" href="/parishkit/parishkit.css">
+  <link rel="stylesheet" href="/shell_page.css">
+</head>
+<body>
+<a class="pk-skip-link" href="#main">Skip to content</a>
+<header class="components-header"><a href="#main" id="header-link">A link before the content</a></header>
+<main id="main" tabindex="-1" class="components-page">
+  <h1>Family component checks</h1>
+
+  <div class="notice notice-info" id="no-action">
+    <svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg>
+    <div class="notice-body">
+      <p class="notice-title">Testing mode is on</p>
+      <p>Mail goes only to the test address, and nothing reaches a parishioner.</p>
+    </div>
+  </div>
+
+  <div class="notice notice-warning" id="short-action">
+    <svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-lock"/></svg>
+    <div class="notice-body">
+      <p class="notice-title">You are signed out</p>
+      <p>Your change was saved, and it ended your own session.</p>
+    </div>
+    <a class="notice-action" href="#main">Sign in again</a>
+  </div>
+
+  <div class="notice notice-danger" id="long-action">
+    <svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-error"/></svg>
+    <div class="notice-body">
+      <p class="notice-title">This page is out of date</p>
+      <p>Nothing was saved: someone changed the time zone after you opened this page.</p>
+    </div>
+    <a class="notice-action" href="#main">See the current settings (opens a new tab)</a>
+  </div>
+
+  <div class="notice notice-danger" id="button-action">
+    <svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-error"/></svg>
+    <div class="notice-body">
+      <p class="notice-title">This module's settings are damaged</p>
+      <p>They can't be read.</p>
+    </div>
+    <button class="btn btn-danger notice-action" type="button">Reset to defaults…</button>
+  </div>
+
+  <div class="notice notice-info" id="spinner">
+    <span class="spinner" aria-hidden="true"></span>
+    <div class="notice-body"><p>An update is in progress.</p></div>
+  </div>
+
+  <div class="notice" id="plain">
+    <svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg>
+    <div class="notice-body"><p>A plain notice stays neutral.</p></div>
+  </div>
+
+  <div class="notice notice-warning" id="no-icon">
+    <div class="notice-body">
+      <p class="notice-title">Some settings need a look</p>
+      <p>A notice whose body comes first gives its text the whole line.</p>
+    </div>
+    <a class="notice-action" href="#main">Review the settings</a>
+  </div>
+
+  <div class="notice notice-info" id="hidden-action">
+    <svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg>
+    <div class="notice-body"><p>A hidden action leaves the text the notice's whole line.</p></div>
+    <a class="notice-action" href="#main" hidden>Not shown</a>
+  </div>
+
+  <section class="panel narrow-panel" aria-label="A narrow panel">
+    <div class="panel-body">
+      <div class="notice notice-danger" id="narrow-panel">
+        <svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-error"/></svg>
+        <div class="notice-body">
+          <p class="notice-title">This page is out of date</p>
+          <p>Nothing was saved.</p>
+        </div>
+        <a class="notice-action" href="#main">See the current settings (opens a new tab)</a>
+      </div>
+    </div>
+  </section>
+
+  <p class="notice" id="text-only">A line of words with <a href="#main">a link</a> in it.</p>
+</main>
+<dialog class="dialog narrow-dialog" id="dialog" aria-labelledby="dialog-title">
+  <div class="dialog-header"><h2 id="dialog-title">A narrow dialog</h2></div>
+  <div class="dialog-body">
+    <div class="notice notice-danger" id="narrow-dialog">
+      <svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-error"/></svg>
+      <div class="notice-body">
+        <p class="notice-title">This page is out of date</p>
+        <p>Nothing was saved.</p>
+      </div>
+      <a class="notice-action" href="#main">See the current settings (opens a new tab)</a>
+    </div>
+  </div>
+</dialog>
+</body>
+</html>

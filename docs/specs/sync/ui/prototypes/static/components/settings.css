@@ -50,6 +50,5 @@
 
 @media (width < 40rem) {
   .settings-nav { margin-bottom: var(--s5); }
-  .settings .notice { flex-wrap: wrap; }
   .settings-inline .btn { min-width: 0; }
 }
