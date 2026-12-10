@@ -20,7 +20,11 @@ import pytest
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts import confirmation_views, go_live_prepare
-from parishkit.stewardship.accounts.integration_forms import KEY_FIELDS
+from parishkit.stewardship.accounts.integration_forms import (
+    KEY_FIELDS,
+    IntegrationForm,
+)
+from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Capability, Principal
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.help import access, rendering, topics
@@ -687,6 +691,43 @@ GIVEN_A_TOPIC = frozenset(
         "share_settings",
     }
 )
+# The Parish data, Users and access, and System pages (#2744), and the Change
+# status page their settings changes open.
+GIVEN_A_TOPIC |= frozenset(
+    {
+        "automation_access",
+        "automation_approval",
+        "background",
+        "background_task_page",
+        "branding_settings",
+        "configuration_request",
+        "hosted_file_delete",
+        "hosted_file_rename",
+        "hosted_files",
+        "integration_settings/backup",
+        "integration_settings/backup_key",
+        "integration_settings/email",
+        "integration_settings/google_workspace",
+        "integration_settings/slack",
+        "integrations",
+        "logs",
+        "ministries",
+        "parish_settings",
+        "parishsoft_fixes",
+        "past_campaigns",
+        "signed_in_sessions",
+        "source_form",
+        "source_refresh",
+        "system_health",
+        "user_delete",
+        "user_edit",
+        "user_leader_emails",
+        "user_leader_import",
+        "user_new",
+        "user_timeline",
+        "users",
+    }
+)
 # The pages added since with no topic, each with the reason it has none, which
 # the pull request's reviewer accepts: {"page": "why no topic can cover it yet"}.
 ADDED = {}
@@ -724,6 +765,16 @@ PAGE_TEMPLATES = TEMPLATES | {
     "content_delete": "content-catalog.html",
     "schedule_delete": "schedule-settings.html",
 }
+# The POST-only deletions, imports and email reviews of Hosted files and Users,
+# whose controls are their lists' (#2744).
+PAGE_TEMPLATES |= {
+    "hosted_file_delete": "hosted-files.html",
+    "user_delete": "users.html",
+    "user_leader_import": "users.html",
+    "user_leader_emails": "users.html",
+}
+# The template of an integration page that is not integration-settings.html.
+PAGE_REF_TEMPLATES = {"integration_settings/backup_key": "backup-key.html"}
 # The templates a page's module names, which no include tag of its own does.
 MODULE_TEMPLATES = {
     "census_changes": ("census-worklist-filters.html", "census-worklist-add.html"),
@@ -737,10 +788,26 @@ MODULE_TEMPLATES = {
     "campaign_settings": ("campaign-step-actions.html",),
     "artwork_settings": ("campaign-step-actions.html",),
 }
+MODULE_TEMPLATES |= {
+    # Each System health tile's panel, which its tile includes by name (#2744).
+    "system_health": tuple(
+        sorted(path.name for path in TEMPLATE_DIR.glob("system-health-panel-*.html"))
+    ),
+    # The import's review, whose second step offers the email (Not now, then
+    # Email them now), and the email's review.
+    "users": ("user-leader-step.html", "user-leader-emails.html"),
+}
 # What a page that shares its template with others is known to be, so that
 # the branches drawn only for another are left out.
 PAGE_FACTS = {
     "integration_settings/parishsoft": {"target": "parishsoft", "removable": None},
+}
+# The other integrations' pages; only Slack and off-site backups can be removed
+# (#2744).
+PAGE_FACTS |= {
+    f"integration_settings/{target}": {"target": target, "schedule": None}
+    | ({} if target in ("slack", "backup") else {"removable": None})
+    for target in ("google_workspace", "email", "slack", "backup")
 }
 
 
@@ -799,6 +866,19 @@ TABLE_LABELS = {
     # Production activation.
     "go_live_prepare": {str(label) for _key, label in go_live_prepare.STAGES},
     "production_progress": {str(label) for _key, label in confirmation_views.STAGES},
+}
+# The settings forms' fields, which form.as_div draws (#2744).
+TABLE_LABELS |= {
+    "parish_settings": {
+        str(field.label) for field in ParishForm.base_fields.values() if field.label
+    },
+    **{
+        f"integration_settings/{target}": {
+            *(str(field.label) for field in IntegrationForm(target).fields.values()),
+            *(str(field[0]) for field in [KEY_FIELDS.get(target)] if field),
+        }
+        for target in ("google_workspace", "email", "slack", "backup")
+    },
 }
 
 # Words a member of the church staff need not know (Stewardship's UI spec,
@@ -1028,7 +1108,8 @@ def page_labels(page):
     assert page.key in PAGE_TEMPLATES, f"add {page}'s template to PAGE_TEMPLATES"
     facts = PAGE_FACTS.get(str(page), {})
     seen, labels = set(), set()
-    for name in (PAGE_TEMPLATES[page.key], *MODULE_TEMPLATES.get(page.key, ())):
+    template = PAGE_REF_TEMPLATES.get(str(page), PAGE_TEMPLATES[page.key])
+    for name in (template, *MODULE_TEMPLATES.get(page.key, ())):
         labels |= template_labels(name, seen, facts)
     return labels | TABLE_LABELS.get(str(page), set())
 
@@ -1060,6 +1141,13 @@ def test_a_label_is_of_its_own_page():
         "Test access",
         "Turn off off-site copies",
     }
+    # The other integrations' pages (#2744): each its own form and branches,
+    # and the backup key its own template.
+    email = page_labels(topics.PageRef("integration_settings", "email"))
+    assert email >= {"From address", "Reply-to address", "Save", "Apply"}
+    assert not email & {"Remove Slack", "Test access", "Slack channel ID"}
+    key = page_labels(topics.PageRef("integration_settings", "backup_key"))
+    assert key >= {"Key in use", "New public key"} and "Save" not in key
 
 
 @pytest.mark.parametrize(
