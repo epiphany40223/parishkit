@@ -604,3 +604,86 @@ def test_invalid_head_email_text_never_leaves_capture(response_service, has_vali
     result = calculate_statistics(inputs).active
     assert result.families == 1
     assert result.eligible_email == result.deliverable_email == int(has_valid)
+
+
+def unattributed(
+    amount, *, kind="pledge", reason="anonymous", fund="9", day="2026-03-01"
+):
+    """One stored record no current Family holds (#2922), keyed as loaded."""
+    return {
+        "kind": kind,
+        "fund_key": fund,
+        "amount": amount,
+        "effective_date": day,
+        "reason": reason,
+    }
+
+
+def test_unattributed_comparison_pledges_are_one_capture_and_never_added_in(
+    response_service,
+):
+    """#2922: the comparison pledges no current Family holds leave the one
+    capture statement whole (no Family key or DUID is in them) with the
+    snapshot's own count of its collection; the web login reads them, and
+    the statistics total them beside the all-Families figure, never into
+    it. Contributions and other funds stay in the database, and a pledge
+    outside the comparison period is left out of the total."""
+    harness = response_service
+    financial_source(
+        harness,
+        extra_funds={4: dict(fundId=4, name="Unmapped", active=True)},
+        extra_unattributed={
+            "pledge:601": unattributed("500.00"),
+            "pledge:602": unattributed("250.25", reason="unlisted"),
+            "pledge:603": unattributed("4444.00", day="2027-01-01"),
+            "pledge:604": unattributed("7777.00", fund="4"),
+            "contribution:605": unattributed("3333.00", kind="contribution"),
+        },
+    )
+    principal = user("admin@example.org")
+    with (
+        task_login(ServiceRole.WEB, reconnect=True),
+        CaptureQueriesContext(connection) as queries,
+        selection(harness, principal) as selected,
+    ):
+        statistics = selected.statistics
+        document = selected.inputs.document()
+    # Exactly one statement reads the collection, and it is the capture
+    # (Django logs it with its parameter bound in place of %s).
+    (touching,) = [
+        q["sql"] for q in queries if "stewardship_snapshot_unattributed" in q["sql"]
+    ]
+    head, *_middle, tail = CAPTURE.split("%s")
+    assert touching.startswith(head) and touching.endswith(tail)
+    source = document["source"]
+    assert source["unattributed_count"] == source["counts"]["unattributed"] == 5
+    # Only the comparison funds' pledges are detached; the period is
+    # applied by the read model's summarize.
+    assert [row["amount"] for row in source["comparison_unattributed"]] == [
+        "500.00",
+        "250.25",
+        "4444.00",
+    ]
+    for kept in ("7777.00", "3333.00"):
+        assert kept not in selected.inputs.canonical
+    total = statistics.comparison_unattributed
+    assert total.total.canonical == "750.25"
+    assert (total.anonymous.canonical, total.unlisted.canonical) == (
+        "500.00",
+        "250.25",
+    )
+    assert statistics.comparison_pledge_all.canonical == "11199.00"
+    assert calculate_statistics(selected.inputs) == statistics
+
+
+def test_unattributed_line_is_unavailable_with_its_neighbour(response_service):
+    """Without a covered giving read last year's pledges are unavailable,
+    and so is the line beside them, never zero (#2922)."""
+    financial_source(
+        response_service,
+        covered=False,
+        extra_unattributed={"pledge:601": unattributed("500.00")},
+    )
+    result = calculate_statistics(capture_statistics(response_service.campaign.pk))
+    assert not result.comparison_pledge_all.available
+    assert result.comparison_unattributed is None

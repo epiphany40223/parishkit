@@ -296,3 +296,73 @@ def test_unreadable_statistics_still_capture_the_funnel(
     assert {row["value"] for row in document["population"]} == {None}
     assert all(row["note"] for row in document["population"])
     assert [row["label"] for row in document["stages"]][0] == "Invited"
+
+
+# The Not attached to a current Family row (#2922), as the capture writes it.
+UNATTRIBUTED_ROW = {
+    "label": "Not attached to a current Family",
+    "value": {"money": "750.25"},
+    "note": "Anonymous: $500.00; Not in ParishSoft: $250.25",
+}
+
+
+def with_giving(rows):
+    """A valid capture whose Population has ``rows`` rows: Families and
+    Active Members, the pledge totals, then the Not attached line."""
+    population = valid()["population"] + [
+        {"label": "Annual pledges", "value": {"money": "100.01"}, "note": ""},
+        {
+            "label": "Last year's pledges (all Families)",
+            "value": {"money": "11199.00"},
+            "note": "",
+        },
+        UNATTRIBUTED_ROW,
+        {"label": "Another figure", "value": 1, "note": ""},
+    ]
+    return valid() | {"population": population[:rows]}
+
+
+@pytest.mark.parametrize(
+    ("rows", "admitted"), [(2, True), (3, False), (4, True), (5, True), (6, False)]
+)
+def test_the_capture_admits_the_unattributed_row(
+    scenario,  # noqa: F811
+    monkeypatch,
+    rows,
+    admitted,
+):
+    """Migration 0224 widened 0142's guard: two Population rows, or with
+    giving four (a request made before #2922) or five, and no other count."""
+    monkeypatch.setattr(
+        export_services, "summary_capture", lambda *_: with_giving(rows)
+    )
+    if admitted:
+        request = request_export(scenario)
+        document = ParticipationExportSnapshot.objects.get(request=request).document
+        assert len(document["population"]) == rows
+        return
+    with pytest.raises(IntegrityError, match="Invalid participation export summary"):
+        request_export(scenario)
+    assert not ExportRequest.objects.exists()
+
+
+def test_the_file_carries_the_unattributed_row_with_its_breakdown(
+    scenario,  # noqa: F811
+    monkeypatch,
+):
+    """The worker renders the captured row: its exact amount, and its
+    breakdown as its Note (#2922)."""
+    monkeypatch.setattr(export_services, "summary_capture", lambda *_: with_giving(5))
+    request = request_export(scenario)
+    assert run_export(scenario, request)
+    rows = {
+        row["Figure"]: row
+        for row in published_csv(scenario, request)
+        if row["Section"] == "Summary"
+    }
+    row = rows["Not attached to a current Family"]
+    assert (row["Group"], row["Value"], row["Note"]) == (
+        "Population",
+        "750.25",
+        UNATTRIBUTED_ROW["note"],
+    )

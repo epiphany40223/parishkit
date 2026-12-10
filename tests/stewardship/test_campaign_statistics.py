@@ -57,9 +57,11 @@ def observation(*, count=3, financial=True):
             id="44444444-4444-4444-8444-444444444444",
             generation=2,
             promoted_at="2026-10-16T04:00:30+00:00",
-            counts={"family": count, "member": count, "pledge": 0},
+            counts={"family": count, "member": count, "pledge": 0, "unattributed": 0},
             pledge_count=0,
             comparison_pledge_all="0.00",
+            unattributed_count=0,
+            comparison_unattributed=[],
             cursor=cursor(definition),
         ),
         corpus=dict(family=families, member=members, contact=contacts),
@@ -246,6 +248,120 @@ def test_all_families_comparison_is_the_captured_aggregate():
     assert result.comparison_pledge_all.canonical == "1500.25"
     assert result.financial.comparison.funds == (9,)
     assert result.giving.through_date.isoformat() == "2026-10-15"
+
+
+def unattributed(amount, *, reason="anonymous", fund="9", day="2026-03-01"):
+    """One stored unattributed pledge payload (source.giving's shape)."""
+    return {
+        "kind": "pledge",
+        "fund_key": fund,
+        "amount": amount,
+        "effective_date": day,
+        "reason": reason,
+    }
+
+
+def with_unattributed(document, payloads, *, stored=None):
+    """``document`` with ``payloads`` captured and the snapshot holding
+    ``stored`` unattributed records (by default as many as captured)."""
+    stored = len(payloads) if stored is None else stored
+    document["source"]["counts"]["unattributed"] = stored
+    document["source"]["unattributed_count"] = stored
+    document["source"]["comparison_unattributed"] = payloads
+    return document
+
+
+def test_unattributed_line_totals_the_comparison_pledges_no_family_holds():
+    """#2922: the captured records, totalled by the read model's summarize
+    over the comparison period and funds, with the breakdown by reason.
+    Records outside the period or funds are left out, never added in."""
+    document = with_unattributed(
+        observation(count=1),
+        [
+            unattributed("1000.00"),
+            unattributed("200.50"),
+            unattributed("300.00", reason="unlisted"),
+            unattributed("-25.00", reason="unlisted", day="2026-12-31"),
+            unattributed("9999.00", day="2025-12-31"),
+            unattributed("8888.00", fund="10"),
+        ],
+    )
+    document["source"]["comparison_pledge_all"] = "1500.25"
+    result = calculate(document)
+    total = result.comparison_unattributed
+    assert total.total.canonical == "1475.50"
+    assert (total.anonymous.canonical, total.unlisted.canonical) == (
+        "1200.50",
+        "275.00",
+    )
+    assert total.record_count == 4
+    # Never added into the figure beside it.
+    assert result.comparison_pledge_all.canonical == "1500.25"
+
+
+def test_unattributed_line_known_zero_without_records():
+    """An observed snapshot with no such pledges totals a known zero."""
+    total = calculate(observation(count=1)).comparison_unattributed
+    assert total.total.canonical == "0.00" and total.record_count == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "before_0223",
+        "capture_before_2922",
+        "records_missing",
+        "fewer_stored",
+        "missing_count",
+        "malformed",
+        "beyond_bound",
+        "part_beyond_bound",
+        "no_comparison",
+        "no_giving",
+    ],
+)
+def test_unattributed_line_unavailable_is_never_zero(change):
+    """Unavailable, never zero, whenever the figure beside it is, for a
+    snapshot promoted before migration 0223 (no count) or one that does not
+    hold every record it promised, for a capture made before #2922 or one
+    whose count matches but carries no records, for a malformed record, and
+    for a total or breakdown beyond Money's bound (which the page could not
+    format), each of which leaves every other figure known."""
+    document = with_unattributed(observation(count=1), [unattributed("10.00")])
+    source = document["source"]
+    if change == "before_0223":
+        del source["counts"]["unattributed"]
+    elif change == "capture_before_2922":
+        del source["unattributed_count"], source["comparison_unattributed"]
+    elif change == "records_missing":
+        # The counts agree, but no records came with them.
+        del source["comparison_unattributed"]
+    elif change == "fewer_stored":
+        source["unattributed_count"] = 0
+    elif change == "missing_count":
+        del source["unattributed_count"]
+    elif change == "malformed":
+        source["comparison_unattributed"] = [unattributed("10.5")]
+    elif change == "beyond_bound":
+        # One cent over Money's $999,999,999.99, which source_cents admits.
+        source["comparison_unattributed"] = [unattributed("1000000000.00")]
+    elif change == "part_beyond_bound":
+        # The total is in bound, but the anonymous detail is not.
+        records = [
+            unattributed("1000000000.00"),
+            unattributed("-5.00", reason="unlisted"),
+        ]
+        source["unattributed_count"] = source["counts"]["unattributed"] = 2
+        source["comparison_unattributed"] = records
+    elif change == "no_comparison":
+        del source["comparison_pledge_all"]
+    else:
+        source["cursor"] = {}
+    result = calculate(document)
+    assert result.comparison_unattributed is None
+    assert result.active.families == 1
+    if change not in ("no_comparison", "no_giving"):
+        assert result.comparison_pledge_all.canonical == "0.00"
 
 
 def test_pre_728_retained_snapshot_shape_renders_unavailable():

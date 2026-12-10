@@ -692,6 +692,9 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # and the setup payload disposal), which no closure file installs again. Its
 # file makes its tables only if missing and can run again whole, so
 # ``CLOSURE_TABLE_FILES`` runs it once its tables are gone.
+# 0224 (#2922) creates nothing: it widens 0142's participation capture guard
+# in place, which 0142's whole rerun brings back older, so
+# ``CLOSURE_REPLACED`` runs 0224's file again after it.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1568,6 +1571,13 @@ CLOSURE_REPLACED = {
     "public.stewardship_limitation_review_guard_v1()": (
         ("stewardship_responses", "0026_limitation_handled_undo"),
         "WHEN 'handled' THEN NEW.decision='accepted'",
+    ),
+    # 0224 (#2922) widens 0142's participation capture guard, which 0142's
+    # file (CLOSURE_CREATED) makes again; it creates nothing, so its file
+    # runs again whole.
+    "public.stewardship_participation_export_capture_v1()": (
+        ("stewardship_reports", "0060_participation_unattributed_row"),
+        "NOT IN (2,4,5)",
     ),
 }
 

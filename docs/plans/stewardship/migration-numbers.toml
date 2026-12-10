@@ -68,3 +68,9 @@ number = 223
 issue = 2922
 branch = "pr/unattributed-giving-totals"
 status = "reserved"
+
+[[reservation]]
+number = 224
+issue = 2922
+branch = "pr/unattributed-giving-dashboard"
+status = "reserved"
