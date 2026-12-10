@@ -4399,7 +4399,15 @@ queries menu entry offers the choice or draws the fixed line.
 **Rule.** An overview page (Home, and any later dashboard that sums up
 other pages) summarizes and links; the detail lives on the page it links.
 At a laptop window (1366 × 768, with the menu open) its main regions fit
-without scrolling.
+without scrolling. **Exception:** on Admin Home a busy campaign's Next steps
+starts above that fold but its cards may run past it, because Getting
+started comes before them. The Administrator decided that order
+([#2994](https://github.com/epiphany40223/parishkit/issues/2994)) and on
+2026-12-10 accepted that it pushes the cards down, asking for a more compact
+Getting started. The exception is temporary: it ends when
+[#3028](https://github.com/epiphany40223/parishkit/issues/3028) (a compact
+Getting started that each browser can hide) lands and restores the fold
+check ([Home page](../admin-portal/spec.md#home-page)).
 
 - **Problems are a count.** Problems another page lists are one short line
   each on the overview: the count in plain words ("2 system problems") and

@@ -89,13 +89,15 @@ def test_testing_draft_offers_the_setup_next_steps(auth_service, google):
     # The response count is a tile, not a Today line (#1673).
     assert "Families responded" not in html and "Today:" not in html
     assert recent_tile(body) == "0"
-    # The panel comes after every other panel on Home but Getting started
-    # (#2757), which follows it.
-    after = body[body.index(b"data-next-steps") :]
-    assert re.findall(rb"<section[^>]*>", after) == [
+    # The panel comes right after Getting started (#2757), and Review work,
+    # which this draft draws too, after both (#2994).
+    before = body[: body.index(b"data-next-steps")]
+    assert re.findall(rb"<section[^>]*>", before)[-1] == (
         b'<section class="panel home-start" aria-labelledby="getting-started-heading"'
         b" data-getting-started>"
-    ]
+    )
+    assert b"data-review-work" in body
+    assert body.index(b"data-review-work") > body.index(b"data-next-steps")
 
 
 def test_no_current_campaign_shows_no_next_steps(auth_service, google):
