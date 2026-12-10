@@ -170,6 +170,22 @@ def components(context, admin):
             "report-export-error",
             {"request_id": job.pk, "busy": True},
         ),
+        # The same page with the critical-problems banner showing ahead of
+        # the content: the banner is Admin chrome, never the page's reason.
+        "/report-export-busy-critical": (
+            "report-export-error",
+            {
+                "request_id": job.pk,
+                "busy": True,
+                "admin_chrome": admin
+                | {
+                    "critical_count": 1,
+                    "critical_limit": 500,
+                    "critical_shown": "shown",
+                    "critical_events": [{"label": "Mail delivery failed", "count": 1}],
+                },
+            },
+        ),
     }
     pages["/report-export-pending"] = (
         "report-export",

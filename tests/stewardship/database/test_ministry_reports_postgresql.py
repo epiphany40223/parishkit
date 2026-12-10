@@ -17,7 +17,6 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.export_models import MinistryExportSnapshot
 from parishkit.stewardship.reports.ministries import (
     MinistryQuery,
-    campaign_ids,
     ministry_page,
 )
 
@@ -831,8 +830,6 @@ def test_sql_scope_comes_from_the_actor_not_python(response_service):
                 ministry_id=4,
                 action="leave",
             )
-        assert campaign_ids(widened) == ()
-        assert campaign_ids(leader) == (harness.campaign.pk,)
     assert [row["duid"] for row in summary["summaries"]] == [9]
     assert detail["authorization_scope"]["operational"] is False
     assert detail["rows"][0]["emails"] == ["valid@example.org"]

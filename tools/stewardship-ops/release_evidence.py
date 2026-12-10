@@ -269,6 +269,17 @@ DOCS_TESTS = (
     "tests/stewardship/test_ops_scripts.py",
     "tests/stewardship/test_local_script.py",
 )
+# The DOCS_TESTS on tests/conftest.py's container_only list
+# (ContainerOnlyGate.FILES; test_release_evidence.py keeps the two in step).
+# Where isolated() fails, as on a releaser's Mac, that gate refuses a listed
+# file named on the command line (PS-R-018, #2890), so docs_checks leaves
+# these out there and only release.yml runs them.
+DOCS_CONTAINER_ONLY = frozenset(
+    {
+        "tests/stewardship/test_ops_scripts.py",
+        "tests/stewardship/test_local_script.py",
+    }
+)
 
 
 # The Django settings each product's tests run under.
@@ -677,17 +688,38 @@ def stop(signum, _frame):
         sys.exit(128 + signum)
 
 
-def handle_signals():
-    """Catch HUP, INT and TERM with stop(); set SIGCHLD to its default.
+def reset_signals():
+    """Empty the signal mask and set every ignored signal to its default.
 
-    A SIGCHLD inherited as "ignore" would let the kernel reap commands by
-    itself, so a recorded group number could be reused (PS-R-003, PS-R-009).
-    A signal ignored or blocked when this process started is still caught
-    (PS-R-016): the mask is emptied, which the commands it starts then
-    inherit (PS-R-003).
+    A signal blocked or ignored at start would be inherited by every command
+    this tool runs, which then could not be stopped by it (PS-R-003; #2891).
+    SIGPIPE and SIGXFSZ are left alone: Python ignores them for itself and
+    Popen resets them in each child. SIGKILL and SIGSTOP are never ignored,
+    so they are never set. SIGCHLD goes to its default whatever it was, so
+    the kernel cannot reap a command by itself and a recorded group number
+    cannot be reused (PS-R-009). The body is a twin of reset_signals() in
+    tools/stewardship-preflight.py (both are standalone and cannot share a
+    module); tests/stewardship/test_release_evidence.py keeps them equal.
     """
     signal.pthread_sigmask(signal.SIG_SETMASK, set())
+    python_own = {signal.SIGPIPE, signal.SIGXFSZ}
+    for signum in signal.valid_signals() - python_own:
+        if signal.getsignal(signum) == signal.SIG_IGN:
+            signal.signal(signum, signal.SIG_DFL)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+
+
+def handle_signals():
+    """Reset inherited signals, then catch HUP, INT and TERM with stop().
+
+    reset_signals() runs first, so a HUP, INT or TERM ignored or blocked
+    when this process started is still caught (PS-R-016), and the commands
+    it starts inherit an empty mask and default dispositions (PS-R-003).
+    The reset applies to this tool too: a manual foreground run started with
+    QUIT ignored now ends on Ctrl-\\ without stop() (operator scripts start
+    it with ops_start in a background group of its own, where it cannot).
+    """
+    reset_signals()
     for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, stop)
 
@@ -1442,6 +1474,7 @@ def docs_checks(checkout, python):
     release.sh's shell limit, which can stop only a process group whose
     leader it has not reaped, pytest's children could outlive it (#2671 B4).
     Both get child_env()'s environment, as recheck's checks do (#2839).
+    Where isolated() fails, the tests leave out DOCS_CONTAINER_ONLY.
     Returns what ran; raises RuntimeError when a check fails or cannot run,
     TimedOut past a limit.
     """
@@ -1461,7 +1494,19 @@ def docs_checks(checkout, python):
     files = listed.stdout.splitlines()
     if listed.returncode or not files:
         raise RuntimeError(f"no Markdown files listed in {checkout}")
-    log(f"documentation checks: Markdown lint and {' '.join(DOCS_TESTS)}")
+    tests = [
+        test for test in DOCS_TESTS if isolated() or test not in DOCS_CONTAINER_ONLY
+    ]
+    # pytest with no paths runs the whole tests tree (testpaths), container-
+    # only scripts included, so an empty list must never reach it.
+    if not tests:
+        raise RuntimeError("no documentation tests left to run here")
+    log(f"documentation checks: Markdown lint and {' '.join(tests)}")
+    if len(tests) < len(DOCS_TESTS):
+        log(
+            "left out here, as container_only (release.yml runs them): "
+            + " ".join(test for test in DOCS_TESTS if test not in tests)
+        )
     checks = (
         (
             "Markdown lint",
@@ -1480,7 +1525,7 @@ def docs_checks(checkout, python):
             "documentation tests",
             DOCS_TESTS_SECONDS,
             [
-                *(python, "-m", "pytest", *DOCS_TESTS),
+                *(python, "-m", "pytest", *tests),
                 *("--ds=parishkit.stewardship.settings.test", "-p", "no:cacheprovider"),
                 "-q",
             ],

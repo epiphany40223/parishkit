@@ -34,7 +34,7 @@ def test_home_counts_problems_and_banner_links_tiles(
     assert page.evaluate(AXE) == []
     line = page.locator("[data-home-health]")
     expect(line).to_have_text("Error 3 system problems. See System health")
-    expect(line).to_have_class("notice notice-error")
+    expect(line).to_have_class("notice notice-danger")
     expect(line.locator("svg.level-icon")).to_be_visible()
     expect(line.get_by_role("link")).to_have_attribute("href", "/admin/system/health/")
     expect(page.locator("[data-problem]")).to_have_count(0)

@@ -1775,11 +1775,13 @@ CLOSURE_REPLACED_ONLY = {
     # 0174 (#1554) widens 0122's with the organization choice's four keys,
     # and 0203 (#2343) widened 0174's with the verified-address check's two,
     # which 0206 (#2387) takes out again, and 0219 (#2671) widens 0206's
-    # with the origin check's timeout names, so 0219's replacement, whose
-    # body holds every other earlier key, runs alone.
+    # with the origin check's timeout names, and 0220 (#2892) widens 0219's
+    # with a generic command's page, and 0221 (#2889) widens 0220's with
+    # the backup dump's timeout name, so 0221's replacement, whose body
+    # holds every other earlier key, runs alone.
     "stewardship_safe_context_v1": (
-        ("stewardship_audit", "0010_origin_check_timeout"),
-        "'chart_render_worker','origin_check_worker')",
+        ("stewardship_audit", "0012_backup_dump_timeout"),
+        "'origin_check','backup_dump') THEN",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made

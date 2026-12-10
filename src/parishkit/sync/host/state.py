@@ -48,7 +48,12 @@ from . import paths
 # The most any of these files holds; a larger one is not the tools'.
 LIMIT = 64 * 1024
 
-RELEASE = re.compile(r"sync-v([0-9]+\.[0-9]+\.[0-9]+)")
+# What a release of Sync is named by, before its version: its git tag's
+# prefix, as the release tools have it (tools/release_tags.py's
+# SYNC_TAG_PREFIX, which a test holds this to), so also the last part of
+# its release page's address.
+TAG = "sync-v"
+RELEASE = re.compile(re.escape(TAG) + r"([0-9]+\.[0-9]+\.[0-9]+)")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 # An image named by its digest, ``REGISTRY/NAME[:TAG]@sha256:HEX``, in the
 # image-reference grammar's lowercase form. The registry is lowercase DNS
@@ -92,11 +97,20 @@ HELP = "https://github.com/epiphany40223/parishkit/issues/2579"
 # the swap marker, which only an upgrade or rollback makes; task 7.4, which
 # adds their paths, adds them here too.
 NEVER_FIRST = (paths.SNAPSHOT,)
+# The units' pattern (R-OTH-13), defined here once: the name of every
+# unit a release of Sync installs in the quadlet directory, so one an
+# older or newer release shipped is still Sync's (B-7).
+UNIT = re.compile(r"parishkit-sync[a-z0-9-]*\.(?:container|volume|network)")
 NOT_FIRST = (paths.CHANGING, paths.PENDING)
 
 
 class Refused(Exception):
     """A state file refused: the message says why and names the way out."""
+
+
+class OwnWays(Refused):
+    """``state.json`` or the record itself refused, lost or damaged: the
+    message names every way out, so the installer adds none (R-REF-13)."""
 
 
 class _Damaged(ValueError):
@@ -165,6 +179,10 @@ RECORD_FIELDS = {
 }
 
 
+# A rollback's fields, which a first install's record never holds.
+ROLLBACK_ONLY = frozenset(("rollback_from", "rollback_backup"))
+
+
 def _problem(fields, table):
     """What is wrong with ``fields`` against a table of fields, or None."""
     if not isinstance(fields, dict):
@@ -181,7 +199,7 @@ def _problem(fields, table):
 def _mismatch(release, version):
     """Whether a release does not name its version (a rehearsal names
     none)."""
-    return release != REHEARSAL and release != f"sync-v{version}"
+    return release != REHEARSAL and release != f"{TAG}{version}"
 
 
 def by_digest(image):
@@ -201,13 +219,17 @@ def state_problem(fields):
 def record_problem(fields):
     """What is wrong with a change's record (R-DUR-14), or None: the
     release it goes from is all null (a first install) or all given, and
-    each release matches its version."""
+    each release matches its version. A first install is no rollback, so
+    its record holds neither ``rollback_from`` nor ``rollback_backup``:
+    a run could neither finish such a change nor go back from it."""
     found = _problem(fields, RECORD_FIELDS)
     if found is not None:
         return found
     before = [fields[name] for name in ("from_release", "from_version", "from_image")]
     if any(value is None for value in before) and any(before):
         return "the release it goes from is only partly given"
+    if before[0] is None and fields.keys() & ROLLBACK_ONLY:
+        return "it is a first install's, yet names a rollback"
     if before[0] is not None and _mismatch(before[0], before[1]):
         return "from_release does not match from_version"
     if _mismatch(fields["to_release"], fields["to_version"]):
@@ -349,7 +371,7 @@ def read_state(store):
     try:
         return _load(store, paths.STATE, state_problem)
     except ValueError as error:
-        raise Refused(
+        raise OwnWays(
             f"{paths.STATE} cannot be used: {error}. It says which release "
             "Sync's database is, so nothing was changed. Put back the copy "
             "of it you keep with your backups (root's, mode 0600), then run "
@@ -357,12 +379,28 @@ def read_state(store):
         ) from None
 
 
-def installed_state(store, marks=()):
+def installed_units(store):
+    """Sync's units on this host, as paths: every entry of the quadlet
+    directory whose name matches ``UNIT``, whatever it is (B-7); none if
+    the directory is not there. A directory that cannot be listed (a
+    link, a file, one that cannot be read) is given itself, so it counts
+    as a mark of an installation, never as none (R-REF-2)."""
+    try:
+        names = store.entries(paths.QUADLET_DIR)
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return [paths.QUADLET_DIR]
+    return [paths.QUADLET_DIR / name for name in names if UNIT.fullmatch(name)]
+
+
+def installed_state(store, marks=(), found=()):
     """``state.json``'s fields, or None on a host with no installation.
 
     None includes a first install that never finished: its record (the
     release it goes from all null) is there, the hold and the pending list
-    perhaps too, and nothing a first install never makes. The way on is
+    perhaps too, and nothing a first install never makes; while it is not
+    held, also nothing the caller counts (below). The way on is
     that installer, run again; ``read_record`` gives the record, and
     R-REF-4 decides what may go on. A first install writes its record
     before it places the hold (State files), so the hold without a record
@@ -382,6 +420,21 @@ def installed_state(store, marks=()):
     beside a mark a first install never makes is no first install's: the
     two disagree, so a held host says to ask for help here too.
 
+    ``marks`` are paths: the installer's are Sync's units and its data
+    volume's directory. ``found`` names marks the caller found by a
+    lookup of its own (the data volume, as Podman answers for it, B-5):
+    each counts as ``marks``' do, as it is given.
+
+    Beside a first install's record, ``marks`` and ``found`` count
+    unless the host is held (B-6). A first install places the hold
+    before it makes any unit or the volume, and lifts it only once
+    ``state.json`` names the release, so an unfinished one that has
+    either is held. Not held, the record beside either is a finished
+    first install's, cut between the hold's lifting and the record's
+    removal: the database is live, and the lost ``state.json`` is to be
+    put back, never installed over. The record alone, not held, is a
+    first install cut before its hold, with nothing made yet.
+
     A damaged record is refused first (R-REF-3), in words for a host with
     ``state.json`` lost (``_lost_with_damaged_record``).
     """
@@ -395,22 +448,25 @@ def installed_state(store, marks=()):
         raise _lost_with_damaged_record(store, error, marks) from None
     never = _never_first(store)
     first = record is not None and record["from_release"] is None and not never
-    if held(store) and not first:
-        raise Refused(
+    stopped = held(store)
+    if stopped and not first:
+        raise OwnWays(
             f"{paths.STATE} is missing while Sync is held stopped "
             f"({paths.HOLD} exists), so nothing on this host says for certain "
             "which release its database is. Nothing was changed. Stop here "
             f"and ask for help: {HELP}"
         )
-    if first:
-        found = never
-    else:
-        found = never + [p for p in (*NOT_FIRST, *marks) if present(store, p)]
-    found = [str(path) for path in found]
-    if found:
-        raise Refused(
+    listed = never
+    if not (first and stopped):
+        # Its own record and pending list are no marks against a first
+        # install; the caller's are, unless it is held (see above).
+        own = () if first else NOT_FIRST
+        there = [p for p in (*own, *marks) if present(store, p)]
+        listed = [*never, *there, *found]
+    if listed:
+        raise OwnWays(
             f"{paths.STATE} is missing, but this host holds an installation "
-            f"of Sync ({', '.join(found)}), so this is not a first install. "
+            f"of Sync ({', '.join(map(str, listed))}), so this is not a first install. "
             "Nothing was changed. Put back the copy of it you keep with your "
             "backups (root's, mode 0600), then run this again."
         )
@@ -449,14 +505,14 @@ def _lost_with_damaged_record(store, error, marks):
     others += [p for p in (paths.HOLD, paths.PENDING, *marks) if present(store, p)]
     if others:
         listed = ", ".join(str(path) for path in others)
-        return Refused(
+        return OwnWays(
             f"{paths.CHANGING} cannot be used: {error}, and {paths.STATE} is "
             f"missing while this host holds an installation of Sync ({listed}). "
             "Nothing was changed. Put back the copy of state.json you keep with "
             "your backups (root's, mode 0600) first, then run this again. If "
             f"you have none, stop here and ask for help: {HELP}"
         )
-    return Refused(
+    return OwnWays(
         f"{paths.CHANGING} cannot be used: {error}, and {paths.STATE} is "
         "missing. Nothing else on this host shows an installation, so a first "
         "install never finished. Nothing was changed. To go on: move it aside "
@@ -493,7 +549,7 @@ def read_record(store):
                 "first keep the snapshot, which that run may replace "
                 f"(sudo cp -p {paths.SNAPSHOT} {paths.SNAPSHOT}.kept); then "
             )
-        raise Refused(
+        raise OwnWays(
             f"{paths.CHANGING} cannot be used: {error}. It records a change "
             "of release that did not finish, so nothing was changed. To go "
             f"on: {kept}move it aside (sudo mv {paths.CHANGING} "

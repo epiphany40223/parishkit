@@ -3,12 +3,13 @@
 
 The smoke.sh tests (test_smoke_script.py) run a script that runs the real
 ``timeout`` with a kill after it, so the module is marked ``container_only``
-whole and the root conftest's gate (tests/conftest.py, #2743) refuses them
-anywhere but Linux with ``PARISHKIT_CONTAINER_TESTS=1``. The built-image
-tests (tests/sync/image) start real containers, so tests/sync/conftest.py
-collects them only on Linux, even with their variable set. Nothing here
-runs a marked test or starts a process: the smoke module's tests are only
-collected, and the gates are called directly.
+whole, listed in the root conftest's gate (tests/conftest.py, #2743, #2890)
+and guarded at its top: anywhere but Linux with
+``PARISHKIT_CONTAINER_TESTS=1`` it is left out before import, or refused if
+named. The built-image tests (tests/sync/image) start real containers, so
+tests/sync/conftest.py collects them only on Linux, even with their variable
+set. Nothing here imports the smoke module, runs a test or starts a process:
+the smoke module is only read as text, and the gates are called directly.
 """
 
 import ast
@@ -33,26 +34,12 @@ BUILT_IMAGE_TESTS = sync_conftest.IMAGE_TESTS / "test_built_image.py"
 
 
 class Options:
-    """The little of pytest's config the gate's collection hook reads."""
+    """The little of pytest's config the gate's ignore hook reads."""
 
-    def __init__(self, *refusing):
-        self.refusing = refusing
-        self.hook = self
-        self.deselected = []
-
-    def getoption(self, name, default=None):
-        """Only the skip-refusing options are ever set."""
-        return name in self.refusing
-
-    def pytest_deselected(self, items):
-        """Record what the gate left out."""
-        self.deselected += items
-
-
-def smoke_items(request):
-    """The smoke module's tests, collected (never run) in this session."""
-    module = pytest.Module.from_parent(request.session, path=SMOKE)
-    return [item for item in module.collect() if isinstance(item, pytest.Function)]
+    def getini(self, name):
+        """Pytest's default test-module patterns."""
+        assert name == "python_files"
+        return ["test_*.py", "*_test.py"]
 
 
 def gate(request, platform, environ):
@@ -73,11 +60,49 @@ def test_the_smoke_module_is_marked_whole():
     )
 
 
-def test_the_smoke_module_holds_the_smoke_tests(request):
+def defined_tests(text):
+    """The test names a module's text defines, as pytest would collect them:
+    top-level ``test*`` functions, plain or async, and the ``test*`` methods
+    of top-level ``Test*`` classes (as ``Class::method``)."""
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    names = set()
+    for node in ast.parse(text).body:
+        if isinstance(node, functions) and node.name.startswith("test"):
+            names.add(node.name)
+        elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            names.update(
+                f"{node.name}::{method.name}"
+                for method in node.body
+                if isinstance(method, functions) and method.name.startswith("test")
+            )
+    return names
+
+
+def test_the_test_names_include_async_and_class_tests():
+    """An async or class-based smoke test added later is seen too."""
+    text = (
+        "def test_plain(): pass\n"
+        "async def test_async(): pass\n"
+        "def helper(): pass\n"
+        "class TestGroup:\n"
+        "    def test_method(self): pass\n"
+        "    async def test_async_method(self): pass\n"
+        "    def helper(self): pass\n"
+        "class Helper:\n"
+        "    def test_ignored(self): pass\n"
+    )
+    assert defined_tests(text) == {
+        "test_plain",
+        "test_async",
+        "TestGroup::test_method",
+        "TestGroup::test_async_method",
+    }
+
+
+def test_the_smoke_module_holds_the_smoke_tests():
     """Every test that runs smoke.sh is in the marked module, so moving one
-    back out (unmarked) fails here."""
-    names = {item.originalname for item in smoke_items(request)}
-    assert names == SMOKE_TESTS
+    back out (unmarked) fails here. Read as text, never imported."""
+    assert defined_tests(SMOKE.read_text()) == SMOKE_TESTS
 
 
 @pytest.mark.parametrize(
@@ -90,23 +115,16 @@ def test_the_smoke_module_holds_the_smoke_tests(request):
     ],
 )
 @pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
-def test_the_smoke_tests_are_refused_unless_isolated(request, platform, environ):
-    """Off Linux, or without the variable, a run that refuses skips leaves
-    every smoke test out, and any other run skips each one; only Linux
-    with the variable keeps them as they are."""
+def test_the_smoke_module_is_left_out_unless_isolated(request, platform, environ):
+    """The smoke module is on the gate's list; off Linux, or without the
+    variable, a directory run leaves it out before import. Only Linux with
+    the variable collects it."""
     isolated = platform == "linux" and environ.get(ISOLATION) == "1"
-    items = smoke_items(request)
-    count = len(items)
-    options = Options("--require-no-skips")
-    gate(request, platform, environ).pytest_collection_modifyitems(options, items)
-    if isolated:
-        assert len(items) == count and not options.deselected
-    else:
-        assert items == [] and len(options.deselected) == count
-    items = smoke_items(request)
-    gate(request, platform, environ).pytest_collection_modifyitems(Options(), items)
-    skipped = [item for item in items if item.get_closest_marker("skip")]
-    assert len(skipped) == (0 if isolated else count)
+    plugin = gate(request, platform, environ)
+    assert plugin.container_only_file(SMOKE)
+    assert plugin.pytest_ignore_collect(SMOKE, Options()) is (
+        None if isolated else True
+    )
 
 
 @pytest.mark.parametrize(

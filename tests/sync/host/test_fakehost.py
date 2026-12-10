@@ -90,11 +90,13 @@ def test_podmans_images_and_containers_outlast_a_reboot_none_running():
     image = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "c" * 64
     left = "parishkit-sync-run-77-00000000000000ff"
     host.podman.images.add(image)
+    host.podman.volumes.add("parishkit-sync-data")
     host.podman.containers[left] = Container(image)
     rebooted = host.reboots()
     assert rebooted
     for after in rebooted:
         assert after.podman.images == {image}
+        assert after.podman.volumes == {"parishkit-sync-data"}
         assert after.podman.containers == {left: Container(image, running=False)}
         # Copies: the host before the reboot is as it was, and each
         # rebooted host's Podman is its own.

@@ -246,6 +246,8 @@
 !src/parishkit/stewardship/schema/migrations/0217_drop_packet_capture.sql
 !src/parishkit/stewardship/schema/migrations/0218_drop_export_capture_v1.sql
 !src/parishkit/stewardship/schema/migrations/0219_origin_check_timeout.sql
+!src/parishkit/stewardship/schema/migrations/0220_generic_command_page.sql
+!src/parishkit/stewardship/schema/migrations/0221_backup_dump_timeout.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

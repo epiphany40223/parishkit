@@ -15,12 +15,10 @@ import re
 
 import pytest
 
-from parishkit.stewardship.web.design_tokens import DARK_COLORS
-
 from .comparison_components import DAY_5, PAGE
 from .test_charts import assert_clean, watch
 from .test_components import axe_violations
-from .test_dark_scheme import rgb
+from .test_dark_scheme import DARK_BRIDGED, rgb
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -165,13 +163,15 @@ def test_dark_mode_draws_the_page_and_its_charts_dark(
     assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == (
         "dark"
     )
-    panel = page.locator("#comparison-families-heading").locator("xpath=..")
+    # The chart's panel, whose header holds its heading (#2759).
+    heading = page.locator("#comparison-families-heading")
+    panel = heading.locator("xpath=ancestor::section[1]")
     assert panel.evaluate("e => getComputedStyle(e).backgroundColor") == rgb(
-        DARK_COLORS["paper"]
+        DARK_BRIDGED["paper"]
     )
     # The axis labels use the dark scheme's muted ink.
     label = page.locator("[data-chart-view] svg g.role-axis-label text").first
-    assert label.evaluate("e => e.getAttribute('fill')") == DARK_COLORS["muted"]
+    assert label.evaluate("e => e.getAttribute('fill')") == DARK_BRIDGED["muted"]
     assert axe_violations(page, axe_source) == []
 
 

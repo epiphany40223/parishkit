@@ -358,7 +358,7 @@ LEADER_CHANGES_FUNCTION = (
 # whether it ever signed in, and the ParishSoft Member names of the addresses
 # it names (a new user's default Name), without audit-log or source grants.
 # Web reads them too, for the same read-only upgrade preview on Portal users
-# and in pk-admin users preview-upgrade (#952 slice 2): web already reads
+# (#952 slice 2): web already reads
 # the identities and the audit log, and the names definer takes no address:
 # it discloses only the names of the active rules' and recorded identities'
 # addresses, never the rest of a Member's contact record.

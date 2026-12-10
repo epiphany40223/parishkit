@@ -47,6 +47,9 @@ def test_complete_member_controls_review_and_atomic_payload(
     ).to_be_visible()
     # ParishSoft's internal relationship ("Head") is not shown to Families.
     expect(page.get_by_text("Relationship:", exact=False)).to_have_count(0)
+    # Prefix, suffix, nickname and maiden name are in More name fields,
+    # under the card's Change details (#2668): show() opens both.
+    show(page, page.locator("#member-3-prefix"))
     for name, value in [
         ("prefix", "Dr."),
         ("nickname", "Al"),
@@ -178,7 +181,9 @@ def test_unavailable_required_choice_is_not_defaulted(page, component_origin, na
     member_field(form, name).update(value="", available=False)
     start(page, component_origin, form=form)
     assert not review(page)
-    expect(page.locator("#member-3-" + name)).to_be_focused()
+    # The language is asked by its one drop-down (#2668).
+    suffix = "-choice" if name == "language" else ""
+    expect(page.locator("#member-3-" + name + suffix)).to_be_focused()
     if name == "gender":
         show(page, page.locator("#member-3-gender")).select_option("Unspecified")
     else:
@@ -284,9 +289,11 @@ def test_member_separators_have_inline_errors_before_review(
     page, component_origin, value
 ):
     start(page, component_origin)
-    show(page, page.locator("#member-3-nickname")).fill(value)
+    show(page, page.locator("#member-3-middle_name")).fill(value)
     show(page, page.locator("#member-3-first_name")).focus()
-    expect(show(page, page.locator("#member-3-nickname-inline-error"))).to_be_visible()
+    expect(
+        show(page, page.locator("#member-3-middle_name-inline-error"))
+    ).to_be_visible()
 
 
 def test_unknown_birth_copy_explains_removal_request(page, component_origin):

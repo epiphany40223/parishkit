@@ -1,7 +1,5 @@
 """Fresh policy, later inputs, metadata scanning and retained report ownership."""
 
-from uuid import uuid4
-
 import pytest
 from django.db import connection
 
@@ -144,18 +142,3 @@ def test_ready_matching_request_prevents_compaction_before_handoff(
     with work_transaction(), connection.cursor() as cursor:
         cursor.execute("SELECT stewardship_fact_disposable(%s)", (facts.pk,))
         assert cursor.fetchone() == (False,)
-
-
-@pytest.mark.parametrize("bad", ["format", "scope", "timezone", "identity"])
-def test_invalid_intent_allocates_no_request(response_service, bad):
-    from parishkit.stewardship.reports.exact_models import ExactExportRequest
-
-    options = {
-        "format": {"format": "html"},
-        "scope": {"population_scope": []},
-        "timezone": {"browser_timezone": "private-value"},
-        "identity": {"request_key": str(uuid4())},
-    }[bad]
-    with pytest.raises(ValueError):
-        request_exact(response_service, user("admin@example.org"), **options)
-    assert not ExactExportRequest.objects.exists()

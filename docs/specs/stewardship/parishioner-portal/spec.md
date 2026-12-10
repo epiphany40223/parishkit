@@ -258,9 +258,16 @@ Steps are assembled from enabled modules:
 3. One Member page per current active Member when census or Ministry
    stewardship is enabled; its census and Ministry subsections appear only when
    their respective modules are enabled. The Member census and Ministry
-   introductions appear on the first Member page only; their defaults are one
-   short paragraph each so that, on a 390×844 phone, the page's first control
-   is visible without scrolling.
+   introductions appear on the first Member page only: the Member census
+   introduction at the top of the page, and the Ministry introduction just
+   above that Member's Ministry participation panel, which it describes
+   (where the panel would be, for a Member without one). Their defaults are
+   one short paragraph each. On a 390×844 phone with the default
+   introductions, the page's first control is visible without scrolling; on
+   a page with a summary card, the whole All correct answer is, also when
+   the card lists one or two marked fields (option (a) on
+   [#2680](https://github.com/epiphany40223/parishkit/pull/2680),
+   Administrator, 2026-12-05).
 4. Add and fully edit proposed Members, when census is enabled, including their
    enabled census and Ministry subsections.
 5. Financial stewardship, when enabled.
@@ -273,7 +280,11 @@ When the Family has submitted before, the welcome page opens (above the
 Family's name and step, below the Testing banner) with "You last
 submitted your renewal on DATE AND TIME. You can review, change and submit
 again as many times as you like; your most recent submission is the one we
-use." The time is shown in the campaign's time zone. In Testing mode it reports
+use." The time is shown in the browser's own time zone, as every Family
+page time is
+([#2681](https://github.com/epiphany40223/parishkit/issues/2681)); only when
+the browser cannot read the submission's instant does the server's wording,
+in the campaign's time zone, stand in. In Testing mode it reports
 the Testing submission from the current rehearsal; live submissions and other
 rehearsals never count. Families that have never submitted see no banner.
 
@@ -300,9 +311,14 @@ previously provided update remains pending and may be edited.
 
 Client validation runs on blur/change and at step navigation. Invalid fields
 show an accessible inline message and error style: a line directly under the
-field, above any status line such as the Updated mark, in the
-error color with a circled mark (never color alone). The line always keeps
-room for the longest message its field can show
+field, above the field's status line (a Member field shares one line,
+below), in the error color with a circled mark (never color alone). A
+Member's field has one line for both: its status (Updated, "Not available in parish records." or
+"Your requested change is awaiting parish review.") gives way to an error and
+returns when the error clears, the
+[recorded exception](../ui/spec.md#exceptions) to UI-R-015
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). The line always keeps
+room for the longest message or status its field can show
 ([no layout shift](../ui-conventions/spec.md#no-layout-shift)), and the
 browser's message names the field ("Enter a first name.", "Choose a
 country."), except one short line for a pasted tab or other control character
@@ -340,6 +356,19 @@ When census is enabled, show:
 - structured mailing address plus "same as home"; and
 - "opt out of all parish emails."
 
+The envelope number and registration date share a panel at the top of the
+page, followed by the parish's census text. The fields follow in three
+family panels, each with its heading, as on a Member's page
+([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
+**Home address**; **Mailing address**, which starts with "same as home" and
+also holds the mailing address's choices after a refresh and "Restore
+separate mailing draft"; and **Parish email**, the opt-out. An address's
+status (Updated, "Not available in parish records." or "Your requested
+change is awaiting parish review.") sits under its heading and keeps its
+room while empty, so typing that brings the Updated mark moves nothing
+below it; a used Restore button leaves its room behind for the same
+reason.
+
 Addresses contain country, line 1, optional line 2, city/locality,
 region/state, and postal code, in that order (#1777). Country comes first and
 defaults to United States, because it decides how the rest of the address is
@@ -373,6 +402,11 @@ other parts but no country shows no country selected, and its check asks for
 one. The US rule is the parish's, not ParishSoft's (which stores any text);
 the server and database apply the same checks whatever the browser shows.
 
+"Opt out of all parish emails" is a checkbox. Checked sends yes; unchecked
+sends no, except that when the parish record has no answer, an unchecked box
+sends no answer, as before, so leaving it alone changes nothing
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). Its error
+line follows the box's row, outside its label.
 The email-opt-out answer becomes a manual census proposal for the parish's
 source systems. It does not alter mail from this campaign. Because reminders go
 only to Families without any live submission, a submitted Family receives no
@@ -393,7 +427,68 @@ shown to Families. For a non-terminal Member, census fields are:
 - home, mobile, and work phone, individually optional;
 - marital status: blank/Unknown, Annulled, Divorced, Married, Single,
   Separated, or Widowed; and
-- primary spoken language: English, Spanish, or Other with required text.
+- primary spoken language: English, Spanish, or Another language with
+  required text.
+
+A Member's page groups these fields in panels, each with its heading
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)):
+**Name** (first, middle and last name, then a "More name fields" disclosure
+holding prefix, suffix, nickname and maiden name), **About** the person (the
+heading follows the first name as it is typed, on one line that ends in an
+ellipsis for a long name, so typing moves nothing; then the
+household question below, birth date, gender, marital status and language),
+**Contact** (email, then mobile, home and work phone) and
+[Ministry participation](#ministry-stewardship). The page's own heading,
+the Member's name, follows the first and last name the same way: one line
+that ends in an ellipsis for a long name, its text still the whole name for
+screen readers, so typing never moves the field being typed in
+([#2679](https://github.com/epiphany40223/parishkit/issues/2679)).
+
+An existing Member's page starts with a summary card, "What the parish has"
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): the
+household answer, birth date, marital status, language, email and mobile
+phone, and every other field the form marks (Updated, awaiting parish
+review, or Added by the parish), each with its mark. The card asks "Are
+these details right?", answered **All correct** or **Change details**.
+Change details shows the Name, About and Contact panels directly after the
+card; All correct hides them again, keeps any edit made meanwhile, and the
+card then lists the edited fields as Updated. A field that shows an error
+when All correct hides it is listed with that error, and the status line
+asks the Family to fix it under Change details instead of saying "Marked
+correct" (Next would stop on it anyway). Ministry participation always
+shows below (Administrator, decisions 5 and 6 on
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420)). Neither
+answer is sent or required, and neither changes an answer: every field
+sends its value either way, so a Member answered All correct submits
+exactly the values the form was drawn with, which a reviewed form's
+[shown items](../review-pipeline/spec.md#shown-items) already record.
+Listing every marked field means All correct never confirms, unseen, a
+value that differs from parish records, with one exception the form cannot
+see: a Member field ParishSoft does not return, whose Family change was
+Ignored, is drawn as the Family's own answer with no mark, so the card lists
+it only when it is one of the usual facts; submitting it unchanged leaves it
+as shown, so nothing is lost
+([What the reviewed form shows](../review-pipeline/spec.md#what-the-reviewed-form-shows)). The panels start shown, with
+Change details chosen, when one of their fields needs the Family: a
+competing-value choice, or a required value the parish record lacks.
+Whatever moves focus to a field inside the hidden panels (Next, Review, a
+refusal's link) chooses Change details first, and a refusal shows every
+refused field. After a refresh that changed a Member's parish values,
+that Member's All correct is cleared. A proposed Member, or one with a
+household request, has no card.
+
+"More name fields" starts closed on a page with a card, which lists any of
+its fields that carries a mark; on a proposed Member's page it starts open
+whenever one of its fields has a value, differs from parish records or
+carries a mark, and closed only when all four are empty. Either way it
+starts open while one of its fields awaits a competing-value choice, and
+whatever moves focus to a field inside it (Next, Review, a refusal) opens
+it first. The Family's own opening or closing, and an opening to show a
+field, are kept when the form is redrawn; an opening by default lasts only
+while its reason does. The language is one drop-down (English, Spanish, Another
+language); "Which language?" appears directly under it, required, only
+while Another language is chosen, and a recorded language that is neither
+English nor Spanish shows as Another language with its text.
 
 ParishSoft reads a Member's gender as a one-character code. The form shows `M`,
 `F` and `U` (any case, outer spaces ignored) as Male, Female and Unspecified,
@@ -425,13 +520,16 @@ and required ([conditional fields](../ui-conventions/spec.md#conditional-fields)
 [#1674](https://github.com/epiphany40223/parishkit/issues/1674)). The answer is
 one value, a date or Unknown, so a date is never sent with Unknown.
 
-Two mutually exclusive terminal choices precede the remaining fields:
+Two mutually exclusive terminal choices precede the remaining fields, as the
+"Household" question at the top of About, answered with three radio buttons
+("Lives in this household", "Has moved out of this household", "Has died"):
 
 - this person is no longer a member of this Family household; or
 - this person is deceased, with optional death date.
 
-Selecting either requires confirmation in a dialog (Escape keeps the earlier
-status), disables/skips all other census and
+Selecting either requires confirmation in a dialog ("Mark *name* as moved
+out?" or "Record that *name* has died?"; "Keep as it was" or Escape keeps
+the earlier answer), disables/skips all other census and
 Ministry inputs for that Member, and creates a manual semantic request. Prior
 in-step edits are ignored on final payload. A Family may mark every current
 Member terminal and still submit so Staff can resolve the household.
@@ -465,7 +563,7 @@ linked stale-form reconfirmation requirement.
 
 Directly under each Member's "Ministry participation" heading, before the
 "cannot participate" checkbox and the continue, stop and join choices, a short
-plain notice that is always shown says: "If you choose to join a ministry
+information notice that is always shown says: "If you choose to join a ministry
 or stop participating in one, that ministry's leaders will see this person's
 email address and phone numbers so they can follow up." When the campaign
 includes the service module, so the "cannot participate" checkbox is drawn,
@@ -486,11 +584,13 @@ standing request
 
 Current memberships appear first (with no visible heading; screen readers get
 a "Current ministries" heading), each stating its choice once as "Continue in
-this ministry" (the default) or "Stop participating in this ministry". Leaving
+this ministry" (the default) or "Stop participating in this ministry", one
+row per Ministry in a divided list inside the panel. Leaving
 is always honored; the form does not describe it as a request that may be
 declined. A Ministry set to "Stop participating in this ministry" is
 highlighted in the attention (amber) colour. Existing memberships are excluded from join choices.
-"Click here to join more ministries" ("Tap here…" on a touch-only device)
+"Join more ministries", on every device (the parish's default Ministry text,
+"tap or click here to join more ministries", still names it),
 expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
 "Joining:", one per line, while it is collapsed. Selecting and then
@@ -531,7 +631,10 @@ and stays.
 
 ## Financial stewardship
 
-When enabled, the page reads, below the Admin's Financial text:
+When enabled, the page shows the Admin's Financial text, then one panel
+headed "Your *year* pledge" (the commitment period's years, as on Review)
+that reads
+([#2681](https://github.com/epiphany40223/parishkit/issues/2681)):
 
 1. one read-only sentence of giving history from the latest promoted snapshot
    and configured funds: "As of *date*, you have contributed *amount* towards
@@ -550,7 +653,10 @@ When enabled, the page reads, below the Admin's Financial text:
 Dates use the parish date format. Money on Family pages omits zero cents
 ("$1,200").
 
-Unavailable or incomplete upstream data says so instead, never `$0.00`.
+Unavailable or incomplete upstream data says so instead, never `$0.00`, in
+an information notice under the history; after a refresh changed the
+Family's financial records or choices, a warning notice says so there and
+on Review.
 Individual contribution transactions are not shown.
 
 The Family must enter an annual upcoming-period pledge. `$0.00` is valid. For a
@@ -604,6 +710,10 @@ amount that is exactly zero clears them: while the amount is not yet a number
 the fields and the Family’s answers stay as they are, and the amount is
 validated as usual.
 
+The share methods are a section of the pledge panel under a divider, not
+a box inside it; when a positive pledge has none, only their group is
+outlined in red, in a border it always keeps, so nothing moves.
+
 Typing the pledge and ticking share methods change the page in place: no
 control is rebuilt, the window does not scroll, and focus and the caret stay
 where the Family left them. A free-text method's details box appears under it
@@ -648,6 +758,24 @@ approximate frequency amount, but never hidden upstream conflicts/internal
 states. The final button is unambiguously labeled Submit to `<Parish name>` and
 is protected against double clicks.
 
+Each section is a panel whose heading row ends with its Edit button, which
+shows "Edit" and is named for its section ("Edit Family census")
+([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
+Family census panel lists the envelope number and registration date first.
+A Member's facts follow their page's groups and order under small headings:
+Name (with prefix, suffix, nickname and maiden name after the last name),
+About, Contact, then Ministries. An optional Member field is left out when
+it is empty and the Family did not change it, so the usually empty prefix,
+suffix, nickname and maiden name do not fill Review with "Not provided"; a
+value the parish had that the Family cleared still shows, marked Updated,
+and required fields always show. A field the parish does not have
+("Not available in parish records") still shows for a parish Member, even
+when optional, empty and untouched, with that wording as its value
+(Administrator, 2026-12-05, on [#2682](https://github.com/epiphany40223/parishkit/pull/2682)). A group with
+nothing to show is left out. An empty value ("Not provided") is drawn
+quieter than a given one, and additional information keeps the Family's
+own line breaks.
+
 The request includes effective submission/source version IDs and its bound form-
 baseline reference. An unrelated source promotion does not invalidate the form;
 the server compares relevant form inputs under
@@ -675,7 +803,9 @@ uncertain.
 If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears.
 
-On success, the response renders the campaign-versioned Thank You content,
+On success, the response says "Your response was submitted. You are now
+signed out." in a success notice under the "Thank you!" heading, renders the
+campaign-versioned Thank You content below it,
 clears all client form state, and revokes the Family session. When a deliverable
 eligible Family-head address exists, it queues the receipt defined by
 [background processing](../background-processing/spec.md#submission-confirmation).

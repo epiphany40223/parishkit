@@ -94,7 +94,7 @@ CHECK_FLAGS = (
 # Whose responses the directory reads (#933): Production, or the campaign's
 # active Testing rehearsal, which only Administrators may read, as on the
 # Response dashboard. The page follows the site's mode
-# (``response_dashboard.shown_mode``, #2324); the command line chooses.
+# (``response_dashboard.shown_mode``, #2324).
 MODES = {"production": "Production", "testing": "Testing rehearsal"}
 
 

@@ -695,7 +695,7 @@ def test_the_menu_counts_the_pledges_to_review(response_service, google):
         with task_login(ServiceRole.WEB, exact=True, reconnect=True):
             body = get(browser, "/admin/")[1]
         found = re.search(
-            rb'>Pledges <span class="admin-menu-count" aria-hidden="true"'
+            rb'>Pledges <span class="nav-todo" aria-hidden="true"'
             rb' title="[^"]*">([0-9,]+)</span>',
             body,
         )

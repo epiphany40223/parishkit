@@ -30,6 +30,12 @@ SNAPSHOT_START = FROZEN.index("SELECT set_config('stewardship.migration_0219_acl
 # The file's grants snapshot and its closing DO block, run together.
 SNAPSHOT = FROZEN[SNAPSHOT_START : FROZEN.index(";\n", SNAPSHOT_START) + 1]
 CHECK = FROZEN[FROZEN.index("DO $check$") :]
+# This file's own stewardship_safe_context_v1 statement, which later files
+# replace (0221, #2889).
+OWN_START = FROZEN.index(
+    "CREATE OR REPLACE FUNCTION public.stewardship_safe_context_v1("
+)
+OWN = FROZEN[OWN_START : FROZEN.index("END $_$;", OWN_START) + len("END $_$;")]
 
 
 class TimedOutHelper:
@@ -94,10 +100,17 @@ def test_sql_refuses_other_names(context):
 
 
 def test_the_do_block_passes_installed_and_refuses_each_missing_part():
-    """Installed it passes; 0206's body, definer rights or a grant change fail."""
+    """Installed it passes; 0206's body, definer rights or a grant change fail.
+
+    0221 (#2889) widened the what list after this file, so each case first
+    puts 0219's own body back (CREATE OR REPLACE keeps the grants), and
+    every case rolls back.
+    """
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(SNAPSHOT)
+        cursor.execute(OWN)
         cursor.execute(CHECK)
+        transaction.set_rollback(True)
     old = (MIGRATIONS / "0206_drop_address_match.sql").read_text(encoding="utf-8")
     start = old.index("CREATE OR REPLACE FUNCTION public.stewardship_safe_context_v1(")
     before = old[start : old.index("END $_$;", start) + len("END $_$;")]
@@ -115,6 +128,7 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part():
             connection.cursor() as cursor,
         ):
             cursor.execute(SNAPSHOT)
+            cursor.execute(OWN)
             cursor.execute(change)
             cursor.execute(CHECK)
     with (
@@ -123,6 +137,7 @@ def test_the_do_block_passes_installed_and_refuses_each_missing_part():
         connection.cursor() as cursor,
     ):
         cursor.execute(SNAPSHOT)
+        cursor.execute(OWN)
         cursor.execute(
             "REVOKE ALL ON FUNCTION public.stewardship_safe_context_v1(text,jsonb) "
             "FROM PUBLIC"

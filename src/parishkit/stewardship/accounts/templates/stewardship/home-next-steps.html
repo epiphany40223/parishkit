@@ -1,6 +1,6 @@
 {% load i18n stewardship home_steps %}{% home_next_steps as steps %}
 {% comment %}Home's Next steps (NAV-18, admin-portal spec "Home page"): a grid of link cards (#1673) chosen by the campaign's state, each the Administrator's own menu entry, so it is a link only while that entry is, and otherwise names the menu's reason. Static: nothing appears or moves on a click.{% endcomment %}
-{% if steps %}<section class="panel home-panel home-next-steps" aria-labelledby="next-steps-heading" data-next-steps>
-  <h2 id="next-steps-heading">{% translate "Next steps" %}</h2>
-  {% include "stewardship/components/link-cards.html" with cards=steps cards_labelledby="next-steps-heading" %}
+{% if steps %}<section class="panel home-next-steps" aria-labelledby="next-steps-heading" data-next-steps>
+  <div class="panel-header"><h2 id="next-steps-heading">{% translate "Next steps" %}</h2></div>
+  <div class="panel-body">{% include "stewardship/components/link-cards.html" with cards=steps cards_labelledby="next-steps-heading" %}</div>
 </section>{% endif %}

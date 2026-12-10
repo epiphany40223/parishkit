@@ -1,4 +1,4 @@
-"""Home's Next steps, for ``home.html`` (NAV-18)."""
+"""Home's Next steps (NAV-18) and Getting started card (#2757), for ``home.html``."""
 
 from django import template
 
@@ -15,3 +15,10 @@ def home_next_steps(context):
     menu, which the chrome's context processor builds at render time.
     """
     return home_steps.home(context)
+
+
+@register.simple_tag(takes_context=True)
+def home_getting_started(context):
+    """Return ``home_steps.getting_started`` for the dashboard's campaign."""
+    dashboard = context.get("dashboard") or {}
+    return home_steps.getting_started(dashboard.get("campaign"))

@@ -106,7 +106,6 @@ def stage_branding(
     base_digest,
     setup_attempt_id=None,
     mode=None,
-    record=None,
 ):
     """Record ownership before writing files; publish receipts only after full fsync.
 
@@ -115,9 +114,7 @@ def stage_branding(
     partially applied logo. Filesystem exclusion spans both short SQL admissions.
     ``mode`` records how a logo bundle was made, "basic" (one image) or
     "advanced" (sizes uploaded separately), so Parish logos can open in that
-    mode (#1062); campaign artwork leaves it None. ``record()``, when
-    given, runs in the transaction that makes the bundle ready, so a
-    command's own audit event commits with the staged logos (#1865).
+    mode (#1062); campaign artwork leaves it None.
     """
     with media_lock(media_root):
         with work_transaction():
@@ -152,8 +149,6 @@ def stage_branding(
                     correlation_id=current_correlation(),
                 )
             _transition(row, "ready", actor_id=row.owner_id)
-            if record is not None:
-                record()
         return row.pk
 
 

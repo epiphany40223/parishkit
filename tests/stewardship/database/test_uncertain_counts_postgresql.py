@@ -169,7 +169,9 @@ def test_each_status_link_lists_exactly_what_it_counts(system, uncertain, here, 
     )
     status, html = get(browser, "/admin/")
     assert status == 200
-    warning = re.search(r"<p class=\"notice\" data-delivery-warning( hidden)?>", html)
+    warning = re.search(
+        r'<div class="notice [^"]*" data-delivery-warning( hidden)?>', html
+    )
     assert bool(warning.group(1)) == (here + other == 0)
     assert f"Not sure it arrived in {OTHER_NAMES[other_mode]}:" in html
     links = status_links(html)

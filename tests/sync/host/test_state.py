@@ -528,6 +528,62 @@ def test_a_caller_adds_marks_of_an_installation():
         state.installed_state(store, marks=[unit])
 
 
+def test_a_mark_the_caller_found_counts_as_it_is_given():
+    # B-5: what a lookup of the caller's found (Podman's answer for the
+    # data volume) is no path to look at again.
+    host, store = machine()
+    with pytest.raises(state.Refused, match=r"\(the volume parishkit-sync-data\)"):
+        state.installed_state(store, found=["the volume parishkit-sync-data"])
+    # Beside a first install's record it is no mark while held (B-6),
+    # nor is a path of the caller's; not held, each is, and alone.
+    state.write_record(store, FIRST_INSTALL)
+    state.record_pending(store, ["restart"])
+    unit = PurePosixPath("/etc/containers/systemd/parishkit-sync.container")
+    host.plant(unit, b"[Container]\n")
+    assert state.installed_state(store) is None
+    with pytest.raises(state.Refused, match=r"of Sync \(the volume x\), so"):
+        state.installed_state(store, found=["the volume x"])
+    with pytest.raises(state.Refused, match=rf"of Sync \({unit}\), so"):
+        state.installed_state(store, marks=[unit])
+    state.place_hold(store)
+    assert state.installed_state(store, [unit], ["the volume x"]) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("parishkit-sync.container", "parishkit-sync-caddy.container"),
+        *("parishkit-sync-data.volume", "parishkit-sync.network"),
+        "parishkit-sync-2-old.container",
+    ],
+)
+def test_every_unit_of_syncs_pattern_is_found_whatever_it_is(name):
+    # B-7: the pattern, not a list, so another release's unit counts.
+    host, store = machine()
+    assert state.installed_units(store) == []
+    host.plant_dir(paths.QUADLET_DIR)
+    for other in ("parishkit-sync.container.bak", "other.container", "x.volume"):
+        host.plant(paths.QUADLET_DIR / other)
+    host.plant(paths.QUADLET_DIR / "parishkit-syncX.container")
+    host.plant(paths.QUADLET_DIR / "parishkit-sync.service")
+    host.plant(paths.QUADLET_DIR / "a-parishkit-sync.container")
+    assert state.installed_units(store) == []
+    host.plant_link(paths.QUADLET_DIR / name, "/elsewhere")
+    assert state.installed_units(store) == [paths.QUADLET_DIR / name]
+
+
+@pytest.mark.parametrize("planted", ["link", "file"])
+def test_a_quadlet_directory_that_cannot_be_listed_is_itself_a_mark(planted):
+    host, store = machine()
+    if planted == "link":
+        host.plant_link(paths.QUADLET_DIR, "/elsewhere")
+    else:
+        host.plant(paths.QUADLET_DIR)
+    assert state.installed_units(store) == [paths.QUADLET_DIR]
+    with pytest.raises(state.Refused, match=str(paths.QUADLET_DIR)):
+        state.installed_state(store, marks=state.installed_units(store))
+
+
 def test_a_damaged_state_is_refused_even_with_no_other_mark():
     host, store = machine()
     host.plant(paths.STATE, b"")
@@ -776,6 +832,7 @@ def bad_record(why, **change):
 # Every field a record must have, named here rather than read from the
 # table under test.
 REQUIRED = [*FIRST_INSTALL]
+FIRST_ROLLBACK = "it is a first install's, yet names a rollback"
 BAD_RECORDS = [bad_record(f"{name} is missing", **{name: ...}) for name in REQUIRED] + [
     bad_record("to_release is not valid", to_release=None),
     bad_record("to_image is not valid", to_image="sync"),
@@ -790,6 +847,14 @@ BAD_RECORDS = [bad_record(f"{name} is missing", **{name: ...}) for name in REQUI
         from_version=None,
     ),
     bad_record("from_release does not match from_version", from_version="1.2.4"),
+    # A first install is no rollback: nothing could finish such a change.
+    *(
+        pytest.param({**FIRST_INSTALL, name: value}, FIRST_ROLLBACK, id=f"first-{name}")
+        for name, value in {
+            "rollback_backup": "/b/x",
+            "rollback_from": "sync-v1.3.0",
+        }.items()
+    ),
     bad_record("to_release does not match to_version", to_version="1.3.1"),
 ]
 

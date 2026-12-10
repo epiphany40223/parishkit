@@ -125,6 +125,15 @@ class Markup:
     - ``form_id_field``: a hidden field whose value names a form that has no
       ``id`` (Stewardship's ``action``).
     - ``menu_class``: the class of the menu element, read on the home page.
+      Its groups are its innermost ``<details>``, named by their
+      ``<summary>``.
+    - ``menu_group_class``: the class of a menu group drawn as a headed
+      list rather than a ``<details>`` (the shared shell's sidebar), named
+      by its first heading.
+    - ``chrome_class``: the class of the page's own chrome drawn inside
+      the main region (the shared shell's page foot, which holds the site
+      footer): its links and forms are the site's, not the page's, so they
+      are left out of the document.
     - ``unavailable_kind_attribute``: on an unavailable control, its kind,
       ``prerequisite`` (the person resolves it on the page; never blocks)
       or ``server`` (the server refuses the action now).
@@ -168,6 +177,8 @@ class Markup:
     csrf_fields: frozenset = frozenset({"csrfmiddlewaretoken"})
     form_id_field: str | None = None
     menu_class: str | None = None
+    menu_group_class: str | None = None
+    chrome_class: str | None = None
     unavailable_kind_attribute: str | None = None
     unavailable_class: str | None = None
     prerequisite_attributes: frozenset = frozenset()
@@ -237,18 +248,19 @@ class Node:
             for node in (self, *self.ancestors())
         )
 
-    def text(self, *, raw=False):
+    def text(self, *, raw=False, skip=()):
         """The element's visible text, whitespace collapsed unless ``raw``.
 
-        Hidden and ``aria-hidden`` descendants are skipped, and a ``time``
-        element gives its ``datetime``.
+        Hidden and ``aria-hidden`` descendants are skipped, and so are the
+        elements in ``skip`` (a description drawn inside the element it
+        describes); a ``time`` element gives its ``datetime``.
         """
         parts = []
-        self._text(parts)
+        self._text(parts, skip)
         value = "".join(parts)
         return value if raw else " ".join(value.split())
 
-    def _text(self, parts):
+    def _text(self, parts, skip=()):
         """Collect the text of this element's children into ``parts``."""
         for child in self.children:
             if isinstance(child, str):
@@ -257,6 +269,7 @@ class Node:
                 child.tag in SILENT
                 or "hidden" in child.attrs
                 or child.get("aria-hidden") == "true"
+                or child in skip
             ):
                 continue
             elif child.tag == "time" and child.get("datetime"):
@@ -264,7 +277,7 @@ class Node:
             else:
                 if child.tag in BLOCKS or child.tag in {"p", "li", "br", "tr"}:
                     parts.append(" ")
-                child._text(parts)
+                child._text(parts, skip)
                 if child.tag in BLOCKS or child.tag in {"p", "li", "tr"}:
                     parts.append(" ")
 
@@ -985,10 +998,13 @@ class _Page:
         )
         if menu is None:
             return None
+        group_class = self.markup.menu_group_class
         groups = [
             node
             for node in menu.iter()
-            if node.tag == "details"
+            if (
+                node.tag == "details" or (group_class and group_class in node.classes())
+            )
             and not any(child.tag == "details" for child in node.iter())
         ]
         result = []
@@ -998,15 +1014,19 @@ class _Page:
         if loose:
             result.append({"label": "", "entries": [self.entry(a) for a in loose]})
         for group in groups:
-            summary = next(
-                (child for child in group.iter() if child.tag == "summary"), None
+            # A <details> group is named by its <summary>, a headed one by its
+            # first heading.
+            name = next(
+                (
+                    child
+                    for child in group.iter()
+                    if child.tag in ("summary", "h1", "h2", "h3", "h4", "h5", "h6")
+                ),
+                None,
             )
             entries = [self.entry(a) for a in group.iter() if a.tag == "a"]
             result.append(
-                {
-                    "label": summary.text() if summary is not None else "",
-                    "entries": entries,
-                }
+                {"label": name.text() if name is not None else "", "entries": entries}
             )
         return result
 
@@ -1015,8 +1035,16 @@ class _Page:
         link = self.link(node)
         if link is not None:
             return {**link, "available": True, "reason": None}
+        # The reason may be drawn inside the entry (the shared shell's
+        # sidebar shows it in view under the entry's name): it is the
+        # reason, not part of the entry's text.
+        reasons = {
+            self.by_id[name]
+            for name in (node.get("aria-describedby") or "").split()
+            if name in self.by_id
+        }
         return {
-            "text": node.text(),
+            "text": node.text(skip=reasons),
             "available": False,
             "reason": self.described(node),
         }
@@ -1079,13 +1107,18 @@ def extract(html, *, markup, resolve_link, menu=False):
         for node in page.root.iter()
         if markup.menu_class and markup.menu_class in node.classes()
     ]
+    chrome = {
+        node
+        for node in page.main.iter()
+        if markup.chrome_class and markup.chrome_class in node.classes()
+    }
     members = {
         "title": page.title(),
         "notices": page.notices(),
         "live": page.live(),
         "tables": page.tables(),
-        "links": page.links(page.main, exclude=rows | set(menu_nodes)),
-        "forms": page.forms(page.main, exclude=rows),
+        "links": page.links(page.main, exclude=rows | set(menu_nodes) | chrome),
+        "forms": page.forms(page.main, exclude=rows | chrome),
     }
     outputs = page.outputs(page.main)
     if outputs:

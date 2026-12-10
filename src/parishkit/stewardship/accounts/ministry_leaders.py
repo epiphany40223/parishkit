@@ -4,8 +4,8 @@ admin-portal specification, "Ministry leaders tabs": the Leaders tab lists
 each ParishSoft Ministry leader with the Ministries they lead, and the
 Leaders by Ministry tab lists each of the campaign's Ministries with its
 leaders and whether each is a user. Nothing here takes a request, so the
-tabs' downloads (``ministry_leader_exports``) and ``pk-admin ministries
-leaders`` (#2523) read through the same functions:
+tabs' downloads (``ministry_leader_exports``) read through the same
+functions:
 
 - ``read_leader_list`` reads one row per leader address through the
   ``stewardship_ministry_leader_list_v1`` definer (migration 0207), which

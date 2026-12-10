@@ -111,6 +111,10 @@ jobs:
       # What the refined selection would run, reported but never applied
       # (shadow mode, #2844): "subset", "all", or empty when not computed.
       database_shadow: ${{ steps.select.outputs.database_shadow }}
+      # The same, from the pull request's own diff alone rather than the
+      # diff from the map's commit (#2844 step 2): "subset", "all", or
+      # empty when not computed (only pull requests compute it).
+      database_shadow_own: ${{ steps.select.outputs.database_shadow_own }}
       browser: ${{ steps.paths.outputs.browser }}
       # The JSON list of stewardship-browser-engine's jobs and the engines
       # they test (#2788): Chromium alone for a pull request, every engine
@@ -196,7 +200,11 @@ jobs:
       # SHADOW makes the selector only report, in its CI_DATABASE_SHADOW log
       # line (which tools/ci/pr-ready prints), the job summary and the
       # stewardship-database-shadow artifact, what the refined rules would
-      # run, so every database test still runs. To apply the selection to
+      # run, so every database test still runs. It also reports, as
+      # CI_DATABASE_SHADOW_OWN, what they would run for the pull request's
+      # own diff alone (the test merge commit against its base parent, which
+      # the two-commit checkout holds), leaving out what main changed since
+      # the map. To apply the selection to
       # pull requests, set SHADOW to false (and pass --refine for the
       # refined rules rather than the strict ones): the shards and the gate
       # already treat a pull request's selection like an affected
@@ -526,7 +534,7 @@ jobs:
           ENGINE: ${{ matrix.run.engine }}
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
-          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/stewardship-browser.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/browser.txt
           npm ci --ignore-scripts --prefix tests/sync/browser
           # A no-op when the image's engine matches the playwright pin.
           python -m playwright install "$ENGINE"
@@ -1052,7 +1060,7 @@ jobs:
       - name: Install component test dependencies
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
-          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/stewardship-browser.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/browser.txt
           npm ci --ignore-scripts --prefix tests/stewardship/browser
           # A no-op when the image's browsers match the playwright pin; it
           # never installs OS packages, because the image already has them.
@@ -1243,21 +1251,23 @@ jobs:
           fi
           python -m parishkit.stewardship.quality_ci job --index ${{ matrix.job }} --count 29 --output "$RUNNER_TEMP/stewardship-partitions" --baseline-split "$RUNNER_TEMP/baseline-split/baseline-split.json" "$@"
       # Shadow mode (#2844): when a database test failed, say whether the
-      # pull request's shadow selection would have run it. A failure outside
-      # it is a would-be miss (CI_DATABASE_SHADOW_MISS in the log) to explain
-      # before pull requests apply a selection. Never fails the job.
+      # pull request's shadow selections would have run it. A failure outside
+      # one is a would-be miss (CI_DATABASE_SHADOW_MISS, or
+      # CI_DATABASE_SHADOW_OWN_MISS for the own-diff selection, in the log)
+      # to explain before pull requests apply a selection. Never fails the
+      # job.
       - name: Download the shadow database selection
-        if: ${{ failure() && needs.validate.outputs.database_shadow == 'subset' }}
+        if: ${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || needs.validate.outputs.database_shadow_own == 'subset') }}
         continue-on-error: true
         uses: actions/download-artifact@v5
         with:
           name: stewardship-database-shadow
           path: ${{ runner.temp }}/database-shadow
       - name: Compare failures with the shadow selection
-        if: ${{ failure() && needs.validate.outputs.database_shadow == 'subset' }}
+        if: ${{ failure() && (needs.validate.outputs.database_shadow == 'subset' || needs.validate.outputs.database_shadow_own == 'subset') }}
         continue-on-error: true
         timeout-minutes: 2
-        run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --summary "$GITHUB_STEP_SUMMARY"
+        run: python -m parishkit.stewardship.quality_select --misses "$RUNNER_TEMP/stewardship-partitions" --shadow-selection "$RUNNER_TEMP/database-shadow/database-shadow-selection.json" --own-selection "$RUNNER_TEMP/database-shadow/database-shadow-own-selection.json" --summary "$GITHUB_STEP_SUMMARY"
       # One artifact holds this job's partition-N directories; the gate
       # merges every job's artifact into one directory before combining.
       # Selected partitions carry no coverage, so they are not kept.

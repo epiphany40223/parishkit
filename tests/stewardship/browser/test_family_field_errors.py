@@ -8,7 +8,15 @@ import pytest
 from .test_family_financial import OTHER, financial_form
 from .test_family_maintenance import AXE
 from .test_family_pages import begin, capture, next_page, paged_form
-from .test_family_response import answer, expect, form_payload, prepare, review, show
+from .test_family_response import (
+    answer,
+    expect,
+    form_payload,
+    household,
+    prepare,
+    review,
+    show,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -21,10 +29,13 @@ ERROR_INK = ERROR_BORDER = "rgb(180, 32, 32)"
 # the height of the status lines above it: the Updated mark came
 # while typing before #2598 too, pushing what follows down by its own line.
 # Counting only that line out means it may still push by that and no more.
+# A Member field's status shares its reserved error line (#2668), so it
+# pushes nothing and is not counted out.
 PLACES = """() => {
   const shown = (selector) => [...document.querySelectorAll(
     "[data-page]:not([hidden]) " + selector)].filter((node) => node.checkVisibility());
-  const lines = shown("p[id$='-status']").map((line) =>
+  const lines = shown("p[id$='-status']").filter((line) =>
+    !line.closest(".family-error-line")).map((line) =>
     [line, line.getBoundingClientRect().height]);
   return shown(":is(label, input, select, textarea, legend)").map((node) => {
     const box = node.getBoundingClientRect();
@@ -113,7 +124,10 @@ def test_a_member_field_error_names_its_field_and_moves_nothing(
     line = error_line(page, first)
     boxes = [node.bounding_box() for node in (first, line, status)]
     assert boxes[0]["y"] + boxes[0]["height"] <= boxes[1]["y"]
-    assert boxes[1]["y"] + boxes[1]["height"] <= boxes[2]["y"]
+    # The error takes the Updated mark's place in the field's one line
+    # (#2668): the mark gives way while the error shows.
+    expect(status).to_be_hidden()
+    assert boxes[1]["y"] == pytest.approx(boxes[2]["y"], abs=0.75)
     assert_axe(page, axe_source)
     # Next returns to the field: its error border shows inside the focus ring.
     next_page(page)
@@ -128,6 +142,7 @@ def test_a_member_field_error_names_its_field_and_moves_nothing(
     before = page.evaluate(PLACES)
     page.get_by_label("Middle name (optional)").first.focus()
     expect(line).to_be_hidden()
+    expect(status).to_be_visible()
     assert_unmoved(page, before)
 
 
@@ -160,6 +175,11 @@ def test_every_member_check_names_its_own_field(page, component_origin, width):
         ),
         "language": ("", "Enter a primary spoken language."),
     }
+    # Another language shows its "Which language?" box below the drop-down
+    # (#2668); its check then asks for the language.
+    page.locator("#member-3-language-choice").select_option("other")
+    # The nickname is in More name fields, closed while it is empty.
+    page.locator("#member-3-more-names > summary").click()
     before = page.evaluate(PLACES)
     for name, (value, _text) in expected.items():
         control = field(page, name)
@@ -167,8 +187,6 @@ def test_every_member_check_names_its_own_field(page, component_origin, width):
             control.evaluate(
                 "(e) => { e.value = ''; e.dispatchEvent(new Event('input')); }"
             )
-        elif name == "language":
-            page.get_by_label("Language choice").first.select_option("other")
         else:
             control.fill(value)
     next_page(page)
@@ -290,8 +308,12 @@ def test_a_server_refusal_takes_the_field_line_and_keeps_its_room(
     refusal = page.locator(f"#member-{member_id}-nickname-error")
     expect(refusal).to_have_text(text)
     assert refusal.evaluate(LOOK) == {"color": ERROR_INK, "weight": "600", "mark": True}
+    # The refusal takes the status's place in the field's one line (#2668).
     status = page.locator(f"#member-{member_id}-nickname-status")
-    assert refusal.bounding_box()["y"] < status.bounding_box()["y"]
+    expect(status).to_be_hidden()
+    assert refusal.bounding_box()["y"] == pytest.approx(
+        status.bounding_box()["y"], abs=0.75
+    )
     before = page.evaluate(PLACES)
     # A check that fails meanwhile adds no words of its own, shown or read.
     nickname.evaluate("(e) => { e.value = 'a\\tb'; e.focus(); e.blur(); }")
@@ -341,9 +363,11 @@ def test_a_section_refusal_keeps_its_room_once_corrected(page, component_origin,
         assert_line(refusal, "Review this person. Choose again.")
         expect(lines).to_have_count(1)
         expect(lines.locator(".field-error-size")).to_have_count(1)
+        # Shown first: Change details on the Member's card (#2668).
+        middle = field(page, "middle_name")
         before = page.evaluate(PLACES)
         room.append(lines.bounding_box()["height"])
-        field(page, "nickname").press_sequentially("x")
+        middle.press_sequentially("x")
         expect(refusal).to_have_count(0)
         assert_unmoved(page, before)
         assert lines.bounding_box()["height"] == pytest.approx(room[0], abs=0.75)
@@ -388,19 +412,21 @@ def test_a_typed_correction_shows_its_own_check_at_once(page, component_origin):
 def test_a_status_line_while_typing_moves_only_its_own_line(
     page, component_origin, width
 ):
-    """Typing moves what follows by the one line it did before #2598.
+    """Typing moves nothing: a Member field's status has room kept (#2668).
 
-    The field typed in, its error line and all above stay put, and the fields
-    below move by the status line's height: no margin comes with the words.
+    Before #2668 the Updated mark pushed what followed down by its own line;
+    it now shares the field's reserved error line, so the field typed in and
+    everything around it stay put.
     """
     page.set_viewport_size({"width": width, "height": 900})
     prepare(page, component_origin, form=form_payload())
     # The page's title follows the first and last name, so it may wrap.
-    for name in ("nickname", "birth_date", "email", "home_phone", "mobile_phone"):
+    for name in ("middle_name", "birth_date", "email", "home_phone", "mobile_phone"):
         control = field(page, name)
         status = page.locator(f"#{control.get_attribute('id')}-status")
         expect(status).to_have_text("")
-        assert status.bounding_box() is None or status.bounding_box()["height"] == 0
+        line = status.locator("xpath=..")
+        room = line.bounding_box()["height"]
         before = page.evaluate(PLACES)
         top = control.evaluate(PAGE_TOP)
         if name == "birth_date":
@@ -410,10 +436,8 @@ def test_a_status_line_while_typing_moves_only_its_own_line(
             control.press_sequentially("1")
         expect(status).to_have_text("Updated from parish records")
         assert_unmoved(page, before)
-        now = control.evaluate(PAGE_TOP)
-        assert now == pytest.approx(top, abs=0.75)
-        line = status.evaluate("e => parseFloat(getComputedStyle(e).lineHeight)")
-        assert status.bounding_box()["height"] == pytest.approx(line, abs=0.75)
+        assert control.evaluate(PAGE_TOP) == pytest.approx(top, abs=0.75)
+        assert line.bounding_box()["height"] == pytest.approx(room, abs=0.75)
 
 
 @WIDTHS
@@ -421,9 +445,7 @@ def test_a_death_date_error_moves_nothing(page, component_origin, axe_source, wi
     """The death date's line has the same look and reserved room."""
     page.set_viewport_size({"width": width, "height": 900})
     prepare(page, component_origin, form=form_payload())
-    show(page, page.get_by_label("Household status")).first.select_option(
-        "deceased_status"
-    )
+    household(page, "deceased_status")
     answer(page)
     death = field(page, "death_date")
     before = page.evaluate(PLACES)

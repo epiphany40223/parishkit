@@ -1,0 +1,91 @@
+"""Classic Admin pages with every page-wide notice showing (#2663).
+
+The page-wide notices stand at the top of the shell's page column, outside a
+classic page's own body: the Background work and Families on the form now
+counts, the "Not sure it arrived" warning and each standing banner, drawn
+as the family's compact notices. ``PATH`` shows all of them to an
+Administrator, ``STAFF_PATH`` what Staff see (the Testing indicator, a
+closed Family portal with no link to its switch, and the background
+count), and ``LONG_PATH`` an account with a long name, no notices but the
+counts.
+"""
+
+from datetime import timedelta
+
+from django.template import engines
+
+from parishkit.stewardship.accounts.actor_names import Actor
+
+PATH = "/notices"
+STAFF_PATH = "/notices-staff"
+LONG_PATH = "/notices-long-account"
+PAGE = """{% extends 'stewardship/admin-base.html' %}
+{% block title %}Ministries{% endblock %}
+{% block content %}<h1>Ministries</h1>
+<p class="notice-info">The page's own notice stays classic.</p>
+<p><a href="/home">Elsewhere</a></p>{% endblock %}"""
+# A name with no place to break, for the sidebar's foot.
+LONG_NAME = "Administratorwithaverylongname, Bartholomew-Maximilian"
+
+
+def notices(now):
+    """Every page-wide notice an Administrator can see, on."""
+    return {
+        "testing": True,
+        "testing_recipient": "testing@example.org",
+        "debug_in_production": True,
+        "restored": True,
+        "paused": True,
+        "delivery_pause": {
+            "inventory": {"held": 3, "submitting": 0, "unknown": 1},
+            "reason": "Checking the reminder's wording",
+            "since": now - timedelta(hours=2),
+            "actor": Actor("Example, Pat", "pat@example.org"),
+            "url": "/delivery-control",
+        },
+        "family_closed": True,
+        "family_portal_url": "/family-portal",
+        "go_live": True,
+        "key_changes": [{"label": "Google Workspace", "url": "/integrations"}],
+        "critical_count": 3,
+        "critical_events": [
+            {"label": "Mail delivery failed", "count": 2},
+            {
+                "label": "Scheduled work is running late",
+                "count": 1,
+                "ended_at": now - timedelta(minutes=5),
+            },
+        ],
+        "critical_shown": "signed",
+        "critical_limit": 100,
+        "critical_since_day": "2054-09-29",
+        "background": {"total": 1, "running": 1},
+        "delivery_unknown": {
+            "count": 2,
+            "other": 1,
+            "mode": "testing",
+            "other_mode": "production",
+        },
+    }
+
+
+def components(context, admin, now):
+    """The three pages, each a classic page in the shell."""
+    template = engines["django"].from_string(PAGE)
+    staff = admin | {
+        "admin": False,
+        "family_closed": True,
+        "account": {"name": "Example, Sam", "initial": "E", "role": "Staff"},
+    }
+    long = admin | {
+        "testing": False,
+        "account": {"name": LONG_NAME, "initial": "A", "role": "Administrator"},
+    }
+    return {
+        PATH: (
+            "text/html",
+            template.render(context | {"admin_chrome": admin | notices(now)}),
+        ),
+        STAFF_PATH: ("text/html", template.render(context | {"admin_chrome": staff})),
+        LONG_PATH: ("text/html", template.render(context | {"admin_chrome": long})),
+    }

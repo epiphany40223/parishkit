@@ -225,7 +225,7 @@ def recent_tests(campaign_id, row):
 
     ``row`` is the preview's ``CampaignMailTest``; a test is ``current`` when
     it used the same configuration and template. The Preview and test email
-    page and ``pk-admin test sample-preview`` (ADM-11 PR 6b) both read this.
+    page reads this.
     """
     rows = CampaignMailTest.objects.filter(campaign_id=campaign_id)
     newest = rows.order_by("-created_at", "-id").only(
