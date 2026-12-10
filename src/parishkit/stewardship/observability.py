@@ -1,7 +1,6 @@
 """Redacted operational logging before campaign-specific audit schemas land."""
 
 import copy
-import functools
 import logging
 import os
 import re
@@ -365,8 +364,8 @@ TIMEOUT_LIMITS = frozenset(
         # statement or lock limit (#1403, audit.refusals); process log only.
         "refusal_log_write",
         # The backup stopped pg_dump at its time limit (#2671 H6,
-        # backup.DUMP_SECONDS); process log only until its durable timeout
-        # kind is added by a forward migration.
+        # backup.DUMP_SECONDS): a durable timeout kind
+        # (audit.schemas.TIMEOUT_KINDS, frozen migration 0221, #2889).
         "backup_dump",
     }
 )
@@ -500,7 +499,6 @@ def emit(
     ministry_duid: int | None = None,
     shaping: str | None = None,
     error_class: str | None = None,
-    watched_command: str | None = None,
     watched_page: str | None = None,
     subject_id: UUID | None = None,
     confirmation: str | None = None,
@@ -537,13 +535,12 @@ def emit(
     ``SOURCE_MINISTRY_NAME_REPAIRED``. ``shaping`` names the display-only
     comparison (``SHAPING_STEPS``), only with ``REPORT_SHAPING_FAILED``.
     ``error_class`` names a failure's exception type (see ``class_name_of``),
-    only with a ``failure_kind``. ``watched_command`` (a watchable Admin CLI
-    command's catalog name) or ``watched_page`` (the ``admin:`` route a
+    only with a ``failure_kind``. ``watched_page`` (the ``admin:`` route a
     generic ``get --watch`` re-read, #2779) and ``subject_id`` (the UUID of
     the record it followed) say what an ``automation_watch`` timeout was
     waiting for (#807), only with that timeout. ``confirmation`` is how an
-    Admin automation command was confirmed (``prompt`` or ``yes``), only
-    with ``TASK_STARTED``.
+    Admin automation command was confirmed (``yes``: the generic ``post``'s
+    ``--yes``), only with ``TASK_STARTED``.
     ``refusal`` is a refused Admin input's closed context, exactly as
     ``audit.refusal_context.clean`` builds it, and ``actor_id`` the signed-in
     user it refused, both only with ``ADMIN_INPUT_REFUSED`` (#1403).
@@ -612,14 +609,10 @@ def emit(
         failure_kind is None or not _class_name(error_class)
     ):
         raise ValueError("An error class must be a failure's dotted class name.")
-    if (
-        watched_command is not None
-        or watched_page is not None
-        or subject_id is not None
-    ) and (timeout != "automation_watch"):
-        raise ValueError("A watched command belongs only to a watch's timeout.")
-    if watched_command is not None and watched_command not in watch_commands():
-        raise ValueError("A watched command must be a watchable catalog name.")
+    if (watched_page is not None or subject_id is not None) and (
+        timeout != "automation_watch"
+    ):
+        raise ValueError("A watched page belongs only to a watch's timeout.")
     if watched_page is not None and not (
         isinstance(watched_page, str) and _AUTOMATION_NAME.fullmatch(watched_page)
     ):
@@ -627,9 +620,9 @@ def emit(
     if subject_id is not None and not isinstance(subject_id, UUID):
         raise ValueError("A watched record is named by its UUID.")
     if confirmation is not None and (
-        event is not Event.TASK_STARTED or confirmation not in {"prompt", "yes"}
+        event is not Event.TASK_STARTED or confirmation != "yes"
     ):
-        raise ValueError("A confirmation is prompt or yes, as a command starts.")
+        raise ValueError("A confirmation is yes, as a command starts.")
     if automation is not None and (
         event is not Event.TASK_COMPLETED or not _safe_automation(automation)
     ):
@@ -640,6 +633,14 @@ def emit(
         raise ValueError("A refusal context belongs only to a refused input.")
     if refusal is not None and not is_clean(refusal):
         raise ValueError("A refusal context must be its own cleaned values.")
+    if refusal is not None and "page" in refusal:
+        # ``is_clean`` checks only the page's shape; the line, like the
+        # entry, names only a registered Admin page (#2892). Imported
+        # here: audit.schemas imports this module.
+        from parishkit.stewardship.audit.schemas import registered_page
+
+        if not registered_page(refusal["page"]):
+            raise ValueError("A refusal's page must be a registered Admin page.")
     if actor_id is not None and not isinstance(actor_id, UUID):
         raise ValueError("A refused user is named by their internal UUID.")
     if reason is not None and (
@@ -668,7 +669,6 @@ def emit(
                 "ministry_duid": ministry_duid,
                 "shaping": shaping,
                 "error_class": error_class,
-                "watched_command": watched_command,
                 "watched_page": watched_page,
                 "subject_id": subject_id,
                 "confirmation": confirmation,
@@ -679,17 +679,6 @@ def emit(
             }
         ),
     )
-
-
-@functools.cache
-def watch_commands():
-    """The Admin CLI commands ``--watch`` may repeat: a closed set of catalog
-    names, read from the command catalog itself (imported here, lazily, since
-    that module logs through this one) and cached, since the catalog is fixed
-    at import."""
-    from .admin_cli import COMMANDS
-
-    return frozenset(spec.name for spec in COMMANDS if spec.watch)
 
 
 # SQLSTATEs that mean the database answered and refused: an integrity
@@ -1040,8 +1029,6 @@ class SafeJsonFormatter(JsonLogFormatter):
                 # What a watch was waiting for (#807): re-checked, and only
                 # beside a watch's own timeout.
                 if context["timeout"] == "automation_watch":
-                    if context.get("watched_command") in watch_commands():
-                        safe.extra["watched_command"] = context["watched_command"]
                     page = context.get("watched_page")
                     if isinstance(page, str) and _AUTOMATION_NAME.fullmatch(page):
                         safe.extra["watched_page"] = page
@@ -1052,10 +1039,10 @@ class SafeJsonFormatter(JsonLogFormatter):
                 and context.get("reason") in READMISSION_REASONS
             ):
                 safe.extra["reason"] = context["reason"]
-            if record.msg is Event.TASK_STARTED and context.get("confirmation") in {
-                "prompt",
-                "yes",
-            }:
+            if (
+                record.msg is Event.TASK_STARTED
+                and context.get("confirmation") == "yes"
+            ):
                 safe.extra["confirmation"] = context["confirmation"]
             for key in ("limit_seconds", "elapsed_seconds"):
                 if _seconds(context.get(key)):

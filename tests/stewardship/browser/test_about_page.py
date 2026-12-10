@@ -216,9 +216,19 @@ def placement_on(page):
 
 # The placement rule in the page: the panel directly follows the h1, and the
 # closed summary's middle lies within the heading's line box, to its right.
+# On a converted page (admin-page.html, #2756) the heading's line holds the
+# Help slot instead, so the panel is the first thing after the page header,
+# until the page's help topic replaces it (stewardship/ui spec, "Help"). A
+# refused form's error summary, which the converted base draws right under
+# the header, may stand between them.
 PLACEMENT = """() => {
   const panel = document.querySelector("details[data-about-page]");
   if (!panel) return "no About panel after loading";
+  let header = panel.previousElementSibling;
+  if (header && header.matches("[data-error-summary]")) {
+    header = header.previousElementSibling;
+  }
+  if (header && header.matches(".page-header-help")) return "";
   const heading = panel.previousElementSibling;
   if (!heading || heading.tagName !== "H1") return "not after the h1";
   const h = heading.getBoundingClientRect();

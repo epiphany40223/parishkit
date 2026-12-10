@@ -136,10 +136,10 @@ LEGACY_SOURCES = frozenset({"both", "operational", "audit"})
 EVENTS = tuple(sorted({item.value for item in Action} | {item.value for item in Event}))
 # Fixed groups of types the Activity choice lists together (#953), so a
 # reader never types internal type names one at a time. Each is a closed
-# list kept only here (``pk-admin logs --activity`` and the page take its
-# keys), and every member is a type something writes: an ``Action``, a
-# directly written audit type, a trigger-built type from ``BUILT_TYPES`` or an
-# operational entry on the writer manifest (test_log_rows guards it). Every
+# list kept only here (the page takes its keys), and every member is a
+# type something writes: an ``Action``, a directly written audit type, a
+# trigger-built type from ``BUILT_TYPES`` or an operational entry on the
+# writer manifest (test_log_rows guards it). Every
 # written type is either in a group or in ``UNGROUPED`` below with its
 # reason, and a test fails on a new one until it is placed.
 #

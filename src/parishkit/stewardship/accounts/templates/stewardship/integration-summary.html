@@ -1,7 +1,6 @@
 {% load i18n stewardship %}{% comment %}
   One integration's credential status line: the key change's only status
-  (#1568; its history is in the audit log and pk-admin integration key
-  status). The settings page shows it in a live region; while a new key is
+  (#1568; its history is in the audit log). The settings page shows it in a live region; while a new key is
   installing, live-status-v1.js re-reads it from the passive
   integration_status view, and once the change has finished the hidden
   follow-up link redraws the page's status line and editor in place, once,

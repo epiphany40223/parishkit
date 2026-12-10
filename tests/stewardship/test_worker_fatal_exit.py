@@ -9,12 +9,26 @@ in any stop, and only if the undrained renewal thread is still alive does
 the process end at once. Before this, Celery 5.6.3's solo synchronous loop
 already stopped (status 1) without taking another message, but only through
 its own shutdown, with the reason in a suppressed unstructured line.
+
+One test here runs a real solo worker that stops itself, so the whole module
+runs only isolated (tests/conftest.py, PS-R-018).
 """
+
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
+import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
 
 import json
 import logging
 import subprocess
-import sys
 import textwrap
 from threading import Event, Thread
 from uuid import uuid4
@@ -27,6 +41,8 @@ from parishkit.stewardship.jobs import broker
 from parishkit.stewardship.jobs.queues import HINT_TASK
 
 from .test_broker import broker as build
+
+pytestmark = pytest.mark.container_only
 
 
 @pytest.fixture
@@ -210,7 +226,6 @@ WORKER = textwrap.dedent(
 )
 
 
-@pytest.mark.container_only
 @pytest.mark.parametrize("sibling", [False, True])
 def test_a_real_solo_worker_stops_after_a_fatal_failure(tmp_path, sibling):
     """Exit 70 after the first hint; the second is never taken; a sibling

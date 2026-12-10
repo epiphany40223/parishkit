@@ -42,11 +42,11 @@ def test_the_list_fits_and_passes_axe(
 def test_a_paused_status_stands_out(page, component_origin, axe_source, width, scheme):
     """A Paused report's status badge takes the Warning look (#1966): the
     warning icon before the word, which stays, and the scheme's warning
-    colours; other statuses keep the plain badge, and axe finds no contrast
-    violation in either scheme."""
-    from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
-
-    from .test_dark_scheme import rgb
+    colours, as the bridge gives them to a classic body (#2662); other
+    statuses keep the plain badge, and axe finds no contrast violation in
+    either scheme."""
+    from ..test_classic_bridge import ROOT, block
+    from .test_dark_scheme import BRIDGED, DARK_BRIDGED, rgb
 
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": width, "height": 900})
@@ -56,7 +56,10 @@ def test_a_paused_status_stands_out(page, component_origin, axe_source, width, s
     assert paused.inner_text().strip() == "Paused"
     icon = paused.locator("svg.level-icon-warning")
     assert icon.count() == 1 and icon.get_attribute("aria-hidden") == "true"
-    colors = DARK_COLORS if scheme == "dark" else COLORS
+    colors = DARK_BRIDGED if scheme == "dark" else BRIDGED
+    # A classic body draws its warning line in a stronger border of its own.
+    dark = '[data-theme="dark"]' if scheme == "dark" else ""
+    colors = colors | block(f"{ROOT}{dark} .classic-body")
     look = paused.evaluate(
         "node => { const style = getComputedStyle(node);"
         " return [style.color, style.backgroundColor, style.borderTopColor]; }"

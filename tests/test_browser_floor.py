@@ -179,11 +179,12 @@ FAMILY_FALLBACK = "ui/static/parishkit/fallback-light.css"
 # pages extend. The family sheet is checked once per product, labelled
 # "sheet@product", with FAMILY_FALLBACK's light values only if that template
 # loads it after the family sheet (UI-B-001). Stewardship's entry is the
-# base of its converted Admin pages (#2615, #2420); its classic pages do not
-# load the family sheet. test_every_product_on_the_family_layer_is_checked
-# keeps this list complete.
+# base of its classic Admin pages, which load the family sheet and its light
+# values through classic-bridge.css (#2662); the base of its converted pages,
+# admin-page.html (#2615), links the same two sheets in the same order.
+# test_every_product_on_the_family_layer_is_checked keeps this list complete.
 FAMILY_PRODUCTS = {
-    "stewardship": "stewardship/accounts/templates/stewardship/admin-page.html",
+    "stewardship": "stewardship/accounts/templates/stewardship/admin-base.html",
     "sync": "sync/core/templates/sync/base.html",
 }
 # Known departures, each with the issue that settles it: (label, feature).

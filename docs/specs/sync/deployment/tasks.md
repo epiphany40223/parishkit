@@ -558,36 +558,117 @@ CI pin tests updated.
 
 ### Phase 7: the installer (`Refs #2225`)
 
-- [ ] 7.1 **Before any change** (about 1,500; needs 6.1): options,
-  preflight, the confirmation, state and evidence checks, release order,
-  unfinished-change rules, the refusals and their words; fake systemctl
-  and getent. R-REF-4, 5, 6 (the backup checks), 10 (systemctl's and
-  getent's absent statuses), 12 to 15, R-DUR-26 (its use, under the
-  exclusive lock; when the sweep's listing of a directory of the table
-  fails, with any `OSError` (`ELOOP` for a linked directory, `ENOTDIR`
-  for one replaced by a file, or any other), the installer refuses with
-  a clear message naming the path, never skipping it silently). Its
-  check of a missing `state.json` (`state.installed_state`, R-REF-2)
-  passes as `marks` the units the installer installs and Sync's data
-  volume, the strongest mark: a host installed once and never upgraded
-  has no snapshot, rollback copy, record or pending list, so with no
-  marks a lost `state.json` there reads as a first install over a live
-  database. The installer's holder mode (5.5): `hold` arguments
-  run `locks.Holder` with the environment the entry point reads and its
-  messages written to `syscalls.REPORT` (the tool's standard error, never
-  the call's output), its launcher starts Python isolated (`-I`), and
-  tier P proves a held call through the built zipapp, its messages kept
-  out of the call's output. Before anything else, the entry point makes
-  sure descriptors 0 to 2 are open (`/dev/null` onto any closed one), as
-  in 6.1 (`host.standard_descriptors`, `host.report_stream`). 6.1's
-  structural rules already let `installer` read the environment, for
-  that holder mode only, as `command` does. Its holder mode proves its
-  inherited lock before it starts anything, as 6.1's does
-  (`locks.check_inherited`: the deployment lock, exclusive, at
-  descriptor 3), and runs only the programs and calls the installer
-  holds, among them a restore's one-off exactly as `backup.restore_call`
-  writes it (6.2; the host command's hold mode refuses it). Tiers L, P.
-- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1): apt, the pinned
+- 7.1 **Before any change** (about 1,500 planned; about 4,500 by the
+  calibration of 6.1 and 6.2, so split, the PM's decision of 2026-12-09):
+  options, preflight, the confirmation, state and evidence checks, release
+  order, unfinished-change rules, the refusals and their words; fake
+  systemctl and getent. R-REF-4, 5, 6 (the backup checks), 10
+  (systemctl's and getent's absent statuses), 12 to 15, R-DUR-26 (its
+  use, under the exclusive lock; when the sweep's listing of a directory
+  of the table fails, with any `OSError` (`ELOOP` for a linked directory,
+  `ENOTDIR` for one replaced by a file, or any other), the installer
+  refuses with a clear message naming the path, never skipping it
+  silently). Its check of a missing `state.json`
+  (`state.installed_state`, R-REF-2) passes as `marks` the units the
+  installer installs and Sync's data volume, the strongest mark: a host
+  installed once and never upgraded has no snapshot, rollback copy,
+  record or pending list, so with no marks a lost `state.json` there
+  reads as a first install over a live database. Three pull requests,
+  in this order, each branched from `main` once the one before merges;
+  the questions they settle are B-1 to B-30 of the 2026-12-09 reading,
+  each recorded in the spec by the pull request that implements it:
+  - [x] 7.1a **Entry point, options, locks and holder mode** (needs 6.2):
+    first, three commits of their own to merged code: the install log
+    opened through a directory of root's alone (B-18; the
+    host-tooling spec's [Durability](../host-tooling/spec.md#durability)),
+    the run's skeleton shared with the host command (`flow`, B-25) and
+    the installer's lock wait naming a killed installer's call (B-10).
+    Then `installer`: its entry point (descriptors 0 to 2 first,
+    `host.standard_descriptors`, `host.report_stream`, as in 6.1); the
+    trust check of its own file before any lock (B-1); the options
+    (B-11; `--host`'s form only, B-12); the locks; holder mode; and
+    `build.TOOLS` with `needs=("ssl",)` (B-27). R-LCK-1 to 4 (the
+    installer's take), R-LCK-8, 9, 11 (holder mode, through the built
+    zipapp), R-PROC-13, 14, 18 (the entry point), R-OTH-17 (the
+    environment read only for holder mode), R-REF-14 (limits bounded,
+    B-30). Tiers L, S, P (B-28). What it decided (the host-tooling
+    spec's [The installer](../host-tooling/spec.md#the-installer)):
+    - the installer runs only from a file only root can change, as root
+      starts it again for every held call and Python re-reads a zipapp
+      by its path: before any lock, its own file must be root's, have
+      one name and be writable by neither group nor others, and its
+      directory be reached by `Durable.walk_trusted` (any such
+      directory; `/root` is the guide's); the refusal, and the install
+      guide (10.1), say `sudo install -m 0600 -o root -g root /dev/stdin
+      /root/….new < FILE` (the administrator's shell opens the file,
+      never root, and only root reads the copy), then check that fresh
+      copy with a check of exactly the release's file that fails unless
+      it matches (`installer.checksum`; a stale `SHA256SUMS` fails it),
+      and only then rename it to the release's name and run it from
+      there, each step joined with `&&` (`installer.checked_run`); a
+      copy that fails its check is never at the release's name, and
+      with `/root` itself refused the refusal gives no commands (B-1,
+      the PM's decision, which the Administrator may overrule);
+    - the options are `--host NAME`, `--rollback BACKUP`, `--yes` and
+      `-h`/`--help` (alone), parsed by hand, each at most once, by its
+      whole name, `--opt VALUE` or `--opt=VALUE`, never empty, a value
+      that starts with `-` only as `--opt=VALUE`; anything else exits 2
+      before any lock, log line or program; no `--release` and no test
+      option (B-11). `--host` must be ASCII, is lowercased and must be a
+      public DNS name: two labels or more, the last starting with a
+      letter, at most 253 characters (B-12; its resolution and the
+      prompt are 7.1c's);
+    - holder mode proves the deployment lock exclusive at descriptor 3
+      (`check_inherited`), with the launcher `/usr/bin/python3 -IS` and
+      the proved path, as 6.1's; it runs only `/usr/bin/podman`, in
+      exact shapes built by the flow's own builders (B-3): a one-off's
+      removal, or a restore's one-off exactly as `backup.restore_call`
+      writes it, accepted only with a valid record that has
+      `rollback_backup`, and pinned to the record's `to_image` (B-2).
+      7.4's held `migrate` and `collectstatic` one-offs use the same
+      pin. Each later task adds its own calls (apt-get, systemctl, the
+      extraction container, `create-key`) to `installer.flow_holds`,
+      to the equivalence test (every held call the flow makes is
+      accepted) and to the widening test; the host command's holder
+      mode is never widened. Each tool's holder mode refuses the other's
+      locks and calls (B-4);
+    - a held call's holder keeps the deployment lock alone, never the
+      intent lock;
+    - after the locks, the run ends for now, saying nothing was changed,
+      until 7.1b, 7.1c and 7.2 on add the rest.
+  - [x] 7.1b **State, release order and the unfinished change** (about
+    1,600; needs 7.1a): the marks (B-5: the data volume's directory, and
+    `podman volume exists` when Podman is there, either counting, a
+    failed lookup refusing; B-7: every unit in the quadlet directory
+    matching the units' pattern, defined once, an unlistable directory
+    counting), R-REF-1 to 6 in the installer, B-6 (a docstring, 7.3's and
+    7.4's text, a test), B-8, the `--rollback` file's checks in a trusted
+    directory (B-22), B-23, the ways out while held (B-29), the
+    one-offs' first look (R-LCK-12), and the "nothing was changed"
+    harness every later refusal test uses. R-REF-2 (marks), R-REF-4, 5,
+    6 (backup checks), R-REF-12, 13. Tier L. As built
+    ([The installer](../host-tooling/spec.md#the-installer)): the marks
+    count only with `state.json` missing, and neither they nor
+    Podman's answer count beside a valid first install's record while
+    held (not held, they do: that install finished); a different backup
+    with `--rollback` finishes an unrestored rollback (7.6 tightens
+    it); a refusal of `state.json` or the record names its own ways;
+    7.2's `to_image` refusal says "nothing of the portal's was changed".
+  - [ ] 7.1c **Preflight, the confirmation and the sweep** (about 1,500;
+    needs 7.1b): B-9's full order (the spec says the log, its directory
+    and the lock files are no change for R-REF-12 and R-REF-15), the
+    trusted-path preflight of `/var/lib/parishkit-sync`,
+    `/etc/parishkit-sync`, `/etc/containers/systemd` and
+    `/usr/local/sbin` (B-18), OS and architecture (B-17), the account,
+    ports through `/proc` with Caddy's unit's `is-active` (B-15 a,
+    B-19), the DNS name's resolution and prompt (B-12, B-20), disk
+    (B-21), the confirmation on standard input (B-13, B-14), R-PROC-20's
+    bounded wait-and-refuse on systemd's jobs (`list-jobs`, moved here
+    from 7.5, B-15 b), the absent statuses in the spec (B-16), and
+    R-DUR-26's two-pass sweep (B-24), with fake systemctl and getent.
+    R-REF-10, R-REF-14 (the account), R-REF-15, R-PROC-20 (the wait
+    before any change), R-DUR-26. Tiers L, P.
+- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1c): apt, the pinned
   cosign, `release.json`, the HTTPS client, verification, pulls, host-file
   extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
   8, 9, R-DUR-23 (cosign), 26 (cosign's name in `paths`' table). Tiers
@@ -599,19 +680,32 @@ CI pin tests updated.
   files it writes atomically in `paths`' table; the keyring's temporary
   is a directory, outside the file sweep, so 7.3 says how its leftover is
   removed, by exact name, no link followed), R-OTH-10, 13, 14, 18. Tier L.
+  On a first install, 7.4's record and hold come before any of 7.3's
+  units or the volume (B-6): they are marks of an installation
+  (R-REF-2), and only the record, while held, keeps an interrupted first
+  install one its installer may run again.
 - [ ] 7.4 **A change, part 1** (about 1,400; needs 7.3): the start hold,
   the record, the snapshot and its swap, the barriers, `migrate`,
   `state.json`, `collectstatic`. R-DUR-4 to 6, 8 to 11, 14 (its use), 15,
   16, R-OTH-16, 19, R-LCK-12 (the second look). A first install writes its
   record before it places the hold ([State files](../host-tooling/spec.md#state-files)).
+  On a first install they come before 7.3's units and the volume (see
+  7.3, B-6).
+  Before the record is written, the snapshot is swapped in, or the
+  advice to "restore the snapshot taken before it began" (`unfinished`,
+  `ways_out`) checks the snapshot's `.for` file: a run stopped between
+  a record written first and the swap would leave an earlier change's
+  snapshot, and the advice would restore older data (7.1b review N-2).
   The snapshot's `.new` copy, its `.for` file and the swap marker, which
   only an upgrade or rollback makes, join `state.NEVER_FIRST` (R-REF-2).
   Tier L.
 - [ ] 7.5 **A change, part 2** (about 1,300; needs 7.4): the start through
-  systemd's jobs, the HTTPS check, the setup code; first install and
-  upgrade end to end, with the power-cut sweep and the reboot invariant
-  over both, a later run removing a mid-write temporary included. R-DUR-17,
-  25, 26, R-PROC-11, 20, R-REF-7, R-OTH-17. Tier L.
+  systemd's jobs (`--no-block` start and stop, and the polling; the wait
+  and refusal before any change is 7.1c's), the HTTPS check, the setup
+  code; first install and upgrade end to end, with the power-cut sweep
+  and the reboot invariant over both, a later run removing a mid-write
+  temporary included. R-DUR-17, 25, 26, R-PROC-11, 20 (the start and
+  stop), R-REF-7, R-OTH-17. Tier L.
 - [ ] 7.6 **Going back** (about 1,500; needs 7.5): `--rollback`, the
   copy's whole life (staging, kept copies, retiring, restore), the sweep
   over every rollback scenario. R-DUR-7, 12, 13, R-REF-6 (the retry).
@@ -642,7 +736,12 @@ CI pin tests updated.
   mid-change. Tier E. It includes `backup DIR` through real Podman (6.2
   proves its flow against the fake host and its filesystem work on a
   real disk in tier P, but no real one-off writes a copy before this),
-  and a rollback from that backup.
+  and a rollback from that backup. Before it is ticked, a human runs
+  the install guide's full command line (`installer.checked_run`: the
+  copy from `/dev/stdin`, the check, the rename and the run) once, with
+  real `sudo`, on Ubuntu 24.04, and records that it did: tier P runs
+  the same line as root with `sudo` stripped, so nothing automated
+  proves `sudo` passes the shell's open file on to `install`.
 
 ### Phase 9: the release assets (`Refs #2225`)
 
@@ -663,12 +762,24 @@ CI pin tests updated.
 
 - [ ] 10.1 (about 400; needs 9.1) The Sync install guide: prerequisites
   (Ubuntu 24.04, its Python), the download into a private directory, the
-  attestation and checksum checks, what the installer changes, running it
-  again, backup (the data volume, every key in escrow and `state.json`),
-  recovery (`--rollback`) and the key commands.
+  attestation, then the copy into root's own directory, the checksum
+  check of that copy, its rename and the run (7.1a's trust check), from
+  the download directory, with exactly
+  `sudo install -m 0600 -o root -g root /dev/stdin /root/parishkit-sync-install-X.Y.Z.pyz.new < parishkit-sync-install-X.Y.Z.pyz && awk 'NF == 2 && ($2 == "parishkit-sync-install-X.Y.Z.pyz" || $2 == "*parishkit-sync-install-X.Y.Z.pyz") {print $1 " *parishkit-sync-install-X.Y.Z.pyz.new"}' SHA256SUMS | sudo sh -c 'cd /root && sha256sum -c --strict' && sudo mv -f /root/parishkit-sync-install-X.Y.Z.pyz.new /root/parishkit-sync-install-X.Y.Z.pyz && sudo python3 -IS /root/parishkit-sync-install-X.Y.Z.pyz`
+  (`installer.checked_run` for the release's file name, which a test
+  holds this text to: the administrator's shell opens the download, the
+  copy is root's 0600, the check is of that copy alone, so a stale
+  `SHA256SUMS` fails, and it comes before the rename, so a copy that
+  fails is never at the release's name), what the installer changes,
+  running it again, backup (the data volume, every key in escrow and
+  `state.json`), recovery (`--rollback`) and the key commands. Its
+  rehearsal: a human runs that full command line once, as written, with
+  real `sudo`, on Ubuntu 24.04 (8.2 records the same run), and the
+  guide says what to do when the check fails (`sudo rm -f` the fresh
+  copy, as the refusal says).
 
-That is twenty pull requests after the design: 5.1a to 5.1c, 5.2 to
-5.6, 6.1 and 6.2, 7.1 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
+That is twenty-two pull requests after the design: 5.1a to 5.1c, 5.2 to
+5.6, 6.1 and 6.2, 7.1a to 7.1c, 7.2 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
 
 ### Follow-ups this plan changes
 

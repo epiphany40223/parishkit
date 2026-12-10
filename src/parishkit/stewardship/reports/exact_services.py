@@ -1,15 +1,18 @@
-"""Requester services for queued, immutable current-input participation exports."""
+"""Retained latest-data participation exports: status, Cancel and Retry.
 
-from uuid import UUID, uuid4
+Nothing requests a new one: the Response dashboard stopped offering it
+(#1537) and #2780 retired ``export exact create``, its last way in. A
+request an installation already holds keeps its status page, whose Cancel
+and Retry come here.
+"""
+
+from uuid import uuid4
 
 from django.db import transaction
 
-from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.schemas import Action, Outcome
 from parishkit.stewardship.campaigns.work_locks import work_transaction
-from parishkit.stewardship.jobs.storage import TaskRetryConflict, enqueue, retry_failed
-from parishkit.stewardship.schema_primitives import timezone_names
-from parishkit.stewardship.source.pins import pin_snapshot
+from parishkit.stewardship.jobs.storage import TaskRetryConflict, retry_failed
 
 from .exact_models import (
     ExactExportCancellation,
@@ -18,7 +21,6 @@ from .exact_models import (
 )
 from .export_services import (
     ExportExpired,
-    ExportRequestBound,
     admit_campaign,
     audit,
     authorize,
@@ -29,98 +31,8 @@ from .export_services import (
     retry_export,
     task_ended,
 )
-from .facts import FactUnavailable
-from .models import POPULATION_SCOPES
-from .selection import current_inputs
 
 TASK_TYPE = "report_exact_export"
-
-
-def create_exact_export(
-    store,
-    user_id,
-    *,
-    campaign_id,
-    population_scope,
-    format,
-    browser_timezone,
-    request_key,
-):
-    """Freeze once and protect current-scope source rows before queuing work.
-
-    Replay compares user intent before recapturing inputs. An honest retry after
-    a source promotion or midnight therefore returns the original request.
-    """
-    if any(
-        not isinstance(value, UUID) for value in (user_id, campaign_id, request_key)
-    ):
-        raise ValueError("Export identities must be canonical UUIDs.")
-    if type(population_scope) is not str or population_scope not in POPULATION_SCOPES:
-        raise ValueError("Unknown report population scope.")
-    if type(format) is not str or format not in {"csv", "png", "pdf", "xlsx"}:
-        raise ValueError("Unsupported participation export format.")
-    if type(browser_timezone) is not str or browser_timezone not in timezone_names():
-        raise ValueError("Export timezone must be an IANA name.")
-
-    def admit(*args):
-        """Recheck coherent requester policy and lifecycle at allocation effects."""
-        authorize(store, user_id)
-        admit_campaign(campaign_id, mutating=True)
-        return True
-
-    with work_transaction():
-        admit()
-        previous = ExactExportRequest.objects.filter(
-            requester_id=user_id, request_key=request_key
-        ).first()
-        if previous is not None:
-            if (
-                previous.campaign_id,
-                previous.population_scope,
-                previous.format,
-                previous.browser_timezone,
-            ) != (campaign_id, population_scope, format, browser_timezone):
-                raise ExportRequestBound("Export request identity is already bound.")
-            return previous
-        inputs, _ = current_inputs(campaign_id, population_scope)
-        if inputs is None:
-            raise FactUnavailable("Campaign report inputs are unavailable.")
-        identifier, correlation_id = uuid4(), uuid4()
-        task = enqueue(
-            task_type=TASK_TYPE,
-            domain_request_id=identifier,
-            actor_id=user_id,
-            correlation_id=correlation_id,
-            idempotency_key=identifier,
-            admit=admit,
-        )
-        request = ExactExportRequest.objects.create(
-            id=identifier,
-            campaign_id=campaign_id,
-            requester_id=user_id,
-            request_key=request_key,
-            task_id=task.run_id,
-            configuration_id=SystemConfiguration.objects.get().active_configuration_id,
-            population_scope=population_scope,
-            source_id=inputs.source_id,
-            submission_watermark=inputs.submission_watermark,
-            review_watermark=inputs.review_watermark,
-            timezone_configuration_id=inputs.timezone_configuration_id,
-            through_date=inputs.through_date,
-            format=format,
-            browser_timezone=browser_timezone,
-            actor_id=user_id,
-            correlation_id=correlation_id,
-        )
-        if population_scope == "current":
-            pin_snapshot(
-                inputs.source_id,
-                parent_kind="report",
-                parent_id=request.pk,
-                admit=admit,
-            )
-        audit(Action.EXPORT_REQUESTED, request, user_id, outcome=Outcome.STARTED)
-        return request
 
 
 def cancel_exact_export(store, user_id, request_id):

@@ -1,4 +1,4 @@
-{% extends 'stewardship/admin-base.html' %}{% load static i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load static i18n stewardship %}
 {% comment %}
   One page of a review wizard run (#2123; review pipeline spec, "Wizard
   pages"), from review_wizard_views.page: the header, whose heading names
@@ -21,16 +21,24 @@
   more) is not named at all: the heading and the section say only that.
   A run that is finished, or replaced by a newer start (``closed``), says
   so, with a link to the start page.
+
+  A converted page (#2756): the base's page header draws the heading and
+  the second line (heading_attrs and data_line_attrs give them their hooks
+  and fixed heights, stewardship-review.css). The Help control joins the
+  slot with its topic (H4 of #2420); data-help-topic and
+  data-help-section name it, review-one-at-a-time and pages. Until then the page has no help of
+  its own, as before.
 {% endcomment %}
 {% block title %}{% if closed %}{% translate "Review one at a time" %}{% else %}{% blocktranslate trimmed with stream=stream.label progress=progress %}Review one at a time: {{ stream }}, {{ progress }}{% endblocktranslate %}{% endif %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stepper-v1.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-review.css' %}">{% endblock %}
+{% block heading_attrs %}{% if not closed %} class="review-wizard-heading" data-review-heading{% endif %}{% endblock %}
+{% block heading %}{% if closed %}{% translate "Review one at a time" %}{% else %}{% with h=heading %}{% if not listed %}{% translate "No longer listed" %}{% elif h.member %}{% translate "Member:" %} {% if member_url %}<a href="{{ member_url }}">{{ h.member.name }}</a>{% else %}{{ h.member.name }}{% endif %}{% if h.member.duid %} ({% blocktranslate with member_duid=h.member.duid %}DUID {{ member_duid }}{% endblocktranslate %}){% endif %}{% if h.member.new %} <span class="status-badge">{% translate "New Member" %}</span>{% endif %}{% else %}{% include "stewardship/components/review-wizard-family.html" %}{% endif %}{% endwith %}{% endif %}{% endblock %}
+{# The second line is always drawn (empty on a Family page), so the top row sits at the same spot on every page. #}{% block data_line_attrs %}{% if not closed %} data-review-family{% endif %}{% endblock %}
+{% block data_line %}{% if not closed and listed and heading.member %}{% with h=heading %}{% include "stewardship/components/review-wizard-family.html" %}{% endwith %}{% endif %}{% endblock %}
 {% block content %}{% if closed %}
-<h1>{% translate "Review one at a time" %}</h1>
 <p data-review-closed>{% translate "This review is no longer open." %} <a href="{{ start_url }}">{% translate "Start a review" %}</a></p>
-{% else %}<div class="review-wizard-page" data-review-page data-review-stream="{{ stream.key }}">
+{% else %}<div class="review-wizard-page" data-review-page data-review-stream="{{ stream.key }}" data-help-topic="review-one-at-a-time" data-help-section="pages">
 <div class="review-wizard-body">
-{% with h=heading %}<h1 class="review-wizard-heading" data-review-heading>{% if not listed %}{% translate "No longer listed" %}{% elif h.member %}{% translate "Member:" %} {% if member_url %}<a href="{{ member_url }}">{{ h.member.name }}</a>{% else %}{{ h.member.name }}{% endif %}{% if h.member.duid %} ({% blocktranslate with member_duid=h.member.duid %}DUID {{ member_duid }}{% endblocktranslate %}){% endif %}{% if h.member.new %} <span class="status-badge">{% translate "New Member" %}</span>{% endif %}{% else %}{% include "stewardship/components/review-wizard-family.html" %}{% endif %}</h1>
-{# The second line is always drawn (empty on a Family page), so the top row sits at the same spot on every page. #}<p class="review-wizard-of" data-review-family>{% if listed and h.member %}{% include "stewardship/components/review-wizard-family.html" %}{% endif %}</p>{% endwith %}
 {% include "stewardship/components/review-wizard-nav.html" with where="top" focus_previous=focus.previous_top focus_next=focus.next_top %}
 <div id="review-section" class="review-wizard-section" data-in-place-region data-refresh-url="{{ here_url }}" data-review-section>{% include "stewardship/components/review-wizard-section.html" %}</div>
 </div>

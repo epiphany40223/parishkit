@@ -33,15 +33,15 @@ views act on them:
   schedules in one configuration change. Edit's own Delete (#1656) posts
   the same route with ``action=preview`` instead and is answered with the
   review dialog's fragment (``_delete_review``): this schedule alone, or for
-  a series' reminder the whole series (the command line's series delete),
-  confirmed on Dates and mail schedules like every review.
+  a series' reminder the whole series, confirmed on Dates and mail
+  schedules like every review.
 - **Add these schedules and continue**, inside the campaign wizard on a
   campaign with no schedule saved (#1404 PR 6), adds the suggested starting
   schedules (``schedule_suggestions``) in one change, saved directly
   (``schedule_suggested``).
 
-Neither path has validation of its own. Each turns its request into the
-change document the schedule commands take (``admin_changes.form_data``),
+Neither path has validation of its own. Each turns its request into a
+schedule change document (``admin_changes.form_data``),
 binds it to the date-change review's own forms and runs the same
 ``schedule_changes.build_preview``: the formset's field and collection rules,
 the whole-configuration candidate, the blocking-work count and the signed
@@ -880,11 +880,11 @@ def review(
     (#469). ``key`` signs the review with a direct save's request key
     (#1404 PR 4b, ``admin_editing.direct_key``). ``zone`` is
     the browser's posted zone, which the review's send times are shown in
-    (#1129); the command line passes none. ``added_reports`` are report
+    (#1129). ``added_reports`` are report
     email rows added in the same change (``build_preview``'s, #2038).
     """
-    # The schedule commands' own binding, so the page and the command line
-    # cannot read the same change differently.
+    # The binding Dates and mail schedules' review and Send to the rest
+    # share, so no two of them read the same change differently.
     from parishkit.stewardship.admin_changes import form_data
 
     values = campaign.active_configuration.values

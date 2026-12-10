@@ -215,6 +215,34 @@ def test_a_post_redirected_to_sign_in_is_an_unknown_outcome(monkeypatch, admits)
     assert [method for method, _ in sent] == ["post"]
 
 
+def test_an_unknown_campaign_a_view_leaves_uncaught_is_not_available(monkeypatch):
+    """``admin_changes.NotAvailable`` (an unknown campaign, which Send to the
+    rest's review can raise) reaches the adapter because the dispatcher
+    re-raises what a view leaves uncaught; even from a POST it is
+    ``not_available`` (exit 1), not ``outcome_unknown``."""
+    from parishkit.automation import errors
+    from parishkit.automation.dispatch import Dispatcher
+    from parishkit.stewardship.admin_changes import NotAvailable
+
+    adapter, _, _ = landing_adapter(monkeypatch, admits=True)
+    dispatcher = object.__new__(Dispatcher)
+    dispatcher.namespace, dispatcher.host = "admin", "campaign.example.org"
+    dispatcher.build = lambda method, path, **options: (method, path)
+
+    def send(request):
+        """The view's uncaught refusal, as ``Dispatcher.send`` re-raises it."""
+        raise NotAvailable("No such campaign.")
+
+    dispatcher.send = send
+    for method, sent in (("get", False), ("post", True)):
+        with pytest.raises(NotAvailable) as missing:
+            dispatcher.dispatch(
+                method, "delivery_control", data={"action": "rest_preview"}
+            )
+        assert adapter.classify(missing.value, sent=sent) == "not_available"
+    assert adapter.exit_of("not_available") == errors.REFUSED
+
+
 def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
     """``notice-error`` and ``notice-info`` give the levels, a plain
     ``notice`` is a warning (the portal's default kind), and the summary
@@ -254,6 +282,34 @@ def test_notice_levels_and_the_error_summary_come_from_the_shared_components():
     errors = {field["name"]: field.get("errors") for field in form["fields"]}
     assert errors["reason"] == ["Enter a reason."]
     assert not errors["note"]
+
+
+def test_the_family_notices_give_their_levels():
+    """The shell's page-wide notices (#2663) and converted pages draw the
+    family's notices, whose level classes are ``notice-danger``,
+    ``notice-warning``, ``notice-info`` and ``notice-success``; their title,
+    body and action parts are not notices of their own."""
+    from parishkit.automation.extract import extract
+
+    html = """<main>
+<aside class="notice notice-danger page-notice"><div class="notice-body">
+<p class="notice-title">Debug logging is on in Production</p></div></aside>
+<aside class="notice notice-warning notice-slim page-notice">
+<div class="notice-body"><p class="notice-title">Testing mode</p></div>
+<a class="notice-action" href="/admin/">Open</a></aside>
+<p class="notice notice-info">Updating.</p>
+<p class="notice notice-success">Saved.</p></main>"""
+    document = extract(
+        html,
+        markup=admin_automation.MARKUP,
+        resolve_link=lambda href: {"page": "index", "args": {}, "query": {}},
+    )
+    assert [notice["level"] for notice in document["notices"]] == [
+        "error",
+        "warning",
+        "info",
+        "success",
+    ]
 
 
 def test_a_route_that_reveals_a_secret_is_always_excluded(monkeypatch):
@@ -505,3 +561,145 @@ def test_report_emails_row_actions_are_submitters_of_their_forms():
     assert held["reason"] == listing.IN_PROGRESS_REASON
     # Two forms of one id would make a form ambiguous (AUTO-R-008).
     assert len(found) == len(document["forms"])
+
+
+# ------------------------------------------------- failure and refusal logs
+
+
+def test_a_generic_entry_records_the_verb_and_a_registered_page():
+    """#2892: the verb is ``command`` and the page its own ``page``; a name
+    that is not a registered Admin page is left out, never recorded."""
+    spec = admin_automation.StewardshipAdapter._spec("post", "delivery_control")
+    assert (spec.name, spec.page) == ("post", "delivery_control")
+    for page in ("no_such_page", "Delivery_Control", "jane@example.org", None):
+        spec = admin_automation.StewardshipAdapter._spec("get", page)
+        assert (spec.name, spec.page) == ("get", None)
+
+
+def test_a_generic_entry_never_raises_for_its_page(monkeypatch):
+    """A registry that cannot load leaves the page out; the failure's own
+    outcome stays the contract."""
+
+    def unavailable():
+        """The URL configuration fails to load."""
+        raise RuntimeError("no registry")
+
+    monkeypatch.setattr("parishkit.stewardship.audit.schemas.admin_pages", unavailable)
+    spec = admin_automation.StewardshipAdapter._spec("get", "delivery_control")
+    assert (spec.name, spec.page) == ("get", None)
+
+
+def test_a_generic_failure_context_passes_the_python_allow_list():
+    """The failure entry's context: closed values, the page on its own key."""
+    for verb in ("get", "post"):
+        spec = admin_automation.StewardshipAdapter._spec(verb, "delivery_control")
+        context = admin_cli.failure_context(
+            spec, RuntimeError("jane@example.org"), changed=False, committed=False
+        )
+        assert context == {
+            "failure": "admin_command",
+            "failure_kind": "unexpected_failure",
+            "command": verb,
+            "page": "delivery_control",
+        }
+    # Without a known page the verb alone is recorded.
+    spec = admin_automation.StewardshipAdapter._spec("post", None)
+    assert admin_cli.failure_context(
+        spec, RuntimeError(), changed=True, committed=False
+    ) == {
+        "failure": "admin_command_outcome_unknown",
+        "failure_kind": "unexpected_failure",
+        "command": "post",
+    }
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        # The old combined value, which the word shape refuses.
+        {"command": "post delivery_control"},
+        # A page only with a generic verb, and only a registered one.
+        {"command": "whoami", "page": "delivery_control"},
+        {"page": "delivery_control"},
+        {"command": "post", "page": "no_such_page"},
+        {"command": "post", "page": 2},
+        {"command": ["post"], "page": "delivery_control"},
+        {"command": "export"},
+    ],
+)
+def test_the_failure_schema_refuses_other_commands_and_pages(values):
+    """``sanitize`` admits only a catalog command or a generic verb, and a
+    page only with the verb (#2892)."""
+    from parishkit.stewardship.audit.schemas import ContextKind, sanitize
+
+    with pytest.raises(ValueError):
+        sanitize(ContextKind.FAILURE, {"failure": "admin_command", **values})
+
+
+def test_an_actions_page_is_still_a_page_number():
+    """``page`` in an action's context keeps its integer meaning."""
+    from parishkit.stewardship.audit.schemas import ContextKind, sanitize
+
+    assert sanitize(ContextKind.ACTION, {"page": 2}) == {"page": 2}
+    with pytest.raises(ValueError):
+        sanitize(ContextKind.ACTION, {"page": "delivery_control"})
+
+
+def test_the_registered_pages_are_the_admin_route_names():
+    """Every admin route's URL name, in the shape SQL checks."""
+    from parishkit.automation.cli import VERBS
+    from parishkit.stewardship.audit.refusal_context import GENERIC_VERBS, PAGE
+    from parishkit.stewardship.audit.schemas import admin_pages
+
+    pages = admin_pages()
+    assert {"index", "delivery_control", "mail_queue"} <= pages
+    assert all(PAGE.fullmatch(name) for name in pages)
+    assert pages == {pattern.name for pattern in urls.admin_patterns if pattern.name}
+    assert set(VERBS) == GENERIC_VERBS and admin_cli.GENERIC_VERBS is GENERIC_VERBS
+
+
+def test_a_refused_generic_command_records_its_verb_and_page(monkeypatch):
+    """The shared code's "verb page" text becomes the verb and the page; the
+    refusal context keeps both (#2892)."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from parishkit.automation.adapter import Invocation
+
+    recorded = []
+    monkeypatch.setattr(
+        admin_cli,
+        "record_command_refusal",
+        lambda spec, error, context, **options: recorded.append(spec),
+    )
+    # The session's Administrator, as an admitted caller names it.
+    caller = SimpleNamespace(principal=SimpleNamespace(identity=uuid4()))
+    invocation = Invocation(
+        correlation_id="0" * 32,
+        session=None,
+        read_only=True,
+        state={"caller": caller},
+    )
+    adapter = admin_automation.StewardshipAdapter()
+    for command in ("post delivery_control", "get no_such_page", "post"):
+        adapter.refused(invocation, AccessDenied(), "denied", command)
+    assert [(spec.name, spec.page) for spec in recorded] == [
+        ("post", "delivery_control"),
+        ("get", None),
+        ("post", None),
+    ]
+    record = admin_cli.refusal_record(
+        recorded[0], AccessDenied(), "denied", actor_id=uuid4(), admitted=False
+    )
+    assert record.context() == {
+        "command": "post",
+        "page": "delivery_control",
+        "reason": "denied",
+        "codes": ["denied"],
+    }
+    usage = admin_cli.refusal_record(recorded[0], None, "usage")
+    assert usage.context() == {
+        "command": "post",
+        "page": "delivery_control",
+        "reason": "usage",
+    }

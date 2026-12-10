@@ -209,7 +209,7 @@ and their OS packages. Before #2053, every job ran `playwright install
   Playwright's GitHub Actions guidance says.
 - `python -m playwright install <engines>` stays, without `--with-deps`. It
   downloads nothing while the image's browsers match the `playwright` pin in
-  `requirements/stewardship-browser.txt`. `test_browser_ci.py` requires the
+  `requirements/browser.txt`. `test_browser_ci.py` requires the
   image tag to match that pin, and the workflow and
   `tools/stewardship-preflight.py` to name the same digest. To upgrade
   Playwright, change all three together.

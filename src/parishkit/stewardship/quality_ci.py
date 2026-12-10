@@ -25,6 +25,8 @@ from pathlib import Path
 from coverage import Coverage, CoverageData
 from coverage.exceptions import CoverageException
 
+from parishkit.child_start import start_child
+
 from . import quality_process
 from . import quality_template as template
 from .arguments import StewardshipArgumentParser
@@ -166,10 +168,16 @@ def collection(root, target, *options, timeout):
 
     ``options`` are extra pytest options, such as ``--require-no-skips``.
     The IDs come back sorted, and a duplicate or empty collection fails.
+    So does one that left out a ``container_only`` file under ``target``
+    which the manifest names (``missing_container_only``).
     """
     started = time.monotonic()
     try:
-        result = subprocess.run(
+        # quality_process.run, not subprocess.run, whose timeout KILLs the
+        # pytest process alone: the collector gets a session of its own, and
+        # past its limit its group gets TERM, a grace, then KILL (PS-R-004,
+        # PS-R-013, #2671).
+        result = quality_process.run(
             [
                 sys.executable,
                 "-m",
@@ -185,12 +193,12 @@ def collection(root, target, *options, timeout):
             env=environment(),
             capture_output=True,
             text=True,
-            check=False,
             timeout=timeout,
         )
     except subprocess.TimeoutExpired as error:
         # Say what was stopped, its limit and how long it ran, with the end
-        # of whatever it printed (subprocess.run has already killed it).
+        # of whatever it printed (quality_process.run has already stopped
+        # its group).
         output = "".join(
             text.decode("utf-8", "replace") if isinstance(text, bytes) else text
             for text in (error.stdout, error.stderr)
@@ -225,7 +233,45 @@ def collection(root, target, *options, timeout):
     ):
         raise ValueError("Invalid test collection")
     partition(nodes, 1, 1)
+    if missing := missing_container_only(result.stdout, target, nodes):
+        raise ValueError(
+            "The collection left out container_only test files, or held "
+            "none of their tests: "
+            + ", ".join(missing)
+            + " (lost PARISHKIT_CONTAINER_TESTS=1 on Linux, or a module-level "
+            "skip such as importorskip)"
+        )
     return sorted(nodes)
+
+
+def missing_container_only(output, target, nodes):
+    """The listed ``container_only`` files under ``target`` that a
+    collection's ``nodes`` hold no test of (PS-R-018, #2890).
+
+    tests/conftest.py's ``--collection-manifest`` prints the listed files
+    of the run's product as one ``PARISHKIT_CONTAINER_ONLY_FILES=`` line.
+    Outside a test container its gate leaves those files out before import,
+    so a CI collection that lost the gate's variable would silently hold
+    none of them; a missing or malformed line fails too. (A rootdir that
+    does not hold the listed files makes the collector itself fail, rather
+    than print an empty list.)
+    """
+    prefix = "PARISHKIT_CONTAINER_ONLY_FILES="
+    lines = [
+        line[len(prefix) :] for line in output.splitlines() if line.startswith(prefix)
+    ]
+    if len(lines) != 1:
+        raise ValueError("Missing unique container_only file list")
+    files = json.loads(lines[0])
+    if not isinstance(files, list) or any(not isinstance(f, str) for f in files):
+        raise ValueError("Invalid container_only file list")
+    held = {node.split("::", 1)[0] for node in nodes}
+    return [
+        name
+        for name in files
+        if (name == target or name.startswith(target.rstrip("/") + "/"))
+        and name not in held
+    ]
 
 
 def database_collection(root):
@@ -398,7 +444,8 @@ def run_child(
     started = time.monotonic()
     if prefix is not None:
         options |= {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
-    process = subprocess.Popen(arguments, start_new_session=True, **options)
+    # start_child: default signal state and an empty mask (PS-R-003).
+    process = start_child(arguments, start_new_session=True, **options)
     if on_start is not None:
         on_start(process)
     thread = None
@@ -1166,7 +1213,7 @@ def run_job(
             env = environment()
             env.update(slot_ports(slot))
             env[template.READY_ENV] = str(ready)
-            process = subprocess.Popen(
+            process = start_child(
                 [
                     sys.executable,
                     "-m",

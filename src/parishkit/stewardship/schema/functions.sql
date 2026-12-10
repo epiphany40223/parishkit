@@ -5809,16 +5809,17 @@ BEGIN
             'occurrence_id','task_id']
         -- What failed and what happens next (#633): a closed word for what
         -- failed, the exception's category, the task, message and attempt,
-        -- a closed provider reason or HTTP status, and whether it retries.
+        -- a closed provider reason or HTTP status, and whether it retries;
+        -- a pk-admin command, and a generic verb's page (#2892).
         WHEN 'failure' THEN ARRAY['failure','failure_kind','task_id','task_type','message_id','version',
-            'attempt','attempt_limit','retry_seconds','status','reason','count','outcome','command']
+            'attempt','attempt_limit','retry_seconds','status','reason','count','outcome','command','page']
         -- An operational incident that ended (#633): the incident, its kind,
         -- the entry that opened it, how long it lasted and how often it was seen.
         WHEN 'recovery' THEN ARRAY['incident_id','incident_kind','log_id','elapsed_seconds','count']
         -- A refused Admin input (#1403): its page or command, server-owned
         -- form and field names, error codes and the reason, never what was
         -- submitted (audit.refusal_context).
-        WHEN 'refusal' THEN ARRAY['route','command','method','status','form','fields','codes',
+        WHEN 'refusal' THEN ARRAY['route','command','page','method','status','form','fields','codes',
             'reason','exception_class','expected','actual','unexpected_count','mode','capped']
         ELSE NULL END;
     IF allowed IS NULL OR jsonb_typeof(payload) IS DISTINCT FROM 'object' THEN RETURN false; END IF;
@@ -5830,6 +5831,12 @@ BEGIN
         OR (payload OPERATOR(pg_catalog.?) 'route')=(payload OPERATOR(pg_catalog.?) 'command')
         OR (payload OPERATOR(pg_catalog.?) 'exception_class' AND payload->>'reason' IS DISTINCT FROM 'unclassified')
         OR (payload OPERATOR(pg_catalog.?) 'unexpected_count' AND payload->>'reason' IS DISTINCT FROM 'unexpected_fields')) THEN
+        RETURN false;
+    END IF;
+    -- A page (#2892) belongs only to a generic verb's command, never to
+    -- a route's refusal or a catalog command's entry.
+    IF schema_name IN ('failure','refusal') AND payload OPERATOR(pg_catalog.?) 'page'
+       AND coalesce(payload->>'command','') NOT IN ('pages','get','post','help') THEN
         RETURN false;
     END IF;
     FOR key,value IN SELECT * FROM jsonb_each(payload) LOOP
@@ -5845,6 +5852,10 @@ BEGIN
             ELSIF key='command' THEN
                 IF jsonb_typeof(value)<>'string' OR length(text_value)>64
                    OR text_value!~'^[a-z][a-z-]*( [a-z][a-z-]*){0,3}$' THEN RETURN false; END IF;
+            -- A generic verb's page (#2892): an Admin URL name such as
+            -- delivery_control (Python holds the registered names).
+            ELSIF key='page' THEN
+                IF jsonb_typeof(value)<>'string' OR text_value!~'^[a-z][a-z0-9_]{0,63}$' THEN RETURN false; END IF;
             ELSIF key IN ('fields','codes') THEN
                 IF jsonb_typeof(value)<>'array' OR jsonb_array_length(value) NOT BETWEEN 1 AND 10 THEN RETURN false; END IF;
                 FOR item IN SELECT * FROM jsonb_array_elements(value) LOOP
@@ -5885,6 +5896,10 @@ BEGIN
         ELSIF key='command' THEN
             IF jsonb_typeof(value)<>'string' OR length(text_value)>64
                OR text_value!~'^[a-z][a-z-]*( [a-z][a-z-]*){0,3}$' THEN RETURN false; END IF;
+        -- A generic verb's page (#2892), as in a refusal; an action's
+        -- page is a page number, the integer branch below.
+        ELSIF key='page' AND schema_name='failure' THEN
+            IF jsonb_typeof(value)<>'string' OR text_value!~'^[a-z][a-z0-9_]{0,63}$' THEN RETURN false; END IF;
         -- A failure's category and an incident's kind: identifier words whose
         -- closed sets Python owns (observability.FailureKind, IncidentKind).
         ELSIF key IN ('failure_kind','incident_kind') THEN
@@ -5923,7 +5938,7 @@ BEGIN
                 'drive_retry_budget','drive_request','drive_probe_wait',
                 'statement_timeout','lock_timeout','transaction_timeout','mail_helper','source_helper','provider_check',
                 'renewal_drain','control_lock','web_drain','web_heartbeat','configuration_activation','web_probe','source_load_budget',
-                'archive_check','digest_chart','origin_check') THEN RETURN false; END IF;
+                'archive_check','digest_chart','origin_check','backup_dump') THEN RETURN false; END IF;
         ELSIF key='helper' THEN
             IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('readiness_delivery_worker','readiness_notification_worker',
                 'family_delivery_worker','digest_delivery_worker','weekly_delivery_worker','operational_mail_worker',

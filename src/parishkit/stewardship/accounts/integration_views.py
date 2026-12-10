@@ -391,8 +391,7 @@ def _backup_context(request, configuration):
 def backup_state(configuration, actor_id):
     """The backup page's off-site copy status and ``actor_id``'s latest check.
 
-    Request-free, so ``pk-admin integration show backup`` and ``integration
-    status backup`` read what the page and its status line show.
+    Request-free: what the page and its status line show.
     """
     from django.db import transaction
 
@@ -488,8 +487,7 @@ def _test_access(request, configuration, actor):
 def queue_probe(configuration, actor, entered):
     """Queue an access check of the ``entered`` (or saved) Drive folder link.
 
-    Request-free, so ``pk-admin integration backup-probe`` queues exactly
-    what the page's Test access does. The check runs as the Google Workspace
+    The page's Test access, request-free. The check runs as the Google Workspace
     delegated mailbox user, which is the identity the backup copies use, so
     it proves exactly what they need; the Workspace installer answers it.
     Returns the queued ``BackupDriveProbe`` row.

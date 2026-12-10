@@ -1,40 +1,90 @@
-{% extends 'stewardship/base.html' %}{% load static i18n %}
-{% comment %}
-  The base of every Admin page, including the sign-in and setup pages: the
-  Admin portal requires JavaScript (#565; admin-portal spec, "JavaScript
-  requirement"). The page renders with a js-required class on the root html
-  element, and the shared stylesheet then hides everything except the panel
-  below. admin-gate-v1.js removes the class. It loads in the head without
-  defer, so it runs before the body is parsed and a browser with JavaScript
-  never shows the panel. Without JavaScript, or if the script fails to load,
-  only the panel shows, and no link, button or form control can be reached.
-  The panel also carries the hidden attribute, so if the stylesheet fails to
-  load, a browser with JavaScript still shows the page without the panel.
-  The panel has no heading element: it stays in the DOM (hidden) on every
-  page, and a second h1 would confuse headings navigation and tests.
-  A CSS rule rather than a noscript element covers that failed-load case too.
-  The content security policy still allows no inline script or style. Family
-  pages extend base.html and are not gated.
-  The admin-document class stays: it lets ui-v1.css give Admin pages, and
-  only them, the dark colour scheme (#1264; ui-conventions "Colour scheme").
-  admin-gate-v1.js also sets data-theme on the root html element, before the
-  body is parsed, to the Appearance choice or the operating system's scheme.
-  The Appearance switch closes the header (admin-appearance.html), on
-  sign-in and setup too, which have no sidebar menu.
-{% endcomment %}
-{% block document_class %} class="admin-document js-required"{% endblock %}
-{% block header_end %}{% include 'stewardship/admin-appearance.html' %}{% endblock %}
-{% block gate_script %}<script src="{% static 'stewardship/admin-gate-v1.js' %}"></script>{% endblock %}
-{% comment %}
-  The tips of the Admin menu's unavailable entries and of unavailable in-page
-  controls (admin-portal spec, "Stable menu shape"). It is kept out of
-  ui-v1.js, which every page loads, and is deferred like it. The menu's
-  remembered group and scroll state loads earlier, from admin-navigation.html.
-  find-family-v1.js runs the header's Find a Family box (#561), deferred too.
-{% endcomment %}
-{% block admin_script %}<script src="{% static 'stewardship/admin-menu-v1.js' %}" defer></script>
-<script src="{% static 'stewardship/find-family-v1.js' %}" defer></script>{% endblock %}
-{% block gate_panel %}<div class="js-required-panel" hidden><section class="panel flow">
+{% load static i18n %}{% comment %}
+  The base of every classic Admin page, including the sign-in and setup
+  pages: the family's shared shell round a classic body (#2662, step A1 of
+  #2420; stewardship/ui spec, "Which pages this governs"). The shell is the
+  one admin-page.html draws for a converted page (admin-shell.html, the
+  shared parishkit/shell.css and shell.js), with the same page-wide notices
+  at the page column's top (admin-notices.html, #2663); the page's own
+  content, from the breadcrumbs to the step actions, stands in the
+  classic-body block below them and keeps its classic look.
+
+  Stylesheets: classic-bridge.css comes first and imports, in cascade
+  layers, the family layer, the shell and Stewardship's sheets; ui-v1.css
+  and a page's own classic sheets follow unlayered, so inside .classic-body
+  every classic rule still wins. The bridge keeps ui-v1.css off the shell's
+  own markup and gives the classic tokens the family's values.
+
+  The Admin portal requires JavaScript (#565; admin-portal spec,
+  "JavaScript requirement"). The page renders with a js-required class on
+  the root html element, and ui-v1.css then hides everything except the
+  panel below. admin-gate-v1.js removes the class. It loads in the head
+  without defer, so it runs before the body is parsed and a browser with
+  JavaScript never shows the panel. Without JavaScript, or if the script
+  fails to load, only the panel shows, and no link, button or form control
+  can be reached. The panel also carries the hidden attribute, so if the
+  stylesheet fails to load, a browser with JavaScript still shows the page
+  without the panel. The panel has no heading element: it stays in the DOM
+  (hidden) on every page, and a second h1 would confuse headings navigation
+  and tests. The content security policy still allows no inline script or
+  style.
+
+  The admin-document class lets the bridge and ui-v1.css give Admin pages,
+  and only them, the dark colour scheme (#1264). admin-gate-v1.js also sets
+  data-theme on the root html element, before the body is parsed, to the
+  Appearance choice (the radios at the sidebar's foot) or the operating
+  system's scheme. A page with no one signed in (sign-in) has the bare
+  shell: no sidebar and no Appearance, though a saved choice still applies.
+
+  The skip link keeps the classic one's tabindex="0", so Safari's default
+  Tab, which skips links, still reaches it first.
+
+  admin-menu-v1.js shows the tips of unavailable in-page controls,
+  find-family-v1.js runs the sidebar's Find a Family box (#561) and shell.js
+  the drawer below 60rem; all three are deferred like ui-v1.js.
+
+  Blocks: title, head and content.
+{% endcomment %}<!doctype html>
+<html lang="en" class="admin-document js-required">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% translate "Stewardship campaign" %}{% endblock %}</title>
+  <script src="{% static 'stewardship/admin-gate-v1.js' %}"></script>
+  <link rel="stylesheet" href="{% static 'stewardship/classic-bridge.css' %}">
+  <link rel="stylesheet" href="{% static 'stewardship/ui-v1.css' %}">
+  <script src="{% static 'stewardship/date-format-v1.js' %}" defer></script>
+  <script src="{% static 'stewardship/ui-v1.js' %}" defer></script>
+  <script src="{% static 'stewardship/admin-menu-v1.js' %}" defer></script>
+  <script src="{% static 'stewardship/find-family-v1.js' %}" defer></script>
+  <script src="{% static 'parishkit/shell.js' %}" defer></script>
+  {% if parish_branding.favicon %}<link rel="icon" type="image/png" href="{{ parish_branding.favicon }}">{% endif %}
+  {% if admin_chrome.campaign_wizard %}<link rel="stylesheet" href="{% static 'stewardship/stepper-v1.css' %}">{% endif %}
+  {% block head %}{% endblock %}
+</head>
+<body{% if admin_chrome %} class="admin-body"{% endif %} data-date-format="{{ date_format|default:'us_long' }}">
+  <div class="js-required-panel classic-body" hidden><section class="panel flow">
     <p><strong>{% translate "The Admin portal needs JavaScript." %}</strong></p>
     <p>{% translate "Turn it on in your browser settings, then reload this page." %}</p>
-  </section></div>{% endblock %}
+  </section></div>
+  {% if local_environment %}<div class="local-environment classic-body" role="note" aria-label="{% translate 'Local environment' %}"><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</div>{% endif %}
+  <a class="pk-skip-link" href="#main" data-skip-link tabindex="0">{% translate "Skip to content" %}</a>
+  <div class="shell{% if not admin_chrome %} shell-bare{% endif %}" data-shell>
+    {% if admin_chrome %}{% include 'stewardship/admin-shell.html' %}{% endif %}
+    <main class="main" id="main" tabindex="-1">
+      <div class="page">
+        {% if admin_chrome %}{% include 'stewardship/admin-notices.html' %}{% endif %}
+        <div class="classic-body">
+          {% if admin_chrome %}{% include 'stewardship/admin-breadcrumbs.html' %}{% include 'stewardship/campaign-stepper.html' %}{% include 'stewardship/admin-flow-steps.html' %}{% include 'stewardship/admin-session.html' %}{% endif %}
+          {% include 'stewardship/components/errors.html' %}
+          {% block content %}{% endblock %}
+          {% if admin_chrome %}{% include 'stewardship/campaign-step-actions.html' %}{% endif %}
+        </div>
+        <div class="page-foot">{% include 'stewardship/site-footer.html' %}</div>
+      </div>
+    </main>
+  </div>
+  {% comment %}Sign out's setup dialog stands outside the shell, which makes
+  the page inert while the drawer is open, as the dialog's Sign out can be
+  in the drawer.{% endcomment %}{% if admin_chrome.setup_attempt %}<div class="classic-body">{% include 'stewardship/setup-signout-dialog.html' %}</div>{% endif %}
+</body>
+</html>

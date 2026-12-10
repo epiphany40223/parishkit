@@ -143,11 +143,13 @@ class FamilyTestNamesSnapshot(ImmutableRecord):
     """The names behind one chosen-Family test review, for its export only (#817).
 
     The Send to chosen Families page shows each DUID with its Family's name;
-    ``pk-admin test families-preview --names`` keeps those names off the
-    terminal by capturing them here, in the review's own transaction, for an
-    export file. ``parameters`` holds the email revision and the DUIDs in the
-    review's order; ``document`` holds one ``{"duid", "name"}`` row per DUID
-    in that order. SQL checks that shape and who may capture it.
+    the retired ``pk-admin test families-preview --names`` (#2780) kept
+    those names off the terminal by capturing them here, in the review's own
+    transaction, for an export file, which the export worker still writes for
+    a retained request. ``parameters`` holds the email revision and the
+    DUIDs in the review's order; ``document`` holds one ``{"duid", "name"}``
+    row per DUID in that order. SQL checks that shape and who may capture
+    it.
     """
 
     campaign = models.ForeignKey(

@@ -5,22 +5,27 @@ choice saved, every Admin page,
 including sign-in and a setup step, draws from the dark tokens in
 ``web/design_tokens.py``: no visible element keeps a light surface or the
 light ink, and the page has no colour-contrast violation. The Family portal
-stays light (its converted pages pin the family layer's light values,
-#2633), and so does an email sample preview (a light card). The
-header's Appearance switch overrides the device in place, is remembered by
+follows the device on its own (#2754; ``test_family_dark.py`` and
+``test_family_shell.py`` check its pages), never the Admin choice; an email
+sample preview stays light (a light card). Since the shell came over every
+Admin page (#2662), a classic page draws in the tokens the bridge gives it
+(``classic-bridge.css``: the family's values) and the page's backdrop is the
+family's, on the root element. The Appearance switch at the sidebar's foot
+overrides the device in place, is remembered by
 the browser, applies before the body is parsed and reaches other tabs; it
-sits at the header's top right, on a phone too, and works from the keyboard. The
-token values and their contrast are unit-tested in
-``tests/stewardship/test_design_tokens.py``; ui-conventions "Colour scheme"
-is the rule.
+works from the keyboard. The token values and their contrast are
+unit-tested in ``tests/stewardship/test_design_tokens.py`` and
+``test_classic_bridge.py``; ui-conventions "Colour scheme" is the rule.
 """
 
 import pytest
 
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS, hex6
 
+from ..test_classic_bridge import BLOCKS, block
 from ..test_stewardship_accent import COLORS as FAMILY_COLORS
 from .artwork_components import PAGE as ARTWORK
+from .comparison_components import PAGE as COMPARISON
 from .keyboard import tab_to_next, tab_to_previous
 from .system_health_components import PAGE as SYSTEM_HEALTH
 from .test_editor_mode import basic_from_saved, toggle
@@ -30,10 +35,16 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
 )
 
+# The classic tokens on an Admin page, as the bridge sets them (#2662).
+BRIDGED = COLORS | block(BLOCKS["light"])
+DARK_BRIDGED = DARK_COLORS | block(BLOCKS["dark"])
+
 # Home, a page full of form controls, sign-in, a setup wizard step, the
 # System health dashboard, System logs (a shared table) and the Response
-# charts (test_chart_scheme.py checks every chart page's drawing); then an
-# email sample preview (Preview and test email's reviewed sample).
+# charts (test_chart_scheme.py checks every chart page's drawing); the
+# converted Reports pages, whose shared partials stewardship-reports.css
+# draws (#2759); then an email sample preview (Preview and test email's
+# reviewed sample).
 ADMIN_PAGES = (
     "/home",
     "/campaign-settings",
@@ -42,6 +53,8 @@ ADMIN_PAGES = (
     SYSTEM_HEALTH,
     "/logs",
     "/charts",
+    "/response-dashboard",
+    COMPARISON,
 )
 PREVIEWS = ("/campaign-mail",)
 
@@ -53,8 +66,8 @@ CONTRAST = """async () => (await axe.run(document, {
 # an email sample preview's light card.
 COLOURS = """() => [...document.querySelectorAll('body, body *')]
     .filter((el) => el.checkVisibility()
-        && !el.closest('.brand img, .branding-preview, .hosted-file-thumbnail, '
-            + '.light-card'))
+        && !el.closest('.brand img, .brand-logo, .branding-preview, '
+            + '.hosted-file-thumbnail, .light-card'))
     .map((el) => {
         const style = getComputedStyle(el);
         return [el.tagName + (el.className && typeof el.className === 'string'
@@ -81,20 +94,29 @@ def dark_page(page, origin, path):
 def test_admin_page_draws_in_the_dark_tokens(page, component_origin, path):
     """The main surfaces take the dark values and no light colour is left."""
     dark_page(page, component_origin, path)
+    assert page_colour(page) == rgb(DARK_BRIDGED["page"])
     body = page.locator("body")
-    assert body.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
-        DARK_COLORS["page"]
-    )
-    assert body.evaluate("el => getComputedStyle(el).color") == rgb(DARK_COLORS["ink"])
-    assert page.locator(".site-header").evaluate(
-        "el => getComputedStyle(el).backgroundColor"
-    ) == rgb(DARK_COLORS["paper"])
+    assert body.evaluate("el => getComputedStyle(el).color") == rgb(DARK_BRIDGED["ink"])
+    # The sidebar, where the page has one (sign-in has none), is the
+    # family's subtle surface.
+    for sidebar in page.locator("#sidebar").all():
+        assert sidebar.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
+            DARK_BRIDGED["paper-soft"]
+        )
     assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == (
         "dark"
     )
-    light_surfaces = {rgb(COLORS[name]) for name in ("page", "paper", "paper-soft")}
+    light_surfaces = {
+        rgb(colors[name])
+        for colors in (COLORS, BRIDGED)
+        for name in ("page", "paper", "paper-soft")
+    }
     light_surfaces.add("rgb(255, 255, 255)")
-    light_text = {rgb(COLORS[name]) for name in ("ink", "muted", "link", "accent")}
+    light_text = {
+        rgb(colors[name])
+        for colors in (COLORS, BRIDGED)
+        for name in ("ink", "muted", "link", "accent")
+    }
     leftovers = [
         (element, background, color)
         for element, background, color in page.evaluate(COLOURS)
@@ -157,40 +179,89 @@ def test_admin_page_stays_light_when_the_system_is_light(page, component_origin)
     """The light scheme is unchanged: the light tokens, no dark at all."""
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + "/home")
-    assert page.locator("body").evaluate(
-        "el => getComputedStyle(el).backgroundColor"
-    ) == rgb(COLORS["page"])
+    assert page_colour(page) == rgb(BRIDGED["page"])
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("path", ["/family-login", "/family"])
-def test_family_page_stays_light_in_the_dark_scheme(page, component_origin, path):
-    """The Family portal is not part of the dark scheme yet: its pages, the
-    form included (#2648), take the family layer's light tokens (the
-    Stewardship UI spec's exception to UI-V-001, #2633)."""
-    page.emulate_media(color_scheme="dark")
+def test_family_page_follows_the_device(page, component_origin, path, scheme):
+    """The Family portal follows the device's scheme, with no switch
+    (#2754; the Stewardship UI spec's exception to UI-V-001): its pages, the
+    form included, take that scheme's family tokens, native controls too,
+    and in dark no visible element keeps a light surface or light text."""
+    page.emulate_media(color_scheme=scheme)
     page.goto(component_origin + path)
     visible(page.locator("main"))
-    body = page.locator("body")
-    page_colour, ink = (
-        FAMILY_COLORS["light"]["surface-subtle"],
-        FAMILY_COLORS["light"]["text"],
+    assert family_colours(page) == family_colours_of(scheme)
+    # Nothing pins a scheme, so the browser's own controls follow it too.
+    assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == (
+        "light dark"
     )
-    assert body.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
-        page_colour
-    )
-    assert body.evaluate("el => getComputedStyle(el).color") == rgb(ink)
+    if scheme == "dark":
+        assert family_leftovers(page) == []
 
 
-def test_printed_admin_page_stays_light(page, component_origin):
-    """The dark scheme is for screens; a printed Admin page is light."""
+def test_printed_family_page_is_light(page, component_origin):
+    """Paper is light: a dark device prints a Family page in the light
+    tokens (#2754)."""
     page.emulate_media(color_scheme="dark", media="print")
-    page.goto(component_origin + "/home")
-    assert (
-        page.evaluate(
-            "getComputedStyle(document.documentElement).getPropertyValue('--page').trim()"
-        )
-        == COLORS["page"]
+    page.goto(component_origin + "/family-login")
+    visible(page.locator("main"))
+    assert family_colours(page)[1] == rgb(FAMILY_COLORS["light"]["text"])
+
+
+def family_colours(page):
+    """The Family page's background and text colour, as drawn."""
+    return page.locator("body").evaluate(
+        "el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]"
     )
+
+
+def family_colours_of(scheme):
+    """The Family page's background and text colour in ``scheme``."""
+    colors = FAMILY_COLORS[scheme]
+    return [rgb(colors["surface-subtle"]), rgb(colors["text"])]
+
+
+# The family's light surfaces and text colours, which nothing visible keeps
+# in the dark scheme.
+FAMILY_LIGHT_SURFACES = {
+    rgb(FAMILY_COLORS["light"][name])
+    for name in ("surface", "surface-subtle", "surface-sunken", "surface-hover")
+    + ("accent-soft",)
+}
+FAMILY_LIGHT_TEXT = {
+    rgb(FAMILY_COLORS["light"][name])
+    for name in ("text", "text-muted", "text-subtle", "accent-text")
+}
+
+
+def family_leftovers(page):
+    """Visible elements still drawn in a family light surface or text colour."""
+    return [
+        (element, background, color)
+        for element, background, color in page.evaluate(COLOURS)
+        if background in FAMILY_LIGHT_SURFACES or color in FAMILY_LIGHT_TEXT
+    ]
+
+
+def printed_light(page):
+    """A printed page in the light scheme: its root's colour scheme and its
+    backdrop, which a classic page (the bridge's tokens) and a converted page
+    (the family's) both draw in white."""
+    return page.evaluate(
+        "getComputedStyle(document.documentElement).colorScheme"
+    ) == "light" and page_colour(page) == rgb(BRIDGED["page"])
+
+
+@pytest.mark.parametrize("path", ["/home", "/logs"])
+def test_printed_admin_page_stays_light(page, component_origin, path):
+    """The dark scheme is for screens; a printed Admin page is light, on
+    the converted base (Home, #2757) and the classic one alike."""
+    page.emulate_media(color_scheme="dark", media="print")
+    page.goto(component_origin + path)
+    visible(page.locator("main"))
+    assert printed_light(page)
 
 
 # Records, when the body element first appears, the scheme admin-gate-v1.js
@@ -203,9 +274,10 @@ AT_BODY = """new MutationObserver((records, observer) => {
         window.__themeAtBody = document.documentElement.dataset.theme || 'none';
     }
     if (!document.querySelector('main')) return;
-    const drawn = [...document.querySelectorAll('.appearance-switch label')]
+    const drawn = [...document.querySelectorAll('.appearance label')]
         .filter((el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)');
-    window.__choiceAtMain = drawn.map((el) => el.dataset.choice).join() || 'none';
+    window.__choiceAtMain = drawn.map((el) => el.querySelector('input').value)
+        .join() || 'none';
     observer.disconnect();
 }).observe(document, {childList: true, subtree: true});"""
 # A browser that refuses site storage: every Storage call throws.
@@ -218,16 +290,23 @@ SAVED = "() => localStorage.getItem('pk-admin-appearance')"
 
 
 def page_colour(page):
-    """The body's background as getComputedStyle reports it."""
-    return page.locator("body").evaluate("el => getComputedStyle(el).backgroundColor")
+    """The page's backdrop as getComputedStyle reports it: the body's
+    background, or the root element's where the body has none (an Admin
+    page in the shell, #2662)."""
+    return page.evaluate(
+        """() => [document.body, document.documentElement]
+            .map((el) => getComputedStyle(el).backgroundColor)
+            .find((colour) => colour !== 'rgba(0, 0, 0, 0)')"""
+    )
 
 
 NAMES = {"light": "Light", "dark": "Dark", "auto": "Match this device"}
 
 
 def switch(page):
-    """The header's Appearance radio group."""
-    return page.get_by_role("radiogroup", name="Appearance")
+    """The Appearance radios at the sidebar's foot, a group named by its
+    legend."""
+    return page.get_by_role("group", name="Appearance")
 
 
 def checked(page):
@@ -244,7 +323,9 @@ def choose(page, value):
     page.evaluate("window.__samePage = true")
     before = group.bounding_box()
     main = page.locator("main").bounding_box()
-    group.get_by_role("radio", name=NAMES[value]).click()
+    # The radio itself is invisible (the family's segmented control); its
+    # label, which carries its name as a tooltip, takes the click.
+    group.get_by_title(NAMES[value], exact=True).click()
     assert page.evaluate("window.__samePage") is True
     assert group.bounding_box() == before
     assert page.locator("main").bounding_box() == main
@@ -253,7 +334,7 @@ def choose(page, value):
 
 @pytest.mark.parametrize(
     ("device", "chosen", "colors"),
-    [("light", "dark", DARK_COLORS), ("dark", "light", COLORS)],
+    [("light", "dark", DARK_BRIDGED), ("dark", "light", BRIDGED)],
 )
 def test_appearance_choice_overrides_the_device_in_place_and_is_remembered(
     page, component_origin, axe_source, device, chosen, colors
@@ -277,9 +358,13 @@ def test_appearance_choice_overrides_the_device_in_place_and_is_remembered(
         page.goto(component_origin + path)
         visible(page.locator("main"))
         assert page.evaluate("window.__themeAtBody") == chosen
-        assert page.evaluate("window.__choiceAtMain") == chosen
         assert page_colour(page) == rgb(colors["page"])
-        assert checked(page) == chosen
+        # Sign-in has the bare shell, with no switch to show the choice.
+        if path == "/home":
+            assert page.evaluate("window.__choiceAtMain") == chosen
+            assert checked(page) == chosen
+        else:
+            assert checked(page) is None
 
 
 def test_match_this_device_follows_a_live_device_change(page, component_origin):
@@ -289,10 +374,10 @@ def test_match_this_device_follows_a_live_device_change(page, component_origin):
     choose(page, "dark")
     choose(page, "auto")
     assert page.evaluate(SAVED) is None
-    assert page_colour(page) == rgb(COLORS["page"])
+    assert page_colour(page) == rgb(BRIDGED["page"])
     page.emulate_media(color_scheme="dark")
     eventually(page, "document.documentElement.dataset.theme", "dark")
-    assert page_colour(page) == rgb(DARK_COLORS["page"])
+    assert page_colour(page) == rgb(DARK_BRIDGED["page"])
     page.emulate_media(color_scheme="light")
     eventually(page, "document.documentElement.dataset.theme", "light")
 
@@ -307,12 +392,13 @@ def test_another_open_tab_follows_a_change(page, component_origin):
     visible(other.locator("main"))
     choose(page, "dark")
     eventually(other, "document.documentElement.dataset.theme", "dark")
-    assert page_colour(other) == rgb(DARK_COLORS["page"])
+    assert page_colour(other) == rgb(DARK_BRIDGED["page"])
 
 
 def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
-    """The Family portal shares the browser's storage but never the scheme,
-    and a printed Admin page stays light whatever was chosen."""
+    """The Family portal shares the browser's storage but never the Admin
+    choice: on a light device its pages stay light (#2754: they follow the
+    device), and a printed Admin page stays light whatever was chosen."""
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + "/home")
     choose(page, "dark")
@@ -323,14 +409,11 @@ def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
     visible(page.locator("main"))
     assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
     page.emulate_media(color_scheme="light", media="print")
-    page.goto(component_origin + "/home")
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
-    assert (
-        page.evaluate(
-            "getComputedStyle(document.documentElement).getPropertyValue('--page').trim()"
-        )
-        == COLORS["page"]
-    )
+    for path in ("/home", "/logs"):
+        page.goto(component_origin + path)
+        visible(page.locator("main"))
+        assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+        assert printed_light(page), path
 
 
 def test_refused_storage_keeps_the_choice_for_this_page_only(page, component_origin):
@@ -342,14 +425,14 @@ def test_refused_storage_keeps_the_choice_for_this_page_only(page, component_ori
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + "/home")
     choose(page, "dark")
-    assert page_colour(page) == rgb(DARK_COLORS["page"])
+    assert page_colour(page) == rgb(DARK_BRIDGED["page"])
     # The OS changing does not undo this page's explicit choice.
     page.emulate_media(color_scheme="dark")
     page.emulate_media(color_scheme="light")
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"
     page.reload()
     visible(page.locator("main"))
-    assert page_colour(page) == rgb(COLORS["page"])
+    assert page_colour(page) == rgb(BRIDGED["page"])
     assert checked(page) == "auto"
     assert errors == []
 
@@ -365,7 +448,7 @@ def test_back_to_a_page_shows_the_latest_choice(page, component_origin):
     page.go_back()
     visible(page.locator("main"))
     eventually(page, "document.documentElement.dataset.theme", "light")
-    assert page_colour(page) == rgb(COLORS["page"])
+    assert page_colour(page) == rgb(BRIDGED["page"])
     assert checked(page) == "light"
 
 
@@ -373,26 +456,24 @@ def test_appearance_switch_works_from_the_keyboard(page, component_origin):
     """One Tab stop whose focused segment shows the focus ring; the arrow
     keys move the choice in place; each icon's tooltip is its name."""
     page.emulate_media(color_scheme="light")
-    page.goto(component_origin + "/login")
+    page.goto(component_origin + "/home")
     group = switch(page)
     visible(group)
     for value, name in NAMES.items():
         radio = group.get_by_role("radio", name=name)
         assert radio.evaluate("el => el.parentElement.title") == name
         assert radio.evaluate("el => el.value") == value
-    # From the skip link, Tab reaches the checked radio, and the next Tab
-    # leaves the group: the switch is one stop.
-    page.locator(".skip-link").focus()
-    tab_to_next(page)
-    assert page.evaluate("document.activeElement.value") == "auto"
+    # From the checked radio, Tab leaves the group (to Sign out) and
+    # Shift+Tab comes back to it: the switch is one stop.
+    group.get_by_role("radio", name=NAMES["auto"]).focus()
     tab_to_next(page)
     assert page.evaluate("document.activeElement.name") != "pk-appearance"
     tab_to_previous(page)
     assert page.evaluate("document.activeElement.value") == "auto"
-    ring = page.locator("label[data-choice=auto]").evaluate(
+    ring = page.locator(".appearance label:has(input[value=auto])").evaluate(
         "el => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth]"
     )
-    assert ring == ["solid", "3px"]
+    assert ring == ["solid", "2px"]
     page.keyboard.press("ArrowLeft")
     assert checked(page) == "dark"
     assert page.evaluate("document.activeElement.value") == "dark"
@@ -404,75 +485,61 @@ def test_appearance_switch_works_from_the_keyboard(page, component_origin):
 def test_appearance_switch_is_accessible_in_both_schemes(
     page, component_origin, axe_source, scheme
 ):
-    """axe finds nothing in the switch, and each segment is at least 32px."""
+    """axe finds nothing in the switch, and each segment is a target of at
+    least 24px (WCAG 2.5.8; the shared shell's segments are 26px tall)."""
     page.emulate_media(color_scheme=scheme)
     page.goto(component_origin + "/home")
     visible(switch(page))
-    for label in page.locator(".appearance-switch label").all():
+    for label in page.locator(".appearance label").all():
         box = label.bounding_box()
-        assert box["width"] >= 32 and box["height"] >= 32
+        assert box["width"] >= 24 and box["height"] >= 24
     page.evaluate(axe_source)
     violations = page.evaluate(
-        """async () => (await axe.run({include: [['.appearance-switch']]}))
+        """async () => (await axe.run({include: [['.appearance']]}))
             .violations.map(({id}) => id)"""
     )
     assert violations == []
 
 
-# The switch's box and those of the header's other items, the Menu button
-# and the main heading, plus the page's horizontal overflow.
+# The switch's box, the sidebar's, the menu's and the account's, plus the
+# page's horizontal overflow.
 GEOMETRY = """() => {
     const box = (el) => el && el.checkVisibility()
         ? el.getBoundingClientRect().toJSON() : null;
-    const header = document.querySelector('.site-header');
     return {
         width: document.documentElement.clientWidth,
         scroll: document.documentElement.scrollWidth,
-        header: box(header),
-        switch: box(document.querySelector('.appearance-switch')),
-        others: [...header.children]
-            .filter((el) => !el.matches('.appearance-switch'))
-            .map(box).filter(Boolean),
-        menu: box(document.querySelector('.admin-menu > summary')),
-        heading: box(document.querySelector('h1')),
+        sidebar: box(document.querySelector('#sidebar')),
+        switch: box(document.querySelector('.appearance')),
+        nav: box(document.querySelector('#sidebar .nav')),
+        account: box(document.querySelector('#sidebar .account')),
     };
 }"""
 
 
-def overlaps(one, other):
-    """Whether two boxes share any area."""
-    return not (
-        one["right"] <= other["left"]
-        or other["right"] <= one["left"]
-        or one["bottom"] <= other["top"]
-        or other["bottom"] <= one["top"]
-    )
-
-
 @pytest.mark.parametrize("width", [320, 390, 1280])
-@pytest.mark.parametrize("path", ["/home", "/login", "/find-family"])
-def test_appearance_switch_sits_at_the_top_right(page, component_origin, path, width):
-    """At phone and laptop widths the switch is on the header's first row at
-    its right edge, overlaps nothing, and the page never scrolls sideways."""
+@pytest.mark.parametrize("path", ["/home", "/find-family"])
+def test_appearance_switch_sits_at_the_sidebars_foot(
+    page, component_origin, path, width
+):
+    """At phone and laptop widths the switch is in the sidebar (the drawer,
+    once opened, on a phone), below the menu and above the account, inside
+    the sidebar's width, and the page never scrolls sideways. Sign-in has
+    none."""
     page.set_viewport_size({"width": width, "height": 700})
     page.goto(component_origin + path)
+    if width < 960:
+        page.get_by_role("button", name="Menu").click()
     visible(switch(page))
     shape = page.evaluate(GEOMETRY)
-    header, box = shape["header"], shape["switch"]
+    sidebar, box = shape["sidebar"], shape["switch"]
     assert shape["scroll"] <= shape["width"]
-    assert box["top"] - header["top"] < 40
-    # As far in from the right edge as the parish name is from the left.
-    inset = shape["others"][0]["left"] - header["left"]
-    assert abs((header["right"] - box["right"]) - inset) <= 1
-    assert all(not overlaps(box, other) for other in shape["others"])
-    # Everything else in the header ends left of the switch or starts below it.
-    assert all(
-        other["right"] <= box["left"] or other["top"] >= box["bottom"]
-        for other in shape["others"]
-    )
-    for other in (shape["menu"], shape["heading"]):
-        if other:
-            assert not overlaps(box, other)
+    assert sidebar["left"] <= box["left"] and box["right"] <= sidebar["right"]
+    assert shape["nav"]["bottom"] <= box["top"] + 1
+    assert box["bottom"] <= shape["account"]["top"] + 1
+    page.goto(component_origin + "/login")
+    visible(page.locator("main"))
+    assert switch(page).count() == 0
 
 
 # Every Admin page that previews an uploaded image, and its images (#1264
@@ -505,7 +572,12 @@ def test_uploaded_images_get_a_white_backing_in_dark(page, component_origin, pat
     eventually(page, "() => [...document.images].every((img) => img.complete)")
     light = page.evaluate(BACKINGS, IMAGE_PREVIEWS[path])
     assert light and {background for background, *_ in light} == {"rgba(0, 0, 0, 0)"}
-    choose(page, "dark")
+    # These test pages have no sidebar, so the device turns dark instead of
+    # the switch; the page follows it in place all the same.
+    page.evaluate("window.__samePage = true")
+    page.emulate_media(color_scheme="dark")
+    eventually(page, "document.documentElement.dataset.theme", "dark")
+    assert page.evaluate("window.__samePage") is True
     dark = page.evaluate(BACKINGS, IMAGE_PREVIEWS[path])
     assert {background for background, *_ in dark} == {"rgb(255, 255, 255)"}
     assert [box for _, *box in dark] == [box for _, *box in light]

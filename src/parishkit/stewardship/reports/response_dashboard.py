@@ -17,138 +17,21 @@ counts only, never a Family's name or identifier; the directory's Response
 filters list the Families behind them (#933).
 """
 
-from collections.abc import Callable
-from dataclasses import dataclass, replace
-from datetime import timedelta
+from dataclasses import replace
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_lazy
 
-from parishkit.stewardship.accounts.policy import Capability
-from parishkit.stewardship.accounts.role_refusal import require, require_role
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-from parishkit.stewardship.accounts.sessions import authenticated_admin, database_now
+from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.audit.schemas import Action, ActorKind
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.credential_models import RehearsalEpoch
-from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.stat_tiles import tile
 
 from .chart_specs import STAGE_LABELS, share
-from .response_metrics import (
-    GRAINS,
-    MODES,
-    ResponseScope,
-    activity_series,
-    response_metrics,
-    summarize,
-)
-
-# The activity chart is hourly while everything it shows (the first activity
-# or the first marked send, through the cutoff) spans at most this long, and
-# daily after that, unless the reader chooses a grain.
-HOURLY_SPAN = timedelta(days=3)
-AUTO = "auto"
-
-
-@dataclass(frozen=True)
-class FamilyList:
-    """One list of Families behind a funnel count.
-
-    ``selects`` picks the funnel rows (``response_metrics.FamilyResponse``)
-    the list holds, so its length equals the figure it sits behind; None
-    marks the ParishSoft data-to-check list, chosen by the current
-    ParishSoft data rather than by the funnel, which has no length here.
-    The directory's Response filters list the same Families (#933).
-    """
-
-    title: str
-    description: str
-    selects: Callable | None = None
-
-
-# The lists behind the counts, by key; ``list_counts`` gives their lengths.
-LISTS = {
-    "submitted": FamilyList(
-        gettext_lazy("Families that submitted"),
-        gettext_lazy("Every Family with a submission"),
-        lambda family: family.submitted_at is not None,
-    ),
-    "started": FamilyList(
-        gettext_lazy("Families that started but did not submit"),
-        gettext_lazy("Opened the form, nothing submitted yet"),
-        lambda family: (
-            family.form_opened_at is not None and family.submitted_at is None
-        ),
-    ),
-    "not-opened": FamilyList(
-        gettext_lazy("Invited Families that never opened the form"),
-        gettext_lazy("Invitation delivered, form never opened"),
-        lambda family: family.invited_at is not None and family.form_opened_at is None,
-    ),
-    "more-than-once": FamilyList(
-        gettext_lazy("Families that submitted more than once"),
-        gettext_lazy("More than one submission"),
-        lambda family: family.submissions > 1,
-    ),
-    "data-quality": FamilyList(
-        gettext_lazy("ParishSoft data to check"),
-        gettext_lazy("Blank mailing name or envelope number 0"),
-    ),
-}
-
-
-@dataclass(frozen=True)
-class DashboardQuery:
-    """The funnel read's options: the system mode and the activity grain.
-
-    Both are closed vocabularies. ``grain`` is ``auto`` unless the reader
-    chose one. The Response dashboard page's own options are its
-    ``workspace.ReportQuery``.
-    """
-
-    mode: str = "production"
-    grain: str = AUTO
-
-    @classmethod
-    def parse(cls, parameters):
-        """Refuse unknown, repeated or out-of-vocabulary parameters."""
-        values = filters(parameters, allowed={"mode", "grain"})
-        mode = values.get("mode", "production")
-        grain = values.get("grain", AUTO)
-        if mode not in MODES or grain not in (AUTO, *GRAINS):
-            raise ValueError("Invalid response dashboard options.")
-        return cls(mode, grain)
-
-
-def chosen_grain(metrics, requested):
-    """The grain to chart: the reader's choice, or one fitting the span.
-
-    The span runs from the earliest instant the chart shows (the first link,
-    form or submission, or the first marked send's scheduled time) to the
-    cutoff; with nothing to show the hourly chart is as good as any.
-    """
-    if requested != AUTO:
-        return requested
-    starts = [
-        at
-        for family in metrics.families
-        for at in (family.link_at, family.form_opened_at, family.submitted_at)
-        if at is not None
-    ] + [send.scheduled for send in metrics.sends]
-    if not starts or metrics.as_of - min(starts) <= HOURLY_SPAN:
-        return "hour"
-    return "day"
-
-
-def at_grain(metrics, grain):
-    """``metrics`` with its activity series re-bucketed at ``grain``, no re-read."""
-    if grain == metrics.grain:
-        return metrics
-    activity = activity_series(metrics.families, ZoneInfo(metrics.timezone), grain)
-    return replace(metrics, grain=grain, activity=activity)
+from .response_metrics import ResponseScope, response_metrics, summarize
 
 
 def tiles(metrics):
@@ -177,19 +60,6 @@ def tiles(metrics):
         )
         for stage in metrics.stages
     ]
-
-
-def list_counts(families):
-    """How many Families each funnel-chosen list holds, by key.
-
-    The data-quality list is left out: counting it needs the ParishSoft
-    read, and the dashboard reads only the funnel.
-    """
-    return {
-        key: sum(1 for family in families if spec.selects(family))
-        for key, spec in LISTS.items()
-        if spec.selects is not None
-    }
 
 
 def rehearsal_epoch(campaign_id):
@@ -268,20 +138,6 @@ def funnel_panels(metrics):
         "stage_tiles": tiles(metrics),
         "invited": metrics.stage("invited"),
     }
-
-
-def _principal(request, store, *, read_only=False):
-    """A current Admin or Staff user, reloaded from policy on every call."""
-    principal = authenticated_admin(
-        request, store=store, activity=not read_only, read_only=read_only
-    )
-    return require(principal, Capability.CAMPAIGN_REPORT)
-
-
-def _admit_mode(principal, query):
-    """Testing responses are shown to Administrators only."""
-    if query.mode == "testing":
-        require_role(principal, "administrator")
 
 
 def _audit(principal, campaign_id, outcome, *, automatic=False):

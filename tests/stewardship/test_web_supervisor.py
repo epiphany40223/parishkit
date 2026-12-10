@@ -1,10 +1,25 @@
-"""The web master durably logs each worker it kills at a time limit (#374)."""
+"""The web master durably logs each worker it kills at a time limit (#374).
+
+Several tests here start a real master whose workers are killed at their
+limits, so the whole module runs only isolated (tests/conftest.py, PS-R-018).
+"""
+
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
+import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
 
 import json
 import signal
 import socket
 import subprocess
-import sys
 from time import monotonic, sleep
 from types import SimpleNamespace
 
@@ -12,8 +27,10 @@ import pytest
 
 pytest.importorskip("gunicorn")
 
-from parishkit.stewardship import web_supervisor  # noqa: E402
-from parishkit.stewardship.observability import Event, FailureKind  # noqa: E402
+from parishkit.stewardship import web_supervisor
+from parishkit.stewardship.observability import Event, FailureKind
+
+pytestmark = pytest.mark.container_only
 
 
 @pytest.fixture
@@ -133,7 +150,6 @@ def sleeper():
     return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 
 
-@pytest.mark.container_only
 def test_a_drain_kill_is_recorded_before_the_workers_are_killed(written, emitted):
     """One entry for the stop: the grace, the time since the stop, the count."""
     children = [sleeper(), sleeper()]
@@ -172,7 +188,6 @@ def test_no_entry_when_every_worker_already_exited(written):
     assert written == []
 
 
-@pytest.mark.container_only
 def test_a_quick_shutdown_names_its_own_limit(written):
     """SIGINT or SIGQUIT cuts the stop to Gunicorn's 2 s; the entry says so."""
     child = sleeper()
@@ -192,7 +207,6 @@ def test_a_quick_shutdown_names_its_own_limit(written):
     ]
 
 
-@pytest.mark.container_only
 def test_a_thread_that_cannot_start_still_kills_the_worker(monkeypatch, emitted):
     """Recording can never crash the master or skip the kill (#428 review)."""
 
@@ -218,7 +232,6 @@ def test_a_thread_that_cannot_start_still_kills_the_worker(monkeypatch, emitted)
     ]
 
 
-@pytest.mark.container_only
 def test_a_silent_worker_is_recorded_at_its_abort(written, emitted):
     """The heartbeat limit and how long the worker was silent, once."""
     child = sleeper()
@@ -316,7 +329,6 @@ def stopped_master(tmp_path, *, grace, path):
     return stopped, out
 
 
-@pytest.mark.container_only
 def test_a_real_idle_stop_is_fast_and_writes_nothing(tmp_path):
     """A normal stop with an idle keep-alive connection: no kill, no entry."""
     stopped, out = stopped_master(tmp_path, grace=30, path="/")
@@ -324,7 +336,6 @@ def test_a_real_idle_stop_is_fast_and_writes_nothing(tmp_path):
     assert not out.exists()
 
 
-@pytest.mark.container_only
 def test_a_real_master_records_a_worker_still_serving_at_the_grace(tmp_path):
     """SIGTERM the master mid-request: the worker is killed and logged."""
     _, out = stopped_master(tmp_path, grace=1, path="/slow")

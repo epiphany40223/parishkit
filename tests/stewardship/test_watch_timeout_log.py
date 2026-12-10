@@ -1,8 +1,9 @@
-"""A watch timeout says which command and record it followed (#807).
+"""A watch timeout says which page and record it followed (#807, #2779).
 
-``emit`` accepts the two fields only beside ``automation_watch``, the
-command only as a watchable catalog name and the record only as a UUID;
-the formatter re-checks both.
+``emit`` accepts the two fields only beside ``automation_watch``, the page
+only as a route name and the record only as a UUID; the formatter re-checks
+both. #2780 retired the per-page commands' own ``--watch`` and with it the
+``watched_command`` field: the generic ``get --watch`` names its page.
 """
 
 import json
@@ -12,7 +13,7 @@ from uuid import uuid4
 import pytest
 
 from parishkit.logging import STRUCTURED_EXTRA_FIELD
-from parishkit.stewardship import admin_cli, observability
+from parishkit.stewardship import observability
 from parishkit.stewardship.observability import Event, emit
 
 
@@ -24,37 +25,7 @@ def formatted(caplog):
     ]
 
 
-def test_every_watch_declares_its_subject_or_none():
-    """Each watchable command names a UUID argument it parses, or follows no
-    single record; the watchable set is exactly the catalog's."""
-    from argparse import ArgumentParser
-
-    watching = [spec for spec in admin_cli.COMMANDS if spec.watch]
-    assert observability.watch_commands() == {spec.name for spec in watching}
-    for spec in watching:
-        if spec.watch_subject is None:
-            continue
-        parser = ArgumentParser()
-        for option in spec.options:
-            option(parser)
-        actions = {action.dest: action for action in parser._actions}
-        assert actions[spec.watch_subject].type is admin_cli._uuid, spec.name
-    # #2780 retired the last deprecated watch, ``export status``: the
-    # generic ``get --watch`` names its page instead (below).
-    assert not watching
-    for spec in admin_cli.COMMANDS:
-        assert spec.watch or spec.watch_subject is None, spec.name
-
-
-@pytest.fixture
-def watchable(monkeypatch):
-    """A watchable command name, as a deprecated watch's catalog entry was."""
-    monkeypatch.setattr(
-        observability, "watch_commands", lambda: frozenset({"export status"})
-    )
-
-
-def test_the_timeout_line_carries_the_command_and_record(caplog, watchable):
+def test_the_timeout_line_carries_the_page_and_record(caplog):
     """Both fields reach the formatted line with the limit and elapsed time."""
     caplog.set_level(logging.WARNING, logger="parishkit.stewardship")
     subject = uuid4()
@@ -64,11 +35,11 @@ def test_the_timeout_line_carries_the_command_and_record(caplog, watchable):
         timeout="automation_watch",
         limit_seconds=30,
         elapsed_seconds=31,
-        watched_command="export status",
+        watched_page="report_export",
         subject_id=subject,
     )
     [line] = formatted(caplog)
-    assert line["extra"]["watched_command"] == "export status"
+    assert line["extra"]["watched_page"] == "report_export"
     assert line["extra"]["subject_id"] == str(subject)
     assert (line["extra"]["limit_seconds"], line["extra"]["elapsed_seconds"]) == (
         30,
@@ -79,29 +50,41 @@ def test_the_timeout_line_carries_the_command_and_record(caplog, watchable):
 @pytest.mark.parametrize(
     "fields",
     [
-        {"timeout": "automation_watch", "watched_command": "schedule show"},
-        {"timeout": "automation_watch", "watched_command": "rm -rf /"},
+        {"timeout": "automation_watch", "watched_page": "rm -rf /"},
         {"timeout": "automation_watch", "subject_id": "not-a-uuid"},
-        {"timeout": "lease", "watched_command": "export status"},
+        {"timeout": "lease", "watched_page": "report_export"},
         {"subject_id": uuid4()},
     ],
 )
-def test_emit_refuses_anything_else(fields, watchable):
-    """A non-watchable or unknown command, a non-UUID record, or either field
+def test_emit_refuses_anything_else(fields):
+    """A page that is not a route name, a non-UUID record, or either field
     without a watch's timeout is refused."""
     with pytest.raises(ValueError):
         emit(Event.TASK_TIMED_OUT, level=logging.WARNING, **fields)
 
 
+def test_the_retired_watched_command_field_is_gone():
+    """No caller may name a per-page command any more (#2780)."""
+    with pytest.raises(TypeError):
+        emit(
+            Event.TASK_TIMED_OUT,
+            level=logging.WARNING,
+            timeout="automation_watch",
+            watched_command="export status",
+        )
+
+
 def test_the_formatter_drops_hand_built_values(caplog):
-    """A record built around emit cannot smuggle text through either field."""
+    """A record built around emit cannot smuggle text through either field,
+    nor through the retired ``watched_command``."""
     caplog.set_level(logging.WARNING, logger="parishkit.stewardship")
     logging.getLogger("parishkit.stewardship").warning(
         Event.TASK_TIMED_OUT,
         extra={
             STRUCTURED_EXTRA_FIELD: {
                 "timeout": "automation_watch",
-                "watched_command": "free text here",
+                "watched_command": "export status",
+                "watched_page": "free text here",
                 "subject_id": "also text",
             }
         },

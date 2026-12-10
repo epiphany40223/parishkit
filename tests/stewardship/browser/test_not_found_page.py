@@ -40,7 +40,8 @@ def test_unknown_portal_address_shows_the_styled_page(
     heading = page.get_by_role("heading", name="Page not found", level=1)
     visible(heading)
     visible(page.get_by_text("There is no page at this address."))
-    visible(page.locator(".site-header"))
+    # The Family portal's header, or the Admin shell (#2662).
+    visible(page.locator(".site-header, .shell").first)
     visible(page.get_by_role("link", name=home))
     # The portal's own type, not the browser's fixed-width text rendering.
     font = page.evaluate("getComputedStyle(document.body).fontFamily")

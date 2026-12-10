@@ -373,3 +373,42 @@ def test_shadow_database_selection_is_reported_not_judged():
     assert pr_ready.database_shadow(f"T0 {line}\nT1 x CI_DATABASE_SHADOW all: y") == (
         shown
     )
+
+
+def test_own_diff_shadow_selection_is_printed_next_to_the_other():
+    """validate's CI_DATABASE_SHADOW_OWN line (#2844 step 2) is printed
+    right after the CI_DATABASE_SHADOW one, and neither is mistaken for the
+    other; it never changes the verdict."""
+    number, responses = load("green")
+    log = next(path for path in responses if path.endswith("/logs"))
+    shadow = "CI_DATABASE_SHADOW all: map from run 7 (abc): ci.yml always runs"
+    own = (
+        "CI_DATABASE_SHADOW_OWN subset: 3 of 8,776 known tests in 1 of 677 "
+        "files, about 9 of 27,736 estimated seconds, about 2 of 11 jobs; "
+        "strict rules: all; own diff added 1 s"
+    )
+    responses[log] = [
+        *responses[log],
+        f"2026-12-09T10:00:00Z {own}",
+        f"2026-12-09T10:00:00Z {shadow}",
+    ]
+    lines, verdict = judge(responses=responses, number=number)
+    assert verdict == "READY"
+    first = lines.index(
+        f"database selection (shadow, not applied): {shadow.split(' ', 1)[1]}"
+    )
+    assert lines[first + 1] == (
+        f"database selection, own diff (shadow, not applied): {own.split(' ', 1)[1]}"
+    )
+    lines, verdict = judge("green")
+    assert "database selection, own diff (shadow, not applied): none" in lines
+    own_line = pr_ready.SHADOW_OWN_LINE
+    assert pr_ready.database_shadow(f"T {own}") is None
+    assert pr_ready.database_shadow(f"T {shadow}", own_line) is None
+    assert pr_ready.database_shadow(f"T echo {own}", own_line) is None
+    assert (
+        pr_ready.database_shadow(
+            "T CI_DATABASE_SHADOW_OWN misses: 1 of 2 failed", own_line
+        )
+        is None
+    )

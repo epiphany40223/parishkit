@@ -67,9 +67,9 @@ def cli(settings):
 
 
 def retained(session, campaign_id, *, scope="historical", format="csv"):
-    """A latest-data export request, made through its service on the web
-    login as the retired ``export exact create`` made one."""
-    from parishkit.stewardship.reports.exact_services import create_exact_export
+    """A retained latest-data export request, made on the web login as the
+    retired ``export exact create`` made one (``retained_export_builders``)."""
+    from .retained_export_builders import create_exact_export
 
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         return create_exact_export(

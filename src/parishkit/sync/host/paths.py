@@ -70,6 +70,11 @@ PYTHON = PurePosixPath("/usr/bin/python3")
 CONFIG_DIR = PurePosixPath("/etc/parishkit-sync")
 SYNC_YAML = CONFIG_DIR / "sync.yaml"
 KEYRING = CONFIG_DIR / "keys"
+# Where Sync's units are installed (quadlet's directory), and where
+# Podman keeps its named volumes, each a directory of the volume's name:
+# what shows an installation when state.json is missing (R-REF-2).
+QUADLET_DIR = PurePosixPath("/etc/containers/systemd")
+VOLUMES_DIR = PurePosixPath("/var/lib/containers/storage/volumes")
 
 # Inside Sync's image (deploy/sync/Dockerfile): where its unit mounts the
 # data and static volumes and the bootstrap file, and its private /tmp.
@@ -83,6 +88,15 @@ IMAGE_TMP = PurePosixPath("/tmp")
 # there, a fixed name, so no caller chooses a path inside the image.
 IMAGE_BACKUP = PurePosixPath("/parishkit/backup")
 IMAGE_RESTORE = PurePosixPath("/parishkit/restore")
+
+# Where the installer is run from: root's own directory, so the file
+# root starts again for each held call is one only root can change (the
+# installer's trust check, B-1).
+INSTALLER_DIR = PurePosixPath("/root")
+# What the install guide's copy of the installer reads: the standard
+# input of root's ``install``, which the administrator's own shell
+# opened, so root never opens the download by its name (B-1).
+STANDARD_INPUT = PurePosixPath("/dev/stdin")
 
 # The host command, and where the image keeps the host files the installer
 # copies out after verifying it.

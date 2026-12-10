@@ -131,6 +131,11 @@
    name ending in an ellipsis (its accessible name keeps it whole), so typing
    never re-wraps it or moves the panel below. */
 .fam-form .member-panel > h2[id$="-about-heading"] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A Member page's h1, the Member's name, follows the first and last name as
+   they are typed (retitle()), so it gets the same one line and ellipsis: a
+   long name never wraps and moves the field being typed in (UI-R-011,
+   #2679). Its text stays the whole name for screen readers. */
+.fam-form .family-page[data-page^="member-"] > h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fam-form fieldset.household-choice { margin: var(--s2) 0 0; }
 /* More name fields: a disclosure at the end of the Name panel; what it opens
    comes after it, so opening it moves nothing above. */
@@ -259,6 +264,21 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .ministry-join { margin-block: var(--s3); }
 .ministry-join > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--control-h); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
 .ministry-join > summary::-webkit-details-marker { display: none; }
+
+/* ---- Family information (#2690) ----------------------------------------- */
+
+/* Home address, Mailing address and Parish email: one family panel each.
+   A field's group adds no space of its own (its heading is the panel's and
+   its legend is for screen readers), so its labels keep the form's spacing,
+   and the opt-out's box sits under the heading, not a field's gap below. */
+.fam-form .household-panel > fieldset:not([data-conflict]) { margin: 0; }
+.fam-form .household-panel > h2 + fieldset > legend + .tip-line { margin-top: 0; }
+/* An address's status line, under its heading, keeps one line's room when
+   empty, so the Updated mark that typing brings moves nothing below it
+   (UI-R-011). The opt-out's ends its panel: nothing follows it to move. */
+.fam-form .household-panel > p.household-status { min-height: 1.5rem; }
+/* Keeps the used Restore button's room (family-v1.js), margins included. */
+.restore-slot { display: flow-root; }
 
 /* ---- Financial, Review and Thank you (#2681) ---------------------------- */
 

@@ -21,6 +21,8 @@ from parishkit.config import ConfigError
 from parishkit.stewardship import backup, backup_sealing, observability
 from parishkit.stewardship import runtime_provisioning as provisioning
 from parishkit.stewardship.accounts.key_files import read_private, write_private
+from parishkit.stewardship.audit import schemas
+from parishkit.stewardship.audit import timeouts as audit_timeouts
 from parishkit.stewardship.cli import main
 from parishkit.stewardship.deployment import ServiceRole, load_deployment
 from parishkit.stewardship.runtime_paths import RuntimeLayout, private_directory
@@ -794,6 +796,23 @@ def _stalled(monkeypatch, process):
     return options
 
 
+def _durable(monkeypatch, *, error=None):
+    """Capture (or fail) the durable timeout write; return what it was given.
+
+    ``audit.timeouts._write`` is the part of ``record_timeout`` that opens a
+    database connection, so the process-log line before it stays real.
+    """
+    written = []
+
+    def write(event, level, settings_dict, **values):
+        written.append({"event": event, "level": level, **values})
+        if error is not None:
+            raise error
+
+    monkeypatch.setattr(audit_timeouts, "_write", write)
+    return written
+
+
 def _logged(caplog):
     """The process log's records as the production formatter writes them."""
     from parishkit.stewardship.observability import SafeJsonFormatter
@@ -810,12 +829,16 @@ def test_a_stalled_dump_is_stopped_at_its_limit_and_logged(
 
     The stop is logged with what, the limit and the elapsed time (PS-R-014),
     then the reviewed ``backup_dump_failed`` refusal (PS-R-013, #2671 H6).
+    The same facts go to the durable timeout entry System logs shows
+    (#2889): a WARNING ``task_timed_out`` naming ``backup_dump``, bound to
+    no task.
     """
     recipient = backup_sealing.Recipient.load(
         RuntimeLayout(deployment).credential("backup_data")
     )
     process = StalledDump(ends_on_term=ends_on_term)
     options = _stalled(monkeypatch, process)
+    written = _durable(monkeypatch)
     with (
         caplog.at_level("WARNING", logger="parishkit.stewardship"),
         pytest.raises(ConfigError, match="took too long"),
@@ -838,6 +861,57 @@ def test_a_stalled_dump_is_stopped_at_its_limit_and_logged(
         if event["extra"].get("failure_kind") == "backup_dump_failed"
     ]
     assert failed and failed[0] > events.index(timeouts[0])
+    (entry,) = written
+    assert entry["event"] is observability.Event.TASK_TIMED_OUT
+    assert entry["level"] == "WARNING"
+    assert entry["what"] == "backup_dump"
+    assert entry["limit_seconds"] == 0.05
+    assert entry["elapsed_seconds"] >= 0.05
+    assert entry["task_id"] is None
+    # Python's closed set admits the name, so the context is built, not
+    # dropped; SQL's copy is the PostgreSQL test's (0221).
+    assert "backup_dump" in schemas.TIMEOUT_KINDS
+    context = audit_timeouts.timeout_context(
+        what=entry["what"],
+        limit_seconds=entry["limit_seconds"],
+        elapsed_seconds=entry["elapsed_seconds"],
+    )
+    assert context == {"what": "backup_dump", "limit_seconds": 0, "elapsed_seconds": 0}
+
+
+def test_a_failed_durable_timeout_write_keeps_the_dump_refusal(
+    deployment, monkeypatch, caplog
+):
+    """A database that refuses the entry changes nothing about the refusal.
+
+    Recording is best effort (#2889): the process-log line, the reason the
+    durable copy failed and the ``backup_dump_failed`` refusal are all
+    logged, and the dump still raises its own error.
+    """
+    from django.db import DatabaseError
+
+    recipient = backup_sealing.Recipient.load(
+        RuntimeLayout(deployment).credential("backup_data")
+    )
+    process = StalledDump(ends_on_term=True)
+    _stalled(monkeypatch, process)
+    written = _durable(monkeypatch, error=DatabaseError("refused"))
+    with (
+        caplog.at_level("WARNING", logger="parishkit.stewardship"),
+        pytest.raises(ConfigError, match="took too long"),
+    ):
+        backup.dump_database(
+            deployment, io.BytesIO(), recipient=recipient, seconds=0.05
+        )
+    assert [entry["what"] for entry in written] == ["backup_dump"]
+    events = _logged(caplog)
+    stopped = [event for event in events if event["message"] == "task_timed_out"]
+    # The stop's line first, then the failed durable write's own line.
+    assert stopped[0]["extra"]["timeout"] == "backup_dump"
+    assert len(stopped) == 2 and "timeout" not in stopped[1]["extra"]
+    assert any(
+        event["extra"].get("failure_kind") == "backup_dump_failed" for event in events
+    )
 
 
 def test_a_sealer_failure_stops_pg_dump_and_is_raised(deployment, monkeypatch, caplog):
@@ -867,6 +941,7 @@ def test_a_timed_out_backup_run_writes_no_manifest(deployment, monkeypatch):
     """
     process = StalledDump(ends_on_term=True)
     _stalled(monkeypatch, process)  # also undoes the fixture's dump fake
+    _durable(monkeypatch)
     real = backup.dump_database
     monkeypatch.setattr(
         backup,

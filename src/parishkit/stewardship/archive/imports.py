@@ -1,8 +1,7 @@
 """Import past-campaign archive workbooks as parish records (#1018, slice 2).
 
 The import follows Review, Apply and Change status (campaign-history spec,
-"Import"); the Past campaigns page (slice 4) and ``pk-admin history`` call
-these same functions:
+"Import"); the Past campaigns page (slice 4) calls these functions:
 
 - ``review`` checks one workbook's bytes in the isolated helper
   (``archive.check.check_archive``), refuses the current campaign's year,
@@ -63,8 +62,7 @@ class ArchiveRefusal(ValueError):
 
     ``problems`` are ``{"code", "sheet", "cell", "rule"}`` as the reader
     words them (a cell's place, never its value); ``more`` counts problems
-    cut off. ``fields`` is the same list in the command line's error-field
-    shape.
+    cut off.
     """
 
     def __init__(self, problems, more=0):
@@ -72,18 +70,6 @@ class ArchiveRefusal(ValueError):
         super().__init__("The campaign archive is refused.")
         self.problems = [dict(problem) for problem in problems]
         self.more = more
-
-    @property
-    def fields(self):
-        """The problems as ``{"field", "code", "message"}``."""
-        return [
-            {
-                "field": place(problem) or "file",
-                "code": problem["code"],
-                "message": problem["rule"],
-            }
-            for problem in self.problems
-        ]
 
 
 def place(problem):
@@ -385,16 +371,13 @@ def review(
     keep_family_rows=True,
     file_name="",
     check=None,
-    record=None,
 ):
     """Check one workbook and store it as a pending preview; return a Review.
 
     Raises ``ArchiveRefusal`` for a refused file (its located problems), the
     current campaign's year, an unresolvable current year, or a partial file
     for a year with a final import; ``ReviewBusy`` while another Review
-    runs; ``PermissionError`` for anyone but an Administrator. ``record()``,
-    when given, runs in the preview's transaction (the command line's own
-    audit event).
+    runs; ``PermissionError`` for anyone but an Administrator.
     """
     from parishkit.stewardship.audit.schemas import Action, Outcome
 
@@ -436,7 +419,6 @@ def review(
             document,
             keep_family_rows=keep_family_rows,
             file_name=file_name,
-            record=record,
         )
     except ArchiveRefusal:
         # partial_over_final; the preview's transaction rolled back first.
@@ -445,9 +427,7 @@ def review(
     return Review(archive, action, current, tuple(document["flagged_notes"]))
 
 
-def _store_preview(
-    actor_id, data, checksum, document, *, keep_family_rows, file_name, record
-):
+def _store_preview(actor_id, data, checksum, document, *, keep_family_rows, file_name):
     """Store a checked file as a pending preview, in one transaction.
 
     Returns the preview, what Apply would do and the import it concerns
@@ -560,8 +540,6 @@ def _store_preview(
             archive.pk,
             _archive_context(archive, Outcome.SUCCEEDED),
         )
-        if record is not None:
-            record()
     return archive, action, current
 
 
@@ -572,7 +550,7 @@ def _family_rows(archive):
     return CampaignArchiveFamily.objects.filter(archive=archive).count()
 
 
-def apply(store, actor_id, archive_id, *, replace_acknowledged=False, record=None):
+def apply(store, actor_id, archive_id, *, replace_acknowledged=False):
     """Make one preview the year's active import; return an ``Applied``.
 
     The preview must be the caller's own, still pending and younger than
@@ -580,8 +558,7 @@ def apply(store, actor_id, archive_id, *, replace_acknowledged=False, record=Non
     already imported changes no import (``already``); its preview is
     deleted. A replacement needs ``replace_acknowledged``, and a partial file
     never replaces a final one. A racing Apply that won first makes this one
-    stale. ``record()`` runs in the Apply's transaction whenever the preview
-    was used, ``already`` included.
+    stale.
     """
     from parishkit.stewardship.audit.schemas import Action, Outcome
     from parishkit.stewardship.reports.archive_models import CampaignArchive
@@ -612,12 +589,9 @@ def apply(store, actor_id, archive_id, *, replace_acknowledged=False, record=Non
                 .first()
             )
             if already is not None:
-                # Nothing is imported, but the preview is used up, so the
-                # command's own event (admin_cmd_history_confirm) is kept:
-                # its token was spent and a repeat is stale.
+                # Nothing is imported, but the preview is used up: a repeat
+                # is stale.
                 _delete_pending([pending.pk])
-                if record is not None:
-                    record()
                 return Applied("already", already)
             current = (
                 CampaignArchive.objects.select_for_update()
@@ -656,8 +630,6 @@ def apply(store, actor_id, archive_id, *, replace_acknowledged=False, record=Non
                 pending.pk,
                 _archive_context(pending, Outcome.SUCCEEDED),
             )
-            if record is not None:
-                record()
             return Applied(
                 "replaced" if current is not None else "imported", pending, current
             )
@@ -688,12 +660,11 @@ def _mark_removed(archive, actor_id, now):
     return archive
 
 
-def remove(store, actor_id, year, *, expected_version, record=None):
+def remove(store, actor_id, year, *, expected_version):
     """Remove a year's active import; return its tombstone row.
 
     ``LookupError`` when the year has no active import; ``StaleRecordError``
-    when its version is not ``expected_version``. ``record()`` runs in the
-    removal's transaction.
+    when its version is not ``expected_version``.
     """
     from parishkit.stewardship.audit.schemas import Action, Outcome
     from parishkit.stewardship.reports.archive_models import CampaignArchive
@@ -718,8 +689,6 @@ def remove(store, actor_id, year, *, expected_version, record=None):
             archive.pk,
             _archive_context(archive, Outcome.CHANGED),
         )
-        if record is not None:
-            record()
     return archive
 
 

@@ -336,8 +336,8 @@ def _shown(name, value):
 def review_change(service, actor, configuration, form):
     """The page's review of a valid ``form``, or None with its refusal on the form.
 
-    Request-free, so the page's Review and ``pk-admin parish preview`` share
-    it. A form whose version is not the applied one raises ``stale_page()``.
+    The page's Review, request-free. A form whose version is not the applied
+    one raises ``stale_page()``.
     Only changed profile values are reviewed; no change, or a resulting
     document the configuration refuses, adds the page's refusal to the form
     and returns None. The review's ``changes`` are drawn for people

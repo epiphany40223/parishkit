@@ -3,8 +3,12 @@
 ``host.Disk`` against real files in a temporary directory: exclusive
 creation, owners and modes, links never followed, a setgid bit cleared,
 flushes that fail by name, and durable's writes, copies and the install
-log end to end. It changes owners, so it runs as root, as its CI job's
-container does.
+log end to end: made root's alone in a directory of its own in a
+/var/log the syslog group may change (B-18), never through a link or a
+directory not root's alone, nothing on its way ever re-owned or
+re-moded (a directory swapped in after the make is refused, an existing
+log not root's alone left as it is). It changes owners, so it runs as
+root, as its CI job's container does.
 """
 
 from ..tiers import require
@@ -46,6 +50,16 @@ def created(disk, path, data=b"data", mode=0o640, uid=0, gid=5):
     disk.fs_close(fd)
 
 
+def appended(disk, path, mode=0o600, uid=0, gid=0):
+    """Open ``path`` for appending through the adapter, in its directory
+    opened by path here (``fs_append_at``); return the descriptor."""
+    at = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        return disk.fs_append_at(at, path.name, mode, uid, gid)
+    finally:
+        os.close(at)
+
+
 def test_a_new_file_gets_its_owner_and_mode_and_is_exclusive(where):
     disk = Disk()
     created(disk, where / "f")
@@ -67,40 +81,57 @@ def test_a_new_directory_clears_an_inherited_setgid_bit(where):
     assert described(where / "parent" / "child") == (0o750, 0, 5)
 
 
-def test_appending_makes_and_keeps_the_file_roots_alone(where):
+def test_appending_makes_a_new_file_roots_and_never_reowns_an_old_one(where):
+    # B-18: a new file gets its owner and mode; an existing one is opened
+    # as it is (durable checks it, and refuses one not root's alone).
     disk = Disk()
     path = where / "install.log"
-    with open(path, "wb") as file:
-        file.write(b"earlier\n")
-    os.chmod(path, 0o644)
-    os.chown(path, 1000, 1000)
-    fd = disk.fs_append(path, 0o600, 0, 0)
-    disk.fs_write(fd, b"later\n")
+    fd = appended(disk, path)
+    disk.fs_write(fd, b"new\n")
     disk.fs_close(fd)
     assert described(path) == (0o600, 0, 0)
-    assert Path(path).read_bytes() == b"earlier\nlater\n"
+    assert Path(path).read_bytes() == b"new\n"
+    os.chmod(path, 0o644)
+    os.chown(path, 1000, 1000)
+    fd = appended(disk, path)
+    disk.fs_write(fd, b"later\n")
+    disk.fs_close(fd)
+    assert described(path) == (0o644, 1000, 1000)
+    assert Path(path).read_bytes() == b"new\nlater\n"
 
 
 def test_appending_refuses_a_link_a_fifo_and_a_directory(where):
     disk = Disk()
     os.symlink(where / "target", where / "link")
     with pytest.raises(OSError) as raised:
-        disk.fs_append(where / "link", 0o600, 0, 0)
+        appended(disk, where / "link")
     assert raised.value.errno == errno.ELOOP
     assert not os.path.lexists(where / "target")
     # A FIFO with no reader would block an ordinary open for writing.
     os.mkfifo(where / "fifo")
     with pytest.raises(OSError):
-        disk.fs_append(where / "fifo", 0o600, 0, 0)
+        appended(disk, where / "fifo")
     with pytest.raises(OSError) as raised:
-        disk.fs_append(PurePosixPath("/dev/null"), 0o600, 0, 0)
-    assert (raised.value.errno, raised.value.filename) == (
-        durable.NOT_REGULAR,
-        "/dev/null",
-    )
+        appended(disk, PurePosixPath("/dev/null"))
+    assert (raised.value.errno, raised.value.filename) == (durable.NOT_REGULAR, "null")
     os.mkdir(where / "directory")
     with pytest.raises(OSError):
-        disk.fs_append(where / "directory", 0o600, 0, 0)
+        appended(disk, where / "directory")
+
+
+def test_appending_refuses_a_fifo_someone_reads(where):
+    # With a reader, the FIFO opens for writing, so the adapter's own
+    # check of the file's type is what refuses it, before its owner or
+    # mode is touched.
+    os.mkfifo(where / "fifo", 0o644)
+    reader = os.open(where / "fifo", os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        with pytest.raises(OSError) as raised:
+            appended(Disk(), where / "fifo")
+    finally:
+        os.close(reader)
+    assert (raised.value.errno, raised.value.filename) == (durable.NOT_REGULAR, "fifo")
+    assert described(where / "fifo") == (0o644, 0, 0)
 
 
 def test_appending_refuses_a_file_with_another_name(where):
@@ -108,7 +139,7 @@ def test_appending_refuses_a_file_with_another_name(where):
     created(disk, where / "install.log")
     os.link(where / "install.log", where / "elsewhere")
     with pytest.raises(OSError) as raised:
-        disk.fs_append(where / "install.log", 0o600, 0, 0)
+        appended(disk, where / "install.log")
     assert raised.value.errno == durable.HARD_LINKED
     assert described(where / "install.log") == (0o640, 0, 5)
 
@@ -141,7 +172,7 @@ def test_a_new_file_or_directory_is_removed_if_its_owner_or_mode_fails(
         with pytest.raises(OSError) as made_error:
             disk.fs_mkdir(where / "sub", 0o750, 0, 5)
         with pytest.raises(OSError) as log_error:
-            disk.fs_append(where / "new.log", 0o600, 0, 0)
+            appended(disk, where / "new.log")
     assert {
         created_error.value.errno,
         made_error.value.errno,
@@ -151,14 +182,17 @@ def test_a_new_file_or_directory_is_removed_if_its_owner_or_mode_fails(
 
 
 @pytest.mark.parametrize("call", ["fchown", "fchmod"])
-def test_an_existing_log_is_kept_if_its_owner_or_mode_fails(where, monkeypatch, call):
+def test_an_existing_log_is_never_reowned_or_remoded(where, monkeypatch, call):
+    # Neither call is made for a file that was there: one that would fail
+    # changes nothing, and the append goes ahead.
     disk = Disk()
-    created(disk, where / "install.log", b"earlier\n")
+    created(disk, where / "install.log", b"earlier\n", mode=0o600, gid=0)
     with monkeypatch.context() as patched:
         patched.setattr(os, call, refusing)
-        with pytest.raises(OSError):
-            disk.fs_append(where / "install.log", 0o600, 0, 0)
-    assert Path(where / "install.log").read_bytes() == b"earlier\n"
+        fd = appended(disk, where / "install.log")
+    disk.fs_write(fd, b"later\n")
+    disk.fs_close(fd)
+    assert Path(where / "install.log").read_bytes() == b"earlier\nlater\n"
 
 
 def test_flushes_name_what_they_could_not_flush(where):
@@ -219,7 +253,7 @@ def durable_on_disk():
     return durable.Durable(Disk(), lambda: f"{next(count):016x}", lambda: 0.0)
 
 
-def test_durable_writes_publishes_and_logs_over_the_real_disk(where):
+def test_durable_writes_and_publishes_over_the_real_disk(where):
     disk = durable_on_disk()
     with open(where / "state.json", "wb") as file:
         file.write(b"old")
@@ -232,11 +266,6 @@ def test_durable_writes_publishes_and_logs_over_the_real_disk(where):
     with pytest.raises(FileExistsError):
         disk.publish(where / "state.json", where / "rollback")
     disk.publish(where / "state.json", where / "rollback" / "copy")
-    log = disk.open_log(where / "install.log")
-    output.Output(lambda: 0, log=log, terminal=io.StringIO()).say("hello")
-    log.close()
-    assert Path(where / "install.log").read_bytes() == b"1970-01-01T00:00:00Z hello\n"
-    assert described(where / "install.log") == (0o600, 0, 0)
 
 
 def test_durable_copies_and_compares_over_the_real_disk(where):
@@ -260,3 +289,155 @@ def test_durable_copies_and_compares_over_the_real_disk(where):
             where / "database", where / "late", limit=5, what="copying", chunk=4096
         )
     assert not os.path.lexists(where / "late")
+
+
+# The install log in a /var/log of the syslog group's (B-18), on real
+# directories under a scratch directory in /, as test_backup's walk tests
+# make them (tmp_path is under /tmp, which the walk refuses).
+
+# The syslog group's ID on a fresh Ubuntu 24.04; any group but root's
+# shows the same here.
+SYSLOG = 102
+
+
+@pytest.fixture
+def var_log(trusted):
+    """``var/log`` under a trusted scratch directory (conftest's
+    ``trusted``): ``var`` root's 0755 and ``log`` root:syslog 0775, as
+    stock Ubuntu has /var/log; return the install log's path in it, its
+    directory not made yet."""
+    var = trusted / "var"
+    os.mkdir(var, 0o755)
+    os.mkdir(var / "log")
+    os.chown(var / "log", 0, SYSLOG)
+    os.chmod(var / "log", 0o775)
+    return var / "log" / "parishkit-sync" / "install.log"
+
+
+def refused_log(path):
+    """The OSError opening the install log at ``path`` raises."""
+    with pytest.raises(OSError) as raised:
+        durable_on_disk().open_log(path)
+    return raised.value
+
+
+def test_the_install_log_and_its_directory_are_made_roots_alone(var_log):
+    log = durable_on_disk().open_log(var_log)
+    output.Output(lambda: 0, log=log, terminal=io.StringIO()).say("hello")
+    log.close()
+    assert Path(var_log).read_bytes() == b"1970-01-01T00:00:00Z hello\n"
+    assert described(var_log) == (0o600, 0, 0)
+    assert described(var_log.parent) == (0o700, 0, 0)
+    # Appended to on the next run, the directory as it was.
+    log = durable_on_disk().open_log(var_log)
+    log("again\n")
+    log.close()
+    assert Path(var_log).read_bytes().endswith(b"hello\nagain\n")
+
+
+def test_a_link_where_the_logs_directory_belongs_is_never_followed(var_log):
+    elsewhere = var_log.parents[3] / "etc"
+    os.mkdir(elsewhere, 0o700)
+    os.symlink(elsewhere, var_log.parent)
+    assert refused_log(var_log).errno == errno.ELOOP
+    assert os.listdir(elsewhere) == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "uid", "gid"),
+    [(0o755, 0, 0), (0o750, 0, 0), (0o700, 1000, 0), (0o770, 0, SYSLOG)],
+    ids=["mode-0755", "mode-0750", "owner", "syslogs"],
+)
+def test_a_logs_directory_not_roots_alone_is_refused(var_log, mode, uid, gid):
+    # Another's directory renamed into the log's place, say, which the
+    # syslog group may do in its /var/log: refused before anything is
+    # opened in it.
+    os.mkdir(var_log.parent)
+    os.chown(var_log.parent, uid, gid)
+    os.chmod(var_log.parent, mode)
+    refused = refused_log(var_log)
+    assert refused.errno == durable.NOT_ITS_OWN
+    assert f"directory {var_log.parent} must be root's alone" in str(refused)
+    assert str(refused).endswith(
+        f"sudo chown root:root {var_log.parent} && sudo chmod 0700 {var_log.parent}"
+    )
+    assert described(var_log.parent) == (mode, uid, gid)
+    assert os.listdir(var_log.parent) == []
+
+
+def test_a_directory_swapped_in_after_the_make_is_refused_not_adopted(
+    var_log, monkeypatch
+):
+    # B-18: the syslog group renames root's new directory away and puts
+    # its own in its place between the make and the open. Nothing
+    # re-owns or re-modes what the open finds, so it is refused and left
+    # as it was, nothing made in it.
+    make = Disk.fs_mkdir_plain_at
+
+    def swapped(self, at, name, mode):
+        make(self, at, name, mode)
+        os.rename(var_log.parent, var_log.parent.parent / "moved")
+        os.mkdir(var_log.parent, 0o700)
+        os.chown(var_log.parent, 1000, SYSLOG)
+
+    monkeypatch.setattr(Disk, "fs_mkdir_plain_at", swapped)
+    refused = refused_log(var_log)
+    assert refused.errno == durable.NOT_ITS_OWN
+    assert f"it is 1000:{SYSLOG} with mode 0700" in str(refused)
+    assert described(var_log.parent) == (0o700, 1000, SYSLOG)
+    assert os.listdir(var_log.parent) == []
+    # Root's own, moved away, is as the plain mkdir made it.
+    assert described(var_log.parent.parent / "moved") == (0o700, 0, 0)
+
+
+def test_a_logs_directory_made_in_a_setgid_var_log_is_refused(var_log):
+    # The kernel gives it /var/log's group and the setgid bit: refused
+    # for its group, never re-owned.
+    os.chmod(var_log.parent.parent, 0o2775)
+    refused = refused_log(var_log)
+    assert refused.errno == durable.NOT_ITS_OWN
+    assert f"it is 0:{SYSLOG} with mode 2700" in str(refused)
+    assert described(var_log.parent) == (0o2700, 0, SYSLOG)
+
+
+def test_an_install_log_not_roots_alone_is_refused_and_left_as_it_is(var_log):
+    # Another service's, in a root:root 0700 directory renamed into place,
+    # say: never re-owned or re-moded, and nothing appended.
+    os.mkdir(var_log.parent, 0o700)
+    var_log_path = Path(var_log)
+    var_log_path.write_bytes(b"theirs\n")
+    os.chown(var_log, 1000, 1000)
+    os.chmod(var_log, 0o640)
+    refused = refused_log(var_log)
+    assert refused.errno == durable.NOT_ITS_OWN
+    assert str(refused).endswith(
+        f"sudo chown root:root {var_log} && sudo chmod 0600 {var_log}"
+    )
+    assert described(var_log) == (0o640, 1000, 1000)
+    assert var_log_path.read_bytes() == b"theirs\n"
+
+
+def test_a_directory_of_roots_alone_renamed_into_place_keeps_the_log_in_var_log(
+    var_log,
+):
+    # The residual the spec names: another root:root 0700 directory of
+    # /var/log renamed into the log's place passes, so the line lands
+    # there, inside /var/log.
+    private = var_log.parent.parent / "private"
+    os.mkdir(private, 0o700)
+    os.rename(private, var_log.parent)
+    log = durable_on_disk().open_log(var_log)
+    log("line\n")
+    log.close()
+    assert os.listdir(var_log.parent.parent) == ["parishkit-sync"]
+    assert Path(var_log).read_bytes() == b"line\n"
+
+
+def test_a_var_its_group_may_change_is_refused(var_log):
+    var = var_log.parent.parent.parent
+    os.chown(var, 0, SYSLOG)
+    os.chmod(var, 0o775)
+    refused = refused_log(var_log)
+    assert refused.errno == durable.NOT_ITS_OWN
+    assert f"{var} is writable by others than root (mode 0775)" in str(refused)
+    assert os.listdir(var_log.parent.parent) == []

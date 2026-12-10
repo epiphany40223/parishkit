@@ -1,12 +1,13 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}{# The Response dashboard (#477, #1537): reports/workspace_views.py builds the context. Data first; the explanation sits in the About panel. #}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{# The Response dashboard (#477, #1537): reports/workspace_views.py builds the context. Data first; the explanation sits in the About panel until the Reports help topic replaces it. A converted page (#2759, A5 of #2420): family panels, notices and tables on admin-page.html; the shared partials it draws keep their markup, drawn by stewardship-reports.css, which follows the chart sheet so it can recolour the chart's tooltip. #}
 {% block title %}{% translate "Response dashboard" %}{% endblock %}
 {% block head %}
 {% include 'stewardship/components/chart-scripts.html' %}
+<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">
 <script src="{% static 'stewardship/report-v1.js' %}" defer></script>
 <script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>
 {% endblock %}
+{% block heading %}{% translate "Response dashboard" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Response dashboard" %}</h1>
 {% aboutpage "response-dashboard" %}<p>{% translate "The Summary's Families by stage row counts each Family once per stage. Shares are compared with the Families invited; a Family can follow its link or submit without a delivered invitation, so a share can pass 100%." %}</p>
 <p>{% translate "A mail scanner that opens a Family's personal link counts as a link follow, so that stage includes such prefetches. A Family that submitted counts as having opened the form and progressed, since a submission passes every step; other progress is recorded from ParishKit 1.2.0 on." %}</p>
 <p>{% translate "Families counted chooses which Families every figure on this page counts: the Summary tiles, the daily chart, its table and the export. Including Families that left counts every Family that was ever in this campaign, including Families that later left it or are gone from ParishSoft, so it adds up all the money pledged. In this campaign today counts only the Families in this campaign now. Repeat submissions do not increase participation. The daily chart is calculated separately in the background, so it can lag a little behind the Summary; when it is being updated, the latest complete chart is shown." %}</p>
@@ -20,12 +21,12 @@
 {% if scope_links %}{% include "stewardship/components/segmented-choice.html" with choice_id="participation-scope" region_id="response-dashboard" label=scope_choice_label first_key="scope-historical" first_label=scope_labels.historical first_href=scope_links.historical second_key="scope-current" second_label=scope_labels.current second_href=scope_links.current chosen="scope-"|add:query.scope spinner=True %}{% elif participation_unavailable and metrics %}
 {# Without the choice, a fixed line in its place says which Families the Families by stage tiles count (ui-conventions "Population of report figures"): the address's population, from the statistics, when only the daily facts are unavailable; otherwise every Family, never silently. #}
 <p id="families-counted">{% if counted %}{{ scope_choice_label }}: {{ scope_label }}{% else %}{% translate "Families counted: every Family of the campaign, until the population statistics can be read." %}{% endif %}</p>{% endif %}
-{% if testing and metrics %}<p class="notice">{% translate "Testing rehearsal: responses and test emails from the campaign's current rehearsal only. They are never counted in Production." %}</p>{% endif %}
+{% if testing and metrics %}<p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Testing rehearsal: responses and test emails from the campaign's current rehearsal only. They are never counted in Production." %}</span></p>{% endif %}
 {% if metrics %}
 {# One Summary panel of two stat-tile rows (#1540; Administrator, 2026-10-18, #1537): the Population, read in Production only, then Families by stage, both over the Families counted population (#2324). Two rows in one panel, so each is named by its own label (ui-conventions "Stat tiles"). The tiles give every funnel count, share and bar, so the page draws no funnel chart, and the responses the old "Responses and email reach" chart drew are the Submitted tile. #}
 <section class="panel" id="response-summary" aria-labelledby="summary-heading">
-<h2 id="summary-heading">{% translate "Summary" %}</h2>
-{% if statistics %}{% if campaign.state == 'archived' %}<p class="notice">{% translate "Archived campaign: its Family information is kept as it was in the last ParishSoft data it used, not from a later campaign." %}</p>{% endif %}
+<div class="panel-header"><h2 id="summary-heading">{% translate "Summary" %}</h2></div><div class="panel-body">
+{% if statistics %}{% if campaign.state == 'archived' %}<p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Archived campaign: its Family information is kept as it was in the last ParishSoft data it used, not from a later campaign." %}</span></p>{% endif %}
 {# Without an observation every tile reads "—" with its reason, never zero. #}
 {% include "stewardship/components/stat-tiles.html" with tiles=tiles tiles_label=_("Population") %}{% endif %}
 {% if not invited %}<p>{% translate "No invitations have been delivered yet. The counts below fill in as the first invitations go out." %}</p>{% endif %}
@@ -33,9 +34,9 @@
 {% include "stewardship/components/stat-tiles.html" with tiles=stage_tiles tiles_label=_("Families by stage") %}
 {# The page's one time line (#1537): the moment the statistics were counted, in this browser's time. #}
 {% if statistics %}<p>{% translate "Data as of" %} <time datetime="{{ statistics.observed_at|date:'c' }}" data-local-instant>{{ statistics.observed_at|date:'c' }}</time></p>{% endif %}
-</section>
+</div></section>
 {% else %}
-<section class="panel empty-state"><p>{% translate "This campaign has no Testing rehearsal now, so there are no Testing responses to show." %}</p></section>
+<section class="panel empty-state"><div class="panel-body"><p>{% translate "This campaign has no Testing rehearsal now, so there are no Testing responses to show." %}</p></div></section>
 {% endif %}
 {% if testing %}
 {# The statistics, the daily chart and the export count Production responses only, so a Testing view leaves them out and says why (conditional fields, #1537). #}
@@ -46,8 +47,8 @@
 {% else %}<p id="production-unavailable">{% translate "Population statistics, daily participation and the export are unavailable right now; no zero values have been assumed. They appear here by themselves once they can be read." %}</p>{% endif %}
 {% if figures_status %}{% include 'stewardship/report-figures-status.html' %}{% endif %}
 {% else %}
-<section class="panel" id="participation-chart">
-<h2>{% translate "Daily participation" %} — {{ scope_label }}</h2>
+<section class="panel" id="participation-chart" aria-labelledby="participation-chart-heading">
+<div class="panel-header"><h2 id="participation-chart-heading">{% translate "Daily participation" %} — {{ scope_label }}</h2></div><div class="panel-body">
 {# The Updating notice, in the region that follows the newest figures by itself (#1586): its re-read redraws the whole dashboard region. #}{% include 'stewardship/report-figures-status.html' %}
 {% if chart %}
 {% if chart.days %}
@@ -55,22 +56,22 @@
 {% with chart=daily_chart %}{% include 'stewardship/components/chart.html' with no_table=True %}{% endwith %}
 <div id="{{ table.anchor }}" data-table-region>
 {% translate "Daily table pages" as navigator_label %}{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
-<div class="table-scroll" tabindex="0" role="region" aria-labelledby="daily-table-caption"><table class="data-table"><caption id="daily-table-caption">{{ chart.scope_label }} — {% translate "exact daily values" %}</caption><thead><tr>{% for key, heading in columns %}{% sort_heading table key heading %}{% endfor %}</tr></thead><tbody>{% for day, row in table.rows %}<tr>{% for value in row %}<td>{{ value|keep_money }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="4">{% translate "No campaign dates to show yet. The daily table starts on the Campaign start date and gains a row each day." %}</td></tr>{% endfor %}</tbody></table></div>
+<div class="table-wrap table-scroll" tabindex="0" role="region" aria-labelledby="daily-table-caption"><table class="table"><caption id="daily-table-caption">{{ chart.scope_label }} — {% translate "exact daily values" %}</caption><thead><tr>{% for key, heading in columns %}{% if forloop.first %}{% sort_heading table key heading %}{% else %}{% sort_heading table key heading "num" %}{% endif %}{% endfor %}</tr></thead><tbody>{% for day, row in table.rows %}<tr>{% for value in row %}<td class="{% if forloop.first %}nowrap{% else %}num{% endif %}">{{ value|keep_money }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="4">{% translate "No campaign dates to show yet. The daily table starts on the Campaign start date and gains a row each day." %}</td></tr>{% endfor %}</tbody></table></div>
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
 </div>
 {% else %}<p>{% translate "No campaign dates to show yet. The daily table starts on the Campaign start date and gains a row each day." %}</p>{% endif %}
 {% else %}<p>{% translate "Participation chart unavailable. No complete report is ready for this population yet; no zero values have been assumed. The chart is calculated in the background and appears here by itself once it is ready." %}</p>{% endif %}
-</section>
+</div></section>
 {# A small export panel (#1537): the row of export buttons, with no sentence on what it exports (ui-conventions "Downloaded files", Export actions) (export_actions, XLSX first, #1190, #1679), posting the zone the page was drawn in. Without a chart, or while other campaign work holds exports, the button is still drawn, unavailable and named by the sentence that says why (#563); the server refuses a forged request all the same. #}
-<section class="panel" id="participation-export" aria-labelledby="participation-export-heading"><h2 id="participation-export-heading">{% translate "Export" %}</h2>
-{% if not export_allowed %}<p class="notice" id="participation-export-locked">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so new exports are unavailable until it finishes or is cancelled; going live can take days. Files that are ready can still be downloaded." %}</p>{% endif %}
+<section class="panel" id="participation-export" aria-labelledby="participation-export-heading"><div class="panel-header"><h2 id="participation-export-heading">{% translate "Export" %}</h2></div><div class="panel-body">
+{% if not export_allowed %}<p class="notice notice-warning" id="participation-export-locked"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so new exports are unavailable until it finishes or is cancelled; going live can take days. Files that are ready can still be downloaded." %}</span></p>{% endif %}
 {% if chart %}
 <form id="participation-download" method="post" action="{% url 'admin:report_export_create' %}">{% csrf_token %}
 <input type="hidden" name="fact_set_id" value="{{ chart.fact_set_id }}"><input type="hidden" name="request_key" value="{{ export_key }}">
 {% export_actions "csv" "xlsx" "pdf" name="participation" zone_value=query.timezone enabled=export_allowed describedby=export_allowed|yesno:",participation-export-locked" %}</form>
 {% else %}<p id="participation-chart-export-unavailable">{% translate "Exports of the chart become available once a complete chart has been calculated." %}</p>
 {% export_actions "csv" "xlsx" "pdf" name="participation" zone_value=query.timezone enabled=False describedby=export_allowed|yesno:"participation-chart-export-unavailable,participation-chart-export-unavailable participation-export-locked" %}{% endif %}
-</section>
+</div></section>
 {% endif %}
 </div>
 {% endblock %}

@@ -275,8 +275,7 @@ def _choice(parameters):
     """``(chosen addresses, import key)``, or refuse the form.
 
     The table's form posts the ticked rows as ``email`` and nothing else
-    (there is no Email all on the page; ``pk-admin users email-leaders --all``
-    plans every leader without this form): the key is then None. An
+    (there is no Email all on the page): the key is then None. An
     import's second step posts its marker and key instead (``_import_key``),
     and the addresses are then None until ``imported_addresses`` reads them.
     """
@@ -406,8 +405,7 @@ def _recheck(request, service, actor):
 def review_facts(session_key):
     """Refuse a review that cannot be sent now, else read the leaders' facts.
 
-    The page's review and ``pk-admin users email-leaders --preview`` (#1622)
-    both start here: no current campaign with Ministries, an archived
+    The page's review starts here: no current campaign with Ministries, an archived
     campaign or paused mail is refused (``UserFacingError``) before
     anything is read; otherwise the definer reads every Ministry leader
     user's facts under ``session_key`` (the browser's or the command's own
@@ -597,8 +595,7 @@ def _current_recipient(intent):
 def apply_review(actor, token):
     """Record the signed review ``token`` once; returns ``(intent, created)``.
 
-    The page's Apply and ``pk-admin users email-leaders --confirm`` (#1622)
-    both end here. An expired review is the shared stale refusal and a
+    The page's Apply ends here. An expired review is the shared stale refusal and a
     tampered one ``BadSignature``; another Administrator's review is a
     ``PermissionError``; paused mail is refused (``UserFacingError``) before
     anything is recorded. A review whose configuration, campaign, mode,

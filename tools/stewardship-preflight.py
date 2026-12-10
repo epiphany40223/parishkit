@@ -191,13 +191,39 @@ def held() -> Iterator[None]:
             raise_interrupt()
 
 
+def reset_signals() -> None:
+    """Empty the signal mask and set every ignored signal to its default.
+
+    A signal blocked or ignored when this tool started (under ``nohup``, or
+    as a shell's background job) would be inherited by every call it runs,
+    which then could not be stopped by it (PS-R-003). SIGPIPE and SIGXFSZ
+    are left alone: Python ignores them for itself and Popen resets them in
+    each child. SIGCHLD goes to its default whatever it was, so no child is
+    reaped behind this tool's back. The body is a twin of reset_signals() in
+    tools/stewardship-ops/release_evidence.py (both are standalone and
+    cannot share a module); tests/stewardship/test_release_evidence.py keeps
+    them equal.
+    """
+    signal.pthread_sigmask(signal.SIG_SETMASK, set())
+    python_own = {signal.SIGPIPE, signal.SIGXFSZ}
+    for signum in signal.valid_signals() - python_own:
+        if signal.getsignal(signum) == signal.SIG_IGN:
+            signal.signal(signum, signal.SIG_DFL)
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+
+
 def handle_signals() -> None:
-    """Catch HUP, INT and TERM, and set SIGCHLD to its default (PS-R-003).
+    """Catch HUP, INT and TERM; every other signal to its default (PS-R-003).
 
     Each call runs in a session of its own, so a terminal's Ctrl-C or
     hangup reaches only this tool; the handler is what stops the call.
+
+    reset_signals() runs first, so a caught signal ignored at start still
+    ends with its handler. This runs once, in ``entry`` before ``main``, on
+    the main thread (#2671 H10; the package's ``start_child`` does the same
+    per child, but this tool does not import the package).
     """
-    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    reset_signals()
     for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, on_signal)
 
@@ -708,7 +734,7 @@ def browser_image() -> str:
     """
     inputs = [
         ROOT / "requirements/dev.txt",
-        ROOT / "requirements/stewardship-browser.txt",
+        ROOT / "requirements/browser.txt",
         ROOT / "tests/stewardship/browser/package-lock.json",
     ]
     digest = hashlib.sha256(BROWSER_IMAGE_BASE.encode())
@@ -728,9 +754,9 @@ def browser_image() -> str:
             f"FROM {BROWSER_IMAGE_BASE}\n"
             "RUN apt-get update && apt-get install -y --no-install-recommends"
             " fonts-dejavu-core && rm -rf /var/lib/apt/lists/*\n"
-            "COPY dev.txt stewardship-browser.txt /opt/req/\n"
+            "COPY dev.txt browser.txt /opt/req/\n"
             "RUN pip install --break-system-packages --no-cache-dir"
-            " -r /opt/req/dev.txt -r /opt/req/stewardship-browser.txt\n"
+            " -r /opt/req/dev.txt -r /opt/req/browser.txt\n"
             "ADD axe-core.tgz /opt/axe/\n"
             "RUN mkdir -p /opt/node_modules"
             " && mv /opt/axe/package /opt/node_modules/axe-core\n"

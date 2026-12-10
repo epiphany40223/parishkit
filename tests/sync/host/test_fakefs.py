@@ -37,6 +37,15 @@ def made(fs, path, data=b"content!", sync=True):
     fs.fs_close(fd)
 
 
+def appending(fs, path):
+    """Open ``path`` for appending through its directory, opened from
+    ``/`` one name at a time (``fs_append_at``); return the descriptor."""
+    at = fs.fs_open_dir(None, "/")
+    for name in path.parent.parts[1:]:
+        at = fs.fs_open_dir(at, name)
+    return fs.fs_append_at(at, path.name, 0o600, 0, 0)
+
+
 def found(fs, path):
     """What the reboots find at ``path``: a set of contents, None absent."""
     return {rebooted.read(path) for rebooted in fs.reboots()}
@@ -79,7 +88,7 @@ def test_an_unflushed_append_keeps_what_was_flushed():
     # or zero-filled only past it, never shorter.
     fs = fresh()
     fs.plant(D / "f", b"old content")
-    fd = fs.fs_append(D / "f", 0o600, 0, 0)
+    fd = appending(fs, D / "f")
     fs.fs_write(fd, b" and more")
     new = b"old content and more"
     prefixes = {new[:k] for k in range(11, 21)}
@@ -104,7 +113,7 @@ def test_long_new_content_is_cut_at_a_sample_of_prefixes():
 def test_a_long_append_is_cut_at_a_sample_past_what_was_flushed():
     fs = fresh()
     fs.plant(D / "f", b"0123456789")
-    fd = fs.fs_append(D / "f", 0o600, 0, 0)
+    fd = appending(fs, D / "f")
     fs.fs_write(fd, bytes(range(100)))
     new = b"0123456789" + bytes(range(100))
     cuts = (10, 11, 60, 109)
@@ -139,7 +148,7 @@ def test_reboots_past_the_limit_fail_at_once_naming_it():
 def test_flushing_a_file_by_name_keeps_its_content():
     fs = fresh()
     fs.plant(D / "f", b"old")
-    fd = fs.fs_append(D / "f", 0o600, 0, 0)
+    fd = appending(fs, D / "f")
     fs.fs_write(fd, b"+new")
     fs.fs_flush(D / "f")
     assert found(fs, D / "f") == {b"old+new"}
@@ -196,15 +205,25 @@ def test_a_lost_directory_takes_what_is_in_it():
     assert states == {(None, None), (("dir", 0o700, 0, 0), b"content!")}
 
 
-def test_unflushed_owners_and_modes_come_back_old_new_or_between():
+def test_appending_leaves_an_existing_files_owner_and_mode():
+    # B-18: the install log is never re-owned or re-moded; durable checks
+    # it instead.
     fs = fresh()
     fs.plant(D / "f", b"x", mode=0o644, uid=1000)
-    fd = fs.fs_append(D / "f", 0o600, 0, 0)
+    fs.fs_write(appending(fs, D / "f"), b"y")
+    assert fs.stat(D / "f") == ("file", 0o644, 1000, 0)
+    assert fs.read(D / "f") == b"xy"
+
+
+def test_an_unflushed_mode_comes_back_old_or_new():
+    # A lock file another run half made (no permissions yet) is given its
+    # mode: until it is flushed, a reboot finds either.
+    fs = fresh()
+    fs.plant(D / "f", b"", mode=0)
+    fd = fs.fs_open_lock(D / "f", 0o600, 0, 0)
     assert fs.stat(D / "f") == ("file", 0o600, 0, 0)
-    # Between: the new owner, set first, with the old mode.
     assert {r.stat(D / "f") for r in fs.reboots()} == {
-        ("file", 0o644, 1000, 0),
-        ("file", 0o644, 0, 0),
+        ("file", 0, 0, 0),
         ("file", 0o600, 0, 0),
     }
     fs.fs_fsync(fd)
@@ -352,7 +371,7 @@ def test_the_model_is_deterministic():
     [
         (lambda fs: fs.fs_create(D / "file", 0o600, 0, 0), errno.EEXIST),
         (lambda fs: fs.fs_create(D / "link", 0o600, 0, 0), errno.EEXIST),
-        (lambda fs: fs.fs_append(D / "link", 0o600, 0, 0), errno.ELOOP),
+        (lambda fs: appending(fs, D / "link"), errno.ELOOP),
         (lambda fs: fs.fs_flush(D / "link"), errno.ELOOP),
         (lambda fs: fs.fs_open_read(D / "link"), errno.ELOOP),
         (lambda fs: fs.fs_flush(D / "missing"), errno.ENOENT),
@@ -362,7 +381,7 @@ def test_the_model_is_deterministic():
         (lambda fs: fs.fs_create(D / "missing" / "f", 0o600, 0, 0), errno.ENOENT),
         (lambda fs: fs.fs_close(99), errno.EBADF),
         (lambda fs: fs.fs_open_read(D / "dir"), durable.NOT_REGULAR),
-        (lambda fs: fs.fs_append(D / "dir", 0o600, 0, 0), errno.EISDIR),
+        (lambda fs: appending(fs, D / "dir"), errno.EISDIR),
         (lambda fs: fs.fs_rename(D / "dir", D / "file"), errno.ENOTDIR),
         (lambda fs: fs.fs_rename(D / "file", D / "dir"), errno.EISDIR),
         (lambda fs: fs.fs_rename(D / "dir", D / "full"), errno.ENOTEMPTY),
@@ -400,9 +419,9 @@ def test_a_file_with_two_names_is_refused_for_appending():
     fs.plant(D / "f", b"x")
     fs.fs_link(D / "f", E / "g")
     with pytest.raises(OSError) as raised:
-        fs.fs_append(D / "f", 0o600, 0, 0)
+        appending(fs, D / "f")
     assert raised.value.errno == durable.HARD_LINKED
-    assert raised.value.filename == str(D / "f")
+    assert raised.value.filename == "f"
 
 
 def test_a_link_inside_a_path_is_refused_not_followed():
@@ -577,7 +596,7 @@ def test_a_fifo_is_kept_by_a_reboot_and_never_appended_to():
     assert [r.stat(D / "p") for r in fs.reboots()] == [("fifo", 0o640, 0, 0)]
     # As Linux, with no one reading it: the non-blocking open fails.
     with pytest.raises(OSError) as raised:
-        fs.fs_append(D / "p", 0o600, 0, 0)
+        appending(fs, D / "p")
     assert raised.value.errno == errno.ENXIO
     fs.fs_unlink(D / "p")
     assert fs.names(D) == []
@@ -680,6 +699,19 @@ def test_a_descriptor_is_the_directory_it_opened_not_its_name():
     fs.fs_rename(D, E / "moved")
     fs.fs_mkdir_at(fd, "made", 0o700, 0, 0)
     assert fs.names(E / "moved") == ["made"]
+
+
+def test_a_plain_mkdir_makes_roots_directory_and_opens_nothing():
+    # B-18: mkdirat and nothing more; in a setgid parent, the parent's
+    # group and the setgid bit, as Linux gives them.
+    fs = fresh()
+    fs.plant_dir(E / "s", mode=0o2775, gid=102)
+    assert fs.fs_mkdir_plain_at(opened(fs, D), "made", 0o700) is None
+    fs.fs_mkdir_plain_at(opened(fs, E / "s"), "made", 0o700)
+    assert fs.stat(D / "made") == ("dir", 0o700, 0, 0)
+    assert fs.stat(E / "s" / "made") == ("dir", 0o2700, 0, 102)
+    with pytest.raises(FileExistsError):
+        fs.fs_mkdir_plain_at(opened(fs, D), "made", 0o700)
 
 
 def test_a_directory_made_through_a_descriptor_needs_its_parent_flushed():

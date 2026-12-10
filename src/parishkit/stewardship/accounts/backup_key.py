@@ -447,21 +447,19 @@ def unconfirmed_change():
         )
 
 
-def confirm_opened(actor_id, parish_id, backup, *, record_more=None):
+def confirm_opened(actor_id, parish_id, backup):
     """Record that the newest backup was opened with the kept private key.
 
-    ``backup`` is the newest backup's ID as the page (or ``pk-admin
-    integration backup-key confirm-opened``) showed it. Only while a key
+    ``backup`` is the newest backup's ID as the page showed it. Only while a key
     change still needs its proof and ``backup`` is still the newest backup
     is ``backup_key_opened`` recorded, naming that backup as its subject;
     the scheduler's next collection then stops counting every change up to
     that backup, whatever key each switched to, and resolves the incident,
     which sends nothing (#2637). Nothing then waits, so a repeated
     confirmation records nothing. Returns the backup's key fingerprint, or
-    None when the page was stale and nothing was recorded. ``record_more``
-    (the command's own event) runs in the same transaction, only when the
-    event is recorded. Two Administrators confirming at once may each
-    record one, which is harmless.
+    None when the page was stale and nothing was recorded. Two
+    Administrators confirming at once may each record one, which is
+    harmless.
     """
     from django.db import transaction
 
@@ -479,8 +477,6 @@ def confirm_opened(actor_id, parish_id, backup, *, record_more=None):
             subject_id=pending[0],
             parish_id=parish_id,
         )
-        if record_more is not None:
-            record_more()
     return pending[1]
 
 

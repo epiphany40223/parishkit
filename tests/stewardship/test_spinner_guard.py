@@ -16,6 +16,11 @@ from django.template.loader import render_to_string
 SOURCE = Path(__file__).parents[2] / "src/parishkit/stewardship"
 SPINNER = "stewardship/components/spinner.html"
 SHARED = ".spinner, :is(button, .button).is-busy::after"
+# A converted page (UI-R-023; #2756, #2766) loads no ui-v1.css: its busy
+# button's ring is stewardship-parts.css's counterpart of the shared rule,
+# turning on the family's own spin keyframes (parishkit.css), and its
+# spinner is the family's .spinner.
+CONVERTED = ("stewardship-parts.css", ".btn.is-busy::after")
 COMMENTS = re.compile(r"/\*.*?\*/", re.S)
 
 
@@ -54,7 +59,9 @@ def test_one_keyframes_and_one_spinning_rule():
         for name, selector, body in stylesheet_rules()
         if re.search(r"\banimation(?:-name)?\s*:(?!\s*(?:none|revert)\b)", body)
     ]
-    assert animated == [("ui-v1.css", SHARED)]
+    assert sorted(animated) == sorted(
+        [("stewardship-parts.css", CONVERTED[1]), ("ui-v1.css", SHARED)]
+    )
 
 
 def test_no_other_ring_or_spinner_class():
@@ -69,7 +76,7 @@ def test_no_other_ring_or_spinner_class():
         for _, selector, body in stylesheet_rules()
         if transparent.search(body) and re.search(r"border-radius\s*:\s*50%", body)
     ]
-    assert rings == [SHARED]
+    assert sorted(rings) == sorted([SHARED, CONVERTED[1]])
     names = set()
     for path in own("*.css"):
         names.update(

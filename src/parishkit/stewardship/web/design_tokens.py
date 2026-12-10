@@ -162,6 +162,13 @@ DARK_CHART_COLORS = {
     "chart-band-8": "#86d5ca",
 }
 
+# Each portal token a chart draws in, as a custom property with its light
+# and dark value: chart-v1.js names a specification's colours from it on a
+# converted page, which declares no classic token (#2759).
+CHART_PORTAL_VALUES = {
+    f"--{name}": [COLORS[name], DARK_COLORS[name]] for name in CHART_PORTAL_TOKENS
+}
+
 # Corner radii: panels and cards, then controls, notices and buttons.
 RADII = {"radius": ".75rem", "radius-small": ".5rem"}
 
