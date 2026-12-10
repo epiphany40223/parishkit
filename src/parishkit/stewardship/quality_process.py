@@ -25,6 +25,8 @@ import subprocess
 import sys
 import time
 
+from parishkit.child_start import start_child
+
 # How long a stopped group has after its first signal before it gets KILL.
 # Short enough to end before a GitHub Actions cancel's own KILL, about ten
 # seconds after its first signal, so the runner's record comes first.
@@ -137,17 +139,17 @@ def run(arguments, *, timeout, grace=GRACE_SECONDS, first=signal.SIGTERM, **opti
     """Run ``arguments`` like ``subprocess.run(timeout=..., check=False)``.
 
     ``options`` are ``Popen``'s, plus ``capture_output``. The child gets a
-    session of its own and standard input from /dev/null unless ``stdin``
-    is given. Past ``timeout``, or on an interrupt or any other error while
-    waiting, its group is stopped (``stop_groups`` with ``grace`` and
-    ``first``) and the exception is raised again, ``TimeoutExpired`` for a
-    timeout. The caller logs a timeout with what, the limit and the elapsed
-    time (PS-R-014).
+    session of its own, standard input from /dev/null unless ``stdin`` is
+    given, and default signal state (``start_child``, PS-R-003). Past
+    ``timeout``, or on an interrupt or any other error while waiting, its
+    group is stopped (``stop_groups`` with ``grace`` and ``first``) and the
+    exception is raised again, ``TimeoutExpired`` for a timeout. The caller
+    logs a timeout with what, the limit and the elapsed time (PS-R-014).
     """
     if options.pop("capture_output", False):
         options |= {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
     options.setdefault("stdin", subprocess.DEVNULL)
-    process = subprocess.Popen(arguments, start_new_session=True, **options)
+    process = start_child(arguments, start_new_session=True, **options)
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     except BaseException:

@@ -240,8 +240,8 @@ def page_people(service):
 def tab_rows(chosen, listed, catalog, people):
     """A leaders tab's rows, unsorted.
 
-    Shared by the tab, its download (``ministry_leader_exports``) and
-    ``pk-admin ministries leaders`` (#2523). ``listed`` is
+    Shared by the tab and its download (``ministry_leader_exports``).
+    ``listed`` is
     ``read_leader_list``'s answer; the rows are the leaders themselves
     (``leaders``) or the campaign's Ministries with theirs.
     """

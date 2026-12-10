@@ -1,6 +1,6 @@
 """Session secret and digest formats of the Admin automation command line.
 
-``pk-stewardship admin`` reads its preamble, prints its catalog and maps
+``pk-stewardship admin`` reads its preamble, parses its command line and maps
 errors to exit codes before admission has set up Django, so what it needs
 then lives here, free of Django models: the secret and digest formats, the
 refusal it reports, and each command's audit event type.

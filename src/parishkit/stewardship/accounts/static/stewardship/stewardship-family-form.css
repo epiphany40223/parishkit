@@ -12,8 +12,9 @@
  * .textarea, .check, .btn, .notice, .badge, .dialog): family-v1.js gives
  * each control its class, so nothing here restyles an element by its tag.
  * Family tokens only; no light-dark(), color-mix() or range media query
- * (Safari before 16.4 ignores them), as stewardship-family.css. Member
- * page grouping (F3) and the Financial and Review layouts (F4) build on it.
+ * (Safari before 16.4 ignores them), as stewardship-family.css. The Member
+ * pages (F3, #2668) and the Financial, Review and thank-you pages (F4,
+ * #2681) build on it.
  * Specification: docs/specs/stewardship/ui/spec.md, "Shells", and the
  * parishioner portal spec.
  */
@@ -130,6 +131,11 @@
    name ending in an ellipsis (its accessible name keeps it whole), so typing
    never re-wraps it or moves the panel below. */
 .fam-form .member-panel > h2[id$="-about-heading"] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A Member page's h1, the Member's name, follows the first and last name as
+   they are typed (retitle()), so it gets the same one line and ellipsis: a
+   long name never wraps and moves the field being typed in (UI-R-011,
+   #2679). Its text stays the whole name for screen readers. */
+.fam-form .family-page[data-page^="member-"] > h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fam-form fieldset.household-choice { margin: var(--s2) 0 0; }
 /* More name fields: a disclosure at the end of the Name panel; what it opens
    comes after it, so opening it moves nothing above. */
@@ -141,6 +147,40 @@
 .more-names-hint { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
 .more-names-body > :first-child { margin-top: var(--s2); }
 @media (prefers-reduced-motion: reduce) { .more-names > summary .icon { transition: none; } }
+
+/* The summary card (#2668): the facts as a term beside its value at every
+   width (a 320 px phone included), then "Are these details right?" with
+   its two answers as boxes holding their own radio button. The chosen box
+   takes the accent tint by a class the script sets (no :has(), which older
+   browsers the form admits lack) and an inside edge, so nothing changes
+   size. Its status line keeps room for either answer's words. */
+/* The card starts the Member's section, so the parish's text above keeps
+   only its own space, and its rows are compact: a phone shows the answers
+   on the first screen even under that text (#292). */
+.fam-form .panel.member-card { margin-top: 0; }
+.fam-form .member-card dl { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .125rem var(--s2); margin: 0; }
+.fam-form .member-card :is(dt, dd) { line-height: 1.4; }
+.fam-form .member-card dd { margin: 0; }
+@media (max-width: 21.99rem) { .fam-form .member-card dl { grid-template-columns: 6rem minmax(0, 1fr); } }
+.member-card dd > .badge { margin-inline-start: var(--s2); vertical-align: top; }
+.member-card .nowrap { white-space: nowrap; }
+.member-card .card-mark { display: block; font-size: var(--text-sm); }
+/* A field's error, listed under its fact when All correct hides the panels. */
+.member-card .card-error { margin-top: .125rem; }
+.fam-form fieldset.card-choice { margin: var(--s2) calc(-1 * var(--s4)) 0; padding: var(--s2) var(--s4) 0; border-top: 1px solid var(--border); }
+.card-choice > legend { float: left; width: 100%; margin-bottom: var(--s1); font-weight: 600; }
+/* The two answers share a row when both fit on one line each, and
+   otherwise take a row each, full width. */
+.card-options { display: flex; flex-wrap: wrap; clear: both; gap: var(--s2); }
+.fam-form .card-option { flex: 1 1 auto; gap: var(--s2); align-items: center; min-height: 3rem; margin: 0; padding: var(--s1) var(--s3); white-space: nowrap; border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); font-weight: 600; cursor: pointer; }
+.fam-form .card-option input { margin: 0; }
+.card-option:hover { background: var(--surface-hover); }
+.card-option.is-chosen { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+.card-status-line { display: grid; margin: var(--s2) 0 0; }
+.card-status-line > * { grid-area: 1 / 1; }
+.card-status { display: flex; align-items: flex-start; gap: var(--s2); margin: 0; }
+.card-status-size { visibility: hidden; }
+.card-status .icon { flex: none; width: 1.25rem; height: 1.25rem; margin-top: .15rem; color: var(--success); }
 .fam-form legend { font-size: var(--text-md); }
 .fam-form .flow .btn { margin-block: var(--s2); }
 /* A status line is a whole number of pixels tall (24 px a line), so the
@@ -224,6 +264,56 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .ministry-join { margin-block: var(--s3); }
 .ministry-join > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--control-h); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
 .ministry-join > summary::-webkit-details-marker { display: none; }
+
+/* ---- Family information (#2690) ----------------------------------------- */
+
+/* Home address, Mailing address and Parish email: one family panel each.
+   A field's group adds no space of its own (its heading is the panel's and
+   its legend is for screen readers), so its labels keep the form's spacing,
+   and the opt-out's box sits under the heading, not a field's gap below. */
+.fam-form .household-panel > fieldset:not([data-conflict]) { margin: 0; }
+.fam-form .household-panel > h2 + fieldset > legend + .tip-line { margin-top: 0; }
+/* An address's status line, under its heading, keeps one line's room when
+   empty, so the Updated mark that typing brings moves nothing below it
+   (UI-R-011). The opt-out's ends its panel: nothing follows it to move. */
+.fam-form .household-panel > p.household-status { min-height: 1.5rem; }
+/* Keeps the used Restore button's room (family-v1.js), margins included. */
+.restore-slot { display: flow-root; }
+
+/* ---- Financial, Review and Thank you (#2681) ---------------------------- */
+
+/* The pledge panel: its heading, the giving history and its notices, then
+   the pledge. */
+.fam-form .financial-panel > .notice { margin-block: var(--s3); }
+/* The share methods are a section of the pledge panel under a divider, not
+   a box inside its box. The group keeps its whole border, transparent but
+   for the divider, so the danger outline for no method chosen (the choice
+   group rule above) changes only colours and moves nothing (UI-R-011). Its
+   edges reach into the panel's padding, so its words line up with the
+   fields above. */
+.fam-form fieldset.share-group { margin: var(--s4) calc(-1 * var(--s3)) 0; padding: var(--s3); border-color: transparent; border-top-color: var(--border); border-radius: 0; }
+.fam-form fieldset.share-group:has(> label > input[aria-invalid="true"]) { border-radius: var(--radius); }
+@media (forced-colors: active) { .fam-form fieldset.share-group { border-color: Canvas; border-top-color: CanvasText; } }
+
+/* Review: each section's heading row holds its name and, at the end, its
+   Edit button; a long name wraps beside the button. */
+.review-header { display: flex; align-items: center; gap: var(--s3); margin: calc(-1 * var(--s2)) 0 var(--s3); }
+.review-header > h2 { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+.fam-form .review-header .btn { flex: none; gap: var(--s2); margin: 0 calc(-1 * var(--s3)) 0 0; padding-inline: var(--s3); }
+.fam-form .review-panel > h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-md); }
+/* A Member's groups keep one column of terms, so Name, About and Contact
+   line up; a longer term wraps in it. */
+@media (min-width: 40rem) {
+  .fam-form .review-panel > dl { grid-template-columns: 12.5rem minmax(0, 1fr); }
+}
+/* "Not provided" reads quieter than a value; a Family's own line breaks in
+   their additional information are kept. */
+.review-empty { color: var(--text-muted); }
+.review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The thank-you page's success notice, between its heading and the
+   parish's words. */
+.family-thanks { margin-bottom: var(--s4); }
 
 /* ---- The sticky button row --------------------------------------------- */
 

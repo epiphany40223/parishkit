@@ -227,26 +227,6 @@ class FakeFilesystem(durable.Filesystem):
         self._operation("fs_create", path, mode, uid, gid)
         return self._open(self._new(path, Node("file", mode, uid, gid)), "write")
 
-    def fs_append(self, path, mode, uid, gid):
-        """Open a file for appending, creating it if absent; set its meta."""
-        self._operation("fs_append", path, mode, uid, gid)
-        parent, name = self._parent(path)
-        node = parent.entries.get(name)
-        if node is None:
-            node = self._new(path, Node("file"))
-        elif node.kind == "link":
-            raise error(errno.ELOOP, path)
-        elif node.kind == "dir":
-            raise error(errno.EISDIR, path)
-        elif node.kind == "fifo":
-            # The real open (write-only, non-blocking) fails first: nothing
-            # in the fake ever reads a FIFO.
-            raise error(errno.ENXIO, path)
-        elif self._link_count(node) != 1:
-            raise error(durable.HARD_LINKED, path)
-        node.mode, node.uid, node.gid = mode, uid, gid
-        return self._open(node, "write")
-
     def fs_write(self, fd, data):
         """Write all of ``data``, as the real adapter does: a byte view
         of it, moved on by what each write took (``short`` bytes at most,
@@ -487,6 +467,39 @@ class FakeFilesystem(durable.Filesystem):
         self._operation("fs_mkdir_at", at, name, mode, uid, gid)
         node = self._add(self._dir(at), name, Node("dir", mode, uid, gid), name)
         return self._open(node, "dir")
+
+    def fs_mkdir_plain_at(self, at, name, mode):
+        """Make a directory in the one open at ``at`` as ``mkdirat`` does
+        for root, and nothing more: root's, at ``mode`` (the fake has no
+        umask), or in a setgid directory with its group and the setgid
+        bit."""
+        self._operation("fs_mkdir_plain_at", at, name, mode)
+        parent = self._dir(at)
+        node = Node("dir", mode, 0, 0)
+        if parent.mode & SETGID:
+            node.gid, node.mode = parent.gid, mode | SETGID
+        self._add(parent, name, node, name)
+
+    def fs_append_at(self, at, name, mode, uid, gid):
+        """Open a file in the directory open at ``at`` for appending,
+        creating it with its meta if absent; an existing one's meta is
+        left as it is."""
+        self._operation("fs_append_at", at, name, mode, uid, gid)
+        parent = self._dir(at)
+        node = parent.entries.get(name)
+        if node is None:
+            node = self._add(parent, name, Node("file", mode, uid, gid), name)
+        elif node.kind == "link":
+            raise error(errno.ELOOP, name)
+        elif node.kind == "dir":
+            raise error(errno.EISDIR, name)
+        elif node.kind == "fifo":
+            # The real open (write-only, non-blocking) fails first: nothing
+            # in the fake ever reads a FIFO.
+            raise error(errno.ENXIO, name)
+        elif self._link_count(node) != 1:
+            raise error(durable.HARD_LINKED, name)
+        return self._open(node, "write")
 
     def fs_open_read_at(self, at, name):
         """Open a regular file in the directory open at ``at``."""

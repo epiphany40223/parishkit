@@ -216,7 +216,7 @@ class EditRefusal(ValueError):
 
 FREQUENCY_HINT = "Choose how often the Family gives: a pledge above zero needs one."
 # The editor's share-method fields (#2177): its marker that the share
-# methods are in the post (pk-admin and a page drawn before #2177 send
+# methods are in the post (a page drawn before #2177 sends
 # none, so their Edit leaves the share methods in force as they are,
 # ``PledgeDecisions._shares``), one checkbox per
 # method and a details box per method that takes text.

@@ -667,7 +667,9 @@ def test_native_queue_detail_and_edit_without_assignment(response_service, googl
             assert search(browser, route, invalid)[0].status_code == 400
         assert search(browser, route, {"stage": "history"})[0].status_code == 200
         _, hidden = search(browser, route, {"ministry": "4"})
-        assert b"@example.org" not in hidden
+        # No Member's address in the page; the sidebar's foot names the
+        # signed-in person, by address when they have no Name (#2663).
+        assert b"@example.org" not in hidden.split(b'<main class="main"')[1]
         detail = reverse("admin:ministry_followup_item", args=[join.pk])
         update = reverse("admin:ministry_followup_update", args=[join.pk])
         response, body = get(browser, detail)
@@ -1104,7 +1106,7 @@ def test_refusal_outside_scope_is_denied_not_a_conflict(response_service, google
 def _menu_count(body, label):
     """The open count the menu shows after ``label``, or None without one."""
     found = re.search(
-        rf'>{label} <span class="admin-menu-count" aria-hidden="true"'
+        rf'>{label} <span class="nav-todo" aria-hidden="true"'
         rf' title="[^"]*">([0-9,]+)</span>'.encode(),
         body,
     )
@@ -1288,7 +1290,7 @@ def test_a_failing_menu_count_leaves_the_page_and_transaction_usable(
         response, body = get(admin_browser, "/admin/")
         assert response.status_code == 200
         assert b">Ministry requests</a>" in body
-        assert b"admin-menu-count" not in body
+        assert b"nav-todo" not in body
         # Read inside one transaction, as an owning view would: the failed
         # count rolls back only its savepoint.
         items = [SimpleNamespace(name="ministry_report", url="/admin/follow-up/")]

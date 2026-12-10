@@ -6,7 +6,7 @@ from html import unescape
 from uuid import uuid4
 
 import pytest
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.urls import reverse
 
 from parishkit.config import ConfigError
@@ -17,8 +17,7 @@ from parishkit.stewardship.audit.models import AuditContext
 from parishkit.stewardship.campaigns import admission, configuration, live_ministries
 from parishkit.stewardship.campaigns.lifecycle import Action
 from parishkit.stewardship.deployment import ServiceRole
-from parishkit.stewardship.reports.ministries import campaign_ids
-from parishkit.stewardship.reports.ministry_exports import offered_ministries
+from parishkit.stewardship.reports.ministries import MinistryQuery, ministry_page
 from parishkit.stewardship.reports.ministry_followup import FollowupQuery, followup_page
 from parishkit.stewardship.source.version_models import SourceMinistry
 from parishkit.stewardship.workflows.models import MinistryRequest
@@ -614,15 +613,23 @@ def test_a_removed_ministry_leaves_its_leaders_scope(response_service):
     staff = actor(harness, ("staff",), ())
 
     def readable(principal):
-        """Campaigns the reader may choose, read as the web login."""
-        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-            return campaign_ids(principal)
+        """Whether the reader's Ministry report reads the campaign, as the
+        web login (``ministry_page`` refuses one it may not read)."""
+        try:
+            with (
+                task_login(ServiceRole.WEB, exact=True, reconnect=True),
+                transaction.atomic(),
+            ):
+                ministry_page(harness.campaign.pk, MinistryQuery(), principal)
+        except PermissionError:
+            return False
+        return True
 
-    assert harness.campaign.pk in readable(leader)
-    assert harness.campaign.pk not in readable(other)
+    assert readable(leader)
+    assert not readable(other)
     assert applied(select(harness, [4]))
-    assert harness.campaign.pk not in readable(leader)
-    assert harness.campaign.pk in readable(staff)
+    assert not readable(leader)
+    assert readable(staff)
     assert 9 in summaries(harness)
 
 
@@ -636,13 +643,15 @@ def test_removed_ministry_without_current_requests_leaves_reports(response_servi
     assert not open_requests(9).exists()
     assert applied(select(harness, [4]))
     assert 9 not in summaries(harness)
-    # Python admission agrees with SQL: the leader cannot choose the campaign,
-    # ``export ministry`` no longer offers the Ministry, and the packet
-    # projection asked for it has no section for it.
+    # The leader's report refuses the campaign, and the packet projection
+    # asked for it has no section for it.
     leader = actor(harness, ("ministry_leader",), (9,))
-    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
-        assert harness.campaign.pk not in campaign_ids(leader)
-    assert 9 not in offered_ministries(harness.campaign.pk)
+    with (
+        task_login(ServiceRole.WEB, exact=True, reconnect=True),
+        transaction.atomic(),
+        pytest.raises(PermissionError),
+    ):
+        ministry_page(harness.campaign.pk, MinistryQuery(), leader)
     assert 9 not in sections(packet(harness, user("admin@example.org").pk, (9,)))[1]
 
 
@@ -671,7 +680,6 @@ def test_removed_ministry_kept_only_by_gone_members_leaves_reports(
     assert listed() == (False, False, False)
     # Ministry 4 is still selected, so it stays, now empty.
     assert summaries(harness)[4]["requests"] == 0
-    assert 9 not in offered_ministries(harness.campaign.pk)
     assert 9 not in sections(packet(harness, admin.pk, (9,)))[1]
     # Staff's own views of those requests keep it: the Status choice, the
     # roster list's "any" and the request page by id.

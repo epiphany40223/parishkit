@@ -95,6 +95,17 @@ def summary(counts, ended=None):
     return groups
 
 
+def all_tiled(groups):
+    """Whether every one of ``summary``'s groups links its own tile.
+
+    The banner then leaves out its general System health link (#2678): each
+    problem already leads there. With no groups, or any group whose problem
+    links no tile, the general link stays, so the banner always has a route
+    to System health.
+    """
+    return bool(groups) and all(group.get("tile") for group in groups)
+
+
 def sign(ids):
     """Sign the shown row ids into the Acknowledge form's token.
 

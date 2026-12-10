@@ -48,10 +48,10 @@ from parishkit.stewardship.reports.financial_exports import create_financial_exp
 from parishkit.stewardship.reports.information import InformationQuery
 from parishkit.stewardship.reports.information_exports import create_information_export
 from parishkit.stewardship.reports.ministries import MinistryQuery
-from parishkit.stewardship.reports.ministry_exports import create_ministry_export
 from parishkit.stewardship.storage import StorageInvariantError
 
 from .auth_builders import signed_in
+from .retained_export_builders import create_ministry_export
 from .test_background_grants_postgresql import task_login
 from .test_export_jobs_postgresql import (  # noqa: F401
     request_export,

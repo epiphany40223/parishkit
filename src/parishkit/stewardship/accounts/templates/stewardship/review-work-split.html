@@ -9,7 +9,8 @@
   text, never a link. The "or" is decoration (aria-hidden): a screen
   reader hears the pane, then the tables. Without the wizard the pane,
   the rule and the In bulk label are left out and the stream groups take
-  the full width. In a narrow container the parts stack (ui-v1.css).
+  the full width. In a narrow container the parts stack (the sheet of
+  the page that draws it: ui-v1.css, or a converted page's own).
 {% endcomment %}<div class="review-work-split"><div class="review-work-split-row">{% with card=wizard_cards.0 %}{% if card %}<section class="review-work-wizard" aria-labelledby="review-wizard-cards-label" data-review-wizard-card>
     <div class="review-work-wizard-text"><span id="review-wizard-cards-label" class="review-work-kicker">{% translate "One at a time" %}</span><span class="review-work-wizard-help">{% translate "Every stream's waiting items, one Family or Member per page." %}</span></div>
     {% if card.url %}{% button href=card.url data-review-wizard-link %}{{ card.label }}{% endbutton %}{% else %}<p class="review-work-wizard-off" data-review-wizard-reason>{{ card.reason }}</p>{% endif %}

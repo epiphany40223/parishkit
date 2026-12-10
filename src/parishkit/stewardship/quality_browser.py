@@ -10,6 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from parishkit.child_start import start_child
+
 from . import quality_process
 from .quality_ci import environment
 from .quality_pytest import failures_path, progress_path, running_path
@@ -255,7 +257,8 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
         # A new session makes pytest the leader of its own process group, so
         # a budget stop also reaches the Playwright driver and browsers it
         # started; orphans would otherwise slow the next partition.
-        process = subprocess.Popen(
+        # start_child gives it default signal state (PS-R-003).
+        process = start_child(
             [
                 sys.executable,
                 "-m",

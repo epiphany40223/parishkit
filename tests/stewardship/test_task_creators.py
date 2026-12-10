@@ -153,10 +153,7 @@ SITES = {
     ),
     # Nothing requests a latest-data export any more: the Response
     # dashboard stopped (#1537) and #2780 retired export exact create. A
-    # retained request keeps its page (retry below).
-    "reports/exact_services.py::create_exact_export": site(
-        "report_exact_export", WEB, set()
-    ),
+    # retained request keeps its page, whose Retry queues it again.
     "reports/exact_services.py::retry_exact_export": site(
         "report_exact_export",
         WEB,
@@ -196,11 +193,6 @@ SITES = {
         "report_export",
         WEB,
         {"reports/information_export_views.py"},
-    ),
-    # One Ministry's join or leave list: only the retired export ministry
-    # requested it (#2780); a retained one still renders.
-    "reports/ministry_exports.py::create_ministry_export": site(
-        "report_export", WEB, set()
     ),
     "reports/timeline_exports.py::create_timeline_export": site(
         # The Timeline page's export form (ADM-11 PR 8g).

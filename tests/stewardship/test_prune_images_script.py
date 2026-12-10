@@ -13,12 +13,22 @@ different replaced release, protects that release, removes by default
 (a dry run only when asked), and never fails because pruning did.
 """
 
-import json
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
 import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
+
+import json
 import re
 import shlex
 import subprocess
-import sys
 import textwrap
 
 import pytest

@@ -406,6 +406,7 @@ SNAPSHOT_AFFINITY = {
             "admin_generic_mail",
             "admin_generic_reviews",
             "delivery_closed",
+            "generic_command_page",
         )
         + (
             f"{_DATABASE}admin_generic_go_live_postgresql.py"

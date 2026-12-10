@@ -27,7 +27,7 @@ from .review_work_components import HOME_PATH, PATH
 from .test_charts import assert_clean, watch
 from .test_family_response import expect
 from .test_table_sorting import MARK, MARKED
-from .waits import focused, has_attribute, has_text, hidden, visible
+from .waits import eventually, focused, has_attribute, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -260,6 +260,16 @@ def test_the_navigation_rows_keep_their_place_on_every_page(
     expect(page.locator("[data-review-family]")).to_have_text("")
     bottom = page.locator('[data-review-nav="bottom"]').bounding_box()
     assert abs(bottom["y"] + bottom["height"] - 700) <= 1
+    # At the page's end too: nothing under the row (no footer, no room)
+    # lifts it off the screen's bottom (#2354, #2662).
+    assert page.evaluate("document.documentElement.scrollHeight > innerHeight")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    eventually(
+        page,
+        "Math.round(innerHeight - document.querySelector("
+        "'[data-review-nav=\"bottom\"]').getBoundingClientRect().bottom)",
+        0,
+    )
     page.goto(last)
     top = page.locator('[data-review-nav="top"]')
     expect(top.get_by_role("button", name="Next")).to_have_count(0)
@@ -380,6 +390,26 @@ def test_review_work_puts_one_at_a_time_beside_the_tables(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
+
+
+# Each Review work half's label as drawn: innerText applies text-transform,
+# so it reads the case a sighted reader sees.
+KICKERS = """() => [...document.querySelectorAll('.review-work-kicker')].map(el => {
+  const style = getComputedStyle(el);
+  return [el.innerText, style.textTransform, style.letterSpacing];
+})"""
+
+
+def test_my_review_works_halves_are_labelled_in_sentence_case(page, component_origin):
+    """My review work's One at a time and In bulk labels are sentence case,
+    with no uppercase or extra letter-spacing (the Administrator,
+    2026-12-09)."""
+    page.set_viewport_size({"width": 1280, "height": 768})
+    page.goto(component_origin + PATH)
+    assert page.evaluate(KICKERS) == [
+        ["One at a time", "none", "normal"],
+        ["In bulk", "none", "normal"],
+    ]
 
 
 @pytest.mark.parametrize("path", [HOME_PATH, PATH, GREYED_CARD_PATH])

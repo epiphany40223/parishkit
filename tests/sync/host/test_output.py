@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from parishkit.sync.host import output
+from parishkit.sync.host import oneoff, output
 from parishkit.sync.setup import tokens
 from parishkit.sync.setup.models import SETUP
 
@@ -58,6 +58,33 @@ def test_anything_shaped_like_a_setup_code_is_scrubbed():
     # Longer and shorter runs of the same alphabet are not codes.
     assert scrub("a" * 44) == "a" * 44
     assert scrub("a" * 42) == "a" * 42
+
+
+@pytest.mark.parametrize("pid", ["999999", "1000000", "4194304", "10000000"])
+def test_a_one_offs_name_is_never_taken_for_a_setup_code(pid):
+    # With a seven-digit process ID (Linux's largest is 4194304) the name
+    # is 43 characters of the codes' alphabet; it must be named whole.
+    name = f"parishkit-sync-run-{pid}-00000000000000aa"
+    assert oneoff.is_name(name) and (len(name) == 43) == (len(pid) == 7)
+    assert output.shown(name) == name
+    said = f"Remove it: sudo podman rm --force {name}"
+    assert output.Scrubber()(said) == said
+    assert oneoff.NAME.pattern == output.ONE_OFF
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "parishkit-sync-run-1000000-00000000000000aX",  # not hexadecimal
+        "parishkit-sync-run-0100000-00000000000000aa",  # no process ID
+        "parishkit-sync-run-10000000-0000000000000aa",  # a token too short
+        "Xarishkit-sync-run-1000000-00000000000000aa",
+    ],
+)
+def test_what_only_looks_like_a_one_offs_name_is_still_scrubbed(code):
+    assert len(code) == 43 and not oneoff.is_name(code)
+    assert output.shown(code) == output.SCRUBBED
+    assert output.Scrubber()(f"a {code}.") == f"a {output.SCRUBBED}."
 
 
 def test_a_code_it_saw_is_scrubbed_whatever_its_shape():

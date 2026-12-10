@@ -92,6 +92,11 @@ def test_the_step_comes_before_finish_and_its_primary_follows_the_box(
     assert same_place(box(page, PRIMARY)[2:], before["primary"])
     assert same_place(box(page, HINT)[3], before["hint"])
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    # Back at the top, where nothing is under the narrow window's sticky top
+    # bar (the shell, #2662): Playwright's scroll to the tick box ignores the
+    # page's scroll-padding, and in Firefox leaves the switch under the bar,
+    # which axe counts as a target too small.
+    page.evaluate("window.scrollTo(0, 0)")
     assert axe_violations(page, axe_source) == []
     switch.uncheck()
     hidden(folder)

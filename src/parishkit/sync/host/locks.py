@@ -193,8 +193,9 @@ class Locks:
         for the installer's (or the updater's) whole run; return both.
 
         A second installer is refused, saying how to find the first
-        (R-LCK-2); running host commands are waited for, bounded, then
-        refused with nothing changed (R-LCK-3).
+        (R-LCK-2); running host commands, and the held calls a killed
+        host command, installer or update left, are waited for, bounded,
+        then refused with nothing changed (R-LCK-3).
         """
         intent = self.take_within(self.files.intent, True, self.probe_wait)
         if intent is None:
@@ -205,18 +206,24 @@ class Locks:
         try:
             deployment = self.take(self.files.deployment, True)
             if deployment is None:
+                # A host command, or a held call a killed run left, still
+                # ending: a killed host command's holder (the lock shared),
+                # or a killed installer's or update's (exclusive, the
+                # intent lock free, as ENDING says). The words name each.
                 self.report(
-                    f"Waiting up to {self.command_wait:.0f} s for a running "
-                    "host command to finish"
+                    f"Waiting up to {self.command_wait:.0f} s for a host "
+                    "command, or a call a killed host command, installer or "
+                    "update left, to finish"
                 )
                 deployment = self.take_within(
                     self.files.deployment, True, self.command_wait
                 )
             if deployment is None:
                 raise LockRefused(
-                    "A host command is still running (it may be waiting at a "
-                    "prompt), or a call a killed run left is still ending, so "
-                    "nothing was changed. Let it finish, then run this again. "
+                    "A host command (it may be waiting at a prompt), or a call "
+                    "a killed host command, installer or update left, is still "
+                    "running, so nothing was changed. Let it finish, then run "
+                    "this again. "
                     f"Find it with: sudo fuser -v {self.files.deployment}"
                 )
         except BaseException:

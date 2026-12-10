@@ -160,12 +160,14 @@ def test_logo_becomes_public_only_after_yaml_activation(auth_service, google, me
     for name in ("logo", "favicon", "icon", "menu", "large"):
         assert f'data-preview-target="id_{name}_preview"'.encode() in page.content
         assert f'id="id_{name}_preview"'.encode() in page.content
-    # The header draws the 150 x 80 menu logo 4rem (64 pixels) tall, at its
-    # own shape, and says so before the file arrives (#1062).
+    # The sidebar's brand gives the 150 x 80 menu logo its own shape, sized
+    # 4rem (64 pixels) tall, before the file arrives (#1062); shell.css
+    # scales it into the brand's box (#2662).
     menu = BrandingAsset.objects.get(label="menu")
     assert (menu.width, menu.height) == (150, 80)
     assert (
-        f'<img src="/branding/{menu.pk}.png" alt="" width="120" height="64">'
+        f'<img class="brand-logo" src="/branding/{menu.pk}.png" alt=""'
+        ' width="120" height="64">'
     ).encode() in page.content
     assert (
         len(list((media / "branding" / BrandingBundle.objects.get().pk.hex).iterdir()))

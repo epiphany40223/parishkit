@@ -42,6 +42,7 @@ from .schedule_list_components import (
     NOW,
 )
 from .test_components import axe_violations
+from .test_dark_scheme import BRIDGED, rgb
 from .test_schedule_list import (
     ADD,
     APPLIED_LINE,
@@ -641,14 +642,15 @@ def hover_look(page, markup, *, in_table=False):
 def test_the_aria_disabled_exclusion_leaves_class_hovers_alone(page, component_origin):
     """The shared hover rule skips aria-disabled buttons with :where(), so
     it stays as weak as it was before (#1656): the per-class hover looks
-    below still beat it. The expected colours are what main renders."""
+    below still beat it, drawn in the classic tokens as the bridge sets
+    them (#2662)."""
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + CALENDAR)
     # Delete: dark red, not the shared accent hover.
     assert hover_look(
         page, '<button type="button" class="button-danger">Delete</button>'
     ) == [
-        "rgb(143, 29, 18)",
+        rgb(BRIDGED["error-ink"]),
         "rgb(255, 255, 255)",
         "rgba(16, 24, 40, 0.16) 0px 2px 6px 0px",
     ]
@@ -657,13 +659,13 @@ def test_the_aria_disabled_exclusion_leaves_class_hovers_alone(page, component_o
         page,
         '<button type="button" class="icon-button-danger" aria-label="x">x</button>',
     )
-    assert icon[0] == "rgb(252, 235, 232)"
+    assert icon[0] == rgb(BRIDGED["error-bg"])
     assert icon[1] != "rgb(255, 255, 255)"
     # The "i" tip: its own accent, with no shadow.
     tip = hover_look(
         page, '<button type="button" class="toggletip-button" aria-label="x">i</button>'
     )
-    assert tip[0] == "rgb(17, 94, 86)"
+    assert tip[0] == rgb(BRIDGED["accent"])
     assert tip[2] == "none"
     # A link-styled recipient name stays transparent.
     assert (

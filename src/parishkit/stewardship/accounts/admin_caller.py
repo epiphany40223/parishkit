@@ -108,9 +108,9 @@ class AdminCaller:
     # deadline and the 72-hour warning; None for the web.
     automation_session: Any = field(default=None, repr=False)
     # Automation only: whether the invocation was given --yes (AUTO-R-010).
-    # None for the deprecated per-page commands, which confirm at their own
-    # prompt; the generic interface sets True or False, and a privileged
-    # action's recording check refuses False (``sign_in_instant``).
+    # The generic interface sets True or False, and a privileged action's
+    # recording check refuses False (``sign_in_instant``); None for the
+    # session commands, which take no privileged action.
     confirmed: bool | None = None
     # Web only: the request whose attributes and CSRF token admission keeps in
     # step, and whether the CSRF-protected POST was asserted at construction.
