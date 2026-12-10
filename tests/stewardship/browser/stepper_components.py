@@ -98,6 +98,7 @@ from parishkit.stewardship.accounts.share_forms import (
     default_share_options,
 )
 from parishkit.stewardship.source.data_age import Connection
+from parishkit.stewardship.source.failure_notice import ChangedNotice
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.web.tables import whole_table
 
@@ -153,6 +154,14 @@ LOAD_AWAITED = "/campaign-stepper-load-awaited"
 AWAITED_STATUS = reverse("admin:campaign_load_status")
 LOAD_AWAITED_STATUS = "/campaign-stepper-load-awaited-status"
 LOAD_OFFER_STATUS = "/campaign-stepper-load-offer-status"
+# The run waiting to retry, then failed for good, because ParishSoft's data
+# changed while it was downloaded (#2911), and the page re-read after that.
+LOAD_STATUS_RETRY = "/campaign-stepper-load-status-retry"
+LOAD_STATUS_FAILED_CHANGED = "/campaign-stepper-load-status-failed-changed"
+LOAD_FAILED_CHANGED = "/campaign-stepper-load-failed-changed"
+# The retry's next attempt, as the notice gives it (a UTC instant the page
+# shows in the browser's time zone).
+RETRY_AT = "2026-12-09T17:32:00+00:00"
 POSTS = {
     PATH: (303, APPLIED, ""),
     DIRECT: (303, APPLIED, ""),
@@ -385,12 +394,13 @@ def components(context, admin):
     refused.is_valid()
     now = context["server_now"]
 
-    def load(state):
+    def load(state, notice=None):
         """Load ParishSoft data with the campaign's data ``state`` (PR 5):
         offer, loading (the run just queued), awaited (loading, before the
         system's own load is requested, #1951), failed (in Save the
         downloaded records), empty (loaded, no Families matched) or None,
-        loaded with 1,234 Families."""
+        loaded with 1,234 Families; ``notice`` the run's changed-data notice
+        (#2911)."""
         task = {"failed": UUID(int=1404), "loading": LOAD_RUN, "empty": LOAD_RUN}.get(
             state
         )
@@ -406,6 +416,7 @@ def components(context, admin):
                 load=state,
                 load_task=task,
                 load_progress=progress.get(state),
+                load_notice=notice,
                 families=None if state else 1234,
             )
         }
@@ -431,8 +442,9 @@ def components(context, admin):
             ),
         )
 
-    def load_status(state, phase, families=True):
-        """The step's polled status for its run in ``state`` at ``phase``."""
+    def load_status(state, phase, families=True, notice=None):
+        """The step's polled status for its run in ``state`` at ``phase``,
+        with its changed-data ``notice`` (#2911)."""
         task = {
             "id": str(LOAD_RUN),
             "state": state,
@@ -442,7 +454,7 @@ def components(context, admin):
             "text/html",
             render_to_string(
                 "stewardship/campaign-load-status.html",
-                campaign_wizard.load_status(task, families=families),
+                campaign_wizard.load_status(task, families=families, notice=notice),
             ),
         )
 
@@ -475,6 +487,15 @@ def components(context, admin):
         LOAD_STATUS_RUNNING: load_status("running", "staging"),
         LOAD_STATUS_DONE: load_status("succeeded", "promoting"),
         LOAD_STATUS_EMPTY: load_status("succeeded", "promoting", families=False),
+        LOAD_STATUS_RETRY: load_status(
+            "retry_wait",
+            "fetching",
+            notice=ChangedNotice(True, attempt=3, limit=5, at=RETRY_AT),
+        ),
+        LOAD_STATUS_FAILED_CHANGED: load_status(
+            "failed", "fetching", notice=ChangedNotice(False, attempts=5)
+        ),
+        LOAD_FAILED_CHANGED: load("failed", ChangedNotice(False, attempts=5)),
         PATH: share({"settings"}),
         DIRECT: share({"settings"}, direct=True),
         DIRECT_RETRY: share({"settings"}, direct=True, page=DIRECT_RETRY),

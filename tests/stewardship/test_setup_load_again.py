@@ -103,7 +103,9 @@ def test_the_failed_box_reserves_every_load_again_failure():
     each of its states, so neither Load again nor a new failure resizes it."""
     row = by_key(finishing(status(prepared=True, source=failed())))["source"]
     reserved = [form for form in row["reserve"] if form["state"] == "failed"]
-    assert len(reserved) == 4 * 3
+    # Each kind of failure (changed data and a dangling reference since
+    # #2911) and the generic words, with each of Load again's three states.
+    assert len(reserved) == 6 * 3
     assert {form["load_again"] for form in reserved} == {
         LOAD_AGAIN_READY,
         LOAD_AGAIN_LIMIT,
@@ -127,7 +129,7 @@ def test_a_load_again_that_runs_keeps_its_place(state, phase):
     assert result["overall"] == "working"
     assert result["retried"] and result["notice_slot"]
     assert rows["source"]["focus"] and rows["source"]["state"] != "failed"
-    assert len([f for f in rows["source"]["reserve"] if f["state"] == "failed"]) == 12
+    assert len([f for f in rows["source"]["reserve"] if f["state"] == "failed"]) == 18
     assert not any(row.get("focus") for key, row in rows.items() if key != "source")
 
 

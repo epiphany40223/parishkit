@@ -32,6 +32,7 @@ from .data_age import (
     is_out_of_date,
     overdue_full_slot,
 )
+from .failure_notice import changed_notice
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,10 @@ class FullRefreshStatus:
     # System health's facts (``system_health.HealthFacts``), read in the
     # same statement when the caller asked for them (Home, ADM-13).
     health: object = None
+    # Why the failed full refresh failed, when ParishSoft's data changed
+    # while it was downloaded (#2911; ``failure_notice.ChangedNotice``),
+    # read only when the caller asked for it (``notice``).
+    failed_notice: object = None
 
     @property
     def offers_late_run(self):
@@ -148,7 +153,7 @@ def _facts(row):
     return facts_from_row(row[-FACTS_COLUMNS:])
 
 
-def full_refresh_status(schedule=None, now=None, *, health=False):
+def full_refresh_status(schedule=None, now=None, *, health=False, notice=False):
     """Read the latest full refresh outcomes and the data age.
 
     The Admin home page has a fixed query budget, so the outcomes and the
@@ -159,6 +164,10 @@ def full_refresh_status(schedule=None, now=None, *, health=False):
     ``health`` joins System health's facts (``system_health.HEALTH_SQL``)
     into the same statement, between the two halves, for Home's problem
     lines (ADM-13); the facts stay last, as ``_facts`` reads them.
+    ``notice`` (the pages that draw full-refresh-status.html) adds
+    ``failed_notice`` for a failure since the last success: one more
+    query, of the operational log around the time that run ended, so Home,
+    which draws no failure notice, keeps its one statement.
     """
     parts = [f"({OUTCOMES_SQL}) outcomes"]
     parameters = facts_params()
@@ -257,4 +266,9 @@ def full_refresh_status(schedule=None, now=None, *, health=False):
         resumes,
         catching_up,
         found_health,
+        failed_notice=changed_notice(
+            {"id": failed_task_id, "state": "failed", "updated_at": failed_at}
+        )
+        if notice and failed_task_id is not None
+        else None,
     )

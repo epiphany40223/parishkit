@@ -334,7 +334,9 @@ def _page(
             "removable": configured and target in REMOVABLE,
             "configuration": configuration,
             "full_refresh": (
-                full_refresh_status(refresh_schedule(configuration), timezone.now())
+                full_refresh_status(
+                    refresh_schedule(configuration), timezone.now(), notice=True
+                )
                 if target == "parishsoft"
                 else None
             ),

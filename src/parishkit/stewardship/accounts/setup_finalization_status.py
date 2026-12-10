@@ -3,6 +3,7 @@
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.source.failure_notice import changed_notice
 
 from .models import PortalSession
 from .request_models import ConfigurationRequestCheckpoint
@@ -45,7 +46,16 @@ def _last_failure(source):
     )
     if not context:
         return {}
-    return {"failure": context["failure"], "failure_status": context.get("status")}
+    return {
+        "failure": context["failure"],
+        "failure_status": context.get("status"),
+        # Which check a shifted read failed (#2911), so a contact list cut
+        # short keeps the unusable-data words (setup_finishing.source_failed).
+        "failure_shift": context.get("shift"),
+        # The failed attempt the entry counted, for "All n attempts
+        # failed" after a shifted read (#2911), as its Background task says.
+        "failure_attempts": context.get("attempt"),
+    }
 
 
 def _final_load(service, preparation_id, owner_id):
@@ -54,7 +64,10 @@ def _final_load(service, preparation_id, owner_id):
     Its state, phase, progress, how many times Load again ran it
     (``retry_sequence``) and, once it failed for good, why
     (``_last_failure``) and whether Load again is offered for it
-    (``setup_load_again.offer``, #2506). None before the scheduler queued
+    (``setup_load_again.offer``, #2506). While it waits to retry because
+    ParishSoft's data changed while it was downloaded, ``notice`` says so,
+    with the attempt that comes next and when (#2911; ``changed_notice``,
+    one more query only in that state). None before the scheduler queued
     the load.
     """
     source = (
@@ -74,11 +87,17 @@ def _final_load(service, preparation_id, owner_id):
             "root_id",
             "retry_sequence",
             "initiated_by_id",
+            "action",
+            "updated_at",
+            "not_before",
         )
         .first()
     )
     if source is None:
         return None
+    source["notice"] = (
+        changed_notice(source) if source["state"] == "retry_wait" else None
+    )
     source["progress"] = Percentage(
         source["progress_current"], source["progress_total"]
     )

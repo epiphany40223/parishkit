@@ -200,8 +200,14 @@ def test_the_reminder_workgroup_list_keeps_only_the_parishs(servers, tmp_path):
         "family_workgroups": 2 * others
     }
     # A membership Family the full load does not hold fails the refresh.
-    with pytest.raises(SourceReferenceSkew):
+    with pytest.raises(SourceReferenceSkew) as raised:
         load_reminder_workgroup(coherent, ours["workgroupName"], families=set())
+    assert (raised.value.check, raised.value.collection) == (
+        "dangling_reference",
+        "family_workgroup_memberships",
+    )
+    # It names the lowest missing Family DUID to look up (#2911).
+    assert raised.value.record == ("workgroup_family", min(found["family_duids"]))
 
 
 def test_the_one_organization_mode_is_the_default(servers, tmp_path):

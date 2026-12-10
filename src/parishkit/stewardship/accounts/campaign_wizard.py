@@ -140,7 +140,10 @@ class CampaignWizard(Wizard):
     reads Try again, or "empty" when it succeeded yet left no Families
     (#1587). ``load_task`` is that newest refresh's Background task
     while it is loading or failed, and ``load_progress`` its (phase,
-    current, total), for Load ParishSoft data's stage boxes. ``families``
+    current, total), for Load ParishSoft data's stage boxes.
+    ``load_notice`` says that run is waiting to retry, or failed, because
+    ParishSoft's data changed while it was downloaded (#2911;
+    ``source.failure_notice.ChangedNotice``), else None. ``families``
     is the campaign's Family count, read only on that step once loaded.
     ``creating`` marks step 1 before the campaign exists (``creation``):
     Create the campaign draws its own action row inside its form, so the
@@ -161,6 +164,7 @@ class CampaignWizard(Wizard):
     refresh_key: object = None
     load_task: object = None
     load_progress: tuple | None = None
+    load_notice: object = None
     families: int | None = None
     creating: bool = False
     direct: bool = False
@@ -280,6 +284,7 @@ def build(
     direct=False,
     load_task=None,
     load_progress=None,
+    load_notice=None,
     families=None,
     suggest=False,
     summary=(),
@@ -295,8 +300,9 @@ def build(
     anything on the page, and each page keeps its own prerequisites.
     ``sub``, ``no_schedules``, ``direct``, ``suggest``, ``summary`` and the
     ``load`` facts (``load``, ``load_task``, ``load_progress``,
-    ``families``) are carried through (``CampaignWizard``); a ``direct``
-    (or ``suggest``) stepper draws a fresh ``save_key``.
+    ``load_notice``, ``families``) are carried through
+    (``CampaignWizard``); a ``direct`` (or ``suggest``) stepper draws a
+    fresh ``save_key``.
     """
     pages = [page for page in PAGES if page.key != "share_options" or financial]
     steps = []
@@ -349,6 +355,7 @@ def build(
         refresh_key=uuid4() if load in {"offer", "failed"} else None,
         load_task=load_task,
         load_progress=load_progress,
+        load_notice=load_notice,
         families=families,
         direct=direct or suggest,
         save_key=uuid4() if direct or suggest else None,
@@ -816,7 +823,7 @@ def task_stages(task):
     return stages.rows(LOAD_STAGES, 0)
 
 
-def load_status(task, *, families):
+def load_status(task, *, families, notice=None):
     """Load ParishSoft data's live status for one refresh run's ``task``.
 
     ``task`` is the run as the Background task read names it (``_task_read``).
@@ -830,6 +837,9 @@ def load_status(task, *, families):
     before the re-read says it is not (#1517 review, L2). The settled
     answer's follow-up link then re-reads the page in place, which draws
     the step's full state (the Family count, Continue, Try again).
+    ``notice`` is the run's changed-data notice (#2911; ``_task_read``'s
+    ``changed_notice``), which the region shows while it waits to retry or
+    once it failed.
     """
     from parishkit.stewardship.jobs.models import NONTERMINAL_STATES
 
@@ -849,6 +859,7 @@ def load_status(task, *, families):
         "load_task": task["id"],
         "stages": load_stages(load, progress["phase"]),
         "progress": (progress["phase"], progress["current"], progress["total"]),
+        "notice": notice,
         "polled": True,
     }
 
@@ -875,13 +886,14 @@ def awaited_load_status():
     if campaign is None:
         return None
     done = {"load"} if current_campaign_has_families() else set()
-    load, task, progress = _load_state(campaign, done)
+    load, task, progress, notice = _load_state(campaign, done)
     load = load or "loaded"
     return {
         "load": load,
         "load_task": task,
         "stages": load_stages(load, progress[0] if progress else None),
         "progress": progress,
+        "notice": notice,
         "polled": True,
     }
 
@@ -904,33 +916,37 @@ def current_campaign_has_families():
 def _load_state(campaign, done):
     """The campaign's ParishSoft data while it has no Families.
 
-    Returns (state, task, progress). ``done`` holds the completed step keys
-    (``completed``), whose "load" says the campaign has its Families; then
-    it is (None, None, None) and nothing more is read. Otherwise one small
-    query reads the newest *full* ParishSoft refresh requested since the
-    campaign was created (an earlier one could not load it; a quick
-    refresh never counts, #1587; the full requests are a subquery, so it
-    is one statement): "loading" while it is
-    under way (requested and not finished), "failed" when it failed or was
-    cancelled, so the step says so and offers Try again rather than looking
-    as if no load was started (#1404 PR 5). With no full refresh yet, a
-    campaign created less than ``LOAD_START_WAIT`` ago is "loading" with no
-    task (the system is about to start its load, #1951), else "offer"; that
+    Returns (state, task, progress, notice). ``done`` holds the completed
+    step keys (``completed``), whose "load" says the campaign has its
+    Families; then it is (None, None, None, None) and nothing more is
+    read. Otherwise one small query reads the newest *full* ParishSoft
+    refresh requested since the campaign was created (an earlier one could
+    not load it; a quick refresh never counts, #1587; the full requests are
+    a subquery, so it is one statement): "loading" while it is under way
+    (requested and not finished), "failed" when it failed or was cancelled,
+    so the step says so and offers Try again rather than looking as if no
+    load was started (#1404 PR 5). With no full refresh yet, a campaign
+    created less than ``LOAD_START_WAIT`` ago is "loading" with no task
+    (the system is about to start its load, #1951), else "offer"; that
     check reads the database's clock, one more statement, so a step page
     runs one more statement before the campaign's first full refresh than
-    after it (#1984). While loading or
-    failed, ``task`` is that run's Background task id and ``progress`` its
-    (phase, current, total), which Load ParishSoft data's stage boxes and
-    status poll use. The step pages show the state at the top, and Load
-    ParishSoft data draws its one state by it. A succeeded run is "empty":
-    it loaded, but the campaign still has no Families.
+    after it (#1984). While loading or failed, ``task`` is that run's
+    Background task id and ``progress`` its (phase, current, total), which
+    Load ParishSoft data's stage boxes and status poll use. The step pages
+    show the state at the top, and Load ParishSoft data draws its one state
+    by it. A succeeded run is "empty": it loaded, but the campaign still
+    has no Families. ``notice`` is the run's changed-data notice (#2911;
+    ``changed_notice``) when it waits to retry or failed because
+    ParishSoft's data changed while it was downloaded: one more query, only
+    for a run in one of those states.
     """
     from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TaskRun
+    from parishkit.stewardship.source.failure_notice import changed_notice
     from parishkit.stewardship.source.refresh_models import SourceRefreshRequest
     from parishkit.stewardship.source.requests import TASK_TYPE
 
     if "load" in done:
-        return None, None, None
+        return None, None, None, None
     newest = (
         TaskRun.objects.filter(
             task_type=TASK_TYPE,
@@ -941,7 +957,16 @@ def _load_state(campaign, done):
             ).values("pk"),
         )
         .order_by("-created_at", "-pk")
-        .values_list("pk", "state", "phase", "progress_current", "progress_total")
+        .values_list(
+            "pk",
+            "state",
+            "phase",
+            "progress_current",
+            "progress_total",
+            "action",
+            "updated_at",
+            "not_before",
+        )
         .first()
     )
     if newest is None:
@@ -950,14 +975,24 @@ def _load_state(campaign, done):
         # The database's clock, the one that stamped created_at, so an app
         # clock skew never stretches or cuts the wait.
         if database_now() - campaign.created_at < LOAD_START_WAIT:
-            return "loading", None, None
-        return "offer", None, None
-    task, state, *progress = newest
+            return "loading", None, None, None
+        return "offer", None, None, None
+    task, state, phase, current, total, action, updated, not_before = newest
+    progress = (phase, current, total)
+    notice = changed_notice(
+        {
+            "id": task,
+            "state": state,
+            "action": action,
+            "updated_at": updated,
+            "not_before": not_before,
+        }
+    )
     if state in NONTERMINAL_STATES:
-        return "loading", task, tuple(progress)
+        return "loading", task, progress, notice
     if state in _UNFINISHED:
-        return "failed", task, tuple(progress)
-    return "empty", task, tuple(progress)
+        return "failed", task, progress, notice
+    return "empty", task, progress, None
 
 
 def for_request(match, campaign, configuration):
@@ -1016,7 +1051,7 @@ def for_request(match, campaign, configuration):
         )
     read = progress(campaign, revision)
     done = set(read.done)
-    load, load_task, load_progress = _load_state(campaign, done)
+    load, load_task, load_progress, load_notice = _load_state(campaign, done)
     families = None
     if current == "load" and load is None and not sub:
         # Load ParishSoft data says how many Families the load brought: one
@@ -1034,6 +1069,7 @@ def for_request(match, campaign, configuration):
         load=load,
         load_task=load_task,
         load_progress=load_progress,
+        load_notice=load_notice,
         families=families,
         direct=name in DIRECT_SUBPAGES if sub else current in DIRECT_STEPS,
         suggest=suggest,

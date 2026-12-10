@@ -703,7 +703,9 @@ class ShortContactList(ShiftedSourceScan):
 
     def __init__(self, message, *, coverage):
         """Keep the refusal's counts alongside the fixed message."""
-        super().__init__(message)
+        super().__init__(
+            message, check="contact_list_short", collection="member_contactinfos"
+        )
         self.coverage = coverage
 
 

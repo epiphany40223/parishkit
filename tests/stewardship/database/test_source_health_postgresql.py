@@ -733,7 +733,8 @@ def test_short_contact_list_refusal_logs_its_counts(tmp_path, caplog):
 
     A legitimate large ParishSoft change refuses every full refresh the same
     way, so the operator needs these counts in ordinary output to tell the
-    two apart (runbook: shifted_scan).
+    two apart (runbook: shifted_scan). Its shift (#2911) rides on the same
+    one line, so the counts are never split from it.
     """
     import json
     import logging
@@ -760,6 +761,10 @@ def test_short_contact_list_refusal_logs_its_counts(tmp_path, caplog):
             "allowance": 128,
         }
     ]
+    assert lines[0]["extra"]["source_shift"] == {
+        "check": "contact_list_short",
+        "collection": "member_contactinfos",
+    }
     assert lines[0]["level"] == "WARNING" and "PRIVATE" not in json.dumps(lines)
     assert OperationalLog.objects.filter(event="source_provider_failed").exists()
 

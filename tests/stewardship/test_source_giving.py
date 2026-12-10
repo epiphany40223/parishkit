@@ -178,8 +178,14 @@ def test_dangling_pledge_reference_is_a_retryable_skew(tmp_path, changes):
     """With a key that reaches several organizations, a gift naming a record
     the earlier reads never saw still fails the load, as a shifted scan the
     worker retries (#387, #1554), not as invalid data."""
-    with pytest.raises(SourceReferenceSkew, match="no retained"):
+    with pytest.raises(SourceReferenceSkew, match="no retained") as raised:
         read(tmp_path, [pledge(**changes)], reached=2)
+    assert (raised.value.check, raised.value.collection) == (
+        "dangling_reference",
+        "pledges",
+    )
+    # It names the gift to look up in ParishSoft, by kind and ID (#2911).
+    assert raised.value.record == ("pledge", 1)
 
 
 @pytest.mark.parametrize(
@@ -313,8 +319,14 @@ def test_unknown_duid_cannot_fall_back_to_a_local_family_number(tmp_path, kind):
         if kind == "pledge"
         else {"contributions": [contribution(familyId=11, memberId=None)]}
     )
-    with pytest.raises(SourceReferenceSkew, match="no retained Family"):
+    with pytest.raises(SourceReferenceSkew, match="no retained Family") as raised:
         read(tmp_path, reached=2, **options)
+    # Its check, the giving collection and the gift are logged (#2911).
+    assert (raised.value.check, raised.value.collection) == (
+        "dangling_reference",
+        f"{kind}s",
+    )
+    assert raised.value.record == (kind, 1)
 
 
 def test_provider_cannot_ignore_contribution_date_bounds(tmp_path):
@@ -373,13 +385,17 @@ def test_changed_duplicate_across_period_queries_invalidates_load(tmp_path):
             page([contribution(contributionAmount=200)]),
         ],
     )
-    with pytest.raises(ShiftedSourceScan, match="changed during"):
+    with pytest.raises(ShiftedSourceScan, match="changed during") as raised:
         load_giving(
             client,
             corpus=normalize_core(source(), as_of=TODAY),
             window=selected,
             as_of=TODAY,
         )
+    assert (raised.value.check, raised.value.collection) == (
+        "giving_changed",
+        "contributions",
+    )
 
 
 @pytest.mark.parametrize(

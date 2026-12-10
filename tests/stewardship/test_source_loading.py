@@ -718,8 +718,13 @@ def test_contact_coverage_refuses_only_a_rise_past_the_allowance():
     check_member_contact_coverage(coverage, previous_missing=164)
     # Fewer left out than before is never a problem.
     check_member_contact_coverage(coverage | {"missing": 0}, previous_missing=164)
-    with pytest.raises(ShiftedSourceScan, match="left out 293 Members"):
+    with pytest.raises(ShiftedSourceScan, match="left out 293 Members") as raised:
         check_member_contact_coverage(coverage | {"missing": 293}, previous_missing=164)
+    # Its check and collection are logged (#2911).
+    assert (raised.value.check, raised.value.collection) == (
+        "contact_list_short",
+        "member_contactinfos",
+    )
 
 
 def test_contact_coverage_without_a_baseline_or_with_a_raised_limit_records_only():

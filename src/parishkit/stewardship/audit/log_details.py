@@ -29,7 +29,10 @@ FAILURE_TEXT = {
         "The ParishSoft data would have removed an unusually "
         "large share of the current data."
     ),
-    "shifted_scan": gettext_lazy("ParishSoft's data changed while it was being read."),
+    "shifted_scan": gettext_lazy(
+        "ParishSoft's data changed while it was being downloaded, so the "
+        "download was not used."
+    ),
     "invalid_payload": gettext_lazy(
         "ParishSoft returned a record the system could not accept."
     ),
@@ -142,6 +145,67 @@ FAILURE_TEXT = {
         "after every retry, so the report was sent without its charts; its "
         "figures still have every number."
     ),
+}
+
+# Which check found a shifted ParishSoft read (#2911; audit.schemas
+# SHIFT_CHECKS, pinned by a test), as a lowercase clause after "Details:".
+# A dangling reference is not data changing mid-read, so its entry gets
+# its own sentence instead (REFERENCE_TEXT) and no clause.
+SHIFT_TEXT = {
+    "repeated_identity": gettext_lazy(
+        "a record came back on two pages (records moved or were edited between pages)"
+    ),
+    "total_changed": gettext_lazy(
+        "the number of records changed between pages (records were added or deleted)"
+    ),
+    "order_discontinuous": gettext_lazy(
+        "the records' position numbers skipped or repeated between pages"
+    ),
+    "count_mismatch": gettext_lazy(
+        "fewer or more records came back than ParishSoft said it had"
+    ),
+    "contact_list_short": gettext_lazy(
+        "the Member contact list left out many more Members than last time"
+    ),
+    "giving_changed": gettext_lazy(
+        "a gift came back different from two overlapping reads"
+    ),
+}
+# A shifted read whose check is a dangling reference (#2911): a ParishSoft
+# record points to one ParishSoft's own lists do not include. Brief when
+# someone adds a record mid-download; lasting when a record needs
+# correcting, which the entry's record names (RECORD_TEXT).
+REFERENCE_TEXT = gettext_lazy(
+    "A ParishSoft record points to a Family, Member or Ministry that "
+    "ParishSoft's own lists do not include, so the download was not used. "
+    "That can happen briefly if someone adds a record during the download; "
+    "if it keeps happening, a record in ParishSoft needs correcting."
+)
+# The record a dangling reference names (#2911; source.canonical
+# RECORD_KINDS, pinned by a test): its kind and numeric ParishSoft ID, to
+# look up in ParishSoft.
+RECORD_TEXT = {
+    "contribution": gettext_lazy("the record: contribution %(id)d"),
+    "pledge": gettext_lazy("the record: pledge %(id)d"),
+    "member": gettext_lazy("the record: Member %(id)d"),
+    "ministry": gettext_lazy("the record: the roster of Ministry %(id)d"),
+    "roster_member": gettext_lazy("the record: Member %(id)d on a Ministry roster"),
+    "workgroup_family": gettext_lazy("the record: Family %(id)d in the %(workgroup)s"),
+}
+# The ParishSoft collection a shifted read was reading (#2911; audit.schemas
+# SOURCE_COLLECTIONS, pinned by a test), in words.
+COLLECTION_TEXT = {
+    "families": gettext_lazy("Families"),
+    "members": gettext_lazy("Members"),
+    "member_contactinfos": gettext_lazy("Member contact details"),
+    "family_workgroups": gettext_lazy("Family WorkGroups"),
+    "family_workgroup_memberships": gettext_lazy("Family WorkGroup members"),
+    "member_workgroups": gettext_lazy("Member WorkGroups"),
+    "member_workgroup_memberships": gettext_lazy("Member WorkGroup members"),
+    "ministry_types": gettext_lazy("Ministries"),
+    "ministry_roster": gettext_lazy("Ministry rosters"),
+    "pledges": gettext_lazy("pledges"),
+    "contributions": gettext_lazy("contributions"),
 }
 
 # A closed provider result (audit.schemas.REASONS), in words.
@@ -395,8 +459,32 @@ def _failure(context):
     text = FAILURE_TEXT.get(failure) if type(failure) is str else None
     if text is None:
         return None
+    shift = context.get("shift")
+    if failure == "shifted_scan" and shift == "dangling_reference":
+        # Not data changing mid-read: its own sentence (#2911).
+        text = REFERENCE_TEXT
     parts = [str(text)]
     facts = []
+    shift = SHIFT_TEXT.get(shift) if type(shift) is str else None
+    if shift is not None:
+        facts.append(str(shift))
+    collection = context.get("collection")
+    collection = COLLECTION_TEXT.get(collection) if type(collection) is str else None
+    if collection is not None:
+        facts.append(_("while reading %(collection)s") % {"collection": collection})
+    record = context.get("record_kind")
+    record = RECORD_TEXT.get(record) if type(record) is str else None
+    record_id = _int(context, "record")
+    if record is not None and record_id is not None:
+        # The WorkGroup's displayed name has one source (#1061); the other
+        # kinds ignore it.
+        from parishkit.stewardship.campaigns.configuration import (
+            REMINDER_WORKGROUP_NAME,
+        )
+
+        facts.append(
+            str(record) % {"id": record_id, "workgroup": _(REMINDER_WORKGROUP_NAME)}
+        )
     command = _command_line(context)
     if command is not None:
         facts.append(_("command: %(command)s") % {"command": command})

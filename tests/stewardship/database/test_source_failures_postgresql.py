@@ -286,3 +286,118 @@ def test_failure_settlement_must_own_its_commit_boundary(tmp_path):
             execution, InvalidSourcePayload("PRIVATE"), source_claim=lease
         )
     assert not execution.control.finished.is_set()
+
+
+def test_a_shifted_read_logs_its_check_and_collection_and_the_page_reads_them(
+    tmp_path, monkeypatch
+):
+    """The worker's durable entry holds the check and collection (#2911),
+    admitted by SQL's allow-list, and the pages' notice reads the attempt
+    that comes next and its time from it, not from the task's attempt: a
+    claim held for the source lease first raises the task's attempt to 2,
+    while the entry counts the read as attempt 1, so the next is 2, not 3."""
+    from parishkit.parishsoft_pagination import ShiftedSourceScan
+    from parishkit.stewardship.source import failures
+    from parishkit.stewardship.source.failure_notice import changed_notice
+    from parishkit.stewardship.source.outcomes import MAX_AUTOMATIC_ATTEMPTS
+    from parishkit.stewardship.web.presentation import instant
+
+    from .test_source_attempt_budget_postgresql import (
+        acquire,
+        first_claim,
+        hold,
+        reclaim,
+    )
+
+    # One-second retries, so the held claim's retry is due at once.
+    monkeypatch.setattr(failures, "retry_delay", lambda attempt: 1)
+    credential, receipt, execution = first_claim(tmp_path)
+    hold(execution)
+    execution = reclaim(receipt)
+    lease = acquire(execution)
+    begin_refresh_attempt(execution, lease, credential)
+    error = ShiftedSourceScan(
+        "PRIVATE", check="total_changed", collection="contributions"
+    )
+    with task_login(ServiceRole.WORKER):
+        result = settle_failed_read(execution, error, source_claim=lease)
+    assert result.state == "retry_wait"
+    log = OperationalLog.objects.get(event="source_provider_failed")
+    assert (log.context["shift"], log.context["collection"]) == (
+        "total_changed",
+        "contributions",
+    )
+    run = TaskRun.objects.values(
+        "id", "state", "action", "updated_at", "not_before", "attempt"
+    ).get(pk=execution.claim.run_id)
+    # The held claim counts on the task, not in the entry.
+    assert (run["attempt"], log.context["attempt"]) == (2, 1)
+    notice = changed_notice(run)
+    assert notice.retrying
+    assert (notice.attempt, notice.limit) == (2, MAX_AUTOMATIC_ATTEMPTS)
+    assert notice.at == instant(run["not_before"])
+
+
+def test_a_shifted_read_that_runs_out_of_attempts_says_how_many_failed(
+    tmp_path, monkeypatch
+):
+    """The failed run's notice says every attempt failed; another failure's
+    run has none (#2911)."""
+    from parishkit.parishsoft_pagination import ShiftedSourceScan
+    from parishkit.stewardship.source import outcomes
+    from parishkit.stewardship.source.failure_notice import changed_notice
+
+    monkeypatch.setattr(outcomes, "MAX_AUTOMATIC_ATTEMPTS", 1)
+    credential, execution, lease, *_ = setup(tmp_path)
+    begin_refresh_attempt(execution, lease, credential)
+    settle_failed_read(
+        execution,
+        ShiftedSourceScan("PRIVATE", check="repeated_identity", collection="members"),
+        source_claim=lease,
+    )
+    fields = ("id", "state", "action", "updated_at", "not_before")
+    run = TaskRun.objects.values(*fields).get(pk=execution.claim.run_id)
+    assert run["state"] == "failed"
+    notice = changed_notice(run)
+    assert not notice.retrying and notice.attempts == 1
+    # The same run read as if it were waiting, or recovered, borrows nothing.
+    assert changed_notice(run | {"action": "recovery_fail"}) is None
+    assert changed_notice(run | {"state": "retry_wait"}) is None
+
+
+def test_a_dangling_reference_logs_its_record_and_the_page_names_its_cause(
+    tmp_path, monkeypatch
+):
+    """A gift naming a Family ParishSoft's lists lack (#2911): the durable
+    entry holds the record's kind and numeric ID, admitted by SQL's
+    allow-list, and the page's notice gives the dangling reference's words,
+    not "data changed"; retry behaviour is unchanged."""
+    from parishkit.stewardship.source import outcomes
+    from parishkit.stewardship.source.canonical import SourceReferenceSkew
+    from parishkit.stewardship.source.failure_notice import changed_notice
+
+    monkeypatch.setattr(outcomes, "MAX_AUTOMATIC_ATTEMPTS", 1)
+    credential, execution, lease, *_ = setup(tmp_path)
+    begin_refresh_attempt(execution, lease, credential)
+    error = SourceReferenceSkew(
+        "PRIVATE", collection="contributions", record=("contribution", 48213)
+    )
+    with task_login(ServiceRole.WORKER):
+        settle_failed_read(execution, error, source_claim=lease)
+    log = OperationalLog.objects.get(event="source_provider_failed")
+    assert {
+        key: log.context[key]
+        for key in ("failure", "shift", "collection", "record_kind", "record")
+    } == {
+        "failure": "shifted_scan",
+        "shift": "dangling_reference",
+        "collection": "contributions",
+        "record_kind": "contribution",
+        "record": 48213,
+    }
+    fields = ("id", "state", "action", "updated_at", "not_before")
+    run = TaskRun.objects.values(*fields).get(pk=execution.claim.run_id)
+    assert run["state"] == "failed"
+    notice = changed_notice(run)
+    assert notice.reference and not notice.retrying and notice.attempts == 1
+    assert "points to a Family, Member or Ministry" in str(notice.cause)

@@ -15,17 +15,21 @@ from .stepper_components import (
     LOAD_AWAITED_STATUS,
     LOAD_EMPTY,
     LOAD_FAILED,
+    LOAD_FAILED_CHANGED,
     LOAD_OFFER_STATUS,
     LOAD_RUN,
     LOAD_STATUS,
     LOAD_STATUS_DONE,
     LOAD_STATUS_EMPTY,
+    LOAD_STATUS_FAILED_CHANGED,
     LOAD_STATUS_QUEUED,
+    LOAD_STATUS_RETRY,
     LOAD_STATUS_RUNNING,
     LOAD_STATUS_STARTED,
     LOADED,
     LOADING,
     PATH,
+    RETRY_AT,
     REVIEW,
 )
 from .test_components import axe_violations, shown_step_list
@@ -747,5 +751,87 @@ def test_no_system_load_in_time_brings_the_load_button_in_place(
     # nothing: the lines, the boxes and the action row's Back stay put.
     for before, now in zip(places, awaited_places(page), strict=True):
         assert_same_box(before, now)
+    assert page.evaluate(MARKED) == "kept"
+    assert failures == []
+
+
+CHANGED = (
+    "ParishSoft's data changed while it was being downloaded, so this download "
+    "was not used."
+)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_load_whose_data_changed_says_so_and_nothing_moves(
+    page, component_origin, axe_source, width
+):
+    """The load's retry and failure after ParishSoft's data changed say so (#2911).
+
+    While the run waits to retry, the summary line adds the cause and the
+    line after the boxes says "Trying again (attempt 3 of 5) at" the next
+    attempt's time in the browser's time zone, announced without the time;
+    once every attempt failed, the summary says so and what to do, in the
+    poll's answer and after the page's in-place re-read. Neither change
+    moves the summary line, the count line, a stage box or the action row
+    (no layout shift), and the page is not reloaded.
+    """
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(answer_load(page, component_origin, LOAD, LOAD_FAILED_CHANGED))
+    page.evaluate(MARK)
+    region = page.locator("#refresh-run")
+    summary = region.locator("[data-campaign-load-summary]")
+    count = region.locator("[data-campaign-load-count]")
+    back = page.locator("[data-campaign-step-actions] [data-campaign-step-back]")
+    stage_boxes = region.locator("[data-load-stage]")
+    shown = [LOAD_STATUS_STARTED]
+
+    def answer(route):
+        """Serve the run's status as the test moves it on."""
+        route.fulfill(
+            response=route.fetch(url=component_origin + shown[-1], method="GET")
+        )
+
+    page.route(lambda url: url.split("?")[0] == component_origin + LOAD_STATUS, answer)
+    region.get_by_role("button", name="Load the campaign's ParishSoft data").click()
+    has_text(count, "1,000 of 4,000 records checked")
+
+    def places():
+        """The summary, count line, each box and Back, where they are now."""
+        parts = [summary, count, back] + [stage_boxes.nth(i) for i in range(5)]
+        return [part.bounding_box() for part in parts]
+
+    before = places()
+    # Waiting to retry after the data changed.
+    shown.append(LOAD_STATUS_RETRY)
+    contains(count, "Trying again (attempt 3 of 5) at")
+    contains(summary, CHANGED)
+    assert "Loading the campaign's ParishSoft data…" in summary.inner_text()
+    # The time is the browser's local time, never the stored UTC instant.
+    assert RETRY_AT not in count.inner_text() and "UTC" not in count.inner_text()
+    assert count.locator("time").get_attribute("datetime") == RETRY_AT
+    announcer = page.locator('[data-live-announcer="campaign-load"]')
+    contains(announcer, "Trying again (attempt 3 of 5).")
+    for was, now in zip(before, places(), strict=True):
+        assert_same_box(was, now)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert axe_violations(page, axe_source) == []
+    # Every attempt failed: the poll's answer, then the page re-read in place.
+    shown.append(LOAD_STATUS_FAILED_CHANGED)
+    visible(region.get_by_role("button", name="Try again"))
+    contains(summary, "The campaign's ParishSoft data did not load.")
+    contains(summary, CHANGED)
+    contains(summary, "All 5 attempts failed.")
+    assert summary.get_by_role("link", name="See what went wrong").count() == 1
+    for was, now in zip(
+        [before[0], before[2], *before[3:]],
+        [summary.bounding_box(), back.bounding_box()]
+        + [stage_boxes.nth(i).bounding_box() for i in range(5)],
+        strict=True,
+    ):
+        assert_same_box(was, now)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert axe_violations(page, axe_source) == []
     assert page.evaluate(MARKED) == "kept"
     assert failures == []

@@ -21,6 +21,8 @@ from parishkit.stewardship.audit.schemas import (
     FAILURES,
     FIELDS,
     REASONS,
+    SHIFT_CHECKS,
+    SOURCE_COLLECTIONS,
     ContextKind,
     Outcome,
     sanitize,
@@ -28,6 +30,7 @@ from parishkit.stewardship.audit.schemas import (
 from parishkit.stewardship.audit.services import operational
 from parishkit.stewardship.jobs.due_work_health import FALLBACK_CONTEXT, DueWorkScan
 from parishkit.stewardship.observability import Event, FailureKind
+from parishkit.stewardship.source.canonical import RECORD_KINDS
 
 from .log_samples import SAMPLES, sample
 
@@ -45,6 +48,7 @@ EMIT_DETAILS = {
     "source_drop_acceptance",
     "source_acceptance_lapsed",
     "source_contact_coverage",
+    "source_shift",
     "drive_failure",
     "timeout",
     "limit_seconds",
@@ -377,6 +381,11 @@ def _sql_schema(name):
 def test_closed_vocabularies_are_mirrored_in_sql():
     assert _sql_list("failure") == FAILURES
     assert _sql_list("reason") == REASONS
+    # A shifted read's check and collection (#2911).
+    assert _sql_list("shift") == SHIFT_CHECKS
+    assert _sql_list("collection") == SOURCE_COLLECTIONS
+    # The record a dangling reference names (#2911).
+    assert _sql_list("record_kind") == RECORD_KINDS
     # Every context kind, so a key added to FIELDS (or to the SQL ARRAY) alone
     # fails here rather than only in a PostgreSQL test (#1663).
     for kind in ContextKind:

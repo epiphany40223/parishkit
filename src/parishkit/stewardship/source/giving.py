@@ -27,6 +27,8 @@ from .windows import GivingPeriod, RefreshWindow
 UNLISTED = object()
 # The longest fund name an unlisted record's description keeps.
 FUND_NAME_LIMIT = 200
+# Each giving kind's collection name, as a shifted read logs it (#2911).
+COLLECTIONS = {"pledge": "pledges", "contribution": "contributions"}
 
 
 @dataclass(frozen=True)
@@ -89,20 +91,22 @@ def _periods(window):
     return window.periods
 
 
-def _family(row, corpus, *, kind, tolerate_unlisted=False):
+def _family(row, corpus, *, kind, identifier, tolerate_unlisted=False):
     """The record's Family key; None for anonymous giving.
 
     A Member or Family the load does not hold is a dangling reference
     (``SourceReferenceSkew``), unless ``tolerate_unlisted``, when it answers
     ``UNLISTED`` (#2921), except that a record naming a listed Family and an
-    unlisted Member stays that Family's. A Family and Member that disagree,
-    and malformed references, always fail.
+    unlisted Member stays that Family's. A dangling reference names the gift
+    (``kind`` and its ``identifier``), the record to look up in ParishSoft
+    when it persists (#2911). A Family and Member that disagree, and
+    malformed references, always fail.
     """
     family = row.get("familyID" if kind == "pledge" else "familyId")
     member = row.get("memberID" if kind == "pledge" else "memberId")
     # Explicit zero is the provider's unassigned reference, not a valid DUID.
-    for identifier in (family, member):
-        if identifier is not None and (type(identifier) is not int or identifier < 0):
+    for owner in (family, member):
+        if owner is not None and (type(owner) is not int or owner < 0):
             raise InvalidSourcePayload("Source giving ownership is invalid.")
     # Keep ParishKit's established link_family_pledges/contributions contract:
     # the giving DTO's inconsistent Id spelling denotes the Family DUID. The
@@ -119,7 +123,11 @@ def _family(row, corpus, *, kind, tolerate_unlisted=False):
     )
     if missing is not None:
         if not tolerate_unlisted:
-            raise SourceReferenceSkew(f"Source giving has no retained {missing}.")
+            raise SourceReferenceSkew(
+                f"Source giving has no retained {missing}.",
+                collection=COLLECTIONS[kind],
+                record=(kind, identifier),
+            )
         if missing == "Member" and family_key in corpus["family"]:
             # The record's own Family DUID is the household (see above); a
             # Member removed from ParishSoft must not take a listed Family's
@@ -269,7 +277,13 @@ def load_giving(client, *, corpus, window, as_of):
                             else "contributionAmount"
                         )
                     )
-                    family = _family(row, corpus, kind=kind, tolerate_unlisted=tolerate)
+                    family = _family(
+                        row,
+                        corpus,
+                        kind=kind,
+                        identifier=identifier,
+                        tolerate_unlisted=tolerate,
+                    )
                     payload = {
                         "family_key": family,
                         "fund_key": str(fund),
@@ -285,7 +299,9 @@ def load_giving(client, *, corpus, window, as_of):
                             # a record edited in between is a shifted scan,
                             # retried, not invalid data.
                             raise ShiftedSourceScan(
-                                "Source giving changed during the load."
+                                "Source giving changed during the load.",
+                                check="giving_changed",
+                                collection=COLLECTIONS[kind],
                             )
                         continue
                     seen[kind][identifier] = payload

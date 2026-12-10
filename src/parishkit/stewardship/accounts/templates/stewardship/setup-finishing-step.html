@@ -13,7 +13,12 @@ a polled copy's empty CSRF token takes the page's own; only the page
 draws a plain disabled button and the reason, and no form or data
 attributes. Once Load again has run, the step's line takes focus after
 the button's answer (step.focus, data-in-place-focus).
+
+A final load waiting to retry because ParishSoft's data changed while it
+was downloaded (step.retry, #2911) says the cause, then "Trying again
+(attempt n of m) at <time>." in the browser's time zone; its reserve copy
+holds the longest such line.
 {% endcomment %}
-<p{% if step.focus and not ghost %} id="setup-finishing-load-line" tabindex="-1" data-in-place-focus{% endif %}>{% if step.text %}{{ step.text }} {% endif %}{% if step.count %}{% blocktranslate trimmed with done=step.count.done total=step.count.total %}{{ done }} of {{ total }} services acknowledged.{% endblocktranslate %}{% endif %}</p>
+<p{% if step.focus and not ghost %} id="setup-finishing-load-line" tabindex="-1" data-in-place-focus{% endif %}>{% if step.text %}{{ step.text }} {% endif %}{% if step.count %}{% blocktranslate trimmed with done=step.count.done total=step.count.total %}{{ done }} of {{ total }} services acknowledged.{% endblocktranslate %}{% endif %}{% if step.retry %}<span{% if not ghost %} data-source-changed{% endif %}>{% include 'stewardship/source-changed-notice.html' with notice=step.retry part='next' %}</span>{% endif %}</p>
 {% if step.progress %}<p>{{ step.progress|out_of }}</p>{% endif %}
 {% if step.load_again %}{% translate "Load again" as load_again_label %}{% if ghost %}<div class="setup-load-again">{% button type="button" disabled=True %}{{ load_again_label }}{% endbutton %}{% if step.reason %}<p>{{ step.reason }}</p>{% endif %}</div>{% else %}<div class="setup-load-again" data-live-keep="load-again"><form method="post" action="{% url 'admin:setup_finishing' %}#setup-finishing-run" data-in-place="setup-load-again" data-in-place-spoken><input type="hidden" name="csrfmiddlewaretoken" value="{% if status_url %}{{ csrf_token }}{% endif %}"><input type="hidden" name="attempt" value="{{ attempt.attempt_id }}"><input type="hidden" name="action" value="load_again"><input type="hidden" name="task" value="{{ step.task_id }}"><input type="hidden" name="request_key" value="{{ step.request_key }}">{% if step.reason %}{% button type="submit" enabled=False aria-describedby="setup-load-again-reason" %}{{ load_again_label }}{% endbutton %}{% else %}{% button type="submit" %}{{ load_again_label }}{% endbutton %}{% endif %}</form>{% if step.reason %}<p id="setup-load-again-reason">{{ step.reason }}</p>{% endif %}</div>{% endif %}{% endif %}

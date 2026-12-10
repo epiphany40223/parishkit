@@ -5810,8 +5810,12 @@ BEGIN
         -- What failed and what happens next (#633): a closed word for what
         -- failed, the exception's category, the task, message and attempt,
         -- a closed provider reason or HTTP status, and whether it retries;
-        -- a pk-admin command, and a generic verb's page (#2892).
+        -- a pk-admin command, and a generic verb's page (#2892); and, for a
+        -- shifted ParishSoft read, the check that found it, the collection
+        -- it was reading and, for a dangling reference, the record it names
+        -- (#2911).
         WHEN 'failure' THEN ARRAY['failure','failure_kind','task_id','task_type','message_id','version',
+            'shift','collection','record_kind','record',
             'attempt','attempt_limit','retry_seconds','status','reason','count','outcome','command','page']
         -- An operational incident that ended (#633): the incident, its kind,
         -- the entry that opened it, how long it lasted and how often it was seen.
@@ -5837,6 +5841,19 @@ BEGIN
     -- a route's refusal or a catalog command's entry.
     IF schema_name IN ('failure','refusal') AND payload OPERATOR(pg_catalog.?) 'page'
        AND coalesce(payload->>'command','') NOT IN ('pages','get','post','help') THEN
+        RETURN false;
+    END IF;
+    -- A shifted read's check and collection (#2911) belong only to the
+    -- shifted_scan failure.
+    IF schema_name='failure' AND (payload OPERATOR(pg_catalog.?) 'shift' OR payload OPERATOR(pg_catalog.?) 'collection')
+       AND payload->>'failure' IS DISTINCT FROM 'shifted_scan' THEN
+        RETURN false;
+    END IF;
+    -- The record a dangling reference names (#2911), its kind and numeric
+    -- ParishSoft ID, belong only to that check, and always together.
+    IF schema_name='failure' AND (payload OPERATOR(pg_catalog.?) 'record_kind' OR payload OPERATOR(pg_catalog.?) 'record')
+       AND (payload->>'shift' IS DISTINCT FROM 'dangling_reference'
+            OR NOT payload OPERATOR(pg_catalog.?&) ARRAY['record_kind','record']) THEN
         RETURN false;
     END IF;
     FOR key,value IN SELECT * FROM jsonb_each(payload) LOOP
@@ -5891,6 +5908,27 @@ BEGIN
                 'admin_command','admin_command_outcome_unknown','digest_funnel_chart',
                 'digest_activity_chart','digest_comparison_chart',
                 'retry_refusal') THEN RETURN false; END IF;
+        -- Which check found a shifted ParishSoft read, and the collection it
+        -- was reading (#2911): closed words
+        -- (parishsoft_pagination.SHIFT_CHECKS, SOURCE_COLLECTIONS).
+        ELSIF key='shift' THEN
+            IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('repeated_identity','total_changed',
+                'order_discontinuous','count_mismatch','contact_list_short','dangling_reference',
+                'giving_changed') THEN RETURN false; END IF;
+        ELSIF key='collection' THEN
+            IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('families','members',
+                'member_contactinfos','family_workgroups','family_workgroup_memberships',
+                'member_workgroups','member_workgroup_memberships','ministry_types',
+                'ministry_roster','pledges','contributions') THEN RETURN false; END IF;
+        -- The record a dangling reference names (#2911): a closed kind
+        -- (source.canonical.RECORD_KINDS) and a positive ParishSoft ID,
+        -- never a name.
+        ELSIF key='record_kind' THEN
+            IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('contribution','pledge','member',
+                'ministry','roster_member','workgroup_family') THEN RETURN false; END IF;
+        ELSIF key='record' THEN
+            IF jsonb_typeof(value)<>'number' OR text_value!~'^[0-9]{1,19}$' THEN RETURN false; END IF;
+            IF text_value::numeric NOT BETWEEN 1 AND 9223372036854775807 THEN RETURN false; END IF;
         -- An Admin command-line command (#617): its catalog name, lower-case
         -- words such as 'export create' (Python checks the catalog itself).
         ELSIF key='command' THEN

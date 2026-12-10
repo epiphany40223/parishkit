@@ -9,6 +9,7 @@ import pytest
 from parishkit.stewardship.accounts import stages
 from parishkit.stewardship.accounts.setup_finishing import finishing
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.source.failure_notice import CAUSE, REFERENCE_CAUSE
 
 NOW = datetime(2026, 9, 27, 12, 0, tzinfo=UTC)
 
@@ -361,11 +362,20 @@ def test_each_box_reserves_every_running_form():
     }
     # Every running form but the shared queued sentence is one short line
     # (#2145), so no box is reserved much taller than what it shows. The
-    # overdue pickup's words are the admin-portal spec's own (#2228).
+    # overdue pickup's words are the admin-portal spec's own (#2228), and a
+    # retry after ParishSoft's data changed says the cause in the
+    # Administrator's words (#2911), as does one after a dangling reference,
+    # whose cause stays one sentence: the rest waits for a final failure.
     for row in rows.values():
         for form in row["reserve"]:
-            if form["text"] not in {stages.QUEUED, operator["text"]}:
+            if form["text"] not in {
+                stages.QUEUED,
+                operator["text"],
+                CAUSE,
+                REFERENCE_CAUSE,
+            }:
                 assert len(str(form["text"])) <= 50, form["text"]
+    assert len(str(REFERENCE_CAUSE)) <= 140
     source = {form["state"]: form for form in rows["source"]["reserve"]}
     assert set(source) == {"waiting", "active", "done"}
     # The final load's counts are reserved before it starts; no task
@@ -375,7 +385,9 @@ def test_each_box_reserves_every_running_form():
     # A running final load reserves the stand-in counts, not its own.
     running = {"id": uuid4(), "state": "running", "progress": Percentage(1, 2)}
     rows = by_key(finishing(status(prepared=True, source=running)))
-    assert len(rows["source"]["reserve"]) == 4
+    # Waiting, queued, the changed-data and dangling-reference retries
+    # (#2911), loading and done.
+    assert len(rows["source"]["reserve"]) == 6
 
 
 def test_a_box_never_reserves_a_failure():
