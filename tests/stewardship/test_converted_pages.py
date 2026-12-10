@@ -152,6 +152,13 @@ CONVERTED_GROUPS = {
         "share-settings.html",
         "artwork-settings.html",
         "reminder-workgroup.html",
+        # Part 5, Go live, Testing responses and Production activation
+        # (#2775).
+        "go-live-check.html",
+        "go-live-prepare.html",
+        "go-live-confirm.html",
+        "go-live-families.html",
+        "production-progress.html",
     ),
     # H2: the help centre and its topics, converted from the start (#2614).
     "help": (
@@ -185,12 +192,27 @@ CONVERTED_PARTS_GROUPS = {
         "mail-queue-status.html",
         "delivery-answer.html",
     },
-    # A5c. Part 4's share options fields (#2774).
-    "campaign": {"share-fields.html"},
+    # A5c. Part 4's share options fields (#2774); part 5's Go live step bar
+    # and the review answers its pages' dialogs alone draw (#2775).
+    "campaign": {
+        "share-fields.html",
+        "go-live-steps.html",
+        "go-live-start-review.html",
+        "go-live-confirm-review.html",
+        "production-cancel-review.html",
+    },
     # H2.
     "help": {"help-leaders.html"},
 }
 CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
+# Converted parts no template includes: review answers a view renders into a
+# converted page's review dialog, each with that page, whose dialog is
+# named after the part (#2775).
+VIEW_DRAWN_PARTS = {
+    "go-live-start-review.html": "go-live-check.html",
+    "go-live-confirm-review.html": "go-live-confirm.html",
+    "production-cancel-review.html": "production-progress.html",
+}
 # The templates that may name the family's icons (parishkit/icons.svg): the
 # shell's parts, the converted pages and the partials only they draw.
 ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS
@@ -318,11 +340,18 @@ def test_only_converted_pages_draw_the_converted_parts():
     """A partial on the family's markup (CONVERTED_PARTS) is drawn by
     converted pages and such partials alone, so no classic page draws it
     without the family's sheets. The shell's parts are not among them: every
-    classic page draws those too."""
+    classic page draws those too. A review answer a view renders
+    (VIEW_DRAWN_PARTS) is drawn by the converted page whose dialog it fills."""
+    assert set(VIEW_DRAWN_PARTS) <= CONVERTED_PARTS
     for part in sorted(CONVERTED_PARTS):
         users = {
             name for name in ALL_TEMPLATES if f"stewardship/{part}" in source(name)
         }
+        if part in VIEW_DRAWN_PARTS:
+            page = VIEW_DRAWN_PARTS[part]
+            dialog = part.removesuffix(".html")
+            assert f'dialog_id="{dialog}"' in source(page), (part, page)
+            users.add(page)
         assert users and users <= set(CONVERTED) | CONVERTED_PARTS, (part, users)
 
 

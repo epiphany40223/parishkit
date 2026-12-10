@@ -761,3 +761,37 @@ details[data-html-source][open] > summary { margin: 0 0 var(--s2); }
   .theme-panel[data-scheme=dark] { display: none; }
 }
 /* ---- themepair: end */
+
+/* ---- More shared partials, first drawn by Go live (#2775) ---------------- */
+
+/* Stage boxes (components/stage-boxes.html; UX conventions, "Stage
+   boxes"), which classic pages draw too (setup, Load ParishSoft data, a
+   refresh's Background task): one box per stage, left to right, wrapping
+   on a phone with no sideways scroll. The words carry each state; the mark
+   and the family's status colours only reinforce it (Not started the
+   page's surface, In progress warning, Done the accent, Failed danger),
+   and a change of state changes only those, never a box's size. A box is
+   one grid cell its shown words share with invisible copies of every form
+   it can take (.reserve-ghost, #1903), so it never grows as the work moves
+   on. The mark, and an In progress box's spinner in its place, sit in the
+   box's left padding, level with the label's first line, so their coming
+   and going moves nothing (#1847). */
+.stage-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.stage-boxes > li { position: relative; display: grid; min-width: 0; margin: 0; padding: var(--s2) var(--s3) var(--s2) var(--s8); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-size: var(--text-md); }
+.stage-boxes > li > .stage-body { grid-area: 1 / 1; display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.reserve-ghost { visibility: hidden; }
+.stage-boxes > li::before { content: "\2022"; position: absolute; top: var(--s2); left: var(--s2); width: 1rem; color: var(--text-muted); font-weight: 700; text-align: center; }
+.stage-label { font-weight: 600; }
+.stage-status { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.stage-boxes li p { margin: var(--s1) 0 0; font-size: var(--text-sm); }
+.stage-boxes > .stage-active::before { content: none; }
+.stage-boxes > li > .spinner { position: absolute; top: calc(var(--s2) + (1lh - 1rem) / 2); left: var(--s2); color: var(--warning); }
+.stage-boxes > :is(.stage-active, .stage-operator) { border-color: var(--warning-border); background: var(--warning-soft); }
+.stage-boxes > .stage-done { border-color: color-mix(in srgb, var(--accent) 30%, var(--surface)); background: var(--accent-soft); }
+.stage-boxes > .stage-done::before { content: "\2713"; color: var(--accent-text); }
+.stage-boxes > .stage-failed { border-color: var(--danger-border); background: var(--danger-soft); }
+.stage-boxes > .stage-failed::before { content: "\2715"; color: var(--danger); }
+.stage-boxes > .stage-operator::before { content: "\23F8"; color: var(--text); }
+.stage-boxes > .stage-uncertain { border-style: dashed; border-color: var(--text); }
+.stage-boxes > .stage-uncertain::before { content: "?"; color: var(--text); }
+.stage-boxes > .stage-waiting .stage-label { color: var(--text-muted); }

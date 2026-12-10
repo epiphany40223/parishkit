@@ -1,0 +1,81 @@
+/*
+ * Go live, Testing responses and Production activation on the converted
+ * Admin base, in the family look (#2775, A5c part 5 of #2420).
+ *
+ * Each page wraps its content in .go-live-page, and every rule here is held
+ * to it, so nothing reaches another converted page. Each Go live step and
+ * Production activation draws its state as a family panel above the action
+ * row: the state's heading, then its lines, lists, counts and stage boxes.
+ * The Go live step bar and the action row are stewardship-stepper.css's
+ * (the Campaign setup stepper's own sheet), and the stage boxes, the
+ * review dialog, its outcome line and the table partials
+ * stewardship-parts.css's, since classic pages draw them too. This sheet
+ * lays out the rest: the counts as label and number rows, the disclosures
+ * holding them, the public web address check's result under the row, and
+ * Production activation's reserved lines and row, which keep their room in
+ * every state so a live update moves nothing (UI-R-011).
+ * Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The state's panel a step under the step bar, or under the About panel. */
+.go-live-page .go-live-step { margin: var(--s4) 0 0; }
+/* The panel's parts a step apart, the stage boxes too. */
+.go-live-page .go-live-step > * + * { margin-top: var(--s3); }
+/* The state's heading leads its panel, a step below the page's heading. */
+.go-live-page .go-live-step > h2 { font-size: var(--text-lg); }
+.go-live-page .go-live-step h3 { font-size: var(--text-base); }
+/* The problems, the Campaign setup summary, the warnings and the content to
+   re-save: one item a line, set in from the panel's edge. The panel's own
+   rule spaces them from what comes before. */
+.go-live-page .go-live-step :is(ul, ol):not(.stage-boxes) { margin-bottom: 0; padding-inline-start: var(--s5); }
+.go-live-page .go-live-step :is(ul, ol):not(.stage-boxes) > li + li { margin-top: var(--s1); }
+/* The public web address check's result, under the action row. */
+.go-live-page .go-live-check-result { margin: var(--s2) 0 0; font-size: var(--text-md); }
+
+/* ---- Counts: a label and its number on each row --------------------------- */
+
+/* The step's counts, Production activation's comparison and the reviews'
+   counts: each label, muted, with its number at the row's end, so the
+   numbers line up whatever a label's length. */
+.go-live-page dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s4); max-width: 36rem; margin: var(--s2) 0 0; font-size: var(--text-md); }
+.go-live-page dt { color: var(--text-muted); }
+.go-live-page dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 500; text-align: end; }
+/* The disclosures holding the full counts, folded until wanted. */
+.go-live-page .go-live-counts > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+.go-live-page .go-live-counts > summary::-webkit-details-marker { display: none; }
+.go-live-page .go-live-counts > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.go-live-page .go-live-counts[open] > summary::before { transform: rotate(45deg); }
+.go-live-page .go-live-counts > * + * { margin-top: var(--s3); }
+.go-live-page .go-live-counts section + section { margin-top: var(--s4); }
+
+/* ---- Production activation's reserved lines and row ----------------------- */
+
+/* The state's two lines under the boxes keep the rows the longest state's
+   text needs at that width, and the state's heading the rows its longest
+   wording wraps to, so Retry going away, or a state's longer line, moves
+   nothing under the pointer (#1585 slice 5). The action row keeps one
+   button's height even when it is empty: its rule, its padding and a
+   button (the row is border-box). */
+.go-live-page .production-line { min-block-size: 2lh; }
+.go-live-page .production-actions { min-block-size: calc(var(--control-h) + var(--s4) + 1px); }
+/* Where the narrow action row moves its middle slot to a second row
+   (stewardship-stepper.css), Cancel go-live alone takes the first row
+   instead, under the rule where Retry sits, so no empty row sits above it
+   and the row keeps the other states' height. */
+@media (max-width: 48rem) {
+  .go-live-page .production-actions > [data-nav-slot="action"]:only-child { grid-row: 1; grid-column: 1 / -1; margin-block-start: 0; }
+}
+@media (max-width: 45rem) { .go-live-page .production-heading { min-block-size: 2lh; } }
+@media (max-width: 37.5rem) { .go-live-page .production-line { min-block-size: 3lh; } }
+/* The failed state's Retry line wraps to four lines up to about 430 px in
+   the Linux image's wider fonts (measured in Chromium, Firefox and
+   WebKit), one more than the classic values reserved there. */
+@media (max-width: 27.5rem) { .go-live-page .production-line { min-block-size: 4lh; } }
+@media (max-width: 26rem) {
+  .go-live-page .production-heading { min-block-size: 3lh; }
+  .go-live-page .production-line { min-block-size: 5lh; }
+}

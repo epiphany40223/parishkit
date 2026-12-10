@@ -254,6 +254,10 @@ DECLARATION_COPIES = {
     "stewardship-content.css": {
         ".content-page .content-preview > p:first-child": FOOTER,
     },
+    "stewardship-go-live.css": {
+        ".go-live-page .go-live-counts > summary": CHEVRON,
+        ".go-live-page .go-live-counts > summary::before": CHEVRON,
+    },
     "stewardship-mail.css": {
         ".mail-page details:is([data-keep-open], .copy-email) > summary::before": (
             CHEVRON
