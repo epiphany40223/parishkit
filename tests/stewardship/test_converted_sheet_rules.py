@@ -13,6 +13,17 @@ shared sheet defines: a copy is dead weight that drifts, and a different
 value draws a shared partial differently on one group's pages. The
 overrides left from before the shared sheet existed are listed below until
 #2804 merges them; the lists only shrink.
+
+A copy can hide from that check, so the checks also read each selector as
+forms() spells it: without a leading page wrapper (.report-copy .stat-bar
+is .stat-bar) and with each :is() and :where() list expanded (parts'
+:is(.stage-chip, .status-badge) defines .status-badge). Read so, a page
+sheet draws no shared selector, no two page sheets give one selector the
+same declaration, and no page rule repeats a component's declarations
+under another selector (the disclosure chevron). The copies found when
+these checks were added are listed with the step of the #2804 plan that
+removes each; those lists only shrink too, apart from an entry kept on
+purpose (a reason that starts "keep:").
 """
 
 import re
@@ -71,8 +82,10 @@ KNOWN_OVERRIDES = {
 }
 # The overrides a group's page sheet draws with a narrower selector of its
 # own, which the check above cannot see (#2804): each page selector, mapped
-# to the shared selector whose value it beats on the same elements. Kept
-# apart per group as above; the lists only shrink.
+# to the shared selector whose value it beats on the same elements. A
+# deliberate override behind a page wrapper (.options-page .helptext) goes
+# here too, and the wrapper check below then passes it. Kept apart per group
+# as above; the lists only shrink.
 NARROWER_OVERRIDES = {
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
@@ -93,6 +106,213 @@ NARROWER_OVERRIDES = {
     },
 }
 
+# The copies the checks below found when they were added (#2804), which
+# they cannot see as redefinitions of one shared selector: each entry names
+# why it exists and the step of the #2804 plan that deletes it (REASON). The
+# lists only shrink: a test fails on an entry that is no longer a copy, so
+# the step that fixes one deletes its entry, and a new copy fails the check.
+# A copy kept on purpose, for good, has a reason that starts "keep:" and
+# says why instead.
+REASON = re.compile(r"(?:step [2-7]|keep): \S")
+ABOUT = "step 2: Reports' About chevron, byte for byte parts' :is() member"
+CAPTION = "step 2: Reports' caption rule repeats parts' for .data-table"
+CHART = "step 2: the chart partial, again in Mail's report copies"
+CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
+CONTROL_ROW = "step 2: Compare on day's row is parts' .table-nav-controls form"
+FIELDS = "step 5: a converted form page's field group, once per page sheet"
+FOOTER = "step 5: a form page's footer row, the one primary at its end"
+LABEL_LIST = "step 2: Reports' label-beside-value list, written twice"
+LINK_CARDS = "step 7: Home's link cards, the version parts takes"
+NOTICE = "step 2: the 320 px notice stop-gap that #2643 replaced"
+PLAIN_TEXT = "step 5: the plain-text editor, Pages and emails and report editor"
+SHARE_BAR = "step 2: the stat tiles' share bar, the same in three sheets"
+SPACING = "step 5: a form page's and its panel body's spacing"
+SPLIT = "step 7: the Review work split, drawn by Home and My review work"
+STATUS_BADGE = "step 6: Reports' muted .status-badge, a parts :is() member"
+TABLE_SCROLL = "step 4: the positioned .table-scroll (#2960), page by page"
+TOGGLETIP = "step 6: Home's and Reports' older toggletip look"
+# Page rules that draw a shared selector only once read as forms(): a member
+# of a shared :is() or :where() list, or a shared selector behind a page
+# wrapper. Page key -> reason, per sheet.
+SHARED_COPIES = {
+    "stewardship-campaign.css": {
+        ".campaign-form .errorlist": FIELDS,
+        ".campaign-form .label-row": FIELDS,
+        ".campaign-form :is(input, select, textarea):disabled": FIELDS,
+        ".campaign-form :is(label:not(:has(> input)), .label-row)": FIELDS,
+    },
+    "stewardship-content.css": {
+        ".content-page .content-form .errorlist": FIELDS,
+        ".content-page .label-row": FIELDS,
+        ".content-page .table-scroll": TABLE_SCROLL,
+    },
+    "stewardship-mail.css": {
+        ".report-editor fieldset.choice-pair": FIELDS,
+    },
+    "stewardship-options.css": {
+        ".options-page .label-row": FIELDS,
+    },
+    "stewardship-reports.css": {
+        ".status-badge": STATUS_BADGE,
+        ":is(.table, .data-table) caption": CAPTION,
+        "details.about-page > summary::-webkit-details-marker": ABOUT,
+        "details.about-page > summary::before": ABOUT,
+        "details.about-page[open] > summary::before": ABOUT,
+    },
+    "stewardship-schedules.css": {
+        ".schedule-page .label-row": FIELDS,
+        ".schedule-page .repeat-days": FIELDS,
+        ".schedule-page :is(label:not(:has(> input)), .label-row)": FIELDS,
+    },
+}
+# The selectors (as forms()) two or more page sheets define with a
+# declaration in common: the same partial drawn by each group. Sheets ->
+# {form: reason}. The key is the exact set of sheets, so a step that removes
+# the copy from one of three sheets moves its entries to the key naming the
+# two left (or deletes them, if one is left).
+PAGE_SHEET_REPEATS = {
+    (
+        "stewardship-campaign.css",
+        "stewardship-content.css",
+        "stewardship-mail.css",
+        "stewardship-options.css",
+        "stewardship-reports.css",
+        "stewardship-schedules.css",
+    ): {
+        ".panel-body > :last-child": SPACING,
+    },
+    (
+        "stewardship-campaign.css",
+        "stewardship-content.css",
+        "stewardship-options.css",
+        "stewardship-schedules.css",
+    ): {
+        ".helptext": FIELDS,
+    },
+    ("stewardship-campaign.css", "stewardship-options.css"): {
+        "div:has(> [type=checkbox]) > .label-row": FIELDS,
+        "div:has(> [type=checkbox]) > [type=checkbox]": FIELDS,
+        "div:has(> [type=checkbox]) > label": FIELDS,
+    },
+    (
+        "stewardship-campaign.css",
+        "stewardship-options.css",
+        "stewardship-schedules.css",
+    ): {
+        ".label-row": FIELDS,
+        ".label-row > .toggletip": FIELDS,
+        ".label-row > label": FIELDS,
+    },
+    ("stewardship-campaign.css", "stewardship-schedules.css"): {
+        "label:not(:has(> input))": FIELDS,
+    },
+    ("stewardship-content.css", "stewardship-mail.css"): {
+        "[data-plain-text]": PLAIN_TEXT,
+        "[data-plain-text] > .help": PLAIN_TEXT,
+        "[data-plain-text] > .help .btn": PLAIN_TEXT,
+        "[data-plain-text] > :not([type=checkbox], label:has(+ [type=checkbox]))": (
+            PLAIN_TEXT
+        ),
+        "[data-plain-text] > [type=checkbox]": PLAIN_TEXT,
+        "[data-plain-text] > label:has(+ [type=checkbox])": PLAIN_TEXT,
+    },
+    (
+        "stewardship-content.css",
+        "stewardship-options.css",
+        "stewardship-schedules.css",
+    ): {
+        ".notice": NOTICE,
+        ".panel-body > :first-child": SPACING,
+    },
+    ("stewardship-content.css", "stewardship-schedules.css"): {
+        ".panel-body > p:not(.help)": SPACING,
+        "[data-in-place-region] > * + *": SPACING,
+    },
+    ("stewardship-mail.css", "stewardship-overview.css", "stewardship-reports.css"): {
+        ".stat-bar": SHARE_BAR,
+        ".stat-bar progress": SHARE_BAR,
+        ".stat-bar progress::-moz-progress-bar": SHARE_BAR,
+        ".stat-bar progress::-webkit-progress-bar": SHARE_BAR,
+        ".stat-bar progress::-webkit-progress-value": SHARE_BAR,
+    },
+    ("stewardship-mail.css", "stewardship-reports.css"): {
+        "#vg-tooltip-element": CHART,
+        "#vg-tooltip-element table tr .key": CHART,
+        ".chart-notes": CHART,
+        ".chart-summary": CHART,
+        ".chart-table": CHART,
+        ".chart-table > summary": CHART,
+        ".chart-table > summary::-webkit-details-marker": CHART,
+        ".chart-table > summary::before": CHART,
+        ".chart-table[open] > summary::before": CHART,
+        ".chart[data-chart-state=failed] .chart-summary.visually-hidden": CHART,
+    },
+    ("stewardship-mail.css", "stewardship-schedules.css"): {
+        ".choice-pair > .choice-pair-options": FIELDS,
+        ".choice-pair > legend": FIELDS,
+        "[data-time-entry=time]": FIELDS,
+        "[type=date]": FIELDS,
+    },
+    ("stewardship-overview.css", "stewardship-reports.css"): {
+        ".tip-note": TOGGLETIP,
+        ".tip-toggle": TOGGLETIP,
+        ".tip-toggle:hover": TOGGLETIP,
+        '.tip-toggle[aria-expanded="true"]': TOGGLETIP,
+    },
+    ("stewardship-overview.css", "stewardship-review.css"): {
+        ".review-work-kicker": SPLIT,
+        ".review-work-or": SPLIT,
+        ".review-work-or::after": SPLIT,
+        ".review-work-or::before": SPLIT,
+        ".review-work-split": SPLIT,
+        ".review-work-split-row": SPLIT,
+        ".review-work-tables": SPLIT,
+        ".review-work-tables > .review-work-kicker": SPLIT,
+        ".review-work-wizard": SPLIT,
+        ".review-work-wizard .review-work-kicker": SPLIT,
+        ".review-work-wizard > .btn": SPLIT,
+        ".review-work-wizard-help": SPLIT,
+        ".review-work-wizard-off": SPLIT,
+        ".review-work-wizard-text": SPLIT,
+    },
+}
+# Page rules whose declarations are another rule's under another selector
+# (see declaration_copies()). Rule key -> reason, per sheet.
+DECLARATION_COPIES = {
+    "stewardship-campaign.css": {
+        ".campaign-save > p:first-child": FOOTER,
+    },
+    "stewardship-content.css": {
+        ".content-page .content-preview > p:first-child": FOOTER,
+    },
+    "stewardship-mail.css": {
+        ".mail-page details:is([data-keep-open], .copy-email) > summary::before": (
+            CHEVRON
+        ),
+        ".report-copy details.chart-table > summary": CHEVRON,
+        ".report-copy details.chart-table > summary::before": CHEVRON,
+    },
+    "stewardship-options.css": {
+        ".options-save > p:first-child": FOOTER,
+    },
+    "stewardship-overview.css": {
+        ".link-card > a:first-child, .link-card-off": LINK_CARDS,
+    },
+    "stewardship-reports.css": {
+        "#timeline-summary > dl": LABEL_LIST,
+        ".compare-day-row": CONTROL_ROW,
+        ".contact-details > details > summary::before": CHEVRON,
+        ":is(details.chart-table, details.comparison-notes) > summary::before": CHEVRON,
+        "details.about-page > summary::before": ABOUT,
+        "details.comparison-notes dl": LABEL_LIST,
+        "details.filter-panel > summary::before": CHEVRON,
+    },
+    "stewardship-review.css": {
+        "details.by-ministry > summary": CHEVRON,
+        "details.by-ministry > summary::before": CHEVRON,
+    },
+}
+
 
 def _split(text, separator):
     """Split at each separator outside parentheses and brackets."""
@@ -106,12 +326,19 @@ def _split(text, separator):
     return [" ".join(part.split()) for part in parts if part.strip()]
 
 
-def rules(css, context=""):
-    """A sheet's rules as (key, declarations) pairs, one per selector.
+def blocks(css, context=""):
+    """A sheet's rules as (context, selectors, declarations) triples, one
+    per rule as written.
 
-    The key is the selector, after the media (or other) at-rule preludes it
-    sits in; the declarations are a tuple of (property, value) pairs.
-    Comments are dropped first.
+    The context is the media (or other) at-rule preludes the rule sits in;
+    the selectors are its comma-separated list; the declarations are a
+    tuple of (property, value) pairs. Comments are dropped first.
+
+    A plain reader, enough for these sheets: it knows no strings, so a
+    brace or semicolon inside a quoted value (content: "}") or a
+    parenthesis inside a quoted attribute value ([title=")"]) misreads the
+    rule, and a statement at-rule (@import, @charset), which ends in a
+    semicolon rather than a block, joins the next rule's prelude.
     """
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     found, position = [], 0
@@ -123,16 +350,25 @@ def rules(css, context=""):
             end += 1
         body = css[opening + 1 : end - 1]
         if prelude.startswith("@"):
-            found += rules(body, f"{context} {prelude}".strip())
+            found += blocks(body, f"{context} {prelude}".strip())
         else:
             declarations = tuple(
                 tuple(" ".join(half.split()) for half in item.split(":", 1))
                 for item in _split(body, ";")
             )
-            for selector in _split(prelude, ","):
-                found.append((f"{context} {selector}".strip(), declarations))
+            found.append((context, tuple(_split(prelude, ",")), declarations))
         position = end
     return found
+
+
+def rules(css):
+    """A sheet's rules as (key, declarations) pairs, one per selector: the
+    key is the selector after its rule's context (see blocks())."""
+    return [
+        (f"{context} {selector}".strip(), declarations)
+        for context, selectors, declarations in blocks(css)
+        for selector in selectors
+    ]
 
 
 def repeated(css):
@@ -172,6 +408,179 @@ def bare(key):
     return _sorted_lists(key.replace(":where(", ":is("))
 
 
+# The Admin pages' wrappers: each *-page class in a template that extends
+# admin-page.html, so a group converted later is covered. Only those: the
+# Family portal's .fam-page and .public-page, and the About disclosure's
+# .about-page (drawn by a template tag), are no Admin page wrappers.
+TEMPLATES = STATIC.parents[1] / "templates" / "stewardship"
+ADMIN_PAGE = re.compile(r"""{%\s*extends\s+['"]stewardship/admin-page\.html['"]""")
+ADMIN_PAGE_WRAPPERS = sorted(
+    {
+        name
+        for path in TEMPLATES.glob("*.html")
+        if ADMIN_PAGE.search(text := path.read_text(encoding="utf-8"))
+        for value in re.findall(r'class="([^"]*)"', text)
+        for name in value.split()
+        if re.fullmatch(r"[a-z][\w-]*-page", name)
+    }
+)
+# The classes a converted page's sheet scopes its rules under: each group's
+# Admin page wrapper, its form or report copy wrapper, and Mail's report
+# copies' page body. A rule behind one of them still draws a partial
+# another sheet draws (#2804), so forms() reads the selector without it.
+PAGE_WRAPPER = re.compile(
+    r"^(?:[a-z][a-z0-9]*)?(?:\.(?:"
+    + "|".join(map(re.escape, ADMIN_PAGE_WRAPPERS))
+    + r"|report-copy|report-editor|campaign-form|content-form|options-form"
+    r"|home|page)(?![\w-])|body:has\([^()]*\))\s+(?![>+~])"
+)
+TOP_LIST = re.compile(r":(?:is|where|not|has)\(")
+
+
+def _closed(text, start):
+    """The index just after the parenthesis that closes the one opened just
+    before ``start``."""
+    depth, end = 1, start
+    while depth:
+        depth += (text[end] == "(") - (text[end] == ")")
+        end += 1
+    return end
+
+
+def _expanded(selector):
+    """The selectors one :is() or :where() list stands for, outside :not()
+    and :has(): a:is(.x, .y) b is a.x b and a.y b, and a list nested in a
+    member is expanded too. Lists inside those two pseudo-classes say which
+    elements to skip or look for, not which to draw, so they are kept."""
+    found = TOP_LIST.search(selector)
+    while found and found.group().startswith((":not", ":has")):
+        found = TOP_LIST.search(selector, _closed(selector, found.end()))
+    if not found:
+        return [selector]
+    end = _closed(selector, found.end())
+    head, rest = selector[: found.start()], _expanded(selector[end:])
+    items = [
+        each
+        for item in _split(selector[found.end() : end - 1], ",")
+        for each in _expanded(item)
+    ]
+    return [head + item + tail for item in items for tail in rest]
+
+
+def forms(selector):
+    """Every spelling a selector is compared in (#2804): each member of
+    its :is() and :where() lists on its own, without a leading page wrapper
+    (PAGE_WRAPPER), and then bare(). Two rules whose forms meet draw the
+    same elements' partial, however each sheet scoped it."""
+    found = set()
+    for each in _expanded(selector):
+        while (stripped := PAGE_WRAPPER.sub("", each)) != each:
+            each = stripped
+        found.add(bare(each))
+    return found
+
+
+def keyed_forms(css):
+    """A sheet's rules as (key, forms) pairs, one per selector: the forms
+    carry the rule's context in front, as a key does."""
+    return [
+        (
+            f"{context} {selector}".strip(),
+            {f"{context} {form}".strip() for form in forms(selector)},
+        )
+        for context, selectors, _ in blocks(css)
+        for selector in selectors
+    ]
+
+
+# The fewest declarations a rule needs before the same set under another
+# selector counts as a copy of one component (#2804): below this, two rules
+# share a plain flex row or a reset by coincidence.
+SAME_DECLARATIONS = 5
+
+
+def declaration_copies(sheets):
+    """The page sheets' rules whose declarations are another rule's, under
+    a selector none of whose forms (see forms()) is that rule's: the same
+    component written again (the disclosure chevron, #2804).
+
+    ``sheets`` maps each sheet's name to its text, the shared sheet among
+    them; the shared sheet's own rules are where a component belongs, so
+    only page sheets' rules are reported, each as (sheet, key) where the key
+    is its context and its selector list as written.
+    """
+    found = [
+        (name, context, selectors, frozenset(declarations))
+        for name, css in sheets.items()
+        for context, selectors, declarations in blocks(css)
+        if len(set(declarations)) >= SAME_DECLARATIONS
+    ]
+    spelt = [set().union(*map(forms, selectors)) for _, _, selectors, _ in found]
+    return sorted(
+        {
+            (name, f"{context} {', '.join(selectors)}".strip())
+            for index, (name, context, selectors, declarations) in enumerate(found)
+            if name != PARTS
+            and any(
+                other != index
+                and found[other][3] == declarations
+                and not spelt[other] & spelt[index]
+                for other in range(len(found))
+            )
+        }
+    )
+
+
+def hidden_shared(shared, css):
+    """A page sheet's keys that draw a shared selector only once read as
+    forms(): a member of a shared :is() or :where() list, or a shared
+    selector behind a page wrapper. redefined() reports the rest."""
+    plain = {bare(key) for key, _ in rules(shared)}
+    spelt = set().union(*(found for _, found in keyed_forms(shared)))
+    return sorted(
+        key
+        for key, found in keyed_forms(css)
+        if bare(key) not in plain and found & spelt
+    )
+
+
+def page_repeats(sheets):
+    """The forms two or more page sheets define with a declaration (the
+    same property and value) in common, as (sheets, form) pairs: ``sheets``
+    maps each page sheet's name to its text, and each pair names, in order,
+    every sheet that shares a declaration of its form with another.
+
+    Two sheets that give one form only different values draw a page-only
+    difference, which is no repeat; a shared value belongs in a shared rule,
+    and a page-only look that shares one is better drawn with a class of the
+    page's own."""
+    where = {}
+    for name, css in sheets.items():
+        for context, selectors, declarations in blocks(css):
+            for form in set().union(*map(forms, selectors)):
+                key = f"{context} {form}".strip()
+                where.setdefault(key, {}).setdefault(name, set()).update(declarations)
+    found = set()
+    for form, by_sheet in where.items():
+        names = tuple(
+            sorted(
+                name
+                for name, mine in by_sheet.items()
+                if any(
+                    mine & theirs for other, theirs in by_sheet.items() if other != name
+                )
+            )
+        )
+        if names:
+            found.add((names, form))
+    return found
+
+
+def listed(allowlist):
+    """An allowlist's entries as (outer key, entry) pairs."""
+    return {(outer, entry) for outer, entries in allowlist.items() for entry in entries}
+
+
 def redefined(shared, sheet):
     """A page sheet's keys the shared sheet defines, however spelt (bare):
     key -> whether its declarations are the shared rule's own."""
@@ -197,11 +606,40 @@ def check_page_sheet(shared, sheet, css):
     assert (sheet, copies, unknown) == (sheet, [], [])
 
 
+def check_hidden_shared(shared, sheet, css):
+    """Fail if a page sheet draws a shared selector behind a page wrapper
+    or as a member of a shared list, other than its listed copies and its
+    listed overrides (a deliberate one behind a wrapper is in
+    NARROWER_OVERRIDES)."""
+    allowed = (
+        set(SHARED_COPIES.get(sheet, {}))
+        | set(NARROWER_OVERRIDES.get(sheet, {}))
+        | KNOWN_OVERRIDES.get(sheet, set())
+    )
+    unknown = sorted(set(hidden_shared(shared, css)) - allowed)
+    assert (sheet, unknown) == (sheet, [])
+
+
+def check_page_repeats(sheets):
+    """Fail if two page sheets give one selector (as forms()) the same
+    declaration, other than the listed repeats."""
+    assert sorted(page_repeats(sheets) - listed(PAGE_SHEET_REPEATS)) == []
+
+
+def check_declaration_copies(sheets):
+    """Fail if a page rule repeats another rule's declarations under
+    another selector, other than the listed copies."""
+    found = set(declaration_copies(sheets))
+    assert sorted(found - listed(DECLARATION_COPIES)) == []
+
+
 SHARED = read(STATIC / PARTS)
-# The Family form's sheet is linked by family.html on the Family base, which
-# never loads the shared sheet, so its rules cannot collide with it.
-NOT_WITH_PARTS = {"stewardship-family-form.css"}
+# The Family portal's sheets: family-base.html links stewardship-family.css
+# and family.html (on that base) the Family form's sheet. That base never
+# loads the shared sheet, so their rules cannot collide with it.
+NOT_WITH_PARTS = {"stewardship-family.css", "stewardship-family-form.css"}
 PAGE_SHEETS = sorted(CONVERTED_SHEETS - {PARTS} - NOT_WITH_PARTS)
+PAGE_CSS = {sheet: read(STATIC / sheet) for sheet in PAGE_SHEETS}
 
 
 def test_the_shared_sheet_defines_each_selector_once():
@@ -301,3 +739,176 @@ def test_the_checks_catch_a_repeat_and_a_redefinition():
     with pytest.raises(AssertionError):
         check_page_sheet(SHARED, "stewardship-new.css", changed)
     check_page_sheet(SHARED, "stewardship-new.css", ".no-such-part { margin: 0 }")
+
+
+def test_a_page_sheet_draws_no_shared_selector_behind_a_wrapper():
+    """A page sheet draws no shared selector behind its page wrapper, nor a
+    member of a shared :is() or :where() list, except its listed copies
+    (#2804)."""
+    for sheet, css in PAGE_CSS.items():
+        check_hidden_shared(SHARED, sheet, css)
+
+
+def test_no_two_page_sheets_draw_one_selector():
+    """No two page sheets give one selector, read without page wrappers
+    and with lists expanded, the same declaration, except the listed
+    repeats (#2804): a partial two groups draw belongs in the shared
+    sheet."""
+    check_page_repeats(PAGE_CSS)
+
+
+def test_no_page_rule_repeats_a_components_declarations():
+    """No page rule repeats another rule's declarations (at least
+    SAME_DECLARATIONS of them) under another selector, except the listed
+    copies (#2804): one component is written once."""
+    check_declaration_copies({PARTS: SHARED, **PAGE_CSS})
+
+
+def test_each_listed_copy_is_still_one():
+    """The copy lists only shrink: an entry that is no longer a copy (its
+    step of #2804 fixed it) is removed from its list."""
+    stale = [
+        (sheet, key)
+        for sheet, key in listed(SHARED_COPIES)
+        if key not in hidden_shared(SHARED, PAGE_CSS.get(sheet, ""))
+    ]
+    stale += sorted(listed(PAGE_SHEET_REPEATS) - page_repeats(PAGE_CSS))
+    found = set(declaration_copies({PARTS: SHARED, **PAGE_CSS}))
+    stale += sorted(listed(DECLARATION_COPIES) - found)
+    assert stale == []
+    # Every reason names the step of the plan that deletes its entry.
+    reasons = [
+        reason
+        for allowlist in (SHARED_COPIES, PAGE_SHEET_REPEATS, DECLARATION_COPIES)
+        for entries in allowlist.values()
+        for reason in entries.values()
+    ]
+    assert [r for r in reasons if not REASON.match(r)] == []
+
+
+def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
+    """Mutation check (#2804): forms() reads a selector without its page
+    wrapper and with its :is() and :where() lists expanded, and each new
+    check fails on the kind of copy it guards, added to the real sheets."""
+    assert _expanded("a:is(.x, .y) > b:where(.z, .w)") == [
+        "a.x > b.z",
+        "a.x > b.w",
+        "a.y > b.z",
+        "a.y > b.w",
+    ]
+    assert _expanded(":is(.x, :where(.y, .z)) b") == [".x b", ".y b", ".z b"]
+    # :not() and :has() lists say which elements to skip or look for.
+    assert _expanded("a:not(.x, .y):has(> b, > c)") == ["a:not(.x, .y):has(> b, > c)"]
+    assert forms(".content-page .content-form .helptext") == {".helptext"}
+    # The Admin pages' wrappers come from their templates; the Family
+    # portal's page classes are no Admin page wrappers.
+    assert {"mail-page", "schedule-page"} <= set(ADMIN_PAGE_WRAPPERS)
+    assert {"about-page", "fam-page", "public-page"}.isdisjoint(ADMIN_PAGE_WRAPPERS)
+    for wrapper in ADMIN_PAGE_WRAPPERS:
+        assert forms(f"main.{wrapper} .helptext") == {".helptext"}
+    assert forms(".public-page .help") == {".public-page .help"}
+    assert forms(".fam-page .brand") == {".fam-page .brand"}
+    assert forms("body:has(.report-copy) #vg-tooltip-element") == {
+        "#vg-tooltip-element"
+    }
+    assert forms(":is(details.about-page, details.x) > summary") == {
+        ".about-page > summary",
+        ".x > summary",
+    }
+    # A wrapper's own children, and a class that only ends in -page, keep
+    # their selector.
+    assert forms(".options-page > p") == {".options-page > p"}
+    assert forms("details.about-page summary") == {".about-page summary"}
+    assert keyed_forms("@media (max-width: 40rem) { .mail-page .a { margin: 0 } }") == [
+        ("@media (max-width: 40rem) .mail-page .a", {"@media (max-width: 40rem) .a"})
+    ]
+    # 1. A member of a shared :is() list, redefined in a page sheet.
+    member = next(
+        (key, forms(key))
+        for key, _ in rules(SHARED)
+        if not key.startswith("@") and ":is(" in key and len(forms(key)) > 1
+    )
+    one = sorted(member[1])[0]
+    check_hidden_shared(SHARED, "stewardship-new.css", ".no-such-part { margin: 0 }")
+    with pytest.raises(AssertionError):
+        check_hidden_shared(SHARED, "stewardship-new.css", f"{one} {{ margin: 1px }}")
+    # 2. A shared selector behind a page wrapper.
+    plain = next(key for key, _ in rules(SHARED) if re.fullmatch(r"\.[\w-]+", key))
+    wrapped = f".mail-page {plain}"
+    with pytest.raises(AssertionError):
+        check_hidden_shared(
+            SHARED, "stewardship-new.css", f"{wrapped} {{ margin: 1px }}"
+        )
+    # A deliberate override behind a wrapper, listed as a narrower or known
+    # override, passes; so does a copy listed with a "keep:" reason.
+    for allowlist, entry in (
+        (NARROWER_OVERRIDES, {wrapped: plain}),
+        (KNOWN_OVERRIDES, {wrapped}),
+        (SHARED_COPIES, {wrapped: "keep: a page-only look"}),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setitem(allowlist, "stewardship-new.css", entry)
+            check_hidden_shared(
+                SHARED, "stewardship-new.css", f"{wrapped} {{ margin: 1px }}"
+            )
+    assert [bool(REASON.match(r)) for r in ("keep: x", "step 2: x", "step 1: x")] == [
+        True,
+        True,
+        False,
+    ]
+    # 3. Two page sheets defining one selector, however each wraps it.
+    check_page_repeats(PAGE_CSS)
+    mine, declarations = next(
+        (key, declarations)
+        for key, declarations in rules(PAGE_CSS["stewardship-review.css"])
+        if not key.startswith("@")
+        and not any(
+            form in {form for _, form in page_repeats(PAGE_CSS)} for form in forms(key)
+        )
+    )
+    body = "; ".join(f"{name}: {value}" for name, value in declarations)
+    with pytest.raises(AssertionError):
+        check_page_repeats(
+            {
+                **PAGE_CSS,
+                "stewardship-new.css": f".schedule-page {mine} {{ {body} }}",
+            }
+        )
+    # Only a declaration in common makes a repeat: one form given only
+    # different values in two sheets is a page-only difference.
+    pair = {"a.css": ".mail-page .x { margin: 0 }", "b.css": ".page .x { margin: 1px }"}
+    assert page_repeats(pair) == set()
+    pair = {name: css.replace("}", "; color: red }") for name, css in pair.items()}
+    assert page_repeats(pair) == {(("a.css", "b.css"), ".x")}
+    # 4. A component's declarations again under another selector, only at
+    # SAME_DECLARATIONS or more of them.
+    every = {PARTS: SHARED, **PAGE_CSS}
+    check_declaration_copies(every)
+    context, selectors, declarations = next(
+        block
+        for block in blocks(SHARED)
+        if not block[0] and len(set(block[2])) >= SAME_DECLARATIONS
+    )
+    body = "; ".join(f"{name}: {value}" for name, value in declarations)
+    with pytest.raises(AssertionError):
+        check_declaration_copies({**every, "stewardship-new.css": f".new {{ {body} }}"})
+    few = "; ".join(f"{n}: {v}" for n, v in declarations[: SAME_DECLARATIONS - 1])
+    assert (
+        declaration_copies({"a.css": f".a {{ {few} }}", "b.css": f".b {{ {few} }}"})
+        == []
+    )
+    assert declaration_copies(
+        {"a.css": f".a {{ {body} }}", "b.css": f".b {{ {body} }}"}
+    ) == [
+        ("a.css", ".a"),
+        ("b.css", ".b"),
+    ]
+    # One rule's own selectors, and the same selector in two sheets (the
+    # checks above report that), are not declaration copies.
+    assert declaration_copies({"a.css": f".a, .b {{ {body} }}"}) == []
+    assert (
+        declaration_copies(
+            {"a.css": f".mail-page .a {{ {body} }}", "b.css": f".page .a {{ {body} }}"}
+        )
+        == []
+    )
