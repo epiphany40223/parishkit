@@ -206,6 +206,8 @@ def portal_chrome(request):
             "presence_count": None,
             # The person's name and role at the sidebar's foot (#2663).
             "account": _account(actor),
+            # Help, beside the account in the sidebar's foot (#2614).
+            **help_entry(actor, match),
             "server_now": now,
             "absolute_deadline": session.expires_at,
             "idle_deadline": min(
@@ -306,6 +308,26 @@ def _home_in_review(sections, label, current):
     )
     review["current"] = review["current"] or current
     return True
+
+
+def help_entry(actor, match):
+    """Help in the sidebar's foot: ``help_url`` and ``help_current``.
+
+    Help is offered to everyone who reads any help topic; anyone else gets
+    no address, so the shell draws no Help. ``help_current`` is "page" on
+    the help centre and "true" on a topic below it, as the groups' entries
+    are marked. Presentation only: the help pages make their own check.
+    """
+    from parishkit.stewardship.help.access import visible
+    from parishkit.stewardship.help.topics import load_topics
+
+    if not visible(actor, load_topics().values()):
+        return {"help_url": None, "help_current": None}
+    name = match.url_name if match and match.namespace == "admin" else None
+    return {
+        "help_url": reverse("admin:help"),
+        "help_current": admin_navigation.entry_current("help", name),
+    }
 
 
 def menu_state(campaign, configuration, parishsoft_data=None):

@@ -2,10 +2,11 @@
 
 import re
 from datetime import date, time
+from urllib.parse import urlsplit
 
 from django import template
 from django.template.loader import render_to_string
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from django.utils.html import conditional_escape, format_html, json_script, strip_tags
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
@@ -1014,6 +1015,50 @@ def menu_link(context, name, label, query="", href=None, control_id=None):
         "tip": reason,
         "control_id": control_id or f"{name.replace('_', '-')}-link",
     }
+
+
+# A link in a help topic's HTML. Topics are sanitized (help/rendering.py), so
+# each link is exactly <a href="...">words</a>, with no other attribute.
+HELP_LINK = re.compile(r'<a href="([^"]*)">(.*?)</a>', re.S)
+
+
+@register.simple_tag(takes_context=True)
+def help_links(context, html, prefix):
+    """Help ``html`` with each link to a page greyed out as the menu greys it.
+
+    A topic is drawn once per kind of reader and cached (help/rendering.py),
+    so it links a page by role alone. Whether the page opens now depends on
+    the campaign's state, which is this request's, so navigation rule 6
+    (#1242) is applied here exactly as ``menu_link`` applies it: a link to a
+    page the viewer's menu greys out becomes the shared greyed-out control
+    with the menu's reason. Any link ``menu_link`` cannot check (a help
+    topic, a page outside the menu) is left as drawn. ``prefix`` keeps each
+    greyed control's id unique on the page.
+    """
+    greyed = 0
+
+    def grey(match):
+        """One link, greyed out while its page is unavailable now."""
+        nonlocal greyed
+        try:
+            found = resolve(urlsplit(match[1]).path)
+        except Resolver404:
+            return match[0]
+        name = found.url_name
+        if found.namespace != admin_navigation.NAMESPACE or (
+            name not in admin_navigation.MENU_NAMES
+            and name not in admin_navigation.PAGE_REASONS
+        ):
+            return match[0]
+        # The words are the topic's own sanitized HTML, not text to escape.
+        link = menu_link(context, name, mark_safe(match[2]))
+        if link["url"]:
+            return match[0]
+        greyed += 1
+        link["control_id"] = f"{prefix}-{name.replace('_', '-')}-{greyed}"
+        return render_to_string("stewardship/components/menu-link.html", link)
+
+    return mark_safe(HELP_LINK.sub(grey, str(html)))
 
 
 # A {% button %} argument: a name (HTML attribute names keep their hyphens)

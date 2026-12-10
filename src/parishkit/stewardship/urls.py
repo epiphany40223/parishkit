@@ -29,6 +29,7 @@ from .accounts import (
     system_health_views,
 )
 from .admin_urls import campaign as admin_campaign
+from .admin_urls import help as admin_help
 from .admin_urls import mail as admin_mail
 from .admin_urls import parish as admin_parish
 from .admin_urls import reports as admin_reports
@@ -74,6 +75,7 @@ admin_patterns = [
     *admin_campaign.patterns,
     *admin_reports.patterns,
     *admin_users.patterns,
+    *admin_help.patterns,
     *admin_slashless.patterns,
     path(
         "setup/slack-test",

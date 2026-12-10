@@ -1,10 +1,12 @@
 ---
 title: After the campaign
 audience: staff
-summary: Finish the review work, read the results and keep a copy of them.
+summary: Finish the review work and read the results.
 pages: []
 roles: [administrator, staff]
 phase: after
+steps:
+  close: The last day, the Family form and late answers.
 ---
 
 The campaign closes by itself when its last day ends.

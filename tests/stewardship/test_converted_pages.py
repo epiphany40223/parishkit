@@ -124,6 +124,11 @@ CONVERTED_GROUPS = {
         "campaign-settings.html",
         "campaign-create.html",
     ),
+    # H2: the help centre and its topics, converted from the start (#2614).
+    "help": (
+        "help-centre.html",
+        "help-topic.html",
+    ),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
 # Partials that converted pages alone draw, so they may use the family's
@@ -153,6 +158,8 @@ CONVERTED_PARTS_GROUPS = {
     },
     # A5c.
     "campaign": set(),
+    # H2.
+    "help": {"help-leaders.html"},
 }
 CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
 # The templates that may name the family's icons (parishkit/icons.svg): the

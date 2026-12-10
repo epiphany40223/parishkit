@@ -5,6 +5,11 @@ summary: Set up the campaign, try it in Testing mode, and go live.
 pages: []
 roles: [administrator]
 phase: before
+steps:
+  set-up: The setup wizard walks through each connection.
+  people: Administrators, Staff and Ministry leaders.
+  create: Census, Ministries, a pledge and additional information.
+  dates: The invitation, each reminder and the report emails.
 ---
 
 An Administrator does these steps, in this order. Most of what you choose can

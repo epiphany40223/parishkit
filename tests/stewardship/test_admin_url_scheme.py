@@ -26,12 +26,14 @@ from parishkit.stewardship.admin_urls import (
     system,
     users,
 )
+from parishkit.stewardship.admin_urls import help as help_urls
 from parishkit.stewardship.campaigns.configuration import REMINDER_WORKGROUP_SLUG
 from parishkit.stewardship.reports.daily_digest import DailyDigestDocument
 from parishkit.stewardship.reports.weekly_digest import WeeklyDigestDocument
 
 # Menu groups whose URLs follow the scheme so far, by URL segment.
-MOVED = {"system", "parish", "mail", "campaign", "reports", "users"}
+# Help is in no group; its first segment is its own.
+MOVED = {"system", "parish", "mail", "campaign", "reports", "users", "help"}
 GROUPS = (
     system.patterns
     + parish.patterns
@@ -39,6 +41,7 @@ GROUPS = (
     + campaign.patterns
     + reports.patterns
     + users.patterns
+    + help_urls.patterns
 )
 # Route segments that would be a GET target naming an action.
 VERBS = {
@@ -270,6 +273,8 @@ SLASHLESS_EXPECTED = {
     "/admin/users/sessions": "/admin/users/sessions/",
     "/admin/users/automation": "/admin/users/automation/",
     "/admin/users/automation/approval": "/admin/users/automation/approval/",
+    "/admin/help": "/admin/help/",
+    "/admin/help/logo": "/admin/help/logo/",
     # Review work and Reports and queries pages without their trailing slash
     # (NAV-11).
     "/admin/reports": "/admin/reports/",
