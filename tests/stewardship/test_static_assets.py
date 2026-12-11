@@ -1,15 +1,30 @@
 """Public asset collection never adopts a nonempty target or initializes real SQL."""
 
+import gzip
 import json
 import os
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 import parishkit.ui
 from parishkit.stewardship.cli import main
+from parishkit.stewardship.static_assets import (
+    COMPRESS_MIN_BYTES,
+    COMPRESSIBLE_SUFFIXES,
+    gzip_sidecar,
+    write_gzip_sidecars,
+)
+
+# Types already compressed, so collect-static rightly writes no copy for
+# them. Any other type of at least COMPRESS_MIN_BYTES outside
+# COMPRESSIBLE_SUFFIXES fails the collection test: add it to one list or
+# the other (#3095).
+ALREADY_COMPRESSED = frozenset(
+    {".gz", ".br", ".zip", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".woff", ".woff2"}
+)
 
 
 def collect_in_fresh_process(path):
@@ -68,12 +83,114 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
         "theme.js",
     } <= set(shared)
     collected = tmp_path / "parishkit"
-    assert {p.name: p.read_bytes() for p in collected.iterdir()} == shared
+    originals = [p for p in collected.iterdir() if p.suffix != ".gz"]
+    assert {p.name: p.read_bytes() for p in originals} == shared
     assert all(p.stat().st_mode & 0o777 == 0o600 for p in collected.iterdir())
     sentinel = tmp_path / "preserve.txt"
     sentinel.write_bytes(b"existing-user-content")
     assert collect_in_fresh_process(tmp_path).returncode == 2
     assert sentinel.read_bytes() == b"existing-user-content"
+
+
+def tree(root):
+    """Every file under ``root`` by relative path: its bytes and its mode."""
+    return {
+        path.relative_to(root).as_posix(): (
+            path.read_bytes(),
+            path.stat().st_mode & 0o777,
+        )
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_collection_writes_gzip_sidecars_for_text_files(tmp_path):
+    """Each ``.gz`` decompresses to its file; collecting again is identical.
+
+    Caddy's ``precompressed gzip`` serves these copies (#3095), so a copy
+    that differed from its file would send a phone the wrong script. The
+    Family form's script and stylesheets, and the Admin's, all get one; a
+    file without one is too small, not text, or barely shrinks. Two
+    collections give byte-identical trees (deterministic gzip, mtime 0).
+    """
+    first, second = tmp_path / "first", tmp_path / "second"
+    for target in (first, second):
+        target.mkdir(mode=0o700)
+        result = collect_in_fresh_process(target)
+        assert result.returncode == 0, result.stdout + result.stderr
+    files = tree(first)
+    assert files == tree(second)
+    sidecars = {name for name in files if name.endswith(".gz")}
+    for name in (
+        "stewardship/family-v1.js",
+        "stewardship/stewardship-family-form.css",
+        "stewardship/ui-v1.js",
+        "stewardship/ui-v1.css",
+        "parishkit/parishkit.css",
+        "parishkit/icons.svg",
+    ):
+        assert name + ".gz" in sidecars
+    for sidecar in sidecars:
+        original, mode = files[sidecar.removesuffix(".gz")]
+        packed, sidecar_mode = files[sidecar]
+        assert gzip.decompress(packed) == original
+        assert sidecar_mode == mode == 0o600
+        assert gzip_sidecar(sidecar.removesuffix(".gz"), original) == packed
+    # Every file left without a copy is one the rule skips, never a miss.
+    for name, (data, _) in files.items():
+        if not name.endswith(".gz") and name + ".gz" not in sidecars:
+            assert gzip_sidecar(name, data) is None, name
+    # Tripwire: a new type of static file (.mjs, .map, .ttf, ...) must be
+    # classed, never sent uncompressed because the list did not name it.
+    for name, (data, _) in files.items():
+        suffix = PurePosixPath(name).suffix.lower()
+        if len(data) >= COMPRESS_MIN_BYTES and suffix not in COMPRESSIBLE_SUFFIXES:
+            assert suffix in ALREADY_COMPRESSED, name
+
+
+def test_gzip_sidecar_compresses_only_worthwhile_text():
+    """Text over the floor that shrinks; never images, tiny or dense files."""
+    text = b"body { color: black; }\n" * 100
+    packed = gzip_sidecar("site.CSS", text)
+    assert gzip.decompress(packed) == text
+    # Deterministic: no time and no file name in the header.
+    assert packed == gzip_sidecar("other.js", text)
+    assert packed[4:8] == b"\0\0\0\0"
+    assert not packed[3] & 0x08
+    assert gzip_sidecar("logo.png", text) is None
+    assert gzip_sidecar("site.js.gz", text) is None
+    assert gzip_sidecar("tiny.js", text[: COMPRESS_MIN_BYTES - 1]) is None
+    assert gzip_sidecar("dense.js", os.urandom(4096)) is None
+
+
+def test_sidecars_skip_symlinks_and_never_overwrite(tmp_path):
+    """A clash with an existing ``.gz`` fails; symlinked files get no copy."""
+    text = b"const value = 1;\n" * 200
+    (tmp_path / "a.js").write_bytes(text)
+    os.utime(tmp_path / "a.js", (1_000_000, 2_000_000))
+    (tmp_path / "link.js").symlink_to(tmp_path / "a.js")
+    write_gzip_sidecars(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.js", "a.js.gz", "link.js"]
+    assert gzip.decompress((tmp_path / "a.js.gz").read_bytes()) == text
+    assert (tmp_path / "a.js.gz").stat().st_mtime == 2_000_000
+    (tmp_path / "a.js.gz").write_bytes(b"stale")
+    (tmp_path / "link.js").unlink()
+    with pytest.raises(FileExistsError):
+        write_gzip_sidecars(tmp_path)
+    assert (tmp_path / "a.js.gz").read_bytes() == b"stale"
+
+
+def test_sidecar_mode_ignores_the_umask(tmp_path):
+    """A copy gets exactly its file's mode, whatever the process umask."""
+    text = b"const value = 1;\n" * 200
+    (tmp_path / "a.js").write_bytes(text)
+    (tmp_path / "a.js").chmod(0o644)
+    previous = os.umask(0o077)
+    try:
+        write_gzip_sidecars(tmp_path)
+    finally:
+        os.umask(previous)
+    assert (tmp_path / "a.js.gz").stat().st_mode & 0o777 == 0o644
 
 
 @pytest.mark.parametrize("kind", ["missing", "symlink", "public", "file"])
