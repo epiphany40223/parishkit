@@ -45,8 +45,20 @@
   // More name fields is open, kept outside the markup so a rebuilt form
   // draws them the same. Neither is ever sent: they only show or hide fields.
   const cardChoices = new Map(), moreOpen = new Map();
-  // The cards drawn by the last edit(), by their cardChoices key ({choose, paint}).
-  const cards = new Map();
+  // Per existing Member (#3051): a household answer chosen but not yet
+  // confirmed, kept so a rebuilt form draws it the same, and the death
+  // date of an undone "Has died", kept so confirming it again brings the
+  // date back. Never sent: only the confirming button makes a request.
+  const householdPending = new Map(), deathDates = new Map();
+  // The Member whose household answer was just confirmed, so its redrawn
+  // line is announced, and how long after the redraw (a live region drawn
+  // already filled is silent).
+  let householdSaid = null;
+  const ANNOUNCE_DELAY = 150;
+  // The cards drawn by the last edit(), by their cardChoices key ({choose,
+  // paint}), and each existing Member's household question's repaint for
+  // a name typed below it (#3051), by Member id.
+  const cards = new Map(), renames = new Map();
   // The editor is one form split into pages. `currentPage` names the visible
   // page across rebuilds; `pages` is rebuilt by every edit() call.
   let currentPage = null, pages = [];
@@ -321,7 +333,10 @@
     conflicts.clear();
     cardChoices.clear();
     moreOpen.clear();
+    householdPending.clear();
+    deathDates.clear();
     cards.clear();
+    renames.clear();
     // The expired screen empties the form without heading(); drop any height
     // an anchored edit() kept (#384 L5).
     root.style.minHeight = "";
@@ -522,7 +537,7 @@
     // facts did not change meanwhile: it confirmed other ones. For the
     // census card those are the Member's parish values; for the Ministry
     // card (#2998), the Member's Ministries (ministryRecord).
-    if (!preserve) { cardChoices.clear(); moreOpen.clear(); }
+    if (!preserve) { cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); }
     cardChoices.forEach((choice, key) => {
       const ministry = /^(.+)-ministry$/.exec(key);
       if (choice === "ok" && (ministry ?
@@ -621,9 +636,11 @@
         input.setAttribute("aria-invalid", "true");
         const errorId = input.id + "-error";
         // A group (the household question's fieldset) is named by its
-        // legend, and its checked radio (else its first) takes focus.
+        // legend or, since #3051, the panel heading it is labelled by, and
+        // its checked radio (else its first) takes focus.
         const group = input.matches("fieldset");
-        const label = group ? input.querySelector(":scope > legend") :
+        const label = group ? input.querySelector(":scope > legend") ||
+          document.getElementById(input.getAttribute("aria-labelledby") || "") :
           document.querySelector('label[for="' + input.id + '"]');
         const link = node("a", (shownText(label) || "Field") + ": " + text, item, {href: "#" + input.id});
         link.addEventListener("click", (event) => {
@@ -893,57 +910,186 @@
         id, relationship: "Proposed household member", fields: form.new_member_fields}), proposed: true
     }))];
   }
-  function terminalEditor(member, index, group, fields) {
-    // The household question (#2668): three plain answers as radio buttons
-    // in a group whose id was the old drop-down's. Moved out or died asks
-    // first, in the family dialog, and then makes the same request as before;
-    // the safe answer (or Escape) puts the earlier answer back.
+  // The household question (#3051): the heading of the Member's first panel
+  // under Change details, so the panel never reads "Household" twice. The
+  // card's Household fact uses the first answer's words exactly.
+  const HOUSEHOLD_QUESTION = "Does this person still live in this household?";
+  const HOUSEHOLD_ANSWERS = [["current", "Lives in this household"],
+    ["moved_household", "Has moved out of this household"], ["deceased_status", "Has died"]];
+  function householdWords(member, index, value, now) {
+    // The household question's words for answer ``value`` while ``now`` is
+    // the answer the form holds (#3051): ``line``, what choosing it will do;
+    // ``button``, its confirming button's label; and ``stop``, what Next and
+    // Review say while it waits for that button. The Member's name is the
+    // one the form holds now, never as first drawn. "Including ministries"
+    // names the Ministry card that goes, or comes back, with the rest when
+    // the Member has one.
+    const name = memberName(member, index);
+    const ministries = form.ministries && Object.hasOwn(form.ministries.members, member.id) ?
+      ", including ministries," : "";
+    const back = value === "current";
+    const line = back ? "The rest of " + name + "’s page" + ministries + " will come back and be sent." :
+      "The parish office will review this" + (value === "moved_household" ? " move" : "") +
+      " before updating its records. Nothing else for " + name + " on this page" + ministries + " will be sent.";
+    const button = name + (back ? " still lives here" : value === "moved_household" ? " moved out" : " has died");
+    const keep = HOUSEHOLD_ANSWERS.find(([answer]) => answer === now)[1];
+    return {line, button, stop: "Choose “" + button + "” to confirm, or choose " + keep + "."};
+  }
+  function memberHouseholdPanel(member, index, parent, fields) {
+    // A Member's household question (#2668), first under Change details
+    // (#3051): three plain answers as radio buttons in a group whose id was
+    // the old drop-down's, named by the panel's heading (the panel itself
+    // is unnamed, so the question is read once). Every change of answer is
+    // confirmed in place, not in a dialog: choosing an answer other than
+    // the one the form holds only shows, in room after the radios, a line
+    // saying what will happen and a primary button that confirms it (a
+    // reviewed, reversible request, so not the danger style; UI-R-020).
+    // Arrowing through the radios therefore changes nothing else, also
+    // after moved out or died is confirmed. The button makes the request
+    // the old dialog made, or drops it ("Lives in this household"), and
+    // redraws the page. Choosing the held answer again, or the card's All
+    // correct (the returned function), drops a waiting answer. A waiting
+    // answer is kept across a rebuild (householdPending), and Next or
+    // Review stops on it with its instruction in the line and focus on the
+    // button, so it is never silently left out. Returns that drop function.
     const id = "member-" + member.id + "-confirmed";
-    const choice = node("fieldset", null, group, {id, class: "household-choice"});
-    node("legend", "Household", choice);
+    const panel = memberPanel(parent, member, "household", HOUSEHOLD_QUESTION, {named: false});
+    const choice = node("fieldset", null, panel, {id, class: "household-choice",
+      "aria-labelledby": "member-" + member.id + "-household-heading"});
     const request = requests[member.id];
     const now = request?.moved_household ? "moved_household" : request?.deceased_status ? "deceased_status" : "current";
-    const name = memberName(member, index), radios = {};
-    [["current", "Lives in this household"], ["moved_household", "Has moved out of this household"],
-      ["deceased_status", "Has died"]].forEach(([value, label]) => {
+    if (householdPending.get(member.id) === now) householdPending.delete(member.id);
+    // Whether Next or Review stopped on the waiting answer: its line then
+    // says what to do, until the answer changes.
+    let stopped = false;
+    const radios = {};
+    HOUSEHOLD_ANSWERS.forEach(([value, label]) => {
       const radio = radios[value] = node("input", null, node("label", null, choice),
-        {type: "radio", name: id, value, id: id + "-" + value});
-      radio.checked = value === now;
+        {type: "radio", name: id, value, id: id + "-" + value, "data-group-check": "",
+          "data-stop-focus": id + "-confirm"});
+      radio.checked = value === (householdPending.get(member.id) || now);
       radio.after(" " + label);
-      radio.addEventListener("change", async () => {
-        const moving = value === "moved_household";
-        const confirmed = value === "current" || await ask({
-          title: moving ? "Mark " + name + " as moved out?" : "Record that " + name + " has died?",
-          body: "Other changes for " + name + " will not be sent. The parish office reviews the change " +
-            "before it updates its records.",
-          yes: moving ? "Yes, " + name + " moved out" : "Yes, record it", no: "Keep as it was",
-          danger: true, from: radios[now]});
-        // The session may have ended while the question was open (clear()).
-        if (finished || !form) return;
-        if (!confirmed) {
-          radios[now].checked = true;
-          return;
-        }
-        requests[member.id] = value === "current" ? null : {[value]: true, confirmed: true,
-          ...(value === "deceased_status" ? {death_date: ""} : {})};
-        edit(radio.id, {anchor: radio.id});
+      radio.addEventListener("change", () => {
+        if (value === now) householdPending.delete(member.id);
+        else householdPending.set(member.id, value);
+        stopped = false;
+        paint();
       });
     });
-    if (request) node("p", "Your household change will be sent for parish review. Other census edits for this person will not be submitted.", group, {class: "changed"});
+    // The reserved room (UI-R-011): invisible copies of every wording the
+    // line can show, Next's instruction included, share one grid cell with
+    // the shown line, so it coming, going or changing moves nothing after
+    // it. Beside the card the copies include the button. On a moved out or
+    // died Member's page they do not (#3051 review): only the death date
+    // follows, which a button appearing after the radios may push down, so
+    // the room leaves no blank gap there. The copies hold the name as the
+    // page was drawn: following a name edit would move the Name panel below
+    // them while it is edited (#2679). Only a name lengthened since then
+    // can need one more line, which pushes down what follows the room,
+    // never the radios above it.
+    const room = node("div", null, panel, {class: "household-confirm"});
+    HOUSEHOLD_ANSWERS.forEach(([value]) => {
+      if (value === now && now === "current") return;
+      const words = householdWords(member, index, value, now);
+      const texts = value === now ? [[words.line]] : [[words.line], [words.stop, "error family-error"]];
+      texts.forEach(([text, kind]) => {
+        const copy = node("div", null, room, {class: "household-confirm-size", "aria-hidden": "true"});
+        node("p", text, copy, kind ? {class: kind} : {});
+        if (now === "current") node("button", words.button, copy, {type: "button", class: "btn", tabindex: "-1"});
+      });
+    });
+    const shown = node("div", null, room);
+    // One polite live region for the words, so arrowing onto an answer
+    // says what it will do. The button follows it and is described by it.
+    let note = node("p", "", shown, {id: id + "-note", role: "status"});
+    const confirm = node("button", "", shown, {type: "button", class: "btn btn-primary",
+      id: id + "-confirm", "aria-describedby": id + "-note", hidden: ""});
+    confirm.addEventListener("click", () => {
+      const value = householdPending.get(member.id);
+      if (!value) return;
+      householdPending.delete(member.id);
+      // A death date typed earlier comes back when Has died is confirmed again.
+      if (request?.deceased_status) deathDates.set(member.id, request.death_date);
+      requests[member.id] = value === "current" ? null : {[value]: true, confirmed: true,
+        ...(value === "deceased_status" ? {death_date: deathDates.get(member.id) || ""} : {})};
+      // The chosen answer stays in view and focused. The card and panels
+      // above and below it go or come back, so near the page's top it can
+      // move up (#3051). The redrawn line is announced (householdSaid).
+      householdSaid = member.id;
+      edit(radios[value].id, {anchor: radios[value].id});
+    });
+    function paint({quiet = false} = {}) {
+      // The line for the waiting answer (with its button), else for the
+      // confirmed one (no button), else none; while stopped, what to do.
+      const pending = householdPending.get(member.id), value = pending || (now === "current" ? "" : now);
+      const words = value ? householdWords(member, index, value, now) : null;
+      const text = stopped ? words.stop : words?.line || "";
+      if (note.textContent !== text && quiet) {
+        // A quiet change swaps in a copy filled before it is inserted, which
+        // a live region does not announce: the name typed below would
+        // otherwise read the line at every keystroke.
+        const fresh = note.cloneNode(false);
+        fresh.textContent = text;
+        note.replaceWith(fresh);
+        note = fresh;
+      } else if (note.textContent !== text) note.textContent = text;
+      note.classList.toggle("error", stopped);
+      note.classList.toggle("family-error", stopped);
+      confirm.textContent = pending ? words.button : "";
+      confirm.hidden = !pending;
+      Object.values(radios).forEach((radio) => radio.setCustomValidity(""));
+    }
+    paint();
+    if (householdSaid === member.id) {
+      // Just confirmed: the line was drawn filled, which a live region does
+      // not announce, so it is filled again a moment later (#3051 review).
+      householdSaid = null;
+      const text = note.textContent;
+      note.textContent = "";
+      setTimeout(() => { if (note.isConnected && !note.textContent) note.textContent = text; }, ANNOUNCE_DELAY);
+    }
+    // The name typed below (the page heading follows it, #2679) also goes
+    // into a shown line and button (#3051 review). The field being typed
+    // in stays where it is on screen: if that made the room taller, the
+    // window scrolls by as much. With no line shown, nothing changes.
+    renames.set(member.id, () => {
+      const focused = document.activeElement, top = focused?.getBoundingClientRect().top;
+      paint({quiet: true});
+      if (top !== undefined) window.scrollBy(0, focused.getBoundingClientRect().top - top);
+    });
+    // Next and Review stop on an answer chosen but not confirmed.
+    fields.push(() => {
+      const pending = householdPending.get(member.id);
+      if (!pending) return true;
+      stopped = true;
+      // Quiet: the button that takes focus is described by the line.
+      paint({quiet: true});
+      radios[pending].setCustomValidity(householdWords(member, index, pending, now).stop);
+      return false;
+    });
+    // All correct on the card affirms the Household fact, so it drops a
+    // waiting answer and the card stays true (#3051 review).
+    const drop = () => {
+      if (!householdPending.delete(member.id)) return;
+      radios[now].checked = true;
+      stopped = false;
+      paint();
+    };
     if (request?.deceased_status) {
       const deathId = "member-" + member.id + "-death_date";
       tipLabel("Death date (optional)", deathId, "The parish reviews the date and the deceased-status " +
-        "request separately. Entering a date does not change parish records by itself.", group);
-      const input = node("input", null, group, {id: deathId, type: "date", max: form.today,
+        "request separately. Entering a date does not change parish records by itself.", panel);
+      const input = node("input", null, panel, {id: deathId, type: "date", max: form.today,
         "aria-describedby": deathId + "-inline-error"});
       input.value = request.death_date;
       const definition = {name: "death_date", label: "Death date", kind: "date", required: false};
-      errorLine(group, deathId + "-inline-error", Object.values(fieldMessages(definition)));
+      errorLine(panel, deathId + "-inline-error", Object.values(fieldMessages(definition)));
       input.addEventListener("input", () => { request.death_date = input.value; input.setCustomValidity(""); });
       const validate = () => validateField(input, definition);
       input.addEventListener("change", validate);
       fields.push(validate);
     }
+    return drop;
   }
   function structuralConflicts(editor) {
     // Resolve whole semantic/structure requests explicitly. Values stay in
@@ -989,21 +1135,26 @@
         if (removing) { delete answers.proposed_members[member.id]; edit(); }
       });
     }
-    // The census fields fall into the family's panels (#2668): Name, About
-    // and Contact, then Ministry participation. A Member with a household
-    // request shows only the household question (and the death date). An
-    // existing Member's Name, About and Contact sit under the summary card,
-    // shown by its Change details; Ministry participation is its own card
-    // below, built the same way (#2998).
+    // The census fields fall into the family's panels (#2668): the household
+    // question first (#3051: it decides whether the rest applies), then
+    // Name, About and Contact, then Ministry participation. A Member with a
+    // household request shows only the household question (and the death
+    // date). An existing Member's panels sit under the summary card, shown
+    // by its Change details; Ministry participation is its own card below,
+    // built the same way (#2998). A proposed Member has no household
+    // question.
+    const intro = ministryIntro(member);
     if (form.household) {
       const terminal = !member.proposed && requests[member.id];
-      const card = member.proposed || terminal ? null : memberCard(member, group);
+      // All correct drops a household answer still waiting for its button.
+      let dropWaiting = null;
+      const card = member.proposed || terminal ? null : memberCard(member, group, () => dropWaiting?.());
       const holder = card ? card.details : group;
+      if (!member.proposed) dropWaiting = memberHouseholdPanel(member, index, holder, fields);
+      if (terminal) { ministryEditor(member, group, intro); return; }
       const panels = {};
-      if (!terminal) panels.name = memberPanel(holder, member, "name", "Name");
+      panels.name = memberPanel(holder, member, "name", "Name");
       panels.about = memberPanel(holder, member, "about", aboutTitle(member));
-      if (!member.proposed) terminalEditor(member, index, panels.about, fields);
-      if (terminal) { ministryEditor(member, group, index === 0); return; }
       panels.contact = memberPanel(holder, member, "contact", "Contact");
       const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
       let more = null;
@@ -1019,7 +1170,13 @@
       byName.forEach((definition) => memberField(member, index, definition, panels.about, fields, deferValidation));
       card?.settle();
     }
-    ministryEditor(member, group, index === 0);
+    ministryEditor(member, group, intro);
+  }
+  function ministryIntro(member) {
+    // Whether this Member's page carries the parish's Ministry text: the
+    // first page with Ministry choices, so never a page whose Member moved
+    // out or died (#3051), and no page when none has them.
+    return allMembers().find(ministryEligible)?.id === member.id;
   }
   // The Member page's groups (#2668), in the approved mockup's order. "more"
   // is the More name fields disclosure at the end of the Name panel.
@@ -1029,11 +1186,14 @@
     ["about", ["birth_date", "gender", "marital_status", "language"]],
     ["contact", ["email", "mobile_phone", "home_phone", "work_phone"]],
   ];
-  function memberPanel(parent, member, key, title) {
-    // One of a Member's family panels, named by its h2.
+  function memberPanel(parent, member, key, title, {named = true} = {}) {
+    // One of a Member's family panels, named by its h2. An unnamed panel
+    // (the household question, #3051) leaves its heading to name the group
+    // inside it, so a screen reader reads the question once, not as a
+    // region and then a group.
     const id = "member-" + member.id + "-" + key;
     const panel = node("section", null, parent, {class: "panel member-panel", id: id + "-panel",
-      "aria-labelledby": id + "-heading"});
+      ...(named ? {"aria-labelledby": id + "-heading"} : {})});
     node("h2", title, panel, {id: id + "-heading"});
     return panel;
   }
@@ -1069,7 +1229,7 @@
   const CARD_FACTS = ["birth_date", "marital_status", "language", "email", "mobile_phone"];
   const CARD_LABELS = {email: "Email", language: "Language"};
   const AWAITING = "Your requested change is awaiting parish review.";
-  function summaryCard(key, group, {title, question, status, paint}) {
+  function summaryCard(key, group, {title, question, status, paint, ok = null}) {
     // One summary card (#2668): a panel headed ``title`` listing facts, then
     // ``question`` answered All correct or Change details. The census card
     // ("What the parish has") and the Ministry card ("Ministry
@@ -1083,6 +1243,7 @@
     // page; ``paint(facts)`` fills the facts list and returns whether one
     // shows an error (All correct then says "fix"). ``key`` names the
     // answer in cardChoices and the card's ids ("member-" + key + ...).
+    // ``ok`` runs whenever All correct is chosen, before the facts repaint.
     // Returns {details, settle}; settle() runs once the details are drawn.
     const id = "member-" + key;
     const panel = node("section", null, group, {class: "panel member-card", id: id + "-card",
@@ -1142,14 +1303,12 @@
       // on screen while the facts above it redraw and the details below it
       // close; the form keeps its height until the next page (as edit()).
       const top = anchor?.getBoundingClientRect().top;
-      if (anchor && !details.hidden) {
-        // Only the height the window's place needs, so closing the details
-        // never caps the scroll (the answer stays put) and leaves no blank
-        // page below the form.
-        const rootTop = root.getBoundingClientRect().top + scrollY;
-        root.style.minHeight = Math.max(0, scrollY + innerHeight - rootTop) + "px";
-      }
+      // Only the height the window's place needs, so closing the details
+      // never caps the scroll (the answer stays put) and leaves no blank
+      // page below the form.
+      if (anchor && !details.hidden) fitHeight();
       cardChoices.set(key, value);
+      if (value === "ok") ok?.();
       radios[value].checked = true;
       Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
       details.hidden = value !== "edit";
@@ -1174,11 +1333,12 @@
       line.append(statusLine);
     }};
   }
-  function memberCard(member, group) {
+  function memberCard(member, group, ok) {
     // An existing Member's census card (#2668): what the form holds for
-    // them, then "Are these details right?". Change details shows the Name,
-    // About and Contact panels; All correct lists any edit made meanwhile
-    // as Updated (decision 6 on #2420). Every field sends its value either
+    // them, then "Are these details right?". Change details shows the
+    // household question and the Name, About and Contact panels (#3051);
+    // All correct (``ok`` runs) lists any edit made meanwhile as Updated
+    // (decision 6 on #2420). Every field sends its value either
     // way, so All correct changes no answer. The card lists the usual facts
     // and every other field the form marks (Updated, awaiting review, added
     // by the parish), so a Family never confirms unseen a value that differs
@@ -1189,25 +1349,21 @@
     return summaryCard(String(member.id), group, {title: "What the parish has",
       question: "Are these details right?",
       status: {ok: CARD_STATUS["ok" + suffix], edit: CARD_STATUS["edit" + suffix], fix: CARD_STATUS.fix},
-      paint: (facts) => memberFacts(member, id, facts)});
+      paint: (facts) => memberFacts(member, id, facts), ok});
   }
   function memberFacts(member, id, facts) {
     // A census card's facts as the fields hold them now, in the page's
-    // order: the household answer, every usual fact, and every marked
-    // field, and every field showing an error, with that error, so All
-    // correct never hides one unsaid. Returns whether any fact shows an error.
+    // order: the household answer always first (#3051), in the words of the
+    // question's first answer, then every usual fact, every marked field,
+    // and every field showing an error, with that error, so All correct
+    // never hides one unsaid. Returns whether any fact shows an error.
     let errors = false;
     const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
     const names = MEMBER_GROUPS.flatMap(([, list]) => list);
     member.fields.forEach(({name}) => { if (!names.includes(name)) names.push(name); });
-    const about = names.indexOf("birth_date");
-    names.splice(about < 0 ? names.length : about, 0, "household");
+    node("dt", "Household", facts);
+    node("dd", HOUSEHOLD_ANSWERS[0][1], facts);
     names.forEach((name) => {
-      if (name === "household") {
-        node("dt", "Household", facts);
-        node("dd", "Lives in this household", facts);
-        return;
-      }
       const definition = byName.get(name), value = memberValues(member)[name];
       const mark = definition && fieldMark(member, definition, value);
       const error = definition && shownError(id + "-" + name);
@@ -1481,7 +1637,10 @@
         definition.kind === "phone" && original !== undefined && Phone.same(input.value, original) ?
           original : input.value;
       memberValues(member)[definition.name] = value;
-      if (["first_name", "last_name"].includes(definition.name)) retitle("member-" + member.id, memberName(member, index));
+      if (["first_name", "last_name"].includes(definition.name)) {
+        retitle("member-" + member.id, memberName(member, index));
+        renames.get(member.id)?.();
+      }
       const about = document.getElementById("member-" + member.id + "-about-heading");
       if (definition.name === "first_name" && about) about.textContent = aboutTitle(member);
       // A proposed Member has no parish record, so comparing with one only
@@ -1763,13 +1922,12 @@
     });
   }
   function ministryEditor(member, parent, intro) {
-    // ``intro`` (the first Member's page) draws the parish's Ministry text
-    // first, just above the panel it describes, once in the whole form. It
-    // used to open that page and pushed the summary card's answers below a
-    // phone's first screen (#292; option (a), Administrator, 2026-12-05,
-    // on #2680). A first Member without the panel (a household request)
-    // keeps the text where the panel would be.
-    if (intro) block("ministry", parent);
+    // ``intro`` (the first page with Ministry choices, ministryIntro) draws
+    // the parish's Ministry text first, just above the card it describes,
+    // once in the whole form. It used to open the first Member's page and
+    // pushed the summary card's answers below a phone's first screen (#292;
+    // option (a), Administrator, 2026-12-05, on #2680). A Member without
+    // Ministry choices (moved out or died) never shows it (#3051).
     if (!form.ministries) return;
     const path = "ministries." + (member.proposed ? "proposed_members." : "members.") + member.id;
     const conflict = conflicts.get(path);
@@ -1783,6 +1941,7 @@
       }
       return;
     }
+    if (intro) block("ministry", parent);
     // An existing Member's choices sit behind the Ministry card's Change
     // details (#2998); a proposed Member, who has no parish record to
     // summarize, keeps the open panel. The leader-contact notice that used
@@ -2963,11 +3122,20 @@
   }
   function questionName(input) {
     // The question as the Family sees it: a share group's legend for its
-    // "choose at least one" check, otherwise the field's own label.
-    const legend = input.dataset.groupCheck !== undefined &&
-      input.closest("fieldset")?.querySelector(":scope > legend");
+    // "choose at least one" check, or the household question's heading that
+    // names its group (#3051), otherwise the field's own label.
+    const group = input.dataset.groupCheck !== undefined && input.closest("fieldset");
+    const legend = group && (group.querySelector(":scope > legend") ||
+      document.getElementById(group.getAttribute("aria-labelledby") || ""));
     const text = shownText(legend || input.labels?.[0]);
     return text ? "“" + text.replace(/\s*\(.*\)$/, "") + "”" : "the highlighted question";
+  }
+  function stopTarget(control) {
+    // What Next or Review focuses for an invalid control: itself, or the
+    // button that confirms the household answer waiting on it (#3051), its
+    // line then saying what to do.
+    const button = document.getElementById(control.dataset.stopFocus || "");
+    return button && !button.hidden ? button : control;
   }
   function pageValid(page) {
     // Validate only this page before moving forward; the final Review step
@@ -2983,9 +3151,9 @@
     const invalid = [...page.element.querySelectorAll("input, select, textarea")].find(
       (input) => !input.disabled && !input.checkValidity());
     if (invalid) {
-      reveal(invalid);
-      navNote(inlineError(invalid) ? "" : "Please check " + questionName(invalid) + ".", invalid);
-      invalid.focus();
+      const target = reveal(stopTarget(invalid));
+      navNote(inlineError(target) ? "" : "Please check " + questionName(invalid) + ".", target);
+      target.focus();
       return false;
     }
     navNote("");
@@ -3001,8 +3169,11 @@
     // this one task, so nothing moves between frames. The form also keeps at
     // least its old height: when the change removes content below the
     // anchor near the end of the page, a shorter page would cap the scroll
-    // and the anchor would still move. That extra space lasts until the
-    // Family moves to another page (showPage).
+    // and the anchor would still move. Once the anchor is back in place,
+    // the form keeps only the height the window's place needs, so a change
+    // that removed most of the page (a Member moved out, #3051) leaves no
+    // long blank page below it. That space lasts until the Family moves to
+    // another page (showPage).
     const anchored = anchor ? document.getElementById(anchor) : null;
     const anchorTop = anchored?.getBoundingClientRect().top;
     const keptHeight = anchored ? root.offsetHeight + "px" : "";
@@ -3014,6 +3185,7 @@
     if (lastSubmitted) root.prepend(lastSubmitted);
     pages = [];
     cards.clear();
+    renames.clear();
     stepHeader(root);
     const editor = node("form", null, root, {id: "family-editor", autocomplete: "off", novalidate: ""});
     let reviewPointerDown = false;
@@ -3065,7 +3237,7 @@
         const page = addPage(editor, "member-" + member.id, memberName(member, index),
           form.household ? "census" : "ministry", "member");
         // The parish's Ministry text is drawn by ministryEditor, just above
-        // the first Member's Ministry participation panel (#292).
+        // the first Ministry card or panel (#292; ministryIntro, #3051).
         if (index === 0 && form.household) block("member_census", page.element);
         const start = fields.length;
         memberEditor(member, index, page.element, fields, () => reviewPointerDown);
@@ -3184,8 +3356,9 @@
         review();
       } else {
         const invalid = editor.querySelector("input:invalid, select:invalid, textarea:invalid");
+        const target = invalid && stopTarget(invalid);
         showPage(pageOf(invalid), {focus: false});
-        reveal(invalid);
+        reveal(target);
         // Review may have moved to another page, so the note always names
         // the question and its page. Checked after showPage, so the invalid
         // control's own error line is on screen: then the note is quiet (for
@@ -3193,9 +3366,9 @@
         if (invalid) {
           const title = pages.find((page) => page.key === currentPage)?.title;
           navNote("Please check " + questionName(invalid) + (title ? " on the “" + title + "” page" : "") + ".",
-            invalid, inlineError(invalid));
+            target, inlineError(target));
         }
-        invalid?.focus();
+        target?.focus();
       }
     });
     const targetElement = reveal(target ? document.getElementById(target) : null);
@@ -3204,6 +3377,15 @@
     targetElement?.focus({preventScroll: true});
     const moved = document.getElementById(anchor) || targetElement;
     if (moved) window.scrollBy(0, moved.getBoundingClientRect().top - anchorTop);
+    fitHeight();
+  }
+  function fitHeight() {
+    // Keep only the form height the window's place needs (#3051): enough
+    // that the scroll position holds, so an anchored change never caps it,
+    // and no more, so a change that removed most of the page leaves no
+    // long blank page below the form. It lasts until the next page.
+    const rootTop = root.getBoundingClientRect().top + scrollY;
+    root.style.minHeight = Math.max(0, Math.ceil(scrollY + innerHeight - rootTop)) + "px";
   }
   function addMemberButton(parent) {
     const add = node("button", "Add a household member", parent, {type: "button", class: "button-secondary"});

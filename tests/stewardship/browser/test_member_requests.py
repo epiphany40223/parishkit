@@ -82,11 +82,11 @@ def test_terminal_confirmation_skips_ordinary_fields_review_back_and_submit(
     page.on("pageerror", lambda error: errors.append(str(error)))
     start(page, component_origin, submit=capture(submitted))
     show(page, page.locator("#member-3-email")).fill("invalid and discarded")
-    household(page, "moved_household")
-    answer(page, yes=False)
+    # An answer not confirmed is dropped by "Lives in this household" (#3051).
+    household(page, "moved_household", confirm=False)
+    household(page, "current")
     expect(page.locator("#member-3-confirmed-current")).to_be_checked()
     household(page, "deceased_status")
-    answer(page)
     expect(page.locator("#member-3-email")).to_have_count(0)
     show(page, page.get_by_label("Death date (optional)")).fill("2026-01-01")
     assert_accessible(page, axe_source)
@@ -165,7 +165,6 @@ def test_terminal_request_stale_competition_requires_choice(page, component_orig
 
     start(page, component_origin, submit=submit)
     household(page, "moved_household")
-    answer(page)
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     group = page.locator('[data-conflict="members.3.request"]')
@@ -231,7 +230,6 @@ def test_death_date_error_maps_to_control_and_future_is_inline(page, component_o
 
     start(page, component_origin, submit=submit)
     household(page, "deceased_status")
-    answer(page)
     show(page, page.get_by_label("Death date (optional)")).fill("2026-09-14")
     assert not review(page)
     expect(page.locator("#member-3-death_date-inline-error")).to_contain_text("future")
@@ -313,7 +311,6 @@ def test_terminal_toggle_and_review_back_preserve_hidden_field_conflict(
         show(page, page.locator('[data-conflict="members.3.first_name"]'))
     ).to_be_visible()
     household(page, "moved_household")
-    answer(page)
     review(page)
     expect(
         show(page, page.locator(".family-step", has_text="Review and submit"))
