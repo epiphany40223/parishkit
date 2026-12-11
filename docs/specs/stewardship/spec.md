@@ -214,7 +214,11 @@ leaving it out would puzzle the reader, as on Financial stewardship. The
 SQL rechecks require the designation too
 (`stewardship_pledges_authorized_v1`): the financial and directory export
 captures and requests, the pledge review guard and Open form's assisted
-sign-in, so a crafted request still fails. A Family Timeline export holds
+sign-in, so a crafted request still fails. A Family session Open form
+started is refused from its next request once its opener loses the
+designation (or Open form access at all;
+[Open form](reports/spec.md#open-form) says how).
+A Family Timeline export holds
 the code and pledge lines only for a requester who held the designation
 under the configuration it was requested under, so downloading such a file
 needs the designation then and now: a requester who loses it can no longer

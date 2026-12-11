@@ -32,6 +32,25 @@
   });
   if (![offset, deadline, absolute].every(Number.isFinite)) return;
 
+  // A 403 from presence or keepalive means the server has ended this session
+  // before its timer did: for example, the Staff user who opened it through
+  // Open form can no longer use Open form (#3036). Show the standard notice
+  // now, as the timer does at expiry, rather than at the next Submit:
+  // family-v1.js empties the form and says unsubmitted changes are not saved.
+  // Presence keeps beating after any ended session: a refused form load or
+  // Submit records nothing server-side, so a later refused beat is what
+  // records the end (reports spec, "Open form").
+  function refused() {
+    if (familyFinished || expired.hasAttribute("data-expired")) return;
+    expired.dataset.expired = "";
+    warning.hidden = true;
+    expired.hidden = false;
+    if (!expiryAnnounced) {
+      expiryAnnounced = true;
+      document.dispatchEvent(new Event("stewardship:family-expired"));
+    }
+  }
+
   let familyPresencePending = false;
   async function familyPresence() {
     if (familyFinished || !session.hasAttribute("data-family-session") || document.hidden ||
@@ -39,11 +58,12 @@
         Date.now() + offset >= Math.min(deadline, absolute)) return;
     familyPresencePending = true;
     try {
-      await fetch("/family/presence", {
+      const response = await fetch("/family/presence", {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: {"X-CSRFToken": csrf.value, "Content-Type": "application/x-www-form-urlencoded"},
         body: new URLSearchParams({section: session.dataset.presenceSection || "welcome"})
       });
+      if (response.status === 403) refused();
     } catch {
       // Presence failure neither renews the session nor replays any form values.
     } finally { familyPresencePending = false; }
@@ -87,6 +107,9 @@
         const next = Date.parse(result.idle_deadline);
         if (!Number.isFinite(next)) throw new Error("Invalid activity response");
         deadline = Math.min(next, absolute);
+      } else if (response.status === 403) {
+        // The session has ended: there is nothing left to keep alive.
+        refused();
       } else {
         dirty = true;
       }
