@@ -11,8 +11,8 @@ address. Automation access is rendered through the
 view's own ``access_context`` for every query its headings and "Include
 ended sessions" box lead to, two choices deep, so sorting and the box
 refresh in place exactly as on the server (#621). The approval page is
-served in each of its states: code entry, the review and the approved
-result. The LOCAL sign-in page is served at its real address too.
+served in each of its states: code entry, a refused code, the review and
+the approved result. The LOCAL sign-in page is served at its real address too.
 """
 
 import re
@@ -33,9 +33,20 @@ NOTICES = reverse("admin:automation_notices")
 # Automation access with the notices region (#1673: the notices left Home).
 # Not a real address: Automation access's own paths are its sort pages.
 NOTICES_PAGE = "/automation-notices-page"
+# The approval page's states past code entry, at addresses of their own:
+# the review, a refused code and the approved result.
+REVIEW = "/automation-approval-review"
+REFUSED = "/automation-approval-refused"
+APPROVED = "/automation-approval-approved"
 LOCAL_SIGN_IN = "/admin/local/sign-in"
 OWN = UUID(int=701)
 OTHER = UUID(int=702)
+# The other Administrator's address and their session's label, as long as
+# real ones can be (an address of 30 and more characters, a label typed
+# with no spaces), so the live table's fit at desktop widths (#3073) is
+# tested on them, not on short samples.
+OTHER_EMAIL = "parish-office-administrator@example.org"
+OTHER_LABEL = "other_job_for_the_nightly_ministry_roster_import"
 REVOKE = reverse("admin:automation_sessions")
 # The fixture server's answers to the pages' posts (status, Location, body).
 POSTS = {
@@ -86,9 +97,7 @@ def _session(identifier, label, *, created, principal=ME, ended=None, reason=Non
         "host": "0123456789ab",
         "live": ended is None,
         "principal_id": principal,
-        "principal_email": (
-            "admin@example.org" if principal == ME else "other@example.org"
-        ),
+        "principal_email": "admin@example.org" if principal == ME else OTHER_EMAIL,
     }
 
 
@@ -115,7 +124,7 @@ def _access_page(context, admin, query, *, own_live=True, refresh=None, notices=
         ended=None if own_live else NOW,
         reason=None if own_live else "revoked_by_owner",
     )
-    everyone = [_session(OTHER, "other job", created=1, principal=SOMEONE)]
+    everyone = [_session(OTHER, OTHER_LABEL, created=1, principal=SOMEONE)]
     ended = []
     if own_live:
         everyone.append(own)
@@ -256,7 +265,7 @@ def components(context, admin):
         "host_digest": "0123456789ab" + "c" * 52,
     }
     responses[APPROVAL] = ("text/html", approval(state="enter"))
-    responses["/automation-approval-review"] = (
+    responses[REVIEW] = (
         "text/html",
         approval(
             state="review",
@@ -265,6 +274,17 @@ def components(context, admin):
             scope_label="Full",
             host="0123456789ab",
             scope_choices=[("full", "Full"), ("read_only", "Read-only")],
+        ),
+    )
+    # A code the server refused, shown at the field, and the approved
+    # result (#3073: every state of the page on the converted base).
+    responses[REFUSED] = ("text/html", approval(state="enter", refused=True))
+    responses[APPROVED] = (
+        "text/html",
+        approval(
+            state="approved",
+            session={"label": "launch <assistant>", "expires_at": NOW},
+            scope_label="Full",
         ),
     )
     return responses

@@ -20,6 +20,7 @@ from .automation_components import (
     APPROVAL,
     LOCAL_SIGN_IN,
     NOTICES_PAGE,
+    OTHER_LABEL,
     REVOKE,
 )
 from .waits import eventually, has_text, hidden, visible
@@ -94,6 +95,29 @@ def test_wide_session_tables_scroll_inside_their_regions(page, component_origin)
         assert scroller.evaluate("e => e.scrollWidth > e.clientWidth")
 
 
+# The heading of the first part of the page's column with anything in it,
+# if that part is a family panel (else what it is).
+FIRST = """() => {
+  const first = [...document.querySelector('.users-page').children]
+    .find((e) => e.children.length || e.textContent.trim());
+  if (!first.matches('section.panel')) return first.outerHTML.slice(0, 60);
+  return first.querySelector(':scope > .panel-header > h2').textContent.trim();
+}"""
+# The Live panel's top less the page column's, and whether the paragraph
+# with Approve a session starts one column gap under the Live panel.
+GAPS = """() => {
+  const column = document.querySelector('.users-page');
+  const live = document.querySelector('#automation-live-heading').closest('.panel');
+  const approve = column.lastElementChild.getBoundingClientRect();
+  const gap = parseFloat(getComputedStyle(column).rowGap);
+  const top = live.getBoundingClientRect();
+  return {
+    live: Math.round(top.top - column.getBoundingClientRect().top),
+    approve: Math.abs(approve.top - top.bottom - gap) < 0.5,
+  };
+}"""
+
+
 def test_live_sessions_are_the_first_table(page, component_origin):
     """The page opens on live sessions; ended ones wait for the box (#621)."""
     page.goto(component_origin + ACCESS)
@@ -102,14 +126,21 @@ def test_live_sessions_are_the_first_table(page, component_origin):
         "Sessions that can act as an Administrator now"
     )
     section = first.locator("xpath=ancestor::section[1]")
-    assert section.locator(":scope > h2").inner_text() == "Live sessions"
-    # Nothing on the page (pairing, approval) comes before it.
-    assert page.locator("h1 ~ :is(section, div, p)").first.locator(
-        ":scope > h2"
-    ).inner_text() == ("Live sessions")
+    heading = ":scope > .panel-header > h2"
+    assert section.locator(heading).inner_text() == "Live sessions"
+    # Nothing on the page (pairing, approval) comes before it: after the
+    # About panel, the first part of the page's column with anything in it
+    # is the Live sessions panel (the notices region, with nothing pending,
+    # is drawn with nothing inside; #3073). Any element or words put first
+    # (a form, a paragraph, a section of another kind) fail this.
+    assert page.evaluate(FIRST) == "Live sessions"
     assert page.locator("table").count() == 1
     assert page.locator("#ended-table").inner_text().strip() == ""
     assert not page.get_by_label("Include ended sessions").is_checked()
+    # Neither empty region takes room: the Live panel starts the page's
+    # column, and Approve a session sits one step (the column's gap) under
+    # it, as if the ended region were not there (#3073).
+    assert page.evaluate(GAPS) == {"live": 0, "approve": True}
 
 
 def _labels(page, region):
@@ -156,7 +187,7 @@ def test_headings_sort_both_tables_in_place(page, component_origin):
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + ACCESS + "?ended=yes")
     page.evaluate(MARK)
-    assert _labels(page, "live-table") == ["other job", "launch <assistant>"]
+    assert _labels(page, "live-table") == [OTHER_LABEL, "launch <assistant>"]
     heading = page.locator('#live-table th[data-sort-column="administrator"]')
     heading.locator(".sort-link").click()
     contains(page.locator("#live-table"), "launch <assistant>")
@@ -165,7 +196,7 @@ def test_headings_sort_both_tables_in_place(page, component_origin):
     expect(
         page.locator('#live-table th[data-sort-column="administrator"]')
     ).to_have_attribute("aria-sort", "ascending")
-    assert _labels(page, "live-table") == ["launch <assistant>", "other job"]
+    assert _labels(page, "live-table") == ["launch <assistant>", OTHER_LABEL]
     assert page.evaluate("document.activeElement.closest('th').dataset.sortColumn") == (
         "administrator"
     )
@@ -178,7 +209,7 @@ def test_headings_sort_both_tables_in_place(page, component_origin):
     )
     assert _labels(page, "ended-table") == ["old job", "Zeta task"]
     # The live table kept its own order.
-    assert _labels(page, "live-table") == ["launch <assistant>", "other job"]
+    assert _labels(page, "live-table") == ["launch <assistant>", OTHER_LABEL]
     assert page.get_by_label("Include ended sessions").is_checked()
     assert page.evaluate(MARKED) == "kept"
     assert "live_sort=administrator" in page.url and "ended_sort=label" in page.url
@@ -334,7 +365,7 @@ def test_revoking_a_session_asks_then_acts_in_place(page, component_origin, quer
     # heading, which takes focus because the row is gone.
     assert offset > 0 and page.evaluate("window.scrollY") > 0
     body = page.locator("#live-table tbody")
-    assert body.get_by_text("other job").count() == 1
+    assert body.get_by_text(OTHER_LABEL).count() == 1
     assert body.get_by_text("launch <assistant>").count() == 0
     eventually(page, "document.activeElement.id === 'automation-live-heading'")
     heading = page.locator("#automation-live-heading").bounding_box()
@@ -346,6 +377,25 @@ def test_revoking_a_session_asks_then_acts_in_place(page, component_origin, quer
     else:
         assert ended.inner_text().strip() == ""
     assert posts == [component_origin + REVOKE + query]
+
+
+# Where the emptied notices region and the Live panel sit: the region's
+# height, and the Live panel's top less the page column's (#3073).
+ROOM = """() => {
+  const column = document.querySelector('.users-page').getBoundingClientRect();
+  const region = document.querySelector('#automation-notices').getBoundingClientRect();
+  const live = document.querySelector('#automation-live-heading').closest('.panel');
+  const offset = live.getBoundingClientRect().top - column.top;
+  return {height: Math.round(region.height), offset: Math.round(offset)};
+}"""
+
+
+def _emptied(page):
+    """After the last notice goes: the page's heading takes focus, never the
+    empty region (ui-v1.js), and the region takes no room, the Live panel
+    standing at the top of the page's column (#3073)."""
+    eventually(page, "document.activeElement === document.querySelector('main h1')")
+    assert page.evaluate(ROOM) == {"height": 0, "offset": 0}
 
 
 def test_acknowledging_the_last_notice_acts_in_place(page, component_origin):
@@ -363,6 +413,7 @@ def test_acknowledging_the_last_notice_acts_in_place(page, component_origin):
     )
     assert page.locator("#automation-notices").inner_text().strip() == ""
     assert page.evaluate(MARKED) == "kept"
+    _emptied(page)
 
 
 def test_acknowledge_all_acts_in_place_and_notices_read_plainly(page, component_origin):
@@ -381,6 +432,7 @@ def test_acknowledge_all_acts_in_place_and_notices_read_plainly(page, component_
     )
     assert page.locator("#automation-notices").inner_text().strip() == ""
     assert page.evaluate(MARKED) == "kept"
+    _emptied(page)
 
 
 @pytest.mark.parametrize("width", [320, 1280])
@@ -422,6 +474,11 @@ def test_the_review_states_the_request_plainly(page, component_origin):
     page.goto(component_origin + "/automation-approval-review")
     review = page.get_by_role("region", name="Review the request")
     contains(review, "Approve only a code you started in your own terminal")
+    # The warning is a danger notice, which pk-admin reads as an error: a
+    # change to a gentler level fails here (#3073).
+    warning = review.locator(".notice").filter(has_text="Approve only a code")
+    assert warning.count() == 1
+    assert "notice-danger" in warning.get_attribute("class").split()
     assert review.get_by_text("launch <assistant>").count() == 1
     assert review.locator("dd").filter(has_text="Full").count() == 1
     assert review.locator("code").filter(has_text="0123456789ab").count() == 1

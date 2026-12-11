@@ -33,6 +33,10 @@ PAGES = {
     # Users: the users, the ParishSoft Ministry leaders without a user and
     # Email Ministry leaders, sorted by heading (#3073).
     "/users": "Users",
+    # Signed-in sessions and Automation access with its ended sessions,
+    # each sort heading's order (#3073, part 2).
+    "/admin/users/sessions/": "Signed-in sessions",
+    "/admin/users/automation/?ended=yes": "Automation access",
     # The schedule pages: the schedule list, its dates pane and Edit, the
     # table of sends, and the wizard's Suggested report emails.
     "/schedule-list-long-names": "Dates and mail schedules",
