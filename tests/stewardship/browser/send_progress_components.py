@@ -8,7 +8,7 @@ test_send_progress.py serves for the POST.
 """
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -78,6 +78,15 @@ REST_REASONS = ("changing", "notdue", "sending", "unknown", "nobody", "rule")
 REST_BLOCKED = {reason: f"/mail-queue-rest/blocked-{reason}" for reason in REST_REASONS}
 # A page with no stopped send to offer: the offer line's space is empty.
 REST_NONE = "/mail-queue-rest/none"
+# The offer line's stop, as the browser shows it in Los Angeles (the browser
+# tests' zone): "September 28, 2026 at 11:30 AM PDT" in the default date
+# format, as wide as a real time gets in DejaVu (the longest month name, a
+# two-digit day and hour, and AM, wider than PM), so the slot is measured
+# against its widest words (#2956). The pending request and a not-due
+# send's time are a day later, as wide. Only the offer line uses these; the
+# rest of the page keeps the shared fixture clock.
+REST_STOPPED_AT = datetime(2026, 9, 28, 18, 30, tzinfo=UTC)
+REST_LATER_AT = REST_STOPPED_AT + timedelta(days=1)
 STOPPER = Actor("Administrator, IT", "itadmin@example.org")
 # A launch in flight: invitations queued, sending and retrying, one daily
 # report waiting, and a Testing email left over in the other mode.
@@ -272,7 +281,7 @@ def components(context, admin):
                 "cycle": 1,
                 "due_at": now - timedelta(hours=1),
                 "values": {},
-                "stopped_at": now - timedelta(minutes=30),
+                "stopped_at": REST_STOPPED_AT,
                 "stopped_by": None,
                 "counts": counts,
                 "families": 590,
@@ -282,14 +291,14 @@ def components(context, admin):
         )
 
     ready = offer()
-    pending = offer(
-        request_id=UUID(int=2546), own=True, requested_at=now - timedelta(minutes=1)
-    )
+    pending = offer(request_id=UUID(int=2546), own=True, requested_at=REST_LATER_AT)
     offers = {
         "pending": pending,
-        # A Pages and emails change: the longest words of any state.
+        # A Pages and emails change: the longest words of any state, so
+        # (with notdue and rule) the tallest line, whose height the offer
+        # line's space reserves at the default text size (#2956).
         "changing": offer(request_id=UUID(int=2547), changes_email=True),
-        "notdue": offer(early=True, due_at=now + timedelta(hours=1)),
+        "notdue": offer(early=True, due_at=REST_LATER_AT),
         "sending": offer(remaining=3),
         "unknown": offer(uncertain=2),
         "nobody": offer(families=0),

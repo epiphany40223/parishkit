@@ -14,11 +14,13 @@
   stopped send not yet sent to the rest that send_rest_offer.read_offer
   picks (one that can be acted on before one that can't), whatever send
   the panel shows, so every text that points at Send to the rest finds it
-  here. The line's space (.send-rest-slot) is always drawn, at least one
-  button high, so its coming or going never moves what is above it
-  (UI-R-011); it is the last thing on the page, and the region's hover
-  hold keeps its words still under the pointer. The
-  words say the line's state (``rest.state``), the first that applies;
+  here. The line's space (.send-rest-slot) is always drawn, as tall as its
+  tallest state at the default text size (stewardship-mail.css), so its
+  coming, going or changing state moves nothing (UI-R-011, #2956); larger
+  text can still change its height, but only its bottom edge moves. It is
+  last in #send-stop, with only the site footer below it, and the
+  region's hover hold keeps its words still under the pointer. The words
+  say the line's state (``rest.state``), the first that applies;
   the button follows them, available only when ``ready`` and otherwise
   aria-disabled (never submitted) with the words as its reason (UI-R-013),
   and absent while Send to the rest is being applied, which the words then

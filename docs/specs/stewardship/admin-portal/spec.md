@@ -8102,13 +8102,16 @@ active in Production). When more than one is stopped, it names the one
 [Which send](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)
 picks, so a send that can't be acted on never hides one that can; once
 that one is sent to the rest, the line names the next. The line's space
-is always reserved, at least one button high, so the line coming or going
-never moves what is above it (the
-[no layout shift](../ui-conventions/spec.md#no-layout-shift) rule). It is
-the last thing on the page, and its words change only under Stop this
-send's hover hold (above), never under the pointer; at a phone's width a
-longer state's words wrap and the slot grows downward. It starts with the
-send and its stop ("Invitation email stopped Dec 2, 2:10 PM", or
+is always reserved, as tall as its tallest state at the default text size
+and at every window width, so the line coming, going or changing state
+moves nothing (the
+[no layout shift](../ui-conventions/spec.md#no-layout-shift) rule,
+[#2956](https://github.com/epiphany40223/parishkit/issues/2956)). It is
+last in its region, with only the site footer below it, and its words
+change only under Stop this send's hover hold (above), never under the
+pointer; with larger text a state's words can wrap past the reserved
+space, and the line's height then changes, but only its bottom edge
+moves. It starts with the send and its stop ("Invitation email stopped Dec 2, 2:10 PM", or
 "Reminder email …", the time in the browser's time zone), then says one
 of these, the first that applies. The **Send to the rest** button follows
 the words, available only when the send is ready, and otherwise shown
