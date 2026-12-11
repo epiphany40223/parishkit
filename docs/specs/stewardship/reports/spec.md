@@ -3670,14 +3670,17 @@ opens the shared [review dialog](../ui-conventions/spec.md#review-dialog) as
 a confirmation, since the table already shows every value. Its title asks
 "Write 12 changes for 5 Members to ParishSoft?", and its sentence says:
 "Each Member's contact record in ParishSoft is read again, and only these
-changes are written; nothing else changes. 2 Members are held back. This
-cannot be undone from here." It offers **Apply** and **Cancel**. Apply posts
-the plan and the counts shown, and the server confirms the plan and queues
-its run in one transaction (`confirm_and_publish`), re-checking every rule
-the data workflow lists: Production mode, the switch on, the plan less than
-an hour old, every planned change at the version the plan recorded, the
-counts equal to the plan's, and no change being written by another
-unfinished plan. A repeated Apply returns the same run.
+changes are written; nothing else changes. 2 Members are held back." The
+caution "This cannot be undone from here." follows in the family's
+irreversible caution
+([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)), and the
+dialog's description includes both. It offers **Apply** and **Cancel**.
+Apply posts the plan and the counts shown, and the server confirms the plan
+and queues its run in one transaction (`confirm_and_publish`), re-checking
+every rule the data workflow lists: Production mode, the switch on, the
+plan less than an hour old, every planned change at the version the plan
+recorded, the counts equal to the plan's, and no change being written by
+another unfinished plan. A repeated Apply returns the same run.
 
 The button is unavailable, with its reason in its reserved line, when the
 plan writes nothing, in Testing mode, while a run is queued or running,

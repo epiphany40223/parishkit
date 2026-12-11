@@ -106,7 +106,13 @@ decides by a page's base template:
   sheet. The toggletip is the exception: both draw the shared toggletip's
   markup ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)),
   which `ui-v1.css` draws on a classic page, and the shared
-  `toggletip.css` with `stewardship-parts.css` on a converted one. A
+  `toggletip.css` with `stewardship-parts.css` on a converted one. The
+  family's irreversible caution
+  ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)) is another:
+  the confirmation dialog's caution and the review answers draw the
+  family's partial on both kinds of page, and on a classic page
+  `classic-bridge.css` gives it the family's look
+  ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)). A
   converted page's breadcrumbs are the family's. A partial that only
   converted pages draw may use the family's markup instead, and a
   converted group's own layout is in a page sheet of its own
@@ -443,7 +449,7 @@ the ParishKit rule.
 | [Secret fields](../ui-conventions/spec.md#secret-fields) | UI-R-017, UI-S-004 | Nothing | Its detail; one [exception](#exceptions) |
 | [Dates and times](../ui-conventions/spec.md#dates-and-times) | UI-R-018 | Nothing | Its detail, with the [exceptions](#exceptions) |
 | [Button emphasis](../ui-conventions/spec.md#button-emphasis), [button labels](../ui-conventions/spec.md#button-labels) | UI-R-020, UI-R-021 | "Green", for the accent | Their wording and placement rules |
-| [Status indicators](../ui-conventions/spec.md#status-indicators), [working spinner](../ui-conventions/spec.md#working-spinner) | UI-R-022, UI-R-023 | The icons and badges, for the family's | The states and their words |
+| [Status indicators](../ui-conventions/spec.md#status-indicators), [working spinner](../ui-conventions/spec.md#working-spinner) | UI-R-022, UI-R-023, UI-R-024 | The icons and badges, for the family's; on every page, classic too, the look of each caution about what cannot be undone, for the family's irreversible caution | The states and their words; each caution's words |
 | [Table fit](../ui-conventions/spec.md#table-fit-and-row-height), [empty tables](../ui-conventions/spec.md#empty-tables-and-lists), [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) | UI-R-030, UI-R-031, UI-R-032 | Icons for review decisions ([exception](#exceptions)) | Their other detail |
 | [Wizards](../ui-conventions/spec.md#wizards), [stepper button row](../ui-conventions/spec.md#stepper-button-row) | UI-R-040 | Centred actions: Back is at the left and the primary button at the right | The other numbered rules |
 | [Accessibility](../ui-conventions/spec.md#accessibility-and-client-behavior), [shared visual style](../ui-conventions/spec.md#shared-visual-style), [colour scheme](../ui-conventions/spec.md#colour-scheme) | UI-A-001 to UI-A-007, the visual foundation, UI-V-001 to UI-V-003 | The type, colours and focus ring of pages, for the family's | Error pages, refusals and drag equivalents; emails, print, files and charts; the Appearance [exception](#exceptions) |

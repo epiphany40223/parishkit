@@ -335,6 +335,28 @@ decided the points below on 2026-12-03 (#2599 and
     ("Saving…"), in space reserved for it.
   - The working control is `aria-busy`.
   - Loading content shows still skeleton rows under real headings.
+- **UI-R-024 Cautions about what cannot be undone.** Every caution that
+  says an action cannot be undone, recalled, restored or resumed, that it
+  permanently ends something, or that what it removed is not restored, is
+  the family's irreversible caution
+  ([family components](#family-components)): the warning notice with the
+  warning icon. Its words, the icon's shape and the warning colour make
+  the word, shape and colour of [UI-R-022](#buttons-and-status). It looks
+  the same in every product and on every page; each caution keeps its own
+  words.
+  - Only such a caution takes this look. A note beside an action that says
+    what can still be done, or what stays as it was, is a plain notice, so
+    the warning icon keeps its meaning.
+  - A caution said only in some cases (for some chosen rows) is shown or
+    hidden before its dialog or region appears, so it never appears or
+    vanishes under the pointer ([UI-R-011](#controls-and-saving)).
+  - A dialog that names its description for assistive technology includes
+    its caution in that description, so what cannot be undone is heard as
+    the dialog opens.
+  - Added 2026-12-10 by the Administrator
+    ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)); on
+    2026-12-11 the Administrator added cautions that an action permanently
+    ends something, such as Stewardship's Cancel setup.
 
 ### Tables
 
@@ -588,6 +610,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Tabs | `.tabs` | ARIA tabs with arrow keys, for panels of one form or one view; the current tab in the URL; an unavailable tab greyed out, with its reason |
 | Section navigation | `.tabs` on a `<nav>` | Links styled as tabs, for sections that each have their own address (and, where they edit, their own Save); the `<nav>` named for what it navigates (for example aria-label "Settings sections"); the current one marked `aria-current="page"`; one line that scrolls sideways on a narrow screen, keeping the current link in view |
 | Notices | `.notice-info`, `-success`, `-warning`, `-danger` | An icon, a title, a body and at most one action; a full border; the icon in a column of its own beside the text at every width, 320 px included (approved 2026-12-03, [#2420](https://github.com/epiphany40223/parishkit/issues/2420); [#2643](https://github.com/epiphany40223/parishkit/issues/2643)); below 40rem the action goes under the text, lined up with it, and wraps only where it is longer than the line; from 40rem it stands at the notice's end, beside the text, taking at most half the notice, so in a narrow panel or dialog the text keeps a readable width. A notice without an icon gives its text the whole line. A product's sheet spaces a notice but never redraws this layout |
+| Irreversible caution | `.notice-warning` with the warning icon, drawn by the partial `parishkit/irreversible-caution.html` | Every caution about what cannot be undone ([UI-R-024](#buttons-and-status)); see below |
 | Badges | `.badge-*` | A status word with an icon ([UI-R-022](#buttons-and-status)) |
 | Panels and facts | `.panel`, `.facts` | A header, a body and an optional footer; facts as a definition list |
 | Tables | `.table-wrap`, `.table`, `.sort`, `.table-footer` | Sortable headings with `aria-sort`, a pager, and the empty, filtered-empty and loading states ([UI-R-030](#tables) to [UI-R-032](#tables)) |
@@ -600,6 +623,32 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Shell | `.shell`, `.sidebar`, `.topbar` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`, and the opt-in `nav-groups.css` and `nav-groups.js`; see [the shell](#the-shell), [UI-R-007](#pages-and-navigation) and [UI-R-008](#pages-and-navigation) |
 | Toggletip | `.tip-line`, `.tip-toggle`, `.tip-note` | Optional `toggletip.css` and `toggletip.js`; see below and [UI-R-005](#pages-and-navigation) |
 | Help panel | `.help-panel`, `-top`, `-body`, `-state`, `-topic`, `-foot` | Optional `help.css` and `help.js`; see below and [UI-R-006](#help-topics) |
+
+The irreversible caution is the family's one template partial, in the
+shared `parishkit.ui` app's `templates/parishkit/`, which every product's
+template loader finds. A product's template gives it the caution's words
+and never writes the notice out itself:
+
+```django
+{% translate "Email already sent cannot be recalled." as caution %}
+{% include "parishkit/irreversible-caution.html" with caution=caution %}
+```
+
+- It draws `<p class="notice notice-warning" data-irreversible-caution>`
+  with the warning icon (the family's sprite, from the product's static
+  files) and the words in `.notice-body`. It has no title, unlike the
+  [notice](#family-components) it is drawn from: the caution's words are
+  its body, so no product adds a "Warning" heading of its own.
+- An optional `caution_id` gives the notice an `id`, so a dialog can name
+  it in its accessible description (UI-R-024).
+- A caution said only in some cases is hidden by a wrapper of the product's
+  own, so the partial's markup never changes.
+- A guard test (`tests/test_ui_irreversible_caution.py`) fails when a
+  template says something cannot be undone, recalled, restored or resumed,
+  or is not restored, outside the partial, or a script says it at all.
+  Comments are exempt, as are a few reviewed sentences that describe a
+  page or a past action rather than caution before one, each named in the
+  test.
 
 A product's page that uses the toggletip loads `toggletip.css` after
 `parishkit.css`, and `toggletip.js` with `defer`. Markup is its whole
