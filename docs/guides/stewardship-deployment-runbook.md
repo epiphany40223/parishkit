@@ -774,7 +774,10 @@ sequence with the commands that exist.
    `cache/static` *in place*: empty it and copy `cache/static.next`'s
    contents into it. Do not move or replace the `cache/static` directory
    itself: the running `caddy` has it bind-mounted, and a directory moved
-   aside stays mounted in its place. Keep the old tree until the release is
+   aside stays mounted in its place. Never skip emptying it: `caddy` sends
+   a file's `.gz` copy to every browser that accepts gzip (#3095), so a
+   leftover `.gz` from another release would be served in place of the new
+   file. Keep the old tree until the release is
    accepted; a rollback copies it back the same way.
 6. **Start and check.** Start `web` alone first with `up --detach --wait web`
    on the same Compose file (`compose.json` or `compose-slack.json`, whichever
@@ -2060,7 +2063,9 @@ that previous image), pull, put the previous release's static tree back
 *in place*, as step 5 refreshes it (empty `cache/static` and copy the kept
 tree's contents into it, or collect into an empty `cache/static.next` in
 the previous image and copy that in), because the running `caddy` has
-`cache/static` bind-mounted, and start, applying step 6's rule to recreate
+`cache/static` bind-mounted; emptying it first matters, since a leftover
+`.gz` copy would be served in place of its file. Then start, applying
+step 6's rule to recreate
 `caddy` when its loaded Caddyfile differs from the host file;
 step 4 is not repeated. A grant the new release added is refused as
 excessive by the previous release's services, so it needs the database
